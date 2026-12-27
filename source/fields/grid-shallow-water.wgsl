@@ -33,7 +33,8 @@ struct GridSlice {
   pad1: u32,
   pad2: u32,
 }
-// A drop per item: centre in cells, amplitude, σ in cells.
+// Two items per poke: centre in cells, a drop's amplitude, σ in cells; then the hand's velocity in world units per
+// second and 1 where the poke stirs.
 struct GridPokes {
   count: u32,
   pad0: u32,
@@ -579,6 +580,34 @@ fn water_init(@builtin(global_invocation_id) id: vec3u) {
   }
 }
 
+// The share of the way a stir takes a flux towards the hand's, at the hand; the fastest it drags water, in wave speeds
+// (`handFroude`, runtime/grid-solvers/shallow-water.ts); and the depth below which it takes no hold.
+const SW_STIR_SHARE = 0.5;
+const SW_STIR_FROUDE = 0.5;
+const SW_WET = 1e-3;
+
+// The hand drags the face of p along d (component c) with it, between two wet cells only. The flux changes and no
+// depth, so no water is made or lost.
+fn sw_stir(p: vec2i, d: vec2i, c: u32, at: vec2f, hand: vec2f, sigma: f32) {
+  if (sw_closed(p, d)) {
+    return;
+  }
+  let h = min(sw_depth(p), sw_depth(p - d));
+  if (h <= SW_WET) {
+    return;
+  }
+  var away = vec2f(p) - 0.5 * vec2f(d) - at;
+  if (water.shape.edges == 1u) {
+    let n = vec2f(water.shape.nodes);
+    away -= n * round(away / n);
+  }
+  let share = SW_STIR_SHARE * exp(-dot(away, away) / (2.0 * sigma * sigma));
+  let fastest = SW_STIR_FROUDE * sqrt(water.a.x / water.a.y * h);
+  let speed = dot(hand, vec2f(d)) * min(1.0, fastest / max(length(hand), 1e-9));
+  let flux = grid_index(water.shape, p) * 4u + c;
+  current[flux] = mix(current[flux], h * speed, share);
+}
+
 // A drop raises the water by a Gaussian (a negative one drains it, to the ground at most), in every level so it starts
 // at rest.
 @compute @workgroup_size(8, 8)
@@ -589,8 +618,14 @@ fn water_poke(@builtin(global_invocation_id) id: vec3u) {
   let index = id.y * water.shape.nodes.x + id.x;
   var add = 0.0;
   let dyeAt = 5u * sea_count() + index;
-  for (var k = 0u; k < pokes.count; k++) {
+  for (var k = 0u; k + 1u < pokes.count; k += 2u) {
     let item = pokes.items[k];
+    let drag = pokes.items[k + 1u];
+    if (drag.z > 0.5) {
+      sw_stir(vec2i(id.xy), SW_X, 1u, item.xy, drag.xy, item.w);
+      sw_stir(vec2i(id.xy), SW_Y, 2u, item.xy, drag.xy, item.w);
+      continue;
+    }
     var d = vec2f(id.xy) - item.xy;
     if (water.shape.edges == 1u) {
       let n = vec2f(water.shape.nodes);

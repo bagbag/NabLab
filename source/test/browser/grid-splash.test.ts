@@ -105,12 +105,13 @@ async function fill(
     /** Where the water's particles are in world units, with their speeds. */
     water: async () => {
       const data = await read(tank.inspect().particles!);
-      const found: { x: number; y: number; speed: number }[] = [];
+      const found: { x: number; y: number; vx: number; speed: number }[] = [];
       for (let i = 0; i < data.length; i += 8) {
         if (data[i + 7] >= 0) {
           found.push({
             x: data[i] / size,
             y: data[i + 1] / size,
+            vx: data[i + 2] / size,
             speed: Math.hypot(data[i + 2], data[i + 3]) / size,
           });
         }
@@ -290,4 +291,42 @@ test('a tap fills a glass to the brim, what comes after runs over, and nothing s
   expect(kept[0]).toBeGreaterThan(0.88 * 0.3 * 0.37);
   expect(Math.abs(kept[0] / shut[0] - 1)).toBeLessThan(0.01);
   expect(kept[1]).toBeLessThan(0.002);
+}, 60_000);
+
+test('a hand drags the water along at its speed or the fastest it can, makes none and loses none', async () => {
+  const pool = await fill(
+    { water: box(-1, 3, 0.5, 2) },
+    { extent: { width: 1, height: 1 } },
+    { splash: 0.5 },
+  );
+  const { tank, run, water } = pool;
+  const { frame } = scalarObjectDefaults('tank');
+  run(3);
+  const count = (await water()).length;
+  const drag = (x: number, y: number, speed: number, frames: number) => {
+    for (let k = 0; k < frames; k++) {
+      tank.poke([{ x: x + (k * speed) / 120, y, amplitude: 0, velocity: { x: speed, y: 0 } }], frame);
+      run(1 / 120);
+    }
+  };
+  const mean = async (inside: (x: number, y: number) => boolean) => {
+    const found = (await water()).filter(({ x, y }) => inside(x, y));
+    return found.reduce((sum, { vx }) => sum + vx, 0) / found.length;
+  };
+  // In the air above the water the hand takes hold of nothing.
+  drag(0.3, 0.15, 1, 24);
+  expect(Math.abs(await mean(() => true))).toBeLessThan(0.02);
+  drag(0.3, 0.75, 1, 24);
+  const along = await mean((x, y) => Math.hypot(x - 0.49, y - 0.75) < 0.04);
+  expect(along).toBeGreaterThan(0.5);
+  expect(along).toBeLessThan(1.3);
+  // However fast the hand, the water takes half of what a particle may move, 4 cells a slice, and a little from the
+  // pressure.
+  drag(0.5, 0.75, 1e4, 1);
+  expect(Math.max(...(await water()).map(({ speed }) => speed))).toBeLessThan((5 * 120) / size);
+  run(15);
+  const after = await water();
+  expect(after).toHaveLength(count);
+  expect(after.reduce((sum, { speed }) => sum + speed, 0) / count).toBeLessThan(0.05);
+  expect(tank.halted).toBe(false);
 }, 60_000);

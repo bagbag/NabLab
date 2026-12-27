@@ -1,28 +1,22 @@
-import type { GridFieldObject } from '../model/field-document';
-import { placeInCity } from '../model/microphone';
-import { cityListener } from '../model/rubble-sound';
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 
 import './scene-microphone.css';
 
-const metres = (away: number) => (away < 100 ? Math.round(away) : 5 * Math.round(away / 5));
-
-/** The microphone of a scene, with what tells where it is. The canvas under it takes the drags. */
+/** The microphone of a scene, with what tells where it is. The stage takes its drags, over all else that a hand can take. */
 export function SceneMicrophone({
   at,
   size,
-  city,
+  label = 'Microphone',
   indoors,
   view,
 }: {
   at: ViewPoint;
   size: number;
-  city: GridFieldObject | undefined;
+  label: string | undefined;
   indoors: boolean;
   view: ViewTransform;
 }) {
-  const { x, y } = viewWorldToCss(view, at),
-    away = city && (placeInCity(at, city)?.away ?? cityListener);
+  const { x, y } = viewWorldToCss(view, at);
   return (
     <div
       class='scene-microphone'
@@ -33,15 +27,7 @@ export function SceneMicrophone({
         <rect x={-4.5} y={-13} width={9} height={16} rx={4.5} />
         <path d='M-8 -2v1a8 8 0 0 0 16 0v-1M0 7v6M-5 13h10' />
       </svg>
-      <span>
-        {indoors
-          ? 'Indoors'
-          : away === undefined
-            ? 'Microphone'
-            : away > 5
-              ? `${metres(away)} m`
-              : 'In the street'}
-      </span>
+      <span>{indoors ? 'Indoors' : label}</span>
     </div>
   );
 }

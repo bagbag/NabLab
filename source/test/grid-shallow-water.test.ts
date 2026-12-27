@@ -51,7 +51,37 @@ test('the kernel gets g·dt/h and dt/h, the clamp depth and the sea level, and d
   expect([...shallowWaterSolver.pack(definition, 0)].slice(0, 5)).toEqual(
     [k * waterGravity, k, 0.2, 0.05, 0].map(Math.fround),
   );
-  expect(shallowWaterSolver.poke(definition, { x: 3, y: 4 }, 0.1)).toEqual([3, 4, 0.1, 0.02 * 512]);
+  expect(shallowWaterSolver.poke(definition, { x: 3, y: 4 }, 0.1)).toEqual([
+    3,
+    4,
+    0.1,
+    0.02 * 512,
+    0,
+    0,
+    0,
+    0,
+  ]);
+});
+
+test('a slow hand drags water at its own speed, a fast one stays within what a slice can carry', () => {
+  const stir = (definition: typeof water, x: number, y: number) =>
+    shallowWaterSolver.poke(definition, { x: 3, y: 4 }, 0, { x, y }).slice(4);
+  expect(stir(water, 0.03, -0.04)).toEqual([0.03, -0.04, 1, 0]);
+  for (const timeStep of [0.1, 0.8, 0.99]) {
+    for (const [advection, f0] of [
+      [0, 0],
+      [1, 0],
+      [1, 8],
+    ]) {
+      const definition = { ...water, timeStep, params: { ...water.params, advection, f0 } };
+      const [u, v] = stir(definition, 1e6, -1e6);
+      expect(u).toBeCloseTo(-v, 12);
+      // Cells a slice: below the bound the sea slice itself holds a flow to (SEA_FASTEST).
+      const carried = Math.hypot(u, v) * definition.size * shallowWaterSlice(definition);
+      expect(carried).toBeGreaterThan(0);
+      expect(carried).toBeLessThan(0.45);
+    }
+  }
 });
 
 test('signed rotation limits the slice angle and leaves quiet water on its original one-pass path', () => {

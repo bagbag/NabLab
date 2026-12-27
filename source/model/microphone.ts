@@ -25,14 +25,22 @@ function streetShape(params: Readonly<Record<string, number>>) {
 /** Metres in front of the street of one drawn so far above its line, or 0 for one in the picture. */
 const awayAt = (up: number, strip: number) =>
   up < 0 ? reach[0] * (reach[1] / reach[0]) ** Math.min(1, -up / strip) : 0;
-/** How far under the street's line the one is drawn that hears it as it always was heard. */
-export const microphoneHome = (strip: number) =>
-  (strip * Math.log(cityListener / reach[0])) / Math.log(reach[1] / reach[0]);
+/** How far under the street's line the one is drawn that hears it as it always was heard, `away` from it. */
+export const microphoneHome = (strip: number, away: number = cityListener) =>
+  (strip * Math.log(away / reach[0])) / Math.log(reach[1] / reach[0]);
 
-/** Where it stands that is drawn `x` to the right and `up` of the street's middle, or nothing for the place where it starts. */
-export function microphonePlace(x: number, up: number, strip: number): MicrophonePlace | undefined {
+/**
+ * Where it stands that is drawn `x` to the right and `up` of the street's middle, or nothing for the place where it starts,
+ * which is `start`.
+ */
+export function microphonePlace(
+  x: number,
+  up: number,
+  strip: number,
+  start: Pick<MicrophonePlace, 'x' | 'away'> = { x: 0, away: cityListener },
+): MicrophonePlace | undefined {
   const away = awayAt(up, strip);
-  return Math.abs(x) < 1 && Math.abs(up + microphoneHome(strip)) < 0.12 * strip
+  return Math.abs(x - start.x) < 1 && Math.abs(up + microphoneHome(strip, start.away)) < 0.12 * strip
     ? undefined
     : // One in the street hangs a little before it, and in a room as far behind its front.
       { x, y: away ? 2 : Math.max(0, up), away: away || 4 };
@@ -119,6 +127,61 @@ export function placeInCity(at: Omit<Frame, 'size'>, { frame, grid: { params } }
 export const cityHome = (city: CityGrid) =>
   worldAt(-microphoneHome(streetShape(city.grid.params).strip), city);
 export const cityFloor = (city: CityGrid) => worldAt(-streetShape(city.grid.params).strip, city);
+
+/** A picture in metres in which a microphone can be dragged, and what it means there. */
+export type HeardPicture = Readonly<{
+  width: number;
+  height: number;
+  /** Its left and its lower edge. */
+  left: number;
+  bottom: number;
+  /** Metres up under which a microphone stands before the picture, the lower the farther away, over so many metres. */
+  line: number;
+  strip: number;
+  /** Where it is drawn at first, and how far before the picture that is. */
+  start: Pick<MicrophonePlace, 'x' | 'away'>;
+}>;
+/** A place of the world in the metres of a picture that lies at `frame`. */
+export const metresIn = (
+  at: Omit<Frame, 'size'>,
+  frame: Frame,
+  { width, height, left, bottom }: Pick<HeardPicture, 'width' | 'height' | 'left' | 'bottom'>,
+) => ({
+  x: left + width / 2 + ((at.x - frame.x) * width) / frame.size,
+  y: bottom + height / 2 - ((at.y - frame.y) * width) / frame.size,
+});
+/** The y of the world that is so many metres up in it. */
+const yOf = (up: number, frame: Frame, { width, height, bottom }: HeardPicture) =>
+  frame.y + ((bottom + height / 2 - up) * frame.size) / width;
+/** Where a microphone drawn in the world at `at` stands in such a picture, or nothing for the place where it starts. */
+export function placeInPicture(at: Omit<Frame, 'size'>, frame: Frame, picture: HeardPicture) {
+  const { x, y } = metresIn(at, frame, picture),
+    { line, strip, start } = picture,
+    place = microphonePlace(x, y - line, strip, start);
+  return place && { ...place, y: place.y + line };
+}
+/** The world's place at which its microphone starts, and the lowest y it can be drawn at. */
+export const pictureHome = (frame: Frame, picture: HeardPicture) => ({
+  x: frame.x + ((picture.start.x - picture.left - picture.width / 2) * frame.size) / picture.width,
+  y: yOf(picture.line - microphoneHome(picture.strip, picture.start.away), frame, picture),
+});
+export const pictureFloor = (frame: Frame, picture: HeardPicture) =>
+  yOf(picture.line - picture.strip, frame, picture);
+
+/**
+ * How much nearer a microphone at `at` hangs to `from` than where it starts, never nearer than `least`. It is the share of the
+ * energy that is heard of it, half of the difference in decibels as everywhere; where the microphone starts it is 1.
+ * `runtime/heard-share.ts` has the same for the graphics chip.
+ */
+export function heardShare(
+  from: Omit<Frame, 'size'>,
+  at: Omit<Frame, 'size'>,
+  start: Omit<Frame, 'size'>,
+  least: number,
+) {
+  const metres = ({ x, y }: Omit<Frame, 'size'>) => Math.hypot(x - from.x, y - from.y, least);
+  return metres(start) / metres(at);
+}
 
 /** In front of a whole city one stands before the middle of the picture, from which zooming in takes nobody nearer. */
 export const beforePicture = (x: number, grid: Frame, width: number): MicrophonePlace => ({

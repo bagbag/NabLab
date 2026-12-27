@@ -20,6 +20,7 @@ export function straightGas(): CompressorGas {
       usual = queue.length;
     },
     enter: (slot, _, __, ___, carries) => void queue.push({ slot, carries }),
+    join: (slot, _, __, carries) => void queue.push({ slot, carries }),
     free: () => undefined,
     run({ leaves, marked: now, cup }: GasOrder, seconds) {
       marked = now;

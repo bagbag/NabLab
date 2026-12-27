@@ -5,11 +5,12 @@ import {
   crownAt,
   cylinder,
   grooveDepth,
+  injectionPorts,
   roomGas,
   spirals,
   wheel,
 } from '../model/compressor-rooms';
-import { compressorKinds, heatPumpMachine } from '../model/heat-pump';
+import { compressorKinds, heatPumpMachine, propaneAt } from '../model/heat-pump';
 import {
   atValve,
   coilsOf,
@@ -25,9 +26,21 @@ import { poolSize } from './coil-pool';
 import type { GasPicture } from './compressor-gas';
 import { gasPlaces, pipes } from './compressor-metal';
 import { composeSceneFormat } from './field-compose';
-import { gasPorts, grainFloats, levelColumns, liquidHeight, mostGrains, pipePieces } from './heat-pump-flow';
+import {
+  gasPorts,
+  grainFloats,
+  levelColumns,
+  liquidHeight,
+  mostGrains,
+  pipePieces,
+  straightPorts,
+} from './heat-pump-flow';
 import type { HeatPumpPicture } from './heat-pump-grid';
+import { driesAt } from './injection-flow';
 import type { WebGpuContext } from './webgpu-context';
+
+/** Where the simple machine's wide pipes narrow down to the compressor's: above it and below. */
+const gasNarrows = [cutaway.fourWay.top - 22, cutaway.separator.turns + 8];
 
 /** A machine to draw: its first node in the world and the steps to the next one along x and y. */
 export type FieldHeatPump = HeatPumpPicture &
@@ -40,8 +53,22 @@ export type FieldHeatPump = HeatPumpPicture &
     byPressure: boolean;
   }>;
 
-const { coil, valve, compressor, fourWay, pipe, upper, lower, casing, water, fans, heat, separator, tank } =
-    cutaway,
+const {
+    coil,
+    valve,
+    compressor,
+    fourWay,
+    pipe,
+    upper,
+    lower,
+    casing,
+    water,
+    fans,
+    heat,
+    separator,
+    tank,
+    injection,
+  } = cutaway,
   /** Units down to the middle of the tank's upper openings, and up to that of its lower ones (fields/heat-tank.wgsl). */
   opening =
     ((heatTank.openings.from + heatTank.openings.high / 2) * (tank.right - tank.left)) / heatTank.cells[0],
@@ -106,7 +133,8 @@ const constants = [
   `const VESSEL_WALL = ${separator.wall}.0;`,
   `const BENT = ${vector(separator.open, pipes.mouth + compressor.y, separator.turns)};`,
   // How long both coils' pipes to it are, and in how many fours of pieces their temperatures come.
-  `const GAS_PIPES = ${vector(...gasPorts)};`,
+  `const GAS_PIPES = ${vector(...gasPorts, ...straightPorts)};`,
+  `const NARROWS = ${vector(gasNarrows[0], gasNarrows[1])};`,
   `const PIPED = ${pipePieces / 2}u;`,
   `const HEAD = ${cylinder.head}.0;`,
   `const BORE = ${cylinder.half}.0;`,
@@ -139,6 +167,16 @@ const constants = [
   `const TANK_SLOTS = ${tank.left + tank.slots}.0;`,
   `const TANK_COLD = ${heatTank.cold}.0;`,
   `const TAP = ${vector(tank.tap.x, tank.tap.y, tank.tap.basin)};`,
+  // The branch for injection: where it leaves the main pipe, goes down, has its valve and goes on; the double pipe's top,
+  // bottom and half widths; half widths of its pipes and how thick their wall is.
+  `const BRANCH = ${vector(injection.tee, injection.feed, injection.valve, injection.pipe)};`,
+  `const BRANCH_DOWN = ${injection.down}.0;`,
+  `const JACKET = ${vector(injection.jacket.top, injection.jacket.bottom, injection.jacket.inside, injection.jacket.half)};`,
+  `const THIN = ${vector(injection.half, injection.thin, injection.wall)};`,
+  `const PORT_FROM = ${vector(...injectionPorts.from)};`,
+  // Its angle as atan2 has it.
+  `const PORT_ROUND = ${vector(injectionPorts.rolling.round, injectionPorts.rolling.angle - 2 * Math.PI, injectionPorts.rolling.half)};`,
+  `const PLATE_PORTS = ${vector(...injectionPorts.scroll.flat())};`,
   colours('HEAT', heatColours),
   // By its logarithm.
   colours(
@@ -146,7 +184,7 @@ const constants = [
     pressureColours.map(([bar, ...rgb]) => [Math.log(bar), ...rgb] as const),
   ),
 ].join('\n');
-const headFloats = 52,
+const headFloats = 60,
   pipedAt = headFloats + 16 * cells;
 
 /** Built on first use. */
@@ -186,6 +224,7 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
     vessel,
     water,
     tubes,
+    branch,
     coils,
     fan,
     body,
@@ -205,6 +244,7 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
     pipeline('tank'),
     pipeline('water'),
     pipeline('pipe'),
+    pipeline('branch'),
     pipeline('coil'),
     pipeline('fan'),
     pipeline('valve'),
@@ -265,9 +305,10 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
         start = viewWorldToCss(view, origin),
         // Nodes from the grid's corner to the middle of the machine's own plane.
         [left, up] = [-stage.x * perUnit - 0.5, -stage.y * perUnit - 0.5],
-        { heating, discharge, valveFlow, liquidDrawn, heatIn, heatOut, power, electric } = state.reading,
+        { heating, discharge, valveFlow, liquidDrawn, heatIn, heatOut, power, electric, straight } =
+          state.reading,
         // The little that comes through the separator's hole has boiled before it is seen in the compressor.
-        { hole } = heatPumpMachine.separator,
+        hole = straight ? 0 : heatPumpMachine.separator.hole,
         { level, stir, full } = flow.separator(),
         spilled = full ? Math.max(0, liquidDrawn - hole) : 0,
         [above, below] = coilsOf(state.reading),
@@ -277,6 +318,7 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
         turns = flow.turns(),
         turn = turns % 1,
         gas = roomGas(state.reading),
+        branch = state.reading.injection,
         filled = ({ density }: { density: number }, { liquidDensity, gasDensity }: typeof above) =>
           liquidHeight((density - gasDensity) / (liquidDensity - gasDensity));
       words.set([
@@ -320,7 +362,7 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
         state.reading.metal,
         +heating,
         cupAt(state.reading.slider),
-        0,
+        +straight,
         level,
         filled({ density: spilled ? state.reading.suctionDensity : 0 }, state.reading.evaporator),
         stir,
@@ -329,6 +371,18 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
         +!!state.tank?.open,
         200 * (state.tank?.poured ?? 0),
         0,
+        ...(branch
+          ? [
+              1,
+              Math.log(branch.pressure),
+              branch.boiling,
+              branch.boiling + Math.max(0, branch.superheat),
+              branch.valve,
+              propaneAt(state.reading.condenser.pressure, state.reading.beforeValve).temperature,
+              driesAt(branch),
+              flow.port(),
+            ]
+          : Array<number>(8).fill(0)),
       ]);
       words.set(flow.piped, pipedAt);
       wet = state.indoors !== 'air';
@@ -362,10 +416,13 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
         [box, 4, 1],
         [fins, 4, 2],
         [air, 4, wet ? airs : 2 * airs],
+        // Heat is light: it lies over the pipe.
+        [branch, 4, 1],
         [stream, 4, 3],
         [vessel, 4, tanked ? 2 : 0],
         [water, 4, wet ? 2 : 0],
         [tubes, 4, 2],
+        [branch, 4, 1, drawn.own, 1],
         [coils, 4, 2],
         [fan, 4, wet ? 3 : 6],
         [body, 4, 1],

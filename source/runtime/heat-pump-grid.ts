@@ -1,6 +1,6 @@
 import type { GridFieldObject } from '../model/field-document';
 import { gridLattice } from '../model/grid-field';
-import { propaneIn, readHeatPump } from '../model/heat-pump';
+import { propaneAt, propaneIn, readHeatPump } from '../model/heat-pump';
 import {
   atValve,
   circuitInputs,
@@ -13,6 +13,7 @@ import {
   pumpTurn,
   runCircuit,
   settledCircuit,
+  simplified,
   stageOf,
   type Circuit,
   type PumpMistake,
@@ -36,6 +37,8 @@ export type HeatPumpPicture = Readonly<{
 }>;
 
 const slice = 0.02,
+  /** kg/s that still count as gas that comes in by the branch. */
+  leastInjected = 2e-5,
   /** Readings of the tank's water from top to bottom, for the nodes on it. */
   tankRows = 32;
 
@@ -74,6 +77,8 @@ export async function createHeatPumpAdapter(
     steps = 0,
     owed = 0,
     circuit!: Circuit,
+    /** The same machine without gas injection, which runs along to tell what that brings. */
+    without: Circuit | undefined,
     flow!: PumpFlow,
     mistake: PumpMistake | undefined,
     turn: PumpTurn | undefined,
@@ -82,19 +87,29 @@ export async function createHeatPumpAdapter(
     const { nx, ny } = gridLattice(current.grid, current.frame);
     return [nx, ny];
   };
-  const tanked = ({ grid }: GridFieldObject) => indoorsOf(grid.params) === 'tank';
+  const asked = (node = current) => simplified(node.grid.params),
+    tanked = (node: GridFieldObject) => indoorsOf(asked(node)) === 'tank';
   /** The settings as the machine has them: with a tank its water comes from there. */
-  const settings = () =>
-    tanked(current) ? fromTank(current.grid.params, tank.news().drawn) : current.grid.params;
+  const settings = () => (tanked(current) ? fromTank(asked(), tank.news().drawn) : asked());
   const read = () => {
     const params = settings(),
       inputs = circuitInputs(params, circuit.litres),
-      reading = readHeatPump(circuit.pump, inputs);
+      { injection, ...rest } = readHeatPump(circuit.pump, inputs),
+      reading = {
+        ...rest,
+        // Switched off it goes on until the branch is empty.
+        injection:
+          injection && (inputs.injection || injection.injected > leastInjected) ? injection : undefined,
+      };
     turn = pumpTurn(reading, params, turn);
     // While it turns round, everything is out of order and nothing is wrong.
     mistake = turn === 'turns' ? undefined : pumpMistake(reading, circuit, params, mistake);
     return { inputs, reading };
   };
+  const injects = () => circuitInputs(asked(), 0).injection;
+  /** What the machine without injection does, or undefined while there is none. */
+  const compared = () =>
+    without && readHeatPump(without.pump, circuitInputs({ ...settings(), injection: 0 }, without.litres));
   const show = (seconds: number) => {
     const { inputs, reading } = read(),
       { pump, litres } = circuit;
@@ -106,8 +121,8 @@ export async function createHeatPumpAdapter(
       litres,
       caught: flow.separator().level,
       propane: propaneIn(pump),
-      filling: current.grid.params.filling,
-      indoors: indoorsOf(current.grid.params),
+      filling: asked().filling,
+      indoors: indoorsOf(asked()),
       tank: tanked(current)
         ? {
             rows: tank.news().rows,
@@ -117,6 +132,7 @@ export async function createHeatPumpAdapter(
           }
         : undefined,
       cools: !inputs.heating,
+      without: compared(),
       outside: inputs.outdoor.temperature,
       inside: inputs.indoor.temperature,
       turn,
@@ -131,6 +147,7 @@ export async function createHeatPumpAdapter(
       tank.fill();
     }
     circuit = runningCircuit(settings());
+    without = injects() ? settledCircuit({ ...settings(), injection: 0 }) : undefined;
     flow = createPumpFlow(read().reading);
     mistake = turn = undefined;
     // Bubbles and droplets are there from the first picture on.
@@ -150,18 +167,34 @@ export async function createHeatPumpAdapter(
   /**
    * Which reading each node shows: 0 the room's air or the water on its way in, 1 the air outside, from 2 on the propane in
    * the coils and pipes, the upper coil's first, then the water beside it and on its way out, then the four-way valve's
-   * chamber with the pipe up to it, the separator with its pipes, the compressor's metal, and last the tank's rows.
+   * chamber with the pipe up to it, the separator with its pipes, the compressor's metal, three of the branch for
+   * injection, and last the tank's rows.
    */
   let map: Readonly<{ key: string; which: Uint8Array; values: Float32Array<ArrayBuffer> }> | undefined;
   const publish = () => {
     const [nx, ny] = nodes(),
-      { coil, upper, lower, valve, compressor, fourWay, pipe, separator, water, tank: vessel } = cutaway,
+      {
+        coil,
+        upper,
+        lower,
+        valve,
+        compressor,
+        fourWay,
+        pipe,
+        separator,
+        water,
+        tank: vessel,
+        injection,
+      } = cutaway,
       stage = stageOf(state.indoors),
-      { evaporator, discharge, leaving } = state.reading,
+      { evaporator, condenser, discharge, leaving, beforeValve, injection: branch } = state.reading,
       both = coilsOf(state.reading),
       pieces = both[0].cells.length,
       wet = state.indoors !== 'air',
-      key = `${nx} ${ny} ${state.indoors}`;
+      { straight } = state.reading,
+      /** The pipe to the lower coil. */
+      down = straight ? fourWay.upper : fourWay.lower,
+      key = `${nx} ${ny} ${state.indoors} ${!!branch} ${straight}`;
     if (map?.key !== key) {
       const which = new Uint8Array(nx * ny);
       for (let j = 0; j < ny; j++) {
@@ -179,7 +212,7 @@ export async function createHeatPumpAdapter(
             inPipe = near(y, water.y),
             place = () => {
               if (state.tank && x > vessel.left && x < vessel.right && y > vessel.top && y < vessel.bottom) {
-                return last + 4 + Math.floor(((y - vessel.top) / (vessel.bottom - vessel.top)) * tankRows);
+                return last + 7 + Math.floor(((y - vessel.top) / (vessel.bottom - vessel.top)) * tankRows);
               }
               if (Math.hypot(x - compressor.x, y - compressor.y) < compressor.scale * compressor.housing) {
                 return last + 3;
@@ -187,24 +220,45 @@ export async function createHeatPumpAdapter(
               if (Math.abs(y - middle) < coil.half && piece >= 0 && piece < pieces) {
                 return 2 + (above ? 0 : pieces) + piece;
               }
+              if (branch) {
+                // Its double pipe and the liquid behind that, and its pipe to the compressor.
+                const { jacket, pipe: level, down, half } = injection,
+                  beside = Math.abs(x - valve.x) - jacket.inside;
+                if (above && y > jacket.top && Math.abs(x - valve.x) < jacket.half + jacket.wall) {
+                  return last + (y > jacket.bottom || beside < 0 ? 4 : 5);
+                }
+                if (
+                  (Math.abs(y - level) < half + injection.wall && x > valve.x && x < down) ||
+                  (Math.abs(x - down) < half + injection.wall && y > level && above)
+                ) {
+                  return last + 6;
+                }
+              }
               if (reaches && along(valve.x)) {
                 return 2 + 2 * pieces + (above ? 0 : 1);
               }
-              if (x > fourWay.left && x < fourWay.right && y > fourWay.top && y < fourWay.bottom) {
+              if (
+                !straight &&
+                x > fourWay.left &&
+                x < fourWay.right &&
+                y > fourWay.top &&
+                y < fourWay.bottom
+              ) {
                 return last + 1;
               }
-              if (x > coil.right && level && x < (above ? fourWay.upper : fourWay.lower) + pipe.low) {
+              if (x > coil.right && level && x < (above ? fourWay.upper : down) + pipe.low) {
                 return 2 + 2 * pieces + (above ? 2 : 3);
               }
-              if (y > upper && y < fourWay.top && along(fourWay.upper)) {
+              if (y > upper && y < (straight ? compressor.y : fourWay.top) && along(fourWay.upper)) {
                 return 4 + 2 * pieces;
               }
-              if (y > fourWay.bottom && y < lower && along(fourWay.lower)) {
+              if (y > (straight ? compressor.y : fourWay.bottom) && y < lower && along(down)) {
                 return 5 + 2 * pieces;
               }
               if (
-                (x > separator.left && x < separator.right && y > separator.top && y < separator.bottom) ||
-                (y > fourWay.bottom && y < separator.top && (along(fourWay.back) || along(fourWay.upper)))
+                !straight &&
+                ((x > separator.left && x < separator.right && y > separator.top && y < separator.bottom) ||
+                  (y > fourWay.bottom && y < separator.top && (along(fourWay.back) || along(fourWay.upper))))
               ) {
                 return last + (along(fourWay.upper) && y < compressor.y ? 1 : 2);
               }
@@ -253,6 +307,13 @@ export async function createHeatPumpAdapter(
       discharge.temperature,
       evaporator.pipes.compressor.temperature,
       state.reading.metal,
+      ...(branch
+        ? [
+            propaneAt(condenser.pressure, beforeValve).temperature,
+            branch.boiling,
+            branch.boiling + Math.max(0, branch.superheat),
+          ]
+        : [0, 0, 0]),
       ...(state.tank
         ? Array.from(
             { length: tankRows },
@@ -294,9 +355,13 @@ export async function createHeatPumpAdapter(
     fits: (next) => next.grid.solver === 'heat-pump',
     update(next) {
       alive();
-      const filled = tanked(current);
+      const filled = tanked(current),
+        other = current.grid.params.simple !== next.grid.params.simple;
       current = next;
-      if (!filled && tanked(next)) {
+      if (other) {
+        // The simple machine and the full one are two: the other stands there running.
+        begin();
+      } else if (!filled && tanked(next)) {
         tank.fill();
       }
     },
@@ -326,7 +391,11 @@ export async function createHeatPumpAdapter(
       owed -= taken * slice;
       steps += taken;
       if (taken) {
+        without = injects() ? (without ?? structuredClone(circuit)) : undefined;
         runCircuit(circuit, settings(), taken * slice);
+        if (without) {
+          runCircuit(without, { ...settings(), injection: 0 }, taken * slice);
+        }
       }
       if (tanked(current)) {
         const { reading } = read(),

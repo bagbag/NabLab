@@ -74,8 +74,16 @@ export const gasPlaces = {
 } as const;
 const { suction, behind, ahead, pressed, pocket } = gasPlaces;
 
-/** Whether a place lies in one of the pipes, in the separator or in the four-way valve, past the compressor. */
-function pipeAt(x: number, y: number, cup: number, surface: number) {
+/** Whether a place lies in one of the pipes, in the separator or in the four-way valve, past the compressor. Without a `surface` of liquid both pipes run straight. */
+function pipeAt(x: number, y: number, cup: number, surface: number | undefined) {
+  if (surface === undefined) {
+    const half = y > 0 ? pipes.halfLow : pipes.halfHigh;
+    return Math.abs(x - pipes.x) < half - near && y < pipes.turns - near && y > valveRoom.ends + near
+      ? y > 0
+        ? suction
+        : pressed
+      : undefined;
+  }
   const low = pipes.halfLow - near;
   if (x > halfway || y > 0) {
     const off =
@@ -313,7 +321,7 @@ export function placeAt(
   y: number,
   turn: number,
   cup: number,
-  surface: number,
+  surface: number | undefined,
 ) {
   const { wall, inside } = kinds[kind],
     // The piston's rooms end at a height, the others all round.

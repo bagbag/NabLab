@@ -172,12 +172,12 @@ test('the wide Scene Browser explains Look choices and keeps random selection vi
   await shelves.getByRole('button', { name: /^Wi-Fi/ }).click();
   const noSim = browser.getByRole('button', { name: /^Two routers and dead spots/ });
   await expect(noSim).toBeVisible();
-  await expect(noSim.getByText('SIM', { exact: true })).toHaveCount(0);
+  await expect(noSim.getByText('SIMULATED', { exact: true })).toHaveCount(0);
   await noSim.click();
   await expect(detail.getByText('Waves and light › Wi-Fi')).toBeVisible();
   await search.fill('router in open space');
   const sim = browser.getByRole('button', { name: /^Router in open space/ });
-  await expect(sim.getByText('SIM', { exact: true })).toBeVisible();
+  await expect(sim.getByText('SIMULATED', { exact: true })).toBeVisible();
   await search.fill('wind tunnel');
   await expect(detail.getByText('Try this.')).toBeVisible();
   await expect(detail.getByText(/recommended Look|views with their Looks/)).toBeVisible();
@@ -220,7 +220,7 @@ test('Bad scenes and variants leave the shelves but stay one search or button aw
   await expect(card('quantum-trap')).toHaveCount(0);
   await shelves.getByRole('button', { name: /^Bad/ }).click();
   await expect(card('quantum-trap')).toBeVisible();
-  await shelves.getByRole('button', { name: /^Quantum grid/ }).click();
+  await shelves.getByRole('button', { name: /^Quantum/ }).click();
   await expect(browser.locator('[data-scene-card]')).toHaveCount(1);
 
   await search.fill('packet in a trap');

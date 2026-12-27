@@ -15,7 +15,7 @@ import {
 import { flybySystem, planFlyby } from '../model/flyby';
 import { loopVerticesValid, maxLoopVertices, type LoopProbe } from '../model/loop-probe';
 import { onMagnetTable } from '../model/magnet-scenes';
-import { microphoneMove, microphoneOf, microphonePlaced } from '../model/microphone-object';
+import { microphoneLabel, microphoneMove, microphoneOf, microphonePlaced } from '../model/microphone-object';
 import { isQuakeOrigin } from '../model/quake-ground';
 import { typeOf } from '../model/quantity';
 import type { ProbePoint } from '../model/scalar-probes';
@@ -44,6 +44,7 @@ import { ContextPopover } from './context-popover';
 import { CursorReadout } from './cursor-readout';
 import { radioStrengthOutputs } from './emitter-skin';
 import { StageOcclusionContext } from './explorer-shell';
+import { FaultInstrument } from './fault-instrument';
 import { publishedViewOutput } from './field-probe-plan';
 import { FlybyInstrument } from './flyby-instrument';
 import { grabFlybyStart, planFlybySkin } from './flyby-skin';
@@ -116,6 +117,7 @@ import { stirredBowl, VesselInstrument } from './vessel-instrument';
 import { planWaterLens } from './water-lens-skin';
 import { WindInstruments } from './wind-instruments';
 import { windTunnelGrid } from './wind-skin';
+import { WineInstrument, shownWine } from './wine-instrument';
 
 /** Radians a tilted picture turns per CSS pixel the hand moves. */
 const turnPerCss = 0.006;
@@ -526,6 +528,7 @@ export function CanvasStage({
   const towers = wipe ? undefined : shownTowers(presentationObjects?.enabled.get(shownView.subject.object));
   const tree = wipe ? undefined : shownTree(presentationObjects?.enabled.get(shownView.subject.object));
   const sand = wipe ? undefined : shownSand(presentationObjects?.enabled.get(shownView.subject.object));
+  const wine = wipe ? undefined : shownWine(presentationObjects?.enabled.get(shownView.subject.object));
   const plastic = wipe ? undefined : shownPlastic(presentationObjects?.enabled.get(shownView.subject.object));
   const circuit = wipe ? undefined : shownCircuit(presentationObjects?.enabled.get(shownView.subject.object));
   const bowl = wipe ? undefined : stirredBowl(presentationObjects?.enabled.get(shownView.subject.object));
@@ -533,6 +536,7 @@ export function CanvasStage({
     valley = shownNode?.kind === 'grid' && shownNode.grid.solver === 'sound',
     glass = shownNode?.kind === 'grid' && shownNode.grid.solver === 'glass',
     building = shownNode?.kind === 'grid' && shownNode.grid.solver === 'building',
+    plates = shownNode?.kind === 'grid' && shownNode.grid.solver === 'fault',
     rain = shownNode?.kind === 'grid' && shownNode.grid.solver === 'rain' ? shownNode : undefined,
     air =
       shownNode?.kind === 'grid' && (airKind(shownNode.appearance) || shownNode.grid.solver === 'gas')
@@ -1625,8 +1629,10 @@ export function CanvasStage({
           ghost.value = null;
           return;
         }
-        const workspace = controller.workspace.value;
-        if (workspace.tool === 'edit' && (event.target === event.currentTarget || event.target === canvas)) {
+        const workspace = controller.workspace.value,
+          bare = event.target === event.currentTarget || event.target === canvas,
+          onMicrophone = event.target instanceof Element && !!event.target.closest('[data-microphone]');
+        if (workspace.tool === 'edit' && (bare || onMicrophone)) {
           event.currentTarget.focus({ preventScroll: true });
         }
         type Pointer = {
@@ -1841,8 +1847,8 @@ export function CanvasStage({
             !event.ctrlKey &&
             !event.metaKey &&
             !spatialGestureOwner.current &&
-            (event.target === event.currentTarget || event.target === canvas)
-              ? stageGrab(css)
+            (bare || onMicrophone)
+              ? stageGrab(css, onMicrophone ? microphone?.id : undefined)
               : undefined;
           if (grab) {
             controller.finishGlideForCameraInput();
@@ -1862,7 +1868,7 @@ export function CanvasStage({
             gesture.current?.kind === 'pan' &&
             event.button === 0 &&
             !(event.altKey || event.ctrlKey || event.metaKey) &&
-            (event.target === event.currentTarget || event.target === canvas)
+            bare
           ) {
             gesture.current.click = { id: objectAt(css) };
             const world = viewCssToWorld(surfaceView, css);
@@ -2223,8 +2229,11 @@ export function CanvasStage({
           }
         } else if (active.kind === 'pan' && active.click) {
           const world = viewCssToWorld(active.view, active.css);
-          if ((city || valley || glass || building) && controller.dropByClick(surface, [world.x, world.y])) {
-            // A click among the buildings sets off a charge, one in the valley a strike, one on glass a blow.
+          if (
+            (city || valley || glass || wine || building || plates) &&
+            controller.dropByClick(surface, [world.x, world.y])
+          ) {
+            // A click among the buildings sets off a charge, one in the valley a strike, one on glass a blow, one on a wine glass a tap, one on a fault a jolt.
             clickDropped.current = true;
           } else if (active.click.id) {
             controller.selectObject(active.click.id);
@@ -2419,6 +2428,7 @@ export function CanvasStage({
           grid={towers}
           reading={presented.submitted.towers}
           hand={currentTool === 'pan'}
+          shown={presentedLook?.frame?.skinView}
           view={view}
         />
       )}
@@ -2440,6 +2450,12 @@ export function CanvasStage({
           view={view}
           {...presented.submitted.rain}
         />
+      )}
+      {view && wine && presented?.submitted.wine && (
+        <WineInstrument grid={wine} reading={presented.submitted.wine} view={view} />
+      )}
+      {view && presented?.submitted.fault && (
+        <FaultInstrument reading={presented.submitted.fault} shown={presentedLook?.frame?.skinView} />
       )}
       {view && plastic && presented?.submitted.plastic && (
         <PlasticInstrument
@@ -2466,7 +2482,7 @@ export function CanvasStage({
         <SceneMicrophone
           at={heardAt}
           size={microphone.frame.size}
-          city={city}
+          label={microphoneLabel(root, heardAt)}
           indoors={(presented?.submitted.hearing?.room?.room ?? 0) > 0.5}
           view={view}
         />

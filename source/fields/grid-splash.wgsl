@@ -149,7 +149,7 @@ fn splash_init(@builtin(global_invocation_id) id: vec3u) {
   }
 }
 
-// After a restart, the particles it did not place are spare. After a poke nothing was placed and all stay.
+// After a restart, the particles it did not place are spare.
 @compute @workgroup_size(64)
 fn splash_spare(@builtin(global_invocation_id) id: vec3u) {
   if (id.x >= gp.count || atomicLoad(&gp_data[sp_word(SORTED_OUT)]) != 0u) { return; }

@@ -6,7 +6,7 @@ import { scalarObjectDefaults, type ShapeProducer } from './scalar-document';
 import type { ScenePlay } from './scene-play';
 import type { ObjectAppearance } from './scene-presentation';
 
-const windGroup = 'Lattice Boltzmann grid';
+const windGroup = 'Wind and liquids';
 export const windSceneCatalogue = [
   {
     id: 'grid-lbm-wind-tunnel',

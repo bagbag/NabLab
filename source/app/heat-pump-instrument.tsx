@@ -13,6 +13,7 @@ import {
   diagramPlace,
   heatColour,
   heatTank,
+  joins,
   mistakeTexts,
   partSentence,
   passes,
@@ -39,7 +40,20 @@ export const shownCircuit = (object: FieldObjectDefinition | undefined): GridFie
     ? object
     : undefined;
 
-const { coil, upper, lower, valve, compressor, fourWay, separator, water, casing, bottle, tank } = cutaway,
+const {
+    coil,
+    upper,
+    lower,
+    valve,
+    compressor,
+    fourWay,
+    separator,
+    water,
+    casing,
+    bottle,
+    tank,
+    injection: branchPipes,
+  } = cutaway,
   // A full bottle holds a little more than fits into the machine.
   { mostCharge } = heatPumpMachine,
   bottleHolds = mostCharge + 0.05,
@@ -98,11 +112,11 @@ const DiagramGround = memo(({ named }: { named: boolean }) => (
         <text x={diagram.wide - 12} y={diagram.high - 34} text-anchor='end'>
           gas
         </text>
+        <text x={280} y={diagram.high - 34} text-anchor='middle'>
+          liquid and gas
+        </text>
       </>
     )}
-    <text x={280} y={diagram.high - 34} text-anchor='middle'>
-      liquid and gas
-    </text>
   </>
 ));
 
@@ -192,13 +206,13 @@ function Curve({
     passingLine = line(passing),
     names: readonly (readonly [from: number, to: number, name: string])[] = warmSide
       ? [
-          [0, wet, `subcooled ${Math.round(reading.subcooling)} K`],
+          [0, wet, reading.straight ? '' : `subcooled ${Math.round(reading.subcooling)} K`],
           [wet, dry, 'propane turns liquid'],
           [dry, 1, 'gas cools'],
         ]
       : [
           [wet, dry, 'propane boils'],
-          [dry, 1, `superheated ${Math.round(reading.superheat)} K`],
+          [dry, 1, reading.straight ? '' : `superheated ${Math.round(reading.superheat)} K`],
         ],
     last = passing.at(-1)!,
     leaves = above ? reading.leaving.indoor : reading.leaving.outdoor,
@@ -270,6 +284,7 @@ function Indicator({ state: { reading, indicator: drawn } }: { state: PumpState 
     { high } = diagram,
     [low, most] = [reading.evaporator.pressure, reading.condenser.pressure],
     turbo = reading.compressor === 'turbo',
+    middle = reading.injection?.pressure,
     peak = Math.max(...drawn.line.map(([, bar]) => bar), 0),
     // In steps, so that the scale stands still from turn to turn.
     ends = Math.max(1.5 * most, 2 * low, (Math.ceil((4 * peak) / most) / 4) * most),
@@ -314,7 +329,7 @@ function Indicator({ state: { reading, indicator: drawn } }: { state: PumpState 
               {/* Where the line does not run. */}
               <text
                 x={turbo && k ? left + 6 : wide - right}
-                y={k ? y - 7 : y + 24}
+                y={k ? y - 7 : y + 29}
                 text-anchor={turbo && k ? 'start' : 'end'}
               >
                 {bar.toFixed(1)} bar
@@ -323,6 +338,25 @@ function Indicator({ state: { reading, indicator: drawn } }: { state: PumpState 
           )
         );
       })}
+      {middle && most > 1.1 * middle && (
+        <g>
+          <line
+            x1={left}
+            x2={wide - right}
+            y1={at([0, middle]).y}
+            y2={at([0, middle]).y}
+            style={{ stroke: pressureColour(middle) }}
+          />
+          <text
+            x={wide - right}
+            // Under its line where the high pressure's is close above it.
+            y={at([0, middle]).y + (at([0, middle]).y - at([0, most]).y < 34 ? 24 : -7)}
+            text-anchor='end'
+          >
+            {middle.toFixed(1)} bar
+          </text>
+        </g>
+      )}
       {!turbo && drawn.line.length > 0 && most > 1.3 * low && (
         <polyline class='pump-ideal' points={ideal.map(place).join(' ')} />
       )}
@@ -363,13 +397,15 @@ export function HeatPumpInstrument({
     held = useRef<{ y: number; from: number } | undefined>(undefined);
   const { reading, speed, turn, mistake, drop, indoors, propane, filling } = state,
     { params } = grid.grid,
-    { heating, condenser, evaporator, suction, discharge, beforeValve } = reading,
+    { heating, condenser, evaporator, suction, discharge, beforeValve, injection, straight } = reading,
+    // Counted like the machine's own, so that the numbers beside each other agree.
+    without = state.without && pumpBalance(state.without),
     size = grid.frame.size * view.pixelsPerWorld,
     stage = stageOf(indoors),
     unit = size / stage.width,
     middle = viewWorldToCss(view, grid.frame),
-    // While the tap runs, that is what to look at.
-    part = pointed.value ?? (state.tank?.open ? 'tank' : drop.part),
+    // While the tap runs, or the injection, that is what to look at.
+    part = pointed.value ?? (state.tank?.open ? 'tank' : without ? 'injection' : drop.part),
     { warm, cold } = passes(state),
     wet = indoors !== 'air',
     wrong = mistake && mistakeTexts[mistake],
@@ -451,7 +487,16 @@ export function HeatPumpInstrument({
       x2: corners[to].x,
       y2: corners[to].y,
     }),
-    drawn = dot(drop.enthalpy, drop.pressure);
+    drawn = dot(drop.enthalpy, drop.pressure),
+    // Where the branch's gas joins what the compressor has squeezed so far.
+    joined = joins(reading),
+    branch = injection &&
+      joined && {
+        leaves: dot(injection.outlet, condenser.pressure),
+        boils: dot(injection.outlet, injection.pressure),
+        before: dot(joined.before, injection.pressure),
+        after: dot(joined.after, injection.pressure),
+      };
   // The compressor's speed on an arc round its left side.
   const arc = useMemo(() => {
     const at = (share: number) => {
@@ -545,24 +590,41 @@ export function HeatPumpInstrument({
           cy={compressor.y}
           r={compressor.scale * compressor.housing + 4}
         />
-        <rect
-          data-lit={turn && true}
-          x={fourWay.left - 14}
-          y={fourWay.top - 14}
-          width={fourWay.right - fourWay.left + 28}
-          height={fourWay.bottom - fourWay.top + 28}
-          rx={12}
-        />
-        <rect
-          data-hand={hand || undefined}
-          {...point('separator')}
-          data-lit={lit('separator') || wrong?.[0] === 'separator' || undefined}
-          x={separator.left - 12}
-          y={separator.top - 12}
-          width={separator.right - separator.left + 24}
-          height={separator.bottom - separator.top + 24}
-          rx={16}
-        />
+        {!straight && (
+          <>
+            <rect
+              data-lit={turn && true}
+              x={fourWay.left - 14}
+              y={fourWay.top - 14}
+              width={fourWay.right - fourWay.left + 28}
+              height={fourWay.bottom - fourWay.top + 28}
+              rx={12}
+            />
+            <rect
+              data-hand={hand || undefined}
+              {...point('separator')}
+              data-lit={lit('separator') || wrong?.[0] === 'separator' || undefined}
+              x={separator.left - 12}
+              y={separator.top - 12}
+              width={separator.right - separator.left + 24}
+              height={separator.bottom - separator.top + 24}
+              rx={16}
+            />
+          </>
+        )}
+        {injection && (
+          <rect
+            data-hand={hand || undefined}
+            {...point('injection')}
+            // It is what is told of while nothing is pointed at: no frame then.
+            data-lit={pointed.value === 'injection' || undefined}
+            x={branchPipes.feed - 18}
+            y={branchPipes.tee - 16}
+            width={valve.x + branchPipes.jacket.half + 12 - branchPipes.feed + 18}
+            height={branchPipes.jacket.bottom - branchPipes.tee + 24}
+            rx={12}
+          />
+        )}
         {state.tank && (
           <rect
             data-hand={hand || undefined}
@@ -575,31 +637,33 @@ export function HeatPumpInstrument({
           />
         )}
         <path class='pump-arc' d={arc.whole} />
-        <g class='pump-bottle' data-lit={lit('bottle')} data-flows={flows}>
-          <path
-            class='pump-hose'
-            d={`M ${bottle.x} ${bottle.y - bottle.high - 8} V ${bottle.port} H ${valve.x + 22}`}
-          />
-          <rect
-            x={bottle.x - bottle.half}
-            y={bottle.y - bottle.high}
-            width={2 * bottle.half}
-            height={bottle.high}
-            rx={11}
-          />
-          <rect
-            class='pump-content'
-            x={bottle.x - bottle.half + 4}
-            y={bottle.y - 4 - inBottle}
-            width={2 * bottle.half - 8}
-            height={inBottle}
-            rx={4}
-          />
-          <rect x={bottle.x - 6} y={bottle.y - bottle.high - 10} width={12} height={11} rx={2} />
-          <text x={bottle.x} y={bottle.y + 18} text-anchor='middle' data-pump-propane>
-            {propane.toFixed(2)} kg
-          </text>
-        </g>
+        {!straight && (
+          <g class='pump-bottle' data-lit={lit('bottle')} data-flows={flows}>
+            <path
+              class='pump-hose'
+              d={`M ${bottle.x} ${bottle.y - bottle.high - 8} V ${bottle.port} H ${valve.x + 22}`}
+            />
+            <rect
+              x={bottle.x - bottle.half}
+              y={bottle.y - bottle.high}
+              width={2 * bottle.half}
+              height={bottle.high}
+              rx={11}
+            />
+            <rect
+              class='pump-content'
+              x={bottle.x - bottle.half + 4}
+              y={bottle.y - 4 - inBottle}
+              width={2 * bottle.half - 8}
+              height={inBottle}
+              rx={4}
+            />
+            <rect x={bottle.x - 6} y={bottle.y - bottle.high - 10} width={12} height={11} rx={2} />
+            <text x={bottle.x} y={bottle.y + 18} text-anchor='middle' data-pump-propane>
+              {propane.toFixed(2)} kg
+            </text>
+          </g>
+        )}
         {turning > 0.004 && (
           <path
             class='pump-arc'
@@ -632,7 +696,7 @@ export function HeatPumpInstrument({
           wrong={warns && wrong[0] === of}
         >
           {of === 'valve' && itself('auto', 'Valve sets itself')}
-          {of === 'valve' && params.auto > 0 && (
+          {of === 'valve' && params.auto > 0 && !straight && (
             <span class='pump-holds' title={holdsTitle}>
               {warmer(-1, '−')} {Math.round(params.superheat)} K {warmer(1, '+')}
             </span>
@@ -644,18 +708,24 @@ export function HeatPumpInstrument({
         <output data-pump-electric>{kilowatts(electric)}</output>
         <span>
           electricity
-          {electric > 0 && !tight && (
+          {electric > 0 && !tight && !straight && (
             <small>
               {(electric - drive).toFixed(2)} of it for {wet ? 'fan, pump' : 'fans'} and control
             </small>
           )}
         </span>
       </p>
-      <p class='pump-heat' style={{ '--x': coil.right - 10, '--y': 334 }}>
+      <p class='pump-heat' style={{ '--x': coil.right - 10, '--y': tight && without ? 312 : 334 }}>
         <output data-pump-out={heating || undefined} data-pump-in={!heating || undefined}>
           {kilowatts(Math.abs(house))}
         </output>{' '}
         {house < 0 ? 'out of' : 'into'} the {wet ? 'water' : 'room'}
+        {without && without.out > 0.1 && (
+          <small>
+            <output data-pump-gain>{Math.round(100 * (out / without.out - 1))} %</output> more by injection
+            {!tight && `, ${kilowatts(without.out)} without`}
+          </small>
+        )}
       </p>
       <p class='pump-heat' style={{ '--x': coil.right - 10, '--y': 638 }}>
         <output data-pump-in={heating || undefined} data-pump-out={!heating || undefined}>
@@ -684,9 +754,11 @@ export function HeatPumpInstrument({
               ? 'It counts again once it runs the other way.'
               : state.tank && counts && !settled
                 ? `${keeps > 0 ? 'Its metal stores' : 'Its metal gives back'} ${kilowatts(Math.abs(keeps))} meanwhile`
-                : ideal
-                  ? `Best possible at these temperatures: ${ideal.toFixed(1)}`
-                  : `No hill to climb: it is as ${heating ? 'warm' : 'cold'} outside.`}
+                : without && counts
+                  ? `Without injection: ${(state.tank ? without.lasting : without.efficiency).toFixed(1)}`
+                  : ideal
+                    ? `Best possible at these temperatures: ${ideal.toFixed(1)}`
+                    : `No hill to climb: it is as ${heating ? 'warm' : 'cold'} outside.`}
           </small>
         </span>
       </p>
@@ -721,17 +793,49 @@ export function HeatPumpInstrument({
               }
               {...point(of)}
             >
-              <line {...way(from, to)} />
+              {of === 'compressor' && branch ? (
+                <polyline
+                  points={[corners[from], branch.before, branch.after, corners[to]]
+                    .map(({ x, y }) => `${x},${y}`)
+                    .join(' ')}
+                />
+              ) : (
+                <line {...way(from, to)} />
+              )}
               <line class='pump-reach' {...way(from, to)} />
             </g>
           ))}
+          {branch && injection && (
+            <g
+              class='pump-way'
+              data-part='injection'
+              {...point('injection')}
+              style={{ '--way': pressureColour(injection.pressure) }}
+            >
+              <polyline
+                points={[branch.leaves, branch.boils, branch.after].map(({ x, y }) => `${x},${y}`).join(' ')}
+              />
+              {branch.boils.y - branch.leaves.y > 34 && (
+                <text x={(branch.boils.x + branch.after.x) / 2} y={branch.boils.y - 7} text-anchor='middle'>
+                  injected at {injection.pressure.toFixed(1)} bar
+                </text>
+              )}
+              <line
+                class='pump-reach'
+                x1={branch.boils.x}
+                y1={branch.boils.y}
+                x2={branch.after.x}
+                y2={branch.after.y}
+              />
+            </g>
+          )}
           {/* What lies beside the dome: the liquid colder than its boiling point, the gas warmer. */}
           {(
             [
               [
                 'subcooled',
                 reading.subcooling,
-                beforeValve,
+                injection?.outlet ?? beforeValve,
                 boilingPoint(condenser.boiling).liquid,
                 condenser,
               ],
@@ -752,13 +856,15 @@ export function HeatPumpInstrument({
               kelvin > 0.5 && (
                 <g key={what} class='pump-beside'>
                   <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} />
-                  <text
-                    x={liquid ? b.x - 4 : before ? a.x - 12 : a.x + 4}
-                    y={liquid ? a.y - 10 : a.y + 22}
-                    text-anchor={before ? 'end' : 'start'}
-                  >
-                    {what} {Math.round(kelvin)} K
-                  </text>
+                  {!straight && (
+                    <text
+                      x={liquid ? b.x - 4 : before ? a.x - 12 : a.x + 4}
+                      y={liquid ? a.y - 10 : a.y + 22}
+                      text-anchor={before ? 'end' : 'start'}
+                    >
+                      {what} {Math.round(kelvin)} K
+                    </text>
+                  )}
                 </g>
               )
             );
@@ -875,30 +981,32 @@ export function HeatPumpInstrument({
               ),
             )}
           />
-          <div
-            class='pump-grip'
-            title='Drag up for more propane, down for less'
-            data-pump-grip='bottle'
-            style={{
-              '--x': bottle.x - 22,
-              '--y': bottle.y - bottle.high - 12,
-              '--w': 44,
-              '--h': bottle.high + 34,
-            }}
-            {...grip('bottle', 'Propane', params.filling, (from, up) =>
-              ask(
-                [
-                  set(
-                    'filling',
-                    Math.round(100 * Math.max(leastCharge, Math.min(mostCharge, from + (0.6 * up) / 200))) /
-                      100,
-                  ),
-                ],
-                'filling',
-              ),
-            )}
-          />
-          {wet && (
+          {!straight && (
+            <div
+              class='pump-grip'
+              title='Drag up for more propane, down for less'
+              data-pump-grip='bottle'
+              style={{
+                '--x': bottle.x - 22,
+                '--y': bottle.y - bottle.high - 12,
+                '--w': 44,
+                '--h': bottle.high + 34,
+              }}
+              {...grip('bottle', 'Propane', params.filling, (from, up) =>
+                ask(
+                  [
+                    set(
+                      'filling',
+                      Math.round(100 * Math.max(leastCharge, Math.min(mostCharge, from + (0.6 * up) / 200))) /
+                        100,
+                    ),
+                  ],
+                  'filling',
+                ),
+              )}
+            />
+          )}
+          {wet && !straight && (
             <div
               class='pump-grip'
               title='Drag up for more water'

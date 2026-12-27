@@ -300,8 +300,9 @@ fn wood(low: vec4f, high: vec4f, load: vec4f, own: vec4f, k: u32) -> Wood {
   return wood(vec4f(start, a, thick), vec4f(tip, end, 0.12 * thick), load, vec4f(0.0, own.y * 90.0, 0.0, 2.0), k);
 }
 /** Wood as a clear model of itself, as in the other Forces views. It breaks at a load of 6 there. */
-fn seen_through(load: f32, step_: f32) -> vec3f {
-  return vec3f(0.13, 0.14, 0.16) + 0.85 * fringes(rounds_at(6.0 * load), min(6.0 * step_, 4.0));
+fn seen_through(load: f32) -> vec3f {
+  let rounds = rounds_at(6.0 * load);
+  return vec3f(0.13, 0.14, 0.16) + 0.85 * fringes(rounds, fwidth(rounds));
 }
 @fragment fn wood_fragment(in: Wood) -> @location(0) vec4f {
   let v = in.across;
@@ -333,7 +334,7 @@ fn seen_through(load: f32, step_: f32) -> vec3f {
     let thin = smoothstep(4.0, 1.5, in.half / pixel());
     let across = abs(in.load.x + bend * v);
     let most = abs(in.load.x) + abs(bend);
-    let c = seen_through(mix(across, 0.8 * most, thin), fwidth(across) * (1.0 - thin));
+    let c = seen_through(mix(across, 0.8 * most, thin));
     let round_ = mix(1.0, 0.72 + 0.28 * sqrt(max(0.0, 1.0 - v * v)), 1.0 - thin);
     return vec4f(light_of(c * round_) * cover, cover);
   }

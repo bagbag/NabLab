@@ -1,5 +1,6 @@
 import type { GridFieldObject } from '../model/field-document';
 import { gridLattice } from '../model/grid-field';
+import { metresIn } from '../model/microphone';
 import type { SceneHearing } from '../model/scene-hearing';
 import {
   breeze,
@@ -16,8 +17,9 @@ import {
   type Tree,
 } from '../model/tree';
 import { createDrift, type Drift } from '../model/tree-leaves';
-import { treeSite } from '../model/tree-scene';
-import { createTreeListener } from '../model/tree-sound';
+import { treeHeard, treeSite } from '../model/tree-scene';
+import { createTreeListener, treeListener } from '../model/tree-sound';
+import type { ViewPoint } from '../model/view-transform';
 import type { GridAdapter } from './grid-webgpu';
 import { createTreeAir } from './tree-air';
 import type { WebGpuContext } from './webgpu-context';
@@ -89,6 +91,7 @@ export async function createTreeAdapter(context: WebGpuContext, node: GridFieldO
     strongest = 0,
     pulled = -1,
     grab = { x: 0, y: 0 },
+    listener: ViewPoint = treeListener,
     tree!: Tree,
     storm!: ReturnType<typeof createStorm>,
     ends: TreeEnd[] = [],
@@ -183,11 +186,11 @@ export async function createTreeAdapter(context: WebGpuContext, node: GridFieldO
     if (tree.hand) {
       pulled = steps;
     }
-    for (const { what, y, thick } of tree.breaks.slice(before)) {
+    for (const { what, x, y, thick } of tree.breaks.slice(before)) {
       if (what !== 'branch' && what !== 'trunk') {
         continue;
       }
-      listen.breaks(thick);
+      listen.breaks(thick, { x, y });
       // What breaks as the tree comes down is no news.
       if (!down) {
         end(what === 'trunk' && y > treeBuild.low ? 'crown' : what, y);
@@ -195,8 +198,21 @@ export async function createTreeAdapter(context: WebGpuContext, node: GridFieldO
     }
     if (!down && Math.abs(plateTilt(tree)) > uproots) {
       end('roots', 0);
-      listen.breaks(0.5);
+      listen.breaks(0.5, { x: 0, y: 0 });
     }
+  };
+  /** The middle of the leaves that still hang on the tree. */
+  const crown = () => {
+    let all = 1e-6,
+      x = 0,
+      y = 0;
+    for (let i = 1; i < tree.count; i++) {
+      const leaf = tree.loose[i] ? 0 : tree.leaf[i];
+      all += leaf;
+      x += leaf * tree.x[i];
+      y += leaf * tree.y[i];
+    }
+    return { x: x / all, y: y / all };
   };
   const measure = (seconds: number) => {
     let branches = 0,
@@ -275,6 +291,9 @@ export async function createTreeAdapter(context: WebGpuContext, node: GridFieldO
     get tree() {
       return picture;
     },
+    hearFrom(at) {
+      listener = at ? metresIn(at, current.frame, treeHeard) : treeListener;
+    },
     fits: (next) => next.grid.solver === 'tree',
     update(next) {
       alive();
@@ -333,7 +352,7 @@ export async function createTreeAdapter(context: WebGpuContext, node: GridFieldO
         measure(passed);
         dark += ((blows ? 1 : 0) - dark) * (1 - Math.exp(-passed / 3));
         gone += passed * storm.at(10);
-        listen.hear(since, storm.at(10));
+        listen.hear(since, storm.at(10), crown(), listener);
         show();
       }
       gpu.queue.writeBuffer(outputs, 4 * offset, publish());

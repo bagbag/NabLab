@@ -87,7 +87,7 @@ describe('heat pump', () => {
             const room = k === 0 ? pipes.compressor : k > cells ? pipes.valve : volume / cells;
             return all + room * (propaneAt(pressure, each).density * each - 100 * pressure);
           }, sum),
-        separator.mass * separator.enthalpy - 100 * separator.pressure * heatPumpMachine.separator.volume,
+        separator!.mass * separator!.enthalpy - 100 * separator!.pressure * heatPumpMachine.separator.volume,
       );
     const pump = restingHeatPump(0, 22);
     expect(pump.metal).toBe(0);

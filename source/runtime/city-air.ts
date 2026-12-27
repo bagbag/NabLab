@@ -25,7 +25,7 @@ const wallsEvery = 2;
  * Steps of the gas in a city slice at most, as a charge bursts. Once the GPU has told how fast the wind and the sound along
  * both axes together run, it takes as many as that needs, with this much to spare: fewer than one where slices are short.
  */
-const burstSteps = 3,
+const burstSteps = 4,
   leastSteps = 0.5,
   spare = 1.05;
 /** Seconds that fog takes to form and to vanish, as in Blast wave (runtime/field-air.ts). */
@@ -75,6 +75,8 @@ export async function createCityAirKernels(context: WebGpuContext, constants: st
     state = layout([0, 'uniform'], [1, 'storage'], [6, 'storage']),
     piece = layout([0, 'uniform'], [1, 'read-only-storage'], [2, 'storage']),
     wall = layout([0, 'uniform'], [2, 'storage'], [3, 'storage']),
+    // What the pace tells, and how many groups of cells it lists for the step.
+    pace = layout([0, 'uniform'], [6, 'storage'], [9, 'storage'], [10, 'storage']),
     show = layout([0, 'uniform'], [5, { storageTexture: { format: 'rgba16float' } }], [6, 'storage']),
     picture = layout(
       [0, 'uniform'],
@@ -83,7 +85,7 @@ export async function createCityAirKernels(context: WebGpuContext, constants: st
       [8, 'storage'],
     ),
     layouts: Record<Kernel, GPUBindGroupLayout[]> = {
-      air_pace: [gas, show],
+      air_pace: [gas, pace],
       air_step: [gas, show],
       air_cover: [state, piece],
       air_walls: [state, wall],
@@ -115,7 +117,7 @@ export async function createCityAirKernels(context: WebGpuContext, constants: st
     ) as Record<Kernel, GPUComputePipeline>;
   };
   const [coarse, fine] = await Promise.all([made(0.5), made(0.25)]);
-  return { gas, state, piece, wall, show, picture, pipelines: { 1: coarse, 2: fine } };
+  return { gas, state, piece, wall, pace, show, picture, pipelines: { 1: coarse, 2: fine } };
 }
 export type CityAirKernels = Awaited<ReturnType<typeof createCityAirKernels>>;
 
@@ -127,6 +129,7 @@ export function createCityAir(
   cells: ReturnType<typeof cityCells>,
 ) {
   const count = cells[0] * cells[1],
+    groups = count / 64,
     owned: (GPUBuffer | GPUTexture)[] = [],
     buffer = (size: number, usage = 0x80 | 0x08) => {
       const made = gpu.createBuffer({ size, usage });
@@ -136,11 +139,15 @@ export function createCityAir(
     gasParams = buffer(80, 0x40 | 0x08),
     params = buffer(64, 0x40 | 0x08),
     // Behind the cells, how awake each group of them is.
-    states = [0, 1].map(() => buffer(16 * count + count / 16)),
+    states = [0, 1].map(() => buffer(16 * count + 4 * groups)),
     walls = buffer(4 * count),
     cover = buffer(4 * count),
     fog = buffer(4 * count),
-    haste = buffer(16),
+    // The words of the pace, then the groups of cells the next step works on, and for each group whether it is one of them.
+    haste = buffer(16 + 8 * groups),
+    // How many those are, for the steps from the first state to the second and back.
+    worked = [0, 1].map(() => buffer(12, 0x80 | 0x08 | 0x100)),
+    everywhere = Uint32Array.from({ length: 2 * groups }, (_, k) => (k < groups ? k : 1)),
     status = buffer(4),
     [shown, look] = [0, 1].map(() =>
       gpu.createTexture({ size: [...cells], format: 'rgba16float', usage: 0x01 | 0x04 | 0x08 | 0x10 }),
@@ -163,6 +170,9 @@ export function createCityAir(
     stateGroups = states.map((state) => bindTo(set.state, [0, gasParams], [1, state], [6, haste])),
     wallGroup = bindTo(set.wall, [0, params], [2, cover], [3, walls]),
     showGroup = bindTo(set.show, [0, params], [5, view], [6, tally]),
+    paceGroups = worked.map((own, k) =>
+      bindTo(set.pace, [0, params], [6, tally], [9, own], [10, worked[1 - k]]),
+    ),
     lookGroup = bindTo(set.picture, [0, params], [4, view], [7, lookView], [8, fog]);
   let now = 0,
     until = -1,
@@ -237,6 +247,11 @@ export function createCityAir(
         ]);
         new Uint32Array(bytes)[7] = bound.count;
         gpu.queue.writeBuffer(params, 0, bytes);
+        // The charge may lie in air at rest, whose walls are out of date: once they are renewed everywhere.
+        gpu.queue.writeBuffer(haste, 16, everywhere);
+        worked.forEach((own, k) =>
+          gpu.queue.writeBuffer(own, 0, new Uint32Array([k === now ? 0 : groups, 1, 1])),
+        );
         until = time + airSeconds;
         since = time;
         fastest = undefined;
@@ -264,22 +279,28 @@ export function createCityAir(
     },
     /** One slice of the city, the `taken`th. */
     run(pass: GPUComputePassEncoder, taken: number) {
-      const go = (name: Kernel, groups: readonly GPUBindGroup[], x = cells[0] / 8, y = cells[1] / 8) => {
+      const go = (name: Kernel, binds: readonly GPUBindGroup[], over: number | GPUBuffer | 'all') => {
         pass.setPipeline(set.pipelines[bound.split][name]);
-        groups.forEach((group, k) => pass.setBindGroup(k, group));
-        pass.dispatchWorkgroups(x, y);
+        binds.forEach((group, k) => pass.setBindGroup(k, group));
+        if (over === 'all') {
+          pass.dispatchWorkgroups(cells[0] / 8, cells[1] / 8);
+        } else if (typeof over === 'number') {
+          pass.dispatchWorkgroups(over);
+        } else {
+          pass.dispatchWorkgroupsIndirect(over, 0);
+        }
       };
       if (due || taken % wallsEvery === 0) {
-        go('air_cover', [stateGroups[now], bound.group], Math.ceil(bound.count / 64), 1);
-        go('air_walls', [stateGroups[now], wallGroup]);
+        go('air_cover', [stateGroups[now], bound.group], Math.ceil(bound.count / 64));
+        go('air_walls', [stateGroups[now], wallGroup], worked[1 - now]);
       }
       if (due) {
-        go('air_charge', [gasGroups[now], showGroup]);
+        go('air_charge', [gasGroups[now], showGroup], 'all');
         due = false;
       }
       for (owed += steps; owed >= 1; owed--) {
-        go('air_pace', [gasGroups[now], showGroup], 1, 1);
-        go('air_step', [gasGroups[now], showGroup]);
+        go('air_pace', [gasGroups[now], paceGroups[now]], Math.ceil(groups / 64));
+        go('air_step', [gasGroups[now], showGroup], worked[now]);
         now = 1 - now;
       }
     },

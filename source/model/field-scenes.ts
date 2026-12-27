@@ -28,6 +28,7 @@ import { createCrystalScene, crystalScenePresets, type CrystalSceneId } from './
 import { directionalCouplerIds, directionalCouplerSceneId } from './directional-coupler';
 import { districtScene, districtSceneId } from './district-scene';
 import { defaultEmitterDetail, openSpaceSpeed } from './emitter';
+import { faultSceneCatalogue, faultSceneParts, type FaultSceneId } from './fault-scene';
 import {
   fieldDocumentVersion,
   type FieldDocument,
@@ -49,6 +50,7 @@ import {
   type ViewQuantities,
   type WorkspaceView,
 } from './field-workspace';
+import { fireMicrophone } from './fire-sound';
 import { jupiter, kmPerSecond } from './flyby';
 import { blastScene, blastSceneId } from './gas-blast-scene';
 import { boomMach, boomScene, boomSceneId } from './gas-boom-scene';
@@ -142,6 +144,7 @@ import { centimetres, floorLine } from './water-lens';
 import { splashScene, splashSceneCatalogue, type SplashSceneId } from './water-scenes';
 import { fibre, fibreBends, fibreGlass, slitRow, slitRowPieces } from './wave-shapes';
 import { windSceneCatalogue, windSceneParts, type WindSceneId } from './wind-scenes';
+import { wineSceneCatalogue, wineSceneParts, type WineSceneId } from './wine-scene';
 
 /** The room's air in world units: 16:9 with the floor's thickness below it. */
 const roomAir = { left: 0.5 - 8 / 9, right: 0.5 + 8 / 9, floor: 0.943 };
@@ -563,14 +566,14 @@ export const fieldScenePresets = [
   {
     id: 'grid-paint-wall',
     name: 'Paint a wave wall',
-    group: 'Wave grid',
+    group: 'Wave experiments',
     tryThis: 'Draw a wall across the waves with the brush.',
     play: { sliders: [waves('grid-paint-wall-emitters')], switches: [{ label: 'Wall', of: 'paint-wall' }] },
   },
   {
     id: 'grid-double-slit',
     name: 'Double slit in a wall',
-    group: 'Wave grid',
+    group: 'Wave experiments',
     tryThis: 'Drag the wall between the slits and watch the stripes move.',
     play: {
       sliders: [
@@ -591,7 +594,7 @@ export const fieldScenePresets = [
   {
     id: 'grid-glass-lens',
     name: 'Glass lens',
-    group: 'Wave grid',
+    group: 'Wave experiments',
     tryThis: 'Drag the lens and watch the bright spot follow.',
     play: {
       sliders: [
@@ -604,7 +607,7 @@ export const fieldScenePresets = [
   {
     id: 'grid-whispering-gallery',
     name: 'Whispering gallery',
-    group: 'Wave grid',
+    group: 'Wave experiments',
     description:
       'A source near the edge of a circular cavity excites a wave whose energy stays near the rim.',
     tryThis: 'Send a pulse and watch it run along the round wall.',
@@ -626,7 +629,7 @@ export const fieldScenePresets = [
   {
     id: 'grid-zone-plate',
     name: 'Zone plate',
-    group: 'Wave grid',
+    group: 'Wave experiments',
     description:
       'Record interference from the reference beam and a point source, then focus the reference beam with the recorded plate.',
     tryThis: 'Watch the rings gather the waves in one point.',
@@ -634,7 +637,7 @@ export const fieldScenePresets = [
   {
     id: 'grid-fibre',
     name: 'Glass fibre bend',
-    group: 'Wave grid',
+    group: 'Wave experiments',
     tryThis: 'Bend the fibre tighter and watch the light leak out.',
     play: {
       sliders: [
@@ -653,7 +656,7 @@ export const fieldScenePresets = [
   {
     id: 'grid-prism-gap-narrow',
     name: 'Prism tunneling · Narrow gap',
-    group: 'Wave grid',
+    group: 'Wave experiments',
     description: 'Light reflects inside the first prism. A nearby second prism picks up part of the pulse.',
     tryThis: 'Send a pulse and watch part of it jump the narrow gap between the two prisms.',
     play: {
@@ -674,7 +677,7 @@ export const fieldScenePresets = [
   {
     id: 'grid-prism-gap-wide',
     name: 'Prism tunneling · Wide gap',
-    group: 'Wave grid',
+    group: 'Wave experiments',
     description: 'The same light pulse meets a wider air gap and sends much less into the second prism.',
     tryThis: 'Send a pulse and watch the wide gap turn it back.',
     play: {
@@ -695,13 +698,13 @@ export const fieldScenePresets = [
   {
     id: directionalCouplerSceneId,
     name: 'Directional coupler',
-    group: 'Wave grid',
+    group: 'Wave experiments',
     tryThis: 'Change the close-section length and watch the detector shares at the two exits.',
   },
   {
     id: 'grid-sound-open-air',
     name: 'Sound in open air',
-    group: 'Wave grid',
+    group: 'Wave experiments',
     description:
       'A speaker sends a pulse with a 686 Hz peak through uniform air to a microphone half a metre away. At 343 m/s the trip takes 1.46 ms. This scene slows it to about one second, but you hear the sound at its real pitch as it passes the microphone.',
     tryThis: 'Watch the pulse arrive. Then drag the microphone or the speaker.',
@@ -722,7 +725,7 @@ export const fieldScenePresets = [
   {
     id: 'grid-sound-two-speakers',
     name: 'Two speakers in open air',
-    group: 'Wave grid',
+    group: 'Wave experiments',
     description:
       'Two 686 Hz speakers reinforce each other at the microphone, which starts equally far from both. Reverse one speaker and the pressure waves cancel where the distances are equal. The colors show relative mean-square pressure, and you hear what reaches the microphone at its real pitch.',
     tryThis: 'Drag the microphone over the dark lines. Then flip the right speaker.',
@@ -750,7 +753,7 @@ export const fieldScenePresets = [
     id: 'grid-optical-half-adder',
     fixed: ['optical-half-adder-emitters'],
     name: 'Optical half-adder',
-    group: 'Wave grid',
+    group: 'Wave experiments',
     tryThis: 'Switch the two inputs and watch where the light comes out.',
     play: { sliders: [lightColour('optical-half-adder-emitters', [2.6, 3.8])] },
   },
@@ -758,7 +761,7 @@ export const fieldScenePresets = [
     id: opticalTwoBitAdderSceneId,
     fixed: ['low', 'high', 'restored'].map((stage) => `${stage}-optical-half-adder-emitters`),
     name: 'Two-bit optoelectronic adder',
-    group: 'Wave grid',
+    group: 'Wave experiments',
     tryThis: 'Switch the inputs and watch the light add the two numbers.',
     play: {
       sliders: [
@@ -776,7 +779,7 @@ export const fieldScenePresets = [
   {
     id: 'grid-lensing',
     name: 'Gravitational lensing',
-    group: 'Wave grid',
+    group: 'Wave experiments',
     tryThis:
       'Drag the dark mass and watch the bright spot follow. This is an optical stand-in: denser glass bends the wave as gravity would.',
     play: {
@@ -789,7 +792,7 @@ export const fieldScenePresets = [
   {
     id: 'grid-lensing-point',
     name: 'Lensing a point source',
-    group: 'Wave grid',
+    group: 'Wave experiments',
     tryThis:
       'Drag the dark mass across the line to the star. An optical stand-in: denser glass bends the wave as gravity would.',
     play: {
@@ -802,7 +805,7 @@ export const fieldScenePresets = [
   {
     id: 'grid-lensing-binary',
     name: 'Lensing binary (optical analogy)',
-    group: 'Wave grid',
+    group: 'Wave experiments',
     tryThis:
       'Watch the bright bands swing as the two dark masses circle. An optical stand-in: denser glass bends the wave as gravity would.',
     play: {
@@ -828,7 +831,7 @@ export const fieldScenePresets = [
   {
     id: 'grid-slit-row',
     name: 'One slit to many',
-    group: 'Wave grid',
+    group: 'Wave experiments',
     description:
       'One slit fans the wave out, two draw stripes, and many weave a carpet: at twice the slit distance squared over the wavelength, the picture of the slits comes back.',
     tryThis: 'Add slits one by one and watch the fan turn into stripes, then into Talbot’s carpet.',
@@ -853,21 +856,21 @@ export const fieldScenePresets = [
   {
     id: 'grid-thin-film-bare',
     name: 'Thin film · Bare glass',
-    group: 'Wave grid',
+    group: 'Wave experiments',
     description: 'The incoming light and its reflection form bright and dark bands in front of bare glass.',
     tryThis: 'Watch the glass send part of the waves back.',
   },
   {
     id: 'grid-thin-film-coated',
     name: 'Thin film · Coated glass',
-    group: 'Wave grid',
+    group: 'Wave experiments',
     description: 'A quarter-wave coating makes the reflections from its two faces nearly cancel.',
     tryThis: 'Watch the coating swallow the waves the glass would send back.',
   },
   {
     id: 'grid-mach-zehnder',
     name: 'Mach–Zehnder interferometer',
-    group: 'Wave grid',
+    group: 'Wave experiments',
     description: 'Two equal light paths meet again. A phase plate changes which output is bright.',
     tryThis: 'Drag the glass plate up into the lower beam and watch the light change exits.',
     play: {
@@ -881,7 +884,7 @@ export const fieldScenePresets = [
   {
     id: machZehnderPhaseSwitchSceneId,
     name: 'Mach–Zehnder · Phase switch',
-    group: 'Wave grid',
+    group: 'Wave experiments',
     description:
       'Two coherent inputs feed the same interferometer. Their relative phase selects the bright exit.',
     tryThis: 'Flip one of the two beams and watch the light change exits.',
@@ -908,7 +911,7 @@ export const fieldScenePresets = [
       'room-glass',
     ],
     name: 'Room with an air conditioner',
-    group: 'Fluid grid',
+    group: 'Air and smoke',
     description:
       'Cold air sinks from the air conditioner while the radiator warms the room. Through the window, warm air leaves at the top and cooler air comes in below, or the other way round on a hot day. The radiator and the air conditioner are 3 times as strong as real ones, so that you can watch the temperature move.',
     tryThis:
@@ -946,9 +949,9 @@ export const fieldScenePresets = [
     id: 'grid-fluid-campfire',
     fixed: ['night-air'],
     name: 'Campfire',
-    group: 'Fluid grid',
+    group: 'Air and smoke',
     description: 'Hot air races up from the logs and drags the flames along until the night cools them away.',
-    tryThis: 'Drag a log aside and its flames go with it, or drag through the flames.',
+    tryThis: 'Drag a log and its flames go with it. Drag the microphone to the fire, or away from it.',
     play: {
       sliders: [
         { label: 'Fire', role: '@input:dyeSource.mapping.scale', range: [14, 80], ends: ['small', 'big'] },
@@ -960,7 +963,7 @@ export const fieldScenePresets = [
   {
     id: 'grid-heat-insulator',
     name: 'Heat round an insulator',
-    group: 'Reaction-diffusion grid',
+    group: 'Heat and patterns',
     tryThis: 'Drag the wall to open or close the gap for the heat.',
     play: {
       sliders: [
@@ -985,7 +988,7 @@ export const fieldScenePresets = [
   {
     id: 'grid-heat-contact',
     name: 'Heat between solids',
-    group: 'Reaction-diffusion grid',
+    group: 'Heat and patterns',
     tryThis: 'Drag the cold block away from the hot one, then bring it back.',
     play: {
       sliders: [
@@ -1004,7 +1007,7 @@ export const fieldScenePresets = [
   {
     id: 'grid-barkley-spiral',
     name: 'Spiral from a broken front',
-    group: 'Reaction-diffusion grid',
+    group: 'Heat and patterns',
     tryThis: 'Drag the front to curl a new spiral.',
     play: {
       sliders: [
@@ -1028,7 +1031,7 @@ export const fieldScenePresets = [
   {
     id: 'grid-gray-scott-coral',
     name: 'Gray-Scott coral',
-    group: 'Reaction-diffusion grid',
+    group: 'Heat and patterns',
     tryThis: 'Drag a seed to grow the coral from a new place.',
     play: {
       sliders: [
@@ -1040,7 +1043,7 @@ export const fieldScenePresets = [
   {
     id: 'grid-smoothlife-blobs',
     name: 'SmoothLife blobs',
-    group: 'Reaction-diffusion grid',
+    group: 'Heat and patterns',
     tryThis: 'Drag a blob to start new life in another place.',
     play: {
       sliders: [
@@ -1052,7 +1055,7 @@ export const fieldScenePresets = [
   {
     id: 'grid-oil-and-water',
     name: 'Slow separation',
-    group: 'Reaction-diffusion grid',
+    group: 'Heat and patterns',
     tryThis: 'Change the mix and watch it slowly come apart by itself, with nothing flowing.',
     play: {
       sliders: [
@@ -1066,7 +1069,7 @@ export const fieldScenePresets = [
   {
     id: 'grid-fluid-cylinder',
     name: 'Flow past a cylinder',
-    group: 'Fluid grid',
+    group: 'Air and smoke',
     tryThis: 'Drag the cylinder and watch its wake follow, or stir the flow yourself.',
     play: {
       sliders: [
@@ -1093,7 +1096,7 @@ export const fieldScenePresets = [
     id: 'grid-fluid-splitter',
     fixed: ['nozzle', 'inlet'],
     name: 'Smoke splitter',
-    group: 'Fluid grid',
+    group: 'Air and smoke',
     tryThis: 'Drag the gate across the fork to send the smoke the other way. Drag the smoke to stir it.',
     play: {
       sliders: [
@@ -1119,7 +1122,7 @@ export const fieldScenePresets = [
   {
     id: 'grid-fluid-heater',
     name: 'Heater in a box',
-    group: 'Fluid grid',
+    group: 'Air and smoke',
     tryThis: 'Drag the heater and watch the warm air rise from it, or stir the air yourself.',
     play: {
       sliders: [
@@ -1134,7 +1137,7 @@ export const fieldScenePresets = [
   {
     id: 'quantum-tunnel',
     name: 'Tunnelling through a barrier',
-    group: 'Quantum grid',
+    group: 'Quantum',
     tryThis: 'Send a wave, then lower the barrier and watch more of the next one slip through.',
     play: {
       events: [{ buttons: [{ label: 'Send a wave', event: startEvent }] }],
@@ -1155,7 +1158,7 @@ export const fieldScenePresets = [
   {
     id: 'quantum-double-slit',
     name: 'Double slit for a wave packet',
-    group: 'Quantum grid',
+    group: 'Quantum',
     tryThis: 'Send a wave. Drag the wall between the slits to send another.',
     play: {
       events: [{ buttons: [{ label: 'Send a wave', event: startEvent }] }],
@@ -1178,7 +1181,7 @@ export const fieldScenePresets = [
   {
     id: 'quantum-hits',
     name: 'Double slit one particle at a time',
-    group: 'Quantum grid',
+    group: 'Quantum',
     tryThis: 'Watch the dots build up stripes, one particle at a time.',
     play: {
       sliders: [
@@ -1198,14 +1201,14 @@ export const fieldScenePresets = [
   {
     id: 'quantum-trap',
     name: 'Packet in a trap',
-    group: 'Quantum grid',
+    group: 'Quantum',
     tryThis: 'Drag the trap to catch the packet off centre.',
   },
   {
     id: 'quantum-scars',
     fixed: ['stadium-wall'],
     name: 'Stadium scars',
-    group: 'Quantum grid',
+    group: 'Quantum',
     tryThis: 'Move the start and watch the wave trace another path.',
     play: {
       sliders: [
@@ -1230,7 +1233,7 @@ export const fieldScenePresets = [
   {
     id: 'quantum-flux-slit',
     name: 'Aharonov-Bohm double slit',
-    group: 'Quantum grid',
+    group: 'Quantum',
     tryThis: 'Send a wave, then turn up the hidden magnet and watch the stripes shift.',
     play: {
       events: [{ buttons: [{ label: 'Send a wave', event: startEvent }] }],
@@ -1249,7 +1252,7 @@ export const fieldScenePresets = [
   {
     id: 'spin-curie',
     name: 'Ising magnet through the Curie point',
-    group: 'Spin grid',
+    group: 'Atomic magnets',
     tryThis: 'Cool the magnet and watch it split into two camps.',
     play: {
       sliders: [
@@ -1268,7 +1271,7 @@ export const fieldScenePresets = [
   {
     id: 'spin-hysteresis',
     name: 'Hysteresis loop',
-    group: 'Spin grid',
+    group: 'Atomic magnets',
     tryThis: 'Watch the magnet flip late when the push changes sides.',
     play: {
       sliders: [
@@ -1288,7 +1291,7 @@ export const fieldScenePresets = [
     id: 'spin-kt',
     fixed: ['ramp-strip'],
     name: 'KT transition',
-    group: 'Spin grid',
+    group: 'Atomic magnets',
     tryThis: 'Compare the calm cold side with the noisy hot side.',
     play: {
       sliders: [
@@ -1308,7 +1311,7 @@ export const fieldScenePresets = [
     id: 'grid-gas-box',
     fixed: ['left-strip', 'wall-top', 'wall-bottom', 'gate'],
     name: 'Gas through a gap',
-    group: 'Gas grid',
+    group: 'Gas',
     description:
       'Atoms fill the left half of a box behind a shut gate. Open it and they fly through the gap, each by chance, until both sides push alike.',
     tryThis: 'Open the gate and watch the two pressures meet. Shut it again on the way.',
@@ -1338,7 +1341,7 @@ export const fieldScenePresets = [
     id: tubeSceneId,
     fixed: ['left-gas'],
     name: 'Shock tube',
-    group: 'Gas dynamics grid',
+    group: 'Shocks and blasts',
     description:
       'A diaphragm bursts and dense gas rushes into thin gas. The shock ahead squeezes and heats the gas, the fan behind thins and cools it, and the curves follow the exact solution.',
     tryThis: 'Burst the diaphragm. Raise the pressure on the left and watch the shock run faster.',
@@ -1369,7 +1372,7 @@ export const fieldScenePresets = [
   {
     id: bulletSceneId,
     name: 'Faster than sound',
-    group: 'Gas dynamics grid',
+    group: 'Shocks and blasts',
     description:
       'A bullet in flight, as a knife-edge camera sees the air around it. Past the speed of sound the air has no warning, and the bow wave folds back to the Mach angle.',
     tryThis: 'Take the speed through 1 and watch the bow wave form. Swap the bullet for a ball.',
@@ -1400,7 +1403,7 @@ export const fieldScenePresets = [
     id: boomSceneId,
     fixed: ['ground'],
     name: 'Sonic boom',
-    group: 'Gas dynamics grid',
+    group: 'Shocks and blasts',
     description:
       'A jet passes over a town. Faster than sound it drags two shocks along, from its nose and its tail, and whoever they sweep over hears a double bang. The picture flies along with it; it is 17 times slower than life, and the jet far lower and its bang far harder than a real one. Beside the jet the air thins and cools, and its water shows as a cloud; a flat jet thins it all the way down, so here the cloud reaches the ground.',
     tryThis:
@@ -1428,7 +1431,7 @@ export const fieldScenePresets = [
     id: bubbleSceneId,
     fixed: ['walls'],
     name: 'Shock and bubble',
-    group: 'Gas dynamics grid',
+    group: 'Shocks and blasts',
     description:
       'A shock runs down the tube and over the bubbles. In a light one it runs ahead and turns it inside out into two whirls; a heavy one bends it to a point behind. The bubbles are hot or cold air here, as light or heavy as those gases.',
     tryThis:
@@ -1458,7 +1461,7 @@ export const fieldScenePresets = [
     id: blastSceneId,
     fixed: ['ground'],
     name: 'Blast wave',
-    group: 'Gas dynamics grid',
+    group: 'Shocks and blasts',
     description:
       'A charge goes off above the ground. Its shock front and the echo from the ground join into one stronger front, the Mach stem, and a wall takes the worst of it. Behind the front the air thins and cools, and in damp air a cloud shows there for a moment.',
     tryThis:
@@ -1490,7 +1493,7 @@ export const fieldScenePresets = [
   {
     id: districtSceneId,
     name: 'City from above',
-    group: 'Gas dynamics grid',
+    group: 'Shocks and blasts',
     description:
       'A charge goes off in an invented district. A narrow street holds the wave together, an open square lets it spread, and a large house shelters what lies behind it.',
     tryThis:
@@ -1511,7 +1514,7 @@ export const fieldScenePresets = [
   {
     id: 'grid-poisson-capacitor',
     name: 'Capacitor fringe field',
-    group: 'Poisson grid',
+    group: 'Steady fields',
     tryThis: 'Drag a plate and watch the lines between them bend.',
     play: {
       sliders: [
@@ -1539,6 +1542,7 @@ export const fieldScenePresets = [
   ...treeSceneCatalogue,
   ...buildingSceneCatalogue,
   ...glassSceneCatalogue,
+  ...wineSceneCatalogue,
   ...plasticSceneCatalogue,
   ...heatPumpSceneCatalogue,
   ...sandSceneCatalogue,
@@ -1548,6 +1552,7 @@ export const fieldScenePresets = [
   ...radarSceneCatalogue,
   ...rainSceneCatalogue,
   ...quakeSceneCatalogue,
+  ...faultSceneCatalogue,
   {
     id: 'gravity-rutherford',
     name: 'Rutherford scattering',
@@ -2415,6 +2420,7 @@ type WaveSceneId = Exclude<
   | TowerSceneId
   | TreeSceneId
   | GlassSceneId
+  | WineSceneId
   | PlasticSceneId
   | BuildingSceneId
   | HeatPumpSceneId
@@ -2425,6 +2431,7 @@ type WaveSceneId = Exclude<
   | RadarSceneId
   | RainSceneId
   | QuakeSceneId
+  | FaultSceneId
   | SpinSceneId
   | RutherfordSceneId
   | GravitySceneId
@@ -2541,7 +2548,7 @@ function sourceGroup(id: string, name: string, members: readonly Member[]): Fiel
  * Open-space wave scenes: coherent members summed as amplitudes, shown as the signed real part (moving crests) or
  * the density |u|² (coverage, where interference leaves its dead spots). No grid: emitters show their exact field.
  */
-/** A scene with a microphone that can be dragged; its waves are heard there (runtime/tone-ear.ts). */
+/** A scene with a microphone that can be dragged; it is heard from there. */
 function withMicrophone(scene: FieldScene, { x, y }: Readonly<{ x: number; y: number }>): FieldScene {
   const { root } = scene.document;
   return {
@@ -4960,19 +4967,22 @@ function campfireScene(id: 'grid-fluid-campfire', seed: number): FieldScene {
     ],
     'value',
   );
-  return {
-    ...scene,
-    document: {
-      ...scene.document,
-      root: {
-        ...scene.document.root,
-        children: scene.document.root.children.map((child) =>
-          child.id === `${id}-grid` ? { ...child, appearance: 'campfire' as const } : child,
-        ),
+  return withMicrophone(
+    {
+      ...scene,
+      document: {
+        ...scene.document,
+        root: {
+          ...scene.document.root,
+          children: scene.document.root.children.map((child) =>
+            child.id === `${id}-grid` ? { ...child, appearance: 'campfire' as const } : child,
+          ),
+        },
       },
+      workspace: { ...scene.workspace, camera: { x: 0.5, y: 0.56, zoom: 0.92 } },
     },
-    workspace: { ...scene.workspace, camera: { x: 0.5, y: 0.56, zoom: 0.92 } },
-  };
+    fireMicrophone,
+  );
 }
 
 /**
@@ -6504,8 +6514,10 @@ function createBuiltScene(
     | HeatPumpSceneId
     | SandSceneId
     | GlassSceneId
+    | WineSceneId
     | PlasticSceneId
-    | BuildingSceneId,
+    | BuildingSceneId
+    | FaultSceneId,
   seed: number,
 ): FieldScene {
   validateSeed(seed);
@@ -6522,11 +6534,15 @@ function createBuiltScene(
               ? sandSceneParts(id)
               : id === 'glass-tension'
                 ? glassSceneParts(id)
-                : id === 'force-lab'
-                  ? plasticSceneParts(id)
-                  : id === 'building-fall'
-                    ? buildingSceneParts(id)
-                    : citySceneParts(id);
+                : id === 'wine-glass'
+                  ? wineSceneParts(id)
+                  : id === 'force-lab'
+                    ? plasticSceneParts(id)
+                    : id === 'building-fall'
+                      ? buildingSceneParts(id)
+                      : id === 'quake-fault'
+                        ? faultSceneParts(id)
+                        : citySceneParts(id);
   const { grid, look } = parts;
   const scene = sceneRecipe(
     id,
@@ -6549,8 +6565,10 @@ function createBuiltScene(
     'city-quake': { x: 0.49, y: 0.59, zoom: 1.65 },
     'sand-chains': { x: 0.5, y: 0.5, zoom: 1.5 },
     'glass-tension': { x: 0.5, y: 0.5, zoom: 2.15 },
+    'wine-glass': { x: 0.5, y: 0.5, zoom: 1.6 },
     'force-lab': { x: 0.5, y: 0.5, zoom: 1.5 },
     'building-fall': { x: 0.5, y: 0.5, zoom: 3.3 },
+    'quake-fault': { x: 0.5, y: 0.5, zoom: 2.5 },
   }[id];
   const placed = { ...scene, workspace: { ...scene.workspace, camera } };
   return id === 'building-fall' ? inTheRound(placed) : placed;
@@ -6823,8 +6841,10 @@ function authoredFieldScene(id: FieldSceneId, seed: number): FieldScene {
     case 'save-the-tower':
     case 'tree-storm':
     case 'glass-tension':
+    case 'wine-glass':
     case 'force-lab':
     case 'building-fall':
+    case 'quake-fault':
     case 'fridge-cycle':
     case 'sand-chains':
       return createBuiltScene(id, seed);

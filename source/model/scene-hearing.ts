@@ -10,6 +10,7 @@ import type { Steady, SteadyRecipe } from './steady-sound';
 import type { ThunderPlaces } from './thunder-scene';
 import type { Tone } from './tone-sound';
 import type { WaterMoment } from './water-sound';
+import type { WineSound } from './wine-sound';
 
 export type ThunderRecipe = Readonly<{ kind: 'thunder'; places: ThunderPlaces }>;
 /**
@@ -32,6 +33,7 @@ export type SoundRecipe =
   | Readonly<{ kind: 'bridge'; of: BridgeMoment }>
   | Readonly<{ kind: 'glass'; of: GlassSound }>
   | Readonly<{ kind: 'water'; of: WaterMoment }>
+  | Readonly<{ kind: 'wine'; of: WineSound }>
   | SteadyRecipe
   | Readonly<{ kind: 'knock'; of: Knock }>
   | Readonly<{ kind: 'crack'; of: Crack }>

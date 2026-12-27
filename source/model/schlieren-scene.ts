@@ -7,7 +7,7 @@ import type { ScenePlay } from './scene-play';
 export const schlierenSceneCatalogue = {
   id: 'grid-fluid-schlieren',
   name: 'Seeing warm air',
-  group: 'Fluid grid',
+  group: 'Air and smoke',
   fixed: [],
   description:
     'A schlieren table: a lamp shines on a big mirror, and warm air in front of it bends the light a little. A knife edge in the returning light cuts off what is bent one way, so the invisible air shows as light and shadow. The bending is shown stronger than it is, and so are the hand’s warmth and the glass’s cold; a real flame is hotter than the 320 °C here. The air moves 4 times slower than real, so that it can be followed.',

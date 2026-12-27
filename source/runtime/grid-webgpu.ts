@@ -22,6 +22,7 @@ import {
   type GridEdges,
   type GridSolver,
 } from '../model/grid-field';
+import type { ViewPoint } from '../model/view-transform';
 import { withCharges, type Charge } from './blast-charges';
 import { createBridgeAdapter, type BridgePicture } from './bridge-grid';
 import { buildingKernelsOf, createBuildingAdapter, type BuildingPicture } from './building-grid';
@@ -30,6 +31,7 @@ import { cityKernelsOf, createCityAdapter, type CityPicture } from './city-grid'
 import { poolKernelsOf } from './coil-pool';
 import { emitterWaveforms, wrapWaveTime } from './complex-plan';
 import { gasKernelsOf } from './compressor-gas';
+import { createFaultAdapter, faultKernelsOf, type FaultPicture } from './fault-grid';
 import type { FieldAtoms } from './field-atoms';
 import { pruneWgsl } from './field-wgsl';
 import { stepFraction, takeFixedSteps } from './fixed-steps';
@@ -82,6 +84,7 @@ import { createTowersAdapter, type TowersPicture } from './towers-grid';
 import { treeKernelsOf } from './tree-air';
 import { createTreeAdapter, type TreePicture } from './tree-grid';
 import type { WebGpuContext } from './webgpu-context';
+import { createWineAdapter, wineKernelsOf, type WinePicture } from './wine-grid';
 
 /** What the GPU needs of a solver; the document meaning is its row in `model/grid-field.ts`. */
 export type GridSolverRecord = Readonly<{
@@ -207,6 +210,8 @@ export type GridSolverRecord = Readonly<{
    * solvers whose levels need rebuilding from the current one (quantum's previous level).
    */
   start?: readonly string[];
+  /** False where a poke changes nothing that `start` would rebuild. */
+  startAfterPoke?: false;
   /**
    * Entry points run in order once per advance, after its slices and before the output pass, for solvers whose level is
    * only a picture of their particles: binding 1 is then the latest level. `extra` lists them.
@@ -282,11 +287,22 @@ export type CrankState = Readonly<{
 /**
  * Every row but those with an adapter of their own (runtime/city-grid.ts, bridge-grid.ts, heat-pump-grid.ts,
  * towers-grid.ts, sand-grid.ts,
- * glass-grid.ts, plastic-grid.ts, building-grid.ts, rain-grid.ts, tree-grid.ts).
+ * glass-grid.ts, wine-grid.ts, plastic-grid.ts, building-grid.ts, rain-grid.ts, tree-grid.ts, fault-grid.ts).
  */
 type NodeSolver = Exclude<
   GridSolver,
-  'city' | 'bridge' | 'heat-pump' | 'towers' | 'sand' | 'glass' | 'plastic' | 'building' | 'rain' | 'tree'
+  | 'city'
+  | 'bridge'
+  | 'heat-pump'
+  | 'towers'
+  | 'sand'
+  | 'glass'
+  | 'wine'
+  | 'plastic'
+  | 'building'
+  | 'rain'
+  | 'tree'
+  | 'fault'
 >;
 function solverOf(solver: NodeSolver): GridSolverRecord {
   switch (solver) {
@@ -361,8 +377,8 @@ export function gridOutputWords(node: GridFieldObject): number {
 
 /**
  * A drop at a world position; its meaning (shape, width) is the solver's poke entry. A stir carries the drag's
- * velocity in world units per scene second, which the fluid applies in every slice of the frame (capped by its Stir
- * speed) and the other solvers ignore.
+ * velocity in world units per scene second. The fluid, the two liquids and splashing water apply it in every slice of
+ * the frame, shallow water once; each caps it. Lenia reads its direction, and the other solvers ignore it.
  */
 export type GridPoke = Readonly<{
   x: number;
@@ -479,14 +495,20 @@ export type GridAdapter = {
   readonly flown: number;
   /** What draws a block of buildings, and how much of it stands. */
   readonly city?: CityPicture;
+  /** Tells one that is heard from a place where in the world its microphone hangs now, if it has one. */
+  hearFrom?(at: ViewPoint | undefined): void;
   /** What draws a bridge, and how its crossing stands. */
   readonly bridge?: BridgePicture;
   /** What draws a pane of glass. */
   readonly glass?: GlassPicture;
+  /** What draws a wine glass, and how it fares. */
+  readonly wine?: WinePicture;
   /** What draws a shape of clear plastic, and how hard it is pulled. */
   readonly plastic?: PlasticPicture;
   /** What draws a house that falls in three dimensions, and how much of it stands. */
   readonly building?: BuildingPicture;
+  /** What draws two plates along a fault, and their years and quakes. */
+  readonly fault?: FaultPicture;
   /** What draws a cooling circuit, and its readings. */
   readonly heatPump?: HeatPumpPicture;
   /** What draws the shaken towers, and how they fare. */
@@ -851,10 +873,12 @@ export function checkGridLimits(
     kind === 'towers' ||
     kind === 'sand' ||
     kind === 'glass' ||
+    kind === 'wine' ||
     kind === 'plastic' ||
     kind === 'building' ||
     kind === 'rain' ||
-    kind === 'tree'
+    kind === 'tree' ||
+    kind === 'fault'
   ) {
     return;
   }
@@ -1251,15 +1275,19 @@ export function gridSolverReady(context: WebGpuContext, solver: GridSolver): boo
           ? sandKernelsOf(context).ready
           : solver === 'glass'
             ? glassKernelsOf(context).ready
-            : solver === 'plastic'
-              ? plasticKernelsOf(context).ready
-              : solver === 'building'
-                ? buildingKernelsOf(context).ready
-                : solver === 'rain'
-                  ? rainKernelsOf(context).ready
-                  : solver === 'tree'
-                    ? treeKernelsOf(context).ready
-                    : solverSetsOf(context).ready(solver))
+            : solver === 'tree'
+              ? treeKernelsOf(context).ready
+              : solver === 'fault'
+                ? faultKernelsOf(context).ready
+                : solver === 'wine'
+                  ? wineKernelsOf(context).ready
+                  : solver === 'plastic'
+                    ? plasticKernelsOf(context).ready
+                    : solver === 'building'
+                      ? buildingKernelsOf(context).ready
+                      : solver === 'rain'
+                        ? rainKernelsOf(context).ready
+                        : solverSetsOf(context).ready(solver))
   );
 }
 /** Compiles a solver's pipelines ahead of the update that creates the first grid of it; rejects if the driver refuses one. */
@@ -1279,15 +1307,19 @@ export async function compileGridSolver(context: WebGpuContext, solver: GridSolv
         ? sandKernelsOf(context).kernels
         : solver === 'glass'
           ? glassKernelsOf(context).kernels
-          : solver === 'plastic'
-            ? plasticKernelsOf(context).kernels
-            : solver === 'building'
-              ? buildingKernelsOf(context).kernels
-              : solver === 'rain'
-                ? rainKernelsOf(context).kernels
-                : solver === 'tree'
-                  ? treeKernelsOf(context).kernels
-                  : solverSetsOf(context).get(solver));
+          : solver === 'tree'
+            ? treeKernelsOf(context).kernels
+            : solver === 'fault'
+              ? faultKernelsOf(context).kernels
+              : solver === 'wine'
+                ? wineKernelsOf(context).kernels
+                : solver === 'plastic'
+                  ? plasticKernelsOf(context).kernels
+                  : solver === 'building'
+                    ? buildingKernelsOf(context).kernels
+                    : solver === 'rain'
+                      ? rainKernelsOf(context).kernels
+                      : solverSetsOf(context).get(solver));
 }
 
 /**
@@ -1312,8 +1344,14 @@ export async function createGridAdapter(
   if (node.grid.solver === 'glass') {
     return createGlassAdapter(context, node);
   }
+  if (node.grid.solver === 'wine') {
+    return createWineAdapter(context, node);
+  }
   if (node.grid.solver === 'plastic') {
     return createPlasticAdapter(context, node);
+  }
+  if (node.grid.solver === 'fault') {
+    return createFaultAdapter(context, node);
   }
   if (node.grid.solver === 'building') {
     return createBuildingAdapter(context, node);
@@ -2259,7 +2297,10 @@ export async function createGridAdapter(
       throw Error(`A grid takes at most ${pokeItems} poke items a frame (a fluid poke is two)`);
     }
     return () => {
-      dripping = undefined;
+      // A stir leaves the drops that fall by themselves running.
+      if (pokes.some(({ velocity }) => !velocity)) {
+        dripping = undefined;
+      }
       pending.push(...items);
       watch?.arm();
     };
@@ -2799,7 +2840,7 @@ export async function createGridAdapter(
         dispatch(pass, solver.entries.poke);
         pass.end();
       }
-      if (solver.start && (starting || poked)) {
+      if (solver.start && (starting || (poked && solver.startAfterPoke !== false))) {
         for (const entry of solver.start) {
           const pass = encoder.beginComputePass();
           pass.setPipeline(slicePipelines.get(entry)!);

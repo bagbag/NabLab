@@ -43,7 +43,7 @@ const voices: Readonly<Record<CityKind, readonly [of: Material, broken: number, 
   soil: ['concrete', 0, 0.1],
 };
 /** Metres from a place to what breaks `x` to the right of the middle of the street, at any height. */
-const streetMetres = (from: MicrophonePlace, x: number) =>
+export const streetMetres = (from: MicrophonePlace, x: number) =>
   Math.hypot(x - from.x, Math.max(0, from.y - 12), Math.max(6, from.away));
 /** Metres to the right of the middle of a street at which a quarter of it begins, or a share of the way through. */
 const quarterAt = (k: number, width: number = cityView.width) => quarterOf(width) * k - width / 2;
@@ -76,10 +76,14 @@ function meanMetres(from: MicrophonePlace, { broken, landed, width }: Rubble) {
   return all ? sum / all : from.away;
 }
 /**
- * How much louder it is from so many metres than from the middle in front. Farther off, half of the difference in
+ * How much louder it is from so many metres than from where one listens at first. Farther off, half of the difference in
  * decibels; nearer, a third of it, or all that lands would run into the limit of the loudspeaker.
  */
-export const nearer = (metres: number) => (cityListener / metres) ** (metres > cityListener ? 0.5 : 0.3);
+export const nearer = (metres: number, first: number = cityListener) =>
+  (first / metres) ** (metres > first ? 0.5 : 0.3);
+/** The metres whose echoes stand for those from so many: places nearly as far off share them. */
+export const echoMetres = (metres: number, first: number = cityListener) =>
+  first * 2 ** (Math.round(2 * Math.log2(metres / first)) / 2);
 /** Units of energy a second that land in the thick of a collapse. */
 const thick = 60_000;
 /** Pressure to loudspeaker, of what lands in the thick of it. */
@@ -234,10 +238,7 @@ export function streetSounds(rate: number) {
     from?: MicrophonePlace,
   ): { ears: Ears; whole: boolean } => {
     const metres = from && ('metres' in what ? from.away : meanMetres(from, what));
-    // Places nearly as far off share their echoes.
-    const away = metres
-      ? cityListener * 2 ** (Math.round(2 * Math.log2(metres / cityListener)) / 2)
-      : cityListener;
+    const away = metres ? echoMetres(metres) : cityListener;
     return placeOf(`${away} ${inTown ? 'town' : 'land'}`)((send) => {
       if ('metres' in what) {
         send(blastWave(what, rate, ringSeconds), what.side, what.heard ? heardLead * rate : 0, 1);

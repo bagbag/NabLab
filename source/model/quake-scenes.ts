@@ -16,7 +16,7 @@ export const quakeSceneCatalogue = [
   {
     id: 'grid-elastic-earthquake',
     name: 'Earthquake town',
-    group: 'Elastic grid',
+    group: 'Earthquakes',
     description:
       'An earthquake below a town: the blue P wave jolts first, then the orange S wave shakes everything sideways. Soft ground shakes harder and longer than rock, so the same house breaks there first.',
     tryThis:
@@ -51,7 +51,7 @@ export const quakeSceneCatalogue = [
   {
     id: 'grid-elastic-earth',
     name: 'Inside the Earth',
-    group: 'Elastic grid',
+    group: 'Earthquakes',
     description:
       'Waves of one earthquake cross the whole planet. The liquid core stops the orange S waves and bends the blue P waves, so parts of the surface feel it less.',
     tryThis:
@@ -74,7 +74,7 @@ export const quakeSceneCatalogue = [
     id: 'grid-elastic-conversion',
     fixed: ['stiff'],
     name: 'Mode conversion at a layer',
-    group: 'Elastic grid',
+    group: 'Earthquakes',
     description: 'Part of a P wave turns into S waves where it meets a stiffer layer.',
     tryThis: 'Give it a jolt and watch a second kind of wave start where the first one hits the layer.',
     play: {

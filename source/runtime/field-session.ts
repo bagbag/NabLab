@@ -32,6 +32,7 @@ import { fullFan } from '../model/chip-scene';
 import { cityQuake, cityShakesSoil, wholeCity } from '../model/city-block';
 import { districtListener } from '../model/district-scene';
 import { createDistrictListener } from '../model/district-sound';
+import type { FaultReading } from '../model/fault-scene';
 import {
   fieldOutputAvailable,
   hasWetShoreline,
@@ -79,7 +80,7 @@ import {
   type ScalarPolicy,
   type WorkspaceView,
 } from '../model/field-workspace';
-import { createFireListener, fryingSounds } from '../model/fire-sound';
+import { createFireListener, fireMicrophone, fryingSounds } from '../model/fire-sound';
 import { boomMicrophone } from '../model/gas-boom-scene';
 import { createShockListener } from '../model/gas-bubble-scene';
 import { createTubeListener, tubeLayout, tubeListener } from '../model/gas-tube-scene';
@@ -113,6 +114,7 @@ import { showerSeed } from '../model/rain';
 import type { SceneHearing } from '../model/scene-hearing';
 import type { BeachDepths, ObjectAppearance } from '../model/scene-presentation';
 import { tiltedRelief } from '../model/scene-relief';
+import { seaMicrophone } from '../model/sea-scenes';
 import type { SpatialObjectBase } from '../model/spatial-document';
 import { sandSounds, surfSounds } from '../model/steady-sound';
 import { mirrorImages, mirrorPoint } from '../model/symmetry';
@@ -215,6 +217,7 @@ import {
   gridSolverReady,
 } from './grid-webgpu';
 import { createGroundEar } from './ground-ear';
+import type { HeardAt } from './heard-share';
 import { createHouseGauge, type HouseReading } from './house-gauge';
 import { createMachStemFinder, type MachStem } from './mach-stem';
 import { createMagnetMotion, magnetPieces, onMagnets, packMagnetTable, type LaneWatch } from './magnet-table';
@@ -269,6 +272,7 @@ import {
 import type { WebGpuProfilerSample } from './webgpu-profiler';
 import { windBodies, windForceRegions } from './wind-bodies';
 import { createWindGauge, type WindReading } from './wind-gauge';
+import type { WineReading } from './wine-grid';
 
 /** A surface is the canvas of the scene's view with this id. */
 export type FieldSurfaceId = number;
@@ -355,6 +359,8 @@ export type FieldSessionCommit = Readonly<{
   opticalHalfAdderBasis?: number;
   directionalCouplerBasis?: number;
   opticalTwoBit?: OpticalTwoBitReadout;
+  /** A grid that waits has not been set off yet. */
+  waiting?: true;
   outputs: readonly FieldSessionOutput[];
   diagnostics: FieldSessionDiagnostics;
 }>;
@@ -605,10 +611,14 @@ export type FieldSubmittedView = Readonly<{
   towers?: TowersReading;
   /** What the wind does to the shown tree. */
   tree?: TreeReading;
+  /** How the shown wine glass fares. */
+  wine?: WineReading;
   /** Where the load of the shown sand goes. */
   sand?: SandReading;
   /** How hard the shown plastic is pulled. */
   plastic?: PlasticReading;
+  /** The years and the quakes of the shown fault. */
+  fault?: FaultReading;
   /** Whether the beam of the shown weather radar has turned at all, and the shower that is seen from near. */
   rain?: Readonly<{ heard: boolean; close: boolean; inside?: ViewPoint }>;
   /** The share of the shown house that still stands. */
@@ -786,6 +796,9 @@ const moversIn = (node: FieldObjectDefinition): readonly string[] => [
  * What a Restart does with a scene that waits for the user: put it back, leave it going if it was, or set it off.
  */
 export type RestartMode = 'wait' | 'keep' | 'start';
+
+const isWaiting = (document: FieldDocument, going: boolean) =>
+  !going && sceneGrids(document).some(({ node }) => node.grid.waits);
 
 type Scene = {
   document: FieldDocument;
@@ -2775,8 +2788,10 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         'tree',
         'sand',
         'glass-pane',
+        'wine-glass',
         'stressed-plastic',
         'building',
+        'plates',
         'weather',
       ].includes(gridObject.appearance ?? '') &&
       view.look.frame?.objects === 'skins' &&
@@ -2798,8 +2813,9 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         ...blockAxes!,
         byPressure: view.look.frame?.skinView === 'pressure',
       },
-      towers = block?.towers && { ...block.towers, ...blockAxes! },
+      towers = block?.towers && { ...block.towers, ...blockAxes!, shown: view.look.frame?.skinView },
       tree = block?.tree && { ...block.tree, ...blockAxes!, shown: view.look.frame?.skinView },
+      wine = block?.wine && { ...block.wine, ...blockAxes! },
       rain = block?.rain && {
         ...block.rain,
         frame: spatialWorldFrames(current.document.root, drawnSpatialState(current.state)).get(
@@ -2809,6 +2825,11 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       sand = block?.sand && { ...block.sand, ...blockAxes!, shown: view.look.frame?.skinView },
       building = block?.building && {
         ...block.building,
+        ...blockAxes!,
+        shown: view.look.frame?.skinView,
+      },
+      fault = block?.fault && {
+        ...block.fault,
         ...blockAxes!,
         shown: view.look.frame?.skinView,
       },
@@ -3012,10 +3033,12 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       ...(bridge && { bridge }),
       ...(glass && { glass }),
       ...(plastic && { plastic }),
+      ...(fault && { fault }),
       ...(building && { building }),
       ...(heatPump && { heatPump }),
       ...(towers && { towers }),
       ...(tree && { tree }),
+      ...(wine && { wine }),
       ...(sand && { sand }),
       ...(rain && { rain }),
       ...(filings && { filings }),
@@ -3544,6 +3567,12 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       const ear = (tapEar ??= createTapEar(context!));
       return { sounds: [], steady: ear(adapter, outputs, offset, place('tap')!.x, tap.enabled) };
     }
+    /** Where the microphone hangs in cells of the grid, and where it starts. */
+    const heardAt = (start: ViewPoint): HeardAt => {
+      const [a, b, c, d, e, f] = gridCellTransform(grid, place(grid.id)!),
+        cell = ({ x, y }: ViewPoint) => [a * x + b * y + c, d * x + e * y + f] as const;
+      return [cell(microphonePlaced(current.document.root) ?? start), cell(start)];
+    };
     if (outputs && offset !== undefined && grid.appearance === 'campfire') {
       const { nx, ny } = gridLattice(grid.grid, grid.frame);
       return fireSounds(
@@ -3554,6 +3583,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           offset + gridOutputPlane(grid.grid, nx * ny, 'value').word,
           [nx, ny],
           1 / grid.grid.size,
+          heardAt(fireMicrophone),
         ),
       );
     }
@@ -3565,6 +3595,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           offset,
           [nx, ny],
           1 / grid.grid.size,
+          heardAt(seaMicrophone),
         );
       return { sounds: [], steady: surf && surfSounds(surf) };
     }
@@ -4014,13 +4045,16 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         const crank = grid && grids.get(grid.id)?.crank;
         const lanes = grid && magnetMotion.watches(grid.id);
         const chain = plan.request.chain && grid && grids.get(grid.id)?.chain;
+        if (grid) {
+          grids.get(grid.id)?.hearFrom?.(microphonePlaced(current.document.root));
+        }
         const city = grid && grids.get(grid.id)?.city,
           bridge = grid && grids.get(grid.id)?.bridge,
           pane = grid && grids.get(grid.id)?.glass,
           heatPump = plan.request.heatPump && grid && grids.get(grid.id)?.heatPump,
           towers = plan.request.towers && grid && grids.get(grid.id)?.towers,
           sand = plan.request.sand && grid && grids.get(grid.id)?.sand,
-          { building, plastic, tree } = plan.request;
+          { building, plastic, tree, fault, wine: goblet } = plan.request;
         const heat =
           presenting &&
           grid?.kind === 'grid' &&
@@ -4257,8 +4291,20 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
                 tree: tree.reading,
                 hearing: { now: grids.get(grid!.id)!.since, ...tree.hearing },
               }),
+              ...(goblet && {
+                wine: goblet.reading,
+                hearing: { now: grids.get(grid!.id)!.since, sounds: goblet.sounds, steady: goblet.steady },
+              }),
               ...(sand && { sand: sand.reading }),
               ...(plastic && { plastic: plastic.reading }),
+              ...(fault && {
+                fault: fault.reading,
+                hearing: {
+                  now: current.state.time,
+                  sounds: [],
+                  steady: rumbleSounds(fault.reading.shakes),
+                },
+              }),
               ...(plan.request.rain && {
                 rain: {
                   heard: plan.request.rain.turns > 0,
@@ -4476,6 +4522,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               directionalCouplerBasis: directionalCoupler.acceptedBasis(),
               opticalTwoBit: twoBitReadout,
               ...(latestTrails?.length ? { trails: latestTrails } : {}),
+              ...(isWaiting(scene.document, scene.going) && { waiting: true as const }),
               outputs: [...scene.outputs.values()].map((output) => output.value),
               diagnostics: diagnostics(started, timings),
             };
@@ -4662,7 +4709,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         owedSteps = 0;
       } else if (command.kind === 'advance') {
         // While the scene waits, what moves by itself stands too, as if a hand held it.
-        const waits = !going && sceneGrids(document).some(({ node }) => node.grid.waits),
+        const waits = isWaiting(document, going),
           owed = owedSteps + command.seconds * fixedStepsPerSecond;
         stepsTaken = takeFixedSteps(owed);
         owedSteps = owed - stepsTaken;
@@ -5048,8 +5095,15 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           const target = nextGrids.get(id)!;
           gaugeReads.forget(id);
           windReads.delete(id);
-          beachDepths.forget(id);
           heatReads.delete(id);
+          // A stir moves water without changing its depth, so the last reading holds until the next; a drop adds some.
+          if (
+            command.kind !== 'grid-input' ||
+            command.restart ||
+            command.pokes.some(({ velocity }) => !velocity)
+          ) {
+            beachDepths.forget(id);
+          }
           if (command.kind !== 'grid-input' || command.restart) {
             target.restart(state.time);
           }
@@ -5376,6 +5430,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             directionalCouplerBasis: directionalCoupler.acceptedBasis(),
             opticalTwoBit: twoBitReadout,
             ...(trails?.length ? { trails } : {}),
+            ...(isWaiting(document, going) && { waiting: true as const }),
             outputs: [...outputs.values()].map((output) => output.value),
             diagnostics: diagnostics(started, timings),
           };

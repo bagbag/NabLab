@@ -18,7 +18,7 @@ export const shownPlastic = (object: FieldObjectDefinition | undefined): GridFie
 export function PlasticInstrument({
   controller,
   grid,
-  reading: { force, most, waits, presses },
+  reading: { force, most, waits, presses, torn },
   hand,
   view,
 }: {
@@ -89,7 +89,7 @@ export function PlasticInstrument({
         </span>
       )}
       <div class='sand-load'>
-        <span>{most ? 'The most it takes' : presses ? 'Push' : 'Pull'}</span>
+        <span>{torn ? 'Torn off' : most ? 'The most it takes' : presses ? 'Push' : 'Pull'}</span>
         <output data-plastic-force>
           {force < 0.005 ? 0 : force.toFixed(force < 1 ? 2 : force < 10 ? 1 : 0)} N
         </output>

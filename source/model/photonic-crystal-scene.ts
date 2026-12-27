@@ -20,7 +20,7 @@ export const photonicCrystalCatalogue = [
   {
     id: photonicCrystalSceneIds.pass,
     name: 'Photonic crystal · Pass',
-    group: 'Wave grid',
+    group: 'Wave experiments',
     description: 'A packet of light passes through a periodic array of dielectric rods.',
     tryThis: 'Send a pulse and watch it pass through the rods. Change its colour until they stop it.',
     play: {
@@ -41,7 +41,7 @@ export const photonicCrystalCatalogue = [
   {
     id: photonicCrystalSceneIds.stop,
     name: 'Photonic crystal · Stop',
-    group: 'Wave grid',
+    group: 'Wave experiments',
     description: 'The same array of rods blocks most of the shorter-wavelength packet.',
     tryThis: 'Send a pulse and watch the rods turn it back. Change its colour until it gets through.',
     play: {
@@ -62,7 +62,7 @@ export const photonicCrystalCatalogue = [
   {
     id: photonicCrystalSceneIds.bend,
     name: 'Photonic crystal · Bend',
-    group: 'Wave grid',
+    group: 'Wave experiments',
     description:
       'A channel of missing rods guides the packet around a right angle at the Stop scene’s frequency.',
     tryThis: 'Send a pulse and watch it follow the path between the rods.',

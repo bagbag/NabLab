@@ -105,7 +105,7 @@ export type CityPicture = Readonly<{
 
 const near = 12,
   /** Slices between two searches for neighbours. */
-  rebuild = 8,
+  rebuild = 6,
   slotsPerSubmit = 128,
   slotStride = 256,
   dustCell = 0.25,
@@ -126,8 +126,8 @@ export const citySleepFrom = heardFrom + heardBytes;
 const rockTopAt = citySleepFrom + 4 * cityMost + 4 * 2048;
 /** Parts of a unit in which the energy that landed is counted. */
 export const landedUnits = 256;
-/** The longest slice in seconds that stays stable with 0.5 m pieces is 0.6 ms in a collapse, and it goes as their side. */
-const sliceSeconds = (side: number) => 0.0004 * (side / cityPiece);
+/** Worked out from the stiffest vibration of the joints, a slice of 0.78 ms still holds with 0.5 m pieces, and it goes as their side. */
+const sliceSeconds = (side: number) => 0.0005 * (side / cityPiece);
 /** A frame never owes more: a slow machine shows a slower city, not a frozen one. */
 const mostSeconds = 0.02;
 /** Slower than this a body would crawl after the hand, so time never does while one is held. */

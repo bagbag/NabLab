@@ -217,6 +217,8 @@ const STEP = 2u;
   if (any(id.xy > op.size)) { return; }
   let i = node(id.xy);
   outer[WAY * FINE + i] = vec4f(0.0);
+  // A node that a crack has emptied keeps what it had, and the sums run over all nodes.
+  outer[PULLED * FINE + i] = vec4f(0.0);
   work[ASKED * NODES + i] = select(vec4f(0.0), outer[LOAD * FINE + i] - pull(id.xy, true, SHIFT), alive(i));
   sums[GAIN] = vec4f(0.0);
 }

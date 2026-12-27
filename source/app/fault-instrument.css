@@ -1,0 +1,111 @@
+.main-explorer .fault-side {
+  position: absolute;
+  z-index: 4;
+  top: var(--clear-top);
+  right: calc(var(--cover-right) + 0.5rem);
+  display: grid;
+  gap: 0.55rem;
+  width: 16rem;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid rgb(214 229 238 / 16%);
+  border-radius: 0.9rem;
+  background: rgb(21 34 44 / 90%);
+  color: #b9c8d0;
+  font-size: 0.8rem;
+  pointer-events: none;
+}
+
+.main-explorer .fault-side p,
+.main-explorer .fault-side figure {
+  margin: 0;
+}
+
+.main-explorer .fault-year {
+  display: flex;
+  gap: 0.45rem;
+  align-items: baseline;
+}
+
+.main-explorer .fault-year output {
+  color: #fff;
+  font-size: 1.35rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.main-explorer .fault-year em {
+  margin-left: auto;
+  font-style: normal;
+}
+
+.main-explorer .fault-year em[data-fault-shaking] {
+  color: #ffc66e;
+}
+
+.main-explorer .fault-side :is(figcaption, strong) {
+  color: #fff;
+  font-weight: 600;
+}
+
+.main-explorer .fault-side svg {
+  display: block;
+  width: 100%;
+  margin-top: 0.25rem;
+}
+
+.main-explorer .fault-side text {
+  fill: #b9c8d0;
+  font-size: 11px;
+  text-anchor: middle;
+}
+
+.main-explorer .fault-side line {
+  stroke: rgb(214 229 238 / 14%);
+}
+
+.main-explorer .fault-side .fault-now {
+  stroke: rgb(255 255 255 / 55%);
+  stroke-dasharray: 3 3;
+}
+
+.main-explorer .fault-side path {
+  stroke: rgb(255 178 92 / 60%);
+  stroke-width: 1.5;
+}
+
+.main-explorer .fault-side circle {
+  fill: #ffc66e;
+}
+
+.main-explorer .fault-side [data-fault-last] {
+  color: #dfe8ed;
+  font-variant-numeric: tabular-nums;
+}
+
+.main-explorer .fault-scale {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 0.15rem 0.45rem;
+}
+
+.main-explorer .fault-scale strong {
+  grid-column: 1 / -1;
+}
+
+.main-explorer .fault-scale i {
+  height: 0.45rem;
+  border-radius: 0.2rem;
+  background: linear-gradient(to right, rgb(153 33 20 / 25%), #ed5c14 35%, #ffb32e 65%, #fff5cc);
+}
+
+.main-explorer .fault-scale[data-waves] i {
+  background: linear-gradient(to right, #7fd0ff, #339eff, #1c2530, #ff8f29, #ffd08a);
+}
+
+/* A narrow stage has no room for it beside the card. */
+@media (width < 60rem) {
+  .main-explorer .fault-side figure {
+    display: none;
+  }
+}

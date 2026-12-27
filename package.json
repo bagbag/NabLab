@@ -15,6 +15,7 @@
     "test:all": "pnpm test && pnpm test:browser",
     "test:e2e": "bash tooling/browser-run.sh --e2e",
     "previews": "bash tooling/previews.sh",
+    "robot": "bash tooling/robot.sh",
     "format": "vp fmt --write",
     "format:check": "vp fmt --check",
     "lint": "vp lint source vite.config.ts playwright.config.ts",

@@ -25,6 +25,20 @@ export const grooveDepth = 6;
 export const chamberAt = { rolling: chamber, piston: chamber, scroll: chamber + 10, turbo: chamber } as const;
 /** The wheel's eye and rim, how far its blades lean back, and the housing round it that widens to the outlet. */
 export const wheel = { eye: 17, rim: 58, blades: 9, lean: 0.9, housing: [79, 97], outlet: -0.7 } as const;
+/**
+ * Where a second stream of gas comes into a compressor, once the room there has closed. A rolling piston's runs in its housing, so
+ * far out, to a hole in the chamber's wall that the piston passes only at the end of the turn. A scroll's runs behind the
+ * plate to a hole for each room of a pair.
+ */
+export const injectionPorts = {
+  /** Where the pipe comes to the housing. */
+  from: [-91, -94],
+  rolling: { round: 114, angle: 1.528 * Math.PI, half: 5.5 },
+  scroll: [
+    [-34, -21.5],
+    [33, 21.5],
+  ],
+} as const;
 
 /** The gas before and behind the compressor, and how much denser it leaves. */
 export function roomGas({ evaporator, condenser, discharge, suctionDensity, compressor }: HeatPumpReading) {

@@ -8,6 +8,7 @@ struct Frame {
   firm: f32, coast: f32, streams: f32, leaves: f32, // the sound's speed in thin gas, the paces at both coils, parcels a second
   suction: f32, discharge: f32, cup: f32, slides: f32, // °C; the middle of the four-way valve's cup, and how fast it slides
   surface: f32, // where the liquid in the separator stands
+  straight: f32, // 1 where there is neither separator nor four-way valve: both pipes run straight
 }
 struct Particle {
   at: vec2f, v: vec2f,
@@ -101,10 +102,11 @@ fn feel_part(f: ptr<function, Felt>, distance: f32, n: vec2f, solid: f32) {
 }
 
 /** Whether it is in the bent pipe's open leg, and not in the compressor above it. */
-fn in_back(p: vec2f) -> bool { return p.x > TURNS.x && p.y > VESSEL_BOX.z; }
+fn in_back(p: vec2f) -> bool { return p.x > TURNS.x && p.y > VESSEL_BOX.z && !straight(); }
+fn straight() -> bool { return frame.straight > 0.5; }
 /** Which way out of the middle line of the pipe that it comes by a place lies, and how far. */
 fn off_line(p: vec2f) -> vec3f {
-  if (p.y < TURNS.y) { return vec3f(1.0, 0.0, p.x - select(PIPE_X, BACK_X, in_back(p))); }
+  if (p.y < TURNS.y || straight()) { return vec3f(1.0, 0.0, p.x - select(PIPE_X, BACK_X, in_back(p))); }
   let q = p - TURNS;
   let r = max(length(q), 1e-6);
   return vec3f(q / r, r - BEND);
@@ -122,6 +124,11 @@ fn keep_in_pipe(b: ptr<function, Body>) {
     let side = sign(line.z);
     (*b).at -= side * past * line.xy;
     stop(b, -side * line.xy, 0.0);
+  }
+  if (straight() && (*b).at.y > TURNS.y - NEAR_METAL) {
+    // Where the coil's gas comes in.
+    (*b).at.y = TURNS.y - NEAR_METAL;
+    stop(b, vec2f(0.0, -1.0), 0.0);
   }
   // Its open end is as open to go out by.
   if (in_back((*b).at) && (*b).at.y < MOUTH) { (*b).place = VESSEL; }
@@ -178,6 +185,7 @@ fn feel_pipe(f: ptr<function, Felt>, b: Body) {
   let line = off_line(b.at);
   feel(f, HALF_LOW - line.z, -line.xy);
   feel(f, HALF_LOW + line.z, line.xy);
+  if (straight()) { feel(f, TURNS.y - b.at.y, vec2f(0.0, -1.0)); }
 }
 fn cup_now() -> f32 { return frame.cup + frame.slides * f32(machine.step) * frame.dt; }
 /** The port that the cup leaves open to the chamber. */
@@ -192,6 +200,14 @@ fn keep_between(b: ptr<function, Body>, middle: f32, half: f32) {
 }
 /** Up the compressor's pipe, about the cup in the valve's chamber, and into the open port. */
 fn keep_in_valve(b: ptr<function, Body>) {
+  if (straight()) {
+    keep_between(b, PIPE_X, HALF_HIGH - NEAR_METAL);
+    if ((*b).at.y < VALVE_ENDS + NEAR_METAL) {
+      (*b).at.y = VALVE_ENDS + NEAR_METAL;
+      stop(b, vec2f(0.0, 1.0), 0.0);
+    }
+    return;
+  }
   let was = (*b).old_y;
   let port = open_port();
   let free = VALVE_PORT - NEAR_METAL;
@@ -236,7 +252,8 @@ fn keep_in_valve(b: ptr<function, Body>) {
 }
 fn feel_valve(f: ptr<function, Felt>, p: vec2f) {
   let port = open_port();
-  if (p.y > VALVE.w) {
+  if (p.y > VALVE.w || straight()) {
+    if (straight()) { feel(f, p.y - VALVE_ENDS, vec2f(0.0, 1.0)); }
     feel(f, HALF_HIGH - p.x + PIPE_X, vec2f(-1.0, 0.0));
     feel(f, HALF_HIGH + p.x - PIPE_X, vec2f(1.0, 0.0));
     return;
@@ -815,6 +832,11 @@ fn let_go() {
       particles[i].at = vec2f(INLET_X + aside, VESSEL_BOX.z + NEAR_METAL);
       particles[i].v = vec2f(0.0, frame.streams);
       particles[i].place = VESSEL;
+      if (straight()) {
+        particles[i].at = vec2f(PIPE_X + aside, TURNS.y - NEAR_METAL);
+        particles[i].v = vec2f(0.0, -frame.streams);
+        particles[i].place = SUCTION;
+      }
       particles[i].squeezed = 0.0;
       particles[i].dense = frame.usual;
     } else {

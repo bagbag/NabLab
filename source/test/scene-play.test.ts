@@ -40,7 +40,7 @@ test('every authored slider and switch works in its scene, at both ends of its t
     const versions = [
       document,
       ...(play.choices ?? []).flatMap((item) => {
-        const { when } = item,
+        const when = [item.when ?? []].flat().at(-1),
           leads = play.choices!.find(({ role }) => when && role === when.role),
           from = leads
             ? apply(document, resolveChoice(leads, document, view)!.pick(String(when!.value)))
@@ -56,8 +56,9 @@ test('every authored slider and switch works in its scene, at both ends of its t
     // As the card, which leaves out those of another choice.
     const shows = (slider: (typeof play.sliders)[number], version: FieldDocument) =>
       resolveSlider(slider, version, view) &&
-      (!slider.when ||
-        resolveSlider({ label: '', role: slider.when.role }, version, view)?.value === slider.when.value);
+      [slider.when ?? []]
+        .flat()
+        .every(({ role, value }) => resolveSlider({ label: '', role }, version, view)?.value === value);
     for (const version of versions) {
       const shown = play.sliders.filter((slider) => shows(slider, version));
       expect(shown.length, id).toBeLessThanOrEqual(4);

@@ -1,11 +1,14 @@
 import { afterEach, expect, test } from 'vite-plus/test';
 
 import type { GridFieldObject } from '../../model/field-document';
-import { plasticShapes, plasticView, type PlasticShape } from '../../model/plastic';
+import { plastic, plasticSheet, plasticShapes, plasticView, type PlasticShape } from '../../model/plastic';
+import { nextTurn, tipLoads, tipOf } from '../../model/plastic-crack';
 import { plasticSceneParts } from '../../model/plastic-scene';
 import { createPlasticAdapter } from '../../runtime/plastic-grid';
+import { compilePlasticSolver, loadPlane } from '../../runtime/plastic-solve';
 import { readWords } from '../../runtime/read-words';
 import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
+import { plasticRest } from '../plastic-rest';
 
 const { grid: node } = plasticSceneParts('force-lab'),
   { nx, ny } = plasticView,
@@ -13,7 +16,9 @@ const { grid: node } = plasticSceneParts('force-lab'),
 let context: WebGpuContext | undefined;
 afterEach(() => context?.dispose());
 
-async function open(shape: PlasticShape, params: Readonly<Record<string, number>> = {}) {
+/** A shape that cannot tear, unless `params` say so. */
+async function open(shape: PlasticShape, more: Readonly<Record<string, number>> = {}) {
+  const params = { tears: 0, ...more };
   const made = await createWebGpuContext();
   context = made;
   const withParams = (next: Readonly<Record<string, number>>): GridFieldObject => ({
@@ -41,6 +46,22 @@ async function open(shape: PlasticShape, params: Readonly<Record<string, number>
     hand: (x: number, y: number, holds = true) =>
       adapter.poke([{ x, y: 0.5 + ny / nx / 2 - y, amplitude: 0, holds }], world),
     force: () => adapter.plastic!.reading.force,
+    /** How far the spot goes for a pull of 1: aside and up for one to the right, then for one up. */
+    gives: () => readWords(made, adapter.plastic!.sums, [{ word: 16, count: 4 }]),
+    torn: () => adapter.plastic!.reading.torn,
+    /** Whether no crack has run. */
+    async whole() {
+      const { depths } = plasticSheet(shape),
+        got = await readWords(made, adapter.plastic!.depths, [{ word: 0, count: depths.length }]);
+      return got.every((depth, k) => depth === depths[k]);
+    },
+    /** Frames until something has happened. */
+    async until(done: () => boolean, most: number) {
+      for (let k = 0; k < most && !done(); k += 4) {
+        await frames(4);
+      }
+      return done();
+    },
     /** How far the plastic at a place has moved, in widths. */
     async moved(x: number, y: number) {
       const i = Math.round(y * nx) * (nx + 1) + Math.round(x * nx),
@@ -133,4 +154,113 @@ test('a pressed disc carries the known load in its middle, and is not pulled', a
   lab.hand(0.5, 0.7);
   await lab.frames(1);
   expect(lab.force()).toBe(0);
+});
+
+test('the load at the tip of the crack is what the model says', { timeout: 60000 }, async () => {
+  const made = await createWebGpuContext();
+  context = made;
+  const { cells, crack } = plasticSheet('crack'),
+    solver = (await compilePlasticSolver(made, nx, ny, plastic.poisson))(),
+    model = plasticRest(nx, ny, plastic.poisson),
+    { gpu } = made.device,
+    rounds = 28;
+  model.cells.set(cells);
+  // The upper grip is pulled aside and up.
+  for (let i = 400; i < 624; i++) {
+    const k = 4 * (Math.round(0.65 * nx) * (nx + 1) + i);
+    model.load[k] = model.load[k + 3] = 1 / 224;
+  }
+  gpu.queue.writeBuffer(solver.cells, 0, cells);
+  gpu.queue.writeBuffer(solver.outer, 16 * loadPlane * solver.nodes, new Float32Array(model.load));
+  const encoder = gpu.createCommandEncoder(),
+    pass = encoder.beginComputePass();
+  solver.setup(pass);
+  solver.resume(pass);
+  model.setup();
+  model.resume();
+  for (let k = 0; k < rounds; k++) {
+    solver.round(pass);
+    model.round();
+  }
+  pass.end();
+  made.submit(encoder);
+  const shift = await readWords(made, solver.outer, [{ word: 0, count: 4 * solver.nodes }]);
+  solver.dispose();
+  const [chip, known] = [shift, model.shift].map((values) =>
+    tipLoads({ values, x: 0, y: 0, wide: nx + 1 }, cells, nx, tipOf(crack!), 0, plastic.poisson),
+  );
+  for (const way of [0, 1]) {
+    expect(nextTurn(chip[way]).load / nextTurn(known[way]).load).toBeCloseTo(1, 2);
+    expect(nextTurn(chip[way]).turn).toBeCloseTo(nextTurn(known[way]).turn, 2);
+  }
+});
+
+test('nothing tears at the pull that waits', { timeout: 60000 }, async () => {
+  for (const shape of plasticShapes) {
+    const lab = await open(shape, { tears: 1 }),
+      { x, y, way } = plasticSheet(shape).start,
+      length = Math.hypot(...way);
+    await lab.frames(8);
+    const waits = lab.force();
+    expect(waits).toBeGreaterThan(0.1);
+    lab.hand(x, y);
+    await lab.frames(6);
+    for (let k = 1; k < 80 && lab.force() < waits; k++) {
+      lab.hand(x + (0.001 * k * way[0]) / length, y + (0.001 * k * way[1]) / length);
+      await lab.frames(1);
+    }
+    await lab.frames(10);
+    expect(lab.force()).toBeGreaterThan(0.99 * waits);
+    expect(await lab.whole()).toBe(true);
+    lab.adapter.dispose();
+    context!.dispose();
+    context = undefined;
+  }
+});
+
+test(
+  'a crack that is pulled gently runs on, waits, and leaves a true rest state',
+  { timeout: 60000 },
+  async () => {
+    const lab = await open('crack', { tears: 1 });
+    lab.hand(0.45, 0.65);
+    await lab.frames(6);
+    lab.hand(0.45, 0.659);
+    await lab.frames(600);
+    expect(await lab.whole()).toBe(false);
+    expect(lab.torn()).toBe(false);
+    // At rest a pull to the right lifts the spot as far as the same pull up moves it to the right.
+    const [right, across, back, up] = await lab.gives();
+    expect(Math.abs(across - back) / Math.sqrt(right * up)).toBeLessThan(0.01);
+    const waits = lab.force();
+    await lab.frames(60);
+    expect(lab.force()).toBeCloseTo(waits, 3);
+  },
+);
+
+test('a hook that is pulled too hard tears in two, falls, and is whole again after a restart', async () => {
+  const lab = await open('hook', { tears: 1 }),
+    [x, y] = [0.52, 0.18];
+  lab.hand(x, y);
+  await lab.frames(6);
+  lab.hand(x, y - 0.06);
+  expect(await lab.until(lab.torn, 400)).toBe(true);
+  await lab.frames(60);
+  // The lower part is in the hand, and the shank hangs at rest.
+  const [right, up] = await lab.moved(x, y);
+  expect(right).toBeCloseTo(0, 3);
+  expect(up).toBeCloseTo(-0.06, 3);
+  expect(Math.hypot(...(await lab.moved(0.5, 0.52)))).toBe(0);
+  expect(lab.force()).toBe(0);
+  lab.hand(x, y, false);
+  await lab.frames(60);
+  expect(lab.torn()).toBe(false);
+  // Only the shank is left to be held.
+  lab.hand(x, y);
+  await lab.frames(8);
+  expect(lab.force()).toBe(0);
+  lab.adapter.restart(0);
+  await lab.frames(8);
+  expect(lab.force()).toBeGreaterThan(0.3);
+  expect(await lab.whole()).toBe(true);
 });

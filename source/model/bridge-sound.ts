@@ -3,9 +3,11 @@
  * ring with their own tones, and what falls on rock and into the river.
  */
 import { murmur, loudness } from './blast-sound';
+import type { MicrophonePlace } from './microphone';
+import { echoMetres, nearer, streetMetres } from './rubble-sound';
 import type { SceneSounding } from './scene-hearing';
 import { draws, once, put, type Draws } from './sound-tools';
-import { openLand, soundPlace, soundSpeed, type Ears, type Point, type Send } from './surroundings';
+import { openLand, soundPlace, soundSpeed, type Ears, type Send } from './surroundings';
 import { plunge } from './water-sound';
 
 /**
@@ -22,13 +24,15 @@ export type BridgeKnock = Readonly<{
 }>;
 /** What happened within a tenth of a second, each `after` so many seconds. */
 export type BridgeMoment = Readonly<{
-  listener: Point;
+  listener: MicrophonePlace;
   knocks: readonly (BridgeKnock & Readonly<{ after: number }>)[];
   seed: number;
+  /** How loud it is, 1 as at the bridge. */
+  loud?: number;
 }>;
 
-/** Where one listens, in metres: along the road from its left end, up from it, and before the picture. */
-export const bridgeListener: Point = [16, 2, 100];
+/** Where one listens at first, in metres: along the road from its left end, up from it, and before the picture. */
+export const bridgeListener: MicrophonePlace = { x: 16, y: 2, away: 100 };
 const heardSeconds = 3.5;
 
 /** Metres a second at which steel carries a bend, times how far an I-beam's steel lies from its middle. */
@@ -113,34 +117,39 @@ function sound({ kind, energy, length }: BridgeKnock, rate: number, chance: Draw
 export function bridgeSounds(rate: number) {
   const placeAt = once((metres: number) => soundPlace(openLand, [0, 2, metres], heardSeconds, 1.8, rate));
   return (
-    { knocks, seed, listener: [x, , away] }: BridgeMoment,
+    { knocks, seed, listener, loud = 1 }: BridgeMoment,
     soon: boolean,
   ): { ears: Ears; whole: boolean } => {
-    const chance = draws(seed);
-    return placeAt(away)((send: Send) => {
+    const chance = draws(seed),
+      nearest = nearestKnock(listener, knocks);
+    return placeAt(echoMetres(nearest, bridgeListener.away))((send: Send) => {
       for (const knock of knocks) {
-        const aside = knock.x - x;
+        const metres = streetMetres(listener, knock.x);
         send(
           sound(knock, rate, chance),
           // Wider than it is, as the picture is.
-          Math.max(-0.8, Math.min(0.8, (4 * aside) / Math.hypot(aside, away))),
-          knock.after * rate,
-          0.25 * loudness * (bridgeListener[2] / away),
+          Math.max(-0.8, Math.min(0.8, (4 * (knock.x - listener.x)) / metres)),
+          (knock.after + (metres - nearest) / soundSpeed) * rate,
+          0.25 * loudness * loud * nearer(metres, bridgeListener.away),
         );
       }
     }, soon);
   };
 }
+/** Metres from a place to the nearest of several knocks, from which the first is heard. */
+export const nearestKnock = (from: MicrophonePlace, knocks: readonly Readonly<{ x: number }>[]) =>
+  Math.min(...knocks.map(({ x }) => streetMetres(from, x)));
 
-/** Scene seconds that are gathered into one sound, less than its way to the listener so that it comes in time. */
+/** Scene seconds that are gathered into one sound, and those in which it is worked out for one who listens close by. */
 const gathers = 0.1;
+const workSeconds = 0.12;
 /** Of what comes together only the loudest are heard. */
 const most = 5;
 /** Joules a gathering below which nothing is heard. */
 const quiet = { bend: 150, tear: 0, beam: 300, splash: 300, truck: 300, axle: 1000 } as const;
 
 /** What a listener on the bank hears, in scene seconds since the Restart. Slow motion spreads the knocks out, but each keeps its tone. */
-export function createBridgeListener(listener: Point) {
+export function createBridgeListener() {
   let sounds: readonly SceneSounding[] = [],
     run: object | undefined,
     first = 0,
@@ -151,6 +160,8 @@ export function createBridgeListener(listener: Point) {
     bridge: object,
     fresh: readonly (BridgeKnock & Readonly<{ ago: number }>)[],
     since: number,
+    /** Where one listens now. */
+    listener: MicrophonePlace,
   ): readonly SceneSounding[] => {
     if (bridge !== run) {
       run = bridge;
@@ -185,7 +196,7 @@ export function createBridgeListener(listener: Point) {
         sounds = [
           ...sounds,
           {
-            at: first + listener[2] / soundSpeed,
+            at: Math.max(first + nearestKnock(listener, knocks) / soundSpeed, since + workSeconds),
             of: { kind: 'bridge', of: { listener, knocks, seed: ++seed } },
           },
         ];

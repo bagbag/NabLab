@@ -14,6 +14,7 @@ import { gridCellAxes, gridLattice, quantumPacketCell, quantumScreenCell } from 
 import { quakeGrid, type TownFelt } from '../model/quake-ground';
 import type { ShapeProducer } from '../model/scalar-document';
 import { mirrorImages, mirrorPoint } from '../model/symmetry';
+import { landHeight, thunderGround, thunderMetres, thunderX } from '../model/thunder-scene';
 import { surfaceLine, surfaceMark, surfacePole } from '../model/view-tilt';
 import { viewCssToWorld, viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import { crystalCount } from '../runtime/grid-solvers/crystal';
@@ -355,8 +356,10 @@ export function planSourceMarkers(
         'tree',
         'sand',
         'glass-pane',
+        'wine-glass',
         'stressed-plastic',
         'building',
+        'plates',
         'weather',
       ].includes(node.appearance ?? '')
     ) {
@@ -901,12 +904,37 @@ function bodyBounds(node: FieldObjectDefinition, frames: ReadonlyMap<string, Com
   return { left: x - reach, right: x + reach, top: y - reach, bottom: y + reach };
 }
 
+/**
+ * A mountain's edge as it is drawn: its cliffs and ledges, down to the ground. Its shapes are smooth and go on below.
+ */
+function mountainOutline({ x, size }: CompositionFrame, view: ViewTransform): GrabRing {
+  const mountain = [{ x: thunderX(x), size }];
+  // Wider than any foot; only what stands above the ground is kept.
+  const heights = Array.from({ length: 201 }, (_, k) => {
+    const at = mountain[0].x + (8 * k - 800) * size;
+    return { at, up: landHeight(mountain, at) };
+  });
+  const first = heights.findIndex(({ up }) => up > 0),
+    last = heights.findLastIndex(({ up }) => up > 0);
+  return {
+    kind: 'outline',
+    points: heights
+      .slice(first - 1, last + 2)
+      .map(({ at, up }) =>
+        viewWorldToCss(view, { x: at / thunderMetres + 0.5, y: thunderGround - up / thunderMetres }),
+      ),
+  };
+}
+
 /** A combined body's outer edge, found by stepping in from outside along rays to its middle. */
 function bodyOutline(
   node: FieldGroupDefinition,
   frames: ReadonlyMap<string, CompositionFrame>,
   view: ViewTransform,
 ): GrabRing {
+  if (node.appearance === 'mountain') {
+    return mountainOutline(frames.get(node.id)!, view);
+  }
   const { left, right, top, bottom } = bodyBounds(node, frames);
   const x = (left + right) / 2,
     y = (top + bottom) / 2,

@@ -16,7 +16,7 @@ import type { ScenePlay } from './scene-play';
 export const panSceneCatalogue = {
   id: 'grid-heat-copper-pan',
   name: 'Two pans on the stove',
-  group: 'Reaction-diffusion grid',
+  group: 'Heat and patterns',
   fixed: ['pans'],
   description:
     'The same flame under a steel pan and a copper one, seen by a thermal camera about 14 times faster than in a kitchen. Copper carries heat 27 times better, so its egg cooks evenly.',

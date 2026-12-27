@@ -423,21 +423,24 @@ fn city_gather(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_in
     atomicAdd(&tally[PUSHED + 3u * b + 1u], bitcast<u32>(back.y));
     atomicAdd(&tally[PUSHED + 3u * b + 2u], bitcast<u32>(back.z));
   }
-  if (alone && touches[body_slot].slide != 0.0) {
+  if (alone && city.bodies > 0.0 && touches[body_slot].slide != 0.0) {
     touches[body_slot].slide = 0.0;
     touches[body_slot].roll = 0.0;
   }
   let floor_slot = NEAR * city.count + i;
-  let footed = link.w >= 0 && bond_alive(link.w, 1u) && (pieces[max(link.w, 0)].info & FIXED) != 0u;
+  // Nothing moves farther than this in a slice, so what lies higher has no grip on the ground to let go of.
+  let low = at.y < r + 2.0;
   var rock = vec4f(0.0);
-  if (at.y < r + 2.0) { rock = rock_at(at.x); }
-  if (at.y - rock.w < r && !footed) {
+  if (low) { rock = rock_at(at.x); }
+  let sunk = at.y - rock.w < r;
+  let footed = sunk && link.w >= 0 && bond_alive(link.w, 1u) && (pieces[max(link.w, 0)].info & FIXED) != 0u;
+  if (sunk && !footed) {
     let was = touches[floor_slot];
     let felt = feel(p, r, m, vec2f(0.0, -1.0), r - at.y + rock.w, rock.xy + vec2f(ground_speed(), 0.0) - p.vel, 0.0, 0.0, stiff(i, p), was, 1.5 * city.friction, d, 0.0);
     sum += vec3f(felt.force, felt.turn);
     touches[floor_slot].slide = felt.slide;
     touches[floor_slot].roll = felt.roll;
-  } else if (touches[floor_slot].slide != 0.0) {
+  } else if (low && touches[floor_slot].slide != 0.0) {
     touches[floor_slot].slide = 0.0;
     touches[floor_slot].roll = 0.0;
   }
@@ -581,7 +584,8 @@ fn city_move(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_inde
   if (lost > LANDS * length(was) * city.dt && dot(was, was) > 4.0 && city.breaking > 0.0 && !gas(i)) {
     atomicAdd(&tally[heard_at(place(p).x, kind(p)) + 1u], u32(0.5 * m * lost * LANDED_UNITS));
   }
-  p.spin = (p.spin + f.z / (m * d * d / 12.0) * city.dt) * keep;
+  // A square that turns in its own plane.
+  p.spin = (p.spin + f.z / (m * d * d / 6.0) * city.dt) * keep;
   p.angle += p.spin * city.dt;
   p.off += p.vel * city.dt;
   if ((bitcast<u32>(dot(p.vel, p.vel)) & 0x7fffffffu) > RUNAWAY) { atomicStore(&tally[0], 1u); }

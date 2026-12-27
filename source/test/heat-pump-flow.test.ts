@@ -78,6 +78,57 @@ test('the parcels are where the model has its propane, as liquid and as gas, als
   }
 });
 
+test('with injection a part of the parcels goes from the warm coil to the port, and none is lost', () => {
+  const injects: HeatPumpInputs = { ...usual, outdoor: air(-10), injection: true };
+  const gas = straightGas(),
+    join = gas.join;
+  let joined = 0,
+    injected = 0;
+  gas.join = (slot, at, order, carries) => {
+    joined += carries;
+    join(slot, at, order, carries);
+  };
+  const machine = run(running, gas);
+  // Switched on, then off again.
+  for (const [seconds, inputs] of [
+    [14, injects],
+    [6, usual],
+  ] as const) {
+    for (let k = 0; k < 30 * seconds; k++) {
+      machine.seconds(1 / 30, inputs);
+      injected += (machine.read(inputs).injection?.injected ?? 0) / 30 / 5e-5;
+    }
+    const { liquid, gas: vapour } = machine.flow.census(),
+      stocks = coilsOf(machine.read(inputs)).map(({ stock }) => stock),
+      kept = (all: readonly number[]) => sum(all.filter((_, k) => k % stocks[0].gas.length)),
+      there = kept(stocks.flatMap(({ liquid }) => liquid)) + kept(stocks.flatMap(({ gas }) => gas));
+    expect(Math.abs(there - kept([...liquid]) - kept([...vapour]))).toBeLessThan(0.0015);
+  }
+  expect(injected).toBeGreaterThan(300);
+  expect(Math.abs(joined / injected - 1)).toBeLessThan(0.05);
+});
+
+test('without a separator the liquid goes on into the compressor, and no parcel is lost', () => {
+  const simple = fillWarmCoil(restingHeatPump(5, 22, undefined, undefined, true, false));
+  stepHeatPump(simple, usual, 60);
+  const machine = run(simple),
+    floods: HeatPumpInputs = { ...usual, valve: 1 };
+  for (const [seconds, inputs] of [
+    [1, usual],
+    [7, floods],
+    [8, usual],
+  ] as const) {
+    machine.seconds(seconds, inputs);
+    const reading = machine.read(inputs),
+      { liquid, gas } = machine.flow.census(),
+      stocks = coilsOf(reading).map(({ stock }) => stock),
+      kept = (all: readonly number[]) => sum(all.filter((_, k) => k % stocks[0].gas.length)),
+      there = kept(stocks.flatMap(({ liquid }) => liquid)) + kept(stocks.flatMap(({ gas }) => gas));
+    expect(reading.liquidDrawn > 0.1).toBe(inputs === floods);
+    expect(Math.abs(there - kept([...liquid]) - kept([...gas]))).toBeLessThan(0.001);
+  }
+});
+
 test('as much boils as the heat allows, and drops form in the warm coil', () => {
   const machine = run();
   machine.seconds(3);

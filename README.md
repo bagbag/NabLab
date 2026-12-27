@@ -29,6 +29,7 @@ pnpm exec playwright install chromium firefox
 pnpm test:browser
 pnpm test:e2e
 pnpm previews
+pnpm robot 1-18
 pnpm check
 pnpm typecheck
 pnpm format:check
@@ -64,6 +65,14 @@ bundler, single-file packager or dependency patch. Publish the entire contents o
 support project subpaths. `pnpm dev` serves source modules and `pnpm preview` serves the built site. Use HTTP
 rather than opening the new pages with `file://`. Runtime licenses ship in `RUNTIME-LICENSES.txt`; palette
 notices remain available in the UI.
+
+`pnpm robot <scene ids or ranges>` (say `pnpm robot 1-18` or `pnpm robot building-fall tree-storm`, at most 18
+a run; a range counts places in the scene catalogue) opens each scene, does its first action and writes a
+contact sheet, `robot/index.html`, into the run's artifacts folder in scratch; the run prints its path. Scenes
+with something to look at come first: a console error, `NaN`, an empty or stopped picture, an action that
+failed or changed nothing. It cannot tell what an action changed in a scene that was already moving, so look
+at those. [scene-starts.mjs](tooling/scene-starts.mjs) holds what sets particular scenes off, for the robot
+and the previews.
 
 `pnpm previews [scene ids]` takes the scene browser's pictures, of all scenes or the named ones, through the
 same queue and writes them to `source/public/previews/`. A new scene, or one whose look changes, gets a new
@@ -115,10 +124,11 @@ click on the house or the ground is a charge or a thrown ball, as the card says.
 a beam from point to point and a click takes one away; Drive then sends a truck across, heavier after each
 that makes it. In How a heat pump works it turns the valve and the compressor up and down. In Lightning in the
 sand it pushes into the sand, pulls the plate and the wall, or pours. In Save the tower it pulls a tower, its
-bearings or its weight aside and lets go. In Glass under tension a click is a hammer blow. In the Force lab it
-pulls the plastic. In Tree in a storm it pulls a branch until it breaks. Focus an Edit canvas to nudge the
-selection with the arrow keys or rotate an eligible single selected object or group with [ and ]. When canvas
-rotation applies, [ rotates instead of closing the panel. Each burst is one Undo step.
+bearings or its weight aside and lets go. In Glass under tension a click is a hammer blow. In Shatter a wine
+glass one on the glass taps it. In the Force lab it pulls the plastic. In Tree in a storm it pulls a branch
+until it breaks. Focus an Edit canvas to nudge the selection with the arrow keys or rotate an eligible single
+selected object or group with [ and ]. When canvas rotation applies, [ rotates instead of closing the panel.
+Each burst is one Undo step.
 
 Use **All scenes** or press **O** to browse and search the scene catalogue by picture, and open a scene, slot,
 recipe file or recipe link.
@@ -258,12 +268,13 @@ leaving it restores your preference. Grid size n means a step of 1/n everywhere:
 n+1 samples, and its nodes coincide with density n. A Paint field's grid size runs from 1 to 1024.
 
 With Hand, drag a thing you see (a cylinder, planet, lamp or wall) to move it, and drag empty space to pan. In
-simulated air and in the oil and water scenes a drag stirs instead. A ring and a grab cursor show what a drag
-would take. Each move is one Undo step and leaves the selection as it was. A click selects the thing under it,
-and a click on empty space clears the selection. In Blast wave, City from above and Falling building a click
-also sets off a charge, and in Chain reaction it starts a neutron. Shift-drag and the middle button pan over
-objects, air and liquids too, and on a touch screen two fingers move and zoom the view. Moving a seed, or a
-wall in a quantum scene, starts that simulation again so the move shows.
+simulated air and in the water scenes, oil and water included, a drag stirs instead (in Dam break once the
+water is let go). A ring and a grab cursor show what a drag would take. Each move is one Undo step and leaves
+the selection as it was. A click selects the thing under it, and a click on empty space clears the selection.
+In Blast wave, City from above and Falling building a click also sets off a charge, and in Chain reaction it
+starts a neutron. Shift-drag and the middle button pan over objects, air and liquids too, and on a touch
+screen two fingers move and zoom the view. Moving a seed, or a wall in a quantum scene, starts that simulation
+again so the move shows.
 
 **Tilt** in the toolbar lays the picture on a surface you look at from an angle. Scenes that show a height or
 a potential offer it: water, waves, gravity, the wave packet at a double slit and in a stadium, and the town
@@ -410,7 +421,7 @@ Scenes for the newer families, each opening with its recommended Look:
   it; Bz makes both drift sideways around it at E/Bz.
 - **Falling wells** (Gravity): five mass wells released at rest fall together under Gravity and bounce into a
   moving cluster, with Fall ribbons tracing the pull.
-- **Room with an air conditioner** (Fluid grid): cold air from the air conditioner sinks while the radiator
+- **Room with an air conditioner** (Air and smoke): cold air from the air conditioner sinks while the radiator
   and the open window warm the room. Drag either device and its air follows; drag the person to feel each
   spot. Switch a device off with its switch in Objects.
 - **White light through a prism**, **Colour fringes of a lens**, **Rainbow in a raindrop** and **Two slits in
@@ -419,8 +430,8 @@ Scenes for the newer families, each opening with its recommended Look:
   Output to Wave in slow motion to see the waves themselves.
 - **Light as rays** (Light grid): the same lamp, glass and mirrors traced as rays. Rays give the directions;
   fade to the wave to see the diffraction and the fringes that rays leave out.
-- **Campfire** (Fluid grid): flames lick up from three logs at night. Drag a log and its flames go with it.
-- **Smoke splitter** (Fluid grid): curling smoke meets a fork. Drag the gate across it to send the smoke
+- **Campfire** (Air and smoke): flames lick up from three logs at night. Drag a log and its flames go with it.
+- **Smoke splitter** (Air and smoke): curling smoke meets a fork. Drag the gate across it to send the smoke
   through the other outlet, then watch the old trail fade.
 - **Dam break** (Water): a wall of water collapses in a tank, leaps over a crate and climbs the far side. Drag
   the crate through it, or throw the beach ball in and watch it float.
@@ -452,16 +463,16 @@ Scenes for the newer families, each opening with its recommended Look:
   open-space wave speed. Its exact retarded-time field shows the crests bunch ahead and spread behind, the
   classical moving-source effect
   ([OpenStax University Physics §17.7](https://openstax.org/books/university-physics-volume-1/pages/17-7-the-doppler-effect)).
-- **Optical half-adder** (Wave grid) uses two coupled guides. Toggle Input A and Input B above the field and
-  watch the signal travel to the exits. SUM and CARRY are thresholded, measured mean-square strengths. The
-  readings are shown as the light propagates, and the bits appear after 13 scene seconds and a fresh detector
-  sample. Pause freezes propagation. Edits to the calibrated optics leave the measured strengths available
-  where the detector can sample, and mark the bits uncalibrated. Use Save JSON to save a recipe with the
-  guide's painted index and the selected input positions.
-- **Lensing binary (optical analogy)** (Wave grid) sends a plane-wave front past two orbiting Gravity wells
-  that also shape the Wave Index. The moving pair reshapes the downstream mean-square pattern relative to a
-  matched frozen-well control. The grid resolves 16 cells per open-space wavelength; at the sampled index near
-  a primary, the shorter local wavelength has about 9 cells.
+- **Optical half-adder** (Wave experiments) uses two coupled guides. Toggle Input A and Input B above the
+  field and watch the signal travel to the exits. SUM and CARRY are thresholded, measured mean-square
+  strengths. The readings are shown as the light propagates, and the bits appear after 13 scene seconds and a
+  fresh detector sample. Pause freezes propagation. Edits to the calibrated optics leave the measured
+  strengths available where the detector can sample, and mark the bits uncalibrated. Use Save JSON to save a
+  recipe with the guide's painted index and the selected input positions.
+- **Lensing binary (optical analogy)** (Wave experiments) sends a plane-wave front past two orbiting Gravity
+  wells that also shape the Wave Index. The moving pair reshapes the downstream mean-square pattern relative
+  to a matched frozen-well control. The grid resolves 16 cells per open-space wavelength; at the sampled index
+  near a primary, the shorter local wavelength has about 9 cells.
 - **Moon phases** (Shape fields): a circular-profile Intersection lens breathes as one circle orbits the
   other. The orbiting Cut takes the Moon from near-dark to a full disc and back. Berlin contours and Relief
   show the same signed-depth field; Edit can change either composition.

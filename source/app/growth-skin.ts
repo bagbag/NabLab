@@ -105,13 +105,17 @@ function paintCloud(context: CanvasRenderingContext2D, lobes: readonly GrowthPar
       );
     }
   });
+  // The underside reaches the edge of what the cloud conducts, where a bolt sets out: it starts inside the cloud.
+  for (const { x, y, halfWidth: r } of lobes) {
+    puff(x, y + 0.55 * r, 0.75 * r, '38,42,70', 0.75);
+  }
   // Rain hangs below it.
   context.strokeStyle = 'rgba(150,165,215,.1)';
   context.lineWidth = Math.max(0.75, 0.0011 * scale);
   context.beginPath();
   const left = Math.min(...lobes.map(({ x, halfWidth }) => x - halfWidth));
   const right = Math.max(...lobes.map(({ x, halfWidth }) => x + halfWidth));
-  const base = Math.max(...lobes.map(({ y, halfWidth }) => y + 0.6 * halfWidth));
+  const base = Math.max(...lobes.map(({ y, halfWidth }) => y + halfWidth));
   for (let drop = 0; drop < (200 * (right - left)) / scale; drop++) {
     const x = left + scatter(drop, 11) * (right - left);
     const y = base + 0.7 * scatter(drop, 12) * scale;

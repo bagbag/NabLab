@@ -26,17 +26,24 @@ async function open(scene: Parameters<typeof initialMainRecipe>[0]) {
     controller,
     icon,
     at,
+    /** What a press on the middle of the microphone reaches. */
+    pressed: () => {
+      const { left, top } = host.querySelector('[aria-label^="Field canvas"]')!.getBoundingClientRect(),
+        { x, y } = at();
+      return document.elementFromPoint(left + x, top + y)!;
+    },
     press: (name: string) =>
       [...host.querySelectorAll('button')].find(({ textContent }) => textContent?.trim() === name)!.click(),
-    drag: async (x: number, y: number) => {
+    drag: async (x: number, y: number, on?: Element) => {
       const stage = host.querySelector('[aria-label^="Field canvas"]')!,
         { left, top } = stage.getBoundingClientRect(),
         from = at(),
         to = viewWorldToCss(controller.presentedScene(0)!.view, { x, y }),
         fire = (type: string, share: number) =>
-          stage.dispatchEvent(
+          (on ?? stage).dispatchEvent(
             new PointerEvent(type, {
               bubbles: true,
+              isPrimary: true,
               pointerId: 7,
               clientX: left + from.x + share * (to.x - from.x),
               clientY: top + from.y + share * (to.y - from.y),
@@ -177,4 +184,87 @@ test('the passing source is higher at the end it heads for', { timeout: 60_000 }
   await scene.drag(0.95, 0.5);
   await expect.poll(() => toneOf(scene).side).toBeLessThan(0);
   await expect.poll(() => off() * left).toBeLessThan(0);
+});
+
+test.for([
+  ['bridge-trucks', [0.3, 0.45], [0.7, 0.45]],
+  ['save-the-tower', [0.3, 0.4], [0.7, 0.4]],
+  ['tree-storm', [0.42, 0.45], [0.5, 0.45]],
+] as const)(
+  '%s: a microphone over what the hand takes there can be taken again',
+  { timeout: 60_000 },
+  async ([id, over, away]) => {
+    const { at, drag, pressed, controller } = await open(id);
+    await drag(over[0], over[1]);
+    const there = viewWorldToCss(controller.presentedScene(0)!.view, { x: over[0], y: over[1] });
+    await expect.poll(() => Math.hypot(at().x - there.x, at().y - there.y)).toBeLessThan(3);
+    await drag(away[0], away[1], pressed());
+    await expect.poll(() => at().x).toBeGreaterThan(there.x + 30);
+  },
+);
+
+test('a bridge that breaks is heard from close by', { timeout: 60_000 }, async () => {
+  const { controller, press, drag, icon } = await open('bridge-trucks');
+  expect(icon().textContent).toBe('100 m');
+  await drag(0.5, 0.45);
+  await expect.poll(() => icon().textContent).toBe('At the bridge');
+  press('Drive');
+  await expect
+    .poll(
+      () => controller.hearing!.sounds.some(({ of }) => of.kind === 'bridge' && of.of.listener.away === 4),
+      { timeout: 30_000 },
+    )
+    .toBe(true);
+});
+
+/** The mean level of the first bed on each side until the scene's clock has run that much further. */
+async function meanFor(scene: Awaited<ReturnType<typeof open>>, bed: string, seconds: number) {
+  const until = scene.controller.committed.value!.time + seconds,
+    sums = { left: 0, right: 0 };
+  let looks = 0;
+  await expect
+    .poll(
+      () => {
+        looks++;
+        for (const one of scene.controller.hearing?.steady ?? []) {
+          if ('of' in one && one.of.bed === bed) {
+            sums[one.side < 0 ? 'left' : 'right'] += one.level;
+          }
+        }
+        return scene.controller.committed.value!.time;
+      },
+      { timeout: 40_000, interval: 30 },
+    )
+    .toBeGreaterThan(until);
+  return { left: sums.left / looks, right: sums.right / looks };
+}
+
+test('the surf is louder at the shore and comes from the side it is on', { timeout: 120_000 }, async () => {
+  const scene = await open('water-beach');
+  await expect.poll(() => scene.controller.committed.value!.time, { timeout: 40_000 }).toBeGreaterThan(8);
+  const start = await meanFor(scene, 'roar', 4);
+  // Out at sea, then on the sand behind the surf.
+  await scene.drag(-0.3, 0.5);
+  await meanFor(scene, 'roar', 1);
+  const sea = await meanFor(scene, 'roar', 4);
+  expect(sea.right).toBeLessThan(0.9 * (start.left + start.right));
+  expect(sea.left).toBeLessThan(0.1 * sea.right);
+  await scene.drag(1.25, 0.5);
+  await meanFor(scene, 'roar', 1);
+  const sand = await meanFor(scene, 'roar', 4);
+  expect(sand.left).toBeGreaterThan(sea.right);
+  expect(sand.right).toBeLessThan(0.1 * sand.left);
+});
+
+test('a campfire is softer from afar and comes from its side', { timeout: 90_000 }, async () => {
+  const scene = await open('grid-fluid-campfire');
+  await expect.poll(() => scene.controller.committed.value!.time, { timeout: 40_000 }).toBeGreaterThan(5);
+  const start = await meanFor(scene, 'fire', 3);
+  expect(start.left).toBeGreaterThan(0.05);
+  expect(start.right).toBeGreaterThan(0.05);
+  await scene.drag(-0.25, 0.9);
+  await meanFor(scene, 'fire', 1);
+  const far = await meanFor(scene, 'fire', 3);
+  expect(far.left).toBeLessThan(0.02);
+  expect(far.right).toBeLessThan(0.8 * (start.left + start.right));
 });

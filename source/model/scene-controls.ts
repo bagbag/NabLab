@@ -30,7 +30,7 @@ import { flybySystem, setFlybySpeed } from './flyby';
 import { emitterUnits, gridNeededSize } from './grid-field';
 import { gridDial, gridPresetDials } from './grid-setup-preset';
 import { compressorKinds } from './heat-pump';
-import { indoorsOf, turnsOf, type Indoors } from './heat-pump-scene';
+import { indoorsOf, offersInjection, simplified, turnsOf, type Indoors } from './heat-pump-scene';
 import { lagrangeSystem, setPlanetRatio } from './lagrange';
 import {
   level,
@@ -608,8 +608,11 @@ export function resolveSlider(
   if (!grid || !dial || dial.reason !== undefined) {
     return;
   }
-  const machine = grid.grid.solver === 'heat-pump' ? grid.grid.params : undefined;
+  const machine = grid.grid.solver === 'heat-pump' ? simplified(grid.grid.params) : undefined;
   if (machine && !also && idle[indoorsOf(machine)].some((key) => role === `@grid.params.${key}`)) {
+    return;
+  }
+  if (machine && role === '@grid.params.injection' && !offersInjection(machine)) {
     return;
   }
   return {

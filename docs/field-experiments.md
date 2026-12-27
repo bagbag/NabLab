@@ -824,6 +824,10 @@ value. There is no registry, plugin or general framework.
     so it delivers its set speed times its width.
   - Two terms are not derived: a weak drag (0.1 per second at `splash` 1, up to 1.6 at 0) for the friction a
     grid does not see, and the cling of thin sheets, which makes a spill run down a glass.
+  - Dragging with the Hand drags the water along within Poke radius, at the hand's speed up to 4 cells a slice
+    (set), half of what a particle may move; in the air it takes hold of nothing. It makes and removes no
+    water, though an open edge takes what is flung over it. Before the Dam break is let go a drag moves the
+    view.
   - Outputs: `value` is the cover, 1 in water with the surface at 0.5; `velocity`; `above`, the water light
     has crossed from above; `foam`. The Water drawing (`fields/field-art-water.wgsl`) reads all four.
   - Measured against Martin and Moyce's square column (1952, Phil. Trans. A 244, 312, table 1): on 26 cells a
@@ -1337,7 +1341,9 @@ value. There is no registry, plugin or general framework.
     lattice, joined right and up by short beams that pull, shear and bend, yield (steel, reinforced concrete)
     and break at stress limits. Loose pieces touch as discs with friction and rolling resistance. Lengths are
     metres and strengths are true to scale only against each other: sound runs at 450 m/s in the concrete, a
-    ninth of the real speed, so that 0.4 ms steps hold (0.6 ms still does in a collapse, 0.65 ms does not).
+    ninth of the real speed, so that 0.5 ms steps hold (by calculation up to 0.78 ms). A piece turns as a
+    square does in its plane, with m d²/6. With half of that, as at first, rubble tumbled about a quarter
+    faster and 0.65 ms flew apart.
   - Joints inside a beam, half a floor, a storey of a column or 2 m of wall hold 3.5 times more than those
     between them, so concrete and brick break into slabs, not gravel. Every pane of glass has its own strength
     and its own cracks: seven wedges round one place, inside which the joints hold 3.5 times more. It breaks
@@ -1359,16 +1365,17 @@ value. There is no registry, plugin or general framework.
   - A charge is a disc of hot dense gas in the air of the street (`runtime/city-air.ts`,
     `fields/city-air.wgsl`): 480 by 240 cells of 0.25 m, or over the whole city as many as its width takes and
     120 m high, that take the slice of `gas-dynamics` as it is, for one city second after a charge. Before and
-    after that the air costs nothing. It takes three steps to a slice of the pieces for the first 0.25 s, then
-    one (two at `detail` 1), as wind and sound are slow enough by then; fewer steps from the start let other
-    buildings fall. Groups of 8 by 8 cells at rest sleep until air moves beside them. What stands and lies,
-    soil too, fills the cells it covers by more than half, renewed every other slice; a pane or an infill
-    panel does so until it breaks, and a cell that opens holds air at rest, or every broken pane would add a
-    push. Each free side of a piece feels the pressure before it, so echoes, shelter, corners and suction are
-    the gas's own. Loose pieces feel the wind too, but not the suction, which acts on all their sides alike:
-    they fly on, while a wall that hides its own back is pulled. Walls push back on the air only by standing
-    in it, not by moving, and no side is pushed as if it fled faster than sound. A charge in the ground pushes
-    with its own gas and leaves this air alone.
+    after that the air costs nothing. It takes up to four steps to a slice of the pieces for the first 0.25 s,
+    then one (two at `detail` 1), as wind and sound are slow enough by then; fewer steps from the start let
+    other buildings fall. Groups of 8 by 8 cells at rest sleep until air moves beside them: the GPU lists the
+    others for each step. What stands and lies, soil too, fills the cells it covers by more than half, renewed
+    every other slice in the listed groups, and everywhere as a charge goes off; a pane or an infill panel
+    does so until it breaks, and a cell that opens holds air at rest, or every broken pane would add a push.
+    Each free side of a piece feels the pressure before it, so echoes, shelter, corners and suction are the
+    gas's own. Loose pieces feel the wind too, but not the suction, which acts on all their sides alike: they
+    fly on, while a wall that hides its own back is pulled. Walls push back on the air only by standing in it,
+    not by moving, and no side is pushed as if it fled faster than sound. A charge in the ground pushes with
+    its own gas and leaves this air alone.
   - Fog in that air (`fields/fog.wgsl`, `humidity`) as in Blast wave, with the same 15 ms, kept in `look`. A
     charge of size 1 cools little air: at 80 % there is no fog, at 95 % a thin one for a tenth of a second.
     Size 4 in the open cools it to -26 °C and makes a cloud of over a thousand m². So it starts at 95 %.
@@ -1427,11 +1434,11 @@ value. There is no registry, plugin or general framework.
     Corners average the pieces that still hold together, so no seam shows. Schlieren shows `look` of
     `fields/city-air.wgsl` in the style of Blast wave; once the air rests it is an even grey. Dust shows only
     the dust, from dark to bright in fixed steps, over dim buildings and soil, so that it is dark while there
-    is none. Forces is there too for the bridge (a beam's load and bending, near breaking after 2.4 rounds)
-    and for the ground of the two earthquake scenes (the strain of its displacement times its stiffness), with
-    the colours of `fields/fringes.wgsl`. The town lies close to the break and carries more, so a round there
-    stands for 2.6 times the load it does inside the Earth. The town's buildings keep only a sway and no
-    forces inside, so they stay as they are.
+    is none. Forces is there too for the bridge (a beam's load and bending, near breaking after 2.4 rounds),
+    for Save the tower (a storey's load, [there](#save-the-tower)) and for the ground of the two earthquake
+    scenes (the strain of its displacement times its stiffness), with the colours of `fields/fringes.wgsl`.
+    The town lies close to the break and carries more, so a round there stands for 2.6 times the load it does
+    inside the Earth. The town's buildings keep only a sway and no forces inside, so they stay as they are.
   - Crumbs and sparks (`fields/city-crumbs.wgsl`, `runtime/city-crumbs.ts`) are only drawn. Each joint throws
     up to two when it breaks, and most cracks in glass none; they fall, drift with the air and bounce off the
     street, the soil and the rubble, but not off each other or standing walls, and the city does not feel
@@ -1725,6 +1732,48 @@ value. There is no registry, plugin or general framework.
     core cancel and nothing breaks by itself; one blow splits the plain pane and not the toughened one, at
     three places; a harder one leaves shards of the one and crumbs of the other; the front stays below twice
     the set speed; the same blow does the same again).
+- <a id="wine-glass"></a>**Shatter a wine glass.** The row `wine` (`runtime/wine-grid.ts`, solver in
+  `fields/wine.wgsl`, picture in `runtime/field-wine.ts` and `fields/field-wine.wgsl`) lets a loudspeaker
+  shake a wine glass at its own tone until it breaks. Everything waits for the user, and the loudspeaker is
+  silent until it is switched on.
+  - The bowl (`model/wine-glass.ts`) is a thin shell of revolution whose shape and wall were chosen. How it
+    swings as an oval, its tone (677 Hz empty), the pull at the rim (112 N/mm² for each millimetre out) and
+    how well sound catches it follow from stiffness and weight. Water is a load that moves with the wall: it
+    lowers the tone to 628 Hz half full and 313 Hz full, within 6% of the measured shares (arXiv 1801.07514).
+  - While it is whole only the size and the phase of that one swing are worked out, in the scene's own time.
+    At 120 dB and its own pitch the rim goes 0.27 mm out; Skeldon and others measured 0.25 mm (Am. J. Phys.
+    66, 1998). Five hertz beside it, even 145 dB does not break it.
+  - **Set, not found:** how long it rings (Q 4000 for the oval, 1500 for the tones above); the pull that its
+    rim bears for a second (weak 120, strong 240 N/mm²; held for longer it bears a little less); how far a tap
+    sends the rim, 0.5 mm, twice what was measured for a moderately hard one.
+  - **Differs from Skeldon:** his glasses went 1 to 2 Hz flat as they swung far. This bowl goes sharp, by 0.17
+    Hz for a millimetre and with its square. "Speaker follows the glass" keeps to either.
+  - The rim is drawn 8 times as far out as it goes and about once a second, as a flashing lamp would show it.
+    The true millimetres stand beside it. The first fractions of a millisecond of the break are drawn larger
+    too, which then fades: shards fly as far as they fly.
+  - It breaks as 5,287 stiff cells about 2.2 mm apart, joined along their sides, from the moment when the bowl
+    is round and fast. A quarter swing later, as the rim turns back, the weakest joint near the rim gives way,
+    and cracks run on wherever the wall is pulled harder than it bears. Beside a crack that is what the
+    toughness of glass gives for cells of this size. No crack runs faster than 1.5 km/s. A step is 0.08 µs, a
+    frame takes at most 64, so on a slow screen it breaks slower. The cells ring 5 to 6% higher than the
+    shell.
+  - Joints tear along the borders of the cells, so where a crack runs is known to about a cell. It is drawn as
+    the smoothest course near them (`wine_course`): the corners that cells share are moved, by a millimetre or
+    two, so that both sides of a crack still fit together. It goes straight on through a fork, and the branch
+    that came last ends there. A side branch of a single joint is not drawn. This is drawing alone: what
+    breaks, when and into how many pieces comes from the cells.
+  - After 0.9 ms of cracks each piece is stiff, flies on, falls and comes to rest. Pieces pass through each
+    other. The further the rim swung, the more pieces: some 250 to 400 at 1.4 mm and 1,400 to 1,650 at 2.7 mm,
+    a few of them large. A joint's strength is by chance, other in each new glass.
+  - A glass with water does not break here, since its splash is not worked out. When an empty one would have
+    broken the loudspeaker stops, and the reading says so.
+  - It is heard softly whatever the decibels say (`model/wine-sound.ts`): the tap with the glass's first four
+    tones, the loudspeaker, the cracks as in the pane above, and shards that land.
+  - Not in it: the glass on its foot swaying, the row of glasses and other swings than the oval at the break.
+  - Scene (`model/wine-scene.ts`): `wine-glass`. Tests: `source/test/wine-glass.test.ts` (tone, water, swing
+    and break against the measured ones; first crack near the rim; pieces fall onto the table) and
+    `source/test/browser/wine-grid.test.ts` (still until a tap; breaks at its tone and not beside it; no
+    energy from nowhere; water holds; a new glass is whole and silent).
 - <a id="force-lab"></a>**Force lab.** The row `plastic` (`runtime/plastic-grid.ts`, solver in
   `runtime/plastic-solve.ts` and `fields/plastic-solve.wgsl`, hand in `fields/plastic-grid.wgsl`, picture in
   `runtime/field-plastic.ts` and `fields/field-plastic.wgsl`) loads a flat shape of clear plastic by hand: a
@@ -1740,6 +1789,8 @@ value. There is no registry, plugin or general framework.
     the mean of four cells; the coarser ones have matrices worked out from the finer ones.
   - Each node is told apart from its neighbours before the stiffness counts. With plain sums the rounding
     pulled on a body that only shifts: a bent bar carried 1% too little and the rounds doubled.
+  - The sums run over all nodes, so a node that a crack has emptied must hold nothing (`resume` clears it).
+    Its old numbers made every step length a little wrong: the rest state drifted and cracks forked.
   - How the spot gives (2 x 2 numbers) turns the hand's way into the force, so the spot stays under the hand.
     The hand stops where the mean stretch over a millimetre reaches 10% or a part has turned by 10 degrees;
     past that neither the plastic nor the sum of two pulls would hold. Newtons follow from thickness and
@@ -1755,14 +1806,36 @@ value. There is no registry, plugin or general framework.
     the other lets go. The disc is only pressed: the upper plate runs between rails, and a hand that goes up
     lets go. The wrench sits firmly on its nut and the hook on its peg: with parts that only touch there, the
     touch ran on into the corners of the nut and the wrench slid.
-  - Drawn, not found: the swing back when the hand lets go. The real one takes some hundredths of a second.
+  - Hook, wrench and both plates tear (`model/plastic-crack.ts`). A crack is a drawn path that empties the
+    cells it crosses, 8 cells (1.9 mm) at a time, with a new rest state after each step. The load at its tip
+    comes from the shift in a ring 5 to 13 cells round it (interaction integral), so the few wrong cells at
+    the tip do not count: within 1.2% of the handbook (Tada) for a straight crack in a plate 256 cells wide.
+    It turns to where the pull round the tip is greatest (Erdogan and Sih).
+  - After a step the plates need 28 rounds on rails. A piece that swings needs 42 and gets up to 112, until a
+    pull to the right moves the spot up as far as one up moves it to the right.
+  - Set, not found: how much the plastic bears. A crack opens at 4% mean stretch over a millimetre and runs on
+    at a tip load of 0.18 (stiffness times the root of a cell, about 30 J/m² at 4 N/mm²). Real rubber takes
+    far more of both, and there the bends would be too large for this solver.
+  - A crack outruns every hand, so the hand's pull goes only as far as the plastic bears; it grows as the
+    crack does, up to where the hand is. A crack that needs more than the hand gives waits.
+  - At the hand's limit a crack that has begun runs straight on. That rule is only there so that something
+    parts at all: the wrench, and the last bridge of the cracked plate, on which the piece swings.
+  - The upper grip of the plate with the hole runs on rails, so both sides tear alike. The cracked plate's is
+    free, so its crack curves. The gears stay just below the strength up to the hand's limit and the disc is
+    only pressed: neither tears, and their hints promise nothing. "Can tear" off, in the object's settings,
+    lets one study loads up to the hand's limit; "Keep holding" keeps the hand's place, so a crack can run on
+    without it.
+  - Drawn, not found: the swing back when the hand lets go (the real one takes some hundredths of a second),
+    how fast a crack runs, and how a torn piece catches up with the hand and falls. An upper half falls back
+    onto the lower one and can be picked up again; other pieces leave the picture.
   - It is no second sand box: the sand shows which grains carry a pile, this shows where one piece would
     break.
   - Scene (`model/plastic-scene.ts`): `force-lab`. Tests: `source/test/browser/plastic-solve.test.ts` (3.03
     times the pull beside a hole a tenth as wide as its plate within 2%; even stripes in a bent bar within
     0.4%; a squeezed disc within 2%), `source/test/browser/plastic-grid.test.ts` (the spot follows the hand,
-    its limit, the swing back, both flanks of the gears, the disc's middle by its force) and
-    `source/test/plastic.test.ts`.
+    its limit, the swing back, both flanks of the gears, the disc's middle by its force, the tip load against
+    the same sum in TypeScript, nothing torn at the opening pull, a hook torn in two and whole again),
+    `source/test/plastic-crack.test.ts` (tip load, turns, new cracks) and `source/test/plastic.test.ts`.
 - <a id="fridge-cycle"></a>**How a heat pump works.** The row `heat-pump` (`runtime/heat-pump-grid.ts`,
   picture in `runtime/field-heat-pump.ts` and `fields/field-heat-pump.wgsl`) runs a heat pump cut open:
   propane boils in the outside air's heat, a compressor squeezes it, it turns liquid as it heats water or a
@@ -1814,17 +1887,17 @@ value. There is no registry, plugin or general framework.
     Danfoss's application guide AB478735922007 150 °C); before that the valve holds less superheat. Seven data
     sheet points from −7 to 35 °C outside and with water up to 55 °C agree, two of them of cooling; beyond
     them it is a guess. Frost and defrosting are left out.
-  - Grid settings: `speed` (turns a second; the turbo wheel makes 105 times as many), `compressor`, `valve`
-    with `auto` (1: it keeps the gas `superheat` kelvin above its boiling point), `filling` (kg of propane,
-    0.10 to 0.70; a change goes through a bottle at the upper coil's pipe, about 0.03 kg a second), `cools`
-    (1: asked to cool), `outside` (the outside air in °C), `indoors` (0 and 1 water for a floor or for
-    radiators, which are fan coils when it cools and differ only in what the card sets; 2 air; 3 a buffer
-    tank, below), `waterIn` and `waterOut`, `flow` (litres a minute, 3 to 40) with `pump` (1: the pump finds
-    the flow for the wanted outlet), and `room` (the room's air). Heating and Cooling set the weather and the
-    water with them: 7 °C outside and 30 to 35 °C, or 32 °C and 23 to 18 °C for a cooled floor; a fan coil
-    gets 12 to 7 °C. A hand on the valve or the pump in the picture sets `auto` or `pump` to 0 in the same
-    edit; asking for an outlet gives the pump back to itself. Water out stays at least 1 K above Water in, or
-    below it when it cools (`field-edits.ts`).
+  - Grid settings: `simple` (below), `speed` (turns a second; the turbo wheel makes 105 times as many),
+    `compressor`, `valve` with `auto` (1: it keeps the gas `superheat` kelvin above its boiling point),
+    `filling` (kg of propane, 0.10 to 0.70; a change goes through a bottle at the upper coil's pipe, about
+    0.03 kg a second), `cools` (1: asked to cool), `outside` (the outside air in °C), `indoors` (0 and 1 water
+    for a floor or for radiators, which are fan coils when it cools and differ only in what the card sets; 2
+    air; 3 a buffer tank, below), `waterIn` and `waterOut`, `flow` (litres a minute, 3 to 40) with `pump` (1:
+    the pump finds the flow for the wanted outlet), and `room` (the room's air). Heating and Cooling set the
+    weather and the water with them: 7 °C outside and 30 to 35 °C, or 32 °C and 23 to 18 °C for a cooled
+    floor; a fan coil gets 12 to 7 °C. A hand on the valve or the pump in the picture sets `auto` or `pump` to
+    0 in the same edit; asking for an outlet gives the pump back to itself. Water out stays at least 1 K above
+    Water in, or below it when it cools (`field-edits.ts`).
   - It opens settled, as after minutes of running with its settings, and so does Replay. While it changes, the
     heat that goes out is not what comes in: the metal and the propane keep some or give it back (`stored` in
     `model/heat-pump.ts`), which the picture says instead of a COP. The nodes publish the temperature in °C of
@@ -1875,19 +1948,19 @@ value. There is no registry, plugin or general framework.
     given pace packed it; with a pressure outlet it fills, but the gas must push too.
   - The gas from the four-way valve through the compressor and back into the valve is one set of particles on
     the graphics chip (`fields/compressor-gas.wgsl`, run by `runtime/compressor-gas.ts`), each a few of the
-    loop's parcels, as many as give it 40 square units of room. They push each other apart by their pressure
-    (smoothed particles, pressure in proportion to density) and are pushed by the moving metal, with a part of
-    its own for each kind and its measures from `runtime/compressor-metal.ts`. Suction, squeezing, the flaps'
-    opening, gushes and back-flow follow from that. The turbo wheel's blades push as hard as the pressure that
-    the model says they build, as the picture turns too slowly to throw gas outward. The model gives how much
-    comes and goes and both ends of the scale; nothing goes back to it. The picture reads the particles where
-    they are; the processor learns a few frames late who has left and where the marked drop is. A particle
-    keeps its place in the buffer, and only the flow knows its parcels: one that has left coasts on at the
-    pipe's pace until the flow has taken it over, so none is lost, doubled or swapped
-    (`source/test/browser/compressor-gas.test.ts` checks that, that none is in the metal, and both pipes'
-    density and the closed room's pressure against the model). The cold coil's gas hurries when the drawn
-    compressor has got less than the model's drew. While a scene opens the gas finds its places in a closed
-    loop.
+    loop's parcels, as many as give it 40 square units of room, and more where there would not be enough of
+    them. They push each other apart by their pressure (smoothed particles, pressure in proportion to density)
+    and are pushed by the moving metal, with a part of its own for each kind and its measures from
+    `runtime/compressor-metal.ts`. Suction, squeezing, the flaps' opening, gushes and back-flow follow from
+    that. The turbo wheel's blades push as hard as the pressure that the model says they build, as the picture
+    turns too slowly to throw gas outward. The model gives how much comes and goes and both ends of the scale;
+    nothing goes back to it. The picture reads the particles where they are; the processor learns a few frames
+    late who has left and where the marked drop is. A particle keeps its place in the buffer, and only the
+    flow knows its parcels: one that has left coasts on at the pipe's pace until the flow has taken it over,
+    so none is lost, doubled or swapped (`source/test/browser/compressor-gas.test.ts` checks that, that none
+    is in the metal, and both pipes' density and the closed room's pressure against the model). The cold
+    coil's gas hurries when the drawn compressor has got less than the model's drew. While a scene opens the
+    gas finds its places in a closed loop.
   - In the Pressure view propane is coloured by pressure (`pressureColours`), in the compressor by each
     particle's own: its density against both pipes', between their two pressures. In pockets hardly wider than
     two particles that is only an estimate: the scroll's are coloured up to about 20% too low.
@@ -1948,13 +2021,41 @@ value. There is no registry, plugin or general framework.
       about 75 °C after six minutes. A turbo wheel stalls at about 38 °C.
     - The picture shows a wider piece of the machine's plane (`stageOf`), and all else stays where it is.
       Cooling has no tank: it goes on with a floor.
+  - **Simple and Full** (`simple`) is the first choice on the card; it opens as Full. The simple machine has
+    straight pipes, no four-way valve, separator, injection or tank, only heats, and always has a rolling
+    piston and 0.36 kg. It is run that way, not only drawn: `restingHeatPump` gives it no separator, so the
+    compressor draws what the cold coil gives and no liquid stops it (the sentence says that a real one could
+    break). `simplified` makes the settings what it has, so Full's compressor, propane and injection wait and
+    are there again; it goes back to heating a floor with its usual water, and valve and pump by themselves.
+    The switch starts the other machine settled and keeps the outside air and the speed. The way of the pipes
+    is picked once in the flow (`straightPipes`), in the gas on the chip and in the picture, all from the
+    places in `cutaway`; both wide pipes narrow down to the compressor's. Fewer plates and no bottle,
+    superheat or water pump by hand.
+  - **Gas injection** (`injection`, model in `model/gas-injection.ts`, whose header has its sources and
+    limits) is for the rolling piston and the scroll. Behind the warm coil a branch goes through a valve of
+    its own into a double pipe, boils there at a middle pressure against the main liquid and joins the gas
+    half way through the turn. At −15 °C outside and water of 30 to 35 °C the scroll gives 3.9 kW instead of
+    3.2, at a COP of 3.1 instead of 2.8; at 7 °C the heat gains 7 to 12% and the COP 3%.
+    - The card has no switch for it with a piston or a turbo wheel, nor while it cools (`offersInjection`):
+      the double pipe lies behind the valve then. In a trial of the model it brought a cooling scroll 9% more
+      cold for the same COP.
+    - What it brings is told against the same machine without it, which runs along from the moment it is
+      switched on (`without` in `runtime/heat-pump-grid.ts`). The heat shows it within seconds. The COP dips
+      at first and settles after about half a minute.
+    - The branch holds less than a gram, so its specks are no parcels of the loop
+      (`runtime/injection-flow.ts`). The parcels that it takes from the warm coil go to the store, and as many
+      as the model says come out of the port into the compressor's gas, only while that is open: at a wall
+      port of the rolling piston, at two holes in the scroll's plate.
+    - In the Pressure view it has the colour of its own pressure, a third line in the diagram and one in the
+      indicator.
   - Scene (`model/heat-pump-scene.ts`): `fridge-cycle`. Tests: `source/test/heat-pump.test.ts` (the model),
-    `source/test/compressors.test.ts` (the four kinds), `source/test/heat-pump-flow.test.ts` (the parcels
-    against it), `source/test/browser/coil-pool.test.ts` (the pool against it, also switched off and started
-    flooded), `source/test/browser/heat-tank.test.ts` (the tank's water beside the machine: heat, layers, tap)
-    and `source/test/heat-pump-scene.test.ts` (the balance, the tank with a stirred stand-in for its water,
-    the pump's search and its limits, the curves, each mistake and its label, the card's settings and Undo,
-    the switch to cooling, the drop's way round).
+    `source/test/gas-injection.test.ts`, `source/test/compressors.test.ts` (the four kinds),
+    `source/test/heat-pump-flow.test.ts` (the parcels against it), `source/test/browser/coil-pool.test.ts`
+    (the pool against it, also switched off and started flooded), `source/test/browser/heat-tank.test.ts` (the
+    tank's water beside the machine: heat, layers, tap) and `source/test/heat-pump-scene.test.ts` (the
+    balance, the tank with a stirred stand-in for its water, the pump's search and its limits, the curves,
+    each mistake and its label, the card's settings and Undo, the switch to cooling, injection's gain, the
+    simple machine's balance, the drop's way round).
 - <a id="save-the-tower"></a>**Save the tower.** The row `towers` (`runtime/towers-grid.ts`, picture in
   `runtime/field-towers.ts` and `fields/field-towers.wgsl`) shakes three equal towers: a plain one, one on
   soft bearings, one with a heavy weight hung at its top. Nothing moves until Shake, Blow or a hand starts it,
@@ -2006,11 +2107,24 @@ value. There is no registry, plugin or general framework.
   - It is heard from 70 m in front (`model/tower-sound.ts`), with the sounds of the bridge and of the falling
     city: a frame groans by the energy it swallows in bending, panes and joints break where the solver has
     them give way, and the floors that come down strike by their energy. A sway that bends nothing is silent.
+  - Forces (Show) colours each standing storey in the colours of `fields/fringes.wgsl`, on the bridge's scale
+    (6 where the colours have gone round 2.4 times). The model has one spring for a storey, so it takes one
+    colour; the steel frame is assumed to carry all of its force, and glass stays a dark pane. The load is the
+    force in the frame over the most it can still bear (`Tower.load`): 0 at rest, 1 where it bends for good,
+    and 1 on while it bends further and its joints tear, so the cracks, not the colour, show how near it is to
+    giving way at 5%. The sideways push of a leaning storey's weight is in it, as the frame holds against
+    that; the weight it holds upright, the 2% damping and the 3% the steel gains by bending on are not: the
+    model has no strength upright for a whole storey. Bearings and the hung weight have no strength in the
+    model either; the force through the bearings (dampers and pit's edge counted) is measured against the
+    strength of the unhurt foot storey, and the pull of the weight's cables (damper and stops counted) against
+    that of the unhurt top one (`storeyStrength`), and the colour stays at its top beyond it: in the opening
+    quake the weight meets its stop with up to 1.8 times that. Held fast, the bearings show no load: the pins
+    are not modelled. A storey that gave way is grey rubble without colour, and all else is dimmed.
   - Scene (`model/tower-scene.ts`): `save-the-tower`. Tests: `source/test/towers.test.ts` (its own rhythm; Den
     Hartog's best weight within 9%, and a wrongly tuned one three times worse; the steps against the curves;
     bearings in fast and slow shaking; the worst wind; who stands and who falls as it opens and badly set;
-    what brings all of it down) and `source/test/browser/save-the-tower.test.ts` (it waits, falls, and swings
-    from a hand).
+    what brings all of it down; what Forces shows) and `source/test/browser/save-the-tower.test.ts` (it waits,
+    falls, and swings from a hand).
 - <a id="tree-storm"></a>**Tree in a storm.** The row `tree` (`runtime/tree-grid.ts`, picture in
   `runtime/field-tree.ts` and `fields/field-tree.wgsl`) holds a beech in the wind until a branch, the trunk or
   the roots give way. It stands in a light breeze until Start storm or a hand; the next Start storm after a
@@ -2311,14 +2425,27 @@ value. There is no registry, plugin or general framework.
   - <a id="microphone"></a>One microphone (`microphoneAt` in `model/microphone.ts`, drawn by
     `app/scene-microphone.tsx`) can be dragged in the scenes that are heard from a place outdoors: both
     thunders, Blast wave, Sonic boom, Falling city, Big city, Ground that gives way, Earthquake under the
-    street, Sound in open air, Two speakers in open air and Doppler effect. `model/microphone-object.ts` says
-    how far it goes in each. Where it starts, a scene sounds as it did before there was one. City from above
-    has its gauge with the ear instead. Falling building has none: one stands 115 m off there, far outside its
-    90 × 54 m of street, on the side from which the camera looks. Earthquake town has none: what is heard
-    there has no place of the listener. Waves on a beach, Waves round a low island and Campfire have none yet:
-    their sound follows one sum for each half of the scene, with no place of the listener. Bridge and trucks
-    and Save the tower have none yet: their sounds take a place in metres (below), but nothing says which
-    place a point of those pictures stands for.
+    street, Sound in open air, Two speakers in open air, Doppler effect, Bridge and trucks, Save the tower,
+    Tree in a storm, Waves on a beach, Waves round a low island and Campfire. `model/microphone-object.ts`
+    says how far it goes in each. Where it starts, a scene sounds as it did before there was one. City from
+    above has its gauge with the ear instead. Falling building has none: one stands 115 m off there, far
+    outside its 90 × 54 m of street, on the side from which the camera looks. Earthquake town has none: what
+    is heard there has no place of the listener.
+    - Bridge and trucks and Save the tower (`HeardPicture` in `model/microphone.ts`) have the rule of the
+      city: under a line, the river's surface or the ground, it stands before the picture, from 8 m at the
+      line to 250 m at the lowest; over it, it hangs 4 m before what is drawn there. It starts 100 m and 70 m
+      off. A fixed distance to the front would change the loudness by 1 to 3 dB at most, too little to notice.
+      The one of the towers is drawn beside the pit of the bearings and at first heard from the middle, until
+      it is dragged. Only what starts after a drag is heard from the new place.
+    - The beach, the island and the fire are still one sum on the graphics chip, left and right of the
+      microphone. Each cell counts by how much nearer the microphone is to it than where it starts
+      (`heardShare` in `model/microphone.ts`, `runtime/heard-share.ts` for the chip), but no nearer than 0.08
+      or 0.1 units. So at the start each counts 1, as before. A share of the energy by one over the distance
+      is half of the difference in decibels. Foam follows a drag within a second. The fire's heat is also
+      summed without the microphone: from that follows how often wood cracks, wherever one listens.
+    - The tree's leaves are heard from the middle of its crown and its cracks from where the wood breaks, by
+      the same share. The wind in the open is the same everywhere. It starts beside the tree, and as before
+      all comes from the middle there; the sides come in over the first 4 m of a drag.
     - Farther off a sound comes later, softer and duller by its own rule. Over a crest, a wall or a roof its
       way gets longer and it loses high tones (`model/crest.ts`, for land and houses alike). Blast wave
       started behind its wall with a sound as clear as without it; that stays, so only what is more in the way
@@ -2330,16 +2457,17 @@ value. There is no registry, plugin or general framework.
       whose front has passed the old place and not the new one is heard again as it passes there.
     - Test: `source/test/browser/main-microphone.test.ts`.
   - The sounds of the bridge, the pane, the tank and the tube take the listener's place as a value in metres
-    (`bridgeListener` and its like), so a microphone can be moved later. So do the groans and blows of the
-    towers; their panes and rubble are the street's sounds, made for its fixed 115 m, and only what lands is
-    made louder for a nearer place. What stands between is not reckoned with. Tests:
-    `source/test/heard-scenes.test.ts` and `source/test/browser/main-heard-scenes.test.ts` (silent until set
-    off, then heard).
+    (`bridgeListener` and its like). So do those of the towers; their panes and rubble are the street's
+    sounds, heard from the same place. Farther off half, nearer a third of the difference in decibels is
+    heard, as in the city: a tear 100 m off is already at the loudspeaker's limit. What stands between is not
+    reckoned with. Tests: `source/test/heard-scenes.test.ts` and
+    `source/test/browser/main-heard-scenes.test.ts` (silent until set off, then heard).
   - What goes on sounds as long as it does (`steady` in the hearing, `model/steady-sound.ts`): beds of noise,
     bubbles or grains that run round (`app/steady-voice.ts`), of which the scene only sets the loudness, the
     side and the pitch, 8 to 16 times a second. Several beds together change the colour with the strength.
     - Surf (`runtime/surf-ear.ts`, the beach and the island): the energy that waves lose where they break, by
-      the solver's own test for it, on the left and on the right. Foam hisses on for about a second.
+      the solver's own test for it, to the left and right of the [microphone](#microphone). Foam hisses on for
+      about a second.
     - A tap (`runtime/tap-ear.ts`, Filling a glass): how much water breaks up, and how high it stands in the
       glass. The air over it rings as a pipe with one end shut, from 600 Hz up as the glass fills, taken as 12
       cm high. Beside the glass nothing rings. A shut tap falls silent within 6 s, though the solver goes on
@@ -2348,11 +2476,11 @@ value. There is no registry, plugin or general framework.
       higher.
     - Ground that shakes rumbles (`model/quake-sound.ts`): in Earthquake town by the ground's speed at its
       three buildings, read together with the forces on them; under the street by the waves just below the
-      soil (`runtime/ground-ear.ts`). Real waves are as slow as these and not heard themselves, only the
-      rattle of ground and walls, so the rumble's tone is chosen and only its strength and side are computed.
-      Tiles, chimney and windows of the town come down with the street's sounds, once the force on them is
-      reached. Inside the Earth and the layer that converts waves stay silent: nobody hears a planet or a
-      block of rock.
+      soil (`runtime/ground-ear.ts`); on both sides of the Earthquake fault by the ground's speed there. Real
+      waves are as slow as these and not heard themselves, only the rattle of ground and walls, so the
+      rumble's tone is chosen and only its strength and side are computed. Tiles, chimney and windows of the
+      town come down with the street's sounds, once the force on them is reached. Inside the Earth and the
+      layer that converts waves stay silent: nobody hears a planet or a block of rock.
     - Tones (`model/tone-sound.ts`, played by an oscillator in `app/tone-voice.ts`): a scene with a
       [microphone](#microphone) over waves, or a callout `microphone` (Chladni), is heard at that place
       (`runtime/tone-ear.ts`), with all its waves together. In a wave grid that is the mean-square pressure in
@@ -2370,10 +2498,10 @@ value. There is no registry, plugin or general framework.
       s, is softer the higher it is, and stays far below the page's limit, which would bend it. Tests:
       `source/test/tone-sound.test.ts`, `source/test/tone-microphone.test.ts` and
       `source/test/browser/main-microphone.test.ts`.
-    - The campfire (`runtime/fire-ear.ts`, `model/fire-sound.ts`): its roar follows the heat in the air on the
-      left and right, and flickers with it. The scene burns no wood, so the cracks are chosen: 24 dry clicks,
-      most of them faint, come by chance, the more often the more heat there is, about 2.6 a second as the
-      scene starts. Recordings have 1 to 6.
+    - The campfire (`runtime/fire-ear.ts`, `model/fire-sound.ts`): its roar follows the heat in the air to the
+      left and right of the [microphone](#microphone), and flickers with it. The scene burns no wood, so the
+      cracks are chosen: 24 dry clicks, most of them faint, come by chance, the more often the more heat there
+      is, about 2.6 a second as the scene starts. Recordings have 1 to 6.
     - Frying (Two pans on the stove, `runtime/pan-gauge.ts`): the egg and the butter hold water, which boils
       off where the food is hotter than 100 °C, the faster the hotter, and is gone in time. So a pan falls
       silent by itself, and fresh food sizzles again. How much water there is (it lasts some 3 minutes at the
@@ -2454,6 +2582,59 @@ value. There is no registry, plugin or general framework.
     bare rock and breaking more there, the tower's own rhythm, the Earth's P travel time to the far side, its
     liquid core free of shear and its motion dying out, and no curl in the conversion scene before the P wave
     meets a boundary.
+
+- <a id="quake-fault"></a>**Earthquake fault.** The row `fault` (`runtime/fault-grid.ts`, solver in
+  `fields/fault.wgsl`, picture in `runtime/field-fault.ts` with `fields/field-fault.wgsl` and the land in
+  `fields/fault-land.wgsl`): two plates from above stick along a fault, bend, and slip. The same steps run on
+  the processor in `model/fault.ts`, which the tests compare with.
+  - Why from above: stretches of the fault lie side by side, so one sees a break run and the load move on to
+    the next stretch. It is also the plane that the elastic scheme calculates; a sideways slip seen in section
+    would need another one.
+  - Ground: the staggered grid of [Elastic waves](#elastic-waves) on 576 by 320 cells of 250 m, P and S at 5.7
+    and 3.5 km/s, with its Kelvin-Voigt loss. A plate 12 km thick rests on ground that moves on and pulls it
+    along by how far it lags (the coupling of Myers, Shaw and Langer, PRL 77, 972, 1996), so only a strip
+    about that wide bends. The columns form a ring; at its seam the fault creeps along without sticking, out
+    of sight.
+  - Fault: the shear stress on one row of corners stays under what friction holds, and what is cut off is slip
+    (stress glut; Dalguer and Day, BSSA 96, 1764, 2006, found it good to a few per cent, with fronts a little
+    slow and an uncertain convergence). At rest a spot holds 10 MPa and, on average, 10 more; those fall by 33
+    MPa per metre of slip and are back after 3 s at rest. How much more a spot holds is fixed roughness over
+    all lengths down to 1.5 km. Friction that depends on speed and age (rate and state) was tried and gave the
+    same mix of sizes, with quick follow-up quakes besides, for much more work.
+  - Load: that of plates which stick everywhere is known exactly, so it is one number, and the grid holds only
+    what slips and waves change. When it passes 40 MPa, 30 of it go into the grid as a state at rest that the
+    grid's own steps give (`faultProfile`), so 32-bit numbers do not matter: over an hour of play at 120 mm a
+    year (6,028 years) the sum of the load stayed right to 0.005%, the drawn part of the movement within 10 m,
+    and each twelfth of the hour had 85 to 95 quakes, 42 to 51 of them of magnitude 6 or more. Years are
+    counted in whole slices.
+  - Time: ten years pass a scene second. From the slice in which a fully sticking spot slips faster than 5
+    cm/s until 8 s after the last one does, the years stand still and the scene shows 7 s of the quake a
+    second. The clock, the load and the list of quakes are kept on the chip (`fault_clock`), since many slices
+    run in a frame; the processor reads them 12 times a second.
+  - Water takes off a share of the squeeze and with it of all that friction holds. It soaks in by 2% a year.
+  - A click makes the ground jump ahead on one side of it and back on the other, 1.5 m/s at most over 2 km.
+    Early in a cycle that breaks some km, late some tens of km. An added stress instead of a speed would have
+    stayed as a spot of load after each click.
+  - Picture: movement is drawn 1,000 times too far. Roads, river and fields start anew each time the plates
+    have passed each other by 8 m, and the panel says so. The load is half the difference of the principal
+    stresses beyond what moving friction holds, full colour at 12 MPa. Bright spots are where the fault holds
+    hardest, not where it breaks next.
+  - What holds: on an even fault the front runs at 0.7 to 0.87 of the S speed at moderate to high load (real
+    ones at about 0.8, Heaton 1990), on the scene's rough one at 0.9 to 1 of it on average over its first long
+    break, and faster than S after a hard start at high load. Slip grows with the length of the break, 0.3 m
+    at 3 to 6 km and 3.4 m beyond 96 km, and flattens beyond about 48 km, as Shaw and Scholz (GRL 28,
+    2995, 2001) found. A short crack slips within 10% of crack theory.
+  - What does not hold: **there are far too many big quakes.** The numbers fall by the magnitude with a slope
+    of 0.4 to 0.5, where Gutenberg and Richter's law has about 1. Quakes under about 3 km depend on the grid:
+    with cells half as large there were half as many. The variety comes from the fixed roughness; an even
+    fault breaks as a whole, nearly like a clock. Magnitudes take a break to be as deep as it is long, at most
+    12 km. Nothing here predicts anything.
+  - Sound: the rumble of Earthquake town, by how fast the ground moves 8 km from the fault on the left and
+    right.
+  - Scene (`model/fault-scene.ts`): `quake-fault`. Tests: `source/test/fault.test.ts` (nothing moves unpushed,
+    front speed, crack theory, uneven quakes, the shifted load, water) and
+    `source/test/browser/fault-grid.test.ts` (the chip's first long break against the model's: length, slip
+    and front speed within 10%; the sum of the load after a shift into the grid; nothing before a push).
 
 - **Spin models (fx-yeqkn, ruling fx-adtj8).** Two rows, `ising` and `xy`, in `runtime/grid-solvers/spins.ts`
   and `fields/grid-spins.wgsl` (one pair, as reaction-diffusion shares one). J = 1, edges wrap (an odd node
@@ -2775,16 +2956,16 @@ value. There is no registry, plugin or general framework.
   - Drops, stirring, wipes and packet launches go through one session command,
     `grid-input {id, restart?, pokes, event?}` (`FieldSession.gridInput`), on the FIFO chain. It applies
     before the next slices, adds no history and draws even while paused. Each solver's poke entry gives it
-    meaning; a poke may carry a stir velocity, which only the fluid and Lenia read. An `event` is a name its
-    adapter knows (`trigger`), sent by a button of the scene card. A grid that `waits` gets no seconds until
-    the user sets the scene off (`going` in the session): by `restartTime('start')` from its button, by a poke
-    or `start` here, or by letting go of what the grid moves. `restartTime('keep')`, for settings that
-    restart, and a loop leave it going; Replay (`'wait'`) does not. For this the session needs nothing from
-    the solver. The runtime-only Touch tool (fx-kut9s) uses primary clicks and taps on directly shown Wave
-    values, Water Surface/Depth, Crystal atoms, Cahn–Hilliard Composition and Lenia Occupancy. Enter on a
-    focused eligible pane acts at its visible center. It adds no source or history entry. A queued poke is
-    discarded if its document or pane output has changed, and points outside the physical grid are refused.
-    Cursor sources and fluid stirring remain separate interactions.
+    meaning; a poke may carry a stir velocity, which the fluid, the two liquids, both water solvers and Lenia
+    read. An `event` is a name its adapter knows (`trigger`), sent by a button of the scene card. A grid that
+    `waits` gets no seconds until the user sets the scene off (`going` in the session): by
+    `restartTime('start')` from its button, by a poke or `start` here, or by letting go of what the grid
+    moves. `restartTime('keep')`, for settings that restart, and a loop leave it going; Replay (`'wait'`) does
+    not. For this the session needs nothing from the solver. The runtime-only Touch tool (fx-kut9s) uses
+    primary clicks and taps on directly shown Wave values, Water Surface/Depth, Crystal atoms, Cahn–Hilliard
+    Composition and Lenia Occupancy. Enter on a focused eligible pane acts at its visible center. It adds no
+    source or history entry. A queued poke is discarded if its document or pane output has changed, and points
+    outside the physical grid are refused. Cursor sources and fluid stirring remain separate interactions.
 - **Blow-up (fx-igbl).**
   - Each kernel ORs a sticky status word when a value's magnitude reaches 2^64, by a bitcast test on its
     exponent bits (`grid_runaway` in `fields/grid-common.wgsl`; the wave's step and drop kernels, built in
@@ -3025,6 +3206,9 @@ value. There is no registry, plugin or general framework.
     it. Open edges stand for a wide sea at Sea level: waves leave (Flather), and Swell height, period and
     direction let in five waves around the main one. Foam appears where the surface rises as fast as a
     breaking front, drifts with the water and fades; ground the water leaves stays wet for some seconds.
+  - Dragging with the Hand takes each wet face within Drop width towards the hand's velocity, at most half a
+    wave's speed there (set). It changes the flux and no depth, leaves dry ground and films under 0.001 alone,
+    and does not stop the drops that fall by themselves.
   - Scenes: Waves round a low island and Waves on a beach (`model/sea-scenes.ts`), and Rotating tank, where
     each drop adjusts to the rotating balance and winds up the dye. Its settings Dye and Drop every put two
     dyes in the foam's place and let drops fall by themselves until the first one by hand.

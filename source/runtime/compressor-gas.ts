@@ -1,6 +1,6 @@
 import gasWgsl from '../fields/compressor-gas.wgsl?raw';
 import { compressorKinds, type CompressorKind } from '../model/heat-pump';
-import { gasPlaces, metalWgsl, near, placeAt, roomsOf, valveRoom, vessel } from './compressor-metal';
+import { gasPlaces, metalWgsl, near, pipes, placeAt, roomsOf, valveRoom, vessel } from './compressor-metal';
 import type { WebGpuContext } from './webgpu-context';
 
 /**
@@ -162,8 +162,8 @@ export type GasOrder = Readonly<{
   /** The middle of the four-way valve's cup, and units a second that it slides. */
   cup: number;
   slides: number;
-  /** Where the liquid in the separator stands. */
-  surface: number;
+  /** Where the liquid in the separator stands; undefined without one, where both pipes run straight. */
+  surface: number | undefined;
 }>;
 /** As the chip had it when it was read; `ago` are the seconds of gas since then. */
 export type GasNews = Readonly<{
@@ -270,7 +270,8 @@ export async function createCompressorGas(context: WebGpuContext) {
       order.discharge,
       order.cup,
       loops ? 0 : order.slides,
-      order.surface,
+      order.surface ?? 0,
+      +(order.surface === undefined),
     ]);
     gpu.queue.writeBuffer(frame, 0, data);
     // The frame's own count of steps starts anew.
@@ -361,21 +362,39 @@ export async function createCompressorGas(context: WebGpuContext) {
         run({ ...order, turn: before(order, k / 30) }, 1 / 30, true);
       }
     },
-    /** One comes from the cold coil into the separator. */
-    enter(slot: number, aside: number, along: number, { usual, streams }: GasOrder, carries: number) {
-      const data = new ArrayBuffer(bytes);
+    /** One comes from the cold coil into the separator, or into the straight pipe. */
+    enter(
+      slot: number,
+      aside: number,
+      along: number,
+      { usual, streams, surface }: GasOrder,
+      carries: number,
+    ) {
+      const data = new ArrayBuffer(bytes),
+        straight = surface === undefined;
       record(
         {
-          x: vessel.inlet + aside,
-          y: vessel.top + near + along,
-          speed: streams,
+          x: straight ? pipes.x + aside : vessel.inlet + aside,
+          y: straight ? pipes.turns - near - along : vessel.top + near + along,
+          speed: straight ? -streams : streams,
           dense: usual,
-          place: gasPlaces.separator,
+          place: straight ? gasPlaces.suction : gasPlaces.separator,
           carries,
         },
         data,
         0,
       );
+      gpu.queue.writeBuffer(particles, bytes * slot, data);
+    },
+    /** One comes from the branch for injection into a room of the compressor. */
+    join(
+      slot: number,
+      at: Pick<GasParticle, 'x' | 'y' | 'speed' | 'place'>,
+      { usual }: GasOrder,
+      carries: number,
+    ) {
+      const data = new ArrayBuffer(bytes);
+      record({ ...at, dense: 2 * usual, carries }, data, 0);
       gpu.queue.writeBuffer(particles, bytes * slot, data);
     },
     /** The pipe to the warm coil has taken it over. */

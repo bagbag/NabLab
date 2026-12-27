@@ -1,6 +1,7 @@
 import { useSignal } from '@preact/signals';
 import { useEffect, useMemo, useRef } from 'preact/hooks';
 
+import type { SkinView } from '../looks';
 import type { FieldObjectDefinition, GridFieldObject } from '../model/field-document';
 import { gridLattice } from '../model/grid-field';
 import { towerSite } from '../model/tower-scene';
@@ -16,6 +17,7 @@ import {
 import { viewCssToWorld, viewWorldToCss, type ViewTransform } from '../model/view-transform';
 import type { TowerReading, TowersReading } from '../runtime/towers-grid';
 import type { MainController } from './main-controller';
+import { SkinLegend } from './skin-legend';
 
 import './tower-instrument.css';
 
@@ -171,6 +173,7 @@ export function TowerInstrument({
   grid,
   reading,
   hand,
+  shown,
   view,
 }: {
   controller: MainController;
@@ -178,6 +181,7 @@ export function TowerInstrument({
   reading: TowersReading;
   /** Only the Hand pulls: the other tools act on the picture beneath. */
   hand: boolean;
+  shown?: SkinView;
   view: ViewTransform;
 }) {
   const used = useSignal(false),
@@ -278,6 +282,12 @@ export function TowerInstrument({
         );
       })}
       <div class='tower-side'>
+        {shown === 'forces' && (
+          <figure>
+            <SkinLegend shown='forces' />
+            <p>At the top a storey bends for good. Rubble bears no colour.</p>
+          </figure>
+        )}
         <SwayChart reading={reading} params={params} />
         {params.source === 1 && <FromAbove reading={reading} wind={params.wind} />}
       </div>

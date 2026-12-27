@@ -252,7 +252,7 @@ export type HouseSceneId = typeof houseSceneId;
 export const houseSceneCatalogue = {
   id: houseSceneId,
   name: 'Airing a house',
-  group: 'Fluid grid',
+  group: 'Air and smoke',
   fixed: [
     'house-walls',
     'house-indoors',

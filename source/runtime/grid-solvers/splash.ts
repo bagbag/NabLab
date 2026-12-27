@@ -14,6 +14,8 @@ const slicesPerSecond = 120;
 const splashSlice = (definition: GridDefinition) => definition.timeStep / slicesPerSecond;
 /** The bound the kernels hold particles to (REACH), in cells per scene second. */
 const splashSpeed = (definition: GridDefinition) => 8 / splashSlice(definition);
+/** Set: the hand drags water at half that bound at most, which leaves room for what falls and the pressure. */
+const handShare = 0.5;
 
 /** Each pass doubles the height of water a cell has looked up through; eight cover 256 cells. */
 const shadeLevels = [0, 1, 2, 3, 4, 5, 6, 7];
@@ -98,14 +100,12 @@ export const splashSolver: GridSolverRecord = {
     perParticle: ['splash_spare', 'splash_scatter', 'splash_move'],
   },
   // Two items: where, how strongly and whether it is a drag, then the drag's velocity in cells per second.
-  poke: (definition, cell, amplitude, velocity) => [
-    cell.x,
-    cell.y,
-    amplitude,
-    0,
-    (velocity?.x ?? 0) * definition.size,
-    (velocity?.y ?? 0) * definition.size,
-    velocity ? 1 : 0,
-    0,
-  ],
+  poke: (definition, cell, amplitude, velocity) => {
+    const x = (velocity?.x ?? 0) * definition.size,
+      y = (velocity?.y ?? 0) * definition.size,
+      scale = Math.min(1, (handShare * splashSpeed(definition)) / Math.hypot(x, y) || 1);
+    return [cell.x, cell.y, amplitude, 0, x * scale, y * scale, velocity ? 1 : 0, 0];
+  },
+  // A poke only tells the slices what to do, so there is nothing to rebuild after one.
+  startAfterPoke: false,
 };

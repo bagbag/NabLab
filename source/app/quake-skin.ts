@@ -109,23 +109,32 @@ export function quakeSkin(
     to: from + end * degree,
     color,
   });
+  // In the top right corner, outside the arcs.
+  const keyAt = { x: centre.x + 1.22 * radius, y: 0.12 };
   const beside = (angle: number, text: string, note: string) => {
     const direction = from + angle * degree;
     const x = Math.cos(direction);
-    return label(
-      // On the left, the scene card covers the space outside the ring, so the words start on it.
-      centre.x + (x < 0 ? 1.28 : 1.36) * radius * x,
-      // Lower down, the bars at the bottom would cover them.
-      Math.min(0.8, centre.y + 1.3 * radius * Math.sin(direction)),
-      text,
-      note,
-    );
+    // On the left, the scene card covers the space outside the ring, so the words start on it.
+    const at = centre.x + (x < 0 ? 1.28 : 1.36) * radius * x;
+    // Lower down, the bars at the bottom would cover them.
+    const y = Math.min(0.8, centre.y + 1.3 * radius * Math.sin(direction));
+    // Right of the planet, words that would run into the key stay under it, still outside the ring: the key ends
+    // some 115 CSS pixels down and the words are some 210 long.
+    const under = keyAt.y + 115 / pixels;
+    if (x > 0.35 && at + 210 / pixels > keyAt.x && y < under) {
+      return label(
+        centre.x + Math.sqrt(Math.max(0, (1.3 * radius) ** 2 - (centre.y - under) ** 2)),
+        under,
+        text,
+        note,
+      );
+    }
+    return label(at, y, text, note);
   };
   // The two P shadows mirror each other; the higher one on the screen carries the words.
   const higher = Math.sin(from + 122 * degree) < Math.sin(from - 122 * degree) ? 122 : -122;
   const faster = Math.round(earthSeconds(pSpeed) / 10) * 10;
-  // In the top right corner, outside the arcs.
-  const key = toCss(centre.x + 1.22 * radius, 0.12);
+  const key = toCss(keyAt.x, keyAt.y);
   return {
     labels: [
       label(centre.x, centre.y + 0.008, 'Inner core', 'solid', 'center'),

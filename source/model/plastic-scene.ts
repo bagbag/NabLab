@@ -11,8 +11,8 @@ export const plasticSceneCatalogue = [
     name: 'Force lab',
     group: 'Buildings',
     description:
-      'Shapes of clear, rubbery plastic, 24 cm wide, between two filters that together let no light through. Loaded plastic turns the light, so it gets past the second filter: black is no load, and every further stripe means one step more. Stripes crowd where the load does: in the bend of the hook, beside the hole, at the tip of the crack. The bending is as large as in real plastic. It holds up to 10 % stretch or a turn of 10 degrees, where the hand stops. Only the swing back is drawn, not worked out: real plastic is quicker.',
-    tryThis: 'Grab the plastic anywhere and pull. Count the stripes from the black places on.',
+      'Shapes of clear, rubbery plastic, 24 cm wide, between two filters that together let no light through. Loaded plastic turns the light, so it gets past the second filter: black is no load, and every further stripe means one step more. Stripes crowd where the load does: in the bend of the hook, beside the hole, at the tip of the crack. The bending is as large as in real plastic. It tears where it is stretched by 4 %, far earlier and far slower than real rubber; gears and disc do not tear. The hand stops at 10 % stretch or a turn of 10 degrees. The swing back and the fall are drawn, not worked out.',
+    tryThis: 'Pull the hook down: stripes crowd in its bend. Pull harder and it tears.',
     play: {
       choices: [
         {
@@ -25,13 +25,21 @@ export const plasticSceneCatalogue = [
               value: 1,
               tryThis: 'Pull the right gear round, one way and the other. The left one is stuck on its axle.',
             },
-            { label: 'Wrench', value: 2, tryThis: 'Pull the end of the handle down. The nut does not turn.' },
+            {
+              label: 'Wrench',
+              value: 2,
+              tryThis: 'Its end bends as far as this lab goes. Pull nearer the head and it tears.',
+            },
             {
               label: 'Hole',
               value: 3,
-              tryThis: 'Pull the upper grip. Beside the hole the load is about three times as high.',
+              tryThis: 'Pull the upper grip. It tears beside the hole, where the load is highest.',
             },
-            { label: 'Crack', value: 4, tryThis: 'Pull the upper grip and watch the tip of the crack.' },
+            {
+              label: 'Crack',
+              value: 4,
+              tryThis: 'Pull the upper grip gently: the crack runs on, and waits when you do.',
+            },
             { label: 'Disc', value: 5, tryThis: 'Push the upper plate down on the disc.' },
           ],
         },
@@ -54,7 +62,7 @@ export const plasticSceneCatalogue = [
           ends: ['soft', 'stiff'],
         },
       ],
-      switches: [{ label: 'Keep the pull', role: '@grid.params.keep' }],
+      switches: [{ label: 'Keep holding', role: '@grid.params.keep' }],
       again: 'Start again',
     } satisfies ScenePlay,
   },

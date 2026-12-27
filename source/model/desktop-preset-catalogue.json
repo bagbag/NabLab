@@ -2907,6 +2907,35 @@
       ],
       "compare": []
     },
+    "fault": {
+      "label": "Fault between two plates",
+      "matches": ["grid:fault"],
+      "fallback": "scalar",
+      "views": [
+        {
+          "id": "land",
+          "label": "Land",
+          "default": true,
+          "hint": "The land from above. It glows where it is loaded.",
+          "look": { "layers": [], "frame": { "readout": false } }
+        },
+        {
+          "id": "forces",
+          "label": "Load",
+          "hint": "The load alone. A dark line at every 2 MPa.",
+          "look": { "layers": [], "frame": { "skinView": "forces", "readout": false } }
+        },
+        {
+          "id": "movement",
+          "label": "Waves",
+          "hint": "The ground moves left where blue, right where orange.",
+          "look": { "layers": [], "frame": { "skinView": "movement", "readout": false } }
+        }
+      ],
+      "setups": [],
+      "dials": [],
+      "compare": []
+    },
     "plastic": {
       "label": "Clear plastic",
       "matches": ["grid:plastic"],
@@ -2923,6 +2952,23 @@
           "id": "clear",
           "label": "Plastic",
           "hint": "The plastic as you see it, without the filters.",
+          "look": { "layers": [], "frame": { "readout": false } }
+        }
+      ],
+      "setups": [],
+      "dials": [],
+      "compare": []
+    },
+    "wine": {
+      "label": "Wine glass",
+      "matches": ["grid:wine"],
+      "fallback": "scalar",
+      "views": [
+        {
+          "id": "glass",
+          "label": "Glass",
+          "default": true,
+          "hint": "The swing is drawn 8× larger.",
           "look": { "layers": [], "frame": { "readout": false } }
         }
       ],
@@ -3049,6 +3095,12 @@
           "hint": "Sideways, all is drawn 5 times as far as it moves.",
           "default": true,
           "look": { "layers": [] }
+        },
+        {
+          "id": "forces",
+          "label": "Forces",
+          "hint": "Load in each storey: more colour rounds, more load.",
+          "look": { "layers": [], "frame": { "skinView": "forces" } }
         }
       ],
       "setups": [],
@@ -3304,7 +3356,11 @@
               {
                 "quantity": { "from": "subject-object", "output": "value" },
                 "palette": "inferno",
-                "colorRange": "field"
+                "colorRange": "fixed",
+                "fixedBounds": {
+                  "min": 0,
+                  "max": 0.6
+                }
               }
             ]
           }

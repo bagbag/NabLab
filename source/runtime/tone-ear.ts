@@ -60,7 +60,8 @@ export function createToneEar(context: WebGpuContext) {
       ),
       grid = shown.find((node) => node.kind === 'grid');
     if (grid?.kind === 'grid') {
-      if (!outputs) {
+      // Of the grids only the waves have a tone; the others are heard in their own ways.
+      if (!outputs || grid.grid.solver !== 'wave') {
         return undefined;
       }
       const [a, b, c, d, e, f] = gridCellTransform(grid, frames.get(grid.id)!),

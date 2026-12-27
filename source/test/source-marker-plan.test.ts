@@ -26,7 +26,8 @@ import { applyFieldEdits } from '../model/field-edits';
 import { createFieldScene, createPoissonScene, fieldScenePresets } from '../model/field-scenes';
 import { gridPresetDials } from '../model/grid-setup-preset';
 import { scalarObjectDefaults } from '../model/scalar-document';
-import { createViewTransform, viewWorldToCss } from '../model/view-transform';
+import { landHeight, thunderGround, thunderMetres } from '../model/thunder-scene';
+import { createViewTransform, viewCssToWorld, viewWorldToCss } from '../model/view-transform';
 import { advanceSpatialState, createSpatialState, spatialWorldFrames } from '../runtime/spatial-state';
 import { windBodies, windForceRegions } from '../runtime/wind-bodies';
 
@@ -965,4 +966,29 @@ test('a campfire log takes its embers along, and the night air stays put', () =>
   const moved = Math.hypot(later.poses[ember].frame.x - x, later.poses[ember].frame.y - y);
   expect(moved).toBeGreaterThan(0);
   expect(moved).toBeLessThan(0.041);
+});
+
+test('the outline of a mountain that is taken lies on its rock and ends at the ground', () => {
+  const { document } = initialMainRecipe('thunder-valley');
+  const land = landHeight([{ x: 1560, size: 1.15 }], 1560);
+  const at = viewWorldToCss(stageView, {
+    x: 1560 / thunderMetres + 0.5,
+    y: thunderGround - land / 2 / thunderMetres,
+  });
+  const grab = grabAt(document, createSpatialState(document.root), stageView, at, [], {
+    fixed: ['valley-floor'],
+  });
+  expect(grab?.id).toBe('mountain-right');
+  const ring = grab!.ring;
+  if (ring.kind !== 'outline') {
+    throw Error('expected an outline');
+  }
+  const points = ring.points.map((point) => {
+    const world = viewCssToWorld(stageView, point);
+    return { x: (world.x - 0.5) * thunderMetres, up: (thunderGround - world.y) * thunderMetres };
+  });
+  expect(Math.max(...points.map(({ up }) => up))).toBeGreaterThan(900);
+  for (const { x, up } of points) {
+    expect(up).toBeCloseTo(landHeight([{ x: 1560, size: 1.15 }], x), 0);
+  }
 });

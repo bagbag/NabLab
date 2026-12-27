@@ -26,6 +26,9 @@ struct StreetPiece { off: vec2f, vel: vec2f, angle: f32, spin: f32, metre: i32, 
 // (fog.wgsl) in a cubic metre and by what share the density is over that at rest, -1 in a wall.
 @group(1) @binding(7) var look: texture_storage_2d<rgba16float, write>;
 @group(1) @binding(8) var<storage, read_write> fog: array<f32>;
+// How many groups of 8 x 8 cells the next step works on, for its dispatch, and the same word for the step after it.
+@group(1) @binding(9) var<storage, read_write> worked: array<atomic<u32>, 3>;
+@group(1) @binding(10) var<storage, read_write> worked_next: array<atomic<u32>, 3>;
 
 fn air_place(id: vec3u) -> vec2f { return vec2f(AIR_LEFT, 0.0) + AIR_CELL * (vec2f(id.xy) + vec2f(0.5, 0.5 - AIR_GROUND)); }
 
@@ -44,17 +47,18 @@ fn air_cover(@builtin(global_invocation_id) id: vec3u) {
   for (var y = floor(low.y); y < high.y; y += 1.0) {
     for (var x = floor(low.x); x < high.x; x += 1.0) {
       let c = vec2i(vec2f(x, y));
-      if (any(c < vec2i(0)) || any(c >= vec2i(gas.shape.nodes))) { continue; }
+      if (any(c < vec2i(0)) || any(c >= vec2i(gas.shape.nodes)) || !air_listed(vec2u(c) / 8u)) { continue; }
       let part = min(high, vec2f(x, y) + 1.0) - max(low, vec2f(x, y));
       atomicAdd(&cover[gd_node_index(c)], u32(1024.0 * part.x * part.y));
     }
   }
 }
 
-// Where a wall was there is room for the air to run into: some at rest, so that no push comes from nowhere.
+// Where a wall was there is room for the air to run into: some at rest, so that no push comes from nowhere. Only the groups the
+// last step worked on: resting air is the same all over, walls or not, and none of it stirs before its group is listed.
 @compute @workgroup_size(8, 8)
-fn air_walls(@builtin(global_invocation_id) id: vec3u) {
-  if (gd_outside(id)) { return; }
+fn air_walls(@builtin(workgroup_id) slot: vec3u, @builtin(local_invocation_id) within: vec3u) {
+  let id = vec3u(8u * air_group(slot.x) + within.xy, 0u);
   let index = gd_node_index(vec2i(id.xy));
   let was = walls[index] > 0.0;
   let at = air_place(id);
@@ -86,43 +90,59 @@ fn air_charge(@builtin(global_invocation_id) id: vec3u) {
 // Where the state tells how awake a group of 8 x 8 cells is: 2 where air moves, and less for each step it has been at
 // rest since. One at rest in both states, with all around it, has nothing to do.
 fn awake(group: vec2u) -> u32 { return 4u * gd_cells() + group.y * (gas.shape.nodes.x / 8u) + group.x; }
-var<workgroup> wakes: bool;
 var<workgroup> stirs: atomic<u32>;
 
+// Behind the words of the pace: the groups that are listed, and for every group whether it is.
+const AIR_LISTED = 4u;
+fn air_groups() -> vec2u { return gas.shape.nodes / 8u; }
+fn air_group(slot: u32) -> vec2u {
+  let k = atomicLoad(&haste[AIR_LISTED + slot]);
+  return vec2u(k % air_groups().x, k / air_groups().x);
+}
+fn air_mark(group: vec2u) -> u32 { return AIR_LISTED + air_groups().x * (air_groups().y + group.y) + group.x; }
+fn air_listed(group: vec2u) -> bool { return atomicLoad(&haste[air_mark(group)]) == 1u; }
+
 // How long the next step is: as asked, or shorter while something outruns that. The gas then falls a
-// moment behind the clock, and pushes for a shorter time.
-@compute @workgroup_size(1)
-fn air_pace() {
-  let fastest = atomicExchange(&haste[0], 0u);
-  let step = min(street.step, GD_COURANT / max(bitcast<f32>(fastest), 1e-9));
-  atomicStore(&haste[1], bitcast<u32>(step));
-  atomicStore(&tally[AIR_PACE], bitcast<u32>(step / street.step));
-  atomicStore(&tally[AIR_FASTEST_SEEN], fastest);
+// moment behind the clock, and pushes for a shorter time. And which groups it works on: where air moves, and all around.
+@compute @workgroup_size(64)
+fn air_pace(@builtin(global_invocation_id) id: vec3u) {
+  if (id.x == 0u) {
+    let fastest = atomicExchange(&haste[0], 0u);
+    let step = min(street.step, GD_COURANT / max(bitcast<f32>(fastest), 1e-9));
+    atomicStore(&haste[1], bitcast<u32>(step));
+    atomicStore(&tally[AIR_PACE], bitcast<u32>(step / street.step));
+    atomicStore(&tally[AIR_FASTEST_SEEN], fastest);
+    atomicStore(&worked_next[0], 0u);
+  }
+  let groups = air_groups();
+  if (id.x >= groups.x * groups.y) { return; }
+  let group = vec2u(id.x % groups.x, id.x / groups.x);
+  var most = 0.0;
+  for (var k = 0; k < 9; k++) {
+    let near = vec2i(group) + vec2i(k % 3, k / 3) - 1;
+    if (all(near >= vec2i(0)) && all(near < vec2i(groups))) { most = max(most, current[awake(vec2u(near))]); }
+  }
+  atomicStore(&haste[air_mark(group)], select(0u, 1u, most > 0.0));
+  if (most > 0.0) { atomicStore(&haste[AIR_LISTED + atomicAdd(&worked[0], 1u)], id.x); }
+  else { third[awake(group)] = 0.0; }
 }
 
 @compute @workgroup_size(8, 8)
 fn air_step(
-  @builtin(global_invocation_id) id: vec3u,
-  @builtin(workgroup_id) group: vec3u,
+  @builtin(workgroup_id) slot: vec3u,
+  @builtin(local_invocation_id) within: vec3u,
   @builtin(local_invocation_index) local: u32,
 ) {
-  if (local == 0u) {
-    var most = 0.0;
-    for (var k = 0; k < 9; k++) {
-      let near = vec2i(group.xy) + vec2i(k % 3, k / 3) - 1;
-      if (all(near >= vec2i(0)) && all(near < vec2i(gas.shape.nodes / 8u))) { most = max(most, current[awake(vec2u(near))]); }
-    }
-    wakes = most > 0.0;
-    if (most == 0.0) { third[awake(group.xy)] = 0.0; }
-  }
-  if (!workgroupUniformLoad(&wakes)) { return; }
-  gd_slice(id, group, local);
+  let group = air_group(slot.x);
+  let id = vec3u(8u * group + within.xy, 0u);
+  let tile = vec3u(group, 0u);
+  gd_slice(id, tile, local);
   if (air_spreads(id)) { atomicStore(&stirs, 1u); }
   workgroupBarrier();
   if (local == 0u) {
     gd_tell();
-    let slot = awake(group.xy);
-    third[slot] = select(max(current[slot] - 1.0, 0.0), 2.0, atomicLoad(&stirs) == 1u);
+    let own = awake(group);
+    third[own] = select(max(current[own] - 1.0, 0.0), 2.0, atomicLoad(&stirs) == 1u);
   }
 }
 

@@ -11,7 +11,7 @@ export const poissonSceneCatalogue = [
     name: 'Lightning rod',
     description:
       'A positive charge cloud above a grounded tapered rod concentrates the electric field near its tip.',
-    group: 'Poisson grid',
+    group: 'Steady fields',
     tryThis: 'Drag the cloud over the rod and watch the field crowd at its tip.',
     play: {
       sliders: [
@@ -32,7 +32,7 @@ export const poissonSceneCatalogue = [
     id: 'grid-poisson-faraday-cage',
     name: 'Faraday cage',
     description: 'A grounded conducting ring shields its interior from a nearby held electrode.',
-    group: 'Poisson grid',
+    group: 'Steady fields',
     tryThis: 'Turn the cage off and watch the field rush in.',
     play: {
       sliders: [
@@ -48,7 +48,7 @@ export const poissonSceneCatalogue = [
     name: 'Cut metal plate',
     description:
       'Current through a conducting plate turns around a narrow cut that reaches in from its edge.',
-    group: 'Poisson grid',
+    group: 'Steady fields',
     tryThis: 'Drag the cut plate and watch the current crowd round the end of the cut.',
   },
   {
@@ -56,7 +56,7 @@ export const poissonSceneCatalogue = [
     name: 'Seepage under a dam',
     description:
       'A low-conductivity sheet pile redirects flux beneath its tip between high and low water heads.',
-    group: 'Poisson grid',
+    group: 'Steady fields',
     tryThis: 'Drag the wall in the ground: the water that seeps under the dam has to go round it.',
   },
 ] as const;

@@ -377,3 +377,12 @@ test('a drop by hand in the rotating tank leaves a lasting mound, and no other d
   expect(reset.time).toBe(0);
   expect(reset.value).toBeCloseTo(0, 6);
 });
+
+test('the Dam break keeps its drag for the view until the water is let go, then stirs it', async () => {
+  await page.viewport(1280, 900);
+  const controller = await mount();
+  await chooseScene(controller, 'splash-dam-break');
+  expect(controller.canStir(0, [0, 0.8])).toBe(false);
+  namedButton('Let the water go').click();
+  await expect.poll(() => controller.canStir(0, [0, 0.8])).toBe(true);
+});

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test';
 
+import { desktopPresetFamilies } from '../model/desktop-preset-catalogue';
 import { defaultGridDefinition } from '../model/grid-field';
 import { drawnFloors, heapHeight, heapSlope, towerSettings } from '../model/tower-scene';
 import {
@@ -10,6 +11,7 @@ import {
   quakeSeconds,
   stepTower,
   steadyBend,
+  storeyStrength,
   swayingMass,
   towerBend,
   towerBuild,
@@ -150,6 +152,48 @@ describe('towers', () => {
     expect(plain.at(-1)!).toBeLessThan(0.6 * plain[most]);
     expect(run('bearings', storm, { wind: winds[most] }, 14).bend).toBeCloseTo(plain[most], 6);
     expect(run('weight', storm, { wind: winds[most] }, 40).bend).toBeLessThan(0.8 * plain[most]);
+  });
+
+  // What Forces shows. At rest under a steady push the whole of it passes through every storey to the ground.
+  it('a steady push loads each storey by its share of what it bears, and passes through the bearings', () => {
+    const push = 2e5,
+      plain = run('plain', usual, { force: () => push }, 60, 1).tower;
+    for (let i = 1; i <= storeys; i++) {
+      // What leans on is carried by the frame as well.
+      expect((plain.load[i] * storeyStrength(i)) / push, `storey ${i}`).toBeGreaterThan(0.98);
+      expect((plain.load[i] * storeyStrength(i)) / push, `storey ${i}`).toBeLessThan(1.25);
+    }
+    expect([plain.bearingForce, plain.cablePull]).toEqual([0, 0]);
+    expect(run('bearings', usual, { force: () => push }, 90, 1).tower.bearingForce / push).toBeCloseTo(1, 2);
+  });
+  it('the pull of the weight is what moves it', () => {
+    const tower = createTower('weight'),
+      mass = usual.share * storeys * towerBuild.mass;
+    tower.x[storeys + 1] = 0.4;
+    stepTower(tower, usual, { ground: 0, groundSpeed: 0, wind: 0 });
+    expect(tower.cablePull).toBeGreaterThan(0);
+    expect(tower.cablePull / ((mass * abs(tower.v[storeys + 1])) / towerStep)).toBeCloseTo(1, 6);
+    // Against the top storey, on whose measure it is coloured: seen, and well short of its most.
+    expect(tower.cablePull / storeyStrength(storeys)).toBeGreaterThan(0.1);
+    expect(tower.cablePull / storeyStrength(storeys)).toBeLessThan(0.6);
+  });
+  it('a storey is fully loaded as it bends for good, stays so as it tears, and bears no colour once down', () => {
+    const tower = createTower('plain'),
+      bend = (share: number) => {
+        tower.x.forEach((_, i) => (tower.x[i] = i ? share * height : 0));
+        tower.v.fill(0);
+        stepTower(tower, usual, { ground: 0, groundSpeed: 0, wind: 0 });
+        return tower.load[1];
+      };
+    expect(tower.load[1]).toBe(0);
+    expect(bend(0.5 * yields)).toBeCloseTo(0.5, 1);
+    expect(bend(2 * yields)).toBe(1);
+    expect(bend(0.8 * breaks)).toBe(1);
+    expect(bend(1.1 * breaks)).toBe(0);
+    expect(tower.fallen[1]).toBeGreaterThanOrEqual(0);
+  });
+  it('is offered as Forces in Show', () => {
+    expect(desktopPresetFamilies.towers.views.map(({ id }) => id)).toContain('forces');
   });
 
   /** The scene's earthquake as the grid drives it. */

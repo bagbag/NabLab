@@ -46,6 +46,12 @@ export function deepestWater(definition: GridDefinition): number {
 /** The sea slice carries momentum in one forward step: near the plain limit, grid noise grows behind a fast front. */
 const seaStability = 0.7;
 
+/**
+ * Set: the hand drags water at half a wave's speed at most (the shader holds each face to the same share of its own
+ * depth's). A faster push would outrun the waves and pile water past what the Depth margin allows for.
+ */
+const handFroude = 0.5;
+
 /** The time step as a fraction of both the gravity-wave CFL limit and the midpoint rotation limit. */
 export function shallowWaterSlice(definition: GridDefinition): number {
   const gravitySlice =
@@ -119,10 +125,13 @@ export const shallowWaterSolver: GridSolverRecord = {
     }
     return drops;
   },
-  poke: (definition, cell, amplitude) => [
-    cell.x,
-    cell.y,
-    amplitude,
-    definition.params.dropWidth * definition.size,
-  ],
+  // Two items: a drop, then the hand's velocity in world units per second, held to the fastest it drags water.
+  poke: (definition, cell, amplitude, velocity) => {
+    const x = velocity?.x ?? 0,
+      y = velocity?.y ?? 0,
+      fastest = handFroude * Math.sqrt(waterGravity * deepestWater(definition)),
+      scale = Math.min(1, fastest / Math.hypot(x, y) || 1);
+    const radius = definition.params.dropWidth * definition.size;
+    return [cell.x, cell.y, amplitude, radius, x * scale, y * scale, velocity ? 1 : 0, 0];
+  },
 };

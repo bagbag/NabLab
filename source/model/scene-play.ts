@@ -46,6 +46,10 @@ export type ViewRole =
   | '@look.schlieren.angle'
   | '@look.schlieren.cut';
 
+type SettingIs = Readonly<{ role: GridRole; value: number }>;
+/** The card offers it only while this setting has this value, or each of several has its own. */
+export type SceneWhen = SettingIs | readonly SettingIs[];
+
 /** One slider of the scene card. It shows its value with a unit, or a word at each end and the value small beside the label. */
 export type SceneSlider = Readonly<{
   label: string;
@@ -66,8 +70,7 @@ export type SceneSlider = Readonly<{
   wordsOnly?: true;
   /** The scene plays out once, so releasing the slider starts it again. */
   replay?: true;
-  /** The card offers it only while this setting has this value. */
-  when?: Readonly<{ role: GridRole; value: number }>;
+  when?: SceneWhen;
   /** Which of several things it sets, as a list in its row. */
   kinds?: Readonly<{ label: string; role: GridRole; options: readonly SceneChoiceValue[] }>;
 }> &
@@ -81,8 +84,9 @@ export type SceneSwitch = Readonly<{
   replay?: true;
   /** It only shakes the picture, so there is no switch where the system asks for reduced motion. */
   shakes?: true;
-  /** The card offers it only while this setting has this value. */
-  when?: Readonly<{ role: GridRole; value: number }>;
+  /** The hint while it is on, in place of the scene's. */
+  tryThis?: string;
+  when?: SceneWhen;
 }> &
   (
     | Readonly<{ of: string | readonly string[]; reverse?: never; role?: never }>
@@ -113,8 +117,7 @@ export type SceneChoice = Readonly<{
   replay?: true;
   /** A list that opens, where the options are too many for a row or two of buttons, or only where the card is too tall. */
   list?: true | 'tight';
-  /** The card offers it only while this setting has this value. */
-  when?: Readonly<{ role: GridRole; value: number }>;
+  when?: SceneWhen;
 }> &
   (
     | Readonly<{ options: readonly Readonly<{ label: string; of: string }>[]; role?: never; among?: never }>

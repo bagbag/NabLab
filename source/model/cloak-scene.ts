@@ -15,7 +15,7 @@ import type { ScenePlay } from './scene-play';
 export const cloakSceneCatalogue = {
   id: 'grid-heat-thermal-cloak',
   name: 'Thermal cloak',
-  group: 'Reaction-diffusion grid',
+  group: 'Heat and patterns',
   fixed: ['plate-edges'],
   whole: ['cloaked'],
   description:

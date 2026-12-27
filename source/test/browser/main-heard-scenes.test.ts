@@ -58,6 +58,7 @@ const scenes: readonly (readonly [
 ])[] = [
   ['bridge-trucks', () => press('Drive'), (of) => of.kind === 'bridge'],
   ['glass-tension', hit, (of) => of.kind === 'glass' && 'torn' in of.of],
+  ['wine-glass', () => press('Tap the glass'), (of) => of.kind === 'wine' && 'rings' in of.of],
   ['save-the-tower', () => press('Shake'), (of) => of.kind === 'bridge' || of.kind === 'rubble'],
   ['tree-storm', () => press('Start storm'), (of) => of.kind === 'knock' && of.of.on === 'wood'],
   ['grid-gas-dynamics-sod', () => press('Burst the diaphragm'), (of) => of.kind === 'tube'],

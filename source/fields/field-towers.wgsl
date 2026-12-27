@@ -6,10 +6,11 @@ struct View {
   pit: vec4f, // the foot on its bearings, the drawn gap, how soft they are (0 to 1), how hot their dampers
   weight: vec4f, // its middle, its half width and half height
   hang: vec4f, // the roof over it: its middle, its height, its lean; how hot its dampers are
+  forces: vec4f, // 1 for the Forces view (fringes.wgsl), the load of the bearings and of the weight's cables, 0 to 1
 }
 struct Storey {
   low: vec4f, high: vec4f, // the floor under and over it: x, y, lean; then the worst bend, 1 where it gives way, and how far it came down
-  own: vec4f, // tower, storey from 0, how high the tower's heap lies on the ground
+  own: vec4f, // tower, storey from 0, how high the tower's heap lies on the ground, the load in its frame (0 to 1)
 }
 struct Crash { at: vec2f, age: f32, seed: f32, size: f32, dust: f32, pad: vec2f, }
 struct Eddy { x: f32, side: f32, age: f32, top: f32, }
@@ -19,6 +20,16 @@ struct Eddy { x: f32, side: f32, age: f32, top: f32, }
 @group(0) @binding(3) var<storage, read> eddies: array<Eddy>;
 
 fn light_of(c: vec3f) -> vec3f { return pow(max(c, vec3f(0.0)), vec3f(2.2)); }
+fn forces() -> bool { return view.forces.x > 0.0; }
+/** In Forces all that has no load to show is dim and nearly grey. */
+fn aside(c: vec3f, share: f32) -> vec3f {
+  return select(c, mix(vec3f(dot(c, vec3f(0.333))), c, 0.25) * share, forces());
+}
+/** A part as a clear model of itself. Load 1 is 6 on the scale of the bridge, where the colours have gone round 2.4 times.
+ * `own` is how much of the part's brightness stays, `clear` how much of the colours shows. */
+fn seen_through(c: vec3f, load: f32, own: f32, clear: f32) -> vec3f {
+  return vec3f(0.10, 0.12, 0.15) + own * dot(c, vec3f(0.333)) + clear * fringes(rounds_at(6.0 * load), 0.0);
+}
 fn hash(p: vec2f) -> f32 {
   var q = fract(vec3f(p.xyx) * 0.1031);
   q += dot(q, q.yzx + 33.33);
@@ -133,7 +144,7 @@ fn street(p: vec2f) -> vec4f {
     let stands = street(q);
     c = mix(c, stands.rgb / max(stands.a, 0.001), stands.a);
     for (var k = 1; k < 5; k += 2) { c += vec3f(0.34, 0.24, 0.10) * exp(-1.1 * length(q - vec2f(PLACES[k] + 0.75, 4.6))); }
-    return vec4f(light_of(c), 1.0);
+    return vec4f(light_of(aside(c, 0.38)), 1.0);
   }
   var c = earth(q);
   // The street: asphalt on gravel, its kerb in the last light.
@@ -161,7 +172,7 @@ fn street(p: vec2f) -> vec4f {
   // Rubber along the edge, where the slab would hit.
   let pad = box(vec2f(abs(x) - half - 0.02, p.y + 0.62), vec2f(0.17, 0.5));
   c = mix(c, mix(vec3f(0.09), vec3f(0.94, 0.72, 0.18), step(0.5, fract((p.y + abs(x)) * 1.6))), inside(pad));
-  return vec4f(light_of(c), 1.0);
+  return vec4f(light_of(aside(c, 0.5)), 1.0);
 }
 
 struct Part { @builtin(position) at: vec4f, @location(0) p: vec2f, }
@@ -206,10 +217,10 @@ fn piston(under: vec4f, p: vec2f, a: vec2f, b: vec2f, thick: f32, hot: f32) -> v
       let to = foot + side * (HALF - 1.0);
       let y = p.y + 1.62;
       let bar = max(abs(y) - 0.2, abs(p.x - 0.5 * (from_ + to)) - 0.5 * abs(to - from_));
-      c = over(c, steel(y / 0.2) * vec3f(1.08, 0.62, 0.5), inside(bar));
-      c = over(c, vec3f(0.80, 0.22, 0.17) * (0.8 + 0.4 * smoothstep(-0.5, 0.5, y)), inside(box(vec2f(p.x - to, y), vec2f(0.42, 0.42))));
+      c = over(c, aside(steel(y / 0.2) * vec3f(1.08, 0.62, 0.5), 0.7), inside(bar));
+      c = over(c, aside(vec3f(0.80, 0.22, 0.17) * (0.8 + 0.4 * smoothstep(-0.5, 0.5, y)), 0.7), inside(box(vec2f(p.x - to, y), vec2f(0.42, 0.42))));
     } else {
-      c = piston(c, p, vec2f(base + side * wall, -2.05), vec2f(foot + side * 1.95, -2.05), 0.24, view.pit.w);
+      c = piston(c, p, vec2f(base + side * wall, -2.05), vec2f(foot + side * 1.95, -2.05), 0.24, select(view.pit.w, 0.0, forces()));
     }
   }
   // Rubber between steel plates: it leans over but does not sink in. Soft ones are slim.
@@ -227,13 +238,16 @@ fn piston(under: vec4f, p: vec2f, a: vec2f, b: vec2f, thick: f32, hot: f32) -> v
     let body = max(abs(x) - wide - bulge + 0.09, abs(p.y + PIT - 0.5 * tall) - 0.5 * tall);
     let round_ = 0.42 + 0.7 * pow(max(0.0, 1.0 - abs(u - 0.35)), 1.5);
     let rubber = vec3f(0.14, 0.13, 0.155) * (0.7 + 1.2 * round_);
-    c = over(c, mix(rubber, vec3f(0.72, 0.70, 0.74) * round_, plate), inside(body));
+    var bearer = mix(rubber, vec3f(0.72, 0.70, 0.74) * round_, plate);
+    // Held fast, the model has no force in them.
+    if (forces()) { bearer = select(seen_through(bearer, view.forces.y, 0.22, 0.85), aside(bearer, 0.5), view.locked > 0.0); }
+    c = over(c, bearer, inside(body));
     let end = min(box(vec2f(p.x - foot - 3.0 * f32(k), p.y + SLAB + 0.12), vec2f(wide + 0.28, 0.12)), box(vec2f(p.x - base - 3.0 * f32(k), p.y + PIT - 0.12), vec2f(wide + 0.28, 0.12)));
-    c = over(c, steel((p.x - foot - 3.0 * f32(k)) / (wide + 0.3)) * 0.9, inside(end));
+    c = over(c, aside(steel((p.x - foot - 3.0 * f32(k)) / (wide + 0.3)) * 0.9, 0.5), inside(end));
   }
   let x = p.x - foot;
   let slab = box(vec2f(x, p.y + 0.5 * SLAB), vec2f(HALF, 0.5 * SLAB));
-  c = over(c, concrete(vec2f(x, p.y)) * mix(0.85, 1.25, smoothstep(-SLAB, 0.0, p.y)) + vec3f(0.18, 0.09, 0.03) * smoothstep(-0.14, 0.0, p.y), inside(slab));
+  c = over(c, aside(concrete(vec2f(x, p.y)) * mix(0.85, 1.25, smoothstep(-SLAB, 0.0, p.y)) + vec3f(0.18, 0.09, 0.03) * smoothstep(-0.14, 0.0, p.y), 0.5), inside(slab));
   return vec4f(light_of(c.rgb) * c.a, c.a);
 }
 
@@ -241,6 +255,7 @@ struct Wall {
   @builtin(position) at: vec4f, @location(0) p: vec2f, @location(1) world: vec2f, // metres from the storey's lower left corner, as built
   @location(2) @interpolate(flat) state: vec4f, // tower, storey, worst bend, how far it came down
   @location(3) @interpolate(flat) foot: f32, // where the floor under it is now
+  @location(4) @interpolate(flat) load: f32, // in its frame, 0 to 1
 }
 const HIGH = 4.0;
 @vertex fn storey_vertex(@builtin(vertex_index) k: u32, @builtin(instance_index) i: u32) -> Wall {
@@ -256,7 +271,7 @@ const HIGH = 4.0;
   // A little past the walls, whose edges then fade over a pixel.
   let past = u * (1.0 + 1.5 * pixel() / half);
   let world = mid + past * half * vec2f(cos(lean), -sin(lean));
-  return Wall(placed(world), vec2f((past + 1.0) * HALF, v * HIGH), world, vec4f(s.own.xy, s.low.w, down), s.low.x);
+  return Wall(placed(world), vec2f((past + 1.0) * HALF, v * HIGH), world, vec4f(s.own.xy, s.low.w, down), s.low.x, s.own.w);
 }
 /** What stands behind a pane: a lit or a dark room, `p` in metres. */
 fn room(p: vec2f, bay: f32, own: vec2f, world: vec2f, lit: bool) -> vec3f {
@@ -313,6 +328,7 @@ fn splits(p: vec2f, seed: f32) -> f32 {
     let ledge = select(10.0, max(p.y - 0.22, HALF - 0.75 - abs(x)), own.y == 9.0);
     c = mix(c, vec3f(0.50, 0.45, 0.44), inside(min(ledge, select(p.y - 0.3, 10.0, own.y == 9.0))));
     c = mix(c, vec3f(0.54, 0.49, 0.48), inside(select(10.0, HIGH - 0.42 - p.y, own.y == 9.0)));
+    if (forces()) { c = seen_through(c, in.load, 0.22, 0.85); }
   } else {
     let bays = select(vec2f(FRONT, SIDE_BAY), vec2f(0.0, BAY), front);
     let bay = floor((p.x - bays.x) / bays.y);
@@ -348,6 +364,12 @@ fn splits(p: vec2f, seed: f32) -> f32 {
     // The corner posts of the frame.
     let post = min(p.x, min(abs(p.x - FRONT + 0.13), 2.0 * HALF - p.x)) - 0.16;
     c = mix(c, vec3f(0.60, 0.54, 0.53) * (0.75 + 0.4 * smoothstep(0.0, 0.2, p.x)), 0.85 * inside(post));
+    // One colour for the whole storey, as the model has one spring for it: nothing says more about its inside.
+    // Glass takes none of it and stays a pane, bright enough to see who is behind it.
+    if (forces()) {
+      let pane_ = inside(glass) * (1.0 - inside(post));
+      c = seen_through(c, in.load, mix(0.22, 0.5, pane_), mix(0.85, 0.3, pane_));
+    }
     // Cracks run slantwise through what carries the storey, from the corners on.
     let hurt = smoothstep(0.22, 0.75, worst);
     if (hurt > 0.0) {
@@ -377,10 +399,11 @@ fn splits(p: vec2f, seed: f32) -> f32 {
     let slab = q.y - 0.75 + 0.5 * (lies - 0.5) - (lies - 0.5) * 0.7 * off * down;
     let plate = max(abs(slab) - 0.16, abs(off) - 0.5 * long + 0.06 + 0.25 * lies);
     heap = mix(heap * mix(1.0, 0.55, smoothstep(-0.5, -0.16, slab) * step(slab, -0.16)), mix(vec3f(0.36, 0.31, 0.32), vec3f(0.74, 0.60, 0.54), smoothstep(-0.05, 0.16, slab)) * (0.8 + 0.3 * grit), inside(plate));
-    c = mix(c, heap, smoothstep(0.05, 0.6, down));
+    // In Forces what gave way is grey rubble without a colour of load.
+    c = mix(c, select(heap, vec3f(dot(heap, vec3f(0.333))) * 1.15, forces()), smoothstep(0.05, 0.6, down));
   }
-  // The foot lies in the street's shade, the top in the last light.
-  c *= mix(0.86, 1.06, smoothstep(0.0, 36.0, in.world.y));
+  // The foot lies in the street's shade, the top in the last light; a load looks alike at every height.
+  c *= select(mix(0.86, 1.06, smoothstep(0.0, 36.0, in.world.y)), 1.0, forces());
   // What fell lies ragged at its sides.
   let ragged = down * (0.5 + 1.6 * noise(vec2f(in.world.y * 1.1, 9.0 * own.x + 4.0 * sign(x))) * noise(vec2f(in.world.y * 3.7, 5.0 * sign(x))));
   let within = inside(abs(x) - HALF + ragged);
@@ -393,7 +416,7 @@ fn splits(p: vec2f, seed: f32) -> f32 {
   let local = vec2f(q.x * (HALF + 0.3), q.y * 4.2);
   let lean = top.z;
   let world = top.xy + vec2f(cos(lean) * local.x + sin(lean) * local.y, cos(lean) * local.y - sin(lean) * local.x);
-  return Wall(placed(world), local, world, vec4f(f32(i), 0.0, 0.0, 0.0), 0.0);
+  return Wall(placed(world), local, world, vec4f(f32(i), 0.0, 0.0, 0.0), 0.0, 0.0);
 }
 @fragment fn roof_fragment(in: Wall) -> @location(0) vec4f {
   let p = in.p;
@@ -405,7 +428,7 @@ fn splits(p: vec2f, seed: f32) -> f32 {
   c = over(c, vec3f(0.24, 0.21, 0.25), inside(max(box(p - vec2f(-1.6, 0.95), vec2f(1.2, 0.5)), 0.09 - abs(fract(p.y * 3.4) - 0.5))));
   c = over(c, vec3f(0.42, 0.35, 0.35) * shade, inside(box(p - vec2f(1.9, 1.05), vec2f(0.95, 0.9))));
   c = over(c, vec3f(0.62, 0.52, 0.47) * shade, inside(box(p - vec2f(0.0, 0.2), vec2f(HALF + 0.12, 0.24))));
-  return vec4f(light_of(c.rgb) * c.a, c.a);
+  return vec4f(light_of(aside(c.rgb, 0.5)) * c.a, c.a);
 }
 
 @vertex fn weight_vertex(@builtin(vertex_index) k: u32) -> Part {
@@ -425,14 +448,17 @@ fn splits(p: vec2f, seed: f32) -> f32 {
     // Rubber on brackets where it would hit.
     let stop_ = vec2f(side * (half.x + ROOM), w.y);
     c = over(c, vec3f(0.27, 0.25, 0.30), inside(box(p - vec2f(side * (HALF - 0.3), w.y), vec2f(0.32, 0.8))));
-    c = over(c, vec3f(0.95, 0.72, 0.20), inside(box(p - stop_ - vec2f(side * 0.1, 0.0), vec2f(0.1, 0.62))));
-    c = piston(c, p, vec2f(side * (HALF - 0.3), w.y - 0.05), vec2f(w.x + side * (half.x - 0.1), w.y - 0.05), 0.2, view.hang.w);
+    c = over(c, aside(vec3f(0.95, 0.72, 0.20), 0.6), inside(box(p - stop_ - vec2f(side * 0.1, 0.0), vec2f(0.1, 0.62))));
+    c = piston(c, p, vec2f(side * (HALF - 0.3), w.y - 0.05), vec2f(w.x + side * (half.x - 0.1), w.y - 0.05), 0.2, select(view.hang.w, 0.0, forces()));
     // Two cables on each side, so it stays level.
     let a = vec2f(side * half.x * 0.62, -CABLE);
     let b = w + vec2f(side * half.x * 0.62, half.y * 0.8);
     let t = clamp(dot(p - a, b - a) / max(dot(b - a, b - a), 0.01), 0.0, 1.0);
     let off = length(p - mix(a, b, t));
-    c = over(c, vec3f(0.86, 0.83, 0.82), inside(off - 0.055));
+    var cable = vec3f(0.86, 0.83, 0.82);
+    var thick = 0.055;
+    if (forces()) { cable = seen_through(cable, view.forces.z, 0.22, 0.85); thick = 0.11; }
+    c = over(c, cable, inside(off - thick));
     c = over(c, vec3f(0.30, 0.28, 0.32), inside(box(p - a - vec2f(0.0, 0.1), vec2f(0.24, 0.17))));
   }
   let r = p - w;
@@ -440,7 +466,9 @@ fn splits(p: vec2f, seed: f32) -> f32 {
   let n = r.x / half.x;
   let brass = mix(vec3f(0.36, 0.22, 0.09), vec3f(1.0, 0.80, 0.42), pow(max(0.0, 1.0 - abs(n - 0.32)), 1.7)) + vec3f(0.35, 0.28, 0.18) * smoothstep(0.10, 0.0, abs(n - 0.34));
   let seam = abs(fract(r.y / 0.44 + 0.5) - 0.5) * 0.44;
-  c = over(c, brass * mix(0.62, 1.0, smoothstep(0.0, 0.05, seam)) * (0.9 + 0.12 * smoothstep(-half.y, half.y, r.y)), inside(drum));
+  var metal = brass * mix(0.62, 1.0, smoothstep(0.0, 0.05, seam)) * (0.9 + 0.12 * smoothstep(-half.y, half.y, r.y));
+  if (forces()) { metal = seen_through(metal, view.forces.z, 0.22, 0.85); }
+  c = over(c, metal, inside(drum));
   return vec4f(light_of(c.rgb) * c.a, c.a);
 }
 
@@ -499,7 +527,7 @@ struct Heap { @builtin(position) at: vec4f, @location(0) p: vec2f, @location(1) 
   // Darker toward the ground, warm where the sun meets it.
   let rgb = c.rgb * mix(0.62, 1.05, smoothstep(0.0, 3.5, p.y)) + vec3f(0.06, 0.03, 0.01) * smoothstep(0.0, foot, p.x);
   let a = c.a * inside(-p.y);
-  return vec4f(light_of(rgb) * a, a);
+  return vec4f(light_of(aside(rgb, 1.15)) * a, a);
 }
 
 struct Swirl { @builtin(position) at: vec4f, @location(0) q: vec2f, @location(1) p: vec2f, @location(2) @interpolate(flat) own: vec4f, }
@@ -521,7 +549,7 @@ struct Swirl { @builtin(position) at: vec4f, @location(0) q: vec2f, @location(1)
   let fades = smoothstep(0.0, 0.35, in.own.y) * exp(-0.55 * in.own.y);
   let ends = smoothstep(0.0, 5.0, y) * smoothstep(1.0, 0.86, in.q.y);
   let a = 0.8 * view.wind * body * fades * ends * smoothstep(0.38, 0.75, threads);
-  return vec4f(light_of(vec3f(0.90, 0.90, 1.0)) * a, a);
+  return vec4f(light_of(aside(vec3f(0.90, 0.90, 1.0), 0.6)) * a, a);
 }
 
 struct Bit { @builtin(position) at: vec4f, @location(0) q: vec2f, @location(1) @interpolate(flat) own: vec4f, }
@@ -563,10 +591,11 @@ const BITS = 40u;
     let r = length(in.q);
     let puff = noise(in.q * 2.2 + in.own.x * 40.0) * 0.6 + noise(in.q * 5.0 + in.own.y * 40.0) * 0.4;
     let a = in.own.z * smoothstep(1.0, 0.25, r + 0.5 * (puff - 0.4));
-    return vec4f(light_of(mix(vec3f(0.42, 0.33, 0.34), vec3f(0.86, 0.64, 0.50), clamp(0.5 + 0.35 * in.q.x + 0.3 * in.q.y, 0.0, 1.0))) * a, a);
+    let dust = mix(vec3f(0.42, 0.33, 0.34), vec3f(0.86, 0.64, 0.50), clamp(0.5 + 0.35 * in.q.x + 0.3 * in.q.y, 0.0, 1.0));
+    return vec4f(light_of(aside(dust, 0.6)) * a, a);
   }
   // A three-sided piece of glass that flashes as it turns.
   if (in.q.x + in.q.y > 0.5) { discard; }
   let c = mix(vec3f(0.40, 0.38, 0.45), vec3f(1.0, 0.86, 0.70), smoothstep(0.7, 1.0, in.own.y));
-  return vec4f(light_of(c), 1.0) * in.own.z;
+  return vec4f(light_of(aside(c, 0.6)), 1.0) * in.own.z;
 }

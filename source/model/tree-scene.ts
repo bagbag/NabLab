@@ -1,11 +1,20 @@
 import type { Look } from '../looks';
-import type { GridFieldObject } from './field-document';
+import type { FieldObjectDefinition, GridFieldObject } from './field-document';
 import { defaultGridDefinition } from './grid-field';
+import { microphoneAt } from './microphone';
 import { scalarObjectDefaults } from './scalar-document';
 import type { ScenePlay } from './scene-play';
+import { treeListener } from './tree-sound';
 
 /** Metres: what the picture shows, how high the ground lies over its lower edge, and how far the trunk stands from its left one. */
 export const treeSite = { width: 72, height: 45, ground: 10, trunk: 32 } as const;
+/** The same for its microphone, in metres from the foot of the trunk. */
+export const treeHeard = {
+  width: treeSite.width,
+  height: treeSite.height,
+  left: -treeSite.trunk,
+  bottom: -treeSite.ground,
+} as const;
 
 export const treeSceneCatalogue = [
   {
@@ -14,7 +23,7 @@ export const treeSceneCatalogue = [
     group: 'Buildings',
     description:
       'A beech 21 m high in the wind. The crown slows the air, and the air bends the wood, down to the roots. Whatever is nearest to its end goes first: a branch, the trunk or the hold of the roots. The tree sways about once in 3 seconds. How well the ground holds is an assumption.',
-    tryThis: 'Start the storm, or pull a branch by hand until it breaks.',
+    tryThis: 'Start the storm, or pull a branch until it breaks. Drag the microphone into the crown.',
     play: {
       events: [
         {
@@ -55,8 +64,16 @@ export const treeSceneCatalogue = [
 export type TreeSceneId = (typeof treeSceneCatalogue)[number]['id'];
 
 /** The Look leaves the picture to the tree. */
-export function treeSceneParts(id: TreeSceneId): Readonly<{ grid: GridFieldObject; look: Look }> {
+export function treeSceneParts(id: TreeSceneId): Readonly<{
+  grid: GridFieldObject;
+  look: Look;
+  others: readonly FieldObjectDefinition[];
+}> {
+  const { width, height, trunk, ground } = treeSite;
   return {
+    others: [
+      microphoneAt((trunk + treeListener.x) / width, 0.5 + (height / 2 - ground - treeListener.y) / width),
+    ],
     grid: {
       ...scalarObjectDefaults(`${id}-grid`),
       name: 'Tree',

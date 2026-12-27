@@ -56,6 +56,7 @@ import { createFieldChain, type FieldChain } from './field-chain';
 import { createFieldCity, type FieldCity } from './field-city';
 import { createFieldCloud, type FieldCloud } from './field-cloud';
 import { composeGlow, composeSceneFormat, createFieldCompose, type FieldCompose } from './field-compose';
+import { createFieldFault, type FieldFault } from './field-fault';
 import { createFieldFilings, type FieldFilings } from './field-filings';
 import { createFieldGlass, type FieldGlass } from './field-glass';
 import {
@@ -92,6 +93,7 @@ import {
   type FieldDisplayWavePhaseDiagnostics,
   type FieldDisplayWgslPreparation,
 } from './field-wgsl';
+import { createFieldWine, type FieldWine } from './field-wine';
 import { createOffsetRings, offsetRingsArtWgsl, type OffsetRings } from './offset-rings';
 import { createPipelineCache, programCacheLimit } from './pipeline-cache';
 import { createSeaNoise } from './sea-noise';
@@ -168,8 +170,12 @@ export type FieldViewRequest = Readonly<{
   building?: FieldBuilding;
   /** A pane of glass and what lies under it, drawn over the whole view. */
   glass?: FieldGlass;
+  /** A wine glass, a loudspeaker and their table, drawn over the whole view. */
+  wine?: FieldWine;
   /** A shape of clear plastic, drawn over the whole view. */
   plastic?: FieldPlastic;
+  /** Two plates along a fault from above, drawn over the whole view. */
+  fault?: FieldFault;
   heatPump?: FieldHeatPump;
   /** Three shaken towers, drawn over the whole view. */
   towers?: FieldTowers;
@@ -1424,7 +1430,9 @@ export async function createFieldWebGpuView(
     cityArt?.dispose();
     bridgeArt?.dispose();
     glassArt?.dispose();
+    wineArt?.dispose();
     plasticArt?.dispose();
+    faultArt?.dispose();
     buildingArt?.dispose();
     heatPumpArt?.dispose();
     towersArt?.dispose();
@@ -1555,6 +1563,8 @@ export async function createFieldWebGpuView(
   let bridgeArt: Awaited<ReturnType<typeof createFieldBridge>> | undefined;
   let buildingArt: Awaited<ReturnType<typeof createFieldBuilding>> | undefined;
   let glassArt: Awaited<ReturnType<typeof createFieldGlass>> | undefined;
+  let wineArt: Awaited<ReturnType<typeof createFieldWine>> | undefined;
+  let faultArt: Awaited<ReturnType<typeof createFieldFault>> | undefined;
   let plasticArt: Awaited<ReturnType<typeof createFieldPlastic>> | undefined;
   let towersArt: Awaited<ReturnType<typeof createFieldTowers>> | undefined;
   let treeArt: Awaited<ReturnType<typeof createFieldTree>> | undefined;
@@ -1863,8 +1873,16 @@ export async function createFieldWebGpuView(
           glassArt = await createFieldGlass(shared);
           counters.compileCount++;
         }
+        if (request.wine && !wineArt) {
+          wineArt = await createFieldWine(shared);
+          counters.compileCount++;
+        }
         if (request.plastic && !plasticArt) {
           plasticArt = await createFieldPlastic(shared);
+          counters.compileCount++;
+        }
+        if (request.fault && !faultArt) {
+          faultArt = await createFieldFault(shared);
           counters.compileCount++;
         }
         if (request.building && !buildingArt) {
@@ -2298,8 +2316,14 @@ export async function createFieldWebGpuView(
         if (request.glass) {
           glassArt!.prepare(request.glass, createViewTransform(request.camera, request.raster));
         }
+        if (request.wine) {
+          wineArt!.prepare(request.wine, createViewTransform(request.camera, request.raster));
+        }
         if (request.plastic) {
           plasticArt!.prepare(request.plastic, createViewTransform(request.camera, request.raster));
+        }
+        if (request.fault) {
+          faultArt!.prepare(request.fault, createViewTransform(request.camera, request.raster));
         }
         if (request.building) {
           buildingArt!.prepare(
@@ -2409,8 +2433,12 @@ export async function createFieldWebGpuView(
           bridgeArt!.draw(art);
         } else if (request.glass) {
           glassArt!.draw(art);
+        } else if (request.wine) {
+          wineArt!.draw(art);
         } else if (request.plastic) {
           plasticArt!.draw(art);
+        } else if (request.fault) {
+          faultArt!.draw(art);
         } else if (request.towers) {
           towersArt!.draw(art);
         } else if (request.tree) {

@@ -1,6 +1,8 @@
 import towersWgsl from '../fields/field-towers.wgsl?raw';
+import fringesWgsl from '../fields/fringes.wgsl?raw';
+import type { SkinView } from '../looks';
 import { cableTop, heapSlope, towerSite } from '../model/tower-scene';
-import { crushedStorey, towerBuild, weightRoom } from '../model/towers';
+import { crushedStorey, storeyStrength, towerBuild, weightRoom } from '../model/towers';
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import { composeSceneFormat } from './field-compose';
 import type { TowersPicture } from './towers-grid';
@@ -8,7 +10,13 @@ import type { WebGpuContext } from './webgpu-context';
 
 /** The towers to draw: their grid's first node in the world and the steps to the next one along x and y. */
 export type FieldTowers = TowersPicture &
-  Readonly<{ origin: ViewPoint; column: ViewPoint; row: ViewPoint; nodes: readonly [number, number] }>;
+  Readonly<{
+    origin: ViewPoint;
+    column: ViewPoint;
+    row: ViewPoint;
+    nodes: readonly [number, number];
+    shown?: SkinView;
+  }>;
 
 const { at, enlarged, swing } = towerSite,
   { storeys, width: wide } = towerBuild,
@@ -43,7 +51,7 @@ const constants = [
 /** Built on first use. */
 export async function createFieldTowers(shared: WebGpuContext) {
   const gpu = shared.device.gpu,
-    module = shared.device.createShader(`${constants}\n${towersWgsl}`).gpu,
+    module = shared.device.createShader(`${constants}\n${fringesWgsl}\n${towersWgsl}`).gpu,
     // GPUShaderStage and GPUBufferUsage values as numbers: the globals are not in this build's types.
     layout = gpu.createBindGroupLayout({
       entries: [
@@ -77,7 +85,7 @@ export async function createFieldTowers(shared: WebGpuContext) {
     pipeline('heap'),
     pipeline('bit'),
   ]);
-  const words = new Float32Array(24),
+  const words = new Float32Array(28),
     walls = new Float32Array(12 * 3 * storeys),
     falls = new Float32Array(8 * mostCrashes),
     whirls = new Float32Array(4 * mostEddies),
@@ -95,7 +103,7 @@ export async function createFieldTowers(shared: WebGpuContext) {
   return {
     /** Writes what `draw` reads. */
     prepare(
-      { reading, towers, ground, wind, eddies, crashes, nodes, column, row, origin }: FieldTowers,
+      { reading, towers, ground, wind, eddies, crashes, nodes, column, row, origin, shown }: FieldTowers,
       view: ViewTransform,
     ) {
       const { width, height, cssWidth } = view.raster,
@@ -134,9 +142,13 @@ export async function createFieldTowers(shared: WebGpuContext) {
         roofOf.y,
         roofOf.lean,
         Math.min(1, each[2].heat / glows),
+        Number(shown === 'forces'),
+        Math.min(1, towers[1].bearingForce / storeyStrength(1)),
+        Math.min(1, towers[2].cablePull / storeyStrength(storeys)),
+        0,
       ]);
       each.forEach(({ floors }, k) => {
-        const { worst, fallen } = towers[k];
+        const { worst, fallen, load } = towers[k];
         for (let i = 1; i <= storeys; i++) {
           const low = floors[i - 1],
             high = floors[i];
@@ -153,7 +165,7 @@ export async function createFieldTowers(shared: WebGpuContext) {
               k,
               i - 1,
               floors[storeys].heap,
-              0,
+              load[i],
             ],
             12 * (k * storeys + i - 1),
           );

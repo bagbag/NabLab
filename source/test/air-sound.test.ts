@@ -2,31 +2,40 @@
 import { expect, test } from 'vite-plus/test';
 
 import { createWindListener, fanSounds, roomAirSounds } from '../model/air-sound';
-import { crackSound, createFireListener, fryingSounds } from '../model/fire-sound';
+import { crackSound, createFireListener, fryingSounds, type Crack } from '../model/fire-sound';
 import { panLayout } from '../model/pan-scene';
 import { createPanGauge } from '../runtime/pan-gauge';
 
 const level = (all: readonly Readonly<{ level: number }>[]) => all.reduce((sum, one) => sum + one.level, 0);
 
-/** What a fire of this heat is like for a minute. */
-const burn = (heat: number) => {
+/** What a fire of this heat is like for a minute, `heard` of it on the left and right of the microphone. */
+const burn = (heat: number, heard: readonly [number, number] = [heat / 2, heat / 2]) => {
   const listen = createFireListener(),
-    cracks = new Set<number>();
+    cracks = new Map<number, Crack>();
   let roar = 0;
   for (let k = 0; k < 3600; k++) {
-    const { sounds, steady } = listen(k / 60, [heat / 2, heat / 2]);
-    sounds.forEach(({ at }) => cracks.add(at));
+    const { sounds, steady } = listen(k / 60, { heard, all: heat });
+    sounds.forEach(({ at, of }) => of.kind === 'crack' && cracks.set(at, of.of));
     roar = level(steady!);
   }
-  return { cracks: cracks.size, roar };
+  return { cracks: cracks.size, roar, each: [...cracks.values()] };
 };
 
 test('a hotter fire roars and cracks more, and one that is out is silent', () => {
-  const [out, low, high] = [0, 0.05, 0.15].map(burn);
-  expect(out).toEqual({ cracks: 0, roar: 0 });
+  const [out, low, high] = [0, 0.05, 0.15].map((heat) => burn(heat));
+  expect(out).toEqual({ cracks: 0, roar: 0, each: [] });
   expect(low.cracks).toBeGreaterThan(20);
   expect(high.cracks).toBeGreaterThan(1.5 * low.cracks);
   expect(high.roar).toBeGreaterThan(1.5 * low.roar);
+});
+
+test('from afar and beside it a fire is softer and wood cracks as often, softer and from its side', () => {
+  const start = burn(0.05),
+    aside = burn(0.05, [0, 0.015]);
+  expect(start.each.every(({ loud }) => loud === 1)).toBe(true);
+  expect(aside.cracks).toBe(start.cracks);
+  expect(aside.roar).toBeLessThan(0.7 * start.roar);
+  expect(aside.each.every(({ loud, side }) => loud! < 0.7 && side > 0)).toBe(true);
 });
 
 test('a crack is a dry click that begins after a silence, louder the larger it is', () => {

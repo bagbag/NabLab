@@ -227,7 +227,7 @@ export const radarSceneCatalogue = [
     fixed: ['antenna'],
     whole: ['corner'],
     name: 'Radar',
-    group: 'Wave grid',
+    group: 'Wave experiments',
     description:
       'A row of small emitters sends a short pulse of waves in a beam. Then it falls silent and listens. Blue waves run away from the antenna, orange ones come back to it. The screen is drawn only from what the row hears: how long an echo takes gives the distance, the beam gives the direction, how strong the echo is the brightness. It knows nothing of the things in the picture. Above each thing stands how wide it is and how wide it looks to the radar: as wide as a ball that sends back as much. A sweep sends one beam after the other from left to right, and the waves then run faster than you can follow. Press Sweep again to end it. All sizes are in waves: with 3 cm waves, as many radars use them, 40 waves are 1.2 metres. A real radar looks a million waves far, and its waves are far too fast to watch.',
     tryThis: 'Send a pulse: the plate echoes like a ball some 100 waves wide. Turn it and send another.',
@@ -238,7 +238,7 @@ export const radarSceneCatalogue = [
     fixed: ['antenna'],
     whole: ['arrow', 'coated'],
     name: 'Radar: stealth',
-    group: 'Wave grid',
+    group: 'Wave experiments',
     description:
       'Two things keep a body off a radar screen. Its edges are slanted, so that they throw the waves aside and hardly any back: the arrowhead is as long as the ball, but for a radar before its nose it is smaller than one wave. Turn it by 63 degrees, until an edge faces the antenna, and it flashes brighter than the ball. The left one also has a skin one wave thick that swallows the waves on their way in and out. Turned by about 30 degrees the arrowhead throws the beam at the ball and back: a false echo appears far behind it, where nothing is. Real radars see such ghosts too. The shape is invented and belongs to no real aircraft.',
     tryThis: 'Send a pulse: hardly any of it comes back. Then turn the arrowhead by 63° and send another.',
@@ -251,7 +251,7 @@ export const radarSceneCatalogue = [
     id: 'grid-radar-answer',
     fixed: ['antenna'],
     name: 'Radar: Van Atta',
-    group: 'Wave grid',
+    group: 'Wave experiments',
     description:
       'A row of antennas that sends every wave back to where it came from, a Van Atta array. The arcs are cables: each antenna is wired to the one that mirrors it, all with equally long cables. A slanted wave reaches one end of the row first and the other end last. What the first end took in leaves at the other end, so the answer leaves the row slanted the other way round, which is back to the sender. The bare plate on the left throws the waves aside as soon as it is turned. The farther you turn the row, the narrower each antenna looks and the weaker it answers: a little at 20°, about a quarter of the power is left at 45°. The answer comes 3 waves late, because it has to run through 6 waves of cable.',
     tryThis: 'Send a pulse: a strong echo comes straight back. Turn the antennas, and it still does.',
@@ -264,7 +264,7 @@ export const radarSceneCatalogue = [
     id: 'grid-radar-speed',
     fixed: ['antenna'],
     name: 'Radar: speed and noise',
-    group: 'Wave grid',
+    group: 'Wave experiments',
     description:
       'A ball that comes closer pushes the waves of its echo together, so the echo sounds higher than the pulse, and lower when the ball leaves. The radar measures how much higher and works out the speed. That takes a pulse of many waves: a short one has no clear tone. The noise is that of the receiver itself. Once it is as strong as an echo, the echo is lost in it. Send many pulses and add up what comes back: the echo of a thing that stands is the same every time and grows, noise is different every time and falls behind. Sixteen pulses push it down by 12 decibels. What moves meanwhile is smeared out, so try that with the ball that stands, or stop the other one.',
     tryThis:

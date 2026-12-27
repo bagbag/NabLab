@@ -50,7 +50,9 @@ struct Sheet { @builtin(position) at: vec4f, @location(0) home: vec2f, }
   let p = vec2u(e % SIZE.x, e / SIZE.x) + corner;
   let moved = shift[p.y * WIDE + p.x];
   let pull = sums[HAND].zw;
-  return Sheet(placed(vec2f(p) + pull.x * moved.xy + pull.y * moved.zw), vec2f(p));
+  // What is left of the bend from before it tore in two (`part_in_two` in plastic-grid.wgsl).
+  let bent = sums[HAND + 1u].y * shift[WIDE * (SIZE.y + 1u) + p.y * WIDE + p.x].xy;
+  return Sheet(placed(vec2f(p) + pull.x * moved.xy + pull.y * moved.zw + bent), vec2f(p));
 }
 fn depth_at(p: vec2i) -> vec2f {
   let c = vec2u(clamp(p, vec2i(0), vec2i(SIZE)));
@@ -78,7 +80,7 @@ fn stress_of(at: vec2f) -> vec2f {
   let t = at - vec2f(low);
   let i = low.y * WIDE + low.x;
   let s = mix(mix(stress[i], stress[i + 1u], t.x), mix(stress[i + WIDE], stress[i + WIDE + 1u], t.x), t.y);
-  let pull = sums[HAND].zw;
+  let pull = sums[HAND + 1u].zw;
   return pull.x * s.xy + pull.y * s.zw;
 }
 /** The light that comes through, by how far its halves are apart. */

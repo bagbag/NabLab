@@ -211,7 +211,7 @@ export const thunderSceneCatalogue = [
     id: thunderSceneId,
     fixed: ['valley-floor'],
     name: 'Thunder in the mountains',
-    group: 'Gas dynamics grid',
+    group: 'Shocks and blasts',
     description:
       'Click, and a bolt strikes there. Its thunder runs over the land in true time: 343 metres in a second. The bright lines are the fronts of the sound: where the pressure changes fastest, not how loud it is. The cells carry only waves longer than about 20 metres, too deep to hear. The part of the bolt that is heard at this moment glows again. What you hear is worked out from every branch and slope you see, with near and far brought closer together. A flash may strike twice or more within a second. Everything lies in one plane, the microphone is drawn far too large, and the bolt grows down much slower than a real one.',
     tryThis:

@@ -8,7 +8,7 @@ export const vesselSceneCatalogue = [
   {
     id: 'grid-lbm-stirring-rod',
     name: 'Unmixing',
-    group: 'Lattice Boltzmann grid',
+    group: 'Wind and liquids',
     description:
       'A rod stirs six drops of dye into syrup. Turned back, it takes them apart again. Water does not find its way back.',
     tryThis:

@@ -2,15 +2,27 @@
  * Three steel towers in an earthquake or a storm: their frames groan as they bend for good, panes fall out, and storeys that
  * give way come down on the next. All of it is made of the sounds of the street (rubble-sound.ts) and of the bridge.
  */
-import type { BridgeKnock } from './bridge-sound';
+import { bridgeListener, nearestKnock, type BridgeKnock } from './bridge-sound';
 import { cityKinds } from './city-block';
-import { cityListener, cityQuarters, quarterMetres } from './rubble-sound';
+import type { MicrophonePlace } from './microphone';
+import { cityListener, cityQuarters, nearer, quarterMetres } from './rubble-sound';
 import type { SceneSounding } from './scene-hearing';
-import { soundSpeed, type Point } from './surroundings';
+import { soundSpeed } from './surroundings';
 import { towerBuild } from './towers';
 
-/** Where one listens, in metres: along the street from the picture's left edge, up from it, and before the picture. */
-export const towerListener: Point = [48, 2, 70];
+/** Where one listens at first, in metres: along the street from the picture's left edge, up from it, and before the picture. */
+export const towerListener: MicrophonePlace = { x: 48, y: 2, away: 70 };
+/** Metres from the picture's left edge to the middle of the street's quarters: each tower stands in the middle of one. */
+const quartersMiddle = 57;
+/**
+ * How much louder than those of the bridge and of the falling city the sounds are at first; from there on they get louder
+ * and softer as those do. What lands is a small part of what a street brings down.
+ */
+const loud = {
+  blows: bridgeListener.away / towerListener.away / nearer(towerListener.away, bridgeListener.away),
+  rubble: 1 / nearer(towerListener.away),
+  lands: (cityListener / towerListener.away) ** 2,
+};
 /** What happens to a tower, `x` metres from the picture's left edge. */
 export type TowerKnock = Readonly<{
   kind: 'bend' | 'glass' | 'breaks' | 'lands';
@@ -32,7 +44,7 @@ const concrete = 2400;
 const groans = 3e4;
 
 /** What a listener on the street hears, in scene seconds since the Restart. */
-export function createTowerListener(listener: Point) {
+export function createTowerListener() {
   let sounds: readonly SceneSounding[] = [],
     waiting: TowerKnock[] = [],
     first = 0,
@@ -46,7 +58,8 @@ export function createTowerListener(listener: Point) {
       sounds = [];
       waiting = [];
     },
-    hear(since: number, knocks: readonly TowerKnock[]) {
+    /** `listener` is where one listens now. */
+    hear(since: number, knocks: readonly TowerKnock[], listener: MicrophonePlace) {
       if (!waiting.length) {
         first = since;
       }
@@ -54,16 +67,13 @@ export function createTowerListener(listener: Point) {
       if (!waiting.length || since - first < momentSeconds) {
         return;
       }
-      const at = Math.max(first + listener[2] / soundSpeed, since + workSeconds),
-        // The sounds of the street are made for one farther off, who hears less of the same.
-        nearer = (cityListener / listener[2]) ** 2,
+      const at = Math.max(first + nearestKnock(listener, waiting) / soundSpeed, since + workSeconds),
         more: SceneSounding[] = [],
         none = Array.from({ length: cityQuarters * cityKinds.length }, () => 0),
         broken = [...none],
         landed = [...none],
         add = (to: number[], x: number, kind: (typeof cityKinds)[number], amount: number) => {
-          // The street's quarters lie about the place of the listener.
-          const quarter = Math.floor((x - listener[0]) / quarterMetres + cityQuarters / 2);
+          const quarter = Math.floor((x - quartersMiddle) / quarterMetres + cityQuarters / 2);
           to[Math.max(0, Math.min(cityQuarters - 1, quarter)) * cityKinds.length + cityKinds.indexOf(kind)] +=
             amount;
         },
@@ -81,7 +91,7 @@ export function createTowerListener(listener: Point) {
         } else {
           // All floors strike as one, before what they crush comes down.
           blows.push({ kind: 'truck', x, energy, length: towerBuild.height, after: 0 });
-          const units = (nearer * energy) / concrete / towerBuild.width;
+          const units = (loud.lands * energy) / concrete / towerBuild.width;
           add(landed, x, 'concrete', 0.7 * units);
           add(landed, x, 'steel', 0.2 * units);
           add(landed, x, 'glass', 0.1 * units);
@@ -93,7 +103,8 @@ export function createTowerListener(listener: Point) {
           of: {
             kind: 'rubble',
             town: true,
-            of: { seconds: 2 * momentSeconds, broken, landed, seed: ++seed },
+            from: { ...listener, x: listener.x - quartersMiddle },
+            of: { seconds: 2 * momentSeconds, broken, landed, seed: ++seed, loud: loud.rubble },
           },
         });
       }
@@ -103,7 +114,10 @@ export function createTowerListener(listener: Point) {
         }
       }
       if (blows.length) {
-        more.push({ at, of: { kind: 'bridge', of: { listener, knocks: blows, seed: ++seed } } });
+        more.push({
+          at,
+          of: { kind: 'bridge', of: { listener, knocks: blows, seed: ++seed, loud: loud.blows } },
+        });
       }
       waiting = [];
       if (more.length) {

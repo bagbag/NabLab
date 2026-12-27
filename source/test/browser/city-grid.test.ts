@@ -373,7 +373,7 @@ test('what a thrown stone hits gains the momentum and the turn that the stone lo
   const { run, adapter } = await open(slab, { tool: 2 }),
     sums = (pieces: Awaited<ReturnType<typeof run>>) => {
       const all = [
-        ...pieces.map((piece) => ({ ...piece, inertia: (piece.mass * slab.side ** 2) / 12 })),
+        ...pieces.map((piece) => ({ ...piece, inertia: (piece.mass * slab.side ** 2) / 6 })),
         { ...ball, moves: true, inertia: (ball.mass * cityCrane.radius ** 2) / 2 },
       ].filter(({ moves }) => moves);
       return {

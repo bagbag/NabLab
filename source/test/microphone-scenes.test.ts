@@ -4,8 +4,8 @@ import { blastWave } from '../model/blast-sound';
 import type { FieldDocument } from '../model/field-document';
 import { createFieldScene } from '../model/field-scenes';
 import { blastGround, blastMicrophone } from '../model/gas-blast-scene';
-import { houseRoom, placeInCity } from '../model/microphone';
-import { microphoneMove, microphoneOf } from '../model/microphone-object';
+import { heardShare, houseRoom, placeInCity } from '../model/microphone';
+import { microphoneLabel, microphoneMove, microphoneOf, microphonePlaced } from '../model/microphone-object';
 import type { AirPicture } from '../runtime/air-pictures';
 import { createBlastListener } from '../runtime/blast-charges';
 import { cityRumble } from '../runtime/city-sounds';
@@ -78,12 +78,21 @@ test('a microphone stays above the land and on its way, and the rest goes where 
     'city-big',
     'city-ground',
     'city-quake',
+    'bridge-trucks',
+    'save-the-tower',
+    'tree-storm',
+    'water-beach',
+    'water-island',
+    'grid-fluid-campfire',
   ] as const) {
     const { root, to, stays } = scene(id);
     expect(Math.abs(stays.x) + Math.abs(stays.y)).toBeLessThan(1e-9);
     expect(to(0.4, 5)[1]).toBeLessThan(1.2);
     expect(microphoneMove(root, root.children[0].id, { x: 1, y: 2 })).toEqual({ x: 1, y: 2 });
   }
+  // On the sand of the beach, past the edge of the unit field.
+  const [sand] = scene('water-beach').to(1.2, 0.5);
+  expect(sand).toBeCloseTo(1.2, 9);
   // On the mountain, not in it.
   expect(scene('thunder-valley').to(0.5 + 1560 / 2000, 0.8)[1]).toBeLessThan(0.45);
   // Past the jet's town only up and down.
@@ -105,6 +114,30 @@ test('in every city the microphone starts where the street always was heard from
     const move = microphoneMove(root, microphoneOf(root)!.id, { x: 0, y: 5 });
     expect(placeInCity({ x: frame.x, y: frame.y + move.y }, grid)!.away).toBeCloseTo(250, 6);
   }
+});
+
+test('the bridge and the towers are first heard from afar, and from close by over their line', () => {
+  for (const [id, first, near, up] of [
+    ['bridge-trucks', '100 m', 'At the bridge', 0.5],
+    ['save-the-tower', '70 m', 'In the street', 0.6],
+  ] as const) {
+    const { root }: FieldDocument = createFieldScene(id).document,
+      start = microphonePlaced(root)!,
+      floor = microphoneMove(root, microphoneOf(root)!.id, { x: 0, y: 5 });
+    expect(microphoneLabel(root, start)).toBe(first);
+    expect(microphoneLabel(root, { x: start.x, y: up })).toBe(near);
+    expect(microphoneLabel(root, { x: start.x, y: start.y + floor.y })).toBe('250 m');
+  }
+});
+
+test('where a microphone starts all is heard as without one, and elsewhere what is nearer is heard more', () => {
+  const start = { x: 0.5, y: 0.5 };
+  for (const from of [start, { x: 1.1, y: 0.2 }, { x: -0.3, y: 0.9 }]) {
+    expect(heardShare(from, start, start, 0.08)).toBe(1);
+  }
+  const shore = { x: 1.1, y: 0.5 };
+  expect(heardShare(shore, { x: 1, y: 0.5 }, start, 0.08)).toBeGreaterThan(4);
+  expect(heardShare(shore, { x: -0.3, y: 0.5 }, start, 0.08)).toBeLessThan(0.5);
 });
 
 test('the ground rumbles softer farther off, and as ever where the microphone starts', () => {

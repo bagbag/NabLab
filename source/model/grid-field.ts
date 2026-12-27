@@ -57,9 +57,11 @@ export const gridSolvers = [
   'sand',
   'glass',
   'plastic',
+  'wine',
   'building',
   'rain',
   'tree',
+  'fault',
 ] as const;
 export type GridSolver = (typeof gridSolvers)[number];
 export const gridEdges = ['open', 'reflect', 'wrap', 'open-air'] as const;
@@ -1534,6 +1536,50 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     outputs: [{ selection: { output: 'value' }, label: 'Stress in MPa', units: 'dimensionless' }],
     edges: ['open'],
   },
+  wine: {
+    label: 'Wine glass',
+    // The step is fixed (runtime/wine-grid.ts): the time step does not apply.
+    timeStep: { key: 'timeStep', label: 'Time step', min: 1, max: 1, initial: 1 },
+    params: [
+      { key: 'pitch', label: 'Pitch of the loudspeaker (Hz)', min: 200, max: 1000, initial: 500 },
+      { key: 'fine', label: 'Fine pitch (Hz)', min: -4, max: 4, initial: 0 },
+      // Whether the loudspeaker takes its pitch from the glass.
+      {
+        key: 'follow',
+        label: 'Speaker follows the glass',
+        min: 0,
+        max: 1,
+        initial: 0,
+        integer: true,
+        step: 1,
+      },
+      // At the glass.
+      { key: 'loud', label: 'Loudness (dB)', min: 60, max: 145, initial: 120 },
+      // Share of the bowl's height.
+      { key: 'water', label: 'Water (%)', min: 0, max: 100, initial: 0 },
+      // The pull that the rim holds for a second.
+      { key: 'bears', label: 'Strength of the glass (N/mm²)', min: 60, max: 400, initial: 120 },
+    ],
+    roles: [],
+    outputs: [{ selection: { output: 'value' }, label: 'Swing of the rim in mm', units: 'dimensionless' }],
+    edges: ['open'],
+  },
+  fault: {
+    label: 'Fault between two plates',
+    // The step is fixed (runtime/fault-grid.ts): the time step does not apply.
+    timeStep: { key: 'timeStep', label: 'Time step', min: 1, max: 1, initial: 1 },
+    params: [
+      // How fast the plates pass each other once they are pushed.
+      { key: 'push', label: 'Speed (mm/year)', min: 5, max: 200, initial: 35 },
+      // How much stronger some spots of the fault hold than others: the spread of the logarithm.
+      { key: 'rough', label: 'Roughness of the fault', min: 0, max: 1.2, initial: 0.7 },
+      // The share of the squeeze on the fault that water takes off. It soaks in over years.
+      { key: 'water', label: 'Water in the fault', min: 0, max: 0.6, initial: 0 },
+    ],
+    roles: [],
+    outputs: [{ selection: { output: 'value' }, label: 'Load in MPa', units: 'dimensionless' }],
+    edges: ['open'],
+  },
   plastic: {
     label: 'Clear plastic',
     // It is at rest at once under every pull: the time step does not apply.
@@ -1545,8 +1591,9 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       { key: 'stiffness', label: 'Stiffness (N/mm²)', min: 1, max: 20, initial: 4 },
       // White, or one colour.
       { key: 'light', label: 'One colour of light', min: 0, max: 1, initial: 0, integer: true, step: 1 },
-      // Whether the pull stays when the hand lets go.
-      { key: 'keep', label: 'Keep the pull', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      // Whether the hand's place stays when it lets go.
+      { key: 'keep', label: 'Keep holding', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      { key: 'tears', label: 'Can tear', min: 0, max: 1, initial: 1, integer: true, step: 1 },
     ],
     roles: [],
     outputs: [{ selection: { output: 'value' }, label: 'Stress in N/mm²', units: 'dimensionless' }],
@@ -1557,6 +1604,8 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     // The step is fixed (runtime/heat-pump-grid.ts): the time step does not apply.
     timeStep: { key: 'timeStep', label: 'Time step', min: 1, max: 1, initial: 1 },
     params: [
+      // Whether it is the simple machine (`simplified` in model/heat-pump-scene.ts).
+      { key: 'simple', label: 'Simple machine', min: 0, max: 1, initial: 0, integer: true, step: 1 },
       // Turns a second, which the machine takes back by itself near its pressure limits.
       { key: 'speed', label: 'Compressor', min: 0, max: 90, initial: 60 },
       // Which one, in the order of compressorKinds (model/heat-pump.ts).
@@ -1591,6 +1640,8 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       { key: 'room', label: 'Room air', min: 15, max: 60, initial: 22 },
       // Whether the tank's tap is open.
       { key: 'tap', label: 'Tap open', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      // Whether gas is let into the compressor half way (model/gas-injection.ts), where that can be (model/heat-pump-scene.ts).
+      { key: 'injection', label: 'Gas injection', min: 0, max: 1, initial: 0, integer: true, step: 1 },
     ],
     roles: [],
     outputs: [{ selection: { output: 'value' }, label: 'Temperature (°C)', units: 'dimensionless' }],

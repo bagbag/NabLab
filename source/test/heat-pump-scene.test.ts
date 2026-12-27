@@ -292,13 +292,20 @@ test.each([
 });
 
 const view = scene.workspace.viewState.views[0],
-  { choices, sliders } = heatPumpSceneCatalogue[0].play;
+  {
+    choices: [machines, , ...choices],
+    sliders,
+  } = heatPumpSceneCatalogue[0].play;
 const after = (from: typeof scene.document, change: SceneControlChange) =>
   applyFieldEdits(from, 'operations' in change ? change.operations : []);
 const slider = (from: typeof scene.document, label: string) =>
   resolveSlider(
     // As the card: of the two ways to run it, each has its own.
-    sliders.find((each) => each.label === label && each.when!.value === circuit(from).grid.params.cools)!,
+    sliders.find(
+      (each) =>
+        each.label === label &&
+        [each.when].flat().every((when) => when.value === circuit(from).grid.params.cools),
+    )!,
     from,
     view,
   );
@@ -325,7 +332,7 @@ test('the tank has its tap on the card, and its water no settings; cooling goes 
       after(from, resolveChoice(choices[which], from, view)!.pick(String(value))).document,
     params = (from: typeof scene.document) => circuit(from).grid.params,
     tank = pick(scene.document, 1, 3);
-  expect(tap.when.value).toBe(params(tank).indoors);
+  expect(tap.when).toMatchObject({ value: params(tank).indoors });
   expect(slider(tank, 'Water in')).toBeUndefined();
   expect(slider(tank, 'Water out')).toBeUndefined();
   expect(slider(tank, 'Room air')).toBeUndefined();
@@ -334,6 +341,90 @@ test('the tank has its tap on the card, and its water no settings; cooling goes 
   expect(params(pick(open, 0, 1))).toMatchObject({ ...summer, indoors: 0 });
   // Another tank starts with its tap closed.
   expect(params(pick(pick(open, 1, 0), 1, 3)).tap).toBe(0);
+});
+
+test('injection is offered where the compressor and the way round allow it, and tells what it brings', async () => {
+  const [, injection] = heatPumpSceneCatalogue[0].play.switches;
+  const offered = (params: Params) =>
+    resolveSwitch(
+      injection,
+      applyFieldEdits(
+        scene.document,
+        Object.entries(params).map(([parameter, value]) => ({
+          kind: 'patch-grid-parameter' as const,
+          target: opened.id,
+          parameter,
+          value,
+        })),
+      ).document,
+      view,
+    ) !== undefined;
+  expect([0, 1, 2, 3].map((compressor) => offered({ compressor }))).toEqual([true, false, true, false]);
+  expect(offered({ cools: 1 })).toBe(false);
+
+  const machine = await run({ outside: -15 }),
+    before = machine.state().reading.heatOut;
+  expect(machine.state().without).toBeUndefined();
+  expect(machine.state().reading.injection).toBeUndefined();
+  machine.set({ outside: -15, injection: 1 });
+  machine.seconds(12);
+  // It shows within seconds, against the same machine that goes on without.
+  const { without, reading } = machine.state();
+  expect(without!.heatOut).toBeCloseTo(before, 1);
+  expect(reading.heatOut / without!.heatOut).toBeGreaterThan(1.15);
+  expect(pumpPlates(machine.state()).some(({ part }) => part === 'injection')).toBe(true);
+  // On at a compressor that has no port for it, it is off. A piston squeezes so hard in the cold that its gas fills all there is.
+  machine.set({ outside: -15, injection: 1, compressor: 1 });
+  machine.seconds(5);
+  expect(machine.state().without).toBeUndefined();
+  expect(machine.state().reading.injection).toBeUndefined();
+});
+
+test('the simple machine runs without what it leaves out, and the full one gets its compressor and propane back', async () => {
+  const before = { compressor: 2, filling: 0.7, outside: 0, speed: 50, cools: 1, injection: 1 },
+    from = applyFieldEdits(
+      scene.document,
+      Object.entries(before).map(([parameter, value]) => ({
+        kind: 'patch-grid-parameter' as const,
+        target: opened.id,
+        parameter,
+        value,
+      })),
+    ).document,
+    simple = after(from, resolveChoice(machines, from, view)!.pick('1')).document,
+    params = circuit(simple).grid.params;
+  expect(params).toMatchObject({ ...before, simple: 1, cools: 0, ...water });
+  const [, injection] = heatPumpSceneCatalogue[0].play.switches;
+  expect(resolveSwitch(injection, simple, view)).toBeUndefined();
+
+  const machine = await run(params),
+    { state } = machine;
+  machine.seconds(5);
+  const { heatIn, power, heatOut, straight, locked, compressor, superheat } = state().reading;
+  expect(straight).toBe(true);
+  expect(locked).toBe(false);
+  expect(compressor).toBe('rolling');
+  expect(state().without).toBeUndefined();
+  expect(state().propane).toBeCloseTo(0.36, 4);
+  expect((heatIn + power) / heatOut).toBeCloseTo(1, 2);
+  expect(superheat).toBeCloseTo(5, 0);
+  expect(pumpPlates(state()).some(({ part }) => part === 'separator' || part === 'pump')).toBe(false);
+  // The same work as the full machine's with the same settings.
+  const full = bench({ outside: 0, speed: 50 });
+  expect(heatOut / full.reading().heatOut).toBeCloseTo(1, 1);
+  machine.set({ ...params, simple: 0 });
+  machine.seconds(1);
+  expect(state().reading).toMatchObject({ straight: false, compressor: 'scroll' });
+  expect(state().propane).toBeCloseTo(0.7, 2);
+});
+
+test('liquid gets into the simple machine’s compressor and does not stop it, which is told', () => {
+  const machine = bench({ simple: 1 });
+  machine.set({ simple: 1, auto: 0, valve: 1 });
+  machine.seconds(20);
+  expect(machine.reading().liquidDrawn).toBeGreaterThan(0.1);
+  expect(machine.reading().locked).toBe(false);
+  expect(machine.wrong()).toBe('unguarded');
 });
 
 test('the switch to cooling brings the summer, and back the winter, whatever it had to heat', () => {

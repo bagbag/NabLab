@@ -594,7 +594,10 @@ function openingView(document: FieldDocument, { camera }: MainWorkspace): Openin
           ? { width: 2, height: 1 }
           : middle.includes(node.appearance)
             ? { width: 1, height: 0.6 }
-            : node.grid.extent;
+            : node.appearance === 'plates'
+              ? // The fault creeps along at both ends of the grid, which stay out of sight.
+                { width: 0.69, height: 0.38 }
+              : node.grid.extent;
     const width = (frame.size * extent.width) / 2,
       height = (frame.size * extent.height) / 2;
     if (node.appearance === 'glass-tube') {
@@ -639,11 +642,12 @@ function openingView(document: FieldDocument, { camera }: MainWorkspace): Openin
       right: (box.right - camera.x) * camera.zoom,
       top: (camera.y - box.top) * camera.zoom,
       bottom: (box.bottom - camera.y) * camera.zoom,
-      // An open sea or open space goes on past the window.
+      // An open sea, open space or the land over a fault goes on past the window.
       ...(sceneGrids(document).some(
         ({ node, running }) =>
           running &&
           (node.appearance === 'open-space' ||
+            node.appearance === 'plates' ||
             (node.grid.solver === 'shallow-water' && node.grid.edges === 'open')),
       ) && { fills: true as const }),
     },
@@ -2293,7 +2297,7 @@ export class MainController {
     }
     return this.rippleTarget(surface)
       ? null
-      : 'Choose an enabled, directly shown Wave value, Water Surface/Depth, Composition, Crystal atoms, City block, Building, Glass pane, or stormy valley.';
+      : 'Choose an enabled, directly shown Wave value, Water Surface/Depth, Composition, Crystal atoms, City block, Building, Glass pane, Fault, or stormy valley.';
   }
   /**
    * The views a runtime ripple can land in now, for the tool strip. An edit still waiting for its frame counts as
@@ -2331,12 +2335,14 @@ export class MainController {
     });
     return true;
   }
-  /** Whether a drag from `point` on this pane stirs the air or liquid it shows, or knocks out what is built there. */
+  /** Whether a drag from `point` on this pane stirs the air or water it shows, or knocks out what is built there. */
   canStir(surface: FieldSurfaceId, point: ProbePoint): boolean {
     const node = this.shownGrid(surface)?.node,
       { commit, document } = this.acceptedView;
     return (
       (node?.grid.solver === 'two-liquids' ||
+        // Water that waits to be let go keeps the drag for the view, so a stir never sets it off.
+        ((node?.grid.solver === 'splash' || node?.grid.solver === 'shallow-water') && !commit?.waiting) ||
         node?.grid.solver === 'fluid' ||
         node?.grid.solver === 'house' ||
         // Along a whole city a drag moves the view.
@@ -2359,7 +2365,9 @@ export class MainController {
       grid.solver === 'chain' ||
       grid.solver === 'city' ||
       grid.solver === 'glass' ||
+      grid.solver === 'wine' ||
       grid.solver === 'building' ||
+      grid.solver === 'fault' ||
       grid.solver === 'sound' ||
       grid.solver === 'radar' ||
       grid.solver === 'rain' ||

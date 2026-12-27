@@ -115,7 +115,7 @@ export function SceneCard({
   const valueOf = (role: SceneSlider['role']) =>
     resolveSlider({ label: role, role } as SceneSlider, document, view)?.value;
   const offered = ({ when }: Readonly<{ when?: SceneChoice['when'] }>) =>
-    !when || valueOf(when.role) === when.value;
+    !when || [when].flat().every(({ role, value }) => valueOf(role) === value);
   const flatOnly = ({ role }: SceneSlider) => ['tilt', 'turn', '@look.brightness'].includes(role);
   const switches = play.switches?.filter((item) => (!item.shakes || !calm) && offered(item));
   const choices = play.choices?.filter(offered);
@@ -153,6 +153,7 @@ export function SceneCard({
     ...small(play.food, card.freshFood),
   ];
   const hint =
+    switches?.find((item) => item.tryThis && resolveSwitch(item, document, view)?.on)?.tryThis ??
     choices
       ?.flatMap((item): readonly Readonly<{ tryThis?: string }>[] => {
         if (item.among !== undefined) {
@@ -163,7 +164,8 @@ export function SceneCard({
           ? []
           : item.options.filter(({ value }) => value === valueOf(item.role));
       })
-      .find(({ tryThis }) => tryThis)?.tryThis ?? scene.tryThis;
+      .find(({ tryThis }) => tryThis)?.tryThis ??
+    scene.tryThis;
   const choice = (item: SceneChoice) => {
     const resolved = resolveChoice(item, document, view),
       list = item.list === true || (item.list === 'tight' && tight) || undefined;

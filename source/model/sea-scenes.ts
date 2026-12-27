@@ -2,6 +2,7 @@ import type { Look } from '../looks';
 import type { FieldGroupDefinition, FieldObjectDefinition } from './field-document';
 import type { FieldRef } from './field-output';
 import { defaultGridDefinition } from './grid-field';
+import { microphoneAt } from './microphone';
 import { scalarObjectDefaults, type ShapeProducer } from './scalar-document';
 import type { SceneSlider, ScenePlay } from './scene-play';
 
@@ -30,14 +31,16 @@ const tide: SceneSlider = {
   ends: ['low', 'high'],
 };
 
+/** Where the microphone of an open sea starts: over its middle. */
+export const seaMicrophone = { x: 0.5, y: 0.5 } as const;
+
 export const seaSceneCatalogue = [
   {
     id: 'water-island',
     fixed: ['coast'],
     name: 'Waves round a low island',
     group: 'Water',
-    tryThis:
-      'Watch the swell wrap round the island and cross behind it. Drag the reef to change where it breaks.',
+    tryThis: 'Drag the reef to change where the swell breaks. Drag the microphone to a breaking wave.',
     play: { sliders: [swell, swellFrom, swellPeriod, tide] } satisfies ScenePlay,
   },
   {
@@ -45,7 +48,8 @@ export const seaSceneCatalogue = [
     fixed: ['coast'],
     name: 'Waves on a beach',
     group: 'Water',
-    tryThis: 'Drag the breakwater, the sandbar or a rock into the surf. The waves bend and break around it.',
+    tryThis:
+      'Drag the breakwater, the sandbar or a rock into the surf. Drag the microphone to where it breaks.',
     play: { sliders: [swell, swellFrom, swellPeriod, tide] } satisfies ScenePlay,
   },
   {
@@ -240,7 +244,11 @@ function openSea(id: SeaSceneId, ground: FieldGroupDefinition, direction: number
       inputs: { ground: { object: ground.id, mapping: { level: 0, scale: 1, deepest: 0.075 } } },
     },
   };
-  return { objects: [grid, ground], shown: { object: grid.id, output: 'value' }, look: seaLook };
+  return {
+    objects: [grid, ground, microphoneAt(seaMicrophone.x, seaMicrophone.y)],
+    shown: { object: grid.id, output: 'value' },
+    look: seaLook,
+  };
 }
 
 /** Shallow water in a round tank that spins once in 2.5 s; the camera turns with it. */

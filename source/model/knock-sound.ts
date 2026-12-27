@@ -12,6 +12,8 @@ export type Knock = Readonly<{
   /** -1 is the left end of the table, 1 the right. */
   side: number;
   seed: number;
+  /** How much louder it is than from the usual place. */
+  loud?: number;
 }>;
 /** When it happened, on the clock of what moves the pieces. */
 export type KnockAt = Omit<Knock, 'seed'> & Readonly<{ at: number }>;
@@ -29,7 +31,7 @@ const seconds = 0.26,
   /** The energy of a magnet that jumps to another one. */
   usual = 1.5;
 
-export function knockSound({ on, energy, side, seed }: Knock, rate: number): Ears {
+export function knockSound({ on, energy, side, seed, loud: louder = 1 }: Knock, rate: number): Ears {
   const [touch, ring, table] = kinds[on],
     chance = draws(seed),
     n = Math.round((seconds - lead) * rate),
@@ -58,7 +60,7 @@ export function knockSound({ on, energy, side, seed }: Knock, rate: number): Ear
     tone(f, chance.log(0.006, 0.018) * (400 / f) ** 0.4, 0.3 * table);
   }
   const most = wave.reduce((peak, v) => Math.max(peak, Math.abs(v)), 0),
-    loud = (0.42 / most) * Math.min(1.25, (energy / usual) ** 0.4),
+    loud = ((louder * 0.42) / most) * Math.min(1.25, (energy / usual) ** 0.4),
     ear = (sign: number) => {
       const heard = new Float32Array(start + n);
       wave.forEach((v, i) => {

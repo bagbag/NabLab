@@ -91,6 +91,11 @@ const yieldAt = Array.from({ length: storeys + 1 }, (_, i) => {
     extra = 1 + ((1 / Math.sqrt(above) - above) * 2 * towerBuild.period) / (1 + 3 * towerBuild.period);
   return (towerBuild.yields * height * extra * above * stiffness[1]) / stiffness[i];
 });
+/**
+ * Newtons of sideways force at which storey i of an unhurt tower starts to bend for good. The bearings and the weight have no
+ * strength in the model, so their forces are measured against the storey they push on.
+ */
+export const storeyStrength = (i: number) => (stiffness[i] + leaning[i]) * yieldAt[i];
 /** The tower's mass as its slowest sway feels it at the top. */
 export const swayingMass =
   floorMass * Array.from({ length: storeys }, (_, k) => ((k + 1) / storeys) ** 2).reduce((a, b) => a + b);
@@ -123,6 +128,14 @@ export type Tower = {
   /** … since it gave way, the metres it came down and how fast; before that −1. */
   readonly fallen: Float64Array;
   readonly falls: Float64Array;
+  /**
+   * Of storey i: the force in its frame as a share of the most it can still bear, 0 to 1 — at 1 it bends for good. 0 once it
+   * gave way. The 3% it gains by bending on is left out.
+   */
+  readonly load: Float64Array;
+  /** Newtons through the bearings, their dampers and the pit's edge counted, and in the hung weight's cables and stops. */
+  bearingForce: number;
+  cablePull: number;
   /** The wake: positive while it pulls to the right; about 2 at its peak. */
   wake: number;
   wakeSpeed: number;
@@ -144,6 +157,9 @@ export function createTower(kind: TowerKind): Tower {
     worst: list(),
     fallen: list(-1),
     falls: list(),
+    load: list(),
+    bearingForce: 0,
+    cablePull: 0,
     wake: 0,
     wakeSpeed: 0,
     heat: 0,
@@ -175,7 +191,7 @@ export function stepTower(
   settings: TowerSettings,
   { ground, groundSpeed, wind, hand, force = 0 }: TowerPush,
 ) {
-  const { x, v, bent, worst, fallen, falls } = tower,
+  const { x, v, bent, worst, fallen, falls, load } = tower,
     { slides, bearing, bearingDamper, hangs, mass, cable, cableDamper } = fittings(tower.kind, settings),
     dt = towerStep,
     top = storeys,
@@ -239,21 +255,25 @@ export function stepTower(
     } else if (worst[i] > towerBuild.breaks) {
       fallen[i] = 0;
     }
+    load[i] = fallen[i] >= 0 ? 0 : Math.min(1, Math.abs(drift - bent[i]) / most);
   }
   tower.heat = 0;
+  tower.bearingForce = tower.cablePull = 0;
   if (slides) {
     const off = x[0] - ground,
       speed = v[0] - groundSpeed,
       into = Math.abs(off) - settings.gap;
-    f[0] -= bearing * off + bearingDamper * speed;
+    let through = bearing * off + bearingDamper * speed;
     tower.heat = bearingDamper * speed * speed;
     if (into > 0) {
       // The edge of the pit: concrete with a buffer of rubber.
       const stiff = 40 ** 2 * footMass;
-      f[0] -= Math.sign(off) * Math.max(0, stiff * into + 0.6 * 40 * footMass * speed * Math.sign(off));
+      through += Math.sign(off) * Math.max(0, stiff * into + 0.6 * 40 * footMass * speed * Math.sign(off));
       tower.bumps += tower.touching ? 0 : 1;
     }
     tower.touching = into > 0;
+    f[0] -= through;
+    tower.bearingForce = Math.abs(through);
   }
   if (hangs) {
     const off = x[weight] - x[top],
@@ -265,6 +285,7 @@ export function stepTower(
     }
     f[weight] -= pull;
     f[top] += pull;
+    tower.cablePull = Math.abs(pull);
     tower.heat = cableDamper * speed * speed;
   }
   if (wind > 0) {

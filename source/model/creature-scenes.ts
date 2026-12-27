@@ -8,7 +8,7 @@ export const creatureCatalogue = [
   {
     id: 'grid-lenia-gliders',
     name: 'Gliders',
-    group: 'Reaction-diffusion grid',
+    group: 'Heat and patterns',
     description:
       'Soft creatures of the Lenia rule glide across a dark pool, turn at stones and meet each other.',
     tryThis: 'Drag a stone into a glider’s path and watch it turn.',
@@ -36,7 +36,7 @@ export const creatureCatalogue = [
   {
     id: 'grid-lenia-colony',
     name: 'Dividing colony',
-    group: 'Reaction-diffusion grid',
+    group: 'Heat and patterns',
     description:
       'A few creatures collide and grow into a colony that keeps splitting and letting gliders go.',
     tryThis: 'Watch the creatures meet and multiply. Drag the stone through the colony.',

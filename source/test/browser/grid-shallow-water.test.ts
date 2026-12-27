@@ -893,3 +893,81 @@ test('the coast is drawn from the measured bed, in every Look and only with skin
   expect(before[2]).toBeGreaterThan(before[0] + 30);
   expect(Math.max(...rock) - Math.min(...rock)).toBeLessThan(60);
 });
+
+test('a hand drags the water along, changes no depth itself, loses none and takes no hold of dry land', async () => {
+  const n = 96;
+  const plate = await adapter({
+    size: n,
+    params: { ...defaultGridDefinition('shallow-water').params, advection: 1, dropWidth: 0.05 },
+  });
+  // Deep water, and a dry strip along the right.
+  writeGround(plate, 0.1, (x) => (x > 0.75 * n ? 0.05 : -0.1));
+  run(plate, 0);
+  const state = async () => await read(plate.inspect().current);
+  const before = component(await state(), 0);
+  const hand = (x: number, y: number) =>
+    plate.poke([{ x, y, amplitude: 0, velocity: { x: 0, y: 0.12 } }], world);
+  hand(0.4, 0.5);
+  run(plate, 0);
+  expect(component(await state(), 0)).toEqual(before);
+  for (let k = 0; k < 30; k++) {
+    hand(0.4, 0.4 + (0.12 * k) / 60);
+    run(plate, 1 / 60);
+  }
+  const stirred = await state(),
+    at = Math.round(0.46 * n) * n + Math.round(0.4 * n - 0.5),
+    depth = component(stirred, 0),
+    speed = component(stirred, 2)[at] / depth[at];
+  expect(speed).toBeGreaterThan(0.04);
+  expect(speed).toBeLessThan(0.2);
+  // Over the dry strip the hand finds nothing to move.
+  for (let k = 0; k < 30; k++) {
+    hand(0.95, 0.5);
+    run(plate, 1 / 60);
+  }
+  const after = await state();
+  for (let y = 0; y < n; y++) {
+    for (let x = Math.ceil(0.8 * n); x < n; x++) {
+      expect(component(after, 0)[y * n + x]).toBe(0);
+    }
+  }
+  expect(sum(component(after, 0)) / sum(before)).toBeCloseTo(1, 5);
+  expect(plate.halted).toBe(false);
+}, 60_000);
+
+test('however fast the hand moves, a rotating tank stays bounded and keeps its water', async () => {
+  const plate = await adapter({
+    size: 96,
+    timeStep: 0.99,
+    params: { ...defaultGridDefinition('shallow-water').params, advection: 1, f0: 5, dropWidth: 0.08 },
+  });
+  writeGround(plate, 0.1, () => -0.1);
+  run(plate, 0);
+  const water = async () => sum(component(await read(plate.inspect().current), 0));
+  const before = await water();
+  for (let k = 0; k < 120; k++) {
+    const x = 0.5 + 0.3 * Math.cos(k / 10),
+      y = 0.5 + 0.3 * Math.sin(k / 10);
+    plate.poke([{ x, y, amplitude: 0, velocity: { x: 1e4 * Math.sin(k), y: 1e4 * Math.cos(k / 3) } }], world);
+    run(plate, 1 / 60);
+  }
+  const depth = component(await read(plate.inspect().current), 0);
+  expect(plate.halted).toBe(false);
+  expect(depth.every(Number.isFinite)).toBe(true);
+  expect(sum(depth) / before).toBeCloseTo(1, 5);
+}, 60_000);
+
+test('a stir leaves the drops that fall by themselves running', async () => {
+  const plate = await adapter({
+    size: 96,
+    params: { ...defaultGridDefinition('shallow-water').params, dropEvery: 0.5 },
+  });
+  writeGround(plate, 0.1, () => -0.1);
+  run(plate, 0);
+  const water = async () => sum(component(await read(plate.inspect().current), 0)) / 96 ** 2;
+  const still = await water();
+  plate.poke([{ x: 0.5, y: 0.5, amplitude: 0, velocity: { x: 0.1, y: 0 } }], world);
+  run(plate, 0.2);
+  // The first of them raises the water.
+  expect(await water()).toBeGreaterThan(still + 1e-4);
+});

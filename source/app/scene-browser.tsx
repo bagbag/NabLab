@@ -36,23 +36,23 @@ const groupShelves: readonly Readonly<{ name: string; families: readonly string[
   },
   {
     name: 'Waves and light',
-    families: ['Light', 'Waves', 'Wave patterns', 'Wi-Fi', 'Wave grid', 'Caustics', 'Complex fields'],
+    families: ['Light', 'Waves', 'Wave patterns', 'Wi-Fi', 'Wave experiments', 'Caustics', 'Complex fields'],
   },
   {
     name: 'Simulations',
     families: [
-      'Quantum grid',
-      'Fluid grid',
+      'Quantum',
+      'Air and smoke',
       'Water',
-      'Reaction-diffusion grid',
-      'Lattice Boltzmann grid',
-      'Gas grid',
+      'Heat and patterns',
+      'Wind and liquids',
+      'Gas',
       'Crystals',
-      'Gas dynamics grid',
-      'Poisson grid',
+      'Shocks and blasts',
+      'Steady fields',
       'Growth',
-      'Elastic grid',
-      'Spin grid',
+      'Earthquakes',
+      'Atomic magnets',
       'Magnets',
       'Nuclei',
       'Buildings',
@@ -339,7 +339,7 @@ export function SceneBrowser({
                       {scene.name}
                       <span class='scene-browser-card-group'>
                         {scene.group}
-                        {grid && <small>SIM</small>}
+                        {grid && <small>SIMULATED</small>}
                         {views > 1 && <small class='scene-browser-view-badge'>{views} VIEWS</small>}
                         {versions[0]?.value === scene.id && (
                           <small class='scene-browser-view-badge'>{versions.length} VERSIONS</small>

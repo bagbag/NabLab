@@ -1,7 +1,15 @@
 import type { GridFieldObject } from '../model/field-document';
 import { gridLattice } from '../model/grid-field';
+import { placeInPicture } from '../model/microphone';
 import type { SceneSounding } from '../model/scene-hearing';
-import { drawnFloors, drawnWeight, towerSettings, towerSite, type DrawnFloor } from '../model/tower-scene';
+import {
+  drawnFloors,
+  drawnWeight,
+  towerHeard,
+  towerSettings,
+  towerSite,
+  type DrawnFloor,
+} from '../model/tower-scene';
 import { createTowerListener, towerListener, type TowerKnock } from '../model/tower-sound';
 import {
   createTower,
@@ -97,7 +105,8 @@ export function createTowersAdapter(context: WebGpuContext, node: GridFieldObjec
     crashes: TowerCrash[] = [],
     picture!: TowersPicture,
     knocks: TowerKnock[] = [];
-  const listen = createTowerListener(towerListener);
+  const listen = createTowerListener();
+  let listener = towerListener;
   const blows = () => current.grid.params.source === 1;
   const show = () => {
     const settings = towerSettings(current.grid.params),
@@ -340,6 +349,9 @@ export function createTowersAdapter(context: WebGpuContext, node: GridFieldObjec
     get towers() {
       return picture;
     },
+    hearFrom(at) {
+      listener = (at && placeInPicture(at, current.frame, towerHeard)) ?? towerListener;
+    },
     fits: (next) => next.grid.solver === 'towers',
     update(next) {
       alive();
@@ -394,7 +406,7 @@ export function createTowersAdapter(context: WebGpuContext, node: GridFieldObjec
             tower.swallowed = 0;
           }
         });
-        listen.hear(since, knocks);
+        listen.hear(since, knocks, listener);
         knocks = [];
         awake = !still();
         show();

@@ -27,7 +27,7 @@ export const opticalRingCatalogue = [
   {
     id: opticalRingSceneIds.drop,
     name: 'Ring resonator · Drop',
-    group: 'Wave grid',
+    group: 'Wave experiments',
     description: `At ${frequencies[opticalRingSceneIds.drop]} scene Hz, light builds up in the ring and emerges from the lower guide.`,
     tryThis: 'Change the colour of light and watch the ring fill or empty.',
     play: {
@@ -38,7 +38,7 @@ export const opticalRingCatalogue = [
   {
     id: opticalRingSceneIds.through,
     name: 'Ring resonator · Through',
-    group: 'Wave grid',
+    group: 'Wave experiments',
     description: `At ${frequencies[opticalRingSceneIds.through]} scene Hz, most light continues along the upper guide.`,
     tryThis: 'Change the colour of light until the ring catches it.',
     play: {

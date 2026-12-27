@@ -1,17 +1,20 @@
 /** Fire and frying: a roar and a hiss that follow the heat, and wood that cracks in it by chance. */
 import type { SceneHearing, SceneSounding } from './scene-hearing';
-import { draws } from './sound-tools';
+import { draws, once } from './sound-tools';
 import { steadyBeds, type Steady } from './steady-sound';
 import type { Ears } from './surroundings';
 
-/** A piece of wood that cracks: how large, 0 to 1, and how far to the side. */
-export type Crack = Readonly<{ size: number; side: number; seed: number }>;
+/** Where the microphone of the campfire starts: on the ground before it. */
+export const fireMicrophone = { x: 0.5, y: 1.04 } as const;
+
+/** A piece of wood that cracks: how large, 0 to 1, how far to the side, and how much louder than from the usual place. */
+export type Crack = Readonly<{ size: number; side: number; seed: number; loud?: number }>;
 
 const crackSeconds = 0.26,
   /** Silence before it: a frame or two may pass before it plays, and it swells up first. */
   lead = 0.06;
 
-export function crackSound({ size, side, seed }: Crack, rate: number): Ears {
+export function crackSound({ size, side, seed, loud: louder = 1 }: Crack, rate: number): Ears {
   const chance = draws(seed),
     n = Math.round(crackSeconds * rate),
     wave = new Float64Array(n),
@@ -33,19 +36,30 @@ export function crackSound({ size, side, seed }: Crack, rate: number): Ears {
     }
   }
   const most = wave.reduce((peak, v) => Math.max(peak, Math.abs(v)), 0),
-    loud = (0.02 + 0.3 * size ** 2) / most,
+    loud = (louder * (0.02 + 0.3 * size ** 2)) / most,
     ear = (sign: number) => Float32Array.from(wave, (v) => loud * v * (1 + 0.5 * sign * side));
   return [ear(-1), ear(1)];
 }
 
-/** The cracks there are: each is worked out once and comes again and again, by chance. Most are small. */
-const cracks = Array.from({ length: 24 }, (_, k) => {
-  const chance = draws(100 + k);
-  return {
-    kind: 'crack',
-    of: { size: chance.even() ** 2.5, side: (k % 2 ? 1 : -1) * chance.between(0.1, 0.6), seed: k + 1 },
-  } as const;
-});
+/** Decibels between two places from which the cracks are worked out anew. */
+const crackStep = 2;
+/** The cracks there are from so many steps: each is worked out once and comes again and again, by chance. Most are small. */
+const cracksFrom = once((steps: number) =>
+  Array.from({ length: 24 }, (_, k) => {
+    const chance = draws(100 + k);
+    return {
+      kind: 'crack',
+      of: {
+        size: chance.even() ** 2.5,
+        side: (k % 2 ? 1 : -1) * chance.between(0.1, 0.6),
+        seed: k + 1,
+        loud: 10 ** ((crackStep * steps) / 20),
+      },
+    } as const;
+  }),
+);
+/** The heat to the left and right of the microphone, by how near it is (`heardShare`), and all there is. */
+export type FireHeat = Readonly<{ heard: readonly [number, number]; all: number }>;
 /** The heat over a campfire as it starts (runtime/fire-ear.ts), and the cracks a second at that. */
 const usualFire = 0.037,
   usualCracks = 2.6;
@@ -53,26 +67,28 @@ const usualFire = 0.037,
 const ahead = 0.25;
 
 /**
- * A fire by the heat on its left and right. The roar is the scene's. The scene burns no wood, so its cracks are chosen: they
- * come by chance, the hotter it is the more often.
+ * A fire by the heat on the left and right of its microphone. The roar is the scene's. The scene burns no wood, so its
+ * cracks are chosen: they come by chance, the hotter it is the more often, wherever one listens.
  */
 export function createFireListener() {
   let last = 0,
     chance = draws(5),
     sounds: readonly SceneSounding[] = [];
-  return (since: number, heat: readonly number[]): Pick<SceneHearing, 'sounds' | 'steady'> => {
+  return (since: number, { heard, all }: FireHeat): Pick<SceneHearing, 'sounds' | 'steady'> => {
     if (since < last) {
       last = since;
       chance = draws(5);
       sounds = [];
     }
-    const all = (heat[0] + heat[1]) / usualFire,
-      due = Math.min(0.2, since - last) * usualCracks * all,
+    const [left, right] = heard,
+      due = (Math.min(0.2, since - last) * usualCracks * all) / usualFire,
       fresh = chance.even() < due;
     last = since;
     if (fresh || sounds.some(({ at }) => since > at + crackSeconds)) {
-      const right = chance.even() * all * usualFire > heat[0],
-        one = 2 * Math.floor((chance.even() * cracks.length) / 2) + (right ? 1 : 0);
+      const cracks = cracksFrom(Math.round((10 * Math.log10((left + right) / all || 1)) / crackStep)),
+        one =
+          (chance.even() * (left + right) > left ? 1 : 0) +
+          2 * Math.floor((chance.even() * cracks.length) / 2);
       sounds = [
         ...sounds.filter(({ at }) => since <= at + crackSeconds),
         ...(fresh ? [{ at: since + ahead, of: cracks[one] }] : []),
@@ -80,7 +96,7 @@ export function createFireListener() {
     }
     return {
       sounds,
-      steady: heat.map((much, k) => ({
+      steady: heard.map((much, k) => ({
         of: steadyBeds.fire,
         level: 0.25 * ((2 * much) / usualFire) ** 0.7,
         side: k ? 0.35 : -0.35,

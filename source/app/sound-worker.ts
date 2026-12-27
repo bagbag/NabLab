@@ -9,11 +9,13 @@ import { streetSounds } from '../model/rubble-sound';
 import { steadySound } from '../model/steady-sound';
 import { heardThunder, rolling, soundRate, thunder } from '../model/thunder';
 import { waterSound } from '../model/water-sound';
+import { wineSounds } from '../model/wine-sound';
 import type { SoundAnswer, SoundJob } from './scene-sound';
 
 const streetSound = streetSounds(soundRate),
   bridgeSound = bridgeSounds(soundRate),
-  glassSound = glassSounds(soundRate);
+  glassSound = glassSounds(soundRate),
+  wineSound = wineSounds(soundRate);
 
 function answer(ears: SoundAnswer['ears'], whole: boolean) {
   self.postMessage({ ears, whole } satisfies SoundAnswer, { transfer: ears.map(({ buffer }) => buffer) });
@@ -34,6 +36,8 @@ self.onmessage = ({ data: { of, soon } }: MessageEvent<SoundJob>) => {
     answer(ears, whole);
   } else if (of.kind === 'glass') {
     answer(glassSound(of.of), true);
+  } else if (of.kind === 'wine') {
+    answer(wineSound(of.of), true);
   } else if (of.kind === 'water') {
     answer(waterSound(of.of, soundRate), true);
   } else if (of.kind === 'steady') {

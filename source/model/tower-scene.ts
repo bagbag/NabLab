@@ -1,8 +1,10 @@
 import type { Look } from '../looks';
-import type { GridFieldObject } from './field-document';
+import type { FieldObjectDefinition, GridFieldObject } from './field-document';
 import { defaultGridDefinition } from './grid-field';
+import { microphoneAt, pictureHome, type HeardPicture } from './microphone';
 import { scalarObjectDefaults } from './scalar-document';
 import type { ScenePlay } from './scene-play';
+import { towerListener } from './tower-sound';
 import { crushedStorey, towerBuild, towerKinds, type Tower, type TowerSettings } from './towers';
 
 /** Metres, y up from the ground: what the picture shows, where the towers stand, and what it draws larger. */
@@ -18,6 +20,17 @@ export const towerSite = {
   /** The same for the weight and the cables it hangs on. */
   swing: 2.5,
 } as const;
+/** The picture for its microphone: under the ground's line it stands before it, as far down as the scene opens with. */
+export const towerHeard: HeardPicture = {
+  width: towerSite.width,
+  height: towerSite.height,
+  left: 0,
+  bottom: -towerSite.ground,
+  line: 0,
+  strip: 3.5,
+  // Drawn beside the pit of the bearings, not over it.
+  start: { x: 38.5, away: towerListener.away },
+};
 
 const quake = { role: '@grid.params.source', value: 0 } as const,
   wind = { role: '@grid.params.source', value: 1 } as const;
@@ -28,7 +41,7 @@ export const towerSceneCatalogue = [
     group: 'Buildings',
     description:
       'Three equal towers on the same ground: one plain, one on soft bearings, one with a heavy weight hung at its top. Their steel frame sways to and fro in 2 seconds by itself, and shaking or wind in that rhythm swings them more and more. Everything that moves aside is drawn 5 times as far as it goes, the weight 2.5 times. In wind the bearings are held fast, as in real towers.',
-    tryThis: 'Start the earthquake, or pull a tower aside and let go.',
+    tryThis: 'Start the earthquake, or pull a tower and let go. Drag the microphone up to them.',
     play: {
       choices: [
         {
@@ -129,13 +142,20 @@ export const towerSettings = (params: Readonly<Record<string, number>>): TowerSe
 });
 
 /** The Look leaves the picture to the towers. */
-export function towerSceneParts(id: TowerSceneId): Readonly<{ grid: GridFieldObject; look: Look }> {
+export function towerSceneParts(id: TowerSceneId): Readonly<{
+  grid: GridFieldObject;
+  look: Look;
+  others: readonly FieldObjectDefinition[];
+}> {
+  const frame = { x: 0.5, y: 0.5, size: 1, rotation: 0 },
+    start = pictureHome(frame, towerHeard);
   return {
+    others: [microphoneAt(start.x, start.y)],
     grid: {
       ...scalarObjectDefaults(`${id}-grid`),
       name: 'Towers',
       appearance: 'towers',
-      frame: { x: 0.5, y: 0.5, size: 1, rotation: 0 },
+      frame,
       motion: { mode: 'still' },
       kind: 'grid',
       grid: {

@@ -7,7 +7,7 @@ export const fullFan = 0.8;
 export const chipSceneCatalogue = {
   id: 'grid-heat-sink-fins',
   name: 'Chip with a fan',
-  group: 'Reaction-diffusion grid',
+  group: 'Heat and patterns',
   fixed: ['cooler', 'chip', 'board', 'pipes', 'chip-power'],
   description:
     'A computer chip under its cooler, cut open and seen by a thermal camera that also sees the air. Pipes carry the heat up to the fins, and the wind between the fins carries it away. From 95 °C on the chip slows itself down. Not to scale: the metal holds far less heat than real metal, so it warms in seconds.',

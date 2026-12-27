@@ -5,7 +5,7 @@ import type { ScenePlay } from './scene-play';
 export const windowSceneCatalogue = {
   id: 'grid-heat-double-glazing',
   name: 'Window in winter',
-  group: 'Reaction-diffusion grid',
+  group: 'Heat and patterns',
   fixed: ['glazing', 'room-air', 'outside-air'],
   description:
     'One pane above, two panes with air between them below, cut open and seen by a thermal camera. The thin layer on each side of the glass stands for the still air that clings to it. Water condenses on glass colder than 6 °C and freezes below 0 °C.',

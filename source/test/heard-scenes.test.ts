@@ -3,9 +3,13 @@ import { expect, test } from 'vite-plus/test';
 
 import { bridgeListener, bridgeSounds, createBridgeListener } from '../model/bridge-sound';
 import { createGlassListener, glassListener, glassSounds } from '../model/glass-sound';
+import type { MicrophonePlace } from '../model/microphone';
+import { streetSounds } from '../model/rubble-sound';
 import type { SceneSounding, SoundRecipe } from '../model/scene-hearing';
-import type { Ears, Point } from '../model/surroundings';
+import type { Ears } from '../model/surroundings';
 import { towerSceneParts } from '../model/tower-scene';
+import { createTowerListener, towerListener } from '../model/tower-sound';
+import { createTreeListener, treeListener } from '../model/tree-sound';
 import { createWaterListener, tankListener, waterSound } from '../model/water-sound';
 import { createTowersAdapter } from '../runtime/towers-grid';
 
@@ -19,25 +23,78 @@ const rate = 24000,
     );
 
 test('a torn beam is heard from its side, louder the nearer one listens', () => {
-  const tear = (x: number, listener: Point) =>
+  const tear = (x: number, listener: MicrophonePlace) =>
       bridge({ listener, knocks: [{ kind: 'tear', x, energy: 2e4, length: 4, after: 0 }], seed: 1 }, true)
         .ears,
     [left, right] = tear(0, bridgeListener);
   expect(loud(left)).toBeGreaterThan(1.1 * loud(right));
-  expect(both(tear(16, [16, 2, 50]))).toBeGreaterThan(1.5 * both(tear(16, bridgeListener)));
+  // Nearer than at first, a third of the difference in decibels is heard: a tear is close to the loudspeaker's limit there.
+  expect(both(tear(16, { ...bridgeListener, away: 50 }))).toBeGreaterThan(
+    1.2 * both(tear(16, bridgeListener)),
+  );
+  expect(both(tear(16, { ...bridgeListener, away: 6 }))).toBeGreaterThan(2 * both(tear(16, bridgeListener)));
 });
 
 test('what tears at once is one sound, which comes when it has crossed to the listener', () => {
-  const listen = createBridgeListener(bridgeListener),
+  const listen = createBridgeListener(),
     run = {},
     tear = (x: number) => ({ kind: 'tear', x, energy: 2e4, length: 4, ago: 0 }) as const;
-  expect(listen(run, [tear(4), tear(20)], 1)).toHaveLength(0);
-  const [sound, ...others] = listen(run, [], 1.11);
+  expect(listen(run, [tear(4), tear(20)], 1, bridgeListener)).toHaveLength(0);
+  const [sound, ...others] = listen(run, [], 1.11, bridgeListener);
   expect(others).toHaveLength(0);
   expect(sound.at).toBeCloseTo(1 + 100 / 343, 1);
   expect(of([sound], 'bridge')[0].of.knocks).toHaveLength(2);
   // Another drive starts in silence.
-  expect(listen({}, [], 0)).toHaveLength(0);
+  expect(listen({}, [], 0, bridgeListener)).toHaveLength(0);
+});
+
+test('close to the bridge a tear is heard sooner, but never before it is worked out', () => {
+  const listen = createBridgeListener(),
+    run = {},
+    near = { x: 4, y: 2, away: 4 };
+  listen(run, [{ kind: 'tear', x: 4, energy: 2e4, length: 4, ago: 0 }], 1, near);
+  const [sound] = listen(run, [], 1.11, near);
+  expect(sound.at).toBeGreaterThan(1.2);
+  expect(sound.at).toBeLessThan(1 + 100 / 343);
+});
+
+test('towers are heard from the place of the microphone, and their rubble with them', () => {
+  const heard = (from: MicrophonePlace) => {
+      const listen = createTowerListener();
+      listen.hear(0, [{ kind: 'lands', x: 29, energy: 3e7 }], from);
+      listen.hear(0.2, [], from);
+      return listen.sounds;
+    },
+    rubble = (from: MicrophonePlace) => {
+      const [{ of: one }] = heard(from).filter(({ of: recipe }) => recipe.kind === 'rubble');
+      return one.kind === 'rubble' ? both(streetSounds(rate)(one.of, true, true, one.from).ears) : 0;
+    },
+    start = rubble(towerListener);
+  expect(heard(towerListener).map(({ of: { kind } }) => kind)).toEqual(['rubble', 'bridge']);
+  expect(rubble({ x: 29, y: 2, away: 4 })).toBeGreaterThan(1.3 * start);
+  expect(rubble({ x: 29, y: 2, away: 250 })).toBeLessThan(0.7 * start);
+});
+
+test('a branch that breaks is louder beside the microphone, and the crown rustles louder in it', () => {
+  const crown = { x: 0, y: 12.6 },
+    heard = (at: { x: number; y: number }) => {
+      const listen = createTreeListener();
+      listen.breaks(0.2, { x: -4, y: 12 });
+      listen.hear(1, 25, crown, at);
+      const [{ of: first }] = listen.hearing.sounds,
+        [wind, leaves] = listen.hearing.steady!;
+      return { crack: first.kind === 'crack' ? first.of : undefined, wind, leaves };
+    },
+    start = heard(treeListener),
+    inside = heard({ x: -2, y: 12 });
+  expect(start.crack).toMatchObject({ loud: 1 });
+  // The level of the leaves as it was before one could listen from elsewhere.
+  expect('level' in start.leaves && start.leaves.level).toBeCloseTo(0.14, 9);
+  expect(start.crack!.side).toBeCloseTo(0, 9);
+  expect(heard({ x: 20, y: 2 }).crack!.side).toBeLessThan(-0.3);
+  expect(inside.crack!.loud).toBeGreaterThan(1.5);
+  expect(inside.leaves.level).toBeGreaterThan(1.5 * start.leaves.level);
+  expect(inside.wind).toEqual(start.wind);
 });
 
 test('a pane bursts once, and far louder than a crack creeps', () => {

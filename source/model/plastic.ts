@@ -1,3 +1,5 @@
+import type { Crack, CrackPoint } from './plastic-crack';
+
 /**
  * Clear plastic shapes that a hand loads (runtime/plastic-grid.ts). Places are shares of the picture's width, from its
  * lower left corner; a depth is how far inside a thing's edge a place lies, negative outside.
@@ -41,6 +43,11 @@ type Shape = Readonly<{
   turns?: readonly Readonly<{ x: number; y: number }>[];
   /** The hand only presses, straight down: nothing here holds what is pulled up or aside. */
   presses?: true;
+  /** What the hand pulls runs between rails: up and down, and never sideways or askew. */
+  rails?: true;
+  /** It tears where the load is too high (model/plastic-crack.ts), from this slit on where it has one. */
+  tears?: true;
+  slit?: readonly [CrackPoint, CrackPoint];
   /** An axle that a hole turns on freely. */
   axle?: Readonly<{ x: number; y: number; radius: number }>;
   /** Where a light pull waits at the start, which way, and its share of the most. */
@@ -161,6 +168,7 @@ function hook(): Shape {
       { depth: join(disc(eye.x, eye.y, 0.08), line, 0.08) },
       { depth: disc(eye.x, eye.y, eye.r), steel: true, held: true },
     ],
+    tears: true,
     start: { x: 0.515, y: low - round, way: [0.15, -1], share: 0.6 },
   };
 }
@@ -209,20 +217,27 @@ function wrench(): Shape {
       },
       { depth: nut, steel: true, held: true },
     ],
+    tears: true,
     start: { x: 0.86, y, way: [0, -1], share: 0.45 },
   };
 }
 
 /** A sheet between two grips: the lower one is bolted down. */
-function sheet(cut: Depth, r: number, start: number): Shape {
-  const grip = (y: number, held?: true): Body => ({
+function sheet(cut: Depth, share: number, more: Pick<Shape, 'rails' | 'slit'>): Shape {
+  const grip = (y: number, how: Pick<Body, 'held' | 'slides'>): Body => ({
     depth: box(0.5, y, 0.29, 0.034, 0.012),
     steel: true,
-    ...(held && { held }),
+    ...how,
   });
   return {
-    bodies: [{ depth: without(box(0.5, 0.375, 0.26, 0.27), cut, r) }, grip(0.1, true), grip(0.65)],
-    start: { x: 0.5, y: 0.65, way: [0, 1], share: start },
+    bodies: [
+      { depth: without(box(0.5, 0.375, 0.26, 0.27), cut) },
+      grip(0.1, { held: true }),
+      grip(0.65, more.rails ? { slides: true } : {}),
+    ],
+    tears: true,
+    ...more,
+    start: { x: 0.5, y: 0.65, way: [0, 1], share },
   };
 }
 
@@ -250,8 +265,14 @@ const made: Readonly<Record<PlasticShape, () => Shape>> = {
   hook,
   gears: twoGears,
   wrench,
-  hole: () => sheet(disc(0.5, 0.375, 0.07), 0, 0.5),
-  crack: () => sheet(bar(0, 0.375, 2 * cell, 0.42, 0.375), 0, 0.5),
+  hole: () => sheet(disc(0.5, 0.375, 0.07), 0.25, { rails: true }),
+  crack: () =>
+    sheet(bar(0, 0.375, 2 * cell, 0.42, 0.375), 0.3, {
+      slit: [
+        { x: 0.225, y: 0.375 },
+        { x: 0.42 + cell / 2, y: 0.375 },
+      ],
+    }),
   disc: squeezed,
 };
 
@@ -267,6 +288,11 @@ export type PlasticSheet = Readonly<{
   flanks: readonly (readonly number[])[];
   start: Shape['start'];
   presses: boolean;
+  /** Only up and down. */
+  rails: boolean;
+  tears: boolean;
+  /** The crack it starts with, in cells. */
+  crack: Crack | undefined;
   /** Whether a hand at this place finds something to hold that is not bolted down. */
   holds: (x: number, y: number) => boolean;
   /** Which way the hand turns a gear when it pulls so: 0 clockwise, 1 the other way. */
@@ -284,7 +310,7 @@ export function plasticSheet(name: PlasticShape): PlasticSheet {
   return laid;
 }
 
-function lay({ bodies, touch = [], turns, axle, start, presses }: Shape): PlasticSheet {
+function lay({ bodies, touch = [], turns, axle, start, presses, rails, tears, slit }: Shape): PlasticSheet {
   const { nx, ny } = plasticView,
     wide = nx + 1,
     cells = new Float32Array(4 * nx * ny),
@@ -368,6 +394,9 @@ function lay({ bodies, touch = [], turns, axle, start, presses }: Shape): Plasti
     flanks,
     start,
     presses: !!presses,
+    rails: !!rails,
+    tears: !!tears,
+    crack: slit && { path: slit.map((p) => ({ x: p.x * nx, y: p.y * nx })), turn: 0, through: false },
     holds: (x, y) =>
       bodies.some(({ depth, held }) => !held && depth(x, y) > -plastic.finger) &&
       !bodies.some(({ depth, held }) => held && depth(x, y) > 0),

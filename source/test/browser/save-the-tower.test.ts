@@ -68,3 +68,21 @@ test('a hand leans a tower, which then swings by itself and stays whole', async 
   await expect.poll(() => sway('plain'), { timeout: 60_000 }).toBeLessThan(0.15);
   expect(states()).toEqual(['whole', 'whole', 'whole']);
 }, 90_000);
+
+test('Forces shows its key beside the names and the chart, clear of the towers and the playback bar', async () => {
+  const card = await open();
+  // At this size the card is full, so its views are a list.
+  await card.getByRole('combobox', { name: 'Show as', exact: true }).click();
+  await page.getByRole('option', { name: 'Forces', exact: true }).click();
+  const key = () => document.querySelector('.tower-side [data-shown="forces"]');
+  await expect.poll(key, { timeout: 10_000 }).not.toBeNull();
+  expect(document.querySelectorAll('.tower-name, [data-tower-chart]')).toHaveLength(4);
+  // The wind adds the view from above: the tallest the side gets.
+  const shaken = card.getByRole('group', { name: 'Shaken by', exact: true });
+  await shaken.getByRole('button', { name: 'Wind', exact: true }).click();
+  await expect.poll(() => document.querySelector('.tower-above')).not.toBeNull();
+  const side = document.querySelector('.tower-side')!.getBoundingClientRect(),
+    bar = document.querySelector('.explorer-transport')!.getBoundingClientRect();
+  expect(side.bottom).toBeLessThanOrEqual(bar.top);
+  expect(side.left).toBeGreaterThan(tower('weight').getBoundingClientRect().right);
+}, 90_000);
