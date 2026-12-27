@@ -76,15 +76,18 @@ export function withStorm(grid: GridAdapter): GridAdapter {
     }
   };
   const needs = (at: Aim['at']) => (inCloud(at) ? 2 : 3);
-  /** A strike at a place, and by chance more within a second; undefined until enough bolts are grown. */
+  /**
+   * A strike at a place, and to the ground by chance more within a second; undefined until enough bolts are grown. One in
+   * the clouds stays alone: it already runs to both sides.
+   */
   const series = (at: Aim['at']): Aim[] | undefined => {
     const places = [at];
-    for (let more = seriesOf(Math.random()) - 1; more > 0; more--) {
+    for (let more = inCloud(at) ? 0 : seriesOf(Math.random()) - 1; more > 0; more--) {
       const side = Math.random() < 0.5 ? -1 : 1,
         far = at[0] + side * between(300, 1800);
       places.push([
         Math.abs(far) > 1700 ? at[0] - Math.sign(far) * between(300, 1200) : far,
-        inCloud(at) || Math.random() < 0.3 ? 1600 + 200 * Math.random() : 200,
+        Math.random() < 0.3 ? 1600 + 200 * Math.random() : 200,
       ]);
     }
     if (stock.length < places.reduce((sum, place) => sum + needs(place), 0)) {
