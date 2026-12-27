@@ -1,5 +1,5 @@
-/** What stands round the house (runtime/field-building.ts): a backdrop that nothing hits. */
-export const streetKinds = ['house', 'roof', 'post', 'lamp', 'crown', 'car', 'cabin'] as const;
+/** What stands round the house, and the balls thrown at it (runtime/field-building.ts). */
+export const streetKinds = ['house', 'roof', 'post', 'lamp', 'crown', 'car', 'cabin', 'ball'] as const;
 type StreetKind = (typeof streetKinds)[number];
 /** The street before the house runs along x and the one beside it along y: from the kerb to the kerb, in metres. */
 export const streets = Object.freeze({ front: [12, 19], side: [14, 21] } as const);
@@ -12,7 +12,7 @@ export type StreetThing = Readonly<{
   seed: number;
 }>;
 
-/** Neighbours, trees, lamps and parked cars, all farther from the house than nearly everything it throws. */
+/** Neighbours, trees, lamps and parked cars. */
 export function streetThings(): readonly StreetThing[] {
   let state = 11;
   const chance = () => (state = (state * 16807) % 2147483647) / 2147483647,
@@ -90,4 +90,37 @@ export function streetThings(): readonly StreetThing[] {
   car(19.9, -2, false);
   car(19.9, -14, false);
   return things;
+}
+
+/** How many balls there can be; the next one takes the place of the first. */
+export const buildingBalls = 6;
+/** A box in the way of what falls: `parked` moves when it is hit, and holds on to the box before it if `joined`. */
+export type StreetBody = Readonly<{
+  thing: StreetThing;
+  at: StreetThing['at'];
+  half: StreetThing['half'];
+  parked: boolean;
+  joined: boolean;
+}>;
+/** The boxes of the street that things can hit, parked cars first. Leaves and lamp heads give way. */
+export function streetBodies(things: readonly StreetThing[]): readonly StreetBody[] {
+  const bodies = things.flatMap((thing): StreetBody[] => {
+    const { kind, at, half } = thing,
+      parked = kind === 'car' || kind === 'cabin';
+    if (kind === 'crown' || kind === 'lamp') {
+      return [];
+    }
+    // A car is seen to float on its wheels, but bears on the ground.
+    const high = (at[2] + half[2]) / 2;
+    return [
+      {
+        thing,
+        at: kind === 'car' ? [at[0], at[1], high] : at,
+        half: kind === 'car' ? [half[0], half[1], high] : half,
+        parked,
+        joined: kind === 'cabin',
+      },
+    ];
+  });
+  return [...bodies.filter(({ parked }) => parked), ...bodies.filter(({ parked }) => !parked)];
 }

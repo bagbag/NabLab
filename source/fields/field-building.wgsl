@@ -8,6 +8,8 @@ struct View {
   sun: vec4f,
   // The clock, the view that is on, how many joints and the first pane.
   now: vec4f,
+  // How many pieces the house has: the balls and the cars come after them.
+  own: vec4f,
   // Where the light of the sun and of 16 parts of the sky falls, and the ways to them.
   light: array<mat4x4f, 17>,
   ways: array<vec4f, 17>,
@@ -17,7 +19,8 @@ struct Built { half: vec4f, look: vec4f, home: vec4f, }
 struct Bond { a: vec4f, b: vec4f, axis: vec4f, bend: vec4f, section: vec4f, bent: vec4f, state: vec4f, ends: vec4u, }
 struct Sum { force: vec4f, turning: vec4f, blown: vec4f, fell: vec4f, hard: vec4f, }
 struct Charge { at: vec4f, when: f32, }
-struct Thing { at: vec4f, half: vec4f, }
+// body: which box of the street it goes with, from 1 on, counted from the house's last piece.
+struct Thing { at: vec4f, half: vec4f, body: vec4f, }
 @group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(1) var<storage, read> pieces: array<Piece>;
 @group(0) @binding(2) var<storage, read> built: array<Built>;
@@ -365,13 +368,23 @@ fn thing_at(v: u32, i: u32) -> Scene {
     face = normalize(u);
     u = face * (0.62 + 0.6 * rough(face * 2.6 + 9.0 * t.half.w));
   }
-  let own = u * t.half.xyz;
-  return Scene(vec4f(0.0), t.at.xyz + own, own, face, i, 0.0, 15u);
+  if (t.at.w == BALL) { face = normalize(u); u = face; }
+  var own = u * t.half.xyz;
+  var at = t.at.xyz + own;
+  if (t.body.x > 0.0) {
+    let k = u32(view.own.x + t.body.x) - 1u;
+    let p = pieces[k];
+    if ((u32(p.at.w) & 7u) == SHARDS) { return Scene(NOWHERE, vec3f(0.0), vec3f(0.0), vec3f(0.0, 0.0, 1.0), i, 0.0, 0u); }
+    if (t.at.w == BALL) { own = u * built[k].half.xyz; at = built[k].home.xyz + own; }
+    face = rot(p.turn, face);
+    at = built[k].home.xyz + p.at.xyz + rot(p.turn, at - built[k].home.xyz);
+  }
+  return Scene(vec4f(0.0), at, own, face, i, 0.0, 15u);
 }
 /** What stands between the eye and the house, or where its rubble falls, is drawn in few of a pixel's samples. */
 fn in_the_way(t: Thing) -> u32 {
   let slant = length(view.toward.xy);
-  if (slant < 0.05 || t.at.w == POST || t.at.w == LAMP) { return 15u; }
+  if (slant < 0.05 || t.at.w == POST || t.at.w == LAMP || t.at.w == BALL) { return 15u; }
   let ahead = view.toward.xy / slant;
   let wide = length(t.half.xy);
   let beside = abs(dot(t.at.xy, vec2f(-ahead.y, ahead.x))) - wide - 10.0;
@@ -381,10 +394,12 @@ fn in_the_way(t: Thing) -> u32 {
   return select(select(1u, 3u, covers < 5.0), 7u, covers < 2.5);
 }
 @vertex fn thing_shade(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> @builtin(position) vec4f {
-  return view.light[light_drawn.x] * vec4f(thing_at(v, i).at, 1.0);
+  let o = thing_at(v, i);
+  return select(view.light[light_drawn.x] * vec4f(o.at, 1.0), NOWHERE, o.samples == 0u);
 }
 @vertex fn thing_vertex(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Scene {
   var o = thing_at(v, i);
+  if (o.samples == 0u) { return o; }
   o.pos = view.eye * vec4f(o.at, 1.0);
   o.sky = sky_at(o.at, o.face);
   o.samples = in_the_way(things[i]);
@@ -424,8 +439,13 @@ fn in_the_way(t: Thing) -> u32 {
   } else if (kind == CAR || kind == CABIN) {
     let paints = array<vec3f, 5>(vec3f(0.3, 0.035, 0.03), vec3f(0.33, 0.33, 0.35), vec3f(0.03, 0.06, 0.14), vec3f(0.05, 0.05, 0.055), vec3f(0.2, 0.17, 0.1));
     colour = paints[u32(seed * 4.99)];
-    if (kind == CABIN && abs(n.z) < 0.5) { colour = vec3f(0.02, 0.025, 0.035); }
+    if (kind == CABIN && abs(in.own.z) < 0.98 * t.half.z) { colour = vec3f(0.02, 0.025, 0.035); }
     glow = pow(max(dot(reflect(-view.sun.xyz, n), view.toward.xyz), 0.0), 20.0) * vec3f(0.6, 0.4, 0.25);
+  } else if (kind == BALL) {
+    // Worn steel; what the turning shows are its scratches.
+    colour = vec3f(0.11, 0.115, 0.13) * (0.6 + 0.8 * rough(in.own * 5.0));
+    glow = pow(max(dot(reflect(-view.sun.xyz, n), view.toward.xyz), 0.0), 14.0) * vec3f(1.5, 1.0, 0.6);
+    if (shows() != OWN) { return Seen(vec4f(vec3f(0.16) * (0.3 + 0.7 * in.sky + 0.5 * max(dot(n, view.sun.xyz), 0.0)), 1.0), 15u); }
   } else if (seed < 0.5) {
     colour = vec3f(0.1, 0.065, 0.04);
   }
@@ -496,7 +516,7 @@ const PUFF_LASTS = 5.0;
     speed = 0.4 * b.b.xyz + 2.4 * r;
     born = b.state.w;
     size = 0.5 + 0.7 * fract(seed * 7.0);
-  } else if (k < joints + arrayLength(&sums)) {
+  } else if (k < joints + u32(view.own.x)) {
     let s = sums[k - joints];
     if (s.hard.x <= 6.0) { return gone; }
     from_ = s.fell.xyz;
@@ -545,7 +565,7 @@ fn back(q: vec4f, v: vec3f) -> vec3f { return rot(vec4f(-q.xyz, q.w), v); }
 @compute @workgroup_size(64)
 fn bear(@builtin(global_invocation_id) id: vec3u) {
   let i = id.x;
-  if (i >= arrayLength(&pieces)) { return; }
+  if (6u * i >= arrayLength(&borne)) { return; }
   var sides: array<vec4f, 6>;
   var areas: array<f32, 6>;
   for (var k = 0u; k < LINKS; k++) {

@@ -1507,7 +1507,9 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     // The step is fixed (runtime/building-grid.ts): the time step does not apply.
     timeStep: { key: 'timeStep', label: 'Time step', min: 1, max: 1, initial: 1 },
     params: [
-      { key: 'strength', label: 'Size of the charge', min: 0.35, max: 1.4, initial: 1 },
+      // What a click sets off: 0 a charge, 1 a thrown ball.
+      { key: 'tool', label: 'Wreck it with', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      { key: 'strength', label: 'Size of charge or ball', min: 0.35, max: 1.4, initial: 1 },
       // The house's seconds per scene second.
       { key: 'pace', label: 'Speed of time', min: 0.05, max: 1, initial: 0.6 },
     ],

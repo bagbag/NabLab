@@ -1602,7 +1602,8 @@ value. There is no registry, plugin or general framework.
     when wide; pouring and Refill).
 - <a id="building-fall"></a>**Falling building.** The row `building` (`runtime/building-grid.ts`, solver in
   `fields/building.wgsl`, picture in `runtime/field-building.ts` and `fields/field-building.wgsl`) is a block
-  of flats in three dimensions that a click blows up. Nothing happens before the first charge.
+  of flats in three dimensions that a click blows up or throws a steel ball at. Nothing happens before the
+  first click.
   - The house (`model/building.ts`) is invented: 13 x 9 m, seven storeys, 2,282 boxes of concrete, brick and
     glass and 4,232 joints. A joint pulls, presses, shears, bends and twists, and breaks beyond what its
     material bears; loose boxes push and rub on each other and on the ground. The step is 0.5 ms. The house
@@ -1627,13 +1628,28 @@ value. There is no registry, plugin or general framework.
     The smallest breaks little more than windows. Still standing counts concrete and brick within a metre of
     where they were built.
   - **Accepted misses:** the house trembles at 1.4 mm/s before the first charge, not below 1. After 20 s the
-    heap lies nearly still, but single pieces can roll on at up to 0.3 m/s even at 30 s. In about half of the
-    falls one pair of pieces stays stuck in each other, up to half a metre deep. A fall differs in detail from
-    the last one with the same charge. Single pieces fly over 100 m, as nothing but the ground stops them:
-    street, trees and neighbours are only scenery, which rubble goes through.
+    heap lies nearly still, but single pieces can roll on, seldom at over 1 m/s. In one of 22 falls a pair of
+    pieces stayed 7 cm in each other. A fall differs in detail from the last one with the same charge. From a
+    ground-floor charge nearly all stays within 45 m, but single pieces find a way between the neighbours.
+  - **Street** (`streetBodies` in `model/building-street.ts`). Neighbours, trunks and lamp posts are boxes
+    that never move or break; leaves and lamp heads let everything through. A car is two boxes of about a
+    tonne in all, which rubble, a ball or a charge pushes and turns over, but it does not bend. These boxes
+    are too long for the bins of the neighbour search, so every piece looks at the cars, and at the rest once
+    it is off the plot.
+  - **Ball** (`tool` 1). A click throws a steel ball, 1 m in radius at size 1, from the side of the eye and at
+    most 16 m away, so that it is where the click was 0.6 s later, at about 27 m/s. It weighs what steel
+    weighs, keeps about a fifth of its speed when it bounces, rolls on, and stays; the seventh takes the place
+    of the first. Thrown rather than swung: it reaches every side, floor and heap, and a swing on a chain as
+    long as the house is high would take 3 s to arrive. A small one makes a hole, one at size 1 can bring half
+    of the house down from the middle floors; what a hit on the ground floor brings down depends on the
+    columns in its way: little, half of the house, or all of it. Throw it aims at the row at one end: in nine
+    of nine throws all of the house came down within 3 s.
+  - The middle piece of a broken column still has all its joints, and two such pieces used to be left out of
+    the search: they ended up to half a metre in each other. Now all that came closer to each other is looked
+    at.
   - **Drawn, not computed:** the flash and ball of the charge, and dust. Dust rises where a joint of concrete
     or brick breaks and where a piece lands hard, never on a timer, but how it spreads is a formula. So are
-    the rough broken edges, the street, its cars and the evening light.
+    the rough broken edges and the evening light.
   - Forces colours each piece by the pull and pressure in its joints and contacts, in the colours of the city
     block (`fields/fringes.wgsl`): more colour rounds, more load. Walls that carry little are see-through, so
     that the columns show. Movement shows shifts of standing parts 20 times larger.
@@ -1646,12 +1662,13 @@ value. There is no registry, plugin or general framework.
     never before the bang. **Chosen:** the size a charge sounds (a quarter of what its front says, like those
     in the city), how much each landing counts and how loud all of it is (a collapse is as loud as one there,
     and single late pieces are still heard), and that the house is heard three times as wide as it is. Test:
-    `source/test/building-sound.test.ts`.
-  - A wrecking ball is left out: it would need a body of its own in the solver and a handle to swing it.
+    `source/test/building-sound.test.ts`. A ball has no bang, only what it breaks and what lands. What hits a
+    car or a neighbour is not told apart.
   - Once all is slower than 3 cm/s and 20 s have passed, nothing is worked out until the next charge.
   - Scene (`model/building-scene.ts`): `building-fall`. Tests: `source/test/browser/building-grid.test.ts`
     (stands still, sways and calms; falls without energy from nowhere, lies nearly still after 20 s, not in
-    the ground; Replay; small charges add up) and `source/test/building.test.ts`.
+    the ground; Replay; small charges add up; nothing ends inside a neighbour; a ball hits where the click was
+    and pushes a car) and `source/test/building.test.ts`.
 - <a id="glass-tension"></a>**Glass under tension.** The row `glass` (`runtime/glass-grid.ts`, solver in
   `fields/glass.wgsl`, picture in `runtime/field-glass.ts` and `fields/field-glass.wgsl`) breaks a toughened
   or a plain pane of 80 x 50 mm with a hammer. Everything waits for the first blow.

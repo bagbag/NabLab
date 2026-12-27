@@ -2,6 +2,7 @@ import { afterEach, expect, test } from 'vite-plus/test';
 
 import { buildingPieces, pieceMass } from '../../model/building';
 import { buildingSceneParts } from '../../model/building-scene';
+import { buildingBalls, streetBodies, streetThings } from '../../model/building-street';
 import { createBuildingAdapter } from '../../runtime/building-grid';
 import type { GridAdapter } from '../../runtime/grid-webgpu';
 import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
@@ -17,6 +18,7 @@ type Vector = readonly [number, number, number];
 const { grid: node } = buildingSceneParts('building-fall'),
   world = { x: 0.5, y: 0.5, size: 1, rotation: 0 },
   pieces = buildingPieces(),
+  street = streetBodies(streetThings()),
   metres = 90,
   /** The way to the eye as the scene opens, about. */
   eye: Vector = [0.45, 0.74, 0.5],
@@ -27,11 +29,11 @@ const { grid: node } = buildingSceneParts('building-fall'),
     a[0] * b[1] - a[1] * b[0],
   ];
 
-async function open(strength: number) {
+async function open(strength: number, tool = 0) {
   context = await createWebGpuContext();
   const adapter = await createBuildingAdapter(context, {
       ...node,
-      grid: { ...node.grid, params: { strength, pace: 1 } },
+      grid: { ...node.grid, params: { strength, pace: 1, tool } },
     }),
     [nx, ny] = adapter.nodes,
     { gpu } = context.device,
@@ -114,7 +116,19 @@ async function open(strength: number) {
           fixed: piece.storey < 0,
         };
       });
-      return { lie, energy, broken, f };
+      const place = (i: number, home: Vector = [0, 0, 0]) =>
+        home.map((x, k) => x + f[16 * (pieces.length + i) + k]) as unknown as Vector;
+      return {
+        lie,
+        energy,
+        broken,
+        f,
+        /** The balls that were thrown, and where each box of the street is. */
+        balls: Array.from({ length: buildingBalls }, (_, k) => k)
+          .filter((k) => (f[16 * (pieces.length + k) + 3] & 7) === 5)
+          .map((k) => place(k)),
+        street: street.map(({ at }, k) => place(buildingBalls + k, at)),
+      };
     },
   };
 }
@@ -211,9 +225,17 @@ test('the opening charge brings it down by forces alone, and Replay builds it an
   expect(adapter.building!.standing).toBeLessThan(0.05);
   // Nearly all lies still; single pieces still roll.
   expect(part(speeds, 0.95)).toBeLessThan(0.05);
-  expect(part(speeds, 1)).toBeLessThan(1);
-  // No two falls are alike: in about half of them a pair gets stuck in each other, up to half a metre deep, seldom three.
-  expect(overlaps(was).filter((depth) => depth > 0.05).length).toBeLessThanOrEqual(4);
+  // In one of eight falls a single piece still rolled on at over 1 m/s.
+  expect(speeds.filter((speed) => speed > 1).length).toBeLessThanOrEqual(1);
+  // No two falls are alike, and of 22 only one left a pair more than 5 cm in each other.
+  expect(overlaps(was).filter((depth) => depth > 0.05).length).toBeLessThanOrEqual(1);
+  // Neighbours, trunks and posts are in the way: the middle of nothing is in them.
+  const inside = all.filter(({ at }) =>
+    street.some(
+      ({ at: mid, half, parked }) => !parked && at.every((x, k) => Math.abs(x - mid[k]) < half[k] - 0.02),
+    ),
+  );
+  expect(inside).toHaveLength(0);
   const under = all.map(({ at, axes, piece: { half } }) => {
     const round = 0.49 * Math.min(...half);
     return round + half.reduce((sum, h, k) => sum + (0.98 * h - round) * Math.abs(axes[k][2]), 0) - at[2];
@@ -244,4 +266,66 @@ test('a small charge high up blows panes out and leaves the house standing, and 
   expect(burst(second)).toBeGreaterThan(burst(first) + 3);
   // What burst before has not come back.
   expect(first.lie.every(({ burst: gone }, i) => !gone || second.lie[i].burst)).toBe(true);
+});
+
+test('a thrown ball goes where the click was, breaks a hole, pushes a car, and is gone after Replay', async () => {
+  // Small enough for a hole and no more, 0.8 m in radius.
+  const { adapter, click, run, state } = await open(0.7, 1);
+  // A free throw of 0.6 s: just before it is over, the ball is close to the place.
+  click([-1, 4.6, 10]);
+  await run(0.55);
+  const [ball] = (await state()).balls;
+  expect(Math.hypot(ball[0] + 1, ball[1] - 4.6, ball[2] - 10)).toBeLessThan(2.5);
+  await run(1.5);
+  const hole = await state();
+  expect(hole.broken[1]).toBeGreaterThan(50);
+  expect(adapter.building!.standing).toBeGreaterThan(0.8);
+  // No bang is heard.
+  expect(adapter.building!.charges).toHaveLength(0);
+
+  // It stays outside of what never moves, and does not bounce off the street like rubber.
+  const parts = ({ balls }: State) =>
+    street
+      .filter(({ parked }) => !parked)
+      .map(({ at, half }) =>
+        Math.hypot(...balls[0].map((x, k) => Math.max(0, Math.abs(x - at[k]) - half[k]))),
+      );
+  await run(2);
+  const later = await state();
+  expect(Math.min(...parts(later))).toBeGreaterThan(0.6);
+  expect(later.balls[0][2]).toBeLessThan(3);
+
+  // The parked car nearest to the corner.
+  const parked = street.findIndex(({ at, joined }) => !joined && Math.hypot(at[0] - 5, at[1] - 18) < 0.1),
+    away = ({ street: now }: State) => Math.hypot(now[parked][0] - 5, now[parked][1] - 18);
+  expect(away(hole)).toBeLessThan(0.05);
+  click([5, 18.87, 0.7]);
+  await run(1.5);
+  const pushed = await state();
+  expect(away(pushed)).toBeGreaterThan(0.5);
+  // Its cabin stays on it.
+  expect(Math.hypot(...pushed.street[parked + 1].map((x, k) => x - pushed.street[parked][k]))).toBeCloseTo(
+    Math.hypot(...street[parked + 1].at.map((x, k) => x - street[parked].at[k])),
+    1,
+  );
+  adapter.restart(0);
+  await run(0.1);
+  const anew = await state();
+  expect(anew.balls).toHaveLength(0);
+  expect(away(anew)).toBeLessThan(0.01);
+});
+
+test('Throw it brings the house down and takes no parked car along', async () => {
+  const { adapter, run, state } = await open(1, 1);
+  adapter.trigger!('charge');
+  // The ball is through the front, and nothing has fallen yet.
+  await run(0.8);
+  const { street: now } = await state();
+  street.forEach(({ at, parked }, k) => {
+    if (parked) {
+      expect(Math.hypot(...at.map((x, n) => x - now[k][n]))).toBeLessThan(0.1);
+    }
+  });
+  await run(3);
+  expect(adapter.building!.standing).toBeLessThan(0.1);
 });

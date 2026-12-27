@@ -2,7 +2,7 @@ import buildingWgsl from '../fields/field-building.wgsl?raw';
 import fringesWgsl from '../fields/fringes.wgsl?raw';
 import { skinViews, type SkinView } from '../looks';
 import { buildingLinks, buildingStoreys, buildingView, paneShards } from '../model/building';
-import { streetKinds, streets, streetThings } from '../model/building-street';
+import { buildingBalls, streetBodies, streetKinds, streets, streetThings } from '../model/building-street';
 import { tiltedView } from '../model/view-tilt';
 import type { ViewPoint, ViewTransform } from '../model/view-transform';
 import type { BuildingPicture } from './building-grid';
@@ -58,7 +58,7 @@ const sheet = 5,
         [v[0] * scale, v[1] * scale, v[2] * scale, add - 5 * scale * v[2]] as const;
     return matrix(row(across, reach, 0), row(up, reach, 0), row(way, -1 / 220, 0.5));
   },
-  viewFloats = 16 + 12 + 20 * lights,
+  viewFloats = 16 + 16 + 20 * lights,
   drawnVertices = (grid: number) => 36 * grid * grid;
 
 /** Where metres of the house are in a view's picture, from -1 to 1, and the way to the eye. */
@@ -106,7 +106,25 @@ export function buildingEye(
 /** Draws the house and its street into a depth of its own; built on first use. */
 export async function createFieldBuilding(shared: WebGpuContext) {
   const { gpu } = shared.device,
-    things = streetThings(),
+    scenery = streetThings(),
+    bodies = streetBodies(scenery),
+    // Which box of the solver each goes with; the balls are the first of them.
+    things = [
+      ...scenery.map((thing) => ({
+        ...thing,
+        body: 1 + bodies.findIndex(({ thing: own, parked }) => parked && own === thing),
+      })),
+      ...Array.from({ length: buildingBalls }, (_, k) => ({
+        kind: 'ball' as const,
+        at: [0, 0, 0] as const,
+        half: [1, 1, 1] as const,
+        seed: 0,
+        body: k + 1,
+      })),
+    ].map((thing) => ({
+      ...thing,
+      body: thing.kind === 'ball' || !thing.body ? thing.body : thing.body + buildingBalls,
+    })),
     lamps = things.filter(({ kind }) => kind === 'lamp'),
     { gpu: module } = shared.device.createShader(
       [
@@ -192,7 +210,7 @@ export async function createFieldBuilding(shared: WebGpuContext) {
     },
     uniform = own(gpu.createBuffer({ size: 4 * viewFloats, usage: 0x40 | 0x08 })),
     which = own(gpu.createBuffer({ size: 256 * lights, usage: 0x40 | 0x08 })),
-    street = own(gpu.createBuffer({ size: 32 * things.length, usage: 0x80 | 0x08 })),
+    street = own(gpu.createBuffer({ size: 48 * things.length, usage: 0x80 | 0x08 })),
     shades = own(
       gpu.createTexture({
         size: [shadeSize, shadeSize, lights],
@@ -220,7 +238,16 @@ export async function createFieldBuilding(shared: WebGpuContext) {
     street,
     0,
     new Float32Array(
-      things.flatMap(({ kind, at, half, seed }) => [...at, streetKinds.indexOf(kind), ...half, seed]),
+      things.flatMap(({ kind, at, half, seed, body }) => [
+        ...at,
+        streetKinds.indexOf(kind),
+        ...half,
+        seed,
+        body,
+        0,
+        0,
+        0,
+      ]),
     ),
   );
   let bound:
@@ -275,6 +302,10 @@ export async function createFieldBuilding(shared: WebGpuContext) {
           shown ? skinViews.indexOf(shown) + 1 : 0,
           joints,
           panes,
+          count,
+          0,
+          0,
+          0,
           ...lightNumbers,
         ]),
       );

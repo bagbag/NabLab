@@ -9,6 +9,7 @@ import {
   pieceMass,
 } from '../model/building';
 import { buildingLandedUnits, type BuildingCharge, type BuildingHeard } from '../model/building-sound';
+import { buildingBalls, streetBodies, streetThings } from '../model/building-street';
 import type { GridFieldObject } from '../model/field-document';
 import { gridLattice } from '../model/grid-field';
 import type { GridAdapter } from './grid-webgpu';
@@ -26,6 +27,7 @@ export type BuildingPicture = Readonly<{
   charge: GPUBuffer;
   /** The pieces where they came to rest under their own weight. */
   rest: GPUBuffer;
+  /** The pieces of the house; the balls and the street come after them. */
   count: number;
   joints: number;
   /** The first pane: all pieces from there on are glass. */
@@ -45,13 +47,19 @@ export type BuildingPicture = Readonly<{
 export const buildingStep = 0.0005;
 /** ε of a charge of size 1 in metres (fields/building.wgsl): so far away its front is half the air's pressure over it. */
 export const chargeReach = 23;
+/** The radius of a ball of size 1 in metres, and steel over concrete's density. */
+const ballRadius = 1,
+  steel = 3.27;
+const bodies = streetBodies(streetThings());
 const near = 32,
   /** Steps between two searches for neighbours. */
   rebuild = 8,
   /** 1/s: what the air holds back. */
   airDrag = 0.02,
   /** What Set it off aims at: its ray comes level from the street, so the charge bursts in the shop before it. */
-  firstCharge = [-1, 0, 1, 0] as const,
+  first = [-1, 0, 1] as const,
+  /** What Throw it aims at: the row of columns at one end. All of the house comes down. */
+  firstBall = [6, 0, 1.3] as const,
   slotsPerSubmit = 128,
   slotStride = 256,
   stands = 2 * buildingKinds.length * buildingQuarters.length,
@@ -74,6 +82,11 @@ const near = 32,
     'const PANE_BEARS = 0.1;',
     'const PANE_WEIGHS = 15.0;',
     'const PANE_FASTEST = 25.0;',
+    // A ball starts so many metres before what it is thrown at, and is there so many seconds later; as fast from nearer.
+    'const THROWN_FROM = 16.0;',
+    'const THROWN_FOR = 0.6;',
+    `const BALLS = ${buildingBalls}u;`,
+    `const PARKED = ${bodies.filter(({ parked }) => parked).length}u;`,
   ].join('\n'),
   // What each kernel takes of the bindings: together they are more than a pass can hold.
   kernels = {
@@ -147,11 +160,50 @@ export function buildingKernelsOf(context: WebGpuContext) {
   return entry;
 }
 
+/** A car over concrete's density: a tonne and a bit in all. */
+const carDensity = 0.075;
+/** What holds the cabin of a car on it, whatever happens: as `BuildingJoint`. */
+const carJoints = (first: number) =>
+  bodies.flatMap(({ at, half, joined }, k) => {
+    if (!joined) {
+      return [];
+    }
+    const under = bodies[k - 1],
+      spot = [at[0], at[1], at[2] - half[2]],
+      stiff = 4000;
+    return [
+      {
+        a: first + k - 1,
+        b: first + k,
+        numbers: [
+          ...spot.map((x, n) => x - under.at[n]),
+          0,
+          ...spot.map((x, n) => x - at[n]),
+          0,
+          0,
+          0,
+          1,
+          stiff,
+          // Against turning, and across.
+          ...Array.from({ length: 4 }, () => stiff),
+          ...Array.from({ length: 4 }, () => 1),
+          ...Array.from({ length: 4 }, () => 0),
+          // Whole, and as good as unbreakable.
+          1,
+          0,
+          1e9,
+          0,
+        ],
+      },
+    ];
+  });
 /** The house as the kernels take it, before anything bears on anything. */
 export function packBuilding() {
   const pieces = buildingPieces(),
-    joints = buildingJoints(pieces),
-    count = pieces.length,
+    own = pieces.length,
+    cars = own + buildingBalls,
+    joints = [...buildingJoints(pieces), ...carJoints(cars)],
+    count = cars + bodies.length,
     states = new Float32Array(16 * count),
     built = new Float32Array(12 * count),
     bonds = new ArrayBuffer(128 * joints.length),
@@ -173,6 +225,27 @@ export function packBuilding() {
       12 * i,
     );
   });
+  // A ball is nowhere until it is thrown.
+  for (let i = own; i < cars; i++) {
+    states.set([0, 0, 0, 3, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1], 16 * i);
+  }
+  bodies.forEach(({ at, half, parked }, k) => {
+    const i = cars + k;
+    states.set([0, 0, 0, 4, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1], 16 * i);
+    built.set(
+      [
+        ...half,
+        parked ? carDensity * 8 * half[0] * half[1] * half[2] : 1000,
+        0,
+        0,
+        0,
+        parked ? 0 : 1,
+        ...at,
+        0,
+      ],
+      12 * i,
+    );
+  });
   joints.forEach(({ a, b, numbers }, k) => {
     new Float32Array(bonds, 128 * k, 28).set(numbers);
     new Uint32Array(bonds, 128 * k + 112, 2).set([a, b]);
@@ -181,6 +254,7 @@ export function packBuilding() {
   });
   return {
     pieces,
+    count,
     joints,
     states,
     built,
@@ -208,7 +282,8 @@ export async function createBuildingAdapter(
   const { gpu } = context.device,
     set = await buildingKernelsOf(context).kernels,
     house = packBuilding(),
-    count = house.pieces.length,
+    count = house.count,
+    own = house.pieces.length,
     joints = house.joints.length,
     owned: GPUBuffer[] = [];
   let current = node,
@@ -221,9 +296,13 @@ export async function createBuildingAdapter(
     /** Charges that wait for the next step: one goes off at a time. */
     pokes: Readonly<{ aim: readonly number[]; eye: readonly number[] }>[] = [],
     lit: number | undefined,
+    /** A charge goes off in the steps just written. */
+    bursts = false,
     rewinding = false,
     looked = -Infinity,
     looking = false,
+    /** Balls thrown so far. */
+    thrown = 0,
     /** Houses so far: what was read of an old one says nothing about the next. */
     houses = 0,
     standing = 1,
@@ -310,6 +389,7 @@ export async function createBuildingAdapter(
         0,
         ...(poke ? [...poke.aim, ...poke.eye] : []),
       ]);
+      new Uint32Array(words, slotStride * k + 28, 1)[0] = own;
     }
     gpu.queue.writeBuffer(slots, 0, words);
     const pass = encoder.beginComputePass({
@@ -317,7 +397,10 @@ export async function createBuildingAdapter(
     });
     if (poke) {
       go(pass, 'aim', 0, 1);
-      go(pass, 'shelter', 0, perPiece);
+      if (!poke.aim[3]) {
+        go(pass, 'shelter', 0, perPiece);
+        bursts = true;
+      }
       lit = time;
     }
     for (let k = 0; k < some; k++) {
@@ -350,6 +433,7 @@ export async function createBuildingAdapter(
     owed = 0;
     steps = 0;
     pokes = [];
+    thrown = 0;
     lit = undefined;
     rewinding = true;
     looked = -Infinity;
@@ -411,6 +495,21 @@ export async function createBuildingAdapter(
         // It goes off unheard.
       });
   };
+  /** A charge or a ball for the place the ray meets, as the row's `tool` says. */
+  const send = (aim: readonly [number, number, number], eye: readonly number[]) => {
+    const { tool, strength } = current.grid.params;
+    let ball = 0;
+    if (tool === 1) {
+      ball = 1 + (thrown++ % buildingBalls);
+      const radius = ballRadius * strength ** 0.6;
+      gpu.queue.writeBuffer(
+        built,
+        48 * (own + ball - 1),
+        new Float32Array([radius, radius, radius, steel * (4 / 3) * Math.PI * radius ** 3]),
+      );
+    }
+    pokes.push({ aim: [...aim, ball], eye });
+  };
   const preparePokes: GridAdapter['preparePokes'] = (given, world) => {
     alive();
     return () => {
@@ -420,7 +519,7 @@ export async function createBuildingAdapter(
       for (const { x, y, eye = [0, 0, 1] } of given) {
         const metres = buildingView.width / world.size,
           [across, down] = turned((x - world.x) * metres, (y - world.y) * metres);
-        pokes.push({ aim: [across, down, 0, 0], eye: [...turned(eye[0], eye[1]), eye[2], 0] });
+        send([across, down, 0], [...turned(eye[0], eye[1]), eye[2], 0]);
       }
     };
   };
@@ -456,7 +555,7 @@ export async function createBuildingAdapter(
         sums,
         charge,
         rest: rest[0],
-        count,
+        count: own,
         joints,
         panes: house.panes,
         time,
@@ -482,8 +581,7 @@ export async function createBuildingAdapter(
     trigger(event) {
       alive();
       if (event === 'charge') {
-        // In the shop at the near corner of the first view.
-        pokes.push({ aim: [...firstCharge], eye: [0, 1, 0, 0] });
+        send(current.grid.params.tool === 1 ? firstBall : first, [0, 1, 0, 0]);
       }
     },
     restart() {
@@ -503,8 +601,7 @@ export async function createBuildingAdapter(
       const runs = lit !== undefined || pokes.length > 0;
       owed = runs ? owed + (seconds * current.grid.params.pace) / buildingStep : 0;
       // A frame never owes more: a slow machine shows a slower house, not another one.
-      const some = Math.min(slotsPerSubmit, Math.floor(owed)),
-        before = lit;
+      const some = Math.min(slotsPerSubmit, Math.floor(owed));
       owed = Math.min(1, owed - some);
       if (!runs) {
         // Nothing moves, but the picture needs what the joints carry.
@@ -545,7 +642,8 @@ export async function createBuildingAdapter(
       }
       pass.end();
       context.submit(encoder);
-      if (lit !== undefined && lit !== before) {
+      if (bursts) {
+        bursts = false;
         locate();
       }
       if (looks) {
