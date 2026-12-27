@@ -3441,7 +3441,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
   /** How fast the ground moves where it brings houses down: in world units a second in the town, and as
    * fields/city-rock.wgsl gives the rock's waves under the street. */
   const townWreck = 0.045,
-    cityWreck = 40;
+    cityWreck = 22;
   let waterEar: ReturnType<typeof createWaterEar> | undefined,
     strikeEar: ReturnType<typeof createStrikeEar> | undefined,
     tapEar: ReturnType<typeof createTapEar> | undefined,

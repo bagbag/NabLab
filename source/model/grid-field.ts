@@ -107,6 +107,8 @@ export type GridSetting = Readonly<{
   integer?: true;
   /** What the spinner and arrow keys move by; by default one derived from the range (`numberStep`). */
   step?: number;
+  /** What each whole number from 0 on stands for, said beside it. */
+  words?: readonly string[];
 }>;
 export type GridRole = Readonly<{
   key: string;
@@ -1459,7 +1461,23 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       // What stands there, in the order of `cityStreets` (model/city-block.ts).
       { key: 'street', label: 'Street', min: 0, max: 5, initial: 0, integer: true, step: 1 },
       // What the houses stand on: 0 a fixed floor, or soil with streets of its own: 1 loose, 2 firm, 3 soft, 4 stiff.
-      { key: 'ground', label: 'Ground', min: 0, max: 4, initial: 0, integer: true, step: 1 },
+      // In an earthquake about as much falls on 3 as on 4, so it is no choice for the card (docs/field-experiments.md).
+      {
+        key: 'ground',
+        label: 'Ground',
+        min: 0,
+        max: 4,
+        initial: 0,
+        integer: true,
+        step: 1,
+        words: [
+          'fixed',
+          'loose',
+          'firm',
+          'soft: about as much falls as on stiff',
+          'stiff: about as much falls as on soft',
+        ],
+      },
       // City seconds per scene second.
       { key: 'pace', label: 'Speed of time', min: 0.05, max: 1, initial: 0.4 },
       // Pieces to half a metre: 1 makes about 8000; 2 makes four times as many, in steps half as long.

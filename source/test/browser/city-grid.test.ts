@@ -650,7 +650,8 @@ test('an earthquake under the street reaches one house after the other, on soft 
       ),
       reached = feet.map(() => Infinity);
     await run(0.02);
-    adapter.trigger!('earthquake');
+    // Under the first house.
+    chargeAt(adapter, 4, -3);
     for (let k = 1; k <= 150; k++) {
       const now = await run(0.02);
       feet.forEach((own, b) => {
@@ -661,7 +662,6 @@ test('an earthquake under the street reaches one house after the other, on soft 
         }
       });
     }
-    // The button sets it off under the first house.
     expect(reached).toEqual([...reached].sort((one, other) => one - other));
     expect(reached.at(-1)! - reached[0]).toBeGreaterThan(0.1);
     city!.dispose();

@@ -201,7 +201,7 @@ export const cityQuake = {
   long: 80,
   size: 0.25,
   /** Metres along the street where the button sets it off, unless one slipped before, which slips again. */
-  first: 4,
+  first: 40,
   /** It breaks in so many patches over so many seconds, each this far to either side and for so long. */
   patches: 32,
   lasts: 8,

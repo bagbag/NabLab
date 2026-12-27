@@ -217,7 +217,7 @@ export function GridPanel({
             note={
               definition.solver === 'crystal' && setting.key === 'temperature'
                 ? `(${crystalState(definition.params.temperature)})`
-                : undefined
+                : setting.words && `(${setting.words[definition.params[setting.key]]})`
             }
             disabled={disabled}
             change={(value) => edit({ params: { ...definition.params, [setting.key]: value } })}

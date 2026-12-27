@@ -263,9 +263,11 @@ export function SceneSetup({
                     ? ` · ${setupGrid.grid.inputs.temperature ? 'Base T · Input adds to it · ' : ''}Tc ${critical} reference`
                     : dial.role === '@grid.params.field' && setupGrid.grid.inputs.field
                       ? ' · Base h · Input adds to it'
-                      : dial.restart
-                        ? ' · Restarts grid'
-                        : '';
+                      : dial.setting.words
+                        ? ` · ${dial.setting.words[dial.value]}`
+                        : dial.restart
+                          ? ' · Restarts grid'
+                          : '';
               const logarithmic = dial.scale === 'log';
               const sliderRange = dial.range
                 ? { min: dial.range[0], max: Math.min(dial.range[1], dial.max) }

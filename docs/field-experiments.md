@@ -1415,6 +1415,13 @@ value. There is no registry, plugin or general framework.
     stiff, the office block 0.73 times and the others about alike. At the starting strength about as much
     falls on either: in five earthquakes on each, 1870 on soft ground to 1960 on stiff after 14 s, summed in
     per cent of each house. The brick house stands better on soft ground.
+  - So the kind of soil is no choice on the card, but under All settings. What real soft ground does, to shake
+    tall houses more and low ones less, came only in part. The weathered rock rings at 1.5 Hz under any soil,
+    and soft soil swings at about that too. Soil of a fifth of the stiffness slid and shielded the houses.
+    With rock that rings more slowly as well, soft ground swung at 1 Hz and stiff at 4, and in twelve
+    earthquakes on each soil at strengths of 1.9 to 3.2 the office block fell in 6 of 24 on soft and none of
+    12 on stiff, the light house in none and in 4; the brick house, the flats and the slim tower fell about as
+    often on either.
   - A charge in the ground is 300 light pieces of hot gas in a hole of 0.9 m, at 60 m/s. They bounce off all
     but each other, push what they hit and leak out through cracks. A pressure pulse as in the air left two
     craters with a mound between them. Its fire is drawn on that gas and does not reach the air's; the pulse

@@ -1,3 +1,4 @@
+import { cityShakesSoil } from './city-block';
 import handoff from './desktop-preset-catalogue.json' with { type: 'json' };
 import {
   gasGamma,
@@ -255,6 +256,8 @@ function dialRows(grid: GridDefinition): readonly DialRow[] {
         (row.for && row.for !== `grid:${grid.solver}`) ||
         (row.with && !grid.inputs[row.with]) ||
         (row.without && grid.inputs[row.without]) ||
+        // The kind of soil is one to choose only where an earthquake shakes it.
+        (row.role === '@grid.params.ground' && !cityShakesSoil(grid.params)) ||
         // A Fluid without open edges has no inflow.
         (row.role === '@grid.params.inflow' && grid.solver === 'fluid' && grid.edges !== 'open')
       ),

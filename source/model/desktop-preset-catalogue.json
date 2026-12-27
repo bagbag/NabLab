@@ -2859,7 +2859,13 @@
       ],
       "dials": [
         { "label": "Charge", "role": "@grid.params.strength" },
-        { "label": "Time", "role": "@grid.params.pace" }
+        { "label": "Time", "role": "@grid.params.pace" },
+        {
+          "label": "Ground",
+          "role": "@grid.params.ground",
+          "range": [3, 4],
+          "restartsOnRelease": true
+        }
       ],
       "compare": []
     },
