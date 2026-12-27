@@ -101,9 +101,20 @@ function Clock({ time: clock, loop }: { time: ReadonlySignal<number | undefined>
   );
 }
 
+/** Frames drawn a second. It counts anew with every frame, so it too renders apart from the controls. */
+function FrameRate({ fps }: { fps: ReadonlySignal<number | 'idle' | null> }) {
+  const rate = fps.value;
+  return (
+    <span class='explorer-fps' title='Pictures drawn per second, over the last 2 seconds'>
+      {typeof rate === 'number' ? Math.round(rate) : '–'} FPS
+    </span>
+  );
+}
+
 export function PlaybackStrip({
   workspace,
   time,
+  fps,
   reachedSpeed: reached,
   boost,
   busy,
@@ -112,6 +123,7 @@ export function PlaybackStrip({
 }: PlaybackProps &
   Readonly<{
     time: ReadonlySignal<number | undefined>;
+    fps: ReadonlySignal<number | 'idle' | null>;
     /** Whole scene seconds per real second while clearly under Speed, else null. */
     reachedSpeed: ReadonlySignal<number | null>;
     boost: {
@@ -129,6 +141,7 @@ export function PlaybackStrip({
   return (
     <section class='main-controls explorer-playback' aria-label='Speed and picture'>
       <Clock time={time} loop={loop} />
+      <FrameRate fps={fps} />
       <div class='explorer-speeds' role='group' aria-label='Speed'>
         <span class='explorer-strip-title' aria-hidden='true'>
           Speed

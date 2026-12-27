@@ -1666,6 +1666,20 @@ html {
   white-space: nowrap;
 }
 
+.main-explorer .explorer-fps {
+  min-width: 3.8rem;
+  opacity: 0.75;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Narrower, it would push More into a second line. */
+@media (width < 1500px) {
+  .main-explorer .explorer-fps {
+    display: none;
+  }
+}
+
 .main-explorer .explorer-clock meter {
   position: absolute;
   right: 0;

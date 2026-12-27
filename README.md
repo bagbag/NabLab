@@ -295,12 +295,12 @@ highlight their members; resizing and rotation keep the visible group center fix
 motion bounds permit it, while retaining local member frames. A status message identifies constrained
 transforms. Multiple selections share a centered Move grip. These guides appear only in Edit.
 
-Diagnostics, in Engine, show FPS, the update's elapsed time (labelled Update time), readback timing, drawing
-time and simulation time. FPS counts frames drawn over the last 2 seconds and reads idle when none was;
-ms/update averages the updates in that window and keeps its last value while none arrives; Engine's update
-stage rows and Total average the same window, a stage that did not run in an update counting 0 (per-update
-cost); Render, under Frame, is the latest drawn frame. Timings are observations of the current browser, not
-guaranteed frame rates.
+The bar at the bottom shows the FPS beside the scene's time. Diagnostics, in Engine, show it too, with the
+update's elapsed time (labelled Update time), readback timing, drawing time and simulation time. FPS counts
+frames drawn over the last 2 seconds and reads idle when none was; ms/update averages the updates in that
+window and keeps its last value while none arrives; Engine's update stage rows and Total average the same
+window, a stage that did not run in an update counting 0 (per-update cost); Render, under Frame, is the latest
+drawn frame. Timings are observations of the current browser, not guaranteed frame rates.
 
 ## Threshold and color ranges
 

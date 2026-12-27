@@ -34,6 +34,7 @@ test('numeric fields stay compact in Measure and readable under More playback', 
       h(PlaybackStrip, {
         workspace,
         time: signal(undefined),
+        fps: signal(null),
         reachedSpeed: signal(null),
         boost: { speed: null, press() {}, release() {}, cancel() {} },
         busy: false,

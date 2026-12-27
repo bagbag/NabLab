@@ -2059,6 +2059,7 @@ function MainExplorer({
         <PlaybackStrip
           workspace={workspace}
           time={clock}
+          fps={controller.fps}
           reachedSpeed={reachedSpeed}
           boost={{
             speed: controller.boost.value,

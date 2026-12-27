@@ -172,6 +172,7 @@ function mount(
         h(PlaybackStrip, {
           workspace: state,
           time: signal(undefined),
+          fps: signal(null),
           reachedSpeed: signal(null),
           boost: { speed: null, press() {}, release() {}, cancel() {} },
           busy: false,
