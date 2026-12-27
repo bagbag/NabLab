@@ -3,7 +3,7 @@
  * longer the farther it has run (Landau 1945), the hot cloud roars on, and the land around throws all of it on.
  */
 import { draws, fft, type Draws } from './sound-tools';
-import { groundEcho, heardAround, openAir, openLand, town, type Ears } from './surroundings';
+import { groundEcho, heardAround, openAir, openLand, type Ears } from './surroundings';
 
 /** What the scene knows of a blast. */
 export type Blast = Readonly<{
@@ -14,8 +14,6 @@ export type Blast = Readonly<{
   size: number;
   /** In a building its walls muffle it; from under the ground only a deep thump comes out. */
   within?: 'building' | 'ground';
-  /** Whether houses stand around, not open land. */
-  town?: boolean;
 }>;
 
 /** Pressure to loudspeaker: about as loud as a thunder near by. The page's limit rounds the crack. */
@@ -25,7 +23,7 @@ const blastSeconds = 7;
 const soonSeconds = 1;
 
 /** A noise that is strongest near `peak` hertz and falls off above. */
-function murmur(n: number, rate: number, peak: number, chance: Draws) {
+export function murmur(n: number, rate: number, peak: number, chance: Draws) {
   const ease = 1 - Math.exp((-2 * Math.PI * peak) / rate),
     hold = 1 - Math.exp((-0.6 * Math.PI * peak) / rate),
     out = new Float64Array(n);
@@ -104,12 +102,12 @@ function buried(wave: Float64Array, rate: number) {
 }
 
 /** The wave of a blast after `metres`, over its strength there. */
-function push({ size, metres, within }: Blast, rate: number) {
+function push({ size, metres, within }: Blast, rate: number, seconds: number) {
   const chance = draws(1);
   // Seconds over the air's pressure, growing with the root of the logarithm of the way.
   const long = 0.0021 * size * Math.sqrt(1 + Math.log(Math.max(1, metres / size))),
     rise = 2e-5 + 1.2e-7 * metres + (within ? 0.002 : 0),
-    n = Math.round(rate * 4),
+    n = Math.round(rate * seconds),
     wave = new Float64Array(Math.ceil(12 * long * rate)),
     out = new Float64Array(n);
   for (let i = 0; i < wave.length; i++) {
@@ -142,15 +140,20 @@ function push({ size, metres, within }: Blast, rate: number) {
   return within === 'building' ? building(out, rate, chance) : within ? buried(out, rate) : out;
 }
 
+/** What a blast sends to someone, before anything throws it back: `seconds` of it. */
+export function blastWave(blast: Blast, rate: number, seconds: number): Float64Array {
+  // Half of every difference in decibels, up to about the loudest one can bear.
+  const peak = (100 * blast.size) / blast.metres,
+    gain = loudness * Math.sqrt(peak / (peak + 1));
+  return push(blast, rate, seconds).map((value) => gain * value);
+}
+
 /** A blast at both ears, `rate` samples a second, from its front on; `soon` leaves the echoes out. */
 export function blastSound(blast: Blast, rate: number, soon: boolean): Ears {
-  // Half of every difference in decibels, up to about the loudest one can bear.
-  const { metres, side } = blast,
-    peak = (100 * blast.size) / metres,
-    gain = loudness * Math.sqrt(peak / (peak + 1));
+  const { metres, side } = blast;
   return heardAround(
-    push(blast, rate).map((value) => gain * value),
-    soon ? openAir : blast.town ? town() : openLand(),
+    blastWave(blast, rate, 4),
+    soon ? openAir : openLand(),
     [side * metres, 2, Math.sqrt(1 - side ** 2) * metres],
     false,
     soon ? soonSeconds : blastSeconds,

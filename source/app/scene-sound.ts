@@ -150,7 +150,16 @@ export class SceneSound {
       return;
     }
     const { now, sounds, around } = heard;
-    this.prepare([...(around ? [night] : []), ...sounds.map(({ of }) => of)]);
+    // Starting one takes as long as a first bang has.
+    while (this.all.length < mostWorkers) {
+      this.idle.push(this.hire());
+    }
+    this.prepare([
+      ...(around ? [night] : []),
+      // Of the many moments of a fall, one that would come late is left out: a busy machine makes it thinner, not halting.
+      ...sounds.filter(({ at, of }) => of.kind === 'rubble' && now < at).map(({ of }) => of),
+      ...sounds.filter(({ of }) => of.kind !== 'rubble').map(({ of }) => of),
+    ]);
     if (this.waiting.peek()) {
       return;
     }
@@ -248,21 +257,22 @@ export class SceneSound {
       }
     }
   }
+  private hire() {
+    const worker = new Worker(new URL('./sound-worker.ts', import.meta.url), { type: 'module' });
+    this.all.push(worker);
+    return worker;
+  }
   private work(job: SoundJob) {
     const { of } = job;
-    let worker = this.idle.pop();
-    if (!worker) {
-      worker = new Worker(new URL('./sound-worker.ts', import.meta.url), { type: 'module' });
-      this.all.push(worker);
-    }
-    const free = worker;
+    // No more are at work than there are.
+    const worker = this.idle.pop()!;
     this.working.add(of);
     worker.onmessage = ({ data: { ears, whole } }: MessageEvent<SoundAnswer>) => {
       const buffer = new AudioBuffer({ numberOfChannels: 2, length: ears[0].length, sampleRate: soundRate });
       ears.forEach((ear, k) => buffer.copyToChannel(ear, k));
       this.made.set(of, { buffer, whole });
       this.working.delete(of);
-      this.idle.push(free);
+      this.idle.push(worker);
     };
     worker.postMessage(job);
   }

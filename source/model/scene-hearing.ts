@@ -4,10 +4,11 @@ import type { Rubble } from './rubble-sound';
 import type { ThunderPlaces } from './thunder-scene';
 
 export type ThunderRecipe = Readonly<{ kind: 'thunder'; places: ThunderPlaces }>;
-export type RubbleRecipe = Readonly<{ kind: 'rubble'; rubble: Rubble }>;
+/** What a street sounds like, in a town or in the country: its charges, and what breaks and lands. */
+export type StreetRecipe = Readonly<{ kind: 'charge' | 'rubble'; of: Blast | Rubble; town: boolean }>;
 export type BlastRecipe = Readonly<{ kind: 'blast'; blast: Blast }>;
 /** What a sound is worked out from. Another kind adds its recipe here and its making to `app/sound-worker.ts`. */
-export type SoundRecipe = ThunderRecipe | BlastRecipe | RubbleRecipe | Readonly<{ kind: 'boom'; boom: Boom }>;
+export type SoundRecipe = ThunderRecipe | BlastRecipe | StreetRecipe | Readonly<{ kind: 'boom'; boom: Boom }>;
 
 /**
  * A sound of a scene. `at` is when it starts, in scene seconds since the Restart, and may lie ahead. Both it and `of` stay

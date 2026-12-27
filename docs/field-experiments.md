@@ -1327,12 +1327,14 @@ value. There is no registry, plugin or general framework.
     but each other, push what they hit and leak out through cracks. A pressure pulse as in the air left two
     craters with a mound between them. Its fire is drawn on that gas and does not reach the air's; the pulse
     of a charge in the air moves only the soil's top metre.
-  - It is heard from 115 m in front (`runtime/city-sounds.ts`). A charge is `model/blast-sound.ts`, muffled in
-    a house and only a deep thump in the ground. For the rest the solver keeps two running totals by quarter
-    of the street and kind of piece: joints broken, and energy lost by pieces stopped at over 300 m/s²
-    (counted on the piece's own motion, so once however much it lands on). What they grow by in 0.15 s becomes
-    one sound of many knocks (`model/rubble-sound.ts`), ready before it has come 115 m. Slow motion spreads
-    the knocks out and keeps their tone.
+  - It is heard from 115 m in front (`runtime/city-sounds.ts`). A charge is a blast (`model/blast-sound.ts`),
+    muffled in a house and only a deep thump in the ground. For the rest the solver keeps two running totals
+    by quarter of the street and kind of piece: joints broken, and energy lost by pieces stopped at over 300
+    m/s² (counted on the piece's own motion, so once however much it lands on). What they grow by in 0.25 s
+    becomes one sound (`model/rubble-sound.ts`), never heard before the charge that caused it: at most three
+    heavy hits, a soft roar under them and a few small pieces. Ten thousand equal knocks a second, as at
+    first, were a noise without shape. One that would come late is left out. Slow motion spreads the hits out
+    and keeps their tone.
   - Scenes (`model/city-scenes.ts`): `city-collapse`, `city-ground`. Tests:
     `source/test/browser/city-grid.test.ts` (a beam held at both ends sags within 5% of the formula at both
     details; the city stands still by itself and gains no energy as it falls; the other streets stand still at

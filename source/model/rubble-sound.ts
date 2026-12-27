@@ -1,19 +1,18 @@
 /**
- * A moment of a street that breaks and falls, as two ears hear it: many small knocks, drawn by chance from how many joints
- * broke and how much energy landed, by material and by quarter of the street.
+ * A moment of a street that breaks and falls, as two ears hear it. Many equal knocks would add up to a hiss, so only a few
+ * are drawn by chance from how many joints broke and how much energy landed: single heavy hits that stand out, under them
+ * the soft roar of all the rest, and some small pieces that trickle.
  */
-import { loudness } from './blast-sound';
+import { blastWave, loudness, murmur, type Blast } from './blast-sound';
 import { cityKinds, cityView, type CityKind } from './city-block';
 import { draws, type Draws } from './sound-tools';
-import { heardFrom, openLand, town, type Ears } from './surroundings';
+import { headRadius, heardFrom, openLand, soundSpeed, town, type Ears } from './surroundings';
 
 /** Metres from the middle of the street to the listener in front of it. */
 export const cityListener = 115;
 /** The street is counted by quarters of so many metres, as `heard_at` in fields/city.wgsl does. */
 export const cityQuarters = 4;
 export const quarterMetres = 20;
-/** What falls is heard from the nearer of these, metres to the side of the street's middle. */
-const places = [-30, 30];
 /** What happened within `seconds`. */
 export type Rubble = Readonly<{
   seconds: number;
@@ -21,8 +20,6 @@ export type Rubble = Readonly<{
   broken: readonly number[];
   /** Energy over concrete's density and per metre of depth, in the same order. */
   landed: readonly number[];
-  /** Whether houses stand around, not open land. */
-  town: boolean;
   /** Another for each moment, so that no two are alike. */
   seed: number;
 }>;
@@ -39,15 +36,15 @@ const voices: Readonly<Record<CityKind, readonly [of: Material, broken: number, 
   grain: ['concrete', 0, 0.1],
   soil: ['concrete', 0, 0.1],
 };
-/** Joules heard of a unit that landed: a fit, not a measurement. All of a falling house would drown the rest. */
-const joules = 400;
-/** Pressure to loudspeaker: below a blast, since it goes on for seconds. */
-const strength = 0.35 * loudness;
-/** Beyond so many breaks of a kind in a moment none is told from the others: fewer and louder ones stand for them. */
-const mostBreaks = 120;
-const heardSeconds = 4;
+/** Units of energy a second that land in the thick of a collapse. */
+const thick = 60_000;
+/** Pressure to loudspeaker, of what lands in the thick of it. */
+const strength = 0.25 * loudness;
+/** At most so many heavy hits, small pieces and cracks in a moment, whatever goes on. */
+const most = { hits: 3, small: 7, cracks: 5 } as const;
+const heardSeconds = 3.5;
 /** Seconds after a moment in which its knocks still ring and its shards still fall. */
-const ringSeconds = 1.2;
+const ringSeconds = 1;
 
 /** Adds a wave to a track, its first sample at `at`, `speed` times as fast. */
 function put(into: Float64Array, wave: Float64Array, at: number, gain: number, speed = 1) {
@@ -60,7 +57,7 @@ function put(into: Float64Array, wave: Float64Array, at: number, gain: number, s
 }
 
 /** Small sounds of a material, each of the same energy, to draw from. */
-type Knocks = Readonly<{ land: readonly Float64Array[]; crack: readonly Float64Array[] }>;
+type Knocks = Readonly<Record<'land' | 'crack', readonly Float64Array[]>>;
 
 function knocks(of: Material, rate: number, chance: Draws): Knocks {
   type Ring = Readonly<{
@@ -156,82 +153,25 @@ function knocks(of: Material, rate: number, chance: Draws): Knocks {
   };
 }
 
-/** The ground giving way under something heavy. */
-function thuds(rate: number, chance: Draws) {
-  return Array.from({ length: 12 }, () => {
-    const f = chance.log(28, 75),
-      fade = chance.log(0.025, 0.07),
-      wave = new Float64Array(0.35 * rate);
+/** Heavy pieces that come down on others: a deep blow, and the rubble under them gives way for some tenths of a second. */
+function blows(rate: number, chance: Draws) {
+  return Array.from({ length: 16 }, () => {
+    const f = chance.log(60, 120),
+      fade = chance.log(0.03, 0.07),
+      crush = chance.log(0.05, 0.16),
+      wave = murmur(Math.round(0.7 * rate), rate, chance.log(180, 420), chance);
     let sum = 0;
-    wave.forEach((_, i) => {
+    wave.forEach((noise, i) => {
       const t = i / rate;
       wave[i] =
-        Math.sin(2 * Math.PI * f * t * (1 + 0.6 * Math.exp(-t / 0.02))) *
-        (1 - Math.exp(-t / 0.002)) *
-        Math.exp(-t / fade);
+        (1 - Math.exp(-t / 0.0015)) *
+        Math.min(1, (wave.length - i) / 200) *
+        (0.7 * Math.sin(2 * Math.PI * f * t * (1 + 0.5 * Math.exp(-t / 0.02))) * Math.exp(-t / fade) +
+          noise * Math.exp(-t / crush));
       sum += wave[i] ** 2;
     });
     return wave.map((v) => v / Math.sqrt(sum / rate));
   });
-}
-
-/** How much of the energy of a knock is heard, as a pressure at 1 m for a joule. */
-const heard = { concrete: 0.004, brick: 0.0048, steel: 0.007, glass: 0.007 } as const;
-
-/** The root of the joules in the sound of a breaking joint, at least and at most. */
-const tears: Readonly<Record<Material, readonly [number, number]>> = {
-  concrete: [12, 110],
-  brick: [9, 90],
-  steel: [6, 60],
-  glass: [6, 60],
-};
-
-/** Everything a moment does in one quarter to one material. */
-function tumble(
-  into: () => Float64Array,
-  { crack, land }: Knocks,
-  thud: readonly Float64Array[],
-  of: Material,
-  seconds: number,
-  broken: number,
-  landed: number,
-  gain: number,
-  rate: number,
-  chance: Draws,
-) {
-  const when = () => seconds * chance.even() * rate,
-    one = (list: readonly Float64Array[]) => list[Math.floor(list.length * chance.even())],
-    count = (mean: number) => Math.floor(mean + chance.even()),
-    many = Math.sqrt(Math.max(1, broken / mostBreaks));
-  for (let k = count(Math.min(mostBreaks, broken)); k > 0; k--) {
-    const then = when();
-    put(into(), one(crack), then, gain * many * heard[of] * chance.log(...tears[of]), chance.log(0.65, 1.5));
-    for (let shard = of === 'glass' ? count(7) : 0; shard > 0; shard--) {
-      const falls = chance.log(0.1, 0.8) * rate;
-      put(
-        into(),
-        one(land),
-        then + falls,
-        gain * many * heard.glass * chance.log(0.6, 7),
-        chance.log(0.7, 1.6),
-      );
-    }
-  }
-  // Half of the differences in decibels stay, as between blasts.
-  const loud = gain * heard[of] * Math.max(1, landed / 1e5) ** -0.12 * Math.min(1, landed / 1e5) ** -0.2;
-  // Pieces of all sizes: the smaller, the more, and each size with about the same energy in all.
-  for (let share = 0.2, n = 3; landed > 0 && share > 5e-4; share /= 5, n *= 2.7) {
-    for (let k = count(n * Math.min(1, landed / 300)); k > 0; k--) {
-      const energy = (landed * share * chance.log(0.3, 3)) / 5,
-        then = when(),
-        light = Math.min(1.9, Math.max(0.45, (energy / 3000) ** -0.11));
-      put(into(), one(land), then, loud * Math.sqrt(energy), light * chance.log(0.8, 1.25));
-      if (energy > 300 && of !== 'glass') {
-        const heavy = Math.sqrt(energy * Math.min(1, energy / 3000));
-        put(into(), one(thud), then, 2 * loud * heavy, chance.log(0.6, 1.6));
-      }
-    }
-  }
 }
 
 /** What every moment shares is worked out once. */
@@ -246,73 +186,129 @@ function once<Key, Value>(make: (key: Key) => Value) {
 }
 
 /**
- * Makes the sounds of moments, `rate` samples a second, each from when its first knock is heard. `whole` is false for one
- * without echoes: what the street around does to a sound takes most of a second to work out, but only once.
+ * Makes the sounds of a street, `rate` samples a second, each from when it is first heard: a charge, or a moment of what
+ * breaks and lands. `whole` is false for one without echoes: what stands around, houses or open land, takes most of a second
+ * to work out, but only once.
  */
-export function rubbleSounds(rate: number) {
+export function streetSounds(rate: number) {
   const longest = Math.ceil((ringSeconds + 0.5) * rate),
     knocksOf = once((of: Material) => knocks(of, rate, draws(2))),
-    thud = thuds(rate, draws(3)),
-    // Two places for all of the street: what lies between them is shared out.
-    ways = once((around: 'town' | 'land') =>
-      places.map((x) =>
-        heardFrom(
-          around === 'town' ? town() : openLand(),
-          [x, 2, cityListener],
-          false,
-          heardSeconds,
-          rate,
-          longest,
-        ),
-      ),
-    );
-  /** One of the two tracks at both ears by the straight way alone, a little dulled by the air. */
-  const plain = (track: Float64Array, k: number): Ears => {
-    const side = places[k] / Math.hypot(places[k], cityListener),
-      ease = 1 - Math.exp((-2 * Math.PI * 4000) / rate);
-    let slow = 0;
-    const dull = track.map((value) => (slow += ease * (value - slow)));
-    return [
-      Float32Array.from(dull, (v) => (1 - 0.3 * side) * v),
-      Float32Array.from(dull, (v) => (1 + 0.3 * side) * v),
-    ];
-  };
-  let ready: string | undefined;
-  return (
-    { seconds, broken, landed, seed, ...rubble }: Rubble,
-    soon: boolean,
-  ): { ears: Ears; whole: boolean } => {
-    const around = rubble.town ? 'town' : 'land',
-      whole = !soon || ready === around,
-      chance = draws(seed),
-      tracks = places.map(() => new Float64Array(longest));
-    for (let quarter = 0; quarter < cityQuarters; quarter++) {
-      const x = quarterMetres * (quarter + 0.5) - cityView.width / 2,
-        right = (x - places[0]) / (places[1] - places[0]);
-      cityKinds.forEach((kind, k) => {
-        const at = quarter * cityKinds.length + k,
-          [of, breaks, lands] = voices[kind];
-        if (broken[at] || landed[at]) {
-          tumble(
-            // Each knock whole from one of the two: a sound over both ways would cancel itself in places.
-            () => tracks[chance.even() < right ? 1 : 0],
-            knocksOf(of),
-            thud,
-            of,
-            seconds,
-            breaks * broken[at],
-            lands * joules * landed[at],
-            strength / cityListener,
-            rate,
-            chance,
+    blow = once(() => blows(rate, draws(3))),
+    // One place for all of the street, whose echoes it shares.
+    wayOf = once((inTown: boolean) =>
+      heardFrom(inTown ? town() : openLand(), [0, 2, cityListener], false, heardSeconds, rate, longest),
+    ),
+    ready = new Set<boolean>();
+  return (what: Rubble | Blast, inTown: boolean, soon: boolean): { ears: Ears; whole: boolean } => {
+    const ears = [new Float64Array(longest), new Float64Array(longest)] as const,
+      whole = !soon || ready.has(inTown),
+      /** From so far to the side, -1 to 1: louder and sooner at that ear. */
+      send = (wave: Float64Array, side: number, at: number, gain: number, speed?: number) =>
+        ears.forEach((ear, k) => {
+          const near = k ? side : -side;
+          put(
+            ear,
+            wave,
+            Math.round(at - (near * headRadius * rate) / soundSpeed),
+            gain * (1 + 0.3 * near),
+            speed,
           );
-        }
-      });
+        });
+    if ('metres' in what) {
+      send(blastWave(what, rate, ringSeconds), what.side, 0, 1);
+    } else {
+      fall(what, send);
     }
-    const [one, other] = whole ? ways(around).map((way, k) => way(tracks[k])) : tracks.map(plain);
     if (whole) {
-      ready = around;
+      const heard = wayOf(inTown)(...ears);
+      ready.add(inTown);
+      return { ears: heard, whole };
     }
-    return { ears: [one[0].map((v, i) => v + other[0][i]), one[1].map((v, i) => v + other[1][i])], whole };
+    // The straight way alone, a little dulled by the air.
+    const ease = 1 - Math.exp((-2 * Math.PI * 4000) / rate),
+      dull = (ear: Float64Array) => {
+        let slow = 0;
+        return Float32Array.from(ear, (value) => (slow += ease * (value - slow)));
+      };
+    return { ears: [dull(ears[0]), dull(ears[1])], whole };
   };
+
+  function fall(
+    { seconds, broken, landed, seed }: Rubble,
+    send: (wave: Float64Array, side: number, at: number, gain: number, speed?: number) => void,
+  ) {
+    const chance = draws(seed),
+      one = <Item>(list: readonly Item[]) => list[Math.floor(list.length * chance.even())],
+      count = (mean: number) => Math.floor(mean + chance.even()),
+      /** One of the quarters and kinds, the likelier the more happened there. */
+      drawn = (amounts: readonly number[], share: 1 | 2) => {
+        const parts = amounts.map((amount, k) => amount * voices[cityKinds[k % cityKinds.length]][share]),
+          all = parts.reduce((sum, part) => sum + part, 0);
+        return {
+          all,
+          next() {
+            let left = all * chance.even();
+            const at = Math.max(
+                0,
+                parts.findIndex((part) => (left -= part) < 0),
+              ),
+              x = quarterMetres * (Math.floor(at / cityKinds.length) + chance.even()) - cityView.width / 2;
+            return { of: voices[cityKinds[at % cityKinds.length]][0], side: x / Math.hypot(x, cityListener) };
+          },
+        };
+      },
+      when = () => seconds * chance.even() * rate,
+      lands = drawn(landed, 2),
+      breaks = drawn(broken, 1),
+      power = lands.all / seconds / thick,
+      // Blows are heard by their energy, but the ear takes the strongest for less.
+      loud = (strength * Math.sqrt(power / (1 + power / 2))) / 10;
+    for (let k = count(most.hits * Math.min(1, 6 * power)); k > 0; k--) {
+      const { of, side } = lands.next(),
+        // Few are very heavy, and those are deeper.
+        weight = chance.even() ** 2,
+        then = when(),
+        gain = loud * (0.12 + weight);
+      send(one(blow(0)), side, then, gain, 1.5 - 0.7 * weight);
+      send(one(knocksOf(of).land), side, then, 0.35 * gain, 0.9 - 0.4 * weight);
+    }
+    // All else that lands runs together. It swells up and dies away as long as the moment lasts, over its neighbours.
+    if (power > 0) {
+      // From all sides: each half of the street roars by itself.
+      for (const side of [-0.3, 0.3]) {
+        const bed = murmur(Math.ceil(2 * seconds * rate), rate, 260, chance);
+        send(
+          bed.map((value, i) => value * Math.sin((Math.PI * i) / bed.length)),
+          side,
+          0,
+          0.28 * loud,
+        );
+      }
+    }
+    for (let k = count(most.small * Math.min(1, 40 * power)); k > 0; k--) {
+      const { of, side } = lands.next();
+      send(
+        one(knocksOf(of).land),
+        side,
+        when(),
+        0.25 * loud ** 0.7 * chance.log(0.05, 0.4),
+        chance.log(0.8, 1.6),
+      );
+    }
+    for (let k = count(Math.min(most.cracks, breaks.all / 4)); k > 0; k--) {
+      const { of, side } = breaks.next(),
+        then = when(),
+        gain = 0.02 * strength * Math.min(3, Math.sqrt(1 + breaks.all / 40)) * chance.log(0.1, 1);
+      send(one(knocksOf(of).crack), side, then, gain, chance.log(0.65, 1.5));
+      for (let shard = of === 'glass' ? 4 : 0; shard > 0; shard--) {
+        send(
+          one(knocksOf(of).land),
+          side,
+          then + chance.log(0.1, 0.8) * rate,
+          0.3 * gain * chance.log(0.1, 1),
+          chance.log(0.7, 1.6),
+        );
+      }
+    }
+  }
 }

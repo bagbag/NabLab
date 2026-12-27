@@ -15,7 +15,7 @@ export type Surroundings = Readonly<{
 }>;
 
 export const soundSpeed = 343;
-const headRadius = 0.0875;
+export const headRadius = 0.0875;
 const far = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 const ears: Point = [0, 1.7, 0];
 /** Metres of way for which the passage through the air is worked out, beside the straight one. */
@@ -217,7 +217,10 @@ export function town(): Surroundings {
   };
 }
 
-/** How waves from a place in its surroundings sound at both ears, from the first arrival on, `seconds` long. */
+/**
+ * How waves from a place in its surroundings sound at both ears, from the first arrival on, `seconds` long. What each ear
+ * hears of the sender may differ, for many senders side by side.
+ */
 export function heardFrom(
   around: Surroundings,
   from: Point,
@@ -226,17 +229,31 @@ export function heardFrom(
   rate: number,
   /** Samples of the longest wave. */
   longest: number,
-): (wave: Float64Array) => Ears {
+): (left: Float64Array, right?: Float64Array) => Ears {
   const total = Math.ceil(seconds * rate),
     size = 2 ** Math.ceil(Math.log2(total + longest)),
     way = answer(around, from, steep, rate, size);
-  return (wave) => {
-    const re = new Float64Array(size),
+  return (left, right = left) => {
+    const one = new Float64Array(size),
+      other = new Float64Array(size),
+      re = new Float64Array(size),
       im = new Float64Array(size);
-    re.set(wave);
-    fft(re, im, -1);
+    one.set(left);
+    other.set(right);
+    fft(one, other, -1);
     for (let i = 0; i < size; i++) {
-      [re[i], im[i]] = [re[i] * way.re[i] - im[i] * way.im[i], re[i] * way.im[i] + im[i] * way.re[i]];
+      // Two real waves share one transform: what is even in it belongs to the left ear and what is odd to the right.
+      const m = (size - i) % size,
+        a = (one[i] + one[m]) / 2,
+        b = (other[i] - other[m]) / 2,
+        c = (other[i] + other[m]) / 2,
+        d = (one[m] - one[i]) / 2,
+        e = (way.re[i] + way.re[m]) / 2,
+        f = (way.im[i] - way.im[m]) / 2,
+        g = (way.im[i] + way.im[m]) / 2,
+        h = (way.re[m] - way.re[i]) / 2;
+      re[i] = a * e - b * f - (c * h + d * g);
+      im[i] = a * f + b * e + (c * g - d * h);
     }
     fft(re, im, 1);
     // The last second fades out.

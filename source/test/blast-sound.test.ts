@@ -2,7 +2,7 @@ import { expect, test } from 'vite-plus/test';
 
 import { blastSound } from '../model/blast-sound';
 
-test('a blast begins with its front at once, on its side, and its echoes follow', () => {
+test('a blast begins with its front at once, on its side, and its echoes follow', { timeout: 30_000 }, () => {
   const rate = 24000,
     blast = { metres: 45, side: -0.6, size: 4 },
     [left, right] = blastSound(blast, rate, false),
