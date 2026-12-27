@@ -75,6 +75,7 @@ import {
   type ParticleField,
 } from './field-particles';
 import { toSelectionShape } from './field-plan';
+import { createFieldPlastic, type FieldPlastic } from './field-plastic';
 import { createFieldRain, type FieldRain } from './field-rain';
 import { createFieldRays, type LightRays } from './field-rays';
 import { createFieldSand, type FieldSand } from './field-sand';
@@ -166,6 +167,8 @@ export type FieldViewRequest = Readonly<{
   building?: FieldBuilding;
   /** A pane of glass and what lies under it, drawn over the whole view. */
   glass?: FieldGlass;
+  /** A shape of clear plastic, drawn over the whole view. */
+  plastic?: FieldPlastic;
   heatPump?: FieldHeatPump;
   /** Three shaken towers, drawn over the whole view. */
   towers?: FieldTowers;
@@ -1418,6 +1421,7 @@ export async function createFieldWebGpuView(
     cityArt?.dispose();
     bridgeArt?.dispose();
     glassArt?.dispose();
+    plasticArt?.dispose();
     buildingArt?.dispose();
     heatPumpArt?.dispose();
     towersArt?.dispose();
@@ -1547,6 +1551,7 @@ export async function createFieldWebGpuView(
   let bridgeArt: Awaited<ReturnType<typeof createFieldBridge>> | undefined;
   let buildingArt: Awaited<ReturnType<typeof createFieldBuilding>> | undefined;
   let glassArt: Awaited<ReturnType<typeof createFieldGlass>> | undefined;
+  let plasticArt: Awaited<ReturnType<typeof createFieldPlastic>> | undefined;
   let towersArt: Awaited<ReturnType<typeof createFieldTowers>> | undefined;
   let heatPumpArt: Awaited<ReturnType<typeof createFieldHeatPump>> | undefined;
   let rainArt: Awaited<ReturnType<typeof createFieldRain>> | undefined;
@@ -1843,6 +1848,10 @@ export async function createFieldWebGpuView(
         }
         if (request.glass && !glassArt) {
           glassArt = await createFieldGlass(shared);
+          counters.compileCount++;
+        }
+        if (request.plastic && !plasticArt) {
+          plasticArt = await createFieldPlastic(shared);
           counters.compileCount++;
         }
         if (request.building && !buildingArt) {
@@ -2272,6 +2281,9 @@ export async function createFieldWebGpuView(
         if (request.glass) {
           glassArt!.prepare(request.glass, createViewTransform(request.camera, request.raster));
         }
+        if (request.plastic) {
+          plasticArt!.prepare(request.plastic, createViewTransform(request.camera, request.raster));
+        }
         if (request.building) {
           buildingArt!.prepare(
             encoder,
@@ -2377,6 +2389,8 @@ export async function createFieldWebGpuView(
           bridgeArt!.draw(art);
         } else if (request.glass) {
           glassArt!.draw(art);
+        } else if (request.plastic) {
+          plasticArt!.draw(art);
         } else if (request.towers) {
           towersArt!.draw(art);
         } else if (request.heatPump) {

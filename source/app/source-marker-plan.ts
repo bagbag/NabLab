@@ -354,6 +354,7 @@ export function planSourceMarkers(
         'towers',
         'sand',
         'glass-pane',
+        'stressed-plastic',
         'building',
         'weather',
       ].includes(node.appearance ?? '')

@@ -56,6 +56,7 @@ export const gridSolvers = [
   'towers',
   'sand',
   'glass',
+  'plastic',
   'building',
   'rain',
 ] as const;
@@ -1530,6 +1531,24 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     ],
     roles: [],
     outputs: [{ selection: { output: 'value' }, label: 'Stress in MPa', units: 'dimensionless' }],
+    edges: ['open'],
+  },
+  plastic: {
+    label: 'Clear plastic',
+    // It is at rest at once under every pull: the time step does not apply.
+    timeStep: { key: 'timeStep', label: 'Time step', min: 1, max: 1, initial: 1 },
+    params: [
+      // Which one, in the order of plasticShapes (model/plastic.ts).
+      { key: 'shape', label: 'Shape', min: 0, max: 5, initial: 0, integer: true, step: 1 },
+      { key: 'thickness', label: 'Thickness (mm)', min: 1, max: 20, initial: 4 },
+      { key: 'stiffness', label: 'Stiffness (N/mm²)', min: 1, max: 20, initial: 4 },
+      // White, or one colour.
+      { key: 'light', label: 'One colour of light', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      // Whether the pull stays when the hand lets go.
+      { key: 'keep', label: 'Keep the pull', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+    ],
+    roles: [],
+    outputs: [{ selection: { output: 'value' }, label: 'Stress in N/mm²', units: 'dimensionless' }],
     edges: ['open'],
   },
   'heat-pump': {

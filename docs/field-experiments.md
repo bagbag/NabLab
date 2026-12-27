@@ -1705,6 +1705,44 @@ value. There is no registry, plugin or general framework.
     core cancel and nothing breaks by itself; one blow splits the plain pane and not the toughened one, at
     three places; a harder one leaves shards of the one and crumbs of the other; the front stays below twice
     the set speed; the same blow does the same again).
+- <a id="force-lab"></a>**Force lab.** The row `plastic` (`runtime/plastic-grid.ts`, solver in
+  `runtime/plastic-solve.ts` and `fields/plastic-solve.wgsl`, hand in `fields/plastic-grid.wgsl`, picture in
+  `runtime/field-plastic.ts` and `fields/field-plastic.wgsl`) loads a flat shape of clear plastic by hand: a
+  hook, two gears, a wrench, a plate with a hole, one with a crack, and a disc between two plates.
+  - The shape (`model/plastic.ts`) is a set of distances to its edges. From them come how much of each of 1024
+    x 768 square cells is filled and the outline that is drawn, so the edge stays sharp however near one
+    looks. Steel parts are 100 times as stiff as the plastic, far less than in truth.
+  - It is flat (plane stress), elastic and always at rest: no waves run through it. Conjugate gradients, each
+    round made better by one pass over eight grids from fine to coarse, find the rest state for a pull of 1 to
+    the right and one up at the held spot, both at once. Everything else is a mix of these two, so a drag
+    costs nothing new; only a new hold does (35 rounds, 7 a frame, which leaves at most 0.01% in any of the
+    six; at 400 times the stiffness of steel the cracked plate still had 4% after 28). The second grid takes
+    the mean of four cells; the coarser ones have matrices worked out from the finer ones.
+  - Each node is told apart from its neighbours before the stiffness counts. With plain sums the rounding
+    pulled on a body that only shifts: a bent bar carried 1% too little and the rounds doubled.
+  - How the spot gives (2 x 2 numbers) turns the hand's way into the force, so the spot stays under the hand.
+    The hand stops where the mean stretch over a millimetre reaches 10% or a part has turned by 10 degrees;
+    past that neither the plastic nor the sum of two pulls would hold. Newtons follow from thickness and
+    stiffness.
+  - The plastic is a soft polyurethane: 4 N/mm² (1.5 to 12), it narrows by 0.46 of its stretch, and its light
+    is delayed by 3000 nm for each millimetre and N/mm². Rubbers keep that number when they are made stiffer.
+    Bends are as large as in truth. For the same force neither thickness nor stiffness changes the stripes;
+    for the same way of the hand both do.
+  - Light: circular filters, dark. What passes is sin² of half the delay for every colour, seen by an eye
+    (`model/polarised-light.ts`), so the order of the colours counts the stripes; past about eight they turn
+    pale, as in truth. Yellow is a sodium lamp's 589 nm, dark at every whole wave.
+  - Gears push through one flank of their teeth, which one follows from the way the hand turns its gear, and
+    the other lets go. The disc is only pressed: the upper plate runs between rails, and a hand that goes up
+    lets go. The wrench sits firmly on its nut and the hook on its peg: with parts that only touch there, the
+    touch ran on into the corners of the nut and the wrench slid.
+  - Drawn, not found: the swing back when the hand lets go. The real one takes some hundredths of a second.
+  - It is no second sand box: the sand shows which grains carry a pile, this shows where one piece would
+    break.
+  - Scene (`model/plastic-scene.ts`): `force-lab`. Tests: `source/test/browser/plastic-solve.test.ts` (3.03
+    times the pull beside a hole a tenth as wide as its plate within 2%; even stripes in a bent bar within
+    0.4%; a squeezed disc within 2%), `source/test/browser/plastic-grid.test.ts` (the spot follows the hand,
+    its limit, the swing back, both flanks of the gears, the disc's middle by its force) and
+    `source/test/plastic.test.ts`.
 - <a id="fridge-cycle"></a>**How a heat pump works.** The row `heat-pump` (`runtime/heat-pump-grid.ts`,
   picture in `runtime/field-heat-pump.ts` and `fields/field-heat-pump.wgsl`) runs a heat pump cut open:
   propane boils in the outside air's heat, a compressor squeezes it, it turns liquid as it heats water or a

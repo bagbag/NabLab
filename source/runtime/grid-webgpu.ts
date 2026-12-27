@@ -72,6 +72,7 @@ import { waveSolver } from './grid-solvers/wave';
 import { createHeatPumpAdapter, type HeatPumpPicture } from './heat-pump-grid';
 import { magnetTableBytes } from './magnet-table';
 import { createPipelineCache, programCacheLimit, type PipelineCache } from './pipeline-cache';
+import { createPlasticAdapter, plasticKernelsOf, type PlasticPicture } from './plastic-grid';
 import { withRadar, type RadarReading } from './radar-grid';
 import { createRainAdapter, rainKernelsOf, type RainPicture, type Shower } from './rain-grid';
 import { createSandAdapter, sandKernelsOf, type SandPicture } from './sand-grid';
@@ -278,11 +279,11 @@ export type CrankState = Readonly<{
 /**
  * Every row but those with an adapter of their own (runtime/city-grid.ts, bridge-grid.ts, heat-pump-grid.ts,
  * towers-grid.ts, sand-grid.ts,
- * glass-grid.ts, building-grid.ts, rain-grid.ts).
+ * glass-grid.ts, plastic-grid.ts, building-grid.ts, rain-grid.ts).
  */
 type NodeSolver = Exclude<
   GridSolver,
-  'city' | 'bridge' | 'heat-pump' | 'towers' | 'sand' | 'glass' | 'building' | 'rain'
+  'city' | 'bridge' | 'heat-pump' | 'towers' | 'sand' | 'glass' | 'plastic' | 'building' | 'rain'
 >;
 function solverOf(solver: NodeSolver): GridSolverRecord {
   switch (solver) {
@@ -479,6 +480,8 @@ export type GridAdapter = {
   readonly bridge?: BridgePicture;
   /** What draws a pane of glass. */
   readonly glass?: GlassPicture;
+  /** What draws a shape of clear plastic, and how hard it is pulled. */
+  readonly plastic?: PlasticPicture;
   /** What draws a house that falls in three dimensions, and how much of it stands. */
   readonly building?: BuildingPicture;
   /** What draws a cooling circuit, and its readings. */
@@ -843,6 +846,7 @@ export function checkGridLimits(
     kind === 'towers' ||
     kind === 'sand' ||
     kind === 'glass' ||
+    kind === 'plastic' ||
     kind === 'building' ||
     kind === 'rain'
   ) {
@@ -1241,11 +1245,13 @@ export function gridSolverReady(context: WebGpuContext, solver: GridSolver): boo
           ? sandKernelsOf(context).ready
           : solver === 'glass'
             ? glassKernelsOf(context).ready
-            : solver === 'building'
-              ? buildingKernelsOf(context).ready
-              : solver === 'rain'
-                ? rainKernelsOf(context).ready
-                : solverSetsOf(context).ready(solver))
+            : solver === 'plastic'
+              ? plasticKernelsOf(context).ready
+              : solver === 'building'
+                ? buildingKernelsOf(context).ready
+                : solver === 'rain'
+                  ? rainKernelsOf(context).ready
+                  : solverSetsOf(context).ready(solver))
   );
 }
 /** Compiles a solver's pipelines ahead of the update that creates the first grid of it; rejects if the driver refuses one. */
@@ -1261,11 +1267,13 @@ export async function compileGridSolver(context: WebGpuContext, solver: GridSolv
         ? sandKernelsOf(context).kernels
         : solver === 'glass'
           ? glassKernelsOf(context).kernels
-          : solver === 'building'
-            ? buildingKernelsOf(context).kernels
-            : solver === 'rain'
-              ? rainKernelsOf(context).kernels
-              : solverSetsOf(context).get(solver));
+          : solver === 'plastic'
+            ? plasticKernelsOf(context).kernels
+            : solver === 'building'
+              ? buildingKernelsOf(context).kernels
+              : solver === 'rain'
+                ? rainKernelsOf(context).kernels
+                : solverSetsOf(context).get(solver));
 }
 
 /**
@@ -1289,6 +1297,9 @@ export async function createGridAdapter(
   }
   if (node.grid.solver === 'glass') {
     return createGlassAdapter(context, node);
+  }
+  if (node.grid.solver === 'plastic') {
+    return createPlasticAdapter(context, node);
   }
   if (node.grid.solver === 'building') {
     return createBuildingAdapter(context, node);

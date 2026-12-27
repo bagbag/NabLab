@@ -222,6 +222,7 @@ import { createOpticalTwoBitAdder, type OpticalTwoBitReadout } from './optical-t
 import { createPanGauge, type PanReading } from './pan-gauge';
 import { createPeakGauges, createWallGauges, type PeakGauge } from './peak-gauges';
 import { createPlaneSum, type PlaneSum } from './plane-sum';
+import type { PlasticReading } from './plastic-grid';
 import { createPresentationReads } from './presentation-read';
 import { createPushGauge, type PushTrace } from './push-gauge';
 import { quakeSkinWords } from './quake-skin';
@@ -601,6 +602,8 @@ export type FieldSubmittedView = Readonly<{
   towers?: TowersReading;
   /** Where the load of the shown sand goes. */
   sand?: SandReading;
+  /** How hard the shown plastic is pulled. */
+  plastic?: PlasticReading;
   /** Whether the beam of the shown weather radar has turned at all, and the shower that is seen from near. */
   rain?: Readonly<{ heard: boolean; close: boolean; inside?: ViewPoint }>;
   /** The share of the shown house that still stands. */
@@ -2766,6 +2769,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         'towers',
         'sand',
         'glass-pane',
+        'stressed-plastic',
         'building',
         'weather',
       ].includes(gridObject.appearance ?? '') &&
@@ -2800,6 +2804,11 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         ...block.building,
         ...blockAxes!,
         shown: view.look.frame?.skinView,
+      },
+      plastic = block?.plastic && {
+        ...block.plastic,
+        ...blockAxes!,
+        filters: view.look.frame?.skinView === 'forces',
       },
       glass = block?.glass && {
         ...block.glass,
@@ -2996,6 +3005,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       ...(city && { city }),
       ...(bridge && { bridge }),
       ...(glass && { glass }),
+      ...(plastic && { plastic }),
       ...(building && { building }),
       ...(heatPump && { heatPump }),
       ...(towers && { towers }),
@@ -3998,7 +4008,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           heatPump = plan.request.heatPump && grid && grids.get(grid.id)?.heatPump,
           towers = plan.request.towers && grid && grids.get(grid.id)?.towers,
           sand = plan.request.sand && grid && grids.get(grid.id)?.sand,
-          { building } = plan.request;
+          { building, plastic } = plan.request;
         const heat =
           presenting &&
           grid?.kind === 'grid' &&
@@ -4219,6 +4229,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
                 hearing: { now: grids.get(grid!.id)!.since, sounds: towers.sounds },
               }),
               ...(sand && { sand: sand.reading }),
+              ...(plastic && { plastic: plastic.reading }),
               ...(plan.request.rain && {
                 rain: {
                   heard: plan.request.rain.turns > 0,

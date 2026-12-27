@@ -105,6 +105,7 @@ import {
   photonicCrystalSceneIds,
   type PhotonicCrystalSceneId,
 } from './photonic-crystal-scene';
+import { plasticSceneCatalogue, plasticSceneParts, type PlasticSceneId } from './plastic-scene';
 import {
   poissonSceneCatalogue,
   poissonSceneMedia,
@@ -1536,6 +1537,7 @@ export const fieldScenePresets = [
   ...towerSceneCatalogue,
   ...buildingSceneCatalogue,
   ...glassSceneCatalogue,
+  ...plasticSceneCatalogue,
   ...heatPumpSceneCatalogue,
   ...sandSceneCatalogue,
   ...magnetSceneCatalogue,
@@ -2410,6 +2412,7 @@ type WaveSceneId = Exclude<
   | BridgeSceneId
   | TowerSceneId
   | GlassSceneId
+  | PlasticSceneId
   | BuildingSceneId
   | HeatPumpSceneId
   | SandSceneId
@@ -6494,6 +6497,7 @@ function createBuiltScene(
     | HeatPumpSceneId
     | SandSceneId
     | GlassSceneId
+    | PlasticSceneId
     | BuildingSceneId,
   seed: number,
 ): FieldScene {
@@ -6509,9 +6513,11 @@ function createBuiltScene(
             ? sandSceneParts(id)
             : id === 'glass-tension'
               ? glassSceneParts(id)
-              : id === 'building-fall'
-                ? buildingSceneParts(id)
-                : citySceneParts(id);
+              : id === 'force-lab'
+                ? plasticSceneParts(id)
+                : id === 'building-fall'
+                  ? buildingSceneParts(id)
+                  : citySceneParts(id);
   const { grid, look } = parts;
   const scene = sceneRecipe(
     id,
@@ -6533,6 +6539,7 @@ function createBuiltScene(
     'city-quake': { x: 0.49, y: 0.59, zoom: 1.65 },
     'sand-chains': { x: 0.5, y: 0.5, zoom: 1.5 },
     'glass-tension': { x: 0.5, y: 0.5, zoom: 2.15 },
+    'force-lab': { x: 0.5, y: 0.5, zoom: 1.5 },
     'building-fall': { x: 0.5, y: 0.5, zoom: 3.3 },
   }[id];
   const placed = { ...scene, workspace: { ...scene.workspace, camera } };
@@ -6805,6 +6812,7 @@ function authoredFieldScene(id: FieldSceneId, seed: number): FieldScene {
     case 'bridge-trucks':
     case 'save-the-tower':
     case 'glass-tension':
+    case 'force-lab':
     case 'building-fall':
     case 'fridge-cycle':
     case 'sand-chains':

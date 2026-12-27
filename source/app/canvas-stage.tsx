@@ -61,6 +61,7 @@ import { observeViewRaster } from './observe-view-raster';
 import { planOrbitPaths } from './orbit-path-plan';
 import { descendants, outputChoices } from './output-choices';
 import { paintBrushRadius } from './paint-stroke';
+import { PlasticInstrument, shownPlastic } from './plastic-instrument';
 import { ProbeGeometryOverlay } from './probe-geometry-overlay';
 import { RainInstrument } from './rain-instrument';
 import {
@@ -509,6 +510,7 @@ export function CanvasStage({
   const bridge = wipe ? undefined : shownBridge(presentationObjects?.enabled.get(shownView.subject.object));
   const towers = wipe ? undefined : shownTowers(presentationObjects?.enabled.get(shownView.subject.object));
   const sand = wipe ? undefined : shownSand(presentationObjects?.enabled.get(shownView.subject.object));
+  const plastic = wipe ? undefined : shownPlastic(presentationObjects?.enabled.get(shownView.subject.object));
   const circuit = wipe ? undefined : shownCircuit(presentationObjects?.enabled.get(shownView.subject.object));
   const bowl = wipe ? undefined : stirredBowl(presentationObjects?.enabled.get(shownView.subject.object));
   const shownNode = wipe ? undefined : presentationObjects?.enabled.get(shownView.subject.object),
@@ -2394,6 +2396,16 @@ export function CanvasStage({
           params={rain.grid.params}
           view={view}
           {...presented.submitted.rain}
+        />
+      )}
+      {view && plastic && presented?.submitted.plastic && (
+        <PlasticInstrument
+          key={plastic.id}
+          controller={controller}
+          grid={plastic}
+          reading={presented.submitted.plastic}
+          hand={currentTool === 'pan'}
+          view={view}
         />
       )}
       {view && sand && presented?.submitted.sand && (

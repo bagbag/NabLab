@@ -2906,6 +2906,29 @@
       ],
       "compare": []
     },
+    "plastic": {
+      "label": "Clear plastic",
+      "matches": ["grid:plastic"],
+      "fallback": "scalar",
+      "views": [
+        {
+          "id": "forces",
+          "label": "Forces",
+          "default": true,
+          "hint": "Between dark filters: each stripe is a step of load.",
+          "look": { "layers": [], "frame": { "skinView": "forces", "readout": false } }
+        },
+        {
+          "id": "clear",
+          "label": "Plastic",
+          "hint": "The plastic as you see it, without the filters.",
+          "look": { "layers": [], "frame": { "readout": false } }
+        }
+      ],
+      "setups": [],
+      "dials": [],
+      "compare": []
+    },
     "glass": {
       "label": "Glass pane",
       "matches": ["grid:glass"],

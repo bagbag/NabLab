@@ -472,6 +472,7 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     'save-the-tower',
     'building-fall',
     'glass-tension',
+    'force-lab',
     'fridge-cycle',
     'sand-chains',
     'magnet-table',
