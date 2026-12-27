@@ -111,10 +111,11 @@ The mouse wheel and pinch zoom at the pointer in every tool. In Edit, Alt-drag c
 Strength and the handles change its size and angle. On a magnet table the Hand also shows the handle that
 turns the piece moved last, and Add offers a Bar magnet. In the falling city a Hand click sets off a charge
 and a swipe knocks out what it crosses. In Bridge and trucks it draws a beam from point to point and a click
-takes one away; Drive then sends a truck across, heavier after each that makes it. In How a fridge makes cold
-it turns the valve and the compressor up and down. Focus an Edit canvas to nudge the selection with the arrow
-keys or rotate an eligible single selected object or group with [ and ]. When canvas rotation applies, [
-rotates instead of closing the panel. Each burst is one Undo step.
+takes one away; Drive then sends a truck across, heavier after each that makes it. In How a heat pump works it
+turns the valve and the compressor up and down. In Lightning in the sand it pushes into the sand, pulls the
+plate and the wall, or pours. In Glass under tension a click is a hammer blow. Focus an Edit canvas to nudge
+the selection with the arrow keys or rotate an eligible single selected object or group with [ and ]. When
+canvas rotation applies, [ rotates instead of closing the panel. Each burst is one Undo step.
 
 Use **All scenes** or press **O** to browse and search the scene catalogue by picture, and open a scene, slot,
 recipe file or recipe link.
@@ -126,9 +127,10 @@ so Back and Forward move between scenes. **Share** beside All scenes hands that 
 sheet or copies it. A setup over 64 KiB keeps the scene's short address, and Share says to use **Save JSON**.
 
 Near-duplicate scenes share one card. Its badge counts the versions, and the scene card's **Versions** buttons
-switch between them. Weaker scenes sit on the last shelf, **Bad**, which Random skips. Search finds every
-scene. Both lists are in [scene-catalog.ts](source/model/scene-catalog.ts); deleting a scene's line gives it a
-normal card again.
+switch between them. The scene browser opens on **Featured**, the best scenes, which also stay on their own
+shelf. Weaker scenes sit on the last shelf, **Bad**, which Random skips. Search finds every scene. These lists
+are in [scene-catalog.ts](source/model/scene-catalog.ts); deleting a scene's line gives it a normal card
+again.
 
 The card under each scene's name is for playing: a "try this" line, two to four sliders with their physical
 values, a few switches and the settings of the selected object. **All settings** opens the Physics panel with
