@@ -286,8 +286,8 @@ test('the marked drop goes round through all four parts, and stops with the mach
   vi.spyOn(Math, 'random').mockImplementation(() => (next = (next * 16807) % 2147483647) / 2147483647);
   const machine = await run(),
     parts: string[] = [];
-  // A round takes about half a minute, most of it as liquid in the warm coil.
-  for (let k = 0; k < 60; k++) {
+  // A round takes about half a minute, most of it as liquid in the warm coil; once round and on is enough.
+  for (let k = 0; k < 60 && parts.length < 6; k++) {
     machine.seconds(1);
     const { part } = machine.state().drop;
     if (parts.at(-1) !== part) {
@@ -299,7 +299,9 @@ test('the marked drop goes round through all four parts, and stops with the mach
   expect(parts.length).toBeGreaterThan(5);
   parts.forEach((part, k) => expect(part).toBe(order[(first + k) % 4]));
   machine.set({ speed: 0 });
-  machine.seconds(90);
+  for (let k = 0; k < 18 && machine.state().mistake !== 'even'; k++) {
+    machine.seconds(5);
+  }
   expect(machine.state().mistake).toBe('even');
   const { x, y } = machine.state().drop;
   machine.seconds(2);
