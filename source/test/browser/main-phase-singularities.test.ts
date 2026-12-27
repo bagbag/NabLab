@@ -96,7 +96,7 @@ test('the analytic vortices alternate in sign and are zeros of the field', () =>
   expect(found.filter(({ sign }) => sign > 0).length).toBe(found.filter(({ sign }) => sign < 0).length);
 });
 
-async function mount(samples = 128) {
+async function mount() {
   // Wide enough that neighbouring marks stay apart between the card and the open panel.
   await page.viewport(2560, 1440);
   const initial = initialMainRecipe('optical-vortices');
@@ -111,7 +111,7 @@ async function mount(samples = 128) {
   mounted = mountMainExplorer(host, initial);
   await mounted.controller.ready;
   await applied(mounted.controller);
-  mounted.controller.handle({ kind: 'analysis-samples', views: [0], samples });
+  mounted.controller.handle({ kind: 'analysis-samples', views: [0], samples: 128 });
   return mounted.controller;
 }
 const stage = () => host!.querySelector<HTMLElement>('.explorer-stage')!;
@@ -145,6 +145,8 @@ async function presented(controller: MainController, on: boolean) {
         bounds = stage().getBoundingClientRect();
       return (
         scene !== undefined &&
+        // On a busy machine the first picture after mounting still has the scene's own 64.
+        scene.workspace.viewState.views[0].samples === 128 &&
         singularitiesIn(scene.workspace.viewState.views[0].look) === on &&
         Math.abs(scene.submitted.raster.cssWidth - bounds.width) < 0.5
       );
