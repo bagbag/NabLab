@@ -153,23 +153,22 @@ test.each([
       },
       cold = piped(gasPlaces.suction),
       hot = piped(gasPlaces.pressed) / denser;
-    expect(cold).toBeGreaterThan(0.7);
-    expect(cold).toBeLessThan(1.25);
-    expect(hot).toBeGreaterThan(0.8);
-    expect(hot).toBeLessThan(1.25);
+    expect(cold).toBeGreaterThan(0.8);
+    // Before the piston's narrow port it is held up a little.
+    expect(cold).toBeLessThan(compressor === 'piston' ? 1.4 : 1.25);
+    expect(hot).toBeGreaterThan(0.85);
+    expect(hot).toBeLessThan(1.15);
     // The turbo has no room that closes.
     if (compressor !== 'turbo') {
       const { pressure: low } = reading.evaporator,
         power = Math.log(reading.condenser.pressure / low) / Math.log(denser),
         // Closed, and squeezed far enough to tell it from the gas that comes in.
-        closed = flow
-          .indicator()
-          .line.filter(([room, bar]) => room > (compressor === 'scroll' ? 0.65 : 0.5) && bar > 1.1 * low);
+        closed = flow.indicator().line.filter(([room, bar]) => room > 0.5 && bar > 1.1 * low);
       expect(closed.length).toBeGreaterThan(3);
       for (const [room, bar] of closed) {
         const off = bar / (low * room ** -power);
-        expect(off).toBeGreaterThan(0.75);
-        expect(off).toBeLessThan(1.25);
+        expect(off).toBeGreaterThan(0.9);
+        expect(off).toBeLessThan(1.1);
       }
     }
   },

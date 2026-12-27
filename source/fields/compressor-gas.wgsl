@@ -67,7 +67,7 @@ const TAIL = 12u;
 const ENDS = 14u;
 const HANDED = 18u;
 const MISSED = 19u;
-// For each of the PLACES how far its gas is squeezed, then how many there are.
+// For each of the PLACES how far its gas is squeezed, then how many there are, then how many parcels they carry.
 const WAYS = 20u;
 const UNIT = 65536.0;
 
@@ -981,7 +981,7 @@ fn gas_scale() {
   room.outlet = machine.outlet;
   room.held = 0.0;
   atomicStore(&tally[HANDED], 0u);
-  for (var k = 0u; k < 2u * PLACES; k++) { atomicStore(&tally[WAYS + k], 0u); }
+  for (var k = 0u; k < 3u * PLACES; k++) { atomicStore(&tally[WAYS + k], 0u); }
 }
 /** How dense it is about a particle, on a logarithmic scale: single ones shake, and what lies round them evens that out. */
 fn dense_about(i: u32) -> f32 {
@@ -1032,6 +1032,7 @@ fn gas_show(@builtin(global_invocation_id) id: vec3u) {
     let place = way_place(g);
     atomicAdd(&tally[WAYS + place], u32(clamp(1.0 + g.squeezed, 0.0, 4.0) * UNIT));
     atomicAdd(&tally[WAYS + PLACES + place], 1u);
+    atomicAdd(&tally[WAYS + 2u * PLACES + place], g.carries);
   }
   // On its way in it is as cool as it comes, however it surges; the coil takes it as warm as the model says.
   let warmed = select(clamp(g.squeezed, 0.0, 1.0), 0.0, g.place == SUCTION || g.place == VESSEL);

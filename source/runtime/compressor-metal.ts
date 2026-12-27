@@ -203,9 +203,9 @@ const kinds: Readonly<Record<CompressorKind, CompressorRooms>> = {
         : undefined,
   },
   piston: {
-    // Less what stays in the dead space.
-    room: 0.85 * 2 * bore * at.scale * (crownAt(0) - crownAt(0.5)),
-    stiff: 1.4,
+    // In the dead space no gas stays: it is as narrow as a particle.
+    room: 2 * bore * at.scale * (cylinder.head - crownAt(0.5)),
+    stiff: 2,
     wall: endsAt,
     inside(x, y, turn) {
       const down = Math.abs(y),
@@ -222,8 +222,8 @@ const kinds: Readonly<Record<CompressorKind, CompressorRooms>> = {
     },
   },
   scroll: {
-    // Two pockets of a turn, as they close.
-    room: 2 * (spirals.last - Math.PI) * full * base * circles,
+    // Two pockets of a turn, as they close: by how far along the spirals the middle of both lies.
+    room: 2 * (spirals.last - 1.5 * Math.PI) * full * base * circles,
     stiff: 1.5,
     wall: wide,
     inside(x, y, turn) {
@@ -294,7 +294,8 @@ export function workingRooms(kind: CompressorKind, turn: number): readonly Worki
           const place = pocket + 2 * (number + 4);
           rooms.push({
             places: middle > opens ? [place, place + 1] : [ahead],
-            room: (middle + Math.PI) / (closes + Math.PI),
+            // The inner one lies half a turn further out.
+            room: (middle + Math.PI / 2) / (closes + Math.PI / 2),
             since: (closes - middle) / full,
           });
         }

@@ -23,7 +23,7 @@ const words = 12,
   roomFloats = 8 + gasPlaces.all,
   roomBytes = 4 * roomFloats + 16 * most,
   handed = 18,
-  tallyWords = 20 + 2 * gasPlaces.all,
+  tallyWords = 20 + 3 * gasPlaces.all,
   span = 17,
   /** What the separator, the compressor and the valve reach to, from the compressor's middle. */
   reaches = { left: -80, right: valveRoom.right + 2, top: valveRoom.ends - 2, bottom: vessel.bottom },
@@ -173,6 +173,8 @@ export type GasNews = Readonly<{
   /** Where the metal stood, and how far the gas in each place was squeezed, 0 as before the compressor and 1 as behind it. */
   turn: number;
   ways: ArrayLike<number>;
+  /** How many parcels are in each place. */
+  holds: ArrayLike<number>;
 }>;
 /** What draws the gas (runtime/field-heat-pump.ts). */
 export type GasPicture = Readonly<{ grains: GPUBuffer; room: GPUBuffer; count: number }>;
@@ -333,6 +335,7 @@ export async function createCompressorGas(context: WebGpuContext) {
           }),
           turn: f[7],
           ways: f.slice(8, roomFloats),
+          holds: new Uint32Array(copy, roomBytes + 4 * (tallyWords - gasPlaces.all)),
           drop: f[2] ? { x: f[0], y: f[1], squeezed: f[3], place: f[4] } : undefined,
         };
       },

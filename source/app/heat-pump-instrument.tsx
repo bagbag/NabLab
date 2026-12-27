@@ -362,6 +362,8 @@ export function HeatPumpInstrument({
     { warm, cold } = passes(state),
     wet = indoors !== 'air',
     wrong = mistake && mistakeTexts[mistake],
+    // The separator does its work: that is told, and no warning.
+    warns = !!wrong && mistake !== 'caught',
     { into, drive, out, keeps, electric, settled, efficiency, best } = pumpBalance(reading),
     // What goes into the house and into the air outside, below 0 out of it.
     [house, outdoors] = heating ? [out, -into] : [-into, out],
@@ -594,7 +596,7 @@ export function HeatPumpInstrument({
           x={at.x}
           y={at.y}
           lit={part === of}
-          wrong={wrong?.[0] === of}
+          wrong={warns && wrong[0] === of}
         >
           {of === 'valve' && itself('auto', 'Valve sets itself')}
           {of === 'valve' && params.auto > 0 && (
@@ -731,7 +733,7 @@ export function HeatPumpInstrument({
       )}
       <p
         class='pump-sentence'
-        data-wrong={(!turn && !!wrong) || undefined}
+        data-wrong={(!turn && warns) || undefined}
         style={{ '--x': middleX, '--y': casing.ground + 2 }}
       >
         {turn

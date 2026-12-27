@@ -41,6 +41,7 @@ export function straightGas(): CompressorGas {
         left: told,
         turn: 0,
         ways: Array<number>(gasPlaces.all).fill(0.5),
+        holds: Array<number>(gasPlaces.all).fill(100),
         drop: queue.some(({ slot }) => slot === marked) ? drop : undefined,
       };
     },

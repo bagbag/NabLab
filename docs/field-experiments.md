@@ -1772,10 +1772,11 @@ value. There is no registry, plugin or general framework.
   - Plates, sentences, mistakes, the temperature curves and the pressure diagram (Show: Pressure) come from
     the calculated state (`model/heat-pump-scene.ts`), and the sentences hold as it runs: with the compressor
     off none says that something is squeezed. What goes wrong brings a label: more than 10% liquid in what the
-    compressor draws or in what leaves the cold coil (the separator is full, or catches it), gas more than 15
-    K above its boiling point, too little propane (gas reaches the valve) or too much (more than 10 K
-    subcooled), the compressor off, a stalled turbo wheel, more than 28 bar, gas too hot, and a pump that
-    cannot bring the outlet. The stream of heat is 11 units wide for a kW, in the compressor's power as well.
+    compressor draws or in what leaves the cold coil (the separator is full, or catches it, which is told
+    without the warning's colour), gas more than 15 K above its boiling point, too little propane (gas reaches
+    the valve) or too much (more than 10 K subcooled), the compressor off, a stalled turbo wheel, more than 28
+    bar, gas too hot, and a pump that cannot bring the outlet. The stream of heat is 11 units wide for a kW,
+    in the compressor's power as well.
   - The propane is drawn as parcels of 0.05 g, 7200 at the usual filling (`runtime/heat-pump-flow.ts`). The
     model's pieces own mass and heat; a parcel goes with the flow of its phase there, and boils or turns
     liquid as often as its piece does, in the warm coil as a drop on the cold wall. They keep within a few
@@ -1825,9 +1826,8 @@ value. There is no registry, plugin or general framework.
     compressor has got less than the model's drew. While a scene opens the gas finds its places in a closed
     loop.
   - In the Pressure view propane is coloured by pressure (`pressureColours`), in the compressor by each
-    particle's own: its density against both pipes', between their two pressures. A closed room follows the
-    model's curve: the rolling piston's within 7%, the piston's up to 18% and the scroll's up to 21% below it,
-    as they fill a little less through the narrow bent pipe.
+    particle's own: its density against both pipes', between their two pressures. In pockets hardly wider than
+    two particles that is only an estimate: the scroll's are coloured up to about 20% too low.
   - How stiff the gas is drawn (`stiff`) decides how far its pressure runs over the warm coil's while it is
     pushed out: the drawn metal moves at up to half of the speed of sound in the drawn gas, a real one at a
     tenth. Too soft it went to 2.4 times in the rolling piston, and wider ports or a quicker flap did not
@@ -1835,9 +1835,13 @@ value. There is no registry, plugin or general framework.
     piston runs 10% over at 80 turns a second and 25% at 200 (Zheng et al., arXiv 2407.11080, figure 9).
     Stiffer gas takes more steps a frame.
   - The indicator diagram beside it is pressure over room, the mean of the last eight turns of the same
-    particles, and dashed the model's curve; for the turbo wheel, which closes no room, it is pressure from
-    the hub outward. The drawn scroll's pockets shrink to 0.47 of their room before they open to the middle,
-    the model's to 0.45. Its line jumps up there: the gas in the middle, which is denser, runs into them.
+    particles, and dashed the model's curve. A closed room's pressure is the drawn gas in it by its drawn
+    room, and stays within 7% of that curve in all three once the gas has settled: a piston just put in starts
+    15% below it and needs about 16 s. The gas in the pipe before the piston's port is up to 30% denser than
+    the model's, as it is held up there. For the turbo wheel, which closes no room, the diagram is pressure
+    from the hub outward. The drawn scroll's pockets shrink to 0.42 of their room before they open to the
+    middle, the model's to 0.45. Its line jumps up there: the gas in the middle, which is denser, runs into
+    them.
   - Metal has the hue of its own temperature and keeps its brightness (`warmed`), so that the propane, which
     shines, still reads: the compressor's from the model, a coil's by its pieces, a pipe's as warm as what
     streams in it.

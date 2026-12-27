@@ -8,8 +8,8 @@ import {
   stepHeatPump,
   type HeatPumpInputs,
 } from '../model/heat-pump';
-import { coilsOf } from '../model/heat-pump-scene';
-import { createPumpFlow, levelColumns } from '../runtime/heat-pump-flow';
+import { coilsOf, cutaway } from '../model/heat-pump-scene';
+import { createPumpFlow, grainFloats, grainKinds, levelColumns } from '../runtime/heat-pump-flow';
 import { straightGas } from './straight-gas';
 
 const air = (temperature: number) => ({ temperature, flow: 1, medium: 'air' }) as const;
@@ -72,9 +72,8 @@ test('the parcels are where the model has its propane, as liquid and as gas, als
     // All of them together, those pipes left out, are the model's propane to a few parcels.
     const kept = (mass: number, k: number) => (k % stock.gas.length ? mass : 0);
     expect(Math.abs(sum(there.map(kept)) - sum(liquid.map(kept)) - sum(gas.map(kept)))).toBeLessThan(0.001);
-    const asGas = sum(both.flatMap((coil) => coil.stock.gas));
-    // While much liquid comes through the compressor, the drawn drops stay liquid a little longer.
-    expect(Math.abs(sum(gas) / asGas - 1)).toBeLessThan(inputs === summer ? 0.3 : 0.2);
+    const asGas = sum(both.flatMap(({ stock }) => stock.gas).map(kept));
+    expect(Math.abs(sum(gas.map(kept)) / asGas - 1)).toBeLessThan(0.1);
   }
 });
 
@@ -91,6 +90,32 @@ test('as much boils as the heat allows, and drops form in the warm coil', () => 
   const still = run(resting);
   still.seconds(3, off);
   expect(still.flow.census().bubbles).toBe(0);
+});
+
+test('the drops behind the valve come in no rows', () => {
+  const machine = run(),
+    // How many there are in each short piece of their way down, picture by picture.
+    pictures: number[][] = [];
+  for (let k = 0; k < 90; k++) {
+    machine.seconds(1 / 30);
+    const { grains, count } = machine.flow,
+      pieces = Array<number>(60).fill(0);
+    for (let i = 0; i < count(); i++) {
+      const [x, y, , , , kind] = grains.subarray(grainFloats * i);
+      if (kind === grainKinds.droplet && x < cutaway.coil.left && y > 500 && y < 740) {
+        pieces[Math.floor((y - 500) / 4)]++;
+      }
+    }
+    if (k > 20) {
+      pictures.push(pieces);
+    }
+  }
+  const pieces = pictures[0].map((_, n) => pictures.map((all) => all[n])),
+    mean = (all: readonly number[]) => sum(all) / all.length,
+    spread = pieces.map((all) => mean(all.map((many) => (many - mean(all)) ** 2)));
+  // By chance alone their number varies by as much as it is.
+  expect(sum(pieces.map(mean))).toBeGreaterThan(20);
+  expect(sum(spread) / sum(pieces.map(mean))).toBeLessThan(1.25);
 });
 
 test('the liquid lies still at rest and sloshes when the valve is turned', () => {

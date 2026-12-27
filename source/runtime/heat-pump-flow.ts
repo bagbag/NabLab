@@ -494,8 +494,8 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
       pipeIn(i, hot, random() * easing, now.discharge.temperature);
     }
   }
-  function indicate(now: HeatPumpReading, { turn, ways }: GasNews) {
-    const { low, high } = roomGas(now),
+  function indicate(now: HeatPumpReading, { turn, ways, holds }: GasNews) {
+    const { low, high, tight } = roomGas(now),
       steps = traceSteps(fitted);
     bars = [low, high];
     if (fitted === 'turbo') {
@@ -505,7 +505,13 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
     }
     traced = workingRooms(fitted, turn).map(({ places, room, since }) => {
       const k = Math.floor(since * steps),
-        way = places.reduce((sum, place) => sum + ways[place], 0) / places.length,
+        parcelsIn = places.reduce((sum, place) => sum + holds[place], 0),
+        usual = close * room * roomsOf(fitted).room,
+        // Its gas is what is in it by its room. Of a few that is no measure, nor where a scroll's room is open to the pipe.
+        way =
+          usual < 20 || (fitted === 'scroll' && places[0] === gasPlaces.ahead)
+            ? places.reduce((sum, place) => sum + ways[place], 0) / places.length
+            : Math.log(Math.max(1, parcelsIn) / usual) / Math.log(tight),
         before = trace[k] ?? { room, way, seen: 0 },
         // Single turns shake: what is drawn is their mean.
         seen = Math.min(traceMean / steps, before.seen + 1);
@@ -831,6 +837,11 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
         counted[what === liquid || what === drop || (what === inside && kind[into[i]] === drop) ? 0 : 1][k]++;
       }
     }
+    // Behind the valve it is as fast as the pressure that drives it makes it, and slows down over its way: how far it is
+    // from the valve after some seconds, in cells.
+    const push = 0.9 * Math.sqrt(both[1 - thin].pressure - both[thin].pressure),
+      jetted = (far: number, pace: number, seconds: number) =>
+        Math.log((Math.exp(6 * far) + push) * Math.exp(6 * pace * seconds) - push) / 6;
     // Cells a second at each face, by coil and phase.
     const speeds = both.map(({ stock }, which) => {
       short[0] = 0;
@@ -846,7 +857,8 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
         );
         boiled[cell] = stock.boiled[k];
         amiss[cell] += 2.5 * seconds * (stock.gas[k] - owed[cell] - parcelMass * counted[1][cell]);
-        amiss[cell] = Math.max(-2 * parcelMass, Math.min(2 * parcelMass, amiss[cell]));
+        // More than is owed at most: else drops would go on forming where the model has gas again.
+        amiss[cell] = Math.max(-5 * parcelMass, Math.min(5 * parcelMass, amiss[cell]));
       }
       // A parcel more or less is only their coarseness.
       const lack = short.map((mass) => Math.sign(mass) * Math.max(0, Math.abs(mass) - 1.5 * parcelMass));
@@ -987,12 +999,10 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
         // At rest it stays where it is, too.
         fast = 0;
       }
-      // Behind the valve it is as fast as the pressure that drives it makes it.
-      const jet =
+      place[i] =
         which === thin && k === all - 1 && fast < 0
-          ? 0.9 * Math.sqrt(both[1 - which].pressure - both[which].pressure) * Math.exp((place[i] - all) * 6)
-          : 0;
-      place[i] += fast * (1 + jet) * seconds;
+          ? all - jetted(all - place[i], -fast, seconds)
+          : place[i] + fast * seconds;
       if (place[i] < 1 && which === hot) {
         // The pipe to the compressor has its own.
         place[i] = 1;
@@ -1015,8 +1025,9 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
         const { stock } = both[which],
           flow = Math.abs(stock.liquidFlow[all] + stock.gasFlow[all]);
         kind[i] = random() * flow < Math.abs(stock.gasFlow[all]) ? gas : liquid;
-        // Spread over the way of this picture: on a slow screen they would come in rows.
-        place[i] = all - Math.min(0.3, place[i] - all + 0.8 * random() * seconds) - 0.001;
+        // Any time in this picture it may have come through: on a slow screen they would come in rows.
+        const pace = Math.abs(speeds[which][kind[i] === liquid ? 0 : 1][all - 1][1]);
+        place[i] = all - Math.min(0.9, jetted(0, pace, random() * seconds)) - 0.001;
         celsius[i] = both[which].boiling;
         height[i] = random();
         age[i] = 0;
