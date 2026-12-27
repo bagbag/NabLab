@@ -205,6 +205,7 @@ import { createPlaneSum, type PlaneSum } from './plane-sum';
 import { createPresentationReads } from './presentation-read';
 import { createPushGauge, type PushTrace } from './push-gauge';
 import { quakeSkinWords } from './quake-skin';
+import type { RadarReading } from './radar-grid';
 import { readWords } from './read-words';
 import type { SandReading } from './sand-grid';
 import {
@@ -556,6 +557,8 @@ export type FieldSubmittedView = Readonly<{
   stems?: readonly MachStem[];
   /** What reached the listener of a shown valley. */
   thunder?: ThunderTrace;
+  /** What the shown radar has heard of its last pulse; without one it has sent none. */
+  radar?: RadarReading | 'silent';
   hearing?: SceneHearing;
   /** A shown body in flight: its speed in speeds of sound, and its nose in the world. */
   flight?: Readonly<{ mach: number; nose: ViewPoint }>;
@@ -2893,7 +2896,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           x: [a, b, c, nx],
           y: [d, e, f, ny],
           words:
-            pictured.kind === 'thunder'
+            pictured.kind === 'thunder' || pictured.kind === 'radar'
               ? [base + nx * ny, base]
               : [base, base + gridOutputPlane(gridObject.grid, nx * ny, 'pressure').word],
           density: density ?? 1,
@@ -3862,6 +3865,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               ...(boom && { boom, hearing: { now: current.state.time, sounds: boom.sounds } }),
               ...(stems && { stems }),
               ...(heard && { thunder: heard }),
+              ...(air?.kind === 'radar' && { radar: grids.get(grid!.id)?.radar ?? 'silent' }),
               ...(charges &&
                 air && {
                   hearing: {

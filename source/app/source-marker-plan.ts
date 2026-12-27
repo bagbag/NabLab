@@ -355,11 +355,12 @@ export function planSourceMarkers(
       node.appearance === 'mountain' ||
       node.appearance === 'listener' ||
       node.appearance === 'microphone' ||
-      node.appearance === 'storm-valley'
+      node.appearance === 'storm-valley' ||
+      node.appearance === 'radar-range'
     ) {
       pictured.add(node.id);
     }
-    if (node.kind === 'grid' && node.appearance === 'storm-valley') {
+    if (node.kind === 'grid' && (node.appearance === 'storm-valley' || node.appearance === 'radar-range')) {
       pictured.add(node.grid.inputs.walls?.object ?? '');
     }
   }

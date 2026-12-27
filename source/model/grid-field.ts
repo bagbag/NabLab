@@ -49,6 +49,7 @@ export const gridSolvers = [
   'brake',
   'chain',
   'sound',
+  'radar',
   'city',
   'bridge',
   'heat-pump',
@@ -970,6 +971,39 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     instruments: 6,
     edges: ['open'],
     longestWavelength: (definition) => waveDropWavelength * definition.params.dropWidth,
+  },
+  // The wave grid with an antenna in it: a row of emitters near the lower edge, which sends a pulse and then listens
+  // (runtime/radar-grid.ts, fields/grid-radar.wgsl).
+  radar: {
+    label: 'Radar',
+    timeStep: { key: 'timeStep', label: 'Time step', min: 0.1, max: 0.99, initial: 0.9 },
+    params: [
+      { key: 'aim', label: 'Beam (degrees from ahead)', min: -60, max: 60, initial: 0 },
+      // World units per scene second.
+      { key: 'speed', label: 'Speed of the waves', min: 0.1, max: 4, initial: 0.5 },
+      { key: 'wavelength', label: 'Wavelength', min: 0.0125, max: 0.03, initial: 1 / 60 },
+      { key: 'emitters', label: 'Emitters', min: 2, max: 16, initial: 12, integer: true },
+      { key: 'pulse', label: 'Pulse length (waves)', min: 3, max: 12, initial: 5 },
+      { key: 'bandWidth', label: 'Band width', min: 0.5, max: 4, initial: 1.5 },
+    ],
+    // Metal where the input, a depth in world units, exceeds the level; index and loss as in the wave row.
+    roles: [
+      {
+        key: 'walls',
+        label: 'Metal',
+        mapping: [{ key: 'level', label: 'Level', min: -1e3, max: 1e3, initial: 0 }],
+      },
+      { key: 'index', label: 'Index', mapping: [] },
+      {
+        key: 'loss',
+        label: 'Loss',
+        mapping: [{ key: 'scale', label: 'Scale', min: 0, max: 1e3, initial: 1 }],
+      },
+    ],
+    outputs: [{ selection: { output: 'value' }, label: 'Wave', units: 'dimensionless' }],
+    instruments: 3,
+    edges: ['open'],
+    longestWavelength: ({ params }) => params.wavelength,
   },
   poisson: {
     label: 'Poisson',

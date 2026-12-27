@@ -109,6 +109,7 @@ import {
   type PoissonSceneId as PoissonExampleSceneId,
 } from './poisson-scenes';
 import { quakeScene, quakeSceneCatalogue, type QuakeSceneId } from './quake-scenes';
+import { radarScene, radarSceneCatalogue, radarSceneId } from './radar-scene';
 import { sandSceneCatalogue, sandSceneParts, type SandSceneId } from './sand-scene';
 import { scalarObjectDefaults, type ShapeProducer } from './scalar-document';
 import { convertSceneDefinition } from './scene-document';
@@ -1467,6 +1468,7 @@ export const fieldScenePresets = [
   ...magnetSceneCatalogue,
   ...nuclearSceneCatalogue,
   ...thunderSceneCatalogue,
+  ...radarSceneCatalogue,
   ...quakeSceneCatalogue,
   {
     id: 'gravity-rutherford',
@@ -2314,6 +2316,7 @@ type WaveSceneId = Exclude<
   | MagnetSceneId
   | NuclearSceneId
   | typeof thunderSceneId
+  | typeof radarSceneId
   | QuakeSceneId
   | SpinSceneId
   | RutherfordSceneId
@@ -6656,6 +6659,19 @@ function authoredFieldScene(id: FieldSceneId, seed: number): FieldScene {
         [],
         look,
       );
+    }
+    case radarSceneId: {
+      const { grid, others, look, camera } = radarScene(),
+        scene = sceneRecipe(
+          id,
+          seed,
+          [grid, ...others],
+          null,
+          viewQuantities({ object: grid.id, output: 'value' }),
+          [],
+          look,
+        );
+      return { ...scene, workspace: { ...scene.workspace, camera } };
     }
     case 'magnet-table':
     case 'magnet-brake':

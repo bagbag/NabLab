@@ -5,6 +5,7 @@ import blastWgsl from '../fields/field-blast.wgsl?raw';
 import boomWgsl from '../fields/field-boom.wgsl?raw';
 import bubbleWgsl from '../fields/field-bubble.wgsl?raw';
 import bulletWgsl from '../fields/field-bullet.wgsl?raw';
+import radarWgsl from '../fields/field-radar.wgsl?raw';
 import thunderWgsl from '../fields/field-thunder.wgsl?raw';
 import tubeWgsl from '../fields/field-tube.wgsl?raw';
 import fogWgsl from '../fields/fog.wgsl?raw';
@@ -62,6 +63,7 @@ const pictures: Readonly<
     light: ['thunder_tiles', 'thunder_around'],
     air: 'thunder_air',
   },
+  radar: { wgsl: radarWgsl, gather: 'radar_gather' },
   boom: { wgsl: boomWgsl, air: 'boom_air', fog: 0 },
   bubble: { wgsl: bubbleWgsl, air: 'bubble_air' },
 };

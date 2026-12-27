@@ -55,6 +55,7 @@ export const objectAppearances = [
   { id: 'blast-wall', name: 'Brick wall' },
   { id: 'blast-house', name: 'House' },
   { id: 'storm-valley', name: 'Valley at night' },
+  { id: 'radar-range', name: 'Radar range' },
   { id: 'mountain', name: 'Mountain' },
   { id: 'listener', name: 'Listener' },
   { id: 'microphone', name: 'Microphone' },

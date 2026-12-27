@@ -143,6 +143,7 @@ import { barMagnet } from '../model/magnet-scenes';
 import { createPaintedPattern, resamplePaintedProducer } from '../model/painted-patterns';
 import { kindOf, typeOf } from '../model/quantity';
 import { quantumSetupOverview } from '../model/quantum-setup-preset';
+import { radarScreen } from '../model/radar-scene';
 import { scalarObjectDefaults } from '../model/scalar-document';
 import type { ProbePoint } from '../model/scalar-probes';
 import { mutateAmountPercent } from '../model/scalar-remix';
@@ -601,11 +602,13 @@ function openingView(document: FieldDocument, { camera }: MainWorkspace): Openin
       ];
     }
     // The two gauges of a gas stand on its box.
-    const gauges = node.grid.solver === 'gas' && node.appearance === 'gas-box' ? 0.2 * frame.size : 0;
+    const gauges = node.grid.solver === 'gas' && node.appearance === 'gas-box' ? 0.2 * frame.size : 0,
+      // A radar's screen stands beside its air.
+      screen = node.appearance === 'radar-range' ? radarScreen * frame.size : 0;
     return [
       {
         left: frame.x - width,
-        right: frame.x + width,
+        right: frame.x + width + screen,
         top: frame.y - height - gauges,
         bottom: frame.y + height,
       },
@@ -2324,6 +2327,7 @@ export class MainController {
       grid.solver === 'city' ||
       grid.solver === 'glass' ||
       grid.solver === 'sound' ||
+      grid.solver === 'radar' ||
       (grid.solver === 'gas-dynamics' && grid.params.burstPressure > 0)
     );
   }

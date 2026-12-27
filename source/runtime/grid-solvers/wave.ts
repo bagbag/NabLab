@@ -1,3 +1,4 @@
+import emittersWgsl from '../../fields/grid-wave-emitters.wgsl?raw';
 import waveWgsl from '../../fields/grid-wave.wgsl?raw';
 import { waveSpeed, type GridDefinition } from '../../model/grid-field';
 import type { GridSolverRecord } from '../grid-webgpu';
@@ -40,7 +41,7 @@ export function waveFootprintGain(definition: GridDefinition, omega: number): nu
 }
 
 export const waveSolver: GridSolverRecord = {
-  wgsl: waveWgsl,
+  wgsl: `${waveWgsl}\n${emittersWgsl}`,
   components: 1,
   slice: waveSlice,
   // Wave's fields after the shape: (c0·dt/h)², dt, the band's rate and the mean-square EMA's weight per slice.

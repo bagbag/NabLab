@@ -5,11 +5,15 @@ import { clearEdges, viewWorldToCss, type ViewTransform } from '../model/view-tr
 import type { FieldSubmittedView } from '../runtime/field-session';
 import { BoomInstrument } from './boom-instrument';
 import { PushInstrument } from './push-instrument';
+import { RadarInstrument, RadarRings } from './radar-instrument';
 import { ThunderInstrument } from './thunder-instrument';
 
 import './air-instruments.css';
 
-type Readings = Pick<FieldSubmittedView, 'push' | 'boom' | 'stems' | 'thunder' | 'tube' | 'flight' | 'sides'>;
+type Readings = Pick<
+  FieldSubmittedView,
+  'push' | 'boom' | 'stems' | 'thunder' | 'radar' | 'tube' | 'flight' | 'sides'
+>;
 
 const degrees = 180 / Math.PI;
 
@@ -263,7 +267,7 @@ function SideInstruments({
 
 /** What is written over the picture of a gas, from the readings of the frame it shows. */
 export function AirInstruments({
-  readings: { push, boom, stems, thunder, tube, flight, sides },
+  readings: { push, boom, stems, thunder, radar, tube, flight, sides },
   grid,
   frame,
   view,
@@ -279,10 +283,12 @@ export function AirInstruments({
         {stems && <StemLabel stems={stems} view={view} />}
         {tube && <TubeInstruments tube={tube} grid={grid} frame={frame} view={view} />}
         {sides && <SideInstruments sides={sides} grid={grid} frame={frame} view={view} />}
+        {radar && <RadarRings grid={grid.grid} frame={frame} view={view} />}
         {flight && <FlightInstruments flight={flight} view={view} />}
       </svg>
       {push && <PushInstrument trace={push} />}
       {thunder && <ThunderInstrument {...thunder} />}
+      {radar && <RadarInstrument reading={radar} grid={grid.grid} frame={frame} view={view} />}
       {boom && <BoomInstrument reading={boom} />}
     </>
   );

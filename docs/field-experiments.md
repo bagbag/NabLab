@@ -1672,6 +1672,38 @@ value. There is no registry, plugin or general framework.
   - Scene (`model/nuclear-scenes.ts`): `chain-reaction`. Tests: `source/test/chain-reaction.test.ts` (k
     without edges against the formula, each slider crosses k = 1, growth by k each generation) and the click
     in `source/test/browser/main-grab.test.ts`.
+- <a id="grid-radar"></a>**Radar.** The row `radar` (`runtime/grid-solvers/radar.ts`): the wave grid's own
+  step (`fields/grid-wave.wgsl`) with an antenna as its drive (`fields/grid-radar.wgsl`) in place of the
+  emitters (`fields/grid-wave-emitters.wgsl`). Metal is the wave row's wall, which holds the wave at 0.
+  - The antenna is a row of 12 emitters half a wave apart, 2 waves above the lower edge. Each starts a little
+    later than its neighbour, so the beam leans to the side that starts last. The whole signal waits, not only
+    its phase: a pulse of 5 waves sent at 60 degrees by phase alone would smear out over the 5 waves of delay.
+  - A metal plate stands a quarter wave behind the row. It throws what goes backwards forwards in step;
+    without it the row would send the same beam to the back. Distances count from this plate.
+  - After every slice `radar_listen` writes down what each emitter feels, at the grid's own rate and one by
+    one. `runtime/radar-grid.ts` reads that back, a few frames late, and `model/radar.ts` makes the trace of
+    it: delay and sum, then the pulse itself is looked for in the sum. That file gets voltages and the
+    antenna's own measures and nothing else, so the screen cannot know the things in the picture.
+  - A new pulse empties the air first. Otherwise an echo that is late from the last one would seem near. 60 s
+    after the last pulse the grid rests (`rests`).
+  - The picture (`fields/field-radar.wgsl`) splits the wave by its slopes in time and outwards into what runs
+    away from the antenna, blue, and what runs back to it, orange. Weak waves are drawn stronger than they
+    are.
+  - The radar listens out to 55 waves. The far edge stands at 58, so what it throws back comes too late to be
+    heard, and no better edge is needed.
+  - Measured on the grid at 8 cells a wave, against what was sent: the 7-wave plate 40 waves away echoes with
+    -13.4 dB square on and -39.5 dB turned by 20 degrees. A corner of two 4-wave plates loses 4.8 dB over 25
+    degrees, a ball 6 waves wide gives -25.9 dB. Distances are right within half a wave, a pulse is 5 waves
+    long. Empty air stays below -79 dB straight ahead and below -105 dB with the beam 30 to 60 degrees to the
+    side, where it meets the side edges.
+  - The plate is 7 waves long for a reason: one of 5 waves lost only 17.6 to 20.7 dB at 20 degrees, depending
+    on how it fell on the cells, since a side lobe of its echo points back there.
+  - When it has sent, the row turns into a sheet that takes waves in, a quarter wave before its plate.
+    Otherwise each echo would leave again as a second pulse. A weak rest still does.
+  - Not to scale: a real radar looks a million waves far, this one 55. In a plane a wave thins out with the
+    distance and not with its square, so far things look stronger here than in space.
+  - Scene `grid-radar` (`model/radar-scene.ts`). Tests: `source/test/radar.test.ts` (the trace from made-up
+    voltages) and `source/test/browser/grid-radar.test.ts` (the rules above on the real grid).
 - <a id="thunder-valley"></a>**Thunder in the mountains.** The row `sound` (`runtime/grid-solvers/sound.ts`,
   `fields/grid-sound.wgsl`): sound over land in true time, 343 m in a second and 2 km a world unit.
   - The scheme is the wave row's 4-4 one, but rock is hard: no difference is taken over a cell's side to rock,

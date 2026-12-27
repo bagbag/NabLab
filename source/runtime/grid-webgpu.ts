@@ -56,6 +56,7 @@ import { brakeSolver, magnetsSolver } from './grid-solvers/magnets';
 import { poissonSolver } from './grid-solvers/poisson';
 import { quantumSolver } from './grid-solvers/quantum';
 import type { ScreenWatch } from './grid-solvers/quantum-detector';
+import { radarSolver } from './grid-solvers/radar';
 import { barkleySolver, grayScottSolver, heatSolver } from './grid-solvers/reaction-diffusion';
 import { shallowWaterSolver } from './grid-solvers/shallow-water';
 import { smoothLifeSolver } from './grid-solvers/smoothlife';
@@ -68,6 +69,7 @@ import { waveSolver } from './grid-solvers/wave';
 import { createHeatPumpAdapter, type HeatPumpPicture } from './heat-pump-grid';
 import { magnetTableBytes } from './magnet-table';
 import { createPipelineCache, programCacheLimit, type PipelineCache } from './pipeline-cache';
+import { withRadar, type RadarReading } from './radar-grid';
 import { createSandAdapter, sandKernelsOf, type SandPicture } from './sand-grid';
 import { withStorm, type StormPicture } from './storm-grid';
 import { createTowersAdapter, type TowersPicture } from './towers-grid';
@@ -77,7 +79,7 @@ import type { WebGpuContext } from './webgpu-context';
 export type GridSolverRecord = Readonly<{
   /**
    * Kernels composed after `fields/grid-common.wgsl`, `orbital.wgsl` and `emitter.wgsl`, with the bindings
-   * `grid-wave.wgsl` declares: params, the current and previous levels, pokes, the medium (one plane per medium role),
+   * `grid-wave.wgsl` and `grid-wave-emitters.wgsl` declare: params, the current and previous levels, pokes, the medium (one plane per medium role),
    * the third level, the mean-square accumulator, the status word (an atomic u32 the kernels OR on a runaway value),
    * the emitters and the slice index.
    */
@@ -334,6 +336,8 @@ function solverOf(solver: NodeSolver): GridSolverRecord {
       return chainSolver;
     case 'sound':
       return soundSolver;
+    case 'radar':
+      return radarSolver;
   }
 }
 
@@ -441,6 +445,8 @@ export type GridAdapter = {
   readonly published?: number;
   /** The strikes of a valley under thunderclouds. */
   readonly storm?: StormPicture;
+  /** What a radar has heard of its last pulse. */
+  readonly radar?: RadarReading;
   /** The charges that went off lately in a gas that has them. */
   readonly charges?: readonly Charge[];
   /** The speed the state has been brought to, for a solver that does so. */
@@ -934,7 +940,7 @@ function carrierPeriod(producer: EmitterProducer): number {
   return (2 * Math.PI) / Math.fround(emitterTiming(producer).omega);
 }
 
-/** The half-cosine over a 2.5-period switch-on, `t` after it began; `wave_fade` in grid-wave.wgsl. */
+/** The half-cosine over a 2.5-period switch-on, `t` after it began; `wave_fade` in grid-wave-emitters.wgsl. */
 function switchOn(t: number, period: number): number {
   const ramp = steadyRampPeriods * period;
   return t <= 0 ? 0 : t >= ramp ? 1 : 0.5 - 0.5 * Math.cos((Math.PI * t) / ramp);
@@ -2949,7 +2955,9 @@ export async function createGridAdapter(
   };
   return node.grid.solver === 'sound'
     ? withStorm(adapter)
-    : node.appearance === 'blast-field'
-      ? withCharges(adapter, node.frame)
-      : adapter;
+    : node.grid.solver === 'radar'
+      ? withRadar(adapter, context)
+      : node.appearance === 'blast-field'
+        ? withCharges(adapter, node.frame)
+        : adapter;
 }

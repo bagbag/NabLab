@@ -3,6 +3,7 @@ import { layerOf, on, type Look } from '../looks';
 import type { FieldObjectDefinition, GridFieldObject } from '../model/field-document';
 import type { FieldRef } from '../model/field-output';
 import { tubeLayout, tubeSolution } from '../model/gas-tube-scene';
+import { antennaUp } from '../model/radar';
 import type { ObjectAppearance } from '../model/scene-presentation';
 import { thunderMetres, thunderX, type Mountain } from '../model/thunder-scene';
 import type { ViewPoint } from '../model/view-transform';
@@ -15,6 +16,7 @@ export const airKinds = {
   'glass-tube': 'tube',
   flight: 'bullet',
   'storm-valley': 'thunder',
+  'radar-range': 'radar',
   'boom-field': 'boom',
   'shock-tube-window': 'bubble',
 } as const satisfies Partial<Record<ObjectAppearance, string>>;
@@ -31,10 +33,9 @@ export function airShown(
   look: Look,
   field: FieldRef | undefined,
 ): Readonly<{ kind: AirKind; shows: AirShows }> | undefined {
-  const kind =
-    node.grid.solver === 'gas-dynamics' || node.grid.solver === 'sound'
-      ? airKind(node.appearance)
-      : undefined;
+  const kind = ['gas-dynamics', 'sound', 'radar'].includes(node.grid.solver)
+    ? airKind(node.appearance)
+    : undefined;
   if (!kind || look.frame?.objects !== 'skins') {
     return undefined;
   }
@@ -177,6 +178,18 @@ function bubbleThings(
   };
 }
 
+/** The middle of a radar's row, the length of a wave and the number of emitters; then the grid's middle and half sizes. */
+function radarThings(
+  { grid: { params, extent } }: GridFieldObject,
+  { x, y, size }: CompositionFrame,
+): readonly Four[] {
+  const wave = params.wavelength * size;
+  return [
+    [x, y + (extent.height * size) / 2 - antennaUp * wave, wave, params.emitters],
+    [x, y, (extent.width * size) / 2, (extent.height * size) / 2],
+  ];
+}
+
 /** How a gas has run so far: scene seconds since Restart, how far it has gone and how fast, and a jet's shock and microphone on the ground. */
 export type AirRun = Readonly<{
   time: number;
@@ -200,6 +213,8 @@ export function airThings(
       return bubbleThings(grid, index, frames);
     case 'blast':
       return blastThings(grid, index, frames);
+    case 'radar':
+      return { things: radarThings(grid, frames.get(grid.id)!), ground: 1e3 };
     case 'thunder':
       throw Error('A valley takes its things from thunderPicture');
     case 'tube':

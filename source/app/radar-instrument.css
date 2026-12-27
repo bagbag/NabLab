@@ -1,0 +1,72 @@
+.main-explorer .radar-screen {
+  position: absolute;
+  z-index: 4;
+  top: var(--clear-top);
+  right: calc(var(--cover-right) + 0.5rem);
+  margin: 0;
+  padding: 0.8rem 0.85rem 0.5rem;
+  border: 1px solid rgb(214 229 238 / 16%);
+  border-radius: 0.9rem;
+  background: rgb(10 19 27);
+  color: #b3c4cd;
+  font-size: 0.9rem;
+  pointer-events: none;
+}
+
+.main-explorer .radar-screen figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  column-gap: 0.75rem;
+}
+
+.main-explorer .radar-screen output {
+  color: #fff;
+  font-size: 1.2rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.main-explorer .radar-screen svg {
+  display: block;
+  margin-top: 0.4rem;
+}
+
+.main-explorer .radar-screen line {
+  stroke: #22333f;
+}
+
+.main-explorer .radar-screen text {
+  font: 500 13px system-ui;
+  fill: #8fa3ae;
+}
+
+.main-explorer .radar-screen path {
+  fill: rgb(255 146 51 / 28%);
+  stroke: #ff9a3d;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.main-explorer .radar-screen .now {
+  stroke: #ffd9b0;
+}
+
+.main-explorer .radar-screen .deaf rect {
+  fill: rgb(74 144 255 / 14%);
+}
+
+.main-explorer .radar-screen .echo circle {
+  fill: #fff;
+}
+
+.main-explorer .radar-screen .echo text {
+  font-size: 15px;
+  font-weight: 600;
+  fill: #fff;
+}
+
+.main-explorer .air-instruments text.radar-ring {
+  fill: #7d95a3;
+}

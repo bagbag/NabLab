@@ -2654,6 +2654,27 @@
         }
       ]
     },
+    "radar": {
+      "label": "Radar",
+      "matches": ["grid:radar"],
+      "fallback": "scalar",
+      "views": [
+        {
+          "id": "echoes",
+          "label": "Echoes",
+          "hint": "Blue waves run out, orange ones come back.",
+          "default": true,
+          "look": { "layers": [], "scales": [] }
+        }
+      ],
+      "setups": [],
+      "dials": [
+        { "label": "Pulse length", "role": "@grid.params.pulse" },
+        { "label": "Emitters", "role": "@grid.params.emitters" },
+        { "label": "Speed of the waves", "role": "@grid.params.speed" }
+      ],
+      "compare": []
+    },
     "sound": {
       "label": "Sound over land",
       "matches": ["grid:sound"],

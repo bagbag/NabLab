@@ -41,6 +41,7 @@ const families = {
   brake: 'brake',
   chain: 'chain',
   sound: 'sound',
+  radar: 'radar',
   ising: 'spins',
   xy: 'spins',
 } as const satisfies Partial<Record<GridSolver, keyof typeof handoff.types>>;

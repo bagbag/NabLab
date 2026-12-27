@@ -1,0 +1,126 @@
+// The radar on the real GPU, against rules written before the first run: an echo's distance is right within half a pulse,
+// a plate square on is strong and turned by 20 degrees at most a tenth of that, a corner stays within 6 dB over 25 degrees
+// to either side, and what the grid's edges throw back is at least 20 dB weaker than an echo.
+import { afterEach, expect, test } from 'vite-plus/test';
+
+import { antennaBack, antennaUp, plateHalf } from '../../model/radar';
+import { radarScene } from '../../model/radar-scene';
+import { createGridAdapter, type GridAdapter } from '../../runtime/grid-webgpu';
+import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
+
+let context: WebGpuContext | undefined, grid: GridAdapter | undefined;
+afterEach(() => {
+  grid?.dispose();
+  context?.dispose();
+});
+
+/** Whether a place, in waves to the right of the row's middle and ahead of it, is metal. */
+type Metal = (right: number, ahead: number) => boolean;
+const degree = Math.PI / 180;
+/** A thing of metal at a place, turned. */
+const at =
+  (right: number, ahead: number, turn: number, metal: Metal): Metal =>
+  (x, y) => {
+    const [c, s] = [Math.cos(turn * degree), Math.sin(turn * degree)];
+    return metal(c * (x - right) + s * (y - ahead), c * (y - ahead) - s * (x - right));
+  };
+const thick = 0.3;
+/** The scene's own plate, which turns about its middle. */
+const scenePlate = (turn: number): Metal => {
+  const { grid: air, others } = radarScene(),
+    [metal] = others,
+    plate = metal.kind === 'group' ? metal.children.find(({ id }) => id === 'plate') : undefined;
+  if (plate?.kind !== 'field' || plate.producer.kind !== 'shape' || plate.producer.shape !== 'box') {
+    throw Error('The radar scene has no plate');
+  }
+  const wave = air.grid.params.wavelength,
+    half = plate.frame.size / wave,
+    long = half * plate.producer.aspect;
+  return at((plate.frame.x - 0.5) / wave, (1 - plate.frame.y) / wave - antennaUp, turn, (x, y) => {
+    return Math.abs(x) < long && Math.abs(y) < half;
+  });
+};
+const ball: Metal = (x, y) => Math.hypot(x, y - 3) < 3;
+/** Two plates of 4 waves at a right angle, open towards the antenna. */
+const corner = at(
+  0,
+  0,
+  -135,
+  (x, y) => (x > -thick && x < 4 && y > -thick && y < 0) || (y > -thick && y < 4 && x > -thick && x < 0),
+);
+
+async function radar() {
+  context = await createWebGpuContext();
+  const { grid: scene } = radarScene(),
+    node = { ...scene, grid: { ...scene.grid, inputs: {} } };
+  grid = await createGridAdapter(context, node, 0);
+  const [nx, ny] = grid.nodes,
+    { band, definition } = grid,
+    cells = definition.params.wavelength * definition.size,
+    target = context.device.createBuffer({ size: 16 * nx * ny, usage: ['storage'] });
+  grid.advance(0, target.gpu, 0);
+  /** What a pulse in this direction brings back. */
+  return async (metal: Metal, aim = 0) => {
+    const radar = grid!,
+      behind: Metal = (x, y) => Math.abs(x) < plateHalf && y < -antennaBack && y > -antennaBack - thick,
+      walls = Float32Array.from({ length: nx * ny }, (_, k) => {
+        const x = ((k % nx) - nx / 2 + 0.5) / cells,
+          y = (ny - band - Math.floor(k / nx) - 0.5) / cells - antennaUp;
+        return metal(x, y) || behind(x, y) ? 1 : -1;
+      });
+    context!.device.gpu.queue.writeBuffer(radar.inspect().medium, 0, walls);
+    // A click a long way off in that direction.
+    radar.poke(
+      [
+        {
+          x: 0.5 + Math.sin(aim * degree),
+          y: 1 - antennaUp * definition.params.wavelength - Math.cos(aim * degree),
+          amplitude: 1,
+        },
+      ],
+      { x: 0.5, y: 0.5, size: 1, rotation: 0 },
+    );
+    // The first advance sends it and forgets the last one.
+    for (let k = 0; k < 400 && !(k && radar.radar?.done); k++) {
+      radar.advance(0.05, target.gpu, 0);
+      await context!.device.gpu.queue.onSubmittedWorkDone();
+    }
+    expect(radar.halted).toBe(false);
+    expect(radar.radar?.done).toBe(true);
+    return radar.radar!.trace;
+  };
+}
+
+test('an echo tells how far a thing is and which way it faces', async () => {
+  const send = await radar(),
+    half = 5 / 2,
+    from = 40 + antennaBack;
+  const echo = async (metal: Metal, aim?: number) => (await send(metal, aim)).echo;
+  // To the side the beam meets an edge well within reach.
+  let loudest = -Infinity;
+  for (const aim of [0, 30, 45, 60]) {
+    const empty = await send(() => false, aim);
+    expect(empty.echo).toBeUndefined();
+    loudest = Math.max(loudest, ...empty.levels.subarray(Math.ceil(empty.deafTo / empty.step)));
+  }
+  const square = await echo(scenePlate(0)),
+    turned = await echo(scenePlate(20)),
+    round = await echo(at(0, 40, 0, ball)),
+    slanted = await echo(at(28 * Math.sin(50 * degree), 28 * Math.cos(50 * degree), -50, ball), 50),
+    corners = [];
+  for (const turn of [0, -25, -12, 12, 25]) {
+    corners.push(await echo(at(0, 42, turn, corner)));
+  }
+
+  for (const found of [square, round]) {
+    expect(Math.abs(found!.distance - from)).toBeLessThan(half / 2);
+    expect(found!.level - loudest).toBeGreaterThan(20);
+  }
+  expect(slanted!.level - loudest).toBeGreaterThan(20);
+  expect(Math.abs(slanted!.distance - 28 - antennaBack)).toBeLessThan(half / 2);
+  expect(square!.level - (turned?.level ?? -Infinity)).toBeGreaterThan(20);
+  const [straight, ...others] = corners;
+  for (const found of others) {
+    expect(straight!.level - found!.level).toBeLessThan(6);
+  }
+});
