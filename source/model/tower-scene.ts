@@ -97,13 +97,12 @@ export const towerSceneCatalogue = [
         },
         { label: 'Wind', role: '@grid.params.wind', when: wind, range: [40, 240], unit: 'km/h' },
         {
-          label: 'Bearings',
+          label: 'Bearings swing in',
           role: '@grid.params.bearings',
           when: quake,
           range: [1, 8],
           unit: 's',
           swing: true,
-          ends: ['stiff', 'soft'],
         },
         {
           label: 'Weight swings in',
