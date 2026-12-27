@@ -116,6 +116,8 @@ export default defineConfig({
         test: {
           name: 'unit',
           environment: 'node',
+          // Some models take seconds, and several times that while other work fills the CPU.
+          testTimeout: 30_000,
           include: ['test/*.test.mjs', 'test/*.test.ts'],
         },
       },
