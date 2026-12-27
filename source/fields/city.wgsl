@@ -4,10 +4,10 @@ struct City {
   stiffness: f32, dt: f32, gravity: f32, damping: f32,
   drag: f32, breaking: f32, friction: f32, rolling: f32,
   bodies: f32, side: f32, count: u32, time: f32, // bodies: how many heavy ones there are
-  pulse: vec4f, // x, y, strength, start
+  pulse: vec4f, // where the last charge went off, its strength and when, for the crumbs
   knock: vec4f, // from x, y to x, y
   hand: vec4f, // where it holds a heavy body, else the sling's middle; whether it holds one, and which
-  ball: vec4f, // that body's radius, the density of all, whether it hangs on the chain; and whether a charge still pushes
+  ball: vec4f, // that body's radius, the density of all, whether it hangs on the chain; and whether the air of a charge still pushes
   bins: vec4f, // their side, how many across and up, and the first piece of gas
   gas: vec4f, // of a charge in the ground: mass and stiffness of a piece, start (below 0 without one), the street's height
 }
@@ -34,12 +34,13 @@ struct Touch { other: u32, slide: f32, roll: f32, glue: f32, }
 @group(0) @binding(5) var<storage, read_write> forces: array<vec4f>;
 // Per piece NEAR touches with others; then the ground's with each piece and body, then each piece's with a body.
 @group(0) @binding(6) var<storage, read_write> touches: array<Touch>;
-// The first piece of each bin and the one after each piece, then what the gas pushes each piece with along x and y, then
-// what a charge in the air sees (`city_sight`).
+// The first piece of each bin and the one after each piece, then what the gas in the ground pushes each piece with along x and y.
 @group(0) @binding(7) var<storage, read_write> bins: array<atomic<u32>>;
 @group(0) @binding(8) var<storage, read_write> stirred: array<atomic<i32>>;
-// Whether a piece ran away, then the pieces of each building still in place, then what pushes and turns each body.
+// Whether a piece ran away, then the pieces of each building still in place, then what pushes and turns each body, then
+// how long the last slice of the air was.
 @group(0) @binding(9) var<storage, read_write> tally: array<atomic<u32>>;
+@group(0) @binding(10) var air: texture_2d<f32>; // city-air.wgsl
 
 const NEAR = 12u;
 const NONE = 0xffffffffu;
@@ -47,15 +48,12 @@ const FIXED = 8u;
 const GONE = 128u;
 const KNOCK = 0.55;
 // What a charge must press on a pane or a thin wall to break it across, over what its joints hold when pulled.
-const ACROSS = 8.0;
-const RING = 0.5;
+const ACROSS = 0.7;
 const GAS_RADIUS = 0.2;
 const GAS_SPEED = 60.0;
-/** The hole a charge makes for itself, and how long its gas stays hot. */
+/** The hole a charge in the ground makes for itself, and how long its gas stays hot. */
 const CHAMBER = 0.9;
 const GAS_LIFE = 3.0;
-// The pressure of the air, 101 kPa, over the density of concrete.
-const AIR = 42.0;
 const PUSHED = 6u;
 const PUSH_UNITS = 256.0;
 // The bits of 1500 squared: nothing real here moves that fast, and infinity and NaN lie above it.
@@ -175,51 +173,62 @@ fn feel(p: Piece, r: f32, m: f32, n: vec2f, over: f32, rv: vec2f, spin: f32, oth
   return Felt(-push * n + ft * vec2f(-n.y, n.x), ft * r - tr, slid, rolled, select(0.0, 1.0, sticks > 0.0));
 }
 
-/**
- * Overpressure of the charge at a place, now: a push, then a suction that is weaker and lasts longer. The suction has the
- * measured strength behind a front of this peak, and is never more than the air has (Rigby et al. 2014, equation 3).
- */
-fn pressure(p: vec2f) -> f32 {
-  let r = distance(p, city.pulse.xy);
-  let late = city.time + f32(slice.x) * city.dt - city.pulse.w - r / 340.0;
-  let last = 0.025 + r / 1500.0;
-  if (late < 0.0 || late > 4.0 * last) { return 0.0; }
-  let peak = city.pulse.z / (1.0 + r * r / 16.0);
-  if (late < last) { return peak * (1.0 - late / last) * exp(-late / last); }
-  let part = (late - last) / (3.0 * last);
-  return -min(1.2 * pow(peak, 0.55), AIR) * 6.75 * part * (1.0 - part) * (1.0 - part);
+/** The air at a place: how far its pressure is over that at rest, the wind, and by what share its density is, -1 in a wall. */
+fn air_at(p: vec2f) -> vec4f {
+  let c = vec2i(floor((p - vec2f(AIR_LEFT, 0.0)) / AIR_CELL + vec2f(0.0, AIR_GROUND)));
+  if (any(c < vec2i(0)) || any(c >= vec2i(textureDimensions(air)))) { return vec4f(0.0); }
+  return textureLoad(air, c, 0);
 }
 
-/** Where the view of the charge keeps a ring of a direction. */
-fn view_slot(ray: u32, ring: u32) -> u32 { return u32(bins_of().x * bins_of().y) + 3u * city.count + (ray % RAYS) * RINGS + ring; }
+/** How long the last slice of the air was, over one of its own. */
+fn air_pace() -> f32 { return bitcast<f32>(atomicLoad(&tally[AIR_PACE])); }
 
-/** The share of the charge that reaches a place: all of it where the way is free, little behind what still stands. */
-fn seen(p: vec2f) -> f32 {
-  let way = p - city.pulse.xy;
-  let ray = u32((atan2(way.y, way.x) / 6.2831853 + 1.0) * f32(RAYS));
-  let ring = min(u32(length(way) / RING), RINGS - 1u);
-  return 0.1 + 0.9 * exp(-0.004 * f32(atomicLoad(&bins[view_slot(ray, ring)])));
-}
-
-/**
- * What the charge presses on a face: twice as much where it bounces off, little on one that looks away. It sucks alike on
- * all, so a loose piece keeps the speed it got.
- */
-fn load(p: vec2f, out: vec2f, vel: vec2f) -> f32 {
-  let now = pressure(p);
-  if (now <= 0.0) { return now * seen(p); }
-  let way = city.pulse.xy - p;
-  let facing = dot(out, way) / max(length(way), 0.01);
+/** What the air presses on a face. Its suction acts on all sides of a loose piece alike, so that one does not feel it. */
+fn load(p: vec2f, out: vec2f, vel: vec2f, loose: bool) -> f32 {
+  let now = air_at(p + 1.2 * AIR_CELL * out).x;
   // No face is blown away faster than the wave runs.
-  let flees = clamp(1.0 + dot(vel, out) / 340.0, 0.0, 1.0);
-  return now * seen(p) * (1.0 + select(0.8, 1.0, facing > 0.0) * facing) * flees;
+  return select(now, max(now, 0.0), loose) * clamp(1.0 + dot(vel, out) / 340.0, 0.0, 1.0);
 }
 
-/** Whether the charge breaks a pane or a thin wall, which takes it on its whole side. */
+/** How the wind speeds up something this wide and heavy that it blows round. */
+fn blown_along(p: vec2f, vel: vec2f, wide: f32, m: f32) -> vec2f {
+  let wind = air_at(p);
+  let past = wind.yz - vel;
+  let k = 0.5 * AIR_DENSITY * (1.0 + wind.w) * length(past) * wide / m;
+  return k * past / (1.0 + k * city.dt);
+}
+
+/**
+ * What a pane feels of the blast that runs along the fronts of the buildings, towards the one who looks: no wall stands in
+ * its way there, so it is that of the air of the street without walls, once it has come this far.
+ */
+fn along_the_front(p: vec2f) -> f32 {
+  let r = distance(p, city.pulse.xy);
+  if (city.pulse.z == 0.0 || city.time + f32(slice.x) * city.dt < city.pulse.w + r / 420.0) { return 0.0; }
+  let away = max(r, 2.0) / pow(city.pulse.z / 1000.0, 1.0 / 3.0);
+  return 86700.0 / (away * away * away) + 350.0 / away;
+}
+
+/**
+ * How that blast speeds up the shards of a pane, away from the charge. No faster and no farther out than this, or their
+ * weight brings down the frame they fly into.
+ */
+fn blown_off(p: vec2f, vel: vec2f) -> vec2f {
+  let way = p - city.pulse.xy;
+  let r = max(length(way), 0.01);
+  if (city.time > city.pulse.w + r / 420.0 + 0.02) { return vec2f(0.0); }
+  return max(0.0, min(12.0, along_the_front(p) / 40.0) - dot(vel, way) / r) / 0.005 * way / r;
+}
+
+/** Whether the blast breaks a pane or a thin wall, which takes it on its whole side. */
 fn blows(k: u32, p: vec2f, luck: f32) -> bool {
   if (COVER[k] == 1.0) { return false; }
-  let now = abs(pressure(p));
-  return now > 0.0 && now * seen(p) * (1.0 - COVER[k]) > ACROSS * luck * PULL[k];
+  let far = 0.5 * city.side + 0.6 * AIR_CELL;
+  let most = max(
+    max(abs(air_at(p + vec2f(far, 0.0)).x), abs(air_at(p - vec2f(far, 0.0)).x)),
+    max(abs(air_at(p + vec2f(0.0, far)).x), abs(air_at(p - vec2f(0.0, far)).x)),
+  );
+  return max(most, along_the_front(p)) * (1.0 - COVER[k]) > ACROSS * luck * PULL[k];
 }
 
 fn pushed_at(i: u32) -> u32 { return u32(bins_of().x * bins_of().y) + city.count + 2u * i; }
@@ -294,14 +303,17 @@ fn city_gather(@builtin(global_invocation_id) id: vec3u) {
       touches[slot].roll = felt.roll;
       if (soil(p) || soil(q)) { touches[slot].glue = select(touch.glue, felt.glue, city.breaking > 0.0); }
     }
-    // The pulse goes over the soil: what lies deep feels only the gas of a charge in the ground.
-    if (city.ball.w > 0.0 && (!soil(p) || at.y > city.gas.w - 1.0) && pressure(at) != 0.0) {
+    if (city.ball.w > 0.0) {
       let c = cos(p.angle);
       let s = sin(p.angle);
       var sides = array(vec2f(c, s), vec2f(-s, c), vec2f(-c, -s), vec2f(s, -c));
+      var push = vec2f(0.0);
       for (var k = 0u; k < 4u; k++) {
-        if (!alive[k] && (k < 3u || at.y > 0.6 * d)) { sum -= vec3f(load(at + 0.5 * d * sides[k], sides[k], p.vel) * d * sides[k], 0.0); }
+        if (!alive[k] && (k < 3u || at.y > 0.6 * d)) { push -= load(at + r * sides[k], sides[k], p.vel, whole(p) == 0u) * 2.0 * r * sides[k]; }
       }
+      if (whole(p) == 0u) { push += m * blown_along(at, p.vel, 2.0 * r, m); }
+      sum += vec3f(push * air_pace(), 0.0);
+      if (whole(p) == 0u && COVER[kind(p)] == 0.0) { sum += vec3f(m * blown_off(at, p.vel), 0.0); }
     }
   }
   let body_slot = (NEAR + 1u) * city.count + BODIES + i;
@@ -398,8 +410,9 @@ fn move_body(i: u32) {
   if (city.ball.w > 0.0) {
     for (var k = 0; k < 8; k++) {
       let side = vec2f(cos(f32(k) * 0.7853982), sin(f32(k) * 0.7853982));
-      pull -= load(place(b) + r * side, side, b.vel) * 0.7853982 * r / m * side;
+      pull -= load(place(b) + r * side, side, b.vel, true) * 0.7853982 * r / m * side * air_pace();
     }
+    pull += blown_along(place(b), b.vel, 2.0 * r, m) * air_pace();
   }
   if (held) {
     // Quick through the air, gentle where it arrives, and too weak to push a wall in.
@@ -615,44 +628,5 @@ fn city_stir(@builtin(global_invocation_id) id: vec3u) {
       atomicAdd(&stirred[slot + 4], i32(share));
       if (kind(p) == 3u) { atomicAdd(&stirred[slot + 5], i32(share)); }
     }
-  }
-}
-
-// What a charge sees, on straight lines round it: `city_cast` lays every piece that stands or flies into the directions
-// it covers, and `city_sight` adds up from the charge outwards how many millimetres lie on the way to each ring.
-@compute @workgroup_size(256)
-fn city_dark(@builtin(global_invocation_id) id: vec3u) {
-  if (id.x < RAYS * RINGS) { atomicStore(&bins[view_slot(0u, id.x)], 0u); }
-}
-
-@compute @workgroup_size(64)
-fn city_cast(@builtin(global_invocation_id) id: vec3u) {
-  if (id.x >= city.count) { return; }
-  let p = pieces[id.x];
-  let cover = COVER[kind(p)];
-  if ((p.info & GONE) != 0u || cover == 0.0 || gas(id.x)) { return; }
-  let way = place(p) - city.pulse.xy;
-  let r = length(way);
-  let size = 2.0 * radius(p);
-  // It hides what is behind it, not its own face.
-  let ring = u32((r + 0.5 * size) / RING) + 1u;
-  if (r < 0.5 * size || ring >= RINGS) { return; }
-  let turn = f32(RAYS) / 6.2831853;
-  let middle = atan2(way.y, way.x) * turn + f32(RAYS);
-  let wide = 0.5 * size / r * turn;
-  for (var ray = floor(middle - wide); ray <= middle + wide; ray += 1.0) {
-    let part = min(ray + 1.0, middle + wide) - max(ray, middle - wide);
-    atomicAdd(&bins[view_slot(u32(ray), ring)], u32(1000.0 * cover * size * part));
-  }
-}
-
-@compute @workgroup_size(64)
-fn city_sight(@builtin(global_invocation_id) id: vec3u) {
-  if (id.x >= RAYS) { return; }
-  var through = 0u;
-  for (var ring = 0u; ring < RINGS; ring++) {
-    let slot = view_slot(id.x, ring);
-    through += atomicLoad(&bins[slot]);
-    atomicStore(&bins[slot], through);
   }
 }

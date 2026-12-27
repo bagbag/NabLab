@@ -564,7 +564,7 @@ test('a wall that stands takes most of a charge off what is behind it', async ()
     city!.dispose();
     context.dispose();
   }
-  expect(pushed[0]).toBeGreaterThan(5);
+  expect(pushed[0]).toBeGreaterThan(1);
   expect(pushed[1] / pushed[0]).toBeLessThan(0.4);
 });
 
@@ -683,4 +683,38 @@ test('what a charge breaks loose flies away from it and is not sucked back', asy
       );
   expect(flying(1)).toBeGreaterThan(2);
   expect(flying(-1)).toBeLessThan(0.5 * flying(1));
+});
+
+test('a wall on the other side of a charge sends its blast back, which pushes harder than the charge alone', async () => {
+  const pushed: number[] = [];
+  for (const echoes of [false, true]) {
+    const slab = { columns: 2, rows: 48, cell: () => 'steel' as const, chunk: () => 0 },
+      block = buildCity([
+        { left: 28, ...slab },
+        { left: echoes ? 12 : 90, ...slab, columns: 4 },
+      ]);
+    // It slides freely.
+    for (let i = 0; i < block.count; i++) {
+      if (block.fixed[i] && block.building[i] === 0) {
+        block.up[i] = -1;
+      }
+    }
+    const { run, adapter } = await open(block);
+    await run(0.02);
+    chargeAt(adapter, 21, 12);
+    let most = 0;
+    // The suction that follows takes much of it back.
+    for (let k = 0; k < 6; k++) {
+      const push = (await run(0.02)).reduce(
+        (sum, { vx, mass }, i) => sum + (block.building[i] || block.fixed[i] ? 0 : mass * vx),
+        0,
+      );
+      most = Math.max(most, push);
+    }
+    pushed.push(most);
+    city!.dispose();
+    context.dispose();
+  }
+  expect(pushed[0]).toBeGreaterThan(10);
+  expect(pushed[1] / pushed[0]).toBeGreaterThan(1.3);
 });

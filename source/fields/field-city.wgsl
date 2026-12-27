@@ -32,6 +32,7 @@ fn shaded(c: vec3f, world: vec2f) -> vec3f {
 
 struct Crumb { at: vec2f, vel: vec2f, age: f32, heat: f32, pad: vec2f, }
 @group(0) @binding(8) var<storage, read> crumbs: array<Crumb>;
+@group(0) @binding(9) var blast: texture_2d<f32>; // `look` in city-air.wgsl
 
 struct Sheet { @builtin(position) at: vec4f, @location(0) world: vec2f, }
 fn placed(world: vec2f) -> vec4f {
@@ -88,15 +89,8 @@ fn glow(world: vec2f) -> vec3f {
   if (view.pulses[0].z <= 0.0 || view.time - view.pulses[0].w > 9.0 || shows() == HEAT) { return vec3f(0.0); }
   let here = textureSampleLevel(air, smooth_clamp, (world - vec2f(DUST_LEFT, 0.0)) / (DUST_CELL * vec2f(DUST)), 0.0);
   var light = here.w * vec3f(1.0, 0.62, 0.28);
-  for (var k = 0u; k < CHARGES; k++) {
-    // The front of its pressure.
-    let front = 340.0 * (view.time - view.pulses[k].w);
-    if (view.pulses[k].z <= 0.0 || front < 0.0 || front > 400.0) { continue; }
-    let off = (distance(world, view.pulses[k].xy) - front) / (0.35 + 0.01 * front);
-    light += exp(-off * off) * 0.55 / (1.0 + front / 30.0) * vec3f(0.9, 0.95, 1.0);
-  }
-  // The other views keep of a charge only its front and a dim ball.
-  if (shows() != OWN) { return grey(light - here.w * vec3f(1.0, 0.62, 0.28)) * vec3f(0.5, 0.6, 0.8) + 0.16 * min(here.z, 1.0); }
+  // The other views keep of a charge only its front, which the air shows, and a dim ball.
+  if (shows() != OWN) { return vec3f(0.16 * min(here.z, 1.0)); }
   if (here.z > 0.02 && world.y > 0.0) {
     // Lobes too fine for the grid, which go with the air: two layers take turns, each starting afresh while unseen.
     let turn = view.time / 0.5;
@@ -132,6 +126,7 @@ fn earth(place: vec2f, deep: f32) -> vec3f {
   return mix(vec3f(0.27, 0.34, 0.13) * (0.75 + 0.5 * noise(place * vec2f(19.0, 5.0))), c, smoothstep(blade, blade + 0.05, deep));
 }
 @fragment fn sheet_fragment(sheet: Sheet) -> @location(0) vec4f {
+  if (shows() == SCHLIEREN) { return knife_edge(sheet.world, sheet.at.xy); }
   var in = sheet;
   if (in.world.y < 0.0 && view.street > 0.0) {
     // Solid rock under the soil.
@@ -313,6 +308,10 @@ fn shard_of(place: vec2f, pane: vec4f) -> vec2f {
   let rounds = rounds_of(in.stress);
   let round_step = fwidth(rounds);
   let kind = in.info.x;
+  if (shows() == SCHLIEREN) {
+    if (kind == SOIL && in.pane.z > 0.0) { discard; }
+    return SILHOUETTE;
+  }
   let own = hash(vec3f(f32(in.info.w), 5.0, 1.0));
   let loose = in.info.y == 0u;
   let u = in.local;
@@ -428,6 +427,7 @@ fn shard_of(place: vec2f, pane: vec4f) -> vec2f {
 fn heaped(world: vec2f) -> vec2f { return textureSampleLevel(heap, smooth_clamp, (world - vec2f(DUST_LEFT, 0.0)) / (DUST_CELL * vec2f(DUST)), 0.0).xy; }
 /** Fine rubble between the fallen pieces, so that a heap is solid. */
 @fragment fn heap_fragment(in: Sheet) -> @location(0) vec4f {
+  if (shows() == SCHLIEREN) { discard; }
   let mass = heaped(in.world);
   // Only where pieces lie on all sides: a leaning frame, a wall's outside or a slab in the air has none.
   var closed = 1.0;
@@ -482,6 +482,7 @@ struct Bit { @builtin(position) at: vec4f, @location(0) local: vec2f, @location(
 }
 @fragment fn crumb_fragment(in: Bit) -> @location(0) vec4f {
   if (abs(in.local.x) * in.cut.x + abs(in.local.y) * in.cut.y > 0.8) { discard; }
+  if (shows() == SCHLIEREN) { return SILHOUETTE; }
   return vec4f(in.c, 1.0);
 }
 
@@ -490,9 +491,16 @@ fn puffs(p: vec2f) -> f32 {
   return 0.5 * noise(p * 0.55) + 0.3 * noise(p * 1.35 + 17.0) + 0.2 * noise(p * 3.1 + 5.0);
 }
 @fragment fn dust_fragment(in: Sheet) -> @location(0) vec4f {
+  if (shows() == SCHLIEREN) { discard; }
   let uv = (in.world - vec2f(DUST_LEFT, 0.0)) / (DUST_CELL * vec2f(DUST));
   let here = textureSampleLevel(haze, smooth_clamp, uv, 0.0);
-  if (here.x < 0.004) { discard; }
+  // The blast bends the light of the sky: its front is a bright and a dark line.
+  let bent = clamp(0.8 * dot(textureSampleLevel(blast, smooth_clamp, uv + vec2f(0.0, AIR_GROUND / f32(DUST.y)), 0.0).xy, vec2f(-0.6, 0.8)), -0.35, 0.35);
+  let sheen = vec4f(max(bent, 0.0) * vec3f(0.75, 0.85, 1.0), max(-bent, 0.0));
+  if (here.x < 0.004) {
+    if (bent == 0.0 || shows() == HEAT) { discard; }
+    return sheen;
+  }
   // Puffs too fine for the grid, which drift with the air: two layers take turns, each starting afresh while unseen.
   let drift = 1.4 * textureSampleLevel(air, smooth_clamp, uv, 0.0).xy;
   let turn = view.time / 1.4;
@@ -511,9 +519,9 @@ fn puffs(p: vec2f) -> f32 {
     // Thin enough to see the pieces through; what is hot in it shows by its warmth.
     let warm = air_warmth(in.world);
     let cover = thick * select(0.22, 0.45 + 0.4 * warm, shows() == HEAT);
-    return vec4f(light_of(else_seen(c, 0.20 + 0.05 * puff + 0.75 * warm)) * cover, cover);
+    return vec4f(light_of(else_seen(c, 0.20 + 0.05 * puff + 0.75 * warm)) * cover, cover) + select(1.0 - cover, 0.0, shows() == HEAT) * sheen;
   }
   // No evening light reaches down a hole.
   let shade = mix(1.0, 0.4, smoothstep(0.0, 4.0, view.street - in.world.y));
-  return vec4f(light_of(c * shade + 0.25 * min(glow(in.world), vec3f(3.0))) * thick, thick);
+  return vec4f(light_of(c * shade + 0.25 * min(glow(in.world), vec3f(3.0))) * thick, thick) + (1.0 - thick) * sheen;
 }

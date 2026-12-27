@@ -25,6 +25,7 @@ import {
 } from '../model/city-block';
 import type { GridFieldObject } from '../model/field-document';
 import { gridLattice, type GridDefinition } from '../model/grid-field';
+import { cityAirConstantsWgsl, createCityAir, createCityAirKernels } from './city-air';
 import { createCityCrumbs, createCrumbKernel, crumbsPerJoint } from './city-crumbs';
 import type { GridAdapter } from './grid-webgpu';
 import type { WebGpuContext } from './webgpu-context';
@@ -41,6 +42,8 @@ export type CityPicture = Readonly<{
   air: GPUTexture;
   heap: GPUTexture;
   haze: GPUTexture;
+  /** What a charge does to the air: `look` in fields/city-air.wgsl, on cells from AIR_LEFT, AIR_GROUND of them in the ground. */
+  blast: GPUTexture;
   crumbs: GPUBuffer;
   /** Per joint what its pieces feel of it, and per piece how warm it is. */
   forces: GPUBuffer;
@@ -79,10 +82,6 @@ const near = 12,
   dustLeft = -21,
   sweeps = 14,
   paramBytes = 144,
-  /** The view of a charge: so many directions round it by so many rings of half a metre. */
-  view = [1024, 192] as const,
-  /** Seconds after which a charge pushes nothing on the street any more. */
-  pulseSeconds = 1,
   /** Sums a cell of what stirs the air: filled, its push along x and y, dust, fallen, of that brick, filled by what stops fire. */
   stirred = 7,
   /** So many charges can burn at once. */
@@ -133,20 +132,7 @@ export const cityConstantsWgsl = [
   `const CHARGES = ${burning}u;`,
 ].join('\n');
 
-const kernels = [
-  'bonds',
-  'gather',
-  'move',
-  'empty',
-  'bin',
-  'list',
-  'knock',
-  'fire',
-  'stir',
-  'dark',
-  'cast',
-  'sight',
-] as const;
+const kernels = ['bonds', 'gather', 'move', 'empty', 'bin', 'list', 'knock', 'fire', 'stir'] as const;
 const airKernels = ['carry', 'gap', 'even', 'odd', 'part', 'drift', 'shine', 'shade', 'publish'] as const;
 
 /** At size 1 a charge by hand, and what the gas of one in the ground has to give, in m⁴/s². */
@@ -169,6 +155,7 @@ async function buildCityKernels(context: WebGpuContext) {
         buffer(0, 'uniform'),
         entry(1, { buffer: { type: 'uniform', hasDynamicOffset: true, minBindingSize: 16 } }),
         ...[2, 3, 4, 5, 6, 7, 8, 9].map((k) => buffer(k, k === 3 ? 'read-only-storage' : 'storage')),
+        entry(10, { texture: {} }),
       ],
     }),
     airLayout = gpu.createBindGroupLayout({
@@ -183,6 +170,7 @@ async function buildCityKernels(context: WebGpuContext) {
         entry(7, { texture: {} }),
         entry(8, { storageTexture: { format: 'rgba16float' } }),
         buffer(9, 'storage'),
+        entry(10, { texture: {} }),
       ],
     }),
     outputLayout = gpu.createBindGroupLayout({ entries: [buffer(0, 'storage')] });
@@ -209,14 +197,13 @@ async function buildCityKernels(context: WebGpuContext) {
       ),
     ) as Record<Name, GPUComputePipeline>;
   };
-  const [city, air, crumbs] = await Promise.all([
-    pipelines(kernels, 'city', `const RAYS = ${view[0]}u;\nconst RINGS = ${view[1]}u;\n${cityWgsl}`, [
-      layout,
-    ]),
-    pipelines(airKernels, 'dust', dustWgsl, [airLayout, outputLayout]),
+  const [city, air, crumbs, gas] = await Promise.all([
+    pipelines(kernels, 'city', `${cityAirConstantsWgsl}\n${cityWgsl}`, [layout]),
+    pipelines(airKernels, 'dust', `${cityAirConstantsWgsl}\n${dustWgsl}`, [airLayout, outputLayout]),
     createCrumbKernel(context, cityConstantsWgsl),
+    createCityAirKernels(context, cityConstantsWgsl),
   ]);
-  return { layout, airLayout, outputLayout, city, air, crumbs };
+  return { layout, airLayout, outputLayout, city, air, crumbs, gas };
 }
 type CityKernels = Awaited<ReturnType<typeof buildCityKernels>>;
 
@@ -237,7 +224,13 @@ export function cityKernelsOf(context: WebGpuContext) {
 }
 
 /** Everything that depends on the buildings: their pieces at rest, how they are joined, and what acts on them. */
-function createCityState(gpu: GPUDevice, set: CityKernels, block: CityBlock, uniforms: Uniforms) {
+function createCityState(
+  gpu: GPUDevice,
+  set: CityKernels,
+  block: CityBlock,
+  uniforms: Uniforms,
+  wind: GPUTextureView,
+) {
   const n = block.count,
     // Bins a little wider than two pieces that touch, over the ground a piece can reach.
     cell = Math.max(1.3 * block.side, block.ground ? soilGrain + 0.3 * block.side : 0),
@@ -314,11 +307,12 @@ function createCityState(gpu: GPUDevice, set: CityKernels, block: CityBlock, uni
           bonds,
           forces,
           touches,
-          // The bins with the piece after each, the push of the gas on each, then the view of the charge.
-          buffer(4 * (bins[0] * bins[1] + 3 * n + view[0] * view[1])),
+          // The bins with the piece after each, then the push of the gas in the ground on each.
+          buffer(4 * (bins[0] * bins[1] + 3 * n)),
           uniforms.stirred,
           uniforms.tally,
         ].map((item, k) => ({ binding: k + 2, resource: { buffer: item } })),
+        { binding: 10, resource: wind },
       ],
     });
   return {
@@ -338,11 +332,7 @@ function createCityState(gpu: GPUDevice, set: CityKernels, block: CityBlock, uni
       pass.dispatchWorkgroups(
         name === 'empty'
           ? Math.ceil((bins[0] * bins[1]) / 256)
-          : name === 'dark'
-            ? (view[0] * view[1]) / 256
-            : name === 'sight'
-              ? view[0] / 64
-              : Math.ceil((name === 'bonds' ? 2 * n : n + cityBodies) / 64),
+          : Math.ceil((name === 'bonds' ? 2 * n : n + cityBodies) / 64),
       );
     },
     keep(encoder: GPUCommandEncoder) {
@@ -392,9 +382,9 @@ export async function createCityAdapter(
     // Scene seconds since Restart, which `pace` does not slow.
     since = 0,
     rewinding = false,
+    // Whether the air has yet to come to rest after a charge.
+    blew = false,
     charge: CityCharge | undefined,
-    // The one whose view is worked out.
-    seen: CityCharge | undefined,
     fires: readonly CityCharge[] = [],
     knocks: (readonly number[])[] = [],
     // The last one in the ground, whose gas does the pushing, and whether that still has to be laid.
@@ -429,7 +419,7 @@ export async function createCityAdapter(
       params: own(gpu.createBuffer({ size: paramBytes, usage: 0x40 | 0x08 })),
       slots: own(gpu.createBuffer({ size: slotStride * slotsPerSubmit, usage: 0x40 | 0x08 })),
       stirred: own(gpu.createBuffer({ size: stirred * dust[0] * dust[1], usage: 0x80 | 0x08 })),
-      tally: own(gpu.createBuffer({ size: readBytes + 12 * cityBodies, usage: 0x80 | 0x08 | 0x04 })),
+      tally: own(gpu.createBuffer({ size: readBytes + 12 * cityBodies + 4, usage: 0x80 | 0x08 | 0x04 })),
     },
     staging = own(gpu.createBuffer({ size: readBytes + 32, usage: 0x01 | 0x08 })),
     airParams = own(gpu.createBuffer({ size: 32 + 16 * burning, usage: 0x40 | 0x08 })),
@@ -445,6 +435,7 @@ export async function createCityAdapter(
     hazeViews = hazes.map((item) => item.createView()),
     rays = own(gpu.createBuffer({ size: 16 * dust[0] * dust[1], usage: 0x80 })),
     sampler = gpu.createSampler({ magFilter: 'linear', minFilter: 'linear' }),
+    wind = createCityAir(gpu, set.gas, uniforms.tally),
     airGroups = [0, 1].map((k) =>
       gpu.createBindGroup({
         layout: set.airLayout,
@@ -459,6 +450,7 @@ export async function createCityAdapter(
           { binding: 7, resource: hazeViews[k] },
           { binding: 8, resource: hazeViews[1 - k] },
           { binding: 9, resource: { buffer: rays } },
+          { binding: 10, resource: wind.wind },
         ],
       }),
     );
@@ -468,7 +460,13 @@ export async function createCityAdapter(
   }
   const slotSpeeds = new Float32Array(slotWords.buffer);
   gpu.queue.writeBuffer(uniforms.slots, 0, slotWords);
-  let state = createCityState(gpu, set, blocks(node.grid), uniforms);
+  const build = (definition: GridDefinition) => {
+    const block = blocks(definition),
+      made = createCityState(gpu, set, block, uniforms, wind.wind);
+    wind.bind(made.pieces, block, made.slice);
+    return made;
+  };
+  let state = build(node.grid);
   const crumbsOf = ({ pieces, fixtures, bonds, block }: typeof state) =>
     createCityCrumbs(gpu, set.crumbs, block.count, {
       params: uniforms.params,
@@ -504,8 +502,8 @@ export async function createCityAdapter(
       y: (nodes()[1] * cellMetres()) / 2 - cityView.ground - (c * dy - s * dx) * metres,
     };
   };
-  /** Whether a charge still pushes on something. */
-  const pushes = () => state.settled && charge !== undefined && time < charge.start + pulseSeconds;
+  /** Whether the air of a charge still pushes on something. */
+  const pushes = () => state.settled && wind.moves(time);
   const write = (settling: boolean) => {
     const bytes = new ArrayBuffer(paramBytes),
       f = new Float32Array(bytes),
@@ -596,6 +594,7 @@ export async function createCityAdapter(
     rewinding = true;
     charge = undefined;
     buried = undefined;
+    wind.forget();
   };
   begin();
   /** Submits `slices` slices; the last encoder is left to the caller. */
@@ -633,22 +632,22 @@ export async function createCityAdapter(
           quake = undefined;
         }
       }
+      const blowing = pushes();
+      if (blowing) {
+        wind.prepare(time);
+      }
       const pass = encoder.beginComputePass({
         timestampWrites: context.profiling.timestampWrites(encoder, 'grid.steps'),
       });
       for (let k = 0; k < some; k++) {
         const due = state.taken % rebuild === 0;
-        // Before the first push of a new charge too, or it would use the view of the last one.
-        if (pushes() && (due || seen !== charge)) {
-          state.run(pass, 'dark', k);
-          state.run(pass, 'cast', k);
-          state.run(pass, 'sight', k);
-          seen = charge;
-        }
         if (due) {
           state.run(pass, 'empty', k);
           state.run(pass, 'bin', k);
           state.run(pass, 'list', k);
+        }
+        if (blowing) {
+          wind.run(pass, state.taken);
         }
         state.run(pass, 'bonds', k);
         state.run(pass, 'gather', k);
@@ -664,6 +663,7 @@ export async function createCityAdapter(
     encoder.clearBuffer(uniforms.stirred);
     encoder.clearBuffer(uniforms.tally);
     encoder.clearBuffer(press);
+    wind.still(encoder);
     [...views, ...hazeViews].forEach((view) =>
       encoder
         .beginRenderPass({
@@ -727,6 +727,7 @@ export async function createCityAdapter(
   };
   const setOff = ({ x, y, strength }: Omit<CityCharge, 'start'>) => {
     charge = { x, y, strength: strength * current.grid.params.strength, start: time };
+    wind.setOff(charge);
   };
   const events: Readonly<Record<string, () => void>> = {
     foot: () => setOff(street().foot),
@@ -775,6 +776,7 @@ export async function createCityAdapter(
         air: airs[0],
         heap: airs[2],
         haze: hazes[0],
+        blast: wind.look,
         crumbs: crumbs.buffer,
         forces,
         warmth: crumbs.warmth,
@@ -811,7 +813,7 @@ export async function createCityAdapter(
       ) {
         context.deferCleanup(state.free);
         context.deferCleanup(crumbs.free);
-        state = createCityState(gpu, set, blocks(next.grid), uniforms);
+        state = build(next.grid);
         crumbs = crumbsOf(state);
         begin();
       } else if (before.tool !== after.tool) {
@@ -915,6 +917,10 @@ export async function createCityAdapter(
       encoder.clearBuffer(uniforms.tally, 4, readBytes - 4);
       const pass = encoder.beginComputePass();
       state.run(pass, 'stir');
+      if (pushes()) {
+        wind.show(pass);
+        blew = true;
+      }
       const go = (
         name: (typeof airKernels)[number],
         from: number,
@@ -943,6 +949,10 @@ export async function createCityAdapter(
       go('publish', 0, ...lattice);
       pass.end();
       encoder.clearBuffer(uniforms.stirred);
+      if (blew && !pushes()) {
+        wind.still(encoder);
+        blew = false;
+      }
       const check = !reading && !halted;
       if (check) {
         encoder.copyBufferToBuffer(uniforms.tally, 0, staging, 0, readBytes);
@@ -1010,6 +1020,7 @@ export async function createCityAdapter(
       context.deferCleanup(() => {
         state.free();
         crumbs.free();
+        wind.dispose();
         owned.forEach((item) => item.destroy());
       });
     },

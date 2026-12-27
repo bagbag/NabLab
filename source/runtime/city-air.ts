@@ -1,0 +1,248 @@
+import cityAirWgsl from '../fields/city-air.wgsl?raw';
+import gridCommonWgsl from '../fields/grid-common.wgsl?raw';
+import gasDynamicsWgsl from '../fields/grid-gas-dynamics.wgsl?raw';
+import { cityBodies, cityPiece, soilEdges, type CityBlock } from '../model/city-block';
+import type { WebGpuContext } from './webgpu-context';
+
+/** Cells of the air, their side in metres, where they begin, and how many rows lie in the ground. */
+const cells = [480, 240] as const,
+  cell = 0.25,
+  left = -21,
+  inGround = 2;
+/** Air at rest, over concrete's density: density, and pressure in m²/s². */
+const rest = { density: 1.2 / 2400, pressure: 101325 / 2400 };
+/** What a charge is before it bursts: its radius in metres, its density, and its pressure over its strength. */
+const burst = { radius: 1, density: 0.01, pressure: 60 };
+/** City slices from one look at the walls to the next, and gas slices in each. */
+const wallsEvery = 2,
+  gasSlices = 3;
+/** City seconds after which the air counts as at rest again. */
+const airSeconds = 1;
+
+export const cityAirConstantsWgsl = [
+  `const AIR_CELL = ${cell};`,
+  `const AIR_LEFT = ${left}.0;`,
+  `const AIR_GROUND = ${inGround}.0;`,
+  `const SOIL_LEFT = ${soilEdges.left}.0;`,
+  `const SOIL_RIGHT = ${soilEdges.right}.0;`,
+  // Seconds: the way to the front or the back of a building over the speed of sound.
+  `const AIR_LEAVES = 0.08;`,
+  `const AIR_FASTEST = 600.0;`,
+  `const AIR_DENSITY = ${rest.density};`,
+  // The word behind the bodies' in the tally: how much of its time a gas slice took.
+  `const AIR_PACE = ${6 + 3 * cityBodies}u;`,
+].join('\n');
+
+const kernels = [
+  'gas_pace',
+  'gas_step',
+  'air_cover',
+  'air_walls',
+  'air_charge',
+  'air_show',
+  'air_look',
+] as const;
+type Kernel = (typeof kernels)[number];
+
+export async function createCityAirKernels(context: WebGpuContext, constants: string) {
+  const gpu = context.device.gpu,
+    layout = (...entries: (readonly [number, GPUBufferBindingType | object])[]) =>
+      gpu.createBindGroupLayout({
+        entries: entries.map(([binding, type]) => ({
+          binding,
+          // GPUShaderStage.COMPUTE as a number: the globals are not in this build's types.
+          visibility: 4,
+          ...(typeof type === 'string' ? { buffer: { type } } : type),
+        })),
+      }),
+    gas = layout(
+      [0, 'uniform'],
+      [1, 'storage'],
+      [4, 'read-only-storage'],
+      [5, 'storage'],
+      [6, 'storage'],
+      [7, 'storage'],
+    ),
+    // The walls are written by one kernel and read by the others, which takes layouts of their own.
+    state = layout([0, 'uniform'], [1, 'storage'], [6, 'storage']),
+    piece = layout([0, 'uniform'], [1, 'read-only-storage'], [2, 'storage']),
+    wall = layout([0, 'uniform'], [2, 'storage'], [3, 'storage']),
+    show = layout([0, 'uniform'], [5, { storageTexture: { format: 'rgba16float' } }], [6, 'storage']),
+    picture = layout(
+      [0, 'uniform'],
+      [4, { texture: {} }],
+      [7, { storageTexture: { format: 'rgba16float' } }],
+    ),
+    layouts: Record<Kernel, GPUBindGroupLayout[]> = {
+      gas_pace: [gas],
+      gas_step: [gas],
+      air_cover: [state, piece],
+      air_walls: [state, wall],
+      air_charge: [gas, show],
+      air_show: [gas, show],
+      air_look: [state, picture],
+    };
+  const made = async (side: number) => {
+    const { gpu: module } = context.device.createShader(
+      [
+        constants,
+        cityAirConstantsWgsl,
+        `const SIDE = ${side};`,
+        gridCommonWgsl,
+        gasDynamicsWgsl,
+        cityAirWgsl,
+      ].join('\n'),
+    );
+    return Object.fromEntries(
+      await Promise.all(
+        kernels.map(async (entryPoint) => [
+          entryPoint,
+          await gpu.createComputePipelineAsync({
+            layout: gpu.createPipelineLayout({ bindGroupLayouts: layouts[entryPoint] }),
+            compute: { module, entryPoint },
+          }),
+        ]),
+      ),
+    ) as Record<Kernel, GPUComputePipeline>;
+  };
+  const [coarse, fine] = await Promise.all([made(0.5), made(0.25)]);
+  return { gas, state, piece, wall, show, picture, pipelines: { 1: coarse, 2: fine } };
+}
+export type CityAirKernels = Awaited<ReturnType<typeof createCityAirKernels>>;
+
+/** The air of one street. It rests, and costs nothing, until a charge goes off. */
+export function createCityAir(gpu: GPUDevice, set: CityAirKernels, tally: GPUBuffer) {
+  const count = cells[0] * cells[1],
+    owned: (GPUBuffer | GPUTexture)[] = [],
+    buffer = (size: number, usage = 0x80 | 0x08) => {
+      const made = gpu.createBuffer({ size, usage });
+      owned.push(made);
+      return made;
+    },
+    gasParams = buffer(64, 0x40 | 0x08),
+    params = buffer(48, 0x40 | 0x08),
+    states = [buffer(16 * count), buffer(16 * count)],
+    walls = buffer(4 * count),
+    cover = buffer(4 * count),
+    haste = buffer(16),
+    status = buffer(4),
+    [shown, look] = [0, 1].map(() =>
+      gpu.createTexture({ size: [...cells], format: 'rgba16float', usage: 0x01 | 0x04 | 0x08 | 0x10 }),
+    );
+  owned.push(shown, look);
+  const view = shown.createView(),
+    lookView = look.createView(),
+    bindTo = (layout: GPUBindGroupLayout, ...items: (readonly [number, GPUBuffer | GPUTextureView])[]) =>
+      gpu.createBindGroup({
+        layout,
+        entries: items.map(([binding, item]) => ({
+          binding,
+          resource: item === view || item === lookView ? item : { buffer: item as GPUBuffer },
+        })),
+      }),
+    // From the first state to the second, and back.
+    gasGroups = states.map((state, k) =>
+      bindTo(set.gas, [0, gasParams], [1, state], [4, walls], [5, states[1 - k]], [6, haste], [7, status]),
+    ),
+    stateGroups = states.map((state) => bindTo(set.state, [0, gasParams], [1, state], [6, haste])),
+    wallGroup = bindTo(set.wall, [0, params], [2, cover], [3, walls]),
+    showGroup = bindTo(set.show, [0, params], [5, view], [6, tally]),
+    lookGroup = bindTo(set.picture, [0, params], [4, view], [7, lookView]);
+  let now = 0,
+    until = -1,
+    waiting: Readonly<{ x: number; y: number; strength: number }>[] = [],
+    due = false,
+    holeUntil = 0,
+    bound: Readonly<{ group: GPUBindGroup; count: number; split: 1 | 2; deep: number }>;
+  return {
+    /** The wind (`shown` in fields/city-air.wgsl) and what the picture shows of the air (`look`). */
+    wind: view,
+    look,
+    /** Whether it still moves, or is about to. */
+    moves: (time: number) => waiting.length > 0 || time < until,
+    setOff: (charge: Readonly<{ x: number; y: number; strength: number }>) => void waiting.push(charge),
+    /** To the pieces of a new block without the gas of a charge in its ground, and the seconds of its slices. */
+    bind(pieces: GPUBuffer, block: CityBlock, slice: number) {
+      bound = {
+        group: bindTo(set.piece, [0, params], [1, pieces], [2, cover]),
+        count: block.gas,
+        split: Math.round(cityPiece / block.side) as 1 | 2,
+        deep: block.ground,
+      };
+      const bytes = new ArrayBuffer(64);
+      new Uint32Array(bytes).set(cells);
+      new Float32Array(bytes).set([slice / gasSlices / cell, rest.density, rest.pressure, 1], 4);
+      gpu.queue.writeBuffer(gasParams, 0, bytes);
+    },
+    /** For another start: no charge waits or blows any more. */
+    forget() {
+      waiting = [];
+      until = -1;
+    },
+    /** Puts what the street and the picture see of it to rest. */
+    still(encoder: GPUCommandEncoder) {
+      for (const target of [view, lookView]) {
+        encoder
+          .beginRenderPass({
+            colorAttachments: [{ view: target, loadOp: 'clear', clearValue: [0, 0, 0, 0], storeOp: 'store' }],
+          })
+          .end();
+      }
+    },
+    /** Writes what the slices of a submit that starts at `time` read. */
+    prepare(time: number) {
+      const charge = waiting.shift();
+      due = charge !== undefined;
+      if (charge) {
+        const bytes = new ArrayBuffer(48);
+        new Float32Array(bytes).set([
+          charge.x,
+          charge.y,
+          burst.radius,
+          burst.pressure * charge.strength,
+          burst.density,
+          time < until ? 0 : 1,
+          1,
+        ]);
+        new Uint32Array(bytes)[7] = bound.count;
+        new Float32Array(bytes)[9] = bound.deep;
+        gpu.queue.writeBuffer(params, 0, bytes);
+        until = time + airSeconds;
+        holeUntil = time + 0.03;
+      } else if (time > holeUntil) {
+        gpu.queue.writeBuffer(params, 24, new Float32Array([0]));
+      }
+      gpu.queue.writeBuffer(params, 32, new Float32Array([Math.min(1, (until - time) / 0.3)]));
+    },
+    /** Once a frame, for the drawing. */
+    show(pass: GPUComputePassEncoder) {
+      pass.setPipeline(set.pipelines[bound.split].air_look);
+      pass.setBindGroup(0, stateGroups[now]);
+      pass.setBindGroup(1, lookGroup);
+      pass.dispatchWorkgroups(cells[0] / 8, cells[1] / 8);
+    },
+    /** One slice of the city, the `taken`th. */
+    run(pass: GPUComputePassEncoder, taken: number) {
+      const go = (name: Kernel, groups: readonly GPUBindGroup[], x = cells[0] / 8, y = cells[1] / 8) => {
+        pass.setPipeline(set.pipelines[bound.split][name]);
+        groups.forEach((group, k) => pass.setBindGroup(k, group));
+        pass.dispatchWorkgroups(x, y);
+      };
+      if (due || taken % wallsEvery === 0) {
+        go('air_cover', [stateGroups[now], bound.group], Math.ceil(bound.count / 64), 1);
+        go('air_walls', [stateGroups[now], wallGroup]);
+      }
+      if (due) {
+        go('air_charge', [gasGroups[now], showGroup]);
+        due = false;
+      }
+      for (let k = 0; k < gasSlices; k++) {
+        go('gas_pace', [gasGroups[now]], 1, 1);
+        go('gas_step', [gasGroups[now]]);
+        go('air_show', [gasGroups[now], showGroup]);
+        now = 1 - now;
+      }
+    },
+    dispose: () => owned.forEach((made) => made.destroy()),
+  };
+}

@@ -18,8 +18,8 @@ export type CityMaterial = Readonly<{
   /** Dust a broken joint of it sets free. */
   dusty: number;
   /**
-   * How much of a charge it keeps off what lies behind. A pane or a thin wall lies in the picture's plane: most goes
-   * past it, and breaks it on the way.
+   * How much of the picture's depth it fills. A pane or a thin wall lies in the picture's plane: a blast takes it on its
+   * whole side, and once broken it no longer closes the air.
    */
   cover: number;
 }>;
@@ -866,7 +866,10 @@ type Street = Readonly<{
   country?: true;
   /** Where its sling stands, in whole metres. */
   sling: number;
-  /** The charges at the foot of its tall building and in the air, at size 1. */
+  /**
+   * The charges at the foot of its tall building and in the air, at size 1. Within walls or under an arch the blast cannot
+   * spread, so a small one does there what takes a large one in the open.
+   */
   foot: Hit;
   air: Hit;
   /** What the one cut takes out, and how hard a charge goes with it. */
@@ -875,9 +878,10 @@ type Street = Readonly<{
 const cityWith = (frame: CityKind): Street => ({
   plans: [carPark(1), officeTower(17.5, frame), brickHouse(40), glassTower(56.5), chimney(73)],
   sling: 7,
-  foot: { x: 26.75, y: 2, strength: 1800 },
-  air: { x: 46, y: 41, strength: 6500 },
-  cut: { from: [22.25, 0.6], to: [22.25, 2.8], strength: 600 },
+  foot: { x: 26.75, y: 2, strength: 2900 },
+  air: { x: 49, y: 34, strength: 14000 },
+  // Two columns on the side of its neighbours: it topples into them, and the row goes down. With one it is a toss-up.
+  cut: { from: [31, 1.7], to: [36, 1.7], strength: 300 },
 });
 /**
  * All leave room for the ball and the stones: the tall building ends at 36 m, 4 m from the ball, and nothing else as high
@@ -896,15 +900,15 @@ export const cityStreets: readonly Street[] = [
     ],
     country: true,
     sling: 10,
-    foot: { x: 31.75, y: 1.5, strength: 6000 },
-    air: { x: 58, y: 24, strength: 4000 },
+    foot: { x: 31.75, y: 1.5, strength: 150 },
+    air: { x: 58, y: 19, strength: 6000 },
     // The keystones of the middle arch.
     cut: { from: [58.5, 15], to: [60.5, 15], strength: 600 },
   },
   {
     plans: [hall(7), smokestack(32, 84), silos(42.5, 3), coolingTower(56.5), smokestack(73, 68)],
     sling: 6,
-    foot: { x: 64, y: 1, strength: 8000 },
+    foot: { x: 64, y: 1, strength: 700 },
     air: { x: 50, y: 26, strength: 5000 },
     // A notch in the tall chimney, which then falls to that side.
     cut: { from: [34.3, 1.5], to: [37, 1.5], strength: 200 },
@@ -913,7 +917,7 @@ export const cityStreets: readonly Street[] = [
     plans: [slabHouse(3, 5), slabHouse(11, 6), slabHouse(19, 7), stemTower(27), linkedTowers(53.5)],
     sling: 9,
     foot: { x: 34, y: 1.5, strength: 7000 },
-    air: { x: 46, y: 38, strength: 5000 },
+    air: { x: 46, y: 38, strength: 15000 },
     // Half the stem and more, so the tower falls across the thin blocks.
     cut: { from: [30, 1.5], to: [31.9, 1.5], strength: 300 },
   },
@@ -921,8 +925,8 @@ export const cityStreets: readonly Street[] = [
     plans: [rampart(7, 36, 'left', 24, 1.6), keep(25.5), gatehouse(42), rampart(60, 36, 'right', 40, 2.9)],
     country: true,
     sling: 6,
-    foot: { x: 30.75, y: 1.5, strength: 6000 },
-    air: { x: 44, y: 30, strength: 9000 },
+    foot: { x: 30.75, y: 1.5, strength: 220 },
+    air: { x: 40, y: 14, strength: 6000 },
     // The keep's foot on the side of the gate.
     cut: { from: [31.5, 1.5], to: [35.2, 1.5], strength: 500 },
   },

@@ -127,6 +127,7 @@ struct Rig {
   }
   let cover = clamp(0.5 - off / in.shape.z, 0.0, 1.0);
   if (cover == 0.0) { discard; }
+  if (shows() == SCHLIEREN) { return SILHOUETTE * cover; }
   // Low sun from the left, as on the pieces.
   let side = in.local.x * in.along + in.local.y * vec2f(-in.along.y, in.along.x);
   let across = in.local.y / in.shape.y * vec2f(-in.along.y, in.along.x);

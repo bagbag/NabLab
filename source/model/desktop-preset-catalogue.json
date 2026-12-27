@@ -2767,6 +2767,12 @@
           "look": { "layers": [], "frame": { "skinView": "heat" } }
         },
         {
+          "id": "schlieren",
+          "label": "Schlieren",
+          "hint": "The blast in the air, bouncing from wall to wall.",
+          "look": { "layers": [], "frame": { "skinView": "schlieren" } }
+        },
+        {
           "id": "dust",
           "label": "Dust",
           "hint": "Only the dust: the brighter, the thicker.",

@@ -77,6 +77,10 @@
   background: linear-gradient(to right, #1a9eff, #80858c, #ff801a);
 }
 
+.main-explorer .city-legend[data-shown='schlieren'] i {
+  background: linear-gradient(to right, #1a1a1a, #bbb, #fff);
+}
+
 .main-explorer .city-legend[data-shown='heat'] i {
   background: linear-gradient(to right, #1b0c41, #781c6d, #bc3754, #ed6925, #fbb61a, #fcffa4);
 }

@@ -1184,11 +1184,12 @@ value. There is no registry, plugin or general framework.
   streets of up to five invented buildings (`model/city-block.ts`) seen from the side. Its state is pieces,
   not nodes, so it has an adapter of its own beside `createGridAdapter`; the grid only publishes the dust.
   - `street` picks one of `cityStreets`: a city, the same with a steel tower, an old town, a factory, a
-    skyline and a castle. Each has its own place for the charge at the foot and its own one cut: a column of
-    the city's tower, which would stand without it but not the small charge that goes with the cut; the
-    keystones of the middle arch, after which its neighbours push the piers over; a notch in the tall chimney,
-    which falls across the silos; most of the stem of the skyline's tower, which falls across the thin blocks;
-    the foot of the keep, which falls on the gate.
+    skyline and a castle. Each has its own place for the charge at the foot and its own one cut: two columns
+    of the city's tower on the side of its neighbours, so that it topples into them and the row goes down on
+    every try (with one column it is a toss-up, as the touches add up in no fixed order); the keystones of the
+    middle arch, after which its neighbours push the piers over; a notch in the tall chimney, which falls
+    across the silos; most of the stem of the skyline's tower, which falls across the thin blocks; the foot of
+    the keep, which falls on the gate.
   - The crane stands past the end of every street, at 78 m, and reaches over it. The ball hangs 4 m beside the
     tall building, which ends at 36 m; nothing else as high as the ball stands within 10 m of it. Each street
     has its own free metre for the mast of the sling (`sling`); in the city that is the open car park.
@@ -1215,20 +1216,25 @@ value. There is no registry, plugin or general framework.
   - The street stands until something is done to it, also after Replay. A charge goes off by a click or by the
     buttons Foot, One cut (with a small charge) and Air, the earthquake by its own; each can be pressed again.
     They are events (`trigger`), not settings. Each of the `cityStreets` holds its own places.
-  - A charge is a pressure pulse that falls off with distance and presses on open faces by what they can see:
-    twice as much on one that looks straight at it, a fifth on one that looks away, and a tenth behind a metre
-    of what still stands. `city_sight` works that out every eight slices while the pulse lasts, on 1024
-    straight lines round the charge with a ring every half metre, from all pieces and nothing about buildings.
-    Glass hides nothing and an infill panel little (`cover`). Both lie in the picture's plane, so the pulse
-    takes them on their whole side and breaks them, which opens a room to it. A face that already flees at the
-    speed of sound is not pushed further. The pulse does not flow round corners, lasts no longer in a closed
-    room, does not bounce off the ground and does not push the air, so it does not move the drawn dust either.
-  - After the push comes a suction three times as long. Its strength behind a front of a given peak is a fit
-    to the measured one and at most the pressure of the air: 1.8 P^0.55 kPa up to 101, from equation 3 of
-    [Rigby et al. 2014](https://eprints.whiterose.ac.uk/id/eprint/78295/) with the peaks of a charge on the
-    ground by Swisdak 1994; its shape is equation 12. It does not double where the push bounces off. It pulls
-    alike on every side of a loose piece, which therefore flies on, and pulls on a wall that hides its own
-    back. The simple formula for both, (1 − x)e^(−x), took back all it had given and drew the rubble in.
+  - A charge is a disc of hot dense gas in the air of the street (`runtime/city-air.ts`,
+    `fields/city-air.wgsl`): 480 by 240 cells of 0.25 m that run the kernels of `gas-dynamics` as they are,
+    three slices to one of the pieces, for one city second after a charge. Before and after that the air costs
+    nothing. What stands and lies, soil too, fills the cells it covers by more than half, renewed every other
+    slice; a pane or an infill panel does so until it breaks, and a cell that opens holds air at rest, or
+    every broken pane would add a push. Each free side of a piece feels the pressure before it, so echoes,
+    shelter, corners and suction are the gas's own. Loose pieces feel the wind too, but not the suction, which
+    acts on all their sides alike: they fly on, while a wall that hides its own back is pulled. Walls push
+    back on the air only by standing in it, not by moving, and no side is pushed as if it fled faster than
+    sound. A charge in the ground pushes with its own gas and leaves this air alone.
+  - The picture is a slice and a blast is round, so the air thins by a further 1/r from the last charge, which
+    is exact in the open: 8 m from a charge the peak is within 5 % of Sedov's round blast. Echoes of it are an
+    approximation, and so are two charges at once. What is pent up leaks to the front and the back in 0.08 s.
+    Windows face the viewer, and no wall stands before them there, so panes also feel the peak of the open air
+    (`along_the_front`), fitted to this solver's. It throws their shards up to 12 m/s away from the charge;
+    thrown faster or from farther away, their weight brings down the frame they fly into. In the first 10 ms
+    the gas falls a few milliseconds behind, as its slices are cut short near a charge; the push is cut by as
+    much. What is left of the fire takes in air until sound is no faster than 600 m/s in it, or all the air
+    would wait for it.
   - What stands ready is a setting (`tool`): charges, the wrecking ball, stones or the ground. The card shows
     the buttons that go with it, and the ball and the earthquake open at Time 0.7, as they take longer to do
     something.
@@ -1272,7 +1278,8 @@ value. There is no registry, plugin or general framework.
     a metre; orange is speed away from home, blue back to it. Crumbs and dust stay where they are. Soil keeps
     its own colours, so its scene has no Heat. Heat shows the fire's air and `warmth`, which each piece takes
     from the fire and the light at its sides and from bending steel; the still temperatures are made up.
-    Corners average the pieces that still hold together, so no seam shows.
+    Corners average the pieces that still hold together, so no seam shows. Schlieren shows `look` of
+    `fields/city-air.wgsl` in the style of Blast wave; once the air rests it is an even grey.
   - Crumbs and sparks (`fields/city-crumbs.wgsl`, `runtime/city-crumbs.ts`) are only drawn. Each joint throws
     up to two when it breaks, and most cracks in glass none; they fall, drift with the air and bounce off the
     street, the soil and the rubble, but not off each other or standing walls, and the city does not feel

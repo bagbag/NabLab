@@ -1,10 +1,13 @@
 // What else the street can show in place of its own colours (`skinViews` in looks.ts): the forces in the pieces as light
-// through a loaded plastic model between crossed filters, how they move from where they were built, and warmth. Part of
-// field-city.wgsl, whose pieces and light it shares.
+// through a loaded plastic model between crossed filters, how they move from where they were built, warmth, and what a charge does to
+// the air. Part of field-city.wgsl, whose pieces and light it shares.
 const OWN = 0u;
 const FORCES = 1u;
 const MOVEMENT = 2u;
 const HEAT = 3u;
+const SCHLIEREN = 4u;
+/** All that stands before the light of a schlieren picture. */
+const SILHOUETTE = vec4f(0.004, 0.004, 0.004, 1.0);
 fn shows() -> u32 { return u32(view.look.x); }
 
 /** Per joint what the pieces feel of it, as the solver left it (`city_bonds` in fields/city.wgsl). */
@@ -157,6 +160,16 @@ fn else_seen(c: vec3f, warm: f32) -> vec3f {
     case HEAT: { return palette(warm); }
     default: { return vec3f(0.16, 0.18, 0.22) * min(1.6 * grey(c), 1.2); }
   }
+}
+/** The air as a camera with a knife edge sees it, as in Blast wave (`air_knife` in field-air.wgsl). */
+fn knife_edge(world: vec2f, pixel: vec2f) -> vec4f {
+  if (world.y < 0.0 || (world.y < view.street && (world.x < view.gas.z || world.x > view.gas.w))) { return SILHOUETTE; }
+  let uv = (world - vec2f(DUST_LEFT, -AIR_GROUND * DUST_CELL)) / (DUST_CELL * vec2f(DUST));
+  let across = dot(textureSampleLevel(blast, smooth_clamp, uv, 0.0).xy, vec2f(-0.86, 0.5));
+  let tone = 0.55 + 0.45 * across / (0.018 + abs(across));
+  let grain = 0.03 * (hash(vec3f(floor(pixel), 1.0)) - 0.5);
+  let corner = pixel / view.raster - 0.5;
+  return vec4f(vec3f(pow(max(tone + grain, 0.0), 2.2) * (0.62 - 0.55 * dot(corner, corner))), 1.0);
 }
 /** Warmth of the air at a place, from a charge's fire down to its last smoke. */
 fn air_warmth(world: vec2f) -> f32 {

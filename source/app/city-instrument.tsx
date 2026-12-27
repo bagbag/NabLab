@@ -20,6 +20,7 @@ const legends: Readonly<Record<SkinView, readonly [name: string, from: string, t
   forces: ['Load', 'none', 'high'],
   movement: ['Movement ×20', 'back', 'out'],
   heat: ['Warmth', 'cool', 'fire'],
+  schlieren: ['Air to the left', 'thinner', 'denser'],
 };
 
 /** How much of each building still stands, and of all of them; below it what the colours of the view on say. */

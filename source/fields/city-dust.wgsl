@@ -14,6 +14,8 @@ struct Air { dt: f32, offset: u32, nodes: vec2u, scale: f32, ground: f32, time: 
 @group(0) @binding(8) var haze_to: texture_storage_2d<rgba16float, write>;
 // Per cell the dust on the way of four rays of light.
 @group(0) @binding(9) var<storage, read_write> rays: array<f32>;
+// What a charge does to the air: pressure, wind and density (city-air.wgsl), on the same cells but AIR_GROUND rows lower.
+@group(0) @binding(10) var blast: texture_2d<f32>;
 @group(1) @binding(0) var<storage, read_write> outputs: array<f32>;
 
 fn at(c: vec2i) -> i32 { return c.y * DUST.x + c.x; }
@@ -282,7 +284,8 @@ fn dust_drift(@builtin(global_invocation_id) id: vec3u) {
   let size = vec2f(DUST);
   let step = air.dt / DUST_CELL;
   let half_way = textureSampleLevel(source, smooth_clamp, (vec2f(c) + 0.5 - 0.5 * step * flow(c)) / size, 0.0).xy;
-  let back = vec2f(c) + 0.5 - step * half_way;
+  let wind = textureSampleLevel(blast, smooth_clamp, (vec2f(c) + 0.5 + vec2f(0.0, AIR_GROUND)) / size, 0.0).yz;
+  let back = vec2f(c) + 0.5 - step * (half_way + wind);
   var dust = textureSampleLevel(haze, smooth_clamp, (back + vec2f(0.0, 0.35 * step)) / size, 0.0).x * exp(-air.dt * 0.03);
   if (back.x < 0.0 || back.x > size.x || back.y > size.y) { dust = 0.0; }
   let p = (vec2f(c) + 0.5) * DUST_CELL / STIR_CELL - 0.5;

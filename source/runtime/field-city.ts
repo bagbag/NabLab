@@ -5,6 +5,7 @@ import { skinViews, type SkinView } from '../looks';
 import { cityBodies, cityView, soilEdges } from '../model/city-block';
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import { fieldPalette } from '../palettes';
+import { cityAirConstantsWgsl } from './city-air';
 import { crumbsPerJoint } from './city-crumbs';
 import { cityConstantsWgsl, type CityPicture } from './city-grid';
 import { composeSceneFormat } from './field-compose';
@@ -40,6 +41,7 @@ export async function createFieldCity(shared: WebGpuContext) {
     module = shared.device.createShader(
       [
         cityConstantsWgsl,
+        cityAirConstantsWgsl,
         `const THERMAL_STEPS = ${thermalSteps}.0;`,
         `const THERMAL = array<vec3f, ${thermalSteps}>(${thermal.join(', ')});`,
         cityWgsl,
@@ -60,6 +62,7 @@ export async function createFieldCity(shared: WebGpuContext) {
         { binding: 5, visibility: 3, sampler: {} },
         { binding: 6, visibility: 2, texture: {} },
         { binding: 7, visibility: 3, texture: {} },
+        { binding: 9, visibility: 2, texture: {} },
       ],
     }),
     pipeline = (name: string, topology: GPUPrimitiveTopology, vertex = name, blend?: GPUBlendState) =>
@@ -153,6 +156,7 @@ export async function createFieldCity(shared: WebGpuContext) {
               { binding: 8, resource: { buffer: city.crumbs } },
               { binding: 10, resource: { buffer: city.forces } },
               { binding: 11, resource: { buffer: city.warmth } },
+              { binding: 9, resource: city.blast.createView() },
             ],
           }),
         };
