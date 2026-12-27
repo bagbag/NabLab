@@ -84,7 +84,7 @@ export function withStorm(grid: GridAdapter): GridAdapter {
         far = at[0] + side * between(300, 1800);
       places.push([
         Math.abs(far) > 1700 ? at[0] - Math.sign(far) * between(300, 1200) : far,
-        Math.random() < 0.3 ? 1600 + 200 * Math.random() : 200,
+        inCloud(at) || Math.random() < 0.3 ? 1600 + 200 * Math.random() : 200,
       ]);
     }
     if (stock.length < places.reduce((sum, place) => sum + needs(place), 0)) {

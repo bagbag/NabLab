@@ -27,8 +27,8 @@ export type FieldAir = Readonly<{
 }>;
 
 /**
- * Per picture its shader, and the entries that draw what stands still behind the gas, the light the gas gives off and the
- * gas itself, over which the picture then draws what is sharp.
+ * Per picture its shader, and the entries that draw what stands still behind the gas, the light the gas gives off (for
+ * thunder how strong the sound is all around) and the gas itself, over which the picture then draws what is sharp.
  */
 const pictures: Readonly<
   Record<
@@ -50,7 +50,13 @@ const pictures: Readonly<
   },
   tube: { wgsl: tubeWgsl, backdrop: 'tube_backdrop' },
   bullet: { wgsl: bulletWgsl, air: 'bullet_air' },
-  thunder: { wgsl: thunderWgsl, gather: 'thunder_gather', backdrop: 'thunder_backdrop', air: 'thunder_air' },
+  thunder: {
+    wgsl: thunderWgsl,
+    gather: 'thunder_gather',
+    backdrop: 'thunder_backdrop',
+    light: ['thunder_tiles', 'thunder_around'],
+    air: 'thunder_air',
+  },
   boom: { wgsl: boomWgsl, air: 'boom_air' },
   bubble: { wgsl: bubbleWgsl, air: 'bubble_air' },
 };

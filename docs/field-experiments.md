@@ -985,8 +985,8 @@ value. There is no registry, plugin or general framework.
     the microphone says so. Each bang on its chart is heard when its shock passes the microphone
     (`model/boom-sound.ts`, worked out in the sound worker): the gauge forecasts it from the shocks along the
     ground, since a sound takes half a second to work out, and corrects the time until just before. The two
-    bangs lie 1.5 s apart at Mach 1.6, as in the picture and not as in life (0.09 s); each has its natural tone.
-    It is made as of a jet 7 km up, because the picture's, 48 m up, would hurt.
+    bangs lie 1.5 s apart at Mach 1.6, as in the picture and not as in life (0.09 s); each has its natural
+    tone. It is made as of a jet 7 km up, because the picture's, 48 m up, would hurt.
   - Scene `grid-gas-shock-bubble` (Shock and bubble, `gas-bubble-scene.ts`): a shock down a tube over three
     bubbles, again every 7 s and soon after a changed slider. A moved ring blows a bubble as large as it at
     once. The solver knows one gas, so a bubble is hot or cold air at the pressure around it, 0.14 to 5 times
@@ -1006,11 +1006,10 @@ value. There is no registry, plugin or general framework.
     and hot gas glows by its temperature, from white through red to smoke. The front and its echo from the
     ground join into a Mach stem, which is named at its foot while it stands clear (`runtime/mach-stem.ts`). A
     chart follows the pressure at the house (`runtime/push-gauge.ts`). The Schlieren, Mach and Pressure
-    buttons draw those outputs.
-    Each charge is heard at the house when its front gets there (`runtime/blast-charges.ts`, which foretells
-    the time from a fit to the running scene, since a sound takes a second to work out; its front alone comes
-    in a quarter of that). `model/blast-sound.ts` makes it and `model/surroundings.ts` what trees and hills
-    throw back. The wall delays it but does not yet dull it.
+    buttons draw those outputs. Each charge is heard at the house when its front gets there
+    (`runtime/blast-charges.ts`, which foretells the time from a fit to the running scene, since a sound takes
+    a second to work out; its front alone comes in a quarter of that). `model/blast-sound.ts` makes it and
+    `model/surroundings.ts` what trees and hills throw back. The wall delays it but does not yet dull it.
   - Tests: `gas-blast-wave.test.ts`: the Mach stem, the front's radius against the point explosion solution,
     and charges set off through each other. `source/test/browser/grid-gas-dynamics.test.ts`: Sod at 400 cells
     against the exact Riemann solution (normalized L1 error, sum |ρ − ρ_exact| over sum ρ_exact at t = 0.2),
@@ -1449,8 +1448,9 @@ value. There is no registry, plugin or general framework.
     (`runtime/storm-grid.ts`): under 1300 m the bolt comes out of the cloud, passes through the clicked point
     and ends at the land, above it the flash stays in the clouds. Bolts grow by the Lightning strike scene's
     rule in a worker (`model/bolt.ts`), a few ahead; `model/strike.ts` brings them to their place and adds the
-    channels in the cloud, the strokes and short sparks from the ground. A flash hits 1.6 places on average,
-    and strokes follow each other after some 60 ms. "Same strike again" repeats all of it.
+    channels in the cloud, the strokes and short sparks from the ground. A flash to the ground hits 1.6 places
+    on average, more flashes after one in the clouds stay there too, and strokes follow each other after some
+    60 ms. "Same strike again" repeats all of it.
   - All strikes push the one air: a strike adds its pulse and stops nothing. The picture shows four bolts at
     once, one more replaces the oldest; eight sound at once.
   - The whole bolt pushes at once with a pulse whose mean is 0. That hides most of the wake that sound has in
@@ -1460,7 +1460,9 @@ value. There is no registry, plugin or general framework.
     The cliffs are drawn into smooth slopes by `carve` (`model/thunder-scene.ts`), which the shader repeats: a
     slope under 45° would throw every front up into the sky.
   - `fields/field-thunder.wgsl` draws the change of pressure, compressed, so it shows fronts and not loudness.
-    The part of the bolt heard at this moment glows: its distance to the listener is the way sound has gone.
+    Where the sound within some 100 m has gone to and fro so often that it fills the air evenly, it fades: a
+    few fronts have a far higher fourth power of the change than waves from everywhere. The part of the bolt
+    heard at this moment glows: its distance to the listener is the way sound has gone.
   - `ThunderPlaces` holds bolt, mountains and listener in metres for the sound to read as well.
   - The sound is `thunder` (`model/thunder.ts`): an N-shaped pulse from every half metre of channel over every
     way to the house, straight, off one 12 m patch of rock, and off two of them on different slopes. The

@@ -58,6 +58,39 @@ fn thunder_flash() -> f32 {
 fn thunder_seen(change: f32) -> f32 {
   return change * change / (change * change + 0.03);
 }
+// The sound some 100 m around, first by tiles of 32 cells: the mean of the change to the second and to the fourth power, and
+// the share of air.
+@fragment
+fn thunder_tiles(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
+  var sum = vec3f(0.0);
+  for (var k = 0u; k < 64u; k++) {
+    let cell = 32.0 * floor(pixel.xy) + 4.0 * vec2f(vec2u(k % 8u, k / 8u)) + 2.0;
+    let state = textureSampleLevel(airState, airLinear, cell / vec2f(air.x.w, air.y.w), 0.0);
+    let square = min(state.x * state.x, 50.0);
+    sum += select(vec3f(square, square * square, 1.0), vec3f(0.0), state.w < 0.0);
+  }
+  return vec4f(sum / 64.0, 1.0);
+}
+// Its mean square, and from 0 to 1 whether it is a few fronts or fills the air evenly, as it does once it has gone to and
+// fro many times: waves from everywhere have a fourth power about twice the square of their second, fronts far more.
+@fragment
+fn thunder_around(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
+  let last = vec2i(textureDimensions(airState)) - 1;
+  var sum = vec3f(0.0, 0.0, 1e-3);
+  for (var k = 0; k < 25; k++) {
+    let off = vec2i(k % 5, k / 5) - 2;
+    let tile = textureLoad(airState, clamp(vec2i(pixel.xy) + off, vec2i(0), last), 0).xyz;
+    sum += tile * exp(-0.4 * f32(dot(off, off)));
+  }
+  let mean = sum.xy / sum.z;
+  return vec4f(mean.x, 1.0 - smoothstep(2.0, 5.0, mean.y / (mean.x * mean.x + 1e-6)), 0.0, 1.0);
+}
+// A front stands out from what is around it, and what fills the air evenly fades.
+fn thunder_front(change: f32, cell: vec2f) -> f32 {
+  let around = textureSampleLevel(airLight, airLinear, (cell + 0.5) / vec2f(air.x.w, air.y.w), 0.0).xy;
+  let square = change * change;
+  return square / (square + 0.03 + mix(0.5, 40.0, around.y) * around.x);
+}
 
 @fragment
 fn thunder_backdrop(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
@@ -88,9 +121,10 @@ fn thunder_air(@builtin(position) at: vec4f) -> @location(0) vec4f {
     let top = length(vec2f(world.x - strike.x, up - strike.y) * vec2f(1.0, 1.6));
     colour += vec3f(0.42, 0.42, 0.75) * behind.a * thunder_light(strike.w) * (0.05 + 0.9 * exp(-3.2 * top));
   }
-  let state = air_at(air_cell(world));
-  let seen = thunder_seen(max(state.x, 0.0));
-  colour += THUNDER_FRONT * (0.85 * seen + 0.05 * thunder_seen(max(state.y, 0.0)));
+  let cell = air_cell(world);
+  let state = air_at(cell);
+  colour += THUNDER_FRONT *
+    (0.85 * thunder_front(max(state.x, 0.0), cell) + 0.05 * thunder_front(max(state.y, 0.0), cell));
   return vec4f(max(colour, vec3f(0.0)), 1.0);
 }
 
@@ -195,7 +229,7 @@ fn thunder_picture(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
   }
   rock += vec3f(0.02, 0.028, 0.045) * edge;
   // Where the front has just hit, the slope lights up.
-  let hit = thunder_seen(max(state.y, 0.0));
+  let hit = thunder_front(max(state.y, 0.0), cell);
   rock += THUNDER_FRONT * hit * exp(-max(state.z, 0.0) / 14.0) * 1.5;
   colour = mix(colour, rock, land);
 

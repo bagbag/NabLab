@@ -1,9 +1,10 @@
 /**
  * Thunder from the shape of a bolt. Each short piece of the hot channel sends a pressure pulse shaped like an N, and
- * each ear hears their sum, every pulse as late as its way at the speed of sound (Few, J. Geophys. Res. 74, 6926,
- * 1969; Ribner and Roy, J. Acoust. Soc. Am. 72, 1911, 1982). On the way the air stretches the pulses, dulls them and, by
- * its turbulence, smears them, and what stands around the listener once more. Rock scatters the pulses on, from every place that the picture shows them hit, and shades
- * what lies behind it. Left out: wind, the bending of sound by warm air, and the mirror that smooth ground is.
+ * each ear hears their sum, every pulse as late as its way at the speed of sound (Few, J. Geophys. Res. 74, 6926, 1969;
+ * Ribner and Roy, J. Acoust. Soc. Am. 72, 1911, 1982). On the way the air stretches the pulses, dulls them and, by its
+ * turbulence, smears them, and what stands around the listener once more. Rock scatters the pulses on, from every place
+ * that the picture shows them hit, and shades what lies behind it. Left out: wind, the bending of sound by warm air, and
+ * the mirror that smooth ground is.
  */
 import { distantEchoes } from './outdoors';
 import { airLoss, fft } from './sound-tools';
@@ -31,9 +32,9 @@ const stretchRate = (1.71 * 0.03 * stretchFrom) / (soundSpeed * pulseSeconds);
 /**
  * Turbulent air: the speed of sound varies from parcel to parcel, by about 0.3% over 100 m on a windy day and 0.14% over
  * eddies of a metre. Both are from memory, not confirmed: the second after Daigle, Piercy and Embleton, J. Acoust. Soc.
- * Am. 74, 1505, 1983. It takes most of the roughness from the sound.
- * Sound then arrives over many slightly bent ways (Chernov, Wave Propagation in a Random Medium, 1960): what still comes straight fades with the
- * distance and the frequency squared, and the spread in arrival grows with the distance squared, to 2 ms after 900 m.
+ * Am. 74, 1505, 1983. It takes most of the roughness from the sound. Sound then arrives over many slightly bent ways
+ * (Chernov, Wave Propagation in a Random Medium, 1960): what still comes straight fades with the distance and the
+ * frequency squared, and the spread in arrival grows with the distance squared, to 2 ms after 900 m.
  */
 const parcels = [
   { metres: 100, unevenness: 1e-5 },
@@ -51,8 +52,8 @@ const bentShare = parcels.reduce(
 );
 
 /**
- * The ground, trees and houses around the listener send back about as much as comes straight, spread out and dying away with
- * a mean delay of 20 ms (a guess). Every part of a channel lies in another direction, so finds other ones.
+ * The ground, trees and houses around the listener send back about as much as comes straight, spread out and dying away
+ * with a mean delay of 20 ms (a guess). Every part of a channel lies in another direction, so finds other ones.
  */
 const around = { share: 1, seconds: 0.02 } as const;
 
@@ -570,7 +571,9 @@ export function thunder(
   return { ears, delay: start / rate };
 }
 
-/** A crooked way from one point to another: kinks within kinks, each about 16° (Hill, J. Geophys. Res. 73, 1935, 1968). */
+/**
+ * A crooked way from one point to another: kinks within kinks, each about 16° (Hill, J. Geophys. Res. 73, 1935, 1968).
+ */
 function crooked(from: Point, to: Point, finest: number, random: () => number): Part[] {
   const long = Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]);
   if (long <= finest) {

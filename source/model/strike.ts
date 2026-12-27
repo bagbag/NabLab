@@ -49,6 +49,7 @@ function laid(
   const root = bolt[0].from,
     lights = new Map([[0, 0]]),
     [low, high] = cloudRoom,
+    floor = Math.min(low, at[1]),
     level = low + (high - low) * (0.25 + 0.5 * random());
   return moved(
     // Twigs are lost in the cloud, to eye and ear.
@@ -56,10 +57,13 @@ function laid(
     ([x, y]) => {
       const along = stretch * (cloudBase - y),
         rise = Math.min(1, along / 700),
-        ease = rise * rise * (3 - 2 * rise);
+        ease = rise * rise * (3 - 2 * rise),
+        up = at[1] + ease * (level - at[1]) + 0.7 * (x - root[0]) - floor,
+        over = Math.abs(up) % (2 * (high - floor));
       return [
         at[0] + side * along,
-        Math.min(high, Math.max(Math.min(low, at[1]), at[1] + ease * (level - at[1]) + 0.7 * (x - root[0]))),
+        // It turns back where the cloud ends; held there, it would run dead straight.
+        floor + Math.min(over, 2 * (high - floor) - over),
       ];
     },
     ({ way, energy }) => {

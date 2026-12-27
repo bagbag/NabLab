@@ -62,14 +62,14 @@ test('thunder and its echoes come when their way is over, each from its side', (
 
 test('a strike beside the house is louder than one from afar, and its first piece is as loud as the whole', () => {
   const bolts = [1, 2, 3].map(growBolt),
-    loudest = (x: number, soon = false) => {
+    loudest = (x: number, soon?: boolean) => {
       const strike = groundStrike(bolts, [x, 200], [left, right], 760, 1);
       return heardThunder(thunder(thunderPlaces(strike, [left, right], 760), rate, soon), rate)[0].reduce(
         (most, value) => Math.max(most, Math.abs(value)),
         0,
       );
     };
-  const near = loudest(700);
-  expect(near).toBeGreaterThan(1.5 * loudest(-500));
-  expect(Math.abs(loudest(700, true) / near - 1)).toBeLessThan(0.05);
+  const near = loudest(700, true);
+  expect(near).toBeGreaterThan(1.5 * loudest(-500, true));
+  expect(Math.abs(near / loudest(700) - 1)).toBeLessThan(0.05);
 });
