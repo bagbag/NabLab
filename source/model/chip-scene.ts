@@ -3,7 +3,7 @@ import { box, cover, disc, object, sum, type Box, type HeatScene } from './heat-
 import type { ScenePlay } from './scene-play';
 
 /** The fastest air the fan gives, in world units a second. */
-const fullFan = 0.8;
+export const fullFan = 0.8;
 export const chipSceneCatalogue = {
   id: 'grid-heat-sink-fins',
   name: 'Chip with a fan',

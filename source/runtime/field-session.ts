@@ -25,7 +25,9 @@ import {
   type OutputAvailable,
   type QuantityRef,
 } from '../looks';
+import { createWindListener, fanSounds, roomAirSounds } from '../model/air-sound';
 import { analysisCellCap, analysisLattice, drawnSamples } from '../model/analysis-lattice';
+import { fullFan } from '../model/chip-scene';
 import { cityQuake, cityShakesSoil } from '../model/city-block';
 import {
   fieldOutputAvailable,
@@ -48,6 +50,7 @@ import {
   type FieldRef,
   type ScalarSelection,
 } from '../model/field-output';
+import { roomMetres } from '../model/field-scenes';
 import {
   activeView,
   activeViews,
@@ -73,6 +76,7 @@ import {
   type ScalarPolicy,
   type WorkspaceView,
 } from '../model/field-workspace';
+import { createFireListener, fryingSounds } from '../model/fire-sound';
 import { createShockListener } from '../model/gas-bubble-scene';
 import { createTubeListener, tubeLayout, tubeListener } from '../model/gas-tube-scene';
 import {
@@ -112,6 +116,7 @@ import type { ReliefMap } from '../model/view-tilt';
 import type { ViewPoint } from '../model/view-transform';
 import type { ViewCamera, ViewRaster } from '../model/view-transform';
 import { glassIndexIncrement } from '../model/wave-glass';
+import { windSpeed } from '../model/wind-scenes';
 import {
   airShown,
   airThings,
@@ -183,6 +188,7 @@ import {
   type FieldWebGpuView,
 } from './field-webgpu-view';
 import { prepareFieldDisplayWgsl, prepareFieldWgsl } from './field-wgsl';
+import { createFireEar } from './fire-ear';
 import { fixedStepsPerSecond, takeFixedSteps } from './fixed-steps';
 import { createGasSides, type GasSides } from './gas-sides';
 import { followGridBodies, movedByGrid } from './grid-body';
@@ -3414,6 +3420,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     tubeSounds = createTubeListener(tubeListener),
     shockSounds = createShockListener(),
     knockSounds = createKnockListener(),
+    fireSounds = createFireListener(),
+    windSounds = createWindListener(),
     townSounds = createTownListener(),
     townShaking = createShaking(),
     cityShaking = createShaking();
@@ -3427,6 +3435,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     surfEar: ReturnType<typeof createSurfEar> | undefined,
     groundEar: ReturnType<typeof createGroundEar> | undefined,
     toneEar: ReturnType<typeof createToneEar> | undefined,
+    fireEar: ReturnType<typeof createFireEar> | undefined,
     cityRoom: ReturnType<typeof createCityRoom> | undefined;
   let peakGauges: ReturnType<typeof createPeakGauges> | undefined,
     pushGauge: ReturnType<typeof createPushGauge> | undefined,
@@ -3485,6 +3494,19 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       const ear = (tapEar ??= createTapEar(context!));
       return { sounds: [], steady: ear(adapter, outputs, offset, place('tap')!.x, tap.enabled) };
     }
+    if (outputs && offset !== undefined && grid.appearance === 'campfire') {
+      const { nx, ny } = gridLattice(grid.grid, grid.frame);
+      return fireSounds(
+        adapter.since,
+        (fireEar ??= createFireEar(context!))(
+          adapter.since,
+          outputs,
+          offset + gridOutputPlane(grid.grid, nx * ny, 'value').word,
+          [nx, ny],
+          1 / grid.grid.size,
+        ),
+      );
+    }
     if (outputs && offset !== undefined && solver === 'shallow-water' && edges === 'open') {
       const { nx, ny } = gridLattice(grid.grid, grid.frame),
         surf = (surfEar ??= createSurfEar(context!))(
@@ -3506,6 +3528,51 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         () => place('house-walls')!.x,
       ),
     };
+  }
+
+  /** What fans, pans and bodies in the wind sound like, silent before their first reading. */
+  function hearAir(
+    current: Scene,
+    { appearance: scene, grid: { inputs, params } }: GridFieldObject,
+    pans: HeatReading['pans'] = [],
+    wind: readonly WindReading[] = [],
+  ): SceneHearing['steady'] {
+    // A reading may come after its body has gone.
+    const sides = () => {
+        const frames = spatialWorldFrames(current.document.root, drawnSpatialState(current.state));
+        return (id: string) => Math.max(-0.7, Math.min(0.7, 1.2 * ((frames.get(id)?.x ?? 0.5) - 0.5)));
+      },
+      runs = (...ids: string[]) =>
+        ids.every((id) => current.index.get(id)?.enabled && !current.state.poses[id]?.removed) ? 1 : 0;
+    if (scene === 'wind-tunnel') {
+      // A post in the wind hums with the beat of its swirls, as a wire does.
+      const holds = (what: ObjectAppearance) =>
+        [...current.index.values()].some(({ appearance }) => appearance === what);
+      if (holds('wind-post')) {
+        return [tone('post', pitches.wire * (wind[0]?.beat?.turns ?? 1), wind[0]?.beat?.swing ?? 0)];
+      }
+      // A ball would only hiss.
+      if (holds('wind-ball')) {
+        return undefined;
+      }
+      const side = sides();
+      return windSounds(
+        current.state.time,
+        wind.map(({ id, drag }) => ({ id, drag, wind: params.inflow, side: side(id) })),
+        windSpeed,
+      );
+    }
+    if (scene === 'stove') {
+      return fryingSounds(pans.map(({ boils }) => boils));
+    }
+    if (scene === 'heat-sink' && inputs.fan) {
+      const { object, mapping } = inputs.fan;
+      return fanSounds((runs(object, 'fan') * mapping.speed) / fullFan, sides()('fan'));
+    }
+    if (inputs.vents?.object === 'room-ac') {
+      return roomAirSounds(runs('room-ac') * inputs.vents.mapping.speed * roomMetres, sides()('room-ac'));
+    }
+    return undefined;
   }
 
   /** The ground and the damage in an earthquake town. */
@@ -3977,19 +4044,21 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           grid.appearance === 'wind-tunnel'
             ? await windFor(current, grid, exact)
             : undefined;
-        // A post in the wind hums with the beat of its swirls, as a wire does.
-        const beat = wind?.[0]?.beat,
-          hum = !wind
-            ? presenting &&
-              current.document.callouts &&
-              (await (toneEar ??= createToneEar(context!))(
-                current,
-                gridOutputs?.gpu,
-                () => gridOutputLayout(current.document).offsets,
-                exact,
-              ))
-            : [...current.index.values()].some(({ appearance }) => appearance === 'wind-post') &&
-              tone('post', pitches.wire * (beat?.turns ?? 1), beat?.swing ?? 0);
+        const toned =
+            !wind &&
+            presenting &&
+            current.document.callouts &&
+            (await (toneEar ??= createToneEar(context!))(
+              current,
+              gridOutputs?.gpu,
+              () => gridOutputLayout(current.document).offsets,
+              exact,
+            )),
+          steady = toned
+            ? [toned]
+            : presenting && grid?.kind === 'grid' && grid.enabled
+              ? hearAir(current, grid, heat?.pans, wind)
+              : undefined;
         await renderer.render(
           plan.root,
           plan.request,
@@ -4071,7 +4140,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               }),
               ...(sand && { sand: sand.reading }),
               ...(wind && { wind }),
-              ...(hum && { hearing: { now: current.state.time, sounds: [], steady: [hum] } }),
+              ...(steady && { hearing: { now: current.state.time, sounds: [], steady } }),
               ...(beach && { beachDepths: beach }),
               ...heat,
               ...(optics && { opticalHalfAdder: optics }),

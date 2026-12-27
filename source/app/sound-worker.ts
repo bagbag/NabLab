@@ -1,6 +1,7 @@
 import { blastSound } from '../model/blast-sound';
 import { boomSound } from '../model/boom-sound';
 import { bridgeSounds } from '../model/bridge-sound';
+import { crackSound } from '../model/fire-sound';
 import { glassSounds } from '../model/glass-sound';
 import { knockSound } from '../model/knock-sound';
 import { quietNight } from '../model/outdoors';
@@ -39,6 +40,8 @@ self.onmessage = ({ data: { of, soon } }: MessageEvent<SoundJob>) => {
     answer(steadySound(of, soundRate), true);
   } else if (of.kind === 'knock') {
     answer(knockSound(of.of, soundRate), true);
+  } else if (of.kind === 'crack') {
+    answer(crackSound(of.of, soundRate), true);
   } else if (of.kind === 'tube') {
     answer(blastSound(of.blast, soundRate, true), true);
   } else if (of.kind === 'boom') {

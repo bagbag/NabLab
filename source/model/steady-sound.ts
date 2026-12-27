@@ -88,6 +88,18 @@ const makers = {
   /** Grains one by one, and so many that they hiss. */
   grains: (rate, chance) => strewn(rate, chance, 90, () => tick(rate, chance, 1)),
   sand: (rate, chance) => noise(rate, chance, band(2700, 6500, 8, 6)),
+  /** The low roar of flames. */
+  fire: (rate, chance) => noise(rate, chance, band(60, 180, 9, 6.5)),
+  /** Air that rushes past something or out of a fan: soft, with little hiss. */
+  wind: (rate, chance) => noise(rate, chance, band(110, 420, 8, 8)),
+  /** Water that boils off in a pan: many small bursts. */
+  sizzle: (rate, chance) => {
+    const hiss = noise(rate, chance, band(900, 3200, 9, 8)),
+      loud = Math.sqrt(hiss.reduce((sum, v) => sum + v * v, 0) / length);
+    return strewn(rate, chance, 120, () => tick(rate, chance, 0.4)).map(
+      (v, i) => v + (0.25 * hiss[i]) / loud,
+    );
+  },
 } satisfies Record<string, (rate: number, chance: Draws) => Float64Array>;
 
 export const steadyBeds = Object.fromEntries(

@@ -141,7 +141,7 @@ import { windSceneCatalogue, windSceneParts, type WindSceneId } from './wind-sce
 /** The room's air in world units: 16:9 with the floor's thickness below it. */
 const roomAir = { left: 0.5 - 8 / 9, right: 0.5 + 8 / 9, floor: 0.943 };
 /** The person stands 1.75 m tall, which makes the room 5.8 m wide and 3.1 m high. The air moves in true time. */
-const roomMetres = 1.75 / (roomLayout.person.height * (roomAir.right - roomAir.left));
+export const roomMetres = 1.75 / (roomLayout.person.height * (roomAir.right - roomAir.left));
 const room = airScale(roomMetres);
 /** The radiator's body in world units, half its width and height. */
 const radiator = { halfWidth: 0.15, halfHeight: 0.1 } as const;

@@ -23,7 +23,10 @@ type Part = {
   id?: string;
   enabled?: boolean;
   frame?: { x: number };
-  grid?: { params: Record<string, number> };
+  grid?: {
+    params: Record<string, number>;
+    inputs?: Record<string, { mapping: Record<string, number> } | undefined>;
+  };
 };
 const changed = (value: unknown, change: (part: Part) => void) => {
   if (value && typeof value === 'object') {
@@ -31,6 +34,15 @@ const changed = (value: unknown, change: (part: Part) => void) => {
     Object.values(value).forEach((part) => changed(part, change));
   }
 };
+
+/** Sets what goes into a scene's grid. */
+const fed = (input: string, key: string, value: number) => (part: Part) => {
+  const mapping = part.grid?.inputs?.[input]?.mapping;
+  if (mapping) {
+    mapping[key] = value;
+  }
+};
+const off = (id: string) => (part: Part) => part.id === id && (part.enabled = false);
 
 const press = (name: string) =>
   [...host.querySelectorAll('button')].find(({ textContent }) => textContent?.trim() === name)!.click();
@@ -45,7 +57,7 @@ const scenes: readonly (readonly [
   ['a calm sea', 'water-beach', false, (part) => part.grid && (part.grid.params.swellHeight = 0)],
   ['a swell on the beach', 'water-beach', true],
   ['a swell around the island', 'water-island', true],
-  ['a closed tap', 'splash-pouring', false, (part) => part.id === 'tap' && (part.enabled = false)],
+  ['a closed tap', 'splash-pouring', false, off('tap')],
   ['a tap over a glass', 'splash-pouring', true],
   ['ground at rest', 'city-quake', false],
   ['ground that shakes', 'city-quake', true, undefined, () => press('Earthquake')],
@@ -58,7 +70,20 @@ const scenes: readonly (readonly [
     undefined,
     (controller) => controller.holdBall('sand-chains-grid', [0.4, 0.7], true),
   ],
+  ['a campfire', 'grid-fluid-campfire', true],
+  ['wood that does not burn', 'grid-fluid-campfire', false, fed('dyeSource', 'scale', 0)],
+  ['pans with food', 'grid-heat-copper-pan', true],
+  ['pans that are only warm', 'grid-heat-copper-pan', false, fed('held', 'scale', 60)],
+  ['a wing in the wind', 'grid-lbm-wind-tunnel', true],
+  ['cars in the wind', 'grid-lbm-car', true],
+  ['a fan on a chip', 'grid-heat-sink-fins', true],
+  ['a fan that stands still', 'grid-heat-sink-fins', false, fed('fan', 'speed', 0)],
+  ['an air conditioner', 'grid-fluid-room', true],
+  ['an air conditioner that is off', 'grid-fluid-room', false, off('room-ac')],
 ];
+
+/** Fans and wind are soft from the start. */
+const quiet = new Set(['grid-heat-sink-fins', 'grid-fluid-room', 'grid-lbm-wind-tunnel', 'grid-lbm-car']);
 
 test.for(scenes)('%s', { timeout: 60_000 }, async ([, scene, heard, change, act]) => {
   document.body.append(host);
@@ -74,7 +99,9 @@ test.for(scenes)('%s', { timeout: 60_000 }, async ([, scene, heard, change, act]
   await expect.poll(() => controller.hearing?.steady, { timeout: 20_000 }).toBeDefined();
   if (heard) {
     act?.(controller);
-    await expect.poll(loudest, { timeout: 30_000, interval: 30 }).toBeGreaterThan(0.1);
+    await expect
+      .poll(loudest, { timeout: 30_000, interval: 30 })
+      .toBeGreaterThan(quiet.has(scene) ? 0.02 : 0.1);
     return;
   }
   await expect

@@ -1911,8 +1911,24 @@ value. There is no registry, plugin or general framework.
       Chladni plate 440, the Kármán street 250. A tone keeps its pitch in slow motion. It swells up in about
       half a second and ends in 0.1 s, is softer the higher it is, and stays far below the page's limit, which
       would bend it. Tests: `source/test/tone-sound.test.ts`.
-    - Loudness and colour of the beds are fitted to the octaves of recordings of small surf and of pouring
-      water; for sand there was only one, of gravel. Tests: `source/test/steady-sound.test.ts` and
+    - The campfire (`runtime/fire-ear.ts`, `model/fire-sound.ts`): its roar follows the heat in the air on the
+      left and right, and flickers with it. The scene burns no wood, so the cracks are chosen: 24 dry clicks,
+      most of them faint, come by chance, the more often the more heat there is, about 2.6 a second as the
+      scene starts. Recordings have 1 to 6.
+    - Frying (Two pans on the stove, `runtime/pan-gauge.ts`): the egg and the butter hold water, which boils
+      off where the food is hotter than 100 °C, the faster the hotter, and is gone in time. So a pan falls
+      silent by itself, and fresh food sizzles again. How much water there is (it lasts some 3 minutes at the
+      pace of a kitchen) is chosen.
+    - Air (`model/air-sound.ts`): a body leaves power in the swirls behind it, as much as the wind's pull at
+      it times the cube of the wind's speed. The rush follows that within a second, so a stalled wing is loud
+      and a van louder than a smooth car (Wind tunnel, Drafting cars). The fan of the chip adds a faint tone
+      as its 7 blades pass, 350 Hz at full speed, for a fan of 50 turns a second; the drawn one turns slower.
+      The room's air conditioner is hardly there. How loud each is by itself is chosen.
+    - Silent on purpose: Faster than sound, where one who flies along would hear the same hiss all the time;
+      Curveball, whose ball hisses evenly and, spun fast, on and off by chance; and the heat pump.
+    - Loudness and colour of the beds are fitted to the octaves of recordings of small surf, of pouring water,
+      of fires and of wind; for sand there was only one, of gravel, and for frying and fans none. Tests:
+      `source/test/air-sound.test.ts`, `source/test/steady-sound.test.ts` and
       `source/test/browser/main-steady-sound.test.ts` (silent while nothing goes on).
   - Scene `thunder-valley`. Tests: `source/test/thunder-scene.test.ts` (where a click's bolt runs),
     `source/test/thunder.test.ts` (when the sound arrives), `source/test/browser/scene-sound.test.ts` (the

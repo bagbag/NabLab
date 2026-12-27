@@ -7,6 +7,8 @@ export type PanReading = Readonly<{
   butter: readonly number[];
   /** Row by row over the square round the egg. */
   egg: readonly number[];
+  /** The water that boils off the food now, 1 as much as from a fresh egg on metal of 180 °C. */
+  boils: number;
 }>;
 
 const rimSites = Array.from({ length: 12 }, (_, k) => {
@@ -21,20 +23,27 @@ const eggSites = Array.from({ length: cells ** 2 }, (_, k) => {
 
 /** Seconds in which food closes most (63%) of the gap to the metal under it: about 40 at the pace of a kitchen. */
 const warming = 3;
+/** Seconds in which the metal at 180 °C boils the water out of what lies on it: some 3 minutes in a kitchen. */
+const drying = 14;
 
 /**
  * Reads the pans off a temperature plane of `nx` × `ny` nodes, `size` to a world unit. Its food starts at the room's
  * temperature with the first reading.
  */
 export function createPanGauge(nx: number, ny: number, size: number) {
-  const raw = (): { now: number; peak: number } => ({ now: panLayout.room, peak: panLayout.room });
+  const raw = (): { now: number; peak: number; water: number } => ({
+    now: panLayout.room,
+    peak: panLayout.room,
+    water: 1,
+  });
   const food = panLayout.pans.map(() => ({
     butter: panLayout.butter.map(raw),
     egg: eggSites.map(raw),
   }));
   let last: number | undefined;
   return (temperature: ArrayLike<number>, time: number): readonly PanReading[] => {
-    const closed = 1 - Math.exp(-(time - (last ?? time)) / warming);
+    const passed = time - (last ?? time),
+      closed = 1 - Math.exp(-passed / warming);
     last = time;
     return panLayout.pans.map((pan, index) => {
       const at = ([x, y]: readonly [number, number]) =>
@@ -49,11 +58,20 @@ export function createPanGauge(nx: number, ny: number, size: number) {
         });
         return pieces.map(({ peak }) => Math.round(peak));
       };
+      const butter = cook(food[index].butter, panLayout.butter),
+        egg = cook(food[index].egg, eggSites),
+        pieces = [...food[index].egg, ...food[index].butter],
+        boils = pieces.reduce((sum, piece) => {
+          const loss = (piece.water * Math.max(0, piece.now - 100)) / 80;
+          piece.water *= Math.exp(-(passed * Math.max(0, piece.now - 100)) / 80 / drying);
+          return sum + loss / pieces.length;
+        }, 0);
       return {
         middle: Math.round(at([0, 0])),
         rim: Math.round(rimSites.reduce((sum, site) => sum + at(site), 0) / rimSites.length),
-        butter: cook(food[index].butter, panLayout.butter),
-        egg: cook(food[index].egg, eggSites),
+        butter,
+        egg,
+        boils,
       };
     });
   };
