@@ -99,6 +99,13 @@ const upAt = (y: number, grid: Frame) =>
 export const placeInCity = (at: Omit<Frame, 'size'>, grid: Frame) =>
   microphonePlace(((at.x - grid.x) * cityView.width) / grid.size, upAt(at.y, grid));
 
+/** In front of a whole city one stands before the middle of the picture, from which zooming in takes nobody nearer. */
+export const beforePicture = (x: number, grid: Frame, width: number): MicrophonePlace => ({
+  x: Math.max(-width / 2, Math.min(width / 2, Math.round(((x - grid.x) * cityView.width) / grid.size))),
+  y: 2,
+  away: cityListener,
+});
+
 /** How far a drag moves a microphone in a city: not under the farthest place in front. */
 export function microphoneMove(
   root: FieldGroupDefinition,

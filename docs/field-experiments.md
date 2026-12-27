@@ -1482,6 +1482,8 @@ value. There is no registry, plugin or general framework.
     whole city is hardly louder than a street. Ten thousand equal knocks a second, as at first, were a noise
     without shape. One that would come late is left out. Slow motion spreads the hits out and keeps their
     tone.
+  - In front of the whole city one stands before the middle of the picture (`beforePicture`), so what falls in
+    the middle is heard there; zooming in brings nobody nearer.
   - A microphone in `city-collapse` can be dragged (`model/microphone.ts`); where it starts, the street sounds
     as without one. Under the street's line it stands in front, 8 m off at the line and 250 m at the lowest.
     Each quarter of the street is then heard from its own distance: later, softer (half of the difference in
@@ -1627,9 +1629,17 @@ value. There is no registry, plugin or general framework.
   - Forces colours each piece by the pull and pressure in its joints and contacts, in the colours of the city
     block (`fields/fringes.wgsl`): more colour rounds, more load. Walls that carry little are see-through, so
     that the columns show. Movement shows shifts of standing parts 20 times larger.
-  - For sound, `building.heard` counts broken joints and the energy that landed, by material, with the scene's
-    time. The scene is silent so far. A wrecking ball is left out: it would need a body of its own in the
-    solver and a handle to swing it.
+  - It is heard with the falling city's sounds (`model/building-sound.ts`, `model/rubble-sound.ts`) from as
+    far off as that, 115 m, at the side from which the picture shows the house. The picture has no
+    perspective, so its eye stands nowhere, and on the pavement a bang would come before it can be worked out.
+    So turning swaps left and right for what starts after it, while zoom and tip change nothing. The charge is
+    read back once, as only the shader knows where it burst; `building.heard` counts broken joints and the
+    energy that landed, by quarter of the ground and material. What they grow by in 0.25 s becomes one sound,
+    never before the bang. **Chosen:** the size a charge sounds (a quarter of what its front says, like those
+    in the city), how much each landing counts and how loud all of it is (a collapse is as loud as one there,
+    and single late pieces are still heard), and that the house is heard three times as wide as it is. Test:
+    `source/test/building-sound.test.ts`.
+  - A wrecking ball is left out: it would need a body of its own in the solver and a handle to swing it.
   - Once all is slower than 3 cm/s and 20 s have passed, nothing is worked out until the next charge.
   - Scene (`model/building-scene.ts`): `building-fall`. Tests: `source/test/browser/building-grid.test.ts`
     (stands still, sways and calms; falls without energy from nowhere, lies nearly still after 20 s, not in

@@ -41,7 +41,7 @@ struct Charge { at: vec4f, when: f32, }
 @group(0) @binding(6) var<storage, read_write> touches: array<Touch>;
 @group(0) @binding(7) var<storage, read_write> bins: array<atomic<u32>>;
 @group(0) @binding(8) var<storage, read_write> sums: array<Sum>;
-// For each kind the joints that broke and the energy that landed, then what stands, and the fastest speed.
+// By quarters of the ground and by kinds the joints that broke and the energy that landed, then what stands, and the fastest speed.
 @group(0) @binding(9) var<storage, read_write> tally: array<atomic<u32>>;
 @group(0) @binding(10) var<storage, read_write> charge: Charge;
 
@@ -163,6 +163,8 @@ fn joints(@builtin(global_invocation_id) id: vec3u) {
   let mid = 0.5 * gap;
   pushes[k] = Push(vec4f(F, 0.5 * (N * along + dot(Q, aside) + dot(M, bend))), vec4f(cross(ra + mid, F) + T, 0.0), vec4f(-cross(rb - mid, F) - T, 0.0));
 }
+/** What is heard of a kind at a place: by quarters of the ground, x over 0 first and then y (buildingQuarters in model/building.ts). */
+fn heard_at(at: vec3f, kind: u32) -> u32 { return 2u * (KINDS * (select(0u, 1u, at.x > 0.0) + select(0u, 2u, at.y > 0.0)) + kind); }
 /** A joint is gone, and is heard as the weaker of its two pieces. */
 fn torn(k: u32, b: Bond, A: Piece, B: Piece, kind: u32) {
   bonds[k].state.x = 0.0;
@@ -170,7 +172,7 @@ fn torn(k: u32, b: Bond, A: Piece, B: Piece, kind: u32) {
   bonds[k].a = vec4f(place(b.ends.x) + rot(A.turn, b.a.xyz), f32(kind));
   bonds[k].b = vec4f(0.5 * (A.vel.xyz + B.vel.xyz), 0.0);
   pushes[k] = Push(vec4f(0.0), vec4f(0.0), vec4f(0.0));
-  atomicAdd(&tally[2u * kind], 1u);
+  atomicAdd(&tally[heard_at(place(b.ends.x), kind)], 1u);
 }
 
 fn box(p: vec3f, h: vec3f) -> vec4f { // way out and distance
@@ -360,7 +362,7 @@ fn move_(@builtin(global_invocation_id) id: vec3u) {
     let lost = dot(was, was) - dot(p.vel.xyz, p.vel.xyz);
     if (lost > LANDS * length(was) * now.dt && dot(was, was) > 4.0) {
       let energy = 0.5 * m * lost;
-      atomicAdd(&tally[2u * kind_of(p) + 1u], u32(energy * LANDED_UNITS));
+      atomicAdd(&tally[heard_at(own.home.xyz + p.at.xyz, kind_of(p)) + 1u], u32(energy * LANDED_UNITS));
       if (now.time - sum.fell.w > 0.8 || energy > sum.hard.x) {
         sums[i].fell = vec4f(own.home.xyz + p.at.xyz, now.time);
         sums[i].hard = vec4f(energy, 0.0, 0.0, 0.0);

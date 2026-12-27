@@ -220,8 +220,9 @@ test('the opening charge brings it down by forces alone, and Replay builds it an
   });
   expect(Math.max(...under)).toBeLessThan(0.02);
   const { totals } = adapter.building!.heard!;
-  expect(totals[0]).toBeGreaterThan(300);
-  expect(totals[1]).toBeGreaterThan(0);
+  const sum = (first: number) => totals.filter((_, k) => k % 6 === first).reduce((all, own) => all + own, 0);
+  expect(sum(0)).toBeGreaterThan(300);
+  expect(sum(1)).toBeGreaterThan(0);
 
   adapter.restart(0);
   await run(0.1);

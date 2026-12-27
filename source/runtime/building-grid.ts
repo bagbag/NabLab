@@ -4,17 +4,17 @@ import {
   buildingKinds,
   buildingLinks,
   buildingPieces,
+  buildingQuarters,
   buildingView,
   pieceMass,
 } from '../model/building';
+import { buildingLandedUnits, type BuildingCharge, type BuildingHeard } from '../model/building-sound';
 import type { GridFieldObject } from '../model/field-document';
 import { gridLattice } from '../model/grid-field';
 import type { GridAdapter } from './grid-webgpu';
 import { readWords } from './read-words';
 import type { WebGpuContext } from './webgpu-context';
 
-/** What broke and landed since the Restart, by `buildingKinds`: joints and energy in turn. It runs on and may pass the end of 32 bits. */
-export type BuildingHeard = Readonly<{ at: number; totals: Uint32Array }>;
 /** What draws the house (runtime/field-building.ts) and its gauge. Borrowed until the grid's next advance. */
 export type BuildingPicture = Readonly<{
   pieces: GPUBuffer;
@@ -37,14 +37,14 @@ export type BuildingPicture = Readonly<{
   /** The share of concrete and brick that is still where it was built. */
   standing: number;
   heard: BuildingHeard | undefined;
+  /** Since the Restart, once it is known where they burst. */
+  charges: readonly BuildingCharge[];
 }>;
 
 /** Seconds a step: longer ones let the stiffest joints fly apart. */
 export const buildingStep = 0.0005;
 /** ε of a charge of size 1 in metres (fields/building.wgsl): so far away its front is half the air's pressure over it. */
 export const chargeReach = 23;
-/** Parts of a unit in which the energy that landed is counted. */
-export const buildingLandedUnits = 64;
 const near = 32,
   /** Steps between two searches for neighbours. */
   rebuild = 8,
@@ -54,13 +54,14 @@ const near = 32,
   firstCharge = [-1, 0, 1, 0] as const,
   slotsPerSubmit = 128,
   slotStride = 256,
-  stands = 2 * buildingKinds.length,
+  stands = 2 * buildingKinds.length * buildingQuarters.length,
   /** Scene seconds between two looks at what broke, landed and stands. */
   lookSeconds = 0.05,
   /** Once all is this slow, in m/s, so long after a charge, in s, nothing more is worked out until the next one. */
   calm = { speed: 0.03, after: 20 },
   constants = [
     `const LINKS = ${buildingLinks}u;`,
+    `const KINDS = ${buildingKinds.length}u;`,
     `const STANDS = ${stands}u;`,
     `const LANDED_UNITS = ${buildingLandedUnits}.0;`,
     // m/s²: a harder stop than this is a landing.
@@ -227,6 +228,7 @@ export async function createBuildingAdapter(
     houses = 0,
     standing = 1,
     heard: BuildingHeard | undefined,
+    charges: readonly BuildingCharge[] = [],
     output: Readonly<{ buffer: GPUBuffer; group: GPUBindGroup }> | undefined;
   // GPUBufferUsage: 0x80 storage, 0x40 uniform, 0x08 copy target, 0x04 copy source.
   const buffer = (size: number, usage: number, data?: ArrayBuffer | ArrayBufferView<ArrayBuffer>) => {
@@ -353,6 +355,7 @@ export async function createBuildingAdapter(
     looked = -Infinity;
     standing = 1;
     heard = undefined;
+    charges = [];
     houses++;
   };
   // The frame first bears its own weight. Then what fills it is set in without stress, and settles too.
@@ -393,6 +396,20 @@ export async function createBuildingAdapter(
         // The house goes on without its gauge.
       })
       .finally(() => (looking = false));
+  };
+  /** Reads where a charge burst: only the shader knows what its ray met. */
+  const locate = () => {
+    const at = since,
+      of = houses;
+    readWords(context, charge, [{ word: 0, count: 4 }])
+      .then(([x, y, z, reach]) => {
+        if (of === houses && !disposed) {
+          charges = [...charges, { since: at, x, y, z, reach }];
+        }
+      })
+      .catch(() => {
+        // It goes off unheard.
+      });
   };
   const preparePokes: GridAdapter['preparePokes'] = (given, world) => {
     alive();
@@ -446,6 +463,7 @@ export async function createBuildingAdapter(
         moved,
         standing,
         heard,
+        charges,
       };
     },
     fits: ({ grid }) => grid.solver === 'building',
@@ -485,7 +503,8 @@ export async function createBuildingAdapter(
       const runs = lit !== undefined || pokes.length > 0;
       owed = runs ? owed + (seconds * current.grid.params.pace) / buildingStep : 0;
       // A frame never owes more: a slow machine shows a slower house, not another one.
-      const some = Math.min(slotsPerSubmit, Math.floor(owed));
+      const some = Math.min(slotsPerSubmit, Math.floor(owed)),
+        before = lit;
       owed = Math.min(1, owed - some);
       if (!runs) {
         // Nothing moves, but the picture needs what the joints carry.
@@ -526,6 +545,9 @@ export async function createBuildingAdapter(
       }
       pass.end();
       context.submit(encoder);
+      if (lit !== undefined && lit !== before) {
+        locate();
+      }
       if (looks) {
         look();
       }

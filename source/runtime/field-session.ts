@@ -27,8 +27,9 @@ import {
 } from '../looks';
 import { createWindListener, fanSounds, roomAirSounds } from '../model/air-sound';
 import { analysisCellCap, analysisLattice, drawnSamples } from '../model/analysis-lattice';
+import { createBuildingListener } from '../model/building-sound';
 import { fullFan } from '../model/chip-scene';
-import { cityQuake, cityShakesSoil } from '../model/city-block';
+import { cityQuake, cityShakesSoil, wholeCity } from '../model/city-block';
 import { districtListener } from '../model/district-scene';
 import { createDistrictListener } from '../model/district-sound';
 import {
@@ -101,7 +102,7 @@ import { squareLattice, type Lattice } from '../model/lattice';
 import type { LoopProbe } from '../model/loop-probe';
 import { prepareLoopProbe, type LoopProbePlan } from '../model/loop-probe-plan';
 import { brakeTrack } from '../model/magnet-scenes';
-import { placeInCity } from '../model/microphone';
+import { beforePicture, placeInCity } from '../model/microphone';
 import { quakeGround, townForces, townNeighbour, townSurface, type TownFelt } from '../model/quake-ground';
 import { createShaking, createTownListener, rumbleSounds } from '../model/quake-sound';
 import { kindOf, typeOf } from '../model/quantity';
@@ -3445,6 +3446,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
   const blastSounds = createBlastListener(),
     districtSounds = createDistrictListener(),
     citySounds = createCityListener(),
+    buildingSounds = createBuildingListener(),
     tubeSounds = createTubeListener(tubeListener),
     shockSounds = createShockListener(),
     knockSounds = createKnockListener(),
@@ -3624,12 +3626,13 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     };
   }
 
-  /** What the microphone in a city hears; without one, what is heard from the middle in front. */
+  /** What the microphone in a city hears; without one, what is heard from the middle in front, of a whole city that of the picture. */
   function hearCity(
     current: Scene,
     grid: GridFieldObject,
     adapter: GridAdapter,
     city: CityPicture,
+    camera: ViewCamera,
   ): SceneHearing {
     const { since } = adapter,
       { enabled, id } =
@@ -3647,12 +3650,27 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       ].map(([near, far]) => Math.sqrt(0.8 * near ** 2 + 0.2 * far ** 2) / cityWreck);
     return {
       now: since,
-      sounds: citySounds(city, since, place),
+      sounds: citySounds(
+        city,
+        since,
+        wholeCity(grid.grid.params) ? beforePicture(camera.x, grid.frame, city.width) : place,
+      ),
       ...(cityShakesSoil(grid.grid.params) && {
         steady: rumbleSounds(cityShaking(since, shares)),
       }),
       ...(room && { room }),
     };
+  }
+
+  /** What is heard of a house in the round, from the side at which it is looked at. */
+  function hearBuilding(
+    { column, row, ...house }: NonNullable<FieldViewRequest['building']>,
+    since: number,
+    turn: number,
+  ): SceneHearing {
+    const [x, y] = [column, row].map((way) => way.x * Math.cos(turn) - way.y * Math.sin(turn)),
+      long = Math.hypot(x, y) || 1;
+    return { now: since, sounds: buildingSounds(house, since, [x / long, y / long]) };
   }
 
   /** The pressures along the middle of a shock tube. */
@@ -4180,9 +4198,16 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
                 grid?.kind === 'grid' && {
                   cityStanding: city.standing,
                   cityBall: city.ball,
-                  hearing: hearCity(current, grid, grids.get(grid.id)!, city),
+                  hearing: hearCity(current, grid, grids.get(grid.id)!, city, plan.request.camera),
                 }),
-              ...(building && { buildingStanding: building.standing }),
+              ...(building && {
+                buildingStanding: building.standing,
+                hearing: hearBuilding(
+                  building,
+                  grids.get(grid!.id)!.since,
+                  plan.request.camera.tilt?.turn ?? 0,
+                ),
+              }),
               ...(pane && { hearing: { now: grids.get(grid!.id)!.since, sounds: pane.sounds } }),
               ...(bridge && {
                 bridgeCrossing: bridge.crossing,

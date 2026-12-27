@@ -3,6 +3,13 @@ export const buildingKinds = ['concrete', 'brick', 'glass'] as const;
 /** Metres across the ground that the grid stands for; the house stands in its middle, x to the right, y down the flat picture, z up. */
 export const buildingView = Object.freeze({ width: 90, height: 54 });
 export const buildingStoreys = 7;
+/** The ground is counted by quarters for what is heard: a place in the middle of each, from the house's own, in metres. */
+export const buildingQuarters = [
+  [-3.25, -2.25],
+  [3.25, -2.25],
+  [-3.25, 2.25],
+  [3.25, 2.25],
+] as const;
 /** The most joints a piece can have. */
 export const buildingLinks = 12;
 /** Pieces of a pane as it bursts. */
