@@ -2752,7 +2752,7 @@
           "id": "forces",
           "label": "Forces",
           "hint": "The load in each piece: more colour rounds, more load.",
-          "look": { "layers": [], "frame": { "skinView": "forces" } }
+          "look": { "layers": [], "frame": { "skinView": "forces", "readout": false } }
         },
         {
           "id": "movement",
@@ -2849,7 +2849,7 @@
           "label": "Forces",
           "default": true,
           "hint": "Grains light up under load. Colour means more.",
-          "look": { "layers": [], "frame": { "skinView": "forces" } }
+          "look": { "layers": [], "frame": { "skinView": "forces", "readout": false } }
         },
         {
           "id": "sand",
@@ -2869,6 +2869,29 @@
         { "label": "Friction", "role": "@grid.params.friction" },
         { "label": "Grains", "role": "@grid.params.grain" }
       ],
+      "compare": []
+    },
+    "glass": {
+      "label": "Glass pane",
+      "matches": ["grid:glass"],
+      "fallback": "scalar",
+      "views": [
+        {
+          "id": "forces",
+          "label": "Forces",
+          "default": true,
+          "hint": "Between crossed filters: more colours, more stress.",
+          "look": { "layers": [], "frame": { "skinView": "forces", "readout": false } }
+        },
+        {
+          "id": "clear",
+          "label": "Glass",
+          "hint": "The pane as you see it, on a cutting mat.",
+          "look": { "layers": [], "frame": { "readout": false } }
+        }
+      ],
+      "setups": [],
+      "dials": [],
       "compare": []
     },
     "heat-pump": {

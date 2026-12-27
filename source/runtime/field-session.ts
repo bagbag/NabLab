@@ -2695,7 +2695,9 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       );
     const block =
       gridObject?.kind === 'grid' &&
-      ['city-block', 'bridge', 'cooling-circuit', 'sand'].includes(gridObject.appearance ?? '') &&
+      ['city-block', 'bridge', 'cooling-circuit', 'sand', 'glass-pane'].includes(
+        gridObject.appearance ?? '',
+      ) &&
       view.look.frame?.objects === 'skins' &&
       look.shading === 'shadingNone' &&
       enabledSourceLeaves(current.document.root, gridObject.id, current.state).length
@@ -2711,7 +2713,12 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     const city = block?.city && { ...block.city, ...blockAxes!, shown: view.look.frame?.skinView },
       bridge = block?.bridge && { ...block.bridge, ...blockAxes! },
       heatPump = block?.heatPump && { ...block.heatPump, ...blockAxes! },
-      sand = block?.sand && { ...block.sand, ...blockAxes!, shown: view.look.frame?.skinView };
+      sand = block?.sand && { ...block.sand, ...blockAxes!, shown: view.look.frame?.skinView },
+      glass = block?.glass && {
+        ...block.glass,
+        ...blockAxes!,
+        filters: view.look.frame?.skinView === 'forces',
+      };
     const magnetFrames =
       gridObject?.kind === 'grid' &&
       onMagnets(gridObject) &&
@@ -2879,6 +2886,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       ...(vessel && { vessel }),
       ...(city && { city }),
       ...(bridge && { bridge }),
+      ...(glass && { glass }),
       ...(heatPump && { heatPump }),
       ...(sand && { sand }),
       ...(filings && { filings }),

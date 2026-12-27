@@ -52,6 +52,7 @@ export const gridSolvers = [
   'bridge',
   'heat-pump',
   'sand',
+  'glass',
 ] as const;
 export type GridSolver = (typeof gridSolvers)[number];
 export const gridEdges = ['open', 'reflect', 'wrap', 'open-air'] as const;
@@ -1340,6 +1341,21 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     ],
     roles: [],
     outputs: [{ selection: { output: 'value' }, label: 'Load on the beams', units: 'dimensionless' }],
+    edges: ['open'],
+  },
+  glass: {
+    label: 'Glass pane',
+    // The step is fixed (runtime/glass-grid.ts): the time step does not apply.
+    timeStep: { key: 'timeStep', label: 'Time step', min: 1, max: 1, initial: 1 },
+    params: [
+      // Whether its core is pulled and its skin pressed.
+      { key: 'toughened', label: 'Toughened', min: 0, max: 1, initial: 1, integer: true, step: 1 },
+      { key: 'strength', label: 'Blow', min: 0.5, max: 2, initial: 1 },
+      // Microseconds per scene second.
+      { key: 'pace', label: 'Speed of time', min: 2, max: 50, initial: 10 },
+    ],
+    roles: [],
+    outputs: [{ selection: { output: 'value' }, label: 'Stress in MPa', units: 'dimensionless' }],
     edges: ['open'],
   },
   'heat-pump': {

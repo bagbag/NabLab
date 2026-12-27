@@ -263,8 +263,12 @@ function lowerShowTemplate(
               : { ...reference.bounds },
         },
   );
-  const { markers, ...frame }: { markers?: boolean } & object =
-    ('frame' in template ? template.frame : undefined) ?? {};
+  const {
+    markers,
+    readout = true,
+    ...frame
+  }: { markers?: boolean; readout?: boolean } & object = ('frame' in template ? template.frame : undefined) ??
+  {};
   const look = {
     ...template,
     layers: layers.map(({ layer }) => layer),
@@ -272,7 +276,7 @@ function lowerShowTemplate(
     frame: {
       objects: markers && !drawsBodies ? 'markers' : reference.look.frame?.objects,
       legend: true,
-      readout: true,
+      ...(readout && { readout }),
       ...frame,
     },
   } as Look;

@@ -2192,7 +2192,7 @@ export class MainController {
     }
     return this.rippleTarget(surface)
       ? null
-      : 'Choose an enabled, directly shown Wave value, Water Surface/Depth, Composition, Crystal atoms, City block, or stormy valley.';
+      : 'Choose an enabled, directly shown Wave value, Water Surface/Depth, Composition, Crystal atoms, City block, Glass pane, or stormy valley.';
   }
   /**
    * The views a runtime ripple can land in now, for the tool strip. An edit still waiting for its frame counts as
@@ -2253,12 +2253,13 @@ export class MainController {
     return (
       grid.solver === 'chain' ||
       grid.solver === 'city' ||
+      grid.solver === 'glass' ||
       grid.solver === 'sound' ||
       (grid.solver === 'gas-dynamics' && grid.params.burstPressure > 0)
     );
   }
   /**
-   * Sets off a charge or starts a neutron at `point` where this pane shows a grid that takes them, or lets a small body
+   * Sets off a charge, hits glass or starts a neutron at `point` where this pane shows a grid that takes them, or lets a small body
    * go beside a planet; whether it did.
    */
   dropByClick(surface: FieldSurfaceId, point: ProbePoint): boolean {

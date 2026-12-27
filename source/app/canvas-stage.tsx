@@ -495,6 +495,7 @@ export function CanvasStage({
   const bowl = wipe ? undefined : stirredBowl(presentationObjects?.enabled.get(shownView.subject.object));
   const shownNode = wipe ? undefined : presentationObjects?.enabled.get(shownView.subject.object),
     valley = shownNode?.kind === 'grid' && shownNode.grid.solver === 'sound',
+    glass = shownNode?.kind === 'grid' && shownNode.grid.solver === 'glass',
     air =
       shownNode?.kind === 'grid' && (airKind(shownNode.appearance) || shownNode.grid.solver === 'gas')
         ? shownNode
@@ -2127,8 +2128,8 @@ export function CanvasStage({
           }
         } else if (active.kind === 'pan' && active.click) {
           const world = viewCssToWorld(active.view, active.css);
-          if ((city || valley) && controller.dropByClick(surface, [world.x, world.y])) {
-            // A click among the buildings sets off a charge, one in the valley a strike.
+          if ((city || valley || glass) && controller.dropByClick(surface, [world.x, world.y])) {
+            // A click among the buildings sets off a charge, one in the valley a strike, one on glass a blow.
           } else if (active.click.id) {
             controller.selectObject(active.click.id);
           } else {

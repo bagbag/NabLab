@@ -163,7 +163,7 @@ export type Look = Readonly<{
   frame?: Readonly<{
     gridUpscale?: 'b-spline' | 'catmull-rom';
     objects?: Exclude<ObjectDisplayMode, 'off'>;
-    /** What a built thing shows in place of its own colours; of the skins only the city's buildings know it. */
+    /** What a built thing shows in place of its own colours; of the skins only the city's buildings know all, and a pane of glass the forces. */
     skinView?: SkinView;
     orbitPaths?: true;
     readout?: true;

@@ -29,6 +29,7 @@ import { emitterWaveforms, wrapWaveTime } from './complex-plan';
 import type { FieldAtoms } from './field-atoms';
 import { pruneWgsl } from './field-wgsl';
 import { stepFraction, takeFixedSteps } from './fixed-steps';
+import { createGlassAdapter, glassKernelsOf, type GlassPicture } from './glass-grid';
 import { createFft } from './gpu-fft';
 import {
   createGridParticles,
@@ -264,8 +265,11 @@ export type CrankState = Readonly<{
   drops: number;
 }>;
 
-/** Every row but those with an adapter of their own (runtime/city-grid.ts, bridge-grid.ts, heat-pump-grid.ts, sand-grid.ts). */
-type NodeSolver = Exclude<GridSolver, 'city' | 'bridge' | 'heat-pump' | 'sand'>;
+/**
+ * Every row but those with an adapter of their own (runtime/city-grid.ts, bridge-grid.ts, heat-pump-grid.ts, sand-grid.ts,
+ * glass-grid.ts).
+ */
+type NodeSolver = Exclude<GridSolver, 'city' | 'bridge' | 'heat-pump' | 'sand' | 'glass'>;
 function solverOf(solver: NodeSolver): GridSolverRecord {
   switch (solver) {
     case 'wave':
@@ -443,6 +447,8 @@ export type GridAdapter = {
   readonly city?: CityPicture;
   /** What draws a bridge, and how its crossing stands. */
   readonly bridge?: BridgePicture;
+  /** What draws a pane of glass. */
+  readonly glass?: GlassPicture;
   /** What draws a cooling circuit, and its readings. */
   readonly heatPump?: HeatPumpPicture;
   /** What draws sand, and where its load goes. */
@@ -792,7 +798,7 @@ export function checkGridLimits(
   emitters: readonly GridEmitter[] = [],
 ): void {
   const { solver: kind } = node.grid;
-  if (kind === 'city' || kind === 'bridge' || kind === 'heat-pump' || kind === 'sand') {
+  if (kind === 'city' || kind === 'bridge' || kind === 'heat-pump' || kind === 'sand' || kind === 'glass') {
     return;
   }
   const limits = context.capabilities.limits,
@@ -1167,7 +1173,9 @@ export function gridSolverReady(context: WebGpuContext, solver: GridSolver): boo
       ? cityKernelsOf(context).ready
       : solver === 'sand'
         ? sandKernelsOf(context).ready
-        : solverSetsOf(context).ready(solver))
+        : solver === 'glass'
+          ? glassKernelsOf(context).ready
+          : solverSetsOf(context).ready(solver))
   );
 }
 /** Compiles a solver's pipelines ahead of the update that creates the first grid of it; rejects if the driver refuses one. */
@@ -1179,7 +1187,9 @@ export async function compileGridSolver(context: WebGpuContext, solver: GridSolv
     ? cityKernelsOf(context).kernels
     : solver === 'sand'
       ? sandKernelsOf(context).kernels
-      : solverSetsOf(context).get(solver));
+      : solver === 'glass'
+        ? glassKernelsOf(context).kernels
+        : solverSetsOf(context).get(solver));
 }
 
 /**
@@ -1200,6 +1210,9 @@ export async function createGridAdapter(
   }
   if (node.grid.solver === 'bridge') {
     return createBridgeAdapter(context, node);
+  }
+  if (node.grid.solver === 'glass') {
+    return createGlassAdapter(context, node);
   }
   if (node.grid.solver === 'heat-pump') {
     return createHeatPumpAdapter(context, node);

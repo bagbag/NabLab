@@ -126,6 +126,9 @@ const Plate = memo(
       data-lit={lit || undefined}
       data-wrong={wrong || undefined}
       style={{ '--x': x, '--y': y }}
+      // The picture below would take the press of its buttons.
+      onPointerDown={(event) => event.stopPropagation()}
+      onPointerUp={(event) => event.stopPropagation()}
     >
       <output>{value}</output>
       {what && <span>{what}</span>}
@@ -179,8 +182,9 @@ function Curve({
     last = passing.at(-1)!,
     came = warmSide ? state.warm : state.cold,
     leaves = warmSide ? reading.leaving.indoor : reading.leaving.outdoor,
-    // What passes, as far as its name reaches.
-    beside = passing.filter(([share]) => share > 0.36 && share < 0.64).map((point) => at(point).y),
+    // Where the name of what passes stands: over the cold coil's even part, which ends early in a starved one.
+    middle = warmSide ? 0.5 : 0.28,
+    beside = passing.filter(([share]) => Math.abs(share - middle) < 0.14).map((point) => at(point).y),
     boiling = at([0.5, (warmSide ? reading.condenser : reading.evaporator).boiling]).y;
   return (
     <svg
@@ -203,24 +207,28 @@ function Curve({
             <line key={k} x1={share * wide} x2={share * wide} y1={boiling - 13} y2={boiling + 13} />
           ),
       )}
-      {names.map(
-        ([from, to, name], k, { length }) =>
+      {names.map(([from, to, name], k, { length }) => {
+        const last = k === length - 1,
+          // About half its width: letters are larger on a small stage.
+          half = name.length * (high > 120 ? 5.6 : 4.1),
+          x = last ? wide : Math.max(half, Math.min(wide - half, ((from + to) / 2) * wide)),
+          // The liquid's line falls off, and the gas's climbs steeply: their names keep to them.
+          near = propane
+            .filter(([share]) => Math.abs(share * wide - x) < half + 40)
+            .map((point) => at(point).y),
+          y = !warmSide ? boiling + 19 : last ? at(propane.at(-1)!).y - 8 : Math.min(...near, high) - 9;
+        return (
           // A name that has no room says little about so short a stretch.
           (to - from) * wide > 80 && (
-            <text
-              key={name.split(' ')[0]}
-              x={k === length - 1 ? wide : ((from + to) / 2) * wide}
-              // The gas's line climbs steeply: its name goes above its top.
-              y={k === 2 ? at(propane.at(-1)!).y - 8 : warmSide ? boiling - 9 : boiling + 19}
-              text-anchor={k === length - 1 ? 'end' : 'middle'}
-            >
+            <text key={name.split(' ')[0]} x={x} y={y} text-anchor={last ? 'end' : 'middle'}>
               {name}
             </text>
-          ),
-      )}
+          )
+        );
+      })}
       <text
         class='pump-end'
-        x={0.5 * wide}
+        x={middle * wide}
         y={warmSide ? Math.max(...beside) + 21 : Math.min(...beside) - 10}
         text-anchor='middle'
       >

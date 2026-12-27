@@ -52,6 +52,7 @@ import { boomMach, boomScene, boomSceneId } from './gas-boom-scene';
 import { bubbleDensity, bubbleScene, bubbleSceneId } from './gas-bubble-scene';
 import { bulletScene, bulletSceneId, bulletTopMach } from './gas-bullet-scene';
 import { tubeScene, tubeSceneId } from './gas-tube-scene';
+import { glassSceneCatalogue, glassSceneParts, type GlassSceneId } from './glass-scene';
 import {
   defaultGridDefinition,
   gridBandCells,
@@ -1441,6 +1442,7 @@ export const fieldScenePresets = [
   ...vesselSceneCatalogue,
   ...citySceneCatalogue,
   ...bridgeSceneCatalogue,
+  ...glassSceneCatalogue,
   ...heatPumpSceneCatalogue,
   ...sandSceneCatalogue,
   ...magnetSceneCatalogue,
@@ -2286,6 +2288,7 @@ type WaveSceneId = Exclude<
   | VesselSceneId
   | CitySceneId
   | BridgeSceneId
+  | GlassSceneId
   | HeatPumpSceneId
   | SandSceneId
   | MagnetSceneId
@@ -6350,9 +6353,9 @@ function createVesselScene(id: VesselSceneId, seed: number): FieldScene {
   );
 }
 
-/** A block of buildings, a bridge, a machine or sand (model/city-scenes.ts, bridge-scenes.ts, heat-pump-scene.ts, sand-scene.ts), which draws itself. */
+/** A block of buildings, a bridge, a pane, a machine or sand (model/city-scenes.ts, bridge-scenes.ts, glass-scene.ts …), which draws itself. */
 function createBuiltScene(
-  id: CitySceneId | BridgeSceneId | HeatPumpSceneId | SandSceneId,
+  id: CitySceneId | BridgeSceneId | HeatPumpSceneId | SandSceneId | GlassSceneId,
   seed: number,
 ): FieldScene {
   validateSeed(seed);
@@ -6363,7 +6366,9 @@ function createBuiltScene(
         ? heatPumpSceneParts(id)
         : id === 'sand-chains'
           ? sandSceneParts(id)
-          : citySceneParts(id);
+          : id === 'glass-tension'
+            ? glassSceneParts(id)
+            : citySceneParts(id);
   const scene = sceneRecipe(
     id,
     seed,
@@ -6380,6 +6385,7 @@ function createBuiltScene(
     'city-collapse': 1.5,
     'city-ground': 1.5,
     'sand-chains': 1.5,
+    'glass-tension': 2.15,
   }[id];
   return { ...scene, workspace: { ...scene.workspace, camera: { x: 0.5, y: 0.5, zoom } } };
 }
@@ -6626,6 +6632,7 @@ function authoredFieldScene(id: FieldSceneId, seed: number): FieldScene {
     case 'city-collapse':
     case 'city-ground':
     case 'bridge-trucks':
+    case 'glass-tension':
     case 'fridge-cycle':
     case 'sand-chains':
       return createBuiltScene(id, seed);

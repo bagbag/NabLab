@@ -1395,6 +1395,38 @@ value. There is no registry, plugin or general framework.
     walls carry the weight within 1 %; the load on a silo's floor levels off with filling, but not without
     friction; the slope follows friction; the silo stays shut, blocks when narrow, lets go at a tap and runs
     when wide; pouring and Refill).
+- <a id="glass-tension"></a>**Glass under tension.** The row `glass` (`runtime/glass-grid.ts`, solver in
+  `fields/glass.wgsl`, picture in `runtime/field-glass.ts` and `fields/field-glass.wgsl`) breaks a toughened
+  or a plain pane of 80 x 50 mm with a hammer. Everything waits for the first blow.
+  - The pane (`model/glass-pane.ts`) is 39,675 irregular cells about 0.34 mm apart, rigid and joined along the
+    sides they share by springs across, along and against bending. On the city's square pieces cracks would
+    follow the lattice. It is there twice, as the skin of both faces and as the core, twice as thick; springs
+    hold the two together, and a joint that breaks in one breaks in the other.
+  - Toughened glass froze with a stretch of its own in each layer: the core is pulled by 0.27% of the
+    stiffness and the skin pressed by twice that, so the two cancel. A plain pane is the same glass without
+    it. Seen through, the two cancel as well, so the spots between crossed filters are only what uneven
+    cooling left (`uneven`).
+  - A joint tears once it carries more than the glass bears: little at the scratched skin, much inside, least
+    beside a crack, each by chance up to a quarter more or less. The chances are the same in every pane, so
+    that two blows can be compared. Broken, the two cells only push each other, from the stress they had:
+    measured from where they were cut, breaking made energy out of nothing, as did joints that could turn like
+    a hinge.
+  - **Set, not found:** a joint takes the time that a crack of 1.5 km/s needs along it. Without that, the pull
+    in the core broke one joint a step, at five times the speed of sound. The front in the toughened pane runs
+    at about 2.1 km/s, as the next joint can start to tear before the last is through.
+  - The strength beside a crack belongs to the size of the cells (it falls with the root of a longer one) and
+    sets the size of the crumbs. About half of the toughened pane ends in crumbs of more than 0.4 mm² and the
+    rest in single cells, finer than real crumbs.
+  - The default blow splits the plain pane and leaves the toughened one whole at the three places tested.
+    Elsewhere a crack in the plain one can stop before it reaches the rim, and close to its rim the toughened
+    pane can break from it. From about 1.15 it breaks inside too, and then all over.
+  - Not in it: gravity, bending of the pane as a plate, and touches between pieces that were not neighbours,
+    so crumbs can slide over each other. The step is 0.007 µs; a frame takes at most 128, so the fastest times
+    run slower on a slow screen. At 10 µs a second time is 100,000 times slower than real.
+  - Scene (`model/glass-scene.ts`): `glass-tension`. Tests: `source/test/browser/glass-grid.test.ts` (skin and
+    core cancel and nothing breaks by itself; one blow splits the plain pane and not the toughened one, at
+    three places; a harder one leaves shards of the one and crumbs of the other; the front stays below twice
+    the set speed; the same blow does the same again).
 - <a id="fridge-cycle"></a>**How a heat pump works.** The row `heat-pump` (`runtime/heat-pump-grid.ts`,
   picture in `runtime/field-heat-pump.ts` and `fields/field-heat-pump.wgsl`) runs a heat pump cut open:
   propane boils in the outside air's heat, a compressor squeezes it, it turns liquid as it heats water or a

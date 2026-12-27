@@ -65,6 +65,7 @@ const ownSeconds = {
   'city-collapse': 3,
   'city-ground': 3,
   'bridge-trucks': 9,
+  'glass-tension': 3,
   'magnet-brake': 1.9,
   'grid-elastic-earthquake': 1,
   'grid-elastic-conversion': 1.2,
@@ -100,6 +101,18 @@ const pressSand = async (page) => {
   await page.mouse.up();
 };
 
+/** A blow hard enough for the toughened pane. */
+const strikeHard = async (page) => {
+  await page.locator('input[aria-label="Blow"]').evaluate((slider) => {
+    slider.value = slider.max;
+    slider.dispatchEvent(new Event('input', { bubbles: true }));
+    slider.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  // The pane takes no blow until the new setting is in.
+  await page.waitForTimeout(500);
+  await click(0.42, 0.42)(page);
+};
+
 /** Sets off a scene that waits for a hand. */
 const starts = {
   'city-collapse': click(0.42, 0.62),
@@ -113,6 +126,7 @@ const starts = {
   'chain-reaction': press('Neutron'),
   'bridge-trucks': press('Drive'),
   'sand-chains': pressSand,
+  'glass-tension': strikeHard,
   'liquids-oil-and-water': press('Shake'),
   'splash-dam-break': press('Let the water go'),
   'magnet-brake': press('Let go'),

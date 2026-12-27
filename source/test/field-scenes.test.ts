@@ -463,6 +463,7 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     'city-collapse',
     'city-ground',
     'bridge-trucks',
+    'glass-tension',
     'fridge-cycle',
     'sand-chains',
     'magnet-table',

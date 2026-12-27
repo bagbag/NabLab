@@ -53,6 +53,7 @@ import { createFieldChain, type FieldChain } from './field-chain';
 import { createFieldCity, type FieldCity } from './field-city';
 import { composeGlow, composeSceneFormat, createFieldCompose, type FieldCompose } from './field-compose';
 import { createFieldFilings, type FieldFilings } from './field-filings';
+import { createFieldGlass, type FieldGlass } from './field-glass';
 import {
   FIELD_GPU_SAMPLE_ABI,
   FIELD_GPU_SCALAR_FRAME_ABI,
@@ -154,6 +155,8 @@ export type FieldViewRequest = Readonly<{
   city?: FieldCity;
   /** A bridge in its valley, drawn over the whole view. */
   bridge?: FieldBridge;
+  /** A pane of glass and what lies under it, drawn over the whole view. */
+  glass?: FieldGlass;
   heatPump?: FieldHeatPump;
   sand?: FieldSand;
   /** The shown grid as a magnet table with its filings. */
@@ -1391,6 +1394,7 @@ export async function createFieldWebGpuView(
     vesselArt?.dispose();
     cityArt?.dispose();
     bridgeArt?.dispose();
+    glassArt?.dispose();
     heatPumpArt?.dispose();
     sandArt?.dispose();
     filingsArt?.dispose();
@@ -1492,6 +1496,7 @@ export async function createFieldWebGpuView(
   // Built by the first frame that draws a bowl.
   let cityArt: Awaited<ReturnType<typeof createFieldCity>> | undefined;
   let bridgeArt: Awaited<ReturnType<typeof createFieldBridge>> | undefined;
+  let glassArt: Awaited<ReturnType<typeof createFieldGlass>> | undefined;
   let heatPumpArt: Awaited<ReturnType<typeof createFieldHeatPump>> | undefined;
   let sandArt: Awaited<ReturnType<typeof createFieldSand>> | undefined;
   let vesselArt: Awaited<ReturnType<typeof createFieldVessel>> | undefined;
@@ -1763,6 +1768,10 @@ export async function createFieldWebGpuView(
         }
         if (request.bridge && !bridgeArt) {
           bridgeArt = await createFieldBridge(shared);
+          counters.compileCount++;
+        }
+        if (request.glass && !glassArt) {
+          glassArt = await createFieldGlass(shared);
           counters.compileCount++;
         }
         if (request.heatPump && !heatPumpArt) {
@@ -2177,6 +2186,9 @@ export async function createFieldWebGpuView(
         if (request.bridge) {
           bridgeArt!.prepare(request.bridge, createViewTransform(request.camera, request.raster));
         }
+        if (request.glass) {
+          glassArt!.prepare(request.glass, createViewTransform(request.camera, request.raster));
+        }
         if (request.heatPump) {
           heatPumpArt!.prepare(request.heatPump, createViewTransform(request.camera, request.raster));
         }
@@ -2229,6 +2241,8 @@ export async function createFieldWebGpuView(
           cityArt!.draw(art);
         } else if (request.bridge) {
           bridgeArt!.draw(art);
+        } else if (request.glass) {
+          glassArt!.draw(art);
         } else if (request.heatPump) {
           heatPumpArt!.draw(art);
         } else if (request.sand) {
