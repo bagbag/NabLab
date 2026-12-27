@@ -139,7 +139,7 @@ async function openCrystal(host: HTMLElement, controller: MainController, id: Ph
     const current = pane()!;
     expect(current.commit.time).toBeLessThanOrEqual(42);
     expect(current.workspace.playback).toEqual({ playing: false, speed: 4 });
-    expect(controller.haltedGrids.value.size).toBe(0);
+    expect(controller.startedAgain.value).toBeUndefined();
     expect(current.view.camera).toEqual({ x: 0.5, y: 0.5, zoom: 0.25 });
     const { look, subject } = current.workspace.viewState.views[0];
     expect(resolve(subject, layerOf(look, 'field')?.quantity)?.ref).toEqual({
@@ -341,7 +341,7 @@ test('desktop Browse plays and replays the photonic-crystal bend', { timeout: 80
         colorRange: 'fixed',
         fixedBounds: { min: 0, max: 0.12 },
       });
-      expect(controller.haltedGrids.value.size).toBe(0);
+      expect(controller.startedAgain.value).toBeUndefined();
       openPanel('Physics');
       const overview = page.getByRole('region', { name: 'Scene overview', exact: true });
       await expect.element(overview.getByText(/the rods/)).toBeVisible();

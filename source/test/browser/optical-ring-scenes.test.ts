@@ -308,7 +308,7 @@ async function mountedRing(
       .toBe(true);
     const pause = performance.now();
     const pane = controller.presentedScene(0)!;
-    expect(controller.haltedGrids.value.has(grid.id)).toBe(false);
+    expect(controller.startedAgain.value).toBeUndefined();
     expect(pane.workspace.playback.speed).toBe(12);
     expect(pane.workspace.playback.loop).toBeUndefined();
     const shown = pane.workspace.viewState.views[0];
@@ -430,7 +430,7 @@ async function mountedRing(
         fps: controller.fps.value,
         status: controller.status.value,
         error: controller.error.value,
-        halted: [...controller.haltedGrids.value],
+        halted: controller.startedAgain.value?.id,
       }),
     );
     await page

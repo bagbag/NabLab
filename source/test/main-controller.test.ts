@@ -4185,10 +4185,18 @@ test('the boost runs the frame loop at 100 and is never in a saved workspace', a
   expect(controller.snapshotForRecipe().workspace.playback.speed).toBe(1);
 });
 
-test('a halted grid stays in the notice until Restart, which reaches the session on the next pass', async () => {
+test('a grid that ran away starts again by itself, and one that does so again right after waits in the notice for Restart', async () => {
   const controller = await setup();
   boundary.gridInputs.length = 0;
   boundary.onEvent?.({ kind: 'grid-halted', id: 'pond' });
+  expect(controller.haltedGrids.value.size).toBe(0);
+  expect(controller.startedAgain.value?.id).toBe('pond');
+  await idle();
+  expect(boundary.gridInputs).toEqual([{ id: 'pond', restart: true }]);
+  boundary.gridInputs.length = 0;
+  boundary.onEvent?.({ kind: 'grid-halted', id: 'pond' });
+  await idle();
+  expect(boundary.gridInputs).toEqual([]);
   expect([...controller.haltedGrids.value]).toEqual(['pond']);
   controller.restartGrid('pond');
   expect(controller.haltedGrids.value.size).toBe(0);
@@ -4240,8 +4248,9 @@ test('a removed object and a scene load drop halted grids, so Undo or a new scen
   const living = controller.document.value.root as FieldGroupDefinition;
   // Any removed id leaves the halted set; a real grid is removed the same way.
   const [first] = (living.children[0] as FieldGroupDefinition).children;
-  boundary.onEvent?.({ kind: 'grid-halted', id: first.id });
-  boundary.onEvent?.({ kind: 'grid-halted', id: 'pond' });
+  for (const id of [first.id, first.id, 'pond', 'pond']) {
+    boundary.onEvent?.({ kind: 'grid-halted', id });
+  }
   controller.selectObject(first.id);
   await controller.removeSelection();
   expect([...controller.haltedGrids.value]).toEqual(['pond']);

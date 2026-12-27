@@ -589,7 +589,7 @@ test('each scene runs in the app without halting and draws', async () => {
         waited = controller.committed.value!.time;
         button('Pause').click();
         await applied(controller);
-        expect(controller.haltedGrids.value.size).toBe(0);
+        expect(controller.startedAgain.value).toBeUndefined();
         await page.screenshot({
           path: browserScreenshotPath(`${id}-${seconds}s.png`),
           element:

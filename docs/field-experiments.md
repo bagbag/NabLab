@@ -423,10 +423,11 @@ value. There is no registry, plugin or general framework.
     travelling packet's stays within 0.5%. A frame's slices go out in submits of about 10⁹ node-slices, so a
     2048 grid at Speed 100 stays clear of Windows' 2 s GPU timeout.
   - Each grid has its own continuous time, which advances only while the grid runs and freezes while it is
-    disabled or halted; Restart sets it to scene time plus one slice (fx-9g3nm). Slice k runs at that time
-    t0 + k·slice, and grid sources are driven at it, so they freeze with the grid (lead's choice, fx-zz3lm).
-    t0 and the slice are written once per frame, and each slice reads its index k through a per-slice offset
-    into a small index buffer, because every `writeBuffer` lands before the submit.
+    disabled or halted; Restart sets it to scene time plus one slice (fx-9g3nm). A grid whose values run away
+    restarts itself with a short notice, and halts for good when it does so again within 5 s. Slice k runs at
+    that time t0 + k·slice, and grid sources are driven at it, so they freeze with the grid (lead's choice,
+    fx-zz3lm). t0 and the slice are written once per frame, and each slice reads its index k through a
+    per-slice offset into a small index buffer, because every `writeBuffer` lands before the submit.
   - Step adds 1/60 s, as it does for every part.
   - No grid has its own step cap (fx-9o26). fx-0ll measures grid cost under the one scene-time cap. If frames
     stall, how that one cap is sized goes to the user; per-part caps do not come back.

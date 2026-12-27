@@ -965,7 +965,9 @@ export class MainController {
   readonly drawnSamples = signal<ReadonlyMap<number, number>>(new Map());
   /** How the canvas is configured now; undefined until the session first says. */
   readonly output = signal<OutputReport | undefined>(undefined);
-  /** Grids whose values ran away and stopped, by id, until Restart, a scene load or the grid's removal; the notice offers Restart. */
+  /** The last grid whose values ran away and that started again by itself, and when on the wall clock. */
+  readonly startedAgain = signal<Readonly<{ id: string; at: number }> | undefined>(undefined);
+  /** Grids that ran away once more right after that, by id, until Restart, a scene load or the grid's removal; the notice offers Restart. */
   readonly haltedGrids = signal<ReadonlySet<string>>(new Set());
   /** Grid ids whose Restart waits for the next pass. */
   /** The grids to restart, and whether that sets off one that waits. */
@@ -1193,7 +1195,14 @@ export class MainController {
         } else if (event.kind === 'analysis-grid') {
           this.drawnSamples.value = event.drawnSamples;
         } else if (event.kind === 'grid-halted') {
-          this.haltedGrids.value = new Set([...this.haltedGrids.value, event.id]);
+          const last = this.startedAgain.value,
+            now = performance.now();
+          if (last?.id === event.id && now - last.at < 5000) {
+            this.haltedGrids.value = new Set([...this.haltedGrids.value, event.id]);
+          } else {
+            this.restartGrid(event.id);
+            this.startedAgain.value = { id: event.id, at: now };
+          }
         } else if (event.kind === 'context-lost') {
           this.retireGateway(new Error(event.failure.message), event.cause);
         } else if (event.kind === 'error') {
@@ -4230,6 +4239,7 @@ export class MainController {
     this.keyboardInspectedObject.value = undefined;
     // A replacement recreates every grid at rest.
     this.haltedGrids.value = new Set();
+    this.startedAgain.value = undefined;
     this.pendingGridRestarts.clear();
     this.pendingBubbles.clear();
     this.pendingEvents = [];

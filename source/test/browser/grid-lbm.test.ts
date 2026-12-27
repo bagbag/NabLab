@@ -414,7 +414,7 @@ test('a wind scene runs in the app without the grid blowing up', async () => {
     for (let now = 0, halted = false; now < SCENE_SECONDS * 1000 && !halted; now += 16) {
       await controller.frame(now);
       await new Promise((resolve) => requestAnimationFrame(resolve));
-      halted = controller.haltedGrids.value.size > 0;
+      halted = controller.startedAgain.value !== undefined;
       expect(halted).toBe(false);
     }
     // The loop did advance the scene, not idle.

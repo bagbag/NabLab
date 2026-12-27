@@ -475,6 +475,13 @@ function MainExplorer({
     }
   };
 
+  const startedAgain = controller.startedAgain.value;
+  useEffect(() => {
+    if (startedAgain) {
+      flash('The simulation broke and starts again');
+    }
+  }, [startedAgain, flash]);
+
   const [sound] = useState(() => new SceneSound());
   useEffect(() => sound.dispose, [sound]);
   useEffect(() => {
