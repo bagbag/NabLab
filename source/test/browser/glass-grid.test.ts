@@ -19,7 +19,7 @@ const { count, area, joints, x, y } = paneCells(),
   { grid: node } = glassSceneParts('glass-tension');
 const withParams = (params: Readonly<Record<string, number>>): GridFieldObject => ({
   ...node,
-  grid: { ...node.grid, params: { ...node.grid.params, pace: 40, ...params } },
+  grid: { ...node.grid, params: { ...node.grid.params, toughened: 1, pace: 40, ...params } },
 });
 
 async function open(params: Readonly<Record<string, number>> = {}) {
@@ -48,7 +48,7 @@ async function open(params: Readonly<Record<string, number>> = {}) {
     async run(time: number) {
       for (let k = Math.ceil(time / 0.8); k > 0; k--) {
         adapter.advance(0.02, outputs, 0);
-        if (k % 10 === 0) {
+        if (k % 3 === 0) {
           await gpu.queue.onSubmittedWorkDone();
         }
       }

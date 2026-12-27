@@ -51,7 +51,7 @@ function building(wave: Float64Array, rate: number, chance: Draws) {
     im = new Float64Array(size),
     sum = [new Float64Array(size), new Float64Array(size)] as const;
   // Seconds in which an echo falls to 1/e, by octaves from 31 Hz up.
-  [0.16, 0.14, 0.11, 0.08, 0.06, 0.045, 0.035, 0.025, 0.018].forEach((fade, octave) => {
+  [0.08, 0.07, 0.055, 0.04, 0.03, 0.022, 0.017, 0.013, 0.01].forEach((fade, octave) => {
     const middle = 31.25 * 2 ** octave,
       own = new Float64Array(size),
       none = new Float64Array(size);
@@ -67,7 +67,7 @@ function building(wave: Float64Array, rate: number, chance: Draws) {
         off = Math.log2(Math.max(f, 1) / middle),
         // Neighbours give way to each other; the lowest takes all below it.
         share = octave === 0 && off < 0 ? 1 : Math.abs(off) < 1 ? Math.cos((Math.PI / 2) * off) : 0,
-        gain = (share * 0.75) / Math.sqrt(energy);
+        gain = (share * 0.45) / Math.sqrt(energy);
       sum[0][i] += gain * own[i];
       sum[1][i] += gain * none[i];
     }
@@ -77,7 +77,7 @@ function building(wave: Float64Array, rate: number, chance: Draws) {
   for (let i = 0; i < size; i++) {
     const f = (Math.min(i, size - i) * rate) / size,
       // The straight way leads through walls and round corners.
-      straight = 0.6 / (1 + (f / 220) ** 2),
+      straight = 0.8 / (1 + (f / 450) ** 2),
       a = re[i],
       b = im[i],
       c = sum[0][i] + straight,

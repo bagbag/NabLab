@@ -83,6 +83,7 @@ test('Paint Empty shows the field, draws visible marks, undoes to blank, and cap
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
   await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser', exact: true });
+  await browser.getByRole('searchbox').fill('Empty');
   const emptyPattern = browser.locator('[data-scene-card="paint-empty"]');
   await expect(emptyPattern).toBeVisible();
   await emptyPattern.click();

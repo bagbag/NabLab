@@ -12,6 +12,8 @@ export type Surroundings = Readonly<{
   walls: readonly Readonly<{ at: Point; face: Point; hard: number }>[];
   /** What stands far off, 0 for flat open land, 1 for hills all around. */
   hilly: number;
+  /** Hertz above which what is thrown back gets weaker: walls swallow it, and it hardly bends over roofs. */
+  dull?: number;
 }>;
 
 export const soundSpeed = 343;
@@ -30,7 +32,7 @@ const lead = 64;
  * imaginary. A `steep` front from high up stays so by itself: only the way after its first arrival dulls it.
  */
 function answer(
-  { obstacles, walls, hilly }: Surroundings,
+  { obstacles, walls, hilly, dull = Infinity }: Surroundings,
   from: Point,
   steep: boolean,
   rate: number,
@@ -40,13 +42,13 @@ function answer(
     chance = draws(1),
     first = steep ? 80 : direct,
     // The straight way has its own.
-    ways = [first, ...reaches.filter((metres) => metres > 1.4 * first)],
+    ways = [first, first, ...reaches.filter((metres) => metres > 1.4 * first)],
     which = draws(11),
     eddies = draws(13),
     tracks = ways.map(() => [new Float64Array(size), new Float64Array(size)] as const);
-  const arrive = (metres: number, side: number, strength: number) => {
+  const arrive = (metres: number, side: number, strength: number, straight = false) => {
     const middle = ((metres - direct) / soundSpeed) * rate + lead;
-    tracks[markNear(ways, metres - direct + first, which)].forEach((ear, k) => {
+    tracks[straight ? 0 : 1 + markNear(ways.slice(1), metres - direct + first, which)].forEach((ear, k) => {
       const sign = k ? -1 : 1,
         at = middle + (sign * side * headRadius * rate) / soundSpeed,
         i = Math.floor(at),
@@ -58,11 +60,11 @@ function answer(
     });
   };
   const sideOf = (p: Point) => p[0] / Math.max(1, Math.hypot(p[0], p[2]));
-  arrive(direct, sideOf(from), 1 / direct);
+  arrive(direct, sideOf(from), 1 / direct, true);
   if (steep) {
     // From high up the ground's echo belongs to the straight way only: what houses send back comes level.
     groundEcho(from, chance).forEach(([t, strength]) =>
-      arrive(direct + t * soundSpeed, sideOf(from), strength / direct),
+      arrive(direct + t * soundSpeed, sideOf(from), strength / direct, true),
     );
   }
   for (const { at, face, hard } of walls) {
@@ -126,7 +128,9 @@ function answer(
       const f = (i * rate) / size,
         // Sound along the ground loses to all it grazes, deep tones the least: far echoes only rumble.
         air =
-          10 ** (-(airLoss(f) * metres) / 20) * Math.exp((-longer / 1100) * Math.min(3, Math.sqrt(f / 250))),
+          (reach ? 1 / Math.hypot(1, f / dull) : 1) *
+          10 ** (-(airLoss(f) * metres) / 20) *
+          Math.exp((-longer / 1100) * Math.min(3, Math.sqrt(f / 250))),
         knot = Math.floor(f / wide),
         part = f / wide - knot,
         ease = part * part * (3 - 2 * part);
@@ -196,7 +200,7 @@ export function openLand(): Surroundings {
 }
 
 const wall = (x: number, z: number, turn: number) =>
-  ({ at: [x, 0, z], face: [Math.sin(turn), 0, Math.cos(turn)], hard: 0.7 }) as const;
+  ({ at: [x, 0, z], face: [Math.sin(turn), 0, Math.cos(turn)], hard: 0.15 }) as const;
 /** Streets of houses around a wide open place, lower the farther out. */
 export function town(): Surroundings {
   const chance = draws(9);
@@ -209,11 +213,13 @@ export function town(): Surroundings {
         at: [away * Math.sin(turn), 0, away * Math.cos(turn)] as const,
         wide: chance.log(9, 24),
         tall: chance.log(5, 14) * (1.02 - out),
-        hard: 0.9,
+        // Those behind others are hidden by them.
+        hard: 0.7 * Math.exp((40 - away) / 120),
       };
     }),
     walls: [wall(-60, 40, 1.5), wall(75, 70, -1.8)],
     hilly: 0.3,
+    dull: 700,
   };
 }
 
