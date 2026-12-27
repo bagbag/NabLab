@@ -813,7 +813,7 @@ fn scroll_machine(p: vec2f, housing: vec3f) -> vec3f {
   bare = 1.0;
   var stuff = squeezed_gas(room.ways[min(place, PLACES - 1u)]);
   if (place == BEHIND) { stuff = drawn_liquid(stuff, p.y, CHAMBER + WIDER, 50.0); }
-  let port = length(p) - 15.0;
+  let port = length(p) - SCROLL_PORT;
   stuff = mix(stuff, squeezed_gas(room.ways[PRESSED]), within(port));
   stuff = mix(stuff, propane_colour(view.discharge, 1.0), within(abs(port) - 1.2));
   for (var k = 0; k < 2; k++) {

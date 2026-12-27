@@ -25,7 +25,11 @@ const easing = 97,
   gives = 340,
   /** So many parcels the cold coil's gas makes up for at most. */
   mostLag = 30;
-const traceSteps = 60;
+/** Points of the indicator's line to a turn. In a scroll gas stays for nearly three turns, and its small pockets shake: wider ones even that out. */
+const traceSteps = (kind: HeatPumpReading['compressor']) => (kind === 'scroll' ? 24 : 60),
+  /** So many times the steps of a turn are what the line is the mean of: eight turns at 60 pictures a second. */
+  traceMean = 480;
+type Squeezed = Readonly<{ room: number; way: number; seen: number }>;
 const parcels = Math.round(heatPumpMachine.mostCharge / parcelMass) + between;
 /** The compressor is drawn far slower than it turns, and its gas with it: its streaks show a longer time than the pipes'. */
 const roomTrail = 0.09;
@@ -200,9 +204,10 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
     marked = -1,
     oldest = 0,
     bundle = 1;
-  /** Pressure over room by `traceSteps` places of a turn, and at the moment that was read last. */
-  let trace: (IndicatorPoint | undefined)[] = [],
-    traced: readonly IndicatorPoint[] = [];
+  /** How far the gas is squeezed in what is left of its room, by steps of a turn, and as it was read last. */
+  let trace: (Squeezed | undefined)[] = [],
+    traced: readonly Squeezed[] = [],
+    bars: readonly [low: number, high: number] = [1, 1];
   let time = 0,
     turns = 0.3,
     count = 0,
@@ -344,17 +349,25 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
   }
   function indicate(now: HeatPumpReading, { turn, ways }: GasNews) {
     const { low, high } = roomGas(now),
-      bar = (way: number) => low * (high / low) ** way;
+      steps = traceSteps(fitted);
+    bars = [low, high];
     if (fitted === 'turbo') {
       const rings = Array.from(ways).slice(gasPlaces.pocket);
-      trace = rings.map((way, k) => [(k + 0.5) / rings.length, bar(way)]);
+      trace = rings.map((way, k) => ({ room: (k + 0.5) / rings.length, way, seen: 1 }));
       return;
     }
     traced = workingRooms(fitted, turn).map(({ places, room, since }) => {
-      const k = Math.floor(since * traceSteps),
-        now = bar(places.reduce((sum, place) => sum + ways[place], 0) / places.length),
-        before = trace[k]?.[1] ?? now;
-      return (trace[k] = [room, before + 0.5 * (now - before)]);
+      const k = Math.floor(since * steps),
+        way = places.reduce((sum, place) => sum + ways[place], 0) / places.length,
+        before = trace[k] ?? { room, way, seen: 0 },
+        // Single turns shake: what is drawn is their mean.
+        seen = Math.min(traceMean / steps, before.seen + 1);
+      trace[k] = {
+        room: before.room + (room - before.room) / seen,
+        way: before.way + (way - before.way) / seen,
+        seen,
+      };
+      return { room, way, seen };
     });
     // Once it stands, its last turn tells nothing of the gas any more.
     if (!order.rate) {
@@ -1113,7 +1126,11 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
     inCompressor: () => parcelMass * (aboard + waiting.length),
     fans: () => (0.8 * time) % 1,
     drop: () => shown,
-    indicator: () => ({ line: trace.filter((point) => point !== undefined), now: traced }),
+    indicator() {
+      const [low, high] = bars,
+        point = ({ room, way }: Squeezed): IndicatorPoint => [room, low * (high / low) ** way];
+      return { line: trace.filter((at) => at !== undefined).map(point), now: traced.map(point) };
+    },
     census: () => ({
       liquid: [...counted[0]].map((many) => many * parcelMass),
       gas: [...counted[1]].map((many) => many * parcelMass),

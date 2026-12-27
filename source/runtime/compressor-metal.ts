@@ -25,8 +25,8 @@ const chamber = at.scale * at.chamber,
   roller = at.scale * at.piston,
   arm = chamber - roller;
 
-/** Where a particle is: in the pipe it came by, in a room of the compressor or in the pipe it leaves by. From `pocket` on each of a scroll's pockets counts for itself; `all` are how many there can be. */
-export const gasPlaces = { suction: 0, behind: 1, ahead: 2, pressed: 3, pocket: 4, all: 20 } as const;
+/** Where a particle is: in the pipe it came by, in a room of the compressor or in the pipe it leaves by. From `pocket` on each of a scroll's pockets counts for itself; `all` are how many there can be, in fours as the chip lays them out. */
+export const gasPlaces = { suction: 0, behind: 1, ahead: 2, pressed: 3, pocket: 4, all: 24 } as const;
 const { suction, behind, ahead, pressed, pocket } = gasPlaces;
 
 /** Whether a place lies in one of the pipes, past the compressor. */
@@ -110,7 +110,10 @@ const [eye, rim, hub] = [wheel.eye, wheel.rim, 8].map((r) => at.scale * r),
 export type CompressorRooms = Readonly<{
   /** Square units that a turn takes in. */
   room: number;
-  /** How stiff its gas is drawn, against a rolling piston's: in small rooms with narrow ways it has to be stiffer. */
+  /**
+   * How stiff its gas is drawn. The softer, the nearer its metal comes to the speed of sound in it, and the further its
+   * pressure runs over the line while it is pushed out.
+   */
   stiff: number;
   /** Where gas can be there, in the compressor itself; undefined in metal. */
   inside: (x: number, y: number, turn: number) => number | undefined;
@@ -120,7 +123,7 @@ export type CompressorRooms = Readonly<{
 const kinds: Readonly<Record<CompressorKind, CompressorRooms>> = {
   rolling: {
     room: chamberRoom,
-    stiff: 1,
+    stiff: 1.6,
     wall: chamber,
     inside: (x, y, turn) =>
       Math.hypot(x - arm * Math.cos(full * turn), y - arm * Math.sin(full * turn)) > roller + near &&
@@ -152,7 +155,7 @@ const kinds: Readonly<Record<CompressorKind, CompressorRooms>> = {
   scroll: {
     // Two pockets of a turn, as they close.
     room: 2 * (spirals.last - Math.PI) * full * base * circles,
-    stiff: 1.2,
+    stiff: 1.5,
     wall: wide,
     inside(x, y, turn) {
       const { free, place } = liesIn(x, y, turn);
@@ -285,7 +288,7 @@ const numbers: Readonly<Record<string, number | readonly number[]>> = {
   THICK: thick,
   CIRCLES: circles,
   WIDE: wide,
-  SCROLL_PORT: 15 * at.scale,
+  SCROLL_PORT: at.scale * spirals.port,
   SCROLL_FITS: Math.acos(1 - (2 * near) / circles),
   EYE: eye,
   RIM: rim,

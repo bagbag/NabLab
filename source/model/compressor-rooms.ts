@@ -10,8 +10,8 @@ const { chamber } = cutaway.compressor;
 const full = 2 * Math.PI;
 /** A crank and the cylinder to the right of it, from the housing's middle; `head` is where the cylinder ends. */
 export const cylinder = { crank: -58, throw: 26, rod: 78, crown: 14, head: 64, half: 46 } as const;
-/** Two spirals, each wound off a circle of radius `base` between these angles; one circles in the other without turning. */
-export const spirals = { base: 5.4, wall: 7, first: 2.95, last: 16.5 } as const;
+/** Two spirals, each wound off a circle of radius `base` between these angles; one circles in the other without turning. `port` is the hole in the middle that the gas leaves by. */
+export const spirals = { base: 4, wall: 4.5, first: 2.95, last: 22.8, port: 12 } as const;
 /** How deep the groove is that leads the last gas of a rolling piston to the outlet, and how wide the chamber is where it is wider than usual: the circling spiral needs the room. */
 export const grooveDepth = 6;
 export const chamberAt = { rolling: chamber, piston: chamber, scroll: chamber + 10, turbo: chamber } as const;

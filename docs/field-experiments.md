@@ -1561,15 +1561,18 @@ value. There is no registry, plugin or general framework.
     loop.
   - In the Pressure view propane is coloured by pressure (`pressureColours`), in the compressor by each
     particle's own: its density against both pipes', between their two pressures. A closed room follows the
-    model's curve within about 10%, the piston's cylinder up to 13% below it, as it fills a little less. That
-    is measured from the drawn pipes, whose own density is the scale's two ends: the rolling piston's suction
-    pipe is about a fifth denser than the model's, since its chamber fills at a lower pressure than the pipe
-    has. While the outlet is open the gas goes above the warm coil's pressure, by up to 40% with the starting
-    values and to more than twice it in the rolling piston with a radiator: more than in a real machine, since
-    it is drawn so much slower. The indicator diagram beside it is pressure over room, read from the same
+    model's curve: the rolling piston's within 7%, the piston's up to 13% and the scroll's up to 18% below it,
+    as they fill a little less.
+  - How stiff the gas is drawn (`stiff`) decides how far its pressure runs over the warm coil's while it is
+    pushed out: the drawn metal moves at up to half of the speed of sound in the drawn gas, a real one at a
+    tenth. Too soft it went to 2.4 times in the rolling piston, and wider ports or a quicker flap did not
+    help. Now it is at most 12% over with the starting values and 19% with a radiator. A measured rolling
+    piston runs 10% over at 80 turns a second and 25% at 200 (Zheng et al., arXiv 2407.11080, figure 9).
+    Stiffer gas takes more steps a frame.
+  - The indicator diagram beside it is pressure over room, the mean of the last eight turns of the same
     particles, and dashed the model's curve; for the turbo wheel, which closes no room, it is pressure from
-    the hub outward. The drawn scroll's pockets shrink to 0.69 of their room before they open to the middle,
-    the model's to 0.45: the rest of the squeezing happens there.
+    the hub outward. The drawn scroll's pockets shrink to 0.47 of their room before they open to the middle,
+    the model's to 0.45. Its line jumps up there: the gas in the middle, which is denser, runs into them.
   - Gas is drawn alike everywhere: one colour by temperature and density (`gas_of`), and the same grains. In
     the compressor they lie under the metal, whose pass runs a second time over them. There and in its pipes
     each particle tints the gas round it, as warm as its own density makes it between the two pipes'
