@@ -93,7 +93,11 @@ export default defineConfig({
   },
   lint: {
     ignorePatterns: ['dist/**', 'versions/**', 'node_modules/**', '.claude/worktrees/**'],
-    rules: { curly: ['error', 'all'] },
+    rules: {
+      curly: ['error', 'all'],
+      // That import alone makes onChange run before onInput in the whole app, and then no slider takes a click.
+      'no-restricted-imports': ['error', { paths: ['preact/compat'] }],
+    },
     categories: {
       correctness: 'error',
       suspicious: 'warn',
