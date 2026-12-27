@@ -1,4 +1,5 @@
-// After field-air.wgsl: an explosion in the open at dusk, seen through its own air. Light bends towards dense air, so a shock
+// After field-air.wgsl: an explosion in the open at dusk, seen through its own air. things[0] and [1] are the wall and the
+// house, things[2] how humid the air is. Light bends towards dense air, so a shock
 // front shows as a line that shifts and brightens what lies behind it.
 
 // What lies behind the air: a dusk sky with lit cloud streaks, three ridges and a row of trees. `up` is above the ground.
@@ -75,7 +76,8 @@ fn blast_air(@builtin(position) at: vec4f) -> @location(0) vec4f {
   let up = air.ground - world.y;
   var colour: vec3f;
   if (up > -dot_) {
-    let gas = air_at(air_cell(world));
+    let cell = air_cell(world);
+    let gas = air_at(cell);
     // Weak fronts count for more than they would, so they stay in sight as they run out.
     let bend = gas.xy / (0.05 + length(gas.xy));
     let seen = min(pixel + 0.022 / dot_ * bend, vec2f(1e6, pixel.y + up / dot_ - air.shrink.y));
@@ -83,13 +85,15 @@ fn blast_air(@builtin(position) at: vec4f) -> @location(0) vec4f {
     // The slope of the density towards the light brightens, away from it darkens.
     behind *= clamp(1.0 + 0.95 * dot(bend, vec2f(-0.86, 0.5)), 0.2, 2.2);
     behind += vec3f(0.5, 0.55, 0.65) * 0.16 * dot(bend, bend);
-    // Behind the front the air swings below its rest pressure, cools, and its moisture shows as mist.
-    let mist = (1.0 - smoothstep(0.7, 0.93, gas.z)) * (1.0 - smoothstep(1.05, 1.5, gas.w));
-    behind = mix(behind, vec3f(0.62, 0.5, 0.5), 0.1 * mist);
+    // Behind the front the air swings below its rest pressure and cools: a cloud, in the light of the low sun, the dusk
+    // around it and the fire.
+    let fog = air_fog(cell, 7.0 * normalize(vec2f(1.02, air.ground - 0.2) - world));
+    let hidden = fog_cover(fog.x, 0.3);
+    behind = mix(behind, vec3f(0.30, 0.25, 0.34) + vec3f(0.95, 0.56, 0.36) * exp(-0.35 * fog.y), hidden);
     // Soot, whose folds catch a little of the sky.
     let soot = vec3f(0.035, 0.028, 0.032) * (1.0 + 1.3 * dot(bend, vec2f(-0.5, 0.86)));
     behind = mix(behind, soot, 0.93 * smoothstep(1.4, 1.8, gas.w));
-    colour = behind + blast_glow(gas.w) + 0.7 * blast_lit(world);
+    colour = behind + blast_glow(gas.w) + (0.7 + 1.5 * hidden) * blast_lit(world);
     if (air.knife > 0.5) {
       colour = air_knife(gas.xy, pixel);
     }

@@ -36,55 +36,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.main-explorer .city-legend {
-  display: grid;
-  grid-column: 1 / -1;
-  grid-template-columns: auto 1fr auto;
-  align-items: center;
-  gap: 0 0.4rem;
-  margin-top: 0.3rem;
-  padding-top: 0.3rem;
-  border-top: 1px solid rgb(214 229 238 / 16%);
-}
-
-.main-explorer .city-legend strong {
-  grid-column: 1 / -1;
-  color: #fff;
-  font-weight: 600;
-}
-
-.main-explorer .city-legend i {
-  height: 0.4rem;
-  border-radius: 0.2rem;
-}
-
-.main-explorer .city-legend[data-shown='forces'] i {
-  background: linear-gradient(
-    to right,
-    #1a1f26,
-    #cfe4ff,
-    #ffe9a8,
-    #c0541e,
-    #4a2fb0,
-    #28a5ff,
-    #7dfc6a,
-    #ffc93c,
-    #f05fd0
-  );
-}
-
-.main-explorer .city-legend[data-shown='movement'] i {
-  background: linear-gradient(to right, #1a9eff, #80858c, #ff801a);
-}
-
-.main-explorer .city-legend[data-shown='schlieren'] i {
-  background: linear-gradient(to right, #1a1a1a, #bbb, #fff);
-}
-
-.main-explorer .city-legend[data-shown='heat'] i {
-  background: linear-gradient(to right, #1b0c41, #781c6d, #bc3754, #ed6925, #fbb61a, #fcffa4);
-}
-
 .main-explorer .city-aim {
   position: absolute;
   z-index: 2;

@@ -19,6 +19,7 @@ struct Air {
 // What lies behind: for a picture with an air pass that pass, for the air pass what stands still.
 @group(1) @binding(12) var airBackdrop: texture_2d<f32>;
 @group(1) @binding(13) var airLight: texture_2d<f32>;
+@group(1) @binding(14) var airFog: texture_2d<f32>; // grams in a cubic metre
 
 @vertex
 fn air_vertex(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
@@ -70,6 +71,21 @@ fn air_cell(world: vec2f) -> vec2f {
 fn air_at(cell: vec2f) -> vec4f {
   let edge = min(min(cell.x, air.x.w - 1.0 - cell.x), cell.y);
   return mix(vec4f(0.0, 0.0, 1.0, 1.0), air_smooth(airState, cell), smoothstep(0.0, 24.0, edge));
+}
+
+// The fog that a cell's air would hold in balance; blended over what it held, so fog takes its time to form and to vanish.
+@fragment
+fn air_condense(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
+  let gas = air_at(pixel.xy - 0.5);
+  return vec4f(fog_grams(gas.z, gas.w, air.things[2].x));
+}
+// The fog at a cell, and what of it stands before the light, which comes along `sun` in cells.
+fn air_fog(cell: vec2f, sun: vec2f) -> vec2f {
+  var before = 0.0;
+  for (var k = 1.0; k < 4.0; k += 1.0) {
+    before += k * textureSampleLevel(airFog, airLinear, (cell + k * k * sun + 0.5) / vec2f(air.x.w, air.y.w), 0.0).x;
+  }
+  return vec2f(air_smooth(airFog, cell).x, before / 6.0);
 }
 
 fn air_hash(p: vec2f) -> f32 {

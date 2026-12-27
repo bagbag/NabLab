@@ -8,6 +8,7 @@ import { sandView } from '../model/sand';
 import { viewCssToWorld, viewWorldToCss, type ViewTransform } from '../model/view-transform';
 import type { SandReading } from '../runtime/sand-grid';
 import type { MainController } from './main-controller';
+import { SkinLegend } from './skin-legend';
 
 import './sand-instrument.css';
 
@@ -16,11 +17,6 @@ export const shownSand = (object: FieldObjectDefinition | undefined): GridFieldO
     ? object
     : undefined;
 
-/** What the colours of a view say, from one end of its bar to the other. */
-const legends: Readonly<Partial<Record<SkinView, readonly [name: string, from: string, to: string]>>> = {
-  forces: ['Load', 'none', 'high'],
-  movement: ['Speed', 'rests', 'fast'],
-};
 /** Milliseconds a press lasts at least: a frame takes only the last of what the hand did, so a quick tap would be lost. */
 const shortest = 150;
 const percent = (share: number) => `${Math.max(0, Math.round(100 * share))} %`;
@@ -54,8 +50,7 @@ export function SandInstrument({
         y: (j0 + ny - 0.5) * h - (y + sandView.ground) * perMetre,
       }),
     low = toCss(0, -sandView.ground),
-    high = toCss(sandView.width, sandView.height - sandView.ground),
-    legend = shown && legends[shown];
+    high = toCss(sandView.width, sandView.height - sandView.ground);
   const hold = (event: PointerEvent & { currentTarget: HTMLElement }, holds: boolean) => {
     const box = event.currentTarget.parentElement!.getBoundingClientRect(),
       { x, y } = viewCssToWorld(view, { x: event.clientX - box.left, y: event.clientY - box.top });
@@ -140,13 +135,8 @@ export function SandInstrument({
             <output data-sand-waiting>{waiting || ''}</output>
           </>
         )}
-        {legend && (
-          <div class='sand-legend' data-shown={shown}>
-            <strong>{legend[0]}</strong>
-            <span>{legend[1]}</span>
-            <i />
-            <span>{legend[2]}</span>
-          </div>
+        {(shown === 'forces' || shown === 'movement') && (
+          <SkinLegend shown={shown === 'forces' ? shown : 'speed'} />
         )}
       </div>
     </>

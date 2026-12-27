@@ -1,6 +1,7 @@
 import craneWgsl from '../fields/field-city-crane.wgsl?raw';
 import viewsWgsl from '../fields/field-city-views.wgsl?raw';
 import cityWgsl from '../fields/field-city.wgsl?raw';
+import fogWgsl from '../fields/fog.wgsl?raw';
 import fringesWgsl from '../fields/fringes.wgsl?raw';
 import { skinViews, type SkinView } from '../looks';
 import { cityBodies, cityView, soilEdges } from '../model/city-block';
@@ -45,6 +46,7 @@ export async function createFieldCity(shared: WebGpuContext) {
         cityAirConstantsWgsl,
         `const THERMAL_STEPS = ${thermalSteps}.0;`,
         `const THERMAL = array<vec3f, ${thermalSteps}>(${thermal.join(', ')});`,
+        fogWgsl,
         cityWgsl,
         fringesWgsl,
         viewsWgsl,

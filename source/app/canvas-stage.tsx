@@ -79,6 +79,7 @@ import { hitDecorProp } from './scene-decor-paint';
 import { ScenePresentationOverlay } from './scene-presentation-overlay';
 import { SceneReading } from './scene-reading';
 import { grabSchlieren } from './schlieren-skin';
+import { SkinLegend } from './skin-legend';
 import {
   climbSelection,
   grabAt,
@@ -416,6 +417,7 @@ export function CanvasStage({
           showSkins,
           presentationObjects,
           presented.submitted.town,
+          presentedLook.frame?.skinView === 'forces',
         )
       : undefined;
   const { provenance } = activeWorkspace.viewState;
@@ -2283,9 +2285,14 @@ export function CanvasStage({
           grid={bridge}
           crossing={presented.submitted.bridgeCrossing}
           hand={currentTool === 'pan'}
+          shown={presentedLook?.frame?.skinView}
           view={view}
         />
       )}
+      {view &&
+        shownNode?.kind === 'grid' &&
+        shownNode.grid.solver === 'elastic' &&
+        presentedLook?.frame?.skinView === 'forces' && <SkinLegend shown='forces' alone />}
       {view && circuit && presented?.submitted.heatPump && (
         <HeatPumpInstrument
           key={circuit.id}

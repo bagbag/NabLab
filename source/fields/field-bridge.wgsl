@@ -4,6 +4,7 @@ struct View {
   across: vec2f, up: vec2f, origin: vec2f, raster: vec2f, // pixels: a metre right, a metre up, the road's left end
   time: f32, angle: f32, rolled: f32, load: f32,
   truck: vec2f, wheel_a: vec2f, wheel_b: vec2f, wheel_c: vec2f,
+  look: vec4f, // 1 for the Forces view (fringes.wgsl)
 }
 struct Piece {
   ends: vec4f, ways: vec4f,
@@ -18,7 +19,11 @@ struct Drop { at: vec2f, speed: vec2f, size: f32, left: f32, mist: f32, pad: f32
 @group(0) @binding(3) var<storage, read> drops: array<Drop>;
 @group(0) @binding(4) var<storage, read> surface: array<f32>;
 
-fn light_of(c: vec3f) -> vec3f { return pow(max(c, vec3f(0.0)), vec3f(2.2)); }
+fn light_of(own: vec3f) -> vec3f {
+  // All but the loads is dim in the Forces view.
+  let c = select(own, vec3f(0.16, 0.18, 0.22) * min(1.6 * dot(own, vec3f(0.3, 0.55, 0.15)), 1.2), view.look.x > 0.0);
+  return pow(max(c, vec3f(0.0)), vec3f(2.2));
+}
 fn hash(p: vec2f) -> f32 {
   var q = fract(vec3f(p.xyx) * 0.1031);
   q += dot(q, q.yzx + 33.33);
@@ -261,6 +266,11 @@ fn strip(k: u32, i: u32, back: f32) -> Beam {
 }
 @vertex fn beam_vertex(@builtin(vertex_index) k: u32, @builtin(instance_index) i: u32) -> Beam { return strip(k, i, 0.0); }
 @vertex fn back_vertex(@builtin(vertex_index) k: u32, @builtin(instance_index) i: u32) -> Beam { return strip(k, i, 1.0); }
+/** Steel as a clear model of itself. A beam is about to break at a load of 6, where the colours have gone round 2.4 times. */
+fn seen_through(c: vec3f, load: f32, step: f32) -> vec3f {
+  let rounds = rounds_at(6.0 * load);
+  return pow(vec3f(0.10, 0.12, 0.15) + 0.22 * dot(c, vec3f(0.333)) + 0.85 * fringes(rounds, min(6.0 * step, 4.0)), vec3f(2.2));
+}
 @fragment fn beam_fragment(in: Beam) -> @location(0) vec4f {
   let road = in.state.w > 0.5;
   let half = select(BEAM_HALF, ROAD_HALF, road);
@@ -273,12 +283,14 @@ fn strip(k: u32, i: u32, back: f32) -> Beam {
   let bend = mix(in.state.y, in.state.z, in.t);
   // The side of a bend that is longer is pulled, the other pushed.
   let share = clamp(in.state.x, -1.3, 1.3) - bend * v;
+  let change = fwidth(share);
+  let through = view.look.x > 0.0;
   let sun = 0.5 + 0.5 * dot(in.lean, normalize(vec2f(-0.4, 1.0)));
   var c: vec3f;
   if (road) {
     // Asphalt on a steel girder.
     let girder = vec3f(0.33, 0.36, 0.39) * select(1.0, 1.25, v < -0.72) * (0.8 + 0.2 * step(0.06, abs(fract(in.along / 1.0) - 0.5) * 2.0));
-    c = loaded(girder, share);
+    c = select(loaded(girder, share), girder, through);
     c = mix(c, vec3f(0.21, 0.215, 0.225) * (0.9 + 0.2 * noise(vec2f(in.along, in.across) * 25.0)), step(0.28, v));
     c += vec3f(0.22, 0.21, 0.19) * smoothstep(0.78, 1.0, v);
   } else {
@@ -290,18 +302,23 @@ fn strip(k: u32, i: u32, back: f32) -> Beam {
     steel *= 1.0 - 0.35 * smoothstep(0.12, 0.0, abs(abs(v) - 0.58));
     let rivet = length(vec2f((fract(in.along / 0.4) - 0.5) * 0.4, (abs(v) - 0.81) * half));
     steel += 0.13 * smoothstep(0.032, 0.018, rivet);
-    c = loaded(steel, share);
+    c = select(loaded(steel, share), steel, through);
     // Arrows in the web: towards each other where the beam is pushed, apart where it is pulled.
     let pushed = in.state.x < 0.0;
     let right = (in.along < 0.5 * in.place.z) == pushed;
     let along = select(-in.along, in.along, right);
     let arrow = abs(fract((along + abs(in.across) * 1.1 - view.time * 0.35) / 0.8) - 0.5);
-    c = mix(c, vec3f(1.0), 0.6 * smoothstep(0.14, 0.10, arrow) * step(abs(v), 0.5) * smoothstep(0.12, 0.35, abs(in.state.x)));
+    c = mix(c, vec3f(1.0), select(0.6, 0.0, through) * smoothstep(0.14, 0.10, arrow) * step(abs(v), 0.5) * smoothstep(0.12, 0.35, abs(in.state.x)));
   }
   c = mix(c, haze * 0.62, 0.42 * in.back) * (1.0 - 0.15 * in.back);
   let warm = select(vec3f(1.0, 0.62, 0.12), vec3f(0.25, 0.75, 1.0), in.state.x > 0.0);
   let away = max(0.0, abs(in.across) - half) / 0.45;
   let glow = 0.75 * alarm(in.state) * (0.6 + 0.4 * beat()) * (1.0 - in.back) * pow(max(0.0, 1.0 - away), 2.0) * (1.0 - cover);
+  if (through) {
+    let shown = select(seen_through(c, abs(share), change), light_of(c), road && v > 0.28);
+    let dim = select(1.0, 0.25, in.back > 0.5);
+    return vec4f(shown * dim * cover, cover);
+  }
   return vec4f(light_of(c) * cover + light_of(warm) * glow, cover + 0.6 * glow);
 }
 

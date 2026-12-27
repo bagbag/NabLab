@@ -2951,25 +2951,10 @@
           "look": { "layers": [] }
         },
         {
-          "id": "load",
-          "label": "Load",
-          "hint": "The brighter a beam, the closer it is to breaking.",
-          "look": {
-            "layers": [
-              {
-                "kind": "field",
-                "draw": "palette",
-                "quantity": { "from": "subject-object", "output": "value" }
-              }
-            ],
-            "scales": [
-              {
-                "quantity": { "from": "subject-object", "output": "value" },
-                "palette": "inferno",
-                "colorRange": "field"
-              }
-            ]
-          }
+          "id": "forces",
+          "label": "Forces",
+          "hint": "The load in each beam: more colour rounds, more load.",
+          "look": { "layers": [], "frame": { "skinView": "forces" } }
         }
       ],
       "setups": [],
@@ -3148,6 +3133,12 @@
       "fallback": "scalar",
       "batch": 2,
       "views": [
+        {
+          "id": "forces",
+          "label": "Forces",
+          "hint": "The load in the ground: more colour rounds, more load.",
+          "look": { "layers": [], "frame": { "skinView": "forces" } }
+        },
         {
           "id": "shaking",
           "label": "Shaking",

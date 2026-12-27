@@ -1,3 +1,4 @@
+// The Forces view of every scene whose model knows its loads: what a loaded plastic model between crossed filters shows.
 /** How often the colours have gone round at a load: the first round comes soonest, and there are never more than four. */
 fn rounds_at(load: f32) -> f32 { return load / (1.0 + 0.25 * load); }
 /** White light through a loaded model between crossed filters: dark without load, then colours that wash out. `step` is

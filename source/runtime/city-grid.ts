@@ -943,7 +943,7 @@ export async function createCityAdapter(
       const pass = encoder.beginComputePass();
       state.run(pass, 'stir');
       if (pushes()) {
-        wind.show(pass);
+        wind.show(pass, step, current.grid.params.humidity);
         blew = true;
       }
       const go = (

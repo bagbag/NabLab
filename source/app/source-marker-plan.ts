@@ -302,6 +302,7 @@ export function planSourceMarkers(
   skins = false,
   objects = skins ? scenePresentationObjects(document, subtreeId, state) : undefined,
   town?: TownFelt,
+  forces = false,
 ): SourceMarker[] {
   const frames = spatialWorldFrames(document.root, state);
   const materials = objects && boundPlateMaterials(objects);
@@ -478,6 +479,7 @@ export function planSourceMarkers(
               frames,
               (x, y) => point(x * size - 0.5, y * size - 0.5),
               cellPixels * size,
+              forces,
               town,
             ),
           });

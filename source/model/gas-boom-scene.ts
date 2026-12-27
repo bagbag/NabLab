@@ -56,6 +56,7 @@ export function boomScene(): Readonly<{ grid: GridFieldObject; solids: FieldGrou
           density: 1,
           pressure,
           margin: 1.3,
+          humidity: 0.5,
           inflowSpeed: 1.6 * boomSound,
           topSpeed: boomMach[1] * boomSound,
           inflowDensity: 1,

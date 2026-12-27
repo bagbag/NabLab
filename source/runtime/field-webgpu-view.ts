@@ -17,6 +17,7 @@ import artWgsl from '../fields/field-art.wgsl?raw';
 import flowWgsl from '../fields/field-webgpu-flow.wgsl?raw';
 import querySamplingWgsl from '../fields/field-webgpu-queries.wgsl?raw';
 import viewWgsl from '../fields/field-webgpu-view.wgsl?raw';
+import fringesWgsl from '../fields/fringes.wgsl?raw';
 import marchingSquaresWgsl from '../fields/marching-squares.wgsl?raw';
 import { nativeWaveInfluenceIds } from '../fields/native-influence';
 import quakeGroundWgsl from '../fields/quake-ground.wgsl?raw';
@@ -926,7 +927,7 @@ function artModuleWgsl(
 ): string {
   const material =
     quakeGridBase !== undefined
-      ? `const ART_QUAKE_GRID=${quakeGridBase}u;\n${quakeGroundWgsl}\n${quakeArtWgsl}\n${noSeaWgsl}`
+      ? `const ART_QUAKE_GRID=${quakeGridBase}u;\n${fringesWgsl}\n${quakeGroundWgsl}\n${quakeArtWgsl}\n${noSeaWgsl}`
       : waterGridBase === undefined
         ? `fn art_ground_material(world:vec2<f32>,under:vec4<f32>)->vec4<f32> { return under; }\n${noSeaWgsl}`
         : `const ART_BEACH_BIT=${beachMaterialBit}u;\nconst ART_TANK_BIT=${turntableBit}u;\nconst ART_WATER_GRID=${waterGridBase}u;\n${seaArtWgsl}\n@group(0) @binding(10) var seaNoise:texture_2d<f32>;\n@group(0) @binding(11) var seaRepeat:sampler;\n@group(0) @binding(12) var seaSwell:texture_2d<f32>;\n@group(0) @binding(13) var seaFloor:texture_2d<f32>;\n@group(0) @binding(14) var seaRest:texture_2d<f32>;`;

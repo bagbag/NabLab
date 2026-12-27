@@ -70,6 +70,7 @@ export function blastScene(): Readonly<{
           burstDensity: 2,
           burstRadius: 0.055,
           cooling: 1.3,
+          humidity: 0.8,
           burstX: 0.27 - middle.x,
           burstY: ground - 0.2 - middle.y,
         },

@@ -805,6 +805,9 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       { key: 'shock', label: 'Shock', min: 0, max: strongestShock, initial: 0 },
       // Hot gas gives off its heat as light until it is a little warmer than the air (0: it keeps it).
       { key: 'cooling', label: 'Cooling time', min: 0, max: 100, initial: 0 },
+      // The share of the water it could hold that the air at rest does: what it cannot hold as it expands is fog
+      // (fields/fog.wgsl). The gas itself does not feel it.
+      { key: 'humidity', label: 'Humidity', min: 0, max: 1, initial: 0 },
       // Scene seconds the gas is held after a Restart, as behind a diaphragm.
       { key: 'hold', label: 'Hold', min: 0, max: 100, initial: 0 },
     ],
@@ -1326,6 +1329,8 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       { key: 'pace', label: 'Speed of time', min: 0.05, max: 1, initial: 0.4 },
       // Pieces to half a metre: 1 makes about 8000; 2 makes four times as many, in steps half as long.
       { key: 'detail', label: 'Detail', min: 1, max: 2, initial: 2, integer: true, step: 1 },
+      // As for a gas: what the air cannot hold as a blast thins it is fog. Less than this hardly shows any.
+      { key: 'humidity', label: 'Humidity', min: 0, max: 1, initial: 0.95 },
     ],
     roles: [],
     outputs: [{ selection: { output: 'value' }, label: 'Dust', units: 'dimensionless' }],

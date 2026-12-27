@@ -1,6 +1,6 @@
 // After field-air.wgsl: a jet over a town by day. The picture flies along with the jet, so the town runs past below.
 // things[0]: the jet's place in the world and its turn. things[1]: where its first shock stands on the ground, the
-// microphone, how far the town has run and how fast. The jet's shape for the air is that of model/gas-boom-scene.ts.
+// microphone, how far the town has run and how fast. things[2]: how humid the air is. The jet's shape for the air is that of model/gas-boom-scene.ts.
 const BOOM_LOT = 0.13; // from one house to the next
 
 fn boom_kind(lot: f32) -> vec3f {
@@ -92,7 +92,8 @@ fn boom_air(@builtin(position) at: vec4f) -> @location(0) vec4f {
   if (up <= 0.0) {
     return vec4f(select(boom_view(world, dot_), vec3f(0.004), air.knife > 0.5), 1.0);
   }
-  let gas = air_at(air_cell(world));
+  let cell = air_cell(world);
+  let gas = air_at(cell);
   if (air.knife > 0.5) {
     return vec4f(air_knife(gas.xy, pixel), 1.0);
   }
@@ -101,8 +102,9 @@ fn boom_air(@builtin(position) at: vec4f) -> @location(0) vec4f {
   let seen = world + mix(0.004, 0.014, smoothstep(0.08, 0.2, up)) * bend;
   var colour = boom_view(vec2f(seen.x, min(seen.y, air.ground - dot_)), dot_);
   colour *= clamp(1.0 + 0.9 * dot(bend, vec2f(-0.86, 0.5)), 0.2, 2.0);
-  // The air cools where it thins, and turns misty.
-  colour = mix(colour, vec3f(0.95, 0.97, 1.0), 0.35 * smoothstep(0.02, 0.2, 1.0 - gas.z) * smoothstep(0.06, 0.2, up));
+  // The air cools where it thins: a cloud that stands still beside the jet while the air runs through it.
+  let fog = air_fog(cell, vec2f(-3.5, -5.0));
+  colour = mix(colour, vec3f(0.50, 0.58, 0.68) + vec3f(0.48, 0.44, 0.36) * exp(-0.6 * fog.y), fog_cover(fog.x, 0.2));
   return vec4f(max(colour, vec3f(0.0)), 1.0);
 }
 

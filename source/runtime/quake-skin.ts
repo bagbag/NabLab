@@ -3,12 +3,12 @@ import type { FieldGroupDefinition, GridFieldObject } from '../model/field-docum
 import { quakeGroundPoint } from '../model/quake-ground';
 import { elasticSlice } from './grid-solvers/elastic';
 
-/** `view.quake` of fields/field-art-quake.wgsl; `painted` lays the two wave colours over the ground. */
+/** `view.quake` of fields/field-art-quake.wgsl; `painted` is what lies over the ground: 1 the two wave colours, 2 its forces. */
 export function quakeSkinWords(
   grid: GridFieldObject,
   root: FieldGroupDefinition,
   frames: ReadonlyMap<string, CompositionFrame>,
-  painted: boolean,
+  painted: 0 | 1 | 2,
 ): readonly number[] {
   const { params, inputs, extent, size } = grid.grid;
   const frame = frames.get(grid.id)!;
@@ -23,7 +23,7 @@ export function quakeSkinWords(
     params.ground,
     params.exaggeration,
     params.softDepth,
-    painted ? 1 : 0,
+    painted,
     site('quake-house'),
     site('quake-tower'),
     site('quake-seismograph'),

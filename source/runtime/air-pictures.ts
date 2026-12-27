@@ -61,6 +61,8 @@ export type AirPicture = Readonly<{
   ground: number;
   /** Its own colours, the grey of a knife-edge camera, or the view's colours in the vessel that holds it. */
   shows: AirShows;
+  /** Scene seconds since Restart. */
+  time: number;
   /** Up to 8, whose meaning is the picture's. */
   things: readonly Four[];
   /** Which published state it shows, where the grid says so: with all else the same, the picture stays. */
@@ -75,7 +77,7 @@ function walls({ grid }: GridFieldObject, index: ReadonlyMap<string, FieldObject
   return solids?.kind === 'group' && solids.enabled ? solids.children.filter(({ enabled }) => enabled) : [];
 }
 
-/** The ground, then the wall and the house: middle and half sizes of each box, zeros where there is none. */
+/** The wall and the house, middle and half sizes of each box, zeros where there is none; then how humid the air is. */
 function blastThings(
   grid: GridFieldObject,
   index: ReadonlyMap<string, FieldObjectDefinition>,
@@ -93,7 +95,10 @@ function blastThings(
       : nothing;
   };
   const [, y, , half] = box('blast-field');
-  return { things: [box('blast-wall'), box('blast-house')], ground: half ? y - half : 1e3 };
+  return {
+    things: [box('blast-wall'), box('blast-house'), [grid.grid.params.humidity, 0, 0, 0]],
+    ground: half ? y - half : 1e3,
+  };
 }
 
 /** `time` is in scene seconds since Restart. */
@@ -127,7 +132,7 @@ function tubeThings(grid: GridFieldObject, frame: CompositionFrame, time: number
 }
 
 const bodies: readonly ObjectAppearance[] = ['flight-bullet', 'flight-wedge', 'flight-ball'];
-/** The jet, then where the shock stands on the ground, the microphone and how far the town has run past and how fast. */
+/** The jet, then where the shock stands on the ground, the microphone and how far the town has run past and how fast; then how humid the air is. */
 function boomThings(
   grid: GridFieldObject,
   index: ReadonlyMap<string, FieldObjectDefinition>,
@@ -144,6 +149,7 @@ function boomThings(
     things: [
       jet ? [jet.x, jet.y, jet.rotation, 1] : nothing,
       [front ?? 1e3, microphone, flown, Math.max(speed, 1e-3)],
+      [grid.grid.params.humidity, 0, 0, 0],
     ],
     ground: field ? field.y - field.size : 1e3,
   };

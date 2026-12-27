@@ -1,4 +1,5 @@
 import cityAirWgsl from '../fields/city-air.wgsl?raw';
+import fogWgsl from '../fields/fog.wgsl?raw';
 import gridCommonWgsl from '../fields/grid-common.wgsl?raw';
 import gasDynamicsWgsl from '../fields/grid-gas-dynamics.wgsl?raw';
 import { cityBodies, cityPiece, soilEdges, type CityBlock } from '../model/city-block';
@@ -22,6 +23,8 @@ const wallsEvery = 2;
 const burstSteps = 3,
   burstSeconds = 0.25,
   blown = 1250;
+/** Seconds that fog takes to form and to vanish, as in Blast wave (runtime/field-air.ts). */
+const fogSeconds = 0.015;
 /** City seconds after which the air counts as at rest again. */
 const airSeconds = 1;
 
@@ -70,6 +73,7 @@ export async function createCityAirKernels(context: WebGpuContext, constants: st
       [0, 'uniform'],
       [4, { texture: {} }],
       [7, { storageTexture: { format: 'rgba16float' } }],
+      [8, 'storage'],
     ),
     layouts: Record<Kernel, GPUBindGroupLayout[]> = {
       air_pace: [gas, show],
@@ -87,6 +91,7 @@ export async function createCityAirKernels(context: WebGpuContext, constants: st
         `const SIDE = ${side};`,
         gridCommonWgsl,
         gasDynamicsWgsl,
+        fogWgsl,
         cityAirWgsl,
       ].join('\n'),
     );
@@ -117,11 +122,12 @@ export function createCityAir(gpu: GPUDevice, set: CityAirKernels, tally: GPUBuf
       return made;
     },
     gasParams = buffer(64, 0x40 | 0x08),
-    params = buffer(48, 0x40 | 0x08),
+    params = buffer(64, 0x40 | 0x08),
     // Behind the cells, how awake each group of them is.
     states = [0, 1].map(() => buffer(16 * count + count / 16)),
     walls = buffer(4 * count),
     cover = buffer(4 * count),
+    fog = buffer(4 * count),
     haste = buffer(16),
     status = buffer(4),
     [shown, look] = [0, 1].map(() =>
@@ -145,7 +151,7 @@ export function createCityAir(gpu: GPUDevice, set: CityAirKernels, tally: GPUBuf
     stateGroups = states.map((state) => bindTo(set.state, [0, gasParams], [1, state], [6, haste])),
     wallGroup = bindTo(set.wall, [0, params], [2, cover], [3, walls]),
     showGroup = bindTo(set.show, [0, params], [5, view], [6, tally]),
-    lookGroup = bindTo(set.picture, [0, params], [4, view], [7, lookView]);
+    lookGroup = bindTo(set.picture, [0, params], [4, view], [7, lookView], [8, fog]);
   let now = 0,
     until = -1,
     waiting: Readonly<{ x: number; y: number; strength: number }>[] = [],
@@ -190,6 +196,7 @@ export function createCityAir(gpu: GPUDevice, set: CityAirKernels, tally: GPUBuf
           })
           .end();
       }
+      encoder.clearBuffer(fog);
     },
     /** Writes what the slices of a submit that starts at `time` read. */
     prepare(time: number) {
@@ -221,8 +228,9 @@ export function createCityAir(gpu: GPUDevice, set: CityAirKernels, tally: GPUBuf
         new Float32Array([Math.min(1, (until - time) / 0.3), bound.deep, steps]),
       );
     },
-    /** Once a frame, for the drawing. */
-    show(pass: GPUComputePassEncoder) {
+    /** Once a frame, for the drawing: `seconds` since the last one, in air this humid. */
+    show(pass: GPUComputePassEncoder, seconds: number, humidity: number) {
+      gpu.queue.writeBuffer(params, 44, new Float32Array([humidity, 1 - Math.exp(-seconds / fogSeconds)]));
       pass.setPipeline(set.pipelines[bound.split].air_look);
       pass.setBindGroup(0, stateGroups[now]);
       pass.setBindGroup(1, lookGroup);

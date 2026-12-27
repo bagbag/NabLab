@@ -7,6 +7,7 @@ import bubbleWgsl from '../fields/field-bubble.wgsl?raw';
 import bulletWgsl from '../fields/field-bullet.wgsl?raw';
 import thunderWgsl from '../fields/field-thunder.wgsl?raw';
 import tubeWgsl from '../fields/field-tube.wgsl?raw';
+import fogWgsl from '../fields/fog.wgsl?raw';
 import type { ViewTransform } from '../model/view-transform';
 import { airShowsWord, type AirKind, type AirPicture } from './air-pictures';
 import { composeSceneFormat } from './field-compose';
@@ -39,6 +40,8 @@ const pictures: Readonly<
       backdrop?: string;
       light?: readonly [string, string];
       air?: string;
+      /** Scene seconds fog takes to form and to vanish; 0 where the air runs through the picture and brings it along. */
+      fog?: number;
     }>
   >
 > = {
@@ -47,6 +50,8 @@ const pictures: Readonly<
     backdrop: 'blast_backdrop',
     light: ['blast_light', 'blast_soft'],
     air: 'blast_air',
+    // Some 15 ms of life.
+    fog: 0.33,
   },
   tube: { wgsl: tubeWgsl, backdrop: 'tube_backdrop' },
   bullet: { wgsl: bulletWgsl, air: 'bullet_air' },
@@ -57,7 +62,7 @@ const pictures: Readonly<
     light: ['thunder_tiles', 'thunder_around'],
     air: 'thunder_air',
   },
-  boom: { wgsl: boomWgsl, air: 'boom_air' },
+  boom: { wgsl: boomWgsl, air: 'boom_air', fog: 0 },
   bubble: { wgsl: bubbleWgsl, air: 'bubble_air' },
 };
 const uniformBytes = 192;
@@ -80,6 +85,7 @@ export async function createFieldAir(
       backdrop: backdropEntry,
       light: lightEntries,
       air: airEntry,
+      fog: fogTime,
     } = pictures[kind];
   const uniform = bind.uniform(8, 'fragment', { minBindingSize: uniformBytes }),
     texture = (binding: number) => bind.texture(binding, 'fragment', { sampleType: 'float' }),
@@ -88,18 +94,19 @@ export async function createFieldAir(
     wordsLayout = createBindGroupLayout(shared.device, { entries: [uniform, words] }),
     stateLayout = createBindGroupLayout(shared.device, { entries: [uniform, texture(10), sampler] }),
     layout = createBindGroupLayout(shared.device, {
-      entries: [uniform, words, texture(10), sampler, texture(12), texture(13)],
+      entries: [uniform, words, texture(10), sampler, texture(12), texture(13), texture(14)],
     });
   const bilinear = createSampler(shared.device, { magFilter: 'linear', minFilter: 'linear' });
-  const module = shared.device.createShader(`${viewWgsl}\n${airWgsl}\n${wgsl}`).gpu;
+  const module = shared.device.createShader(`${viewWgsl}\n${fogWgsl}\n${airWgsl}\n${wgsl}`).gpu;
   const pipeline = (entryPoint: string, group: GPUBindGroupLayout, target: GPUColorTargetState) =>
     gpu.createRenderPipelineAsync({
       layout: gpu.createPipelineLayout({ bindGroupLayouts: [commonLayout, group] }),
       vertex: { module, entryPoint: 'air_vertex' },
       fragment: { module, entryPoint, targets: [target] },
     });
-  const plain = { format: composeSceneFormat } as const;
-  const [draw, gather, backdropDraw, light, soften, airDraw] = await Promise.all([
+  const plain = { format: composeSceneFormat } as const,
+    towards = { srcFactor: 'constant', dstFactor: 'one-minus-constant' } as const;
+  const [draw, gather, backdropDraw, light, soften, airDraw, condense] = await Promise.all([
     pipeline(`${kind}_picture`, layout, {
       ...plain,
       // The frame keeps its alpha, which bloom reads as line emission.
@@ -113,6 +120,8 @@ export async function createFieldAir(
     lightEntries && pipeline(lightEntries[0], stateLayout, plain),
     lightEntries && pipeline(lightEntries[1], stateLayout, plain),
     airEntry && pipeline(airEntry, layout, plain),
+    fogTime !== undefined &&
+      pipeline('air_condense', stateLayout, { ...plain, blend: { color: towards, alpha: towards } }),
   ]);
   const params = shared.device.createBuffer({ size: uniformBytes, usage: ['uniform', 'copy_dst'] });
   const sized = (old: Texture | undefined, size: readonly [number, number]) => {
@@ -137,6 +146,7 @@ export async function createFieldAir(
     light: Texture;
     soft: Texture;
     air: Texture;
+    fog: Texture;
     fromState: GPUBindGroup;
     fromLight: GPUBindGroup;
     behind: GPUBindGroup;
@@ -146,7 +156,9 @@ export async function createFieldAir(
     kept: Kept | undefined,
     // The view the backdrop was drawn for, and what all the rest was.
     drawn = '',
-    shown = '';
+    shown = '',
+    // The air the fog has followed so far, and until when.
+    fogged: Readonly<{ outputs: GPUBuffer; fog: Texture; humidity: number; time: number }> | undefined;
   return {
     prepare(encoder, common, picture, outputs, view) {
       const { x, y, things } = picture,
@@ -189,6 +201,7 @@ export async function createFieldAir(
         light: sized(kept?.light, lit),
         soft: sized(kept?.soft, lit),
         air: sized(kept?.air, airDraw ? half : [1, 1]),
+        fog: sized(kept?.fog, condense ? [x[3], y[3]] : [1, 1]),
       };
       if (
         outputs !== kept?.outputs ||
@@ -196,7 +209,8 @@ export async function createFieldAir(
         next.backdrop !== kept.backdrop ||
         next.light !== kept.light ||
         next.soft !== kept.soft ||
-        next.air !== kept.air
+        next.air !== kept.air ||
+        next.fog !== kept.fog
       ) {
         const image = (binding: number, item: Texture) => ({ binding, resource: item.gpu.createView() }),
           linear = { binding: 11, resource: bilinear },
@@ -212,6 +226,7 @@ export async function createFieldAir(
                 linear,
                 image(12, behind),
                 image(13, next.soft),
+                image(14, next.fog),
               ],
             });
         kept = {
@@ -223,22 +238,50 @@ export async function createFieldAir(
         };
         drawn = shown = '';
       }
-      const all = picture.state === undefined ? '' : JSON.stringify([view, picture]);
+      // Fog goes on changing by itself.
+      const all =
+        picture.state === undefined || condense ? '' : JSON.stringify([view, { ...picture, time: 0 }]);
       if (all && all === shown) {
         return;
       }
       shown = all;
-      const fill = (target: Texture, pipe: GPURenderPipeline, group: GPUBindGroup) => {
+      const fill = (target: Texture, pipe: GPURenderPipeline, group: GPUBindGroup, share?: number) => {
         const pass = encoder.beginRenderPass({
-          colorAttachments: [{ view: target.gpu.createView(), loadOp: 'clear', storeOp: 'store' }],
+          colorAttachments: [
+            {
+              view: target.gpu.createView(),
+              loadOp: share === undefined ? 'clear' : 'load',
+              storeOp: 'store',
+            },
+          ],
         });
         pass.setPipeline(pipe);
+        if (share !== undefined) {
+          pass.setBlendConstant([share, share, share, share]);
+        }
         pass.setBindGroup(0, common);
         pass.setBindGroup(1, group);
         pass.draw(3);
         pass.end();
       };
       fill(next.state, gather, source.group);
+      if (condense) {
+        const now = { outputs, fog: next.fog, humidity: things[2][0], time: picture.time },
+          follows =
+            fogTime &&
+            fogged?.outputs === outputs &&
+            fogged.fog === next.fog &&
+            fogged.humidity === now.humidity &&
+            now.time >= fogged.time;
+        // A paused scene keeps its fog; new humidity shows at once.
+        fill(
+          next.fog,
+          condense,
+          kept!.fromState,
+          follows ? 1 - Math.exp((fogged!.time - now.time) / fogTime) : 1,
+        );
+        fogged = now;
+      }
       if (light && soften) {
         fill(next.light, light, kept!.fromState);
         fill(next.soft, soften, kept!.fromLight);
@@ -261,7 +304,9 @@ export async function createFieldAir(
     },
     dispose() {
       params.destroy();
-      [kept?.state, kept?.backdrop, kept?.light, kept?.soft, kept?.air].forEach((item) => item?.destroy());
+      [kept?.state, kept?.backdrop, kept?.light, kept?.soft, kept?.air, kept?.fog].forEach((item) =>
+        item?.destroy(),
+      );
     },
   };
 }

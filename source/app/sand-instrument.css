@@ -30,36 +30,6 @@
   text-align: right;
 }
 
-.main-explorer .sand-legend {
-  display: grid;
-  grid-column: 1 / -1;
-  grid-template-columns: auto 1fr auto;
-  align-items: center;
-  gap: 0 0.4rem;
-}
-
-.main-explorer .sand-legend:not(:first-child) {
-  margin-top: 0.3rem;
-  padding-top: 0.3rem;
-  border-top: 1px solid rgb(214 229 238 / 16%);
-}
-
-.main-explorer .sand-legend strong {
-  grid-column: 1 / -1;
-  color: #fff;
-  font-weight: 600;
-}
-
-.main-explorer .sand-legend i {
-  height: 0.4rem;
-  border-radius: 0.2rem;
-  background: linear-gradient(to right, #1a1f26, #cfe4ff, #ffe9a8, #c0541e, #4a2fb0, #28a5ff);
-}
-
-.main-explorer .sand-legend[data-shown='movement'] i {
-  background: linear-gradient(to right, #5c636e, #eb7519, #ffdb73);
-}
-
 .main-explorer .sand-reach {
   position: absolute;
   z-index: 2;

@@ -324,6 +324,15 @@ function familyShows(family: ShowFamily, context: ShowContext, match?: string): 
     ) {
       return [];
     }
+    // Plain blocks of rock have no picture of their own to show their forces in.
+    if (
+      preset.id === 'forces' &&
+      object.kind === 'grid' &&
+      object.grid.solver === 'elastic' &&
+      !object.grid.params.ground
+    ) {
+      return [];
+    }
     if (preset.existing !== undefined) {
       const existing = preset.existing;
       let look: Look;

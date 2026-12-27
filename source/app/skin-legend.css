@@ -1,0 +1,71 @@
+.main-explorer .skin-legend {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 0 0.4rem;
+}
+
+.main-explorer .skin-legend:not(:first-child) {
+  margin-top: 0.3rem;
+  padding-top: 0.3rem;
+  border-top: 1px solid rgb(214 229 238 / 16%);
+}
+
+.main-explorer .skin-legend[data-alone] {
+  position: absolute;
+  z-index: 4;
+  top: var(--clear-top);
+  right: calc(var(--cover-right) + 0.5rem);
+  width: 9rem;
+  margin: 0;
+  padding: 0.55rem 0.85rem;
+  border: 1px solid rgb(214 229 238 / 16%);
+  border-radius: 0.9rem;
+  background: rgb(21 34 44 / 88%);
+  color: #b3c4cd;
+  font-size: 0.85rem;
+  pointer-events: none;
+}
+
+.main-explorer .skin-legend strong {
+  grid-column: 1 / -1;
+  color: #fff;
+  font-weight: 600;
+}
+
+.main-explorer .skin-legend i {
+  height: 0.4rem;
+  border-radius: 0.2rem;
+}
+
+.main-explorer .skin-legend[data-shown='forces'] i {
+  background: linear-gradient(
+    to right,
+    #1a1f26,
+    #cfe4ff,
+    #ffe9a8,
+    #c0541e,
+    #4a2fb0,
+    #28a5ff,
+    #7dfc6a,
+    #ffc93c,
+    #f05fd0
+  );
+}
+
+.main-explorer .skin-legend[data-shown='movement'] i {
+  background: linear-gradient(to right, #1a9eff, #80858c, #ff801a);
+}
+
+.main-explorer .skin-legend[data-shown='speed'] i {
+  background: linear-gradient(to right, #5c636e, #eb7519, #ffdb73);
+}
+
+.main-explorer .skin-legend[data-shown='schlieren'] i {
+  background: linear-gradient(to right, #1a1a1a, #bbb, #fff);
+}
+
+.main-explorer .skin-legend[data-shown='heat'] i {
+  background: linear-gradient(to right, #1b0c41, #781c6d, #bc3754, #ed6925, #fbb61a, #fcffa4);
+}

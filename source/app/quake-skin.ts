@@ -18,7 +18,8 @@ type Shadow = Readonly<ViewPoint & { radius: number; from: number; to: number; c
 /** What an earthquake scene writes over its picture, in CSS pixels; the shader draws everything that moves. */
 export type QuakeSkin = Readonly<{
   labels: readonly Label[];
-  key: ViewPoint;
+  /** Where the two waves' colours are named, where they are to be seen. */
+  key?: ViewPoint;
   shadows: readonly Shadow[];
 }>;
 
@@ -34,6 +35,7 @@ export function quakeSkin(
   frames: ReadonlyMap<string, CompositionFrame>,
   toCss: (x: number, y: number) => ViewPoint,
   pixels: number,
+  forces: boolean,
   felt?: TownFelt,
 ): QuakeSkin {
   const { ground, softDepth, exaggeration, pSpeed } = grid.grid.params;
@@ -88,7 +90,8 @@ export function quakeSkin(
             ]
           : []),
       ],
-      key,
+      // The ground's colours are its loads then. Inside the Earth the ring outside keeps the waves' own.
+      key: forces ? undefined : key,
       shadows: [],
     };
   }
@@ -171,6 +174,10 @@ export function paintQuakeSkin(context: CanvasRenderingContext2D, { labels, key,
     context.stroke();
   }
   labels.forEach((label) => write(context, label));
+  if (!key) {
+    context.restore();
+    return;
+  }
   [
     { color: squeeze, text: 'P wave', note: 'squeezes the ground, comes first' },
     { color: shear, text: 'S wave', note: 'shakes it sideways, comes second' },

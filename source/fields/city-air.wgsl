@@ -9,6 +9,8 @@ struct Street {
   fade: f32, // of the picture as the air comes to rest
   deep: f32, // how much soil the street lies on
   steps: f32, // of the gas in a slice of the city
+  humidity: f32,
+  settles: f32, // the share of the way to its balance that fog goes in this frame
 }
 struct StreetPiece { off: vec2f, vel: vec2f, angle: f32, spin: f32, metre: i32, info: u32, }
 @group(1) @binding(0) var<uniform> street: Street;
@@ -20,9 +22,10 @@ struct StreetPiece { off: vec2f, vel: vec2f, angle: f32, spin: f32, metre: i32, 
 // How far the pressure is over that at rest, the wind, and by what share the density is: -1 in a wall.
 @group(1) @binding(5) var shown: texture_storage_2d<rgba16float, write>;
 @group(1) @binding(6) var<storage, read_write> tally: array<atomic<u32>>;
-// For the drawing: how fast the density changes to the right and up, over itself and in a cell, then how far the
-// pressure is over that at rest and by what share the density is, -1 in a wall.
+// For the drawing: how fast the density changes to the right and up, over itself and in a cell, then the grams of fog
+// (fog.wgsl) in a cubic metre and by what share the density is over that at rest, -1 in a wall.
 @group(1) @binding(7) var look: texture_storage_2d<rgba16float, write>;
+@group(1) @binding(8) var<storage, read_write> fog: array<f32>;
 
 fn air_place(id: vec3u) -> vec2f { return vec2f(AIR_LEFT, 0.0) + AIR_CELL * (vec2f(id.xy) + vec2f(0.5, 0.5 - AIR_GROUND)); }
 
@@ -165,5 +168,10 @@ fn air_look(@builtin(global_invocation_id) id: vec3u) {
     let there = textureLoad(seen, clamp(c + way, vec2i(0), vec2i(gas.shape.nodes) - 1), 0).w;
     if (there > -1.0 && here.w > -1.0) { slope += 0.5 * vec2f(way) * (there - here.w); }
   }
-  textureStore(look, id.xy, vec4f(street.fade * slope / max(1.0 + here.w, 0.3), here.x, here.w));
+  // It stays where it is: the blast moves the air by less than its cloud is wide.
+  let index = gd_node_index(c);
+  let pressure = max(1.0 + here.x / gas.a.z, 0.01);
+  let grams = select(0.0, street.fade * fog_grams(pressure, pressure / (1.0 + here.w), street.humidity), here.w > -1.0);
+  fog[index] = mix(fog[index], grams, street.settles);
+  textureStore(look, id.xy, vec4f(street.fade * slope / max(1.0 + here.w, 0.3), fog[index], here.w));
 }

@@ -11,7 +11,7 @@ export const citySceneCatalogue = [
     name: 'Falling city',
     group: 'Buildings',
     description:
-      'Streets of invented buildings from the side, made of small pieces that bend, crack and fall by the forces between them. Stone arches lean on each other, and silos pour out their grain. A charge bursts in air that is computed too: its blast bounces off walls and the street, bends round corners and blows windows out. The biggest shaking is far stronger than any real earthquake.',
+      'Streets of invented buildings from the side, made of small pieces that bend, crack and fall by the forces between them. Stone arches lean on each other, and silos pour out their grain. A charge bursts in air that is computed too: its blast bounces off walls and the street, bends round corners and blows windows out. In damp air a big one leaves a cloud for a moment, where the air has thinned and cooled. The biggest shaking is far stronger than any real earthquake.',
     tryThis: 'Click: a charge. Swipe: cut through.',
     play: {
       choices: [
@@ -63,6 +63,7 @@ export const citySceneCatalogue = [
           ends: ['small', 'big'],
         },
         { label: 'Time', role: '@grid.params.pace', range: [0.05, 1], scale: 'log', ends: ['slow', 'real'] },
+        { label: 'Humidity', role: '@grid.params.humidity', range: [0, 0.98], times: 100, unit: '%' },
       ],
       events: [
         {
@@ -110,6 +111,7 @@ export const citySceneCatalogue = [
           ends: ['small', 'big'],
         },
         { label: 'Time', role: '@grid.params.pace', range: [0.05, 1], scale: 'log', ends: ['slow', 'real'] },
+        { label: 'Humidity', role: '@grid.params.humidity', range: [0, 0.98], times: 100, unit: '%' },
       ],
       again: 'Replay',
     } satisfies ScenePlay,

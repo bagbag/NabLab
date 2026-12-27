@@ -1,8 +1,8 @@
 // The earthquake scenes' pictures: the town on its cut through the ground, and the whole Earth cut open. The ground is
 // drawn where the simulated displacement has carried it, enlarged, with the P waves (squeeze) and S waves (shear) in two
 // colours; buildings stand on the moving surface and lean by the sway the solver keeps for them (quake-ground.wgsl).
-// view.quake: [0] the ground's kind, how much the motion is enlarged, the soft depth, 1 for the two wave colours (0 leaves
-// the Look's own colours in the ground); [1] the x of the house, the tower and the seismograph (negative: none), the
+// view.quake: [0] the ground's kind, how much the motion is enlarged, the soft depth, 1 for the two wave colours, 2 for the forces
+// (0 leaves the Look's own colours in the ground); [1] the x of the house, the tower and the seismograph (negative: none), the
 // fault's dip; [2] the quake's origin, its strength, the slices between quakes; [3] the rock's P and S speed,
 // the seconds per slice, nodes per world unit; [4] 1 lets the camera shake.
 const QK_P = vec3f(0.08, 0.66, 1.0);
@@ -200,6 +200,37 @@ fn qk_waves(under: vec3f, rest: vec2f, material: vec4f) -> vec3f {
   return mix(under, wave, select(0.86, 0.62, town) * known * max(pa, sa));
 }
 
+// The Forces view: the ground's stress as light through a loaded clear model (fringes.wgsl), from how the simulated
+// displacement strains the rock: the difference of the principal stresses over the rock's P modulus.
+const QK_FRINGE = 90.0;
+const QK_TOWN_FRINGE = 35.0; // close to the breaks, so the loads are higher
+fn qk_forces(under: vec3f, rest: vec2f, material: vec4f) -> vec3f {
+  let cell = clamp(qk_cell(rest), vec2f(1.0), qk_nodes() - 2.001);
+  let i = vec2i(floor(cell));
+  let t = cell - floor(cell);
+  let word = qk_word(4u);
+  // The slopes at the four nodes around, so that the bands bend and do not break at a cell's edge.
+  var sum = vec2f(0.0);
+  for (var k = 0; k < 4; k++) {
+    let node = i + vec2i(k & 1, k >> 1);
+    let across = qk_moved(word, node + vec2i(1, 0)) - qk_moved(word, node - vec2i(1, 0));
+    let down = qk_moved(word, node + vec2i(0, 1)) - qk_moved(word, node - vec2i(0, 1));
+    let share = select(1.0 - t, t, vec2<bool>((k & 1) == 1, k > 1));
+    sum += share.x * share.y * 0.5 * view.quake[3].w * vec2f(across.x - down.y, across.y + down.x);
+  }
+  let slow = view.quake[3].y / view.quake[3].x * material.y;
+  let load = select(QK_FRINGE, QK_TOWN_FRINGE, u32(view.quake[0].x) == GROUND_TOWN) * 2.0 * material.z * slow * slow * length(sum);
+  let rounds = rounds_at(select(0.0, load, load < 1e6));
+  let inset = min(rest, qk_nodes() / view.quake[3].w - rest);
+  let known = smoothstep(0.0, 0.03, min(min(inset.x, inset.y), 0.03));
+  return 0.35 * under + known * pow(0.9 * fringes(rounds, 0.0), vec3f(2.2));
+}
+// What the ground shows: 1 the two waves, 2 its forces.
+fn qk_shown(under: vec3f, rest: vec2f, material: vec4f) -> vec3f {
+  if (view.quake[0].w > 1.5) { return qk_forces(under, rest, material); }
+  return qk_waves(under, rest, material);
+}
+
 fn art_ground_material(world: vec2<f32>, under: vec4<f32>) -> vec4<f32> {
   let kind = u32(view.quake[0].x);
   if (kind == 0u) {
@@ -299,7 +330,7 @@ fn qk_town(at: vec2f, look: vec3f) -> vec3f {
     var soil = look;
     if (view.quake[0].w > 0.5) {
       let inside = vec2f(rest.x, max(rest.y, town_surface(rest.x) + 0.0035));
-      soil = qk_waves(qk_soil(rest, max(depth, 0.0)), inside, town_material(inside, soft));
+      soil = qk_shown(qk_soil(rest, max(depth, 0.0)), inside, town_material(inside, soft));
     } else {
       let edge = min(abs(depth - town_clay(rest.x, soft)), abs(depth - town_sand(rest.x, soft)));
       soil = mix(soil, vec3f(0.5), 0.5 * qk_cover(edge - 0.0005));
@@ -840,7 +871,7 @@ fn qk_earth(at: vec2f, look: vec3f) -> vec3f {
       let deep = min(1.0, 0.990 / max(r, 1e-4));
       let still = EARTH_CENTRE + (rest - EARTH_CENTRE) * deep;
       let material = earth_material(min(r, 0.99)) / vec4f(13.7166, 7.2647, 5.0, 1.0);
-      inside = qk_waves(qk_magma(rest, r), still, material);
+      inside = qk_shown(qk_magma(rest, r), still, material);
     }
     let edge = min(abs(r - EARTH_CORE), abs(r - EARTH_INNER_CORE)) * EARTH_RADIUS;
     inside = mix(inside, vec3f(1.0, 0.66, 0.28), 0.55 * qk_cover(edge - 0.0006) + 0.12 * exp(-edge * 160.0));

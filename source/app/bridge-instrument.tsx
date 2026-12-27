@@ -1,6 +1,7 @@
 import { useSignal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 
+import type { SkinView } from '../looks';
 import {
   beamLength,
   beamNear,
@@ -16,6 +17,7 @@ import { gridLattice } from '../model/grid-field';
 import { viewCssToWorld, viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import type { BridgeCrossing } from '../runtime/bridge-grid';
 import type { MainController } from './main-controller';
+import { SkinLegend } from './skin-legend';
 
 import './bridge-instrument.css';
 
@@ -54,6 +56,7 @@ export function BridgeInstrument({
   grid,
   crossing,
   hand,
+  shown,
   view,
 }: {
   controller: MainController;
@@ -61,6 +64,7 @@ export function BridgeInstrument({
   crossing: BridgeCrossing;
   /** Only the Hand draws: the other tools act on the picture beneath. */
   hand: boolean;
+  shown: SkinView | undefined;
   view: ViewTransform;
 }) {
   const pointer = useSignal<ViewPoint | undefined>(undefined),
@@ -293,6 +297,7 @@ export function BridgeInstrument({
             {crossing.best === undefined ? 'nothing yet' : `${crossing.best} t`}
           </output>
         </span>
+        {shown === 'forces' && <SkinLegend shown={shown} />}
       </div>
     </>
   );

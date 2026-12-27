@@ -538,11 +538,11 @@ export type FieldSubmittedView = Readonly<{
   sides?: GasSides;
   /** Where the shown bowl's crank stands, in turns since the drops went in. */
   crankTurns?: number;
-  /** The pressure at the house in a shown blast, and the stem its front stands on. */
+  /** The pressure at the house in a shown blast, and the stems its fronts stand on. */
   push?: PushTrace;
   /** What a microphone under a shown jet has heard. */
   boom?: BoomReading;
-  stem?: MachStem;
+  stems?: readonly MachStem[];
   /** What reached the listener of a shown valley. */
   thunder?: ThunderTrace;
   hearing?: SceneHearing;
@@ -2711,7 +2711,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       nodes: block.nodes,
     };
     const city = block?.city && { ...block.city, ...blockAxes!, shown: view.look.frame?.skinView },
-      bridge = block?.bridge && { ...block.bridge, ...blockAxes! },
+      bridge = block?.bridge && { ...block.bridge, ...blockAxes!, shown: view.look.frame?.skinView },
       heatPump = block?.heatPump && { ...block.heatPump, ...blockAxes! },
       sand = block?.sand && { ...block.sand, ...blockAxes!, shown: view.look.frame?.skinView },
       glass = block?.glass && {
@@ -2805,7 +2805,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             gridObject,
             current.document.root,
             spatialWorldFrames(current.document.root, drawnSpatialState(current.state)),
-            look.shading === 'shadingNone',
+            view.look.frame.skinView === 'forces' ? 2 : look.shading === 'shadingNone' ? 1 : 0,
           )
         : undefined;
     let lightPicture: FieldViewRequest['lightPicture'], lightRays: FieldViewRequest['lightRays'];
@@ -2844,6 +2844,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           { density, pressure } = gridObject.grid.params;
         air = {
           ...pictured,
+          time: grids.get(gridObject.id)?.since ?? 0,
           x: [a, b, c, nx],
           y: [d, e, f, ny],
           words:
@@ -3662,7 +3663,9 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             ? await heatFor(current, grid, exact)
             : undefined;
         const { air } = plan.request;
-        let push: PushTrace | undefined, stem: MachStem | undefined, heard: ThunderTrace | undefined;
+        let push: PushTrace | undefined,
+          stems: readonly MachStem[] | undefined,
+          heard: ThunderTrace | undefined;
         const charges = grid && air?.kind === 'blast' ? grids.get(grid.id)?.charges : undefined;
         const storm = grid && air?.kind === 'thunder' ? grids.get(grid.id)?.storm : undefined;
         if (presenting && air && gridOutputs && storm?.strikes.length) {
@@ -3692,7 +3695,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               exact,
             );
           }
-          stem = await (stemFinder ??= createMachStemFinder(context!)).read(
+          stems = await (stemFinder ??= createMachStemFinder(context!)).read(
             `${current.restarts}:${JSON.stringify(air.things)}`,
             time,
             air,
@@ -3755,7 +3758,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               ...(crank && { crankTurns: crank.turns }),
               ...(push && { push }),
               ...(boom && { boom, hearing: { now: current.state.time, sounds: boom.sounds } }),
-              ...(stem && { stem }),
+              ...(stems && { stems }),
               ...(heard && { thunder: heard }),
               ...(charges &&
                 air && {

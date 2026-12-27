@@ -1,7 +1,7 @@
 import type { CompositionFrame } from '../composition';
 import type { GridFieldObject } from '../model/field-document';
 import { tubeLayout, tubeSolution } from '../model/gas-tube-scene';
-import { viewWorldToCss, type ViewTransform } from '../model/view-transform';
+import { clearEdges, viewWorldToCss, type ViewTransform } from '../model/view-transform';
 import type { FieldSubmittedView } from '../runtime/field-session';
 import { BoomInstrument } from './boom-instrument';
 import { PushInstrument } from './push-instrument';
@@ -9,17 +9,32 @@ import { ThunderInstrument } from './thunder-instrument';
 
 import './air-instruments.css';
 
-type Readings = Pick<FieldSubmittedView, 'push' | 'boom' | 'stem' | 'thunder' | 'tube' | 'flight' | 'sides'>;
+type Readings = Pick<FieldSubmittedView, 'push' | 'boom' | 'stems' | 'thunder' | 'tube' | 'flight' | 'sides'>;
 
 const degrees = 180 / Math.PI;
 
-/** Names the front a shock and its echo from the ground have joined into, at its foot. */
-function StemLabel({ foot, view }: { foot: NonNullable<Readings['stem']>; view: ViewTransform }) {
-  const { x, y } = viewWorldToCss(view, foot);
+/** Names the tallest front in sight that a shock and its echo from the ground have joined into, on the side it runs to. */
+function StemLabel({ stems, view }: { stems: NonNullable<Readings['stems']>; view: ViewTransform }) {
+  const { left, right, top, bottom } = clearEdges(view.raster),
+    room = 90,
+    shown = stems
+      .map((stem) => ({ ...viewWorldToCss(view, stem), way: stem.way }))
+      .find(
+        ({ x, y, way }) =>
+          Math.min(x, x + way * room) > left && Math.max(x, x + way * room) < right && y > top && y < bottom,
+      );
   return (
-    <text class='air-name' x={x} y={y + 19} text-anchor='middle' data-mach-stem>
-      Mach stem
-    </text>
+    shown && (
+      <text
+        class='air-name'
+        x={shown.x + 10 * shown.way}
+        y={shown.y + 5}
+        text-anchor={shown.way > 0 ? 'start' : 'end'}
+        data-mach-stem
+      >
+        Mach stem
+      </text>
+    )
   );
 }
 
@@ -248,7 +263,7 @@ function SideInstruments({
 
 /** What is written over the picture of a gas, from the readings of the frame it shows. */
 export function AirInstruments({
-  readings: { push, boom, stem, thunder, tube, flight, sides },
+  readings: { push, boom, stems, thunder, tube, flight, sides },
   grid,
   frame,
   view,
@@ -261,7 +276,7 @@ export function AirInstruments({
   return (
     <>
       <svg class='air-instruments'>
-        {stem && <StemLabel foot={stem} view={view} />}
+        {stems && <StemLabel stems={stems} view={view} />}
         {tube && <TubeInstruments tube={tube} grid={grid} frame={frame} view={view} />}
         {sides && <SideInstruments sides={sides} grid={grid} frame={frame} view={view} />}
         {flight && <FlightInstruments flight={flight} view={view} />}

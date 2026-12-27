@@ -964,6 +964,15 @@ value. There is no registry, plugin or general framework.
     pixel. Target (fx-9ugwv, user, r44): the output publishes the raw scale-free gradient |∇ρ|h/ρ with no
     constant. The Sod Look maps that named output over fixed bounds 0.001–0.3 with a log scale and reversed
     viridis palette, so shocks are dark; built in fx-a2qx8.
+  - Fog (`fields/fog.wgsl`, param `humidity`): what the air at a place can no longer hold as it thins and
+    cools, from its pressure and temperature, for air of 20 °C at rest. Around a blast the fog moves towards
+    that balance in 0.33 scene seconds (15 ms, droplets of 1 µm): in balance at once, each crossing of two
+    fronts cut it with straight edges like paper. It does not drift with the air, which is slow there. Beside
+    the jet it stands in balance, since the air that runs through brings its fog along. The heat that
+    condensing frees is counted in the amount, which it cuts by up to half where the air cools little and
+    hardly where it cools much; the gas does not feel it. Blast wave starts at 80 %, Sonic boom at 50 %. A
+    flat jet thins the air as a wing without ends does, so its cloud reaches the ground, much farther than a
+    real one's.
   - The scenes are pictured by `runtime/field-air.ts`, `fields/field-air.wgsl` and one shader each, and what
     is written over them by `app/air-instruments.tsx`. Schlieren shows them as a knife-edge camera does: the
     density's slope along one direction as light and dark grey.
@@ -1005,12 +1014,13 @@ value. There is no registry, plugin or general framework.
     sets a charge off where it clicks and drags the wall and the house. `fields/field-blast.wgsl` draws the
     air as the eye would see it: the density's slope bends and shades the landscape behind, dense air is misty
     and hot gas glows by its temperature, from white through red to smoke. The front and its echo from the
-    ground join into a Mach stem, which is named at its foot while it stands clear (`runtime/mach-stem.ts`). A
-    chart follows the pressure at the house (`runtime/push-gauge.ts`). The Schlieren, Mach and Pressure
-    buttons draw those outputs. Each charge is heard at the house when its front gets there
-    (`runtime/blast-charges.ts`, which foretells the time from a fit to the running scene, since a sound takes
-    a second to work out; its front alone comes in a quarter of that). `model/blast-sound.ts` makes it and
-    `model/surroundings.ts` what trees and hills throw back. The wall delays it but does not yet dull it.
+    ground join into a Mach stem, which is named beside its middle while it stands clear and in sight
+    (`runtime/mach-stem.ts`). A chart follows the pressure at the house (`runtime/push-gauge.ts`). The
+    Schlieren, Mach and Pressure buttons draw those outputs. Each charge is heard at the house when its front
+    gets there (`runtime/blast-charges.ts`, which foretells the time from a fit to the running scene, since a
+    sound takes a second to work out; its front alone comes in a quarter of that). `model/blast-sound.ts`
+    makes it and `model/surroundings.ts` what trees and hills throw back. The wall delays it but does not yet
+    dull it.
   - Tests: `gas-blast-wave.test.ts`: the Mach stem, the front's radius against the point explosion solution,
     and charges set off through each other. `source/test/browser/grid-gas-dynamics.test.ts`: Sod at 400 cells
     against the exact Riemann solution (normalized L1 error, sum |ρ − ρ_exact| over sum ρ_exact at t = 0.2),
@@ -1237,6 +1247,9 @@ value. There is no registry, plugin or general framework.
     suction, which acts on all their sides alike: they fly on, while a wall that hides its own back is pulled.
     Walls push back on the air only by standing in it, not by moving, and no side is pushed as if it fled
     faster than sound. A charge in the ground pushes with its own gas and leaves this air alone.
+  - Fog in that air (`fields/fog.wgsl`, `humidity`) as in Blast wave, with the same 15 ms, kept in `look`. A
+    charge of size 1 cools little air: at 80 % there is no fog, at 95 % a thin one for a tenth of a second.
+    Size 4 in the open cools it to -26 °C and makes a cloud of over a thousand m². So it starts at 95 %.
   - The picture is a slice and a blast is round, so the air thins by a further 1/r from the last charge, which
     is exact in the open: 8 m from a charge the peak is within 5 % of Sedov's round blast. Echoes of it are an
     approximation, and so are two charges at once. What is pent up leaks to the front and the back in 0.08 s.
@@ -1290,7 +1303,12 @@ value. There is no registry, plugin or general framework.
     its own colours, so its scene has no Heat. Heat shows the fire's air and `warmth`, which each piece takes
     from the fire and the light at its sides and from bending steel; the still temperatures are made up.
     Corners average the pieces that still hold together, so no seam shows. Schlieren shows `look` of
-    `fields/city-air.wgsl` in the style of Blast wave; once the air rests it is an even grey.
+    `fields/city-air.wgsl` in the style of Blast wave; once the air rests it is an even grey. Forces is there
+    too for the bridge (a beam's load and bending, near breaking after 2.4 rounds) and for the ground of the
+    two earthquake scenes (the strain of its displacement times its stiffness), with the colours of
+    `fields/fringes.wgsl`. The town lies close to the break and carries more, so a round there stands for 2.6
+    times the load it does inside the Earth. The town's buildings keep only a sway and no forces inside, so
+    they stay as they are.
   - Crumbs and sparks (`fields/city-crumbs.wgsl`, `runtime/city-crumbs.ts`) are only drawn. Each joint throws
     up to two when it breaks, and most cracks in glass none; they fall, drift with the air and bounce off the
     street, the soil and the rubble, but not off each other or standing walls, and the city does not feel

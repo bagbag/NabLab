@@ -7,6 +7,7 @@ import type { FieldObjectDefinition, GridFieldObject } from '../model/field-docu
 import { viewCssToWorld, viewWorldToCss, type ViewTransform } from '../model/view-transform';
 import type { CityPicture, CityStanding } from '../runtime/city-grid';
 import type { MainController } from './main-controller';
+import { SkinLegend } from './skin-legend';
 
 import './city-instrument.css';
 
@@ -14,14 +15,6 @@ export const cityBlockGrid = (object: FieldObjectDefinition | undefined): GridFi
   object?.kind === 'grid' && object.grid.solver === 'city' && object.appearance === 'city-block'
     ? object
     : undefined;
-
-/** What the colours of a view say, from one end of its bar to the other. */
-const legends: Readonly<Partial<Record<SkinView, readonly [name: string, from: string, to: string]>>> = {
-  forces: ['Load', 'none', 'high'],
-  movement: ['Movement ×20', 'back', 'out'],
-  heat: ['Warmth', 'cool', 'fire'],
-  schlieren: ['Air to the left', 'thinner', 'denser'],
-};
 
 /** How much of each building still stands, and of all of them; below it what the colours of the view on say. */
 export function CityInstrument({
@@ -35,7 +28,6 @@ export function CityInstrument({
   ground: number;
   shown: SkinView | undefined;
 }) {
-  const legend = shown && legends[shown];
   const { each, all } = standing,
     outlines = cityOutlines(street, ground),
     high = Math.max(...outlines.map(({ height }) => height));
@@ -54,14 +46,7 @@ export function CityInstrument({
       </svg>
       <span>Still standing</span>
       <output data-city-standing>{Math.round(100 * all)} %</output>
-      {legend && (
-        <div class='city-legend' data-shown={shown}>
-          <strong>{legend[0]}</strong>
-          <span>{legend[1]}</span>
-          <i />
-          <span>{legend[2]}</span>
-        </div>
-      )}
+      {shown && <SkinLegend shown={shown} />}
     </div>
   );
 }

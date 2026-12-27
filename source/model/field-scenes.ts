@@ -1345,7 +1345,7 @@ export const fieldScenePresets = [
     name: 'Sonic boom',
     group: 'Gas dynamics grid',
     description:
-      'A jet passes over a town. Faster than sound it drags two shocks along, from its nose and its tail, and whoever they sweep over hears a double bang. The picture flies along with it; it is 17 times slower than life, and the jet far lower and its bang far harder than a real one.',
+      'A jet passes over a town. Faster than sound it drags two shocks along, from its nose and its tail, and whoever they sweep over hears a double bang. The picture flies along with it; it is 17 times slower than life, and the jet far lower and its bang far harder than a real one. Beside the jet the air thins and cools, and its water shows as a cloud; a flat jet thins it all the way down, so here the cloud reaches the ground.',
     tryThis:
       'Slow the jet below the speed of sound: its last bang runs on ahead, then no more come. Drag the jet lower.',
     play: {
@@ -1356,6 +1356,13 @@ export const fieldScenePresets = [
           range: boomMach,
           times: 1,
           unit: '× sound',
+        },
+        {
+          label: 'Humidity',
+          role: '@grid.params.humidity',
+          range: [0, 0.98],
+          times: 100,
+          unit: '%',
         },
       ],
     },
@@ -1395,7 +1402,7 @@ export const fieldScenePresets = [
     name: 'Blast wave',
     group: 'Gas dynamics grid',
     description:
-      'A charge goes off above the ground. Its shock front and the echo from the ground join into one stronger front, the Mach stem, and a wall takes the worst of it.',
+      'A charge goes off above the ground. Its shock front and the echo from the ground join into one stronger front, the Mach stem, and a wall takes the worst of it. Behind the front the air thins and cools, and in damp air a cloud shows there for a moment.',
     tryThis:
       'Click in the air to set off a charge there. Drag the wall or the house and see what it shelters.',
     play: {
@@ -1406,6 +1413,13 @@ export const fieldScenePresets = [
           range: [0.025, 0.08],
           ends: ['small', 'big'],
           wordsOnly: true,
+        },
+        {
+          label: 'Humidity',
+          role: '@grid.params.humidity',
+          range: [0, 0.98],
+          times: 100,
+          unit: '%',
         },
       ],
       switches: [

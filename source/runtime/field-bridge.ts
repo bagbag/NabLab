@@ -1,4 +1,6 @@
 import bridgeWgsl from '../fields/field-bridge.wgsl?raw';
+import fringesWgsl from '../fields/fringes.wgsl?raw';
+import type { SkinView } from '../looks';
 import { beamKinds, bridgeGround, bridgeSite, truckLoads } from '../model/bridge';
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import type { BridgePicture } from './bridge-grid';
@@ -9,7 +11,14 @@ import type { WebGpuContext } from './webgpu-context';
 
 /** A bridge to draw: its first node in the world and the steps to the next one along x and y. */
 export type FieldBridge = BridgePicture &
-  Readonly<{ origin: ViewPoint; column: ViewPoint; row: ViewPoint; nodes: readonly [number, number] }>;
+  Readonly<{
+    origin: ViewPoint;
+    column: ViewPoint;
+    row: ViewPoint;
+    nodes: readonly [number, number];
+    /** What it shows in place of its own colours. */
+    shown: SkinView | undefined;
+  }>;
 
 const pieceFloats = 16,
   jointFloats = 4;
@@ -89,7 +98,7 @@ function packJoints(frame: BridgeFrame, words: Float32Array) {
 /** Built on first use. */
 export async function createFieldBridge(shared: WebGpuContext) {
   const gpu = shared.device.gpu,
-    module = shared.device.createShader(`${constants}\n${bridgeWgsl}`).gpu,
+    module = shared.device.createShader(`${constants}\n${fringesWgsl}\n${bridgeWgsl}`).gpu,
     // GPUShaderStage and GPUBufferUsage values as numbers: the globals are not in this build's types.
     layout = gpu.createBindGroupLayout({
       entries: [
@@ -146,7 +155,7 @@ export async function createFieldBridge(shared: WebGpuContext) {
   return {
     /** Writes what `draw` reads. */
     prepare(
-      { frame, truck: rolling, crossing, river, time, nodes, column, row, origin }: FieldBridge,
+      { frame, truck: rolling, crossing, river, time, nodes, column, row, origin, shown }: FieldBridge,
       view: ViewTransform,
     ) {
       const { width, height, cssWidth } = view.raster,
@@ -177,6 +186,7 @@ export async function createFieldBridge(shared: WebGpuContext) {
           rolling.x,
           rolling.y,
           ...rolling.wheels.flatMap(({ x, y }) => [x, y]),
+          Number(shown === 'forces'),
         ]),
       );
       const bytes = 4 * pieceFloats * Math.max(1, frame.pieces);

@@ -490,6 +490,20 @@ struct Bit { @builtin(position) at: vec4f, @location(0) local: vec2f, @location(
 fn puffs(p: vec2f) -> f32 {
   return 0.5 * noise(p * 0.55) + 0.3 * noise(p * 1.35 + 17.0) + 0.2 * noise(p * 3.1 + 5.0);
 }
+fn fog_at(world: vec2f) -> f32 {
+  return textureSampleLevel(blast, smooth_clamp, (world - vec2f(DUST_LEFT, -AIR_GROUND * DUST_CELL)) / (DUST_CELL * vec2f(DUST)), 0.0).z;
+}
+/** The cloud where a blast has thinned and cooled the air, in the light of the low sun, the dusk and the fire. */
+fn foggy(world: vec2f) -> vec4f {
+  let grams = fog_at(world);
+  if (grams < 0.01) { return vec4f(0.0); }
+  // How much of it stands before the sun.
+  var before = 0.0;
+  for (var k = 1.0; k < 4.0; k += 1.0) { before += k / 6.0 * fog_at(world + k * k * vec2f(-0.7, 0.35)); }
+  let cover = fog_cover(grams, 0.3);
+  let c = vec3f(0.56, 0.51, 0.60) + vec3f(0.36, 0.25, 0.14) * exp(-0.6 * before);
+  return vec4f(light_of(c + 0.4 * min(glow(world), vec3f(2.0))) * cover, cover);
+}
 @fragment fn dust_fragment(in: Sheet) -> @location(0) vec4f {
   if (shows() == SCHLIEREN) { discard; }
   let uv = (in.world - vec2f(DUST_LEFT, 0.0)) / (DUST_CELL * vec2f(DUST));
@@ -497,9 +511,11 @@ fn puffs(p: vec2f) -> f32 {
   // The blast bends the light of the sky: its front is a bright and a dark line.
   let bent = clamp(0.8 * dot(textureSampleLevel(blast, smooth_clamp, uv + vec2f(0.0, AIR_GROUND / f32(DUST.y)), 0.0).xy, vec2f(-0.6, 0.8)), -0.35, 0.35);
   let sheen = vec4f(max(bent, 0.0) * vec3f(0.75, 0.85, 1.0), max(-bent, 0.0));
+  let cloud = select(vec4f(0.0), foggy(in.world), shows() == OWN);
+  let clear = sheen * (1.0 - cloud.a) + cloud;
   if (here.x < 0.004) {
-    if (bent == 0.0 || shows() == HEAT) { discard; }
-    return sheen;
+    if ((bent == 0.0 && cloud.a == 0.0) || shows() == HEAT) { discard; }
+    return clear;
   }
   // Puffs too fine for the grid, which drift with the air: two layers take turns, each starting afresh while unseen.
   let drift = 1.4 * textureSampleLevel(air, smooth_clamp, uv, 0.0).xy;
@@ -523,5 +539,5 @@ fn puffs(p: vec2f) -> f32 {
   }
   // No evening light reaches down a hole.
   let shade = mix(1.0, 0.4, smoothstep(0.0, 4.0, view.street - in.world.y));
-  return vec4f(light_of(c * shade + 0.25 * min(glow(in.world), vec3f(3.0))) * thick, thick) + (1.0 - thick) * sheen;
+  return vec4f(light_of(c * shade + 0.25 * min(glow(in.world), vec3f(3.0))) * thick, thick) + (1.0 - thick) * clear;
 }
