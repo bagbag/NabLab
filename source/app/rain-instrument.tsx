@@ -1,6 +1,7 @@
 import type { CompositionFrame } from '../composition';
 import { rainColours, rainMap, rainReach } from '../model/rain';
-import type { ViewTransform } from '../model/view-transform';
+import { closeCell, closeNodes, closeWindow } from '../model/rain-close';
+import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 
 import './rain-instrument.css';
 
@@ -9,11 +10,16 @@ export function RainInstrument({
   frame,
   view,
   heard,
+  close,
+  inside,
 }: {
   frame: CompositionFrame;
   view: ViewTransform;
   /** Whether the beam has turned at all. */
   heard: boolean;
+  /** Whether the window with single drops is open, and where the shower is that they are in. */
+  close: boolean;
+  inside?: ViewPoint;
 }) {
   const map = rainMap(view, frame),
     x = map.middle.x - map.left,
@@ -21,38 +27,87 @@ export function RainInstrument({
     step = (2 * map.radius) / rainColours.length,
     low = y + map.radius + 24;
   return (
-    <svg
-      class='rain-screen'
-      style={{ left: `${map.left}px`, top: `${map.top}px` }}
-      width={map.width}
-      height={map.height}
-      role='img'
-      aria-label='Rain that the radar reads from its echoes'
-    >
-      <text class='title' x={x} y={30} text-anchor='middle'>
-        What the radar believes
-      </text>
-      {[20, 40].map((far) => (
-        <text key={far} class='ring' x={x + 5} y={y - (map.radius * far) / rainReach - 5}>
-          {far} km
+    <>
+      {close && <RainClose frame={frame} view={view} inside={inside} />}
+      <svg
+        class='rain-screen'
+        style={{ left: `${map.left}px`, top: `${map.top}px` }}
+        width={map.width}
+        height={map.height}
+        role='img'
+        aria-label='Rain that the radar reads from its echoes'
+      >
+        <text class='title' x={x} y={30} text-anchor='middle'>
+          What the radar believes
         </text>
-      ))}
-      {!heard && (
-        <text class='empty' x={x} y={y + map.radius / 2} text-anchor='middle'>
-          Turn the beam to draw the map
-        </text>
-      )}
-      {rainColours.map(([from, colour], k) => (
-        <g key={from} transform={`translate(${x - map.radius + k * step} ${low})`}>
-          <rect width={step + 0.5} height={12} fill={colour} />
-          <text y={30} text-anchor='middle'>
-            {from}
+        {[20, 40].map((far) => (
+          <text key={far} class='ring' x={x + 5} y={y - (map.radius * far) / rainReach - 5}>
+            {far} km
           </text>
-        </g>
-      ))}
-      <text x={x} y={low + 52} text-anchor='middle'>
-        Rain in mm an hour
-      </text>
-    </svg>
+        ))}
+        {!heard && (
+          <text class='empty' x={x} y={y + map.radius / 2} text-anchor='middle'>
+            Turn the beam to draw the map
+          </text>
+        )}
+        {rainColours.map(([from, colour], k) => (
+          <g key={from} transform={`translate(${x - map.radius + k * step} ${low})`}>
+            <rect width={step + 0.5} height={12} fill={colour} />
+            <text y={30} text-anchor='middle'>
+              {from}
+            </text>
+          </g>
+        ))}
+        <text x={x} y={low + 52} text-anchor='middle'>
+          Rain in mm an hour
+        </text>
+      </svg>
+    </>
+  );
+}
+
+/** Words around the window with single drops, and lines to the shower they are in (fields/field-rain-near.wgsl draws it). */
+function RainClose({
+  frame,
+  view,
+  inside,
+}: {
+  frame: CompositionFrame;
+  view: ViewTransform;
+  inside: ViewPoint | undefined;
+}) {
+  const { left, top, width, height, picture, trace } = closeWindow(view, frame),
+    from = inside && viewWorldToCss(view, inside),
+    long = (100 / (closeNodes[0] * closeCell)) * picture.width;
+  return (
+    <>
+      {from && from.y < top && (
+        <svg class='rain-lines' role='presentation'>
+          <path
+            d={`M${left + 0.6 * width} ${top}L${from.x - 5} ${from.y}M${left + width - 14} ${top}L${from.x + 5} ${from.y}`}
+          />
+          <rect x={from.x - 5} y={from.y - 5} width={10} height={10} />
+        </svg>
+      )}
+      <svg
+        class='rain-screen rain-close'
+        style={{ left: `${left}px`, top: `${top}px` }}
+        width={width}
+        height={height}
+        role='img'
+        aria-label='Single drops in the beam'
+      >
+        <text class='title' x={12} y={26}>
+          Drops in the beam
+        </text>
+        <path d={`M${width - 12 - long} 20v5h${long}v-5`} />
+        <text x={width - 12 - long / 2} y={18} text-anchor='middle'>
+          10 cm
+        </text>
+        <text x={12} y={trace.top - top - 11}>
+          Rain read from their echo alone
+        </text>
+      </svg>
+    </>
   );
 }

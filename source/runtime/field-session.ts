@@ -598,8 +598,8 @@ export type FieldSubmittedView = Readonly<{
   towers?: TowersReading;
   /** Where the load of the shown sand goes. */
   sand?: SandReading;
-  /** Whether the beam of the shown weather radar has turned at all. */
-  rain?: Readonly<{ heard: boolean }>;
+  /** Whether the beam of the shown weather radar has turned at all, and the shower that is seen from near. */
+  rain?: Readonly<{ heard: boolean; close: boolean; inside?: ViewPoint }>;
   /** The wrecking ball or the stone in the sling, in metres on the street (model/city-block.ts). */
   cityBall?: CityPicture['ball'];
   /** The forces on the bodies in the shown wind tunnel. */
@@ -4149,7 +4149,13 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
                 hearing: { now: grids.get(grid!.id)!.since, sounds: towers.sounds },
               }),
               ...(sand && { sand: sand.reading }),
-              ...(plan.request.rain && { rain: { heard: plan.request.rain.turns > 0 } }),
+              ...(plan.request.rain && {
+                rain: {
+                  heard: plan.request.rain.turns > 0,
+                  close: !!plan.request.rain.close,
+                  inside: plan.request.rain.inside,
+                },
+              }),
               ...(wind && { wind }),
               ...(steady && { hearing: { now: current.state.time, sounds: [], steady } }),
               ...(beach && { beachDepths: beach }),

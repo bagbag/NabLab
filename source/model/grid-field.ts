@@ -1598,6 +1598,8 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       // In the order of `rainWaves` (model/rain.ts).
       { key: 'wave', label: 'Wave', min: 0, max: 1, initial: 0, integer: true, step: 1 },
       { key: 'turn', label: 'Time of a turn (s)', min: 3, max: 60, initial: 10 },
+      // 1 opens the window with single drops in the beam (runtime/rain-close.ts).
+      { key: 'close', label: 'Single drops', min: 0, max: 1, initial: 0, integer: true, step: 1 },
     ],
     roles: [{ key: 'showers', label: 'Showers', mapping: [], kind: 'showers' }],
     outputs: [{ selection: { output: 'value' }, label: 'Rain (mm/h)', units: 'dimensionless' }],

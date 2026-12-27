@@ -96,10 +96,11 @@ export const rainSceneCatalogue = [
     name: 'Weather radar',
     group: 'Wave grid',
     description:
-      'A radar measures rain from far away: every drop throws a little of its pulse back. On the left is the land with what really falls, on the right what the radar makes of the echoes, and it knows nothing else. The echo is the sum of the waves of tens of thousands of drops, each with its true distance, and each stands for very many. So the mistakes of real rain maps come about by themselves: heavy rain weakens the beam and hides what lies behind it, hills shine as if it rained there and block the view, and drops twice as wide echo 64 times as strongly, so that a few large ones look like a downpour. Longer waves pass through rain more easily, but hail shines brighter in them. The land is 120 km wide. The pulses are shown some 6000 times slower than they are, and the clouds drift ten times faster.',
+      'A radar measures rain from far away: every drop throws a little of its pulse back. On the left is the land with what really falls, on the right what the radar makes of the echoes, and it knows nothing else. The echo is the sum of the waves of tens of thousands of drops, each with its true distance, and each stands for very many. So the mistakes of real rain maps come about by themselves: heavy rain weakens the beam and hides what lies behind it, hills shine as if it rained there and block the view, and drops twice as wide echo 64 times as strongly, so that a few large ones look like a downpour. Longer waves pass through rain more easily, but hail shines brighter in them. Single drops opens a window on 31 cm of the beam, with as many drops as really hang there, in a wave made slow: only the few large ones send rings back that one can see, and since all of them move, their waves now help and now cancel each other. That is why a radar listens to many pulses before it draws a point. The land is 120 km wide. The pulses are shown some 6000 times slower than they are, and the clouds drift ten times faster.',
     tryThis: 'Click on the land to make it rain, then turn the beam. Drag one shower behind another.',
     play: {
       events: [{ buttons: [{ label: 'Turn the beam', event: 'turn' }] }],
+      switches: [{ label: 'Single drops', role: '@grid.params.close' }],
       sliders: [
         {
           label: 'Rain',

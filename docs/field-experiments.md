@@ -1873,13 +1873,24 @@ value. There is no registry, plugin or general framework.
     what stands still and adds back what rain took; both would take away what this scene shows.
   - A direction is heard as the beam passes it, so the map is as old as the beam's last visit. Pulses in the
     picture are some 6000 times slower than real ones, and what comes back is the echo just worked out.
+  - `close` opens a window with single drops (`runtime/rain-close.ts`, `fields/rain-near.wgsl`, drawn by
+    `fields/field-rain-near.wgsl`): 31 by 19 cm of the beam, 15 cm deep, on a wave grid of 1.6 mm, with as
+    many and as wide drops as the sum takes. They are far smaller than a wave, so each drives the grid with
+    all of its water at one spot; its volume is the only law put in. Twice the width then brings 64 times the
+    power, two drops a quarter wave apart cancel, and falling rain flickers. The grid holds only what the
+    drops send. Orange is what of it runs back, split off by its slopes.
+  - The bars below are the power at the picture's left edge, which the antenna's beam weighs by a squared
+    sine, read as rain like the map. So few drops scatter widely about what the map shows, and mostly below
+    it: the rare wide drops that bring most of the echo are seldom in the window. Drops are drawn three times
+    as large as they are. No hail: there is one stone in some 50 such windows.
   - Showers are discs of a bound group (role `showers`): the hand drags them, a click adds one, and the oldest
     goes beyond 12. The group drifts, not each disc, so none can be thrown and one that hides another goes on
     hiding it. `rain_fall` paints them once a picture into a sheet that sum, picture and nodes read.
   - Not in it: melting snow, wind (the phase from pulse to pulse is there but not read), rain that ends below
     the beam, and waves that go from drop to drop.
   - Scene in `model/rain-scene.ts`. Tests: `source/test/rain.test.ts`, `source/test/browser/rain-grid.test.ts`
-    (rain, hail, loss and ridge against the numbers above) and `main-rain.test.ts` (click and beam).
+    (rain, hail, loss and ridge against the numbers above), `rain-close.test.ts` (one, two and many drops) and
+    `main-rain.test.ts` (click, beam, undo and link).
 - <a id="thunder-valley"></a>**Thunder in the mountains.** The row `sound` (`runtime/grid-solvers/sound.ts`,
   `fields/grid-sound.wgsl`): sound over land in true time, 343 m in a second and 2 km a world unit.
   - The scheme is the wave row's 4-4 one, but rock is hard: no difference is taken over a cell's side to rock,

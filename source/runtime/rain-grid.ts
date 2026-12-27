@@ -5,7 +5,9 @@ import skyWgsl from '../fields/rain.wgsl?raw';
 import type { GridFieldObject } from '../model/field-document';
 import { gridLattice } from '../model/grid-field';
 import { dropTable, mostShowers, rainGates, rainKm, rainRays, rainWaves } from '../model/rain';
+import { nearDrops } from '../model/rain-close';
 import type { GridAdapter } from './grid-webgpu';
+import { createRainClose, type RainClosePicture } from './rain-close';
 import type { WebGpuContext } from './webgpu-context';
 
 /** A shower at its place in the world. `share` is its rain against the scene's amount; `seed` gives it its shape. */
@@ -21,6 +23,9 @@ export type RainPicture = Readonly<{
   /** Turns the beam has made. */
   turns: number;
   showers: number;
+  /** The window with single drops, while it is open, and the shower they are in. */
+  close?: RainClosePicture;
+  inside?: Shower;
 }>;
 
 const skyFloats = 4 * 3 + 4 * 2 * mostShowers + 4 * 8;
@@ -29,14 +34,14 @@ const between = 0.3;
 const landSize = 2048,
   skySize = 768;
 
+// GPUShaderStage.COMPUTE as a number: the globals are not in this build's types.
+const entry = (binding: number, what: Omit<GPUBindGroupLayoutEntry, 'binding' | 'visibility'>) => ({
+  binding,
+  visibility: 4,
+  ...what,
+});
 async function buildRainKernels(context: WebGpuContext) {
   const { gpu } = context.device,
-    // GPUShaderStage.COMPUTE as a number: the globals are not in this build's types.
-    entry = (binding: number, what: Omit<GPUBindGroupLayoutEntry, 'binding' | 'visibility'>) => ({
-      binding,
-      visibility: 4,
-      ...what,
-    }),
     uniform = { buffer: { type: 'uniform' } } as const,
     storage = { buffer: { type: 'storage' } } as const,
     looked = { texture: {} } as const,
@@ -78,17 +83,17 @@ type RainKernels = Awaited<ReturnType<typeof buildRainKernels>>;
 const compiled = new WeakMap<WebGpuContext, { ready: boolean; kernels: Promise<RainKernels> }>();
 /** The weather radar's pipelines, built once a context. */
 export function rainKernelsOf(context: WebGpuContext) {
-  let entry = compiled.get(context);
-  if (!entry) {
+  let known = compiled.get(context);
+  if (!known) {
     const made = { ready: false, kernels: buildRainKernels(context) };
     made.kernels.then(
       () => (made.ready = true),
       () => compiled.delete(context),
     );
     compiled.set(context, made);
-    entry = made;
+    known = made;
   }
-  return entry;
+  return known;
 }
 
 /**
@@ -98,6 +103,7 @@ export function rainKernelsOf(context: WebGpuContext) {
 export async function createRainAdapter(context: WebGpuContext, node: GridFieldObject): Promise<GridAdapter> {
   const { gpu } = context.device,
     set = await rainKernelsOf(context).kernels,
+    close = await createRainClose(context),
     // GPUBufferUsage and GPUTextureUsage values as numbers: the globals are not in this build's types.
     storage = (size: number) => gpu.createBuffer({ size, usage: 0x80 | 0x08 | 0x04 }),
     sheet = (size: number) =>
@@ -136,6 +142,7 @@ export async function createRainAdapter(context: WebGpuContext, node: GridFieldO
     cleared = false,
     pulses: readonly Readonly<{ turns: number; at: number }>[] = [],
     count = 0,
+    inside: Shower | undefined,
     output: Readonly<{ buffer: GPUBuffer; group: GPUBindGroup }> | undefined;
   const alive = () => {
       if (disposed) {
@@ -173,7 +180,16 @@ export async function createRainAdapter(context: WebGpuContext, node: GridFieldO
     chain: undefined,
     atoms: undefined,
     get rain() {
-      return { sky, path, echo, ...views, turning, turns, showers: count };
+      return {
+        sky,
+        path,
+        echo,
+        ...views,
+        turning,
+        turns,
+        showers: count,
+        ...(current.grid.params.close && { close: close.picture, inside }),
+      };
     },
     fits: (next) => next.grid.solver === 'rain',
     update(next) {
@@ -209,6 +225,7 @@ export async function createRainAdapter(context: WebGpuContext, node: GridFieldO
         showers = (medium?.showers ?? []).slice(-mostShowers);
       since += seconds;
       count = showers.length;
+      inside = showers.at(-1);
       if (turning) {
         turns += seconds / params.turn;
         if (!pulses.length || since - pulses.at(-1)!.at >= between) {
@@ -248,7 +265,16 @@ export async function createRainAdapter(context: WebGpuContext, node: GridFieldO
       const encoder = gpu.createCommandEncoder();
       if (cleared) {
         encoder.clearBuffer(echo);
+        close.clear(encoder);
         cleared = false;
+      }
+      if (params.close) {
+        close.advance(
+          encoder,
+          seconds,
+          rainWaves[wave].mm,
+          nearDrops({ amount: params.amount, wide: params.wide }, since),
+        );
       }
       const pass = encoder.beginComputePass(),
         run = (pipeline: GPUComputePipeline, bound: GPUBindGroup, x: number, y = 1) => {
@@ -282,6 +308,7 @@ export async function createRainAdapter(context: WebGpuContext, node: GridFieldO
         return;
       }
       disposed = true;
+      context.deferCleanup(() => close.dispose());
       context.deferCleanup(() => {
         [sky, nodeWords, table, path, echo, land, rain].forEach((item) => item.destroy());
       });

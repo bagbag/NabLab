@@ -70,41 +70,41 @@ fn puffs(p: vec2f, seed: u32) -> f32 {
   }
   return max(0.0, 1.0 - near);
 }
-// How high the clouds stand at a place: heaps, the higher the more it rains.
-fn heap(p: vec2f, base: f32) -> f32 {
-  // They go with the showers.
+// The clouds' own shape, 0 to 1, which goes with the showers.
+fn heap(p: vec2f) -> f32 {
   var q = p - vec2f(0.2, 0.05) * sky.air.x;
-  q += 0.9 * (vec2f(rain_noise(q / 1.9, 43u), rain_noise(q / 1.9, 44u)) - 0.5);
-  return base * (0.55 + 0.42 * puffs(q / 4.6, 41u) + 0.2 * puffs(q / 1.9, 42u) + 0.08 * puffs(q / 0.8, 45u));
+  q += 1.1 * (vec2f(rain_noise(q / 1.7, 43u), rain_noise(q / 1.7, 44u)) - 0.5);
+  return 0.66 * puffs(q / 6.0, 41u) + 0.26 * puffs(q / 2.6, 42u) + 0.08 * puffs(q / 1.1, 45u);
 }
-// Rain over the land: its shadow, the wet ground, streaks that fall, hail as white grains, and the clouds' lit rims.
+// Rain over the land: the clouds' shadow, wet ground, what falls, and over all that the clouds, which leave gaps to see it.
 fn weather(p: vec2f, dry: vec3f, pixel: f32) -> vec3f {
   let here = sky_at(p);
   let shadow = sky_at(p - vec2f(6.5, 3.2)).z;
-  var colour = dry * mix(vec3f(1.0), vec3f(0.3, 0.36, 0.5), smoothstep(0.3, 0.75, shadow));
+  var colour = dry * mix(vec3f(1.0), vec3f(0.34, 0.4, 0.54), smoothstep(0.25, 0.8, shadow));
   if (here.z < 0.004) { return colour; }
   let much = heavy(here.x);
   let t = sky.air.x;
-  // Clouds, warm where the sun reaches them, dark and thin where it rains hard so that the rain shows.
-  let high = heap(p, here.z);
-  let toward = p + vec2f(-1.1, -0.54);
-  let lit = smoothstep(-0.2, 0.26, high - heap(toward, sky_at(toward).z));
-  let cover = smoothstep(0.2, 0.62, high);
-  let cloud = mix(vec3f(0.23, 0.28, 0.38), vec3f(0.95, 0.85, 0.76), lit) * mix(1.0, 0.4, much);
-  colour = mix(colour, cloud, cover * mix(0.9, 0.62, much));
-  // Streaks, in two layers, finer than the picture's grain never.
+  // Below the clouds: a grey-blue veil, and streaks in two layers, never finer than the picture's grain.
+  colour = mix(colour, vec3f(0.075, 0.115, 0.17), 0.85 * smoothstep(0.02, 0.5, much));
   let wide = max(0.16, 1.7 * pixel);
   let slant = vec2f(p.x + 0.22 * p.y, p.y);
   let near = rain_noise(vec2f(slant.x / wide, slant.y / 3.4 - 5.5 * t), 51u);
   let far = rain_noise(vec2f(slant.x / (0.7 * wide) + 40.0, slant.y / 2.3 - 6.5 * t), 52u);
-  let gate = 0.86 - 0.36 * much;
+  let gate = 0.84 - 0.4 * much;
   let streaks = smoothstep(gate, gate + 0.22, near) + 0.7 * smoothstep(gate, gate + 0.22, far);
-  colour += vec3f(0.17, 0.235, 0.33) * streaks * smoothstep(0.02, 0.2, much) * (0.35 + 0.9 * much);
+  colour += vec3f(0.2, 0.28, 0.39) * streaks * smoothstep(0.02, 0.2, much) * (0.35 + 0.9 * much);
   if (here.y > 0.0) {
     let ice = rain_noise(vec2f(slant.x / (1.6 * wide), slant.y / (1.9 * wide) - 22.0 * t), 53u);
-    colour += vec3f(0.75, 0.8, 0.86) * smoothstep(0.84 - 0.16 * here.y, 0.93 - 0.14 * here.y, ice) * min(1.0, 2.5 * here.y);
+    colour += vec3f(0.75, 0.8, 0.86) * smoothstep(0.8 - 0.2 * here.y, 0.9 - 0.18 * here.y, ice) * min(1.0, 2.5 * here.y);
   }
-  return colour;
+  // White where they stand high and where the sun reaches them, thin at the edges and open where it rains hard.
+  let form = heap(p);
+  let toward = heap(p + vec2f(-0.9, -0.44));
+  let lit = clamp(0.3 + 0.75 * form + 1.1 * (form - toward), 0.0, 1.0);
+  let gaps = rain_rough((p - vec2f(0.2, 0.05) * t) / 4.6, 46u);
+  let thick = smoothstep(0.06, 0.6, here.z) * smoothstep(0.3 + 0.17 * much, 0.55 + 0.17 * much, 0.72 * gaps + 0.28 * form);
+  let cloud = mix(vec3f(0.36, 0.42, 0.54), vec3f(1.0, 0.94, 0.86), lit);
+  return mix(colour, cloud, 0.93 * thick);
 }
 
 // Pulses that run out along the beam, and what comes back of each on the way to the antenna.

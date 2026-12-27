@@ -102,27 +102,28 @@ test('rain is read about right, large drops and hail as far too much', async () 
   expect(long).toBeLessThan(4.2);
 });
 
+/** Decibels that straight ways through a shower in the south, where no hill stands, take out of the beam, and that the ITU says. */
+const lost = (cells: readonly Cell[]) => {
+  const rays = Array.from({ length: 7 }, (_, k) => 177 + k);
+  return {
+    heard: mean(
+      rays.map((ray) => {
+        const own = cells.filter((cell) => cell.ray === ray);
+        return 20 * Math.log10(own[rainGates - 1].left / own[4].left);
+      }),
+    ),
+    itu: mean(
+      rays.map((ray) =>
+        cells
+          .filter((cell) => cell.ray === ray && cell.gate > 3)
+          .reduce((sum, cell) => sum - 2 * 0.25 * 0.0082 * cell.rain ** 1.261, 0),
+      ),
+    ),
+  };
+};
+
 test('heavy rain weakens the beam as the ITU says, and longer waves much less', async () => {
   const wall = [shower(0, 20, 14, 2)],
-    lost = (cells: readonly Cell[]) => {
-      // Straight through the shower, where no hill stands.
-      const rays = Array.from({ length: 7 }, (_, k) => 177 + k);
-      return {
-        heard: mean(
-          rays.map((ray) => {
-            const own = cells.filter((cell) => cell.ray === ray);
-            return 20 * Math.log10(own[rainGates - 1].left / own[4].left);
-          }),
-        ),
-        itu: mean(
-          rays.map((ray) =>
-            cells
-              .filter((cell) => cell.ray === ray && cell.gate > 3)
-              .reduce((sum, cell) => sum - 2 * 0.25 * 0.0082 * cell.rain ** 1.261, 0),
-          ),
-        ),
-      };
-    },
     short = lost(await hear(wall)),
     long = lost(await hear(wall, { wave: 1 }));
   expect(short.itu).toBeLessThan(-6);

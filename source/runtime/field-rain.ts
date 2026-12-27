@@ -3,6 +3,7 @@ import skyWgsl from '../fields/rain.wgsl?raw';
 import { rainColours, rainKm, rainMap } from '../model/rain';
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import { composeSceneFormat } from './field-compose';
+import { createFieldRainClose } from './field-rain-close';
 import type { RainPicture } from './rain-grid';
 import type { WebGpuContext } from './webgpu-context';
 
@@ -11,22 +12,24 @@ export type FieldRain = RainPicture & Readonly<{ frame: ViewPoint & Readonly<{ s
 
 /** `rain_colour(mm)`: the map's colour for an amount of rain, linear, and 0 for none. */
 const linear = (hex: string) => [1, 3, 5].map((k) => (Number.parseInt(hex.slice(k, k + 2), 16) / 255) ** 2.2);
-const coloursWgsl = `fn rain_colour(mm: f32) -> vec4f {
+export const rainColoursWgsl = `fn rain_colour(mm: f32) -> vec4f {
   var colour = vec4f(0.0);
 ${rainColours.map(([from, hex]) => `  if (mm >= ${from}) { colour = vec4f(${linear(hex).join(', ')}, 1.0); }`).join('\n')}
   return colour;
 }`;
 
+// GPUShaderStage.FRAGMENT as a number: the globals are not in this build's types.
+const entry = (binding: number, what: Omit<GPUBindGroupLayoutEntry, 'binding' | 'visibility'>) => ({
+  binding,
+  visibility: 2,
+  ...what,
+});
+
 /** Built on first use. */
 export async function createFieldRain(shared: WebGpuContext) {
   const { gpu } = shared.device,
-    module = shared.device.createShader([skyWgsl, coloursWgsl, fieldWgsl].join('\n')).gpu,
-    // GPUShaderStage and GPUBufferUsage values as numbers: the globals are not in this build's types.
-    entry = (binding: number, what: Omit<GPUBindGroupLayoutEntry, 'binding' | 'visibility'>) => ({
-      binding,
-      visibility: 2,
-      ...what,
-    }),
+    module = shared.device.createShader([skyWgsl, rainColoursWgsl, fieldWgsl].join('\n')).gpu,
+    // GPUBufferUsage values as numbers: the globals are not in this build's types.
     layout = gpu.createBindGroupLayout({
       entries: [
         ...[0, 1].map((binding) => entry(binding, { buffer: { type: 'uniform' } })),
@@ -49,7 +52,9 @@ export async function createFieldRain(shared: WebGpuContext) {
       addressModeV: 'mirror-repeat',
     }),
     params = gpu.createBuffer({ size: 48, usage: 0x40 | 0x08 });
-  let bound: Readonly<{ sky: GPUBuffer; group: GPUBindGroup }> | undefined;
+  const near = await createFieldRainClose(shared);
+  let close = false,
+    bound: Readonly<{ sky: GPUBuffer; group: GPUBindGroup }> | undefined;
   shared.assertAlive();
   return {
     /** Writes what `draw` reads. */
@@ -69,6 +74,10 @@ export async function createFieldRain(shared: WebGpuContext) {
           ].flat(),
         ),
       );
+      close = !!rain.close;
+      if (rain.close) {
+        near.prepare(rain.close, rain.frame, view);
+      }
       if (bound?.sky !== rain.sky) {
         bound = {
           sky: rain.sky,
@@ -91,7 +100,13 @@ export async function createFieldRain(shared: WebGpuContext) {
       pass.setPipeline(pipeline);
       pass.setBindGroup(0, bound!.group);
       pass.draw(3);
+      if (close) {
+        near.draw(pass);
+      }
     },
-    dispose: () => params.destroy(),
+    dispose() {
+      params.destroy();
+      near.dispose();
+    },
   };
 }
