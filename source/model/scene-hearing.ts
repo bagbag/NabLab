@@ -2,13 +2,22 @@ import type { Blast } from './blast-sound';
 import type { Boom } from './boom-sound';
 import type { BridgeMoment } from './bridge-sound';
 import type { GlassSound } from './glass-sound';
+import type { MicrophonePlace, Room } from './microphone';
 import type { Rubble } from './rubble-sound';
 import type { ThunderPlaces } from './thunder-scene';
 import type { WaterMoment } from './water-sound';
 
 export type ThunderRecipe = Readonly<{ kind: 'thunder'; places: ThunderPlaces }>;
-/** What a street sounds like, in a town or in the country: its charges, and what breaks and lands. */
-export type StreetRecipe = Readonly<{ kind: 'charge' | 'rubble'; of: Blast | Rubble; town: boolean }>;
+/**
+ * What a street sounds like, in a town or in the country: its charges, and what breaks and lands. Without a place it is
+ * heard from the middle in front, `cityListener` off.
+ */
+export type StreetRecipe = Readonly<{
+  kind: 'charge' | 'rubble';
+  of: Blast | Rubble;
+  town: boolean;
+  from?: MicrophonePlace;
+}>;
 export type BlastRecipe = Readonly<{ kind: 'blast'; blast: Blast }>;
 /** What a sound is worked out from. Another kind adds its recipe here and its making to `app/sound-worker.ts`. */
 export type SoundRecipe =
@@ -35,4 +44,6 @@ export type SceneHearing = Readonly<{
   sounds: readonly SceneSounding[];
   /** What it happens in: a quiet night outdoors. */
   around?: 'night';
+  /** The room that all of it is heard in. */
+  room?: Room;
 }>;

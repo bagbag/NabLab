@@ -6,6 +6,7 @@ import { mountMainExplorer } from '../../app/main-explorer';
 import type { Blast } from '../../model/blast-sound';
 import type { Rubble } from '../../model/rubble-sound';
 import type { SceneSounding, StreetRecipe } from '../../model/scene-hearing';
+import { viewWorldToCss } from '../../model/view-transform';
 import { applied } from '../fixtures/frame-pump';
 
 let mounted: ReturnType<typeof mountMainExplorer> | undefined;
@@ -53,6 +54,59 @@ test('a charge in the city is heard, then what breaks and lands', { timeout: 90_
   expect(sum('broken')).toBeGreaterThan(300);
   expect(sum('landed')).toBeGreaterThan(3000);
 });
+
+test(
+  'the microphone is dragged into a building while it is heard, and a pane that breaks opens the room',
+  { timeout: 60_000 },
+  async () => {
+    document.body.append(host);
+    mounted = mountMainExplorer(host, initialMainRecipe('city-collapse'));
+    const { controller } = mounted;
+    await controller.ready;
+    await applied(controller);
+    const hearing = () => controller.hearing!;
+    await expect.poll(() => controller.hearing?.now ?? 0, { timeout: 20_000 }).toBeGreaterThan(0.3);
+    const [[surface, { view }]] = controller.presentedScenes.peek(),
+      stage = host.querySelector<HTMLElement>('[aria-label^="Field canvas"]')!,
+      start = controller.acceptedView.document.root.children.find(
+        ({ appearance }) => appearance === 'microphone',
+      )!.frame,
+      // A room in the steel tower.
+      room = { x: 0.8, y: 0.62 },
+      fire = (type: string, at: Readonly<{ x: number; y: number }>) => {
+        const css = viewWorldToCss(view, at),
+          { left, top } = stage.getBoundingClientRect();
+        stage.dispatchEvent(
+          new PointerEvent(type, {
+            bubbles: true,
+            pointerId: 7,
+            button: 0,
+            clientX: left + css.x,
+            clientY: top + css.y,
+          }),
+        );
+      };
+    expect(controller.dropRipple(surface, [0.1, 0.7])).toBe(true);
+    await expect.poll(() => hearing().sounds.length, { timeout: 20_000 }).toBeGreaterThan(0);
+    const [charge] = hearing().sounds,
+      before = hearing().now;
+    expect(charge.of).not.toHaveProperty('from');
+    expect(hearing().room).toBeUndefined();
+    fire('pointerdown', start);
+    fire('pointermove', { x: (start.x + room.x) / 2, y: (start.y + room.y) / 2 });
+    fire('pointermove', room);
+    fire('pointerup', room);
+    await expect.poll(() => hearing().room?.glass ?? 0, { timeout: 20_000 }).toBeGreaterThan(0.4);
+    // What sounds goes on, and the drag was no charge.
+    expect(hearing().now).toBeGreaterThan(before);
+    expect(hearing().sounds).toContain(charge);
+    expect(hearing().sounds.filter(({ of }) => of.kind === 'charge')).toHaveLength(1);
+    expect(hearing().room!.open).toBeLessThan(0.05);
+    expect(controller.dropRipple(surface, [room.x, room.y])).toBe(true);
+    await expect.poll(() => hearing().room?.open ?? 0, { timeout: 20_000 }).toBeGreaterThan(0.2);
+    expect(hearing().sounds.at(-1)!.of).toHaveProperty('from');
+  },
+);
 
 test(
   'a charge in the ground is heard as a thump, and one over it as a blast',

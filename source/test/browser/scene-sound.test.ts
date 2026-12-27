@@ -1,6 +1,7 @@
 import { expect, test, vi } from 'vite-plus/test';
 import { userEvent } from 'vite-plus/test/browser';
 
+import { sceneEar } from '../../app/scene-ear';
 import { SceneSound, soundLimit, soundOutput } from '../../app/scene-sound';
 
 test('no sound leaves the page above the limit, and a quiet one leaves it unchanged', async () => {
@@ -16,6 +17,32 @@ test('no sound leaves the page above the limit, and a quiet one leaves it unchan
   };
   expect(await heard(0.3)).toBeCloseTo(0.3, 3);
   expect(await heard(50)).toBeLessThanOrEqual(soundLimit);
+});
+
+test('a room muffles, a broken pane lets the sound in, and going from one to the other makes no click', async () => {
+  const room = (glass: number) => ({ glass, panel: 0, wall: 0.3, open: 0.7 - glass, room: 1 }),
+    context = new OfflineAudioContext(1, 48000, 48000),
+    ear = sceneEar(context, context.destination),
+    tone = new OscillatorNode(context, { frequency: 200 });
+  tone.connect(ear.input);
+  tone.start();
+  ear.set(room(0.7), 0.25);
+  ear.set(room(0), 0.5);
+  ear.set(undefined, 0.75);
+  const heard = (await context.startRendering()).getChannelData(0),
+    most = (from: number, to: number, of = (i: number) => heard[i]) => {
+      let peak = 0;
+      for (let i = from * 48000; i < to * 48000 - 1; i++) {
+        peak = Math.max(peak, Math.abs(of(i)));
+      }
+      return peak;
+    },
+    step = (i: number) => heard[i + 1] - heard[i];
+  expect(most(0.1, 0.2)).toBeCloseTo(1, 2);
+  expect(most(0.42, 0.5)).toBeLessThan(0.2);
+  expect(most(0.65, 0.75)).toBeGreaterThan(0.4);
+  expect(most(0.95, 1)).toBeCloseTo(1, 1);
+  expect(most(0.2, 1, step)).toBeLessThan(2 * most(0.1, 0.2, step));
 });
 
 test('two sounds of a scene run beside each other, each from its own start', async () => {

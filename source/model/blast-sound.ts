@@ -42,21 +42,18 @@ export function murmur(n: number, rate: number, peak: number, chance: Draws) {
 }
 
 /**
- * What of a wave finds its way out of a building: through many rooms of different sizes, broken windows and round corners.
- * Its echoes are too many and too uneven for any to ring. Plaster, carpets and furniture take the high tones first.
+ * What rooms send back of a click, as its transform over `size` samples: echoes too many and too uneven for any to ring,
+ * over within `long` samples. Plaster, carpets and furniture take the high tones first.
  */
-function building(wave: Float64Array, rate: number, chance: Draws) {
-  const size = 2 ** Math.ceil(Math.log2(wave.length + rate)),
-    re = new Float64Array(size),
-    im = new Float64Array(size),
-    sum = [new Float64Array(size), new Float64Array(size)] as const;
+export function manyEchoes(size: number, rate: number, long: number, chance: Draws, strength = 1) {
+  const sum = { re: new Float64Array(size), im: new Float64Array(size) };
   // Seconds in which an echo falls to 1/e, by octaves from 31 Hz up.
   [0.08, 0.07, 0.055, 0.04, 0.03, 0.022, 0.017, 0.013, 0.01].forEach((fade, octave) => {
     const middle = 31.25 * 2 ** octave,
       own = new Float64Array(size),
       none = new Float64Array(size);
     let energy = 0;
-    for (let i = 0; i < rate; i++) {
+    for (let i = 0; i < long; i++) {
       const t = i / rate;
       own[i] = chance.bell() * (1 - Math.exp(-t / 0.004)) * Math.exp(-t / fade);
       energy += own[i] ** 2;
@@ -67,11 +64,20 @@ function building(wave: Float64Array, rate: number, chance: Draws) {
         off = Math.log2(Math.max(f, 1) / middle),
         // Neighbours give way to each other; the lowest takes all below it.
         share = octave === 0 && off < 0 ? 1 : Math.abs(off) < 1 ? Math.cos((Math.PI / 2) * off) : 0,
-        gain = (share * 0.45) / Math.sqrt(energy);
-      sum[0][i] += gain * own[i];
-      sum[1][i] += gain * none[i];
+        gain = (share * strength) / Math.sqrt(energy);
+      sum.re[i] += gain * own[i];
+      sum.im[i] += gain * none[i];
     }
   });
+  return sum;
+}
+
+/** What of a wave finds its way out of a building: through many rooms of different sizes, broken windows and round corners. */
+function building(wave: Float64Array, rate: number, chance: Draws) {
+  const size = 2 ** Math.ceil(Math.log2(wave.length + rate)),
+    re = new Float64Array(size),
+    im = new Float64Array(size),
+    sum = manyEchoes(size, rate, rate, chance, 0.45);
   re.set(wave);
   fft(re, im, -1);
   for (let i = 0; i < size; i++) {
@@ -80,8 +86,8 @@ function building(wave: Float64Array, rate: number, chance: Draws) {
       straight = 0.8 / (1 + (f / 450) ** 2),
       a = re[i],
       b = im[i],
-      c = sum[0][i] + straight,
-      d = sum[1][i];
+      c = sum.re[i] + straight,
+      d = sum.im[i];
     re[i] = a * c - b * d;
     im[i] = a * d + b * c;
   }

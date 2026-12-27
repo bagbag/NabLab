@@ -24,7 +24,7 @@ self.onmessage = ({ data: { of, soon } }: MessageEvent<SoundJob>) => {
     // One close by is heard before its echoes are worked out.
     answer(blastSound(of.blast, soundRate, soon), !soon);
   } else if (of.kind === 'charge' || of.kind === 'rubble') {
-    const { ears, whole } = streetSound(of.of, of.town, soon);
+    const { ears, whole } = streetSound(of.of, of.town, soon, of.from);
     answer(ears, whole);
   } else if (of.kind === 'bridge') {
     const { ears, whole } = bridgeSound(of.of, soon);

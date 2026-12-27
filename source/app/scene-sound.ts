@@ -3,6 +3,7 @@ import { signal } from '@preact/signals';
 import { browserStorage } from '../display';
 import type { SceneHearing, SceneSounding, SoundRecipe } from '../model/scene-hearing';
 import { soundRate } from '../model/thunder';
+import { sceneEar } from './scene-ear';
 
 /** No sound leaves the page above this, whatever plays, with 1 the most a loudspeaker takes. */
 export const soundLimit = 0.8;
@@ -84,6 +85,8 @@ export class SceneSound {
   readonly waiting = signal(false);
   private context: AudioContext | undefined;
   private output: GainNode | undefined;
+  private ear: ReturnType<typeof sceneEar> | undefined;
+  private room: SceneHearing['room'];
   /** Whether the browser has let the page sound; it then may again at any time. */
   private woken = false;
   /** The context's time from which on nothing plays. */
@@ -111,6 +114,7 @@ export class SceneSound {
     if (!this.context) {
       this.context = new AudioContext();
       this.output = soundOutput(this.context);
+      this.ear = sceneEar(this.context, this.output);
       this.output.gain.value = gainAt(this.settings.peek().volume);
     }
     if (!this.woken) {
@@ -152,7 +156,7 @@ export class SceneSound {
       }
       return;
     }
-    const { now, sounds, around } = heard;
+    const { now, sounds, around, room } = heard;
     // Starting one takes as long as a first bang has.
     while (this.all.length < mostWorkers) {
       this.idle.push(this.hire());
@@ -173,6 +177,10 @@ export class SceneSound {
     if (!speed || speed > fastest) {
       this.stop();
       return;
+    }
+    if (room !== this.room) {
+      this.room = room;
+      this.ear!.set(room);
     }
     // Older Safaris do not know what comes after the page.
     const { currentTime, baseLatency, outputLatency = baseLatency } = this.context!,
@@ -233,7 +241,7 @@ export class SceneSound {
       source = new AudioBufferSourceNode(this.context!, { buffer, loop, playbackRate: loop ? 1 : this.pace }),
       gain = new GainNode(this.context!, { gain: 0 }),
       until = currentTime + patience;
-    source.connect(gain).connect(this.output!);
+    source.connect(gain).connect(this.ear!.input);
     // One that joins a running strike swells up, so that it never starts at its full level; the whole of one takes over
     // from its beginning at once.
     gain.gain.setTargetAtTime(1, currentTime, loop ? 0.5 : voice ? 0.015 : from > 0.1 ? 0.1 : 0.005);

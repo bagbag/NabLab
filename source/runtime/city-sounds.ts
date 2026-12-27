@@ -1,5 +1,6 @@
-import { cityPiece, cityView } from '../model/city-block';
-import { cityListener } from '../model/rubble-sound';
+import { cityKinds, cityPiece, cityView } from '../model/city-block';
+import type { MicrophonePlace } from '../model/microphone';
+import { cityListener, nearestQuarter } from '../model/rubble-sound';
 import type { SceneSounding } from '../model/scene-hearing';
 import { soundSpeed } from '../model/surroundings';
 import { landedUnits, type CityCharge, type CityHeard, type CityPicture } from './city-grid';
@@ -11,6 +12,8 @@ const quiet = 5;
 const late = cityListener / soundSpeed;
 /** Scene seconds in which a moment is worked out, so that none loses its beginning when the reading comes late. */
 const workSeconds = 0.18;
+/** Scene seconds in which the bang of a charge close by is worked out. */
+const soonest = 0.1;
 /** Scene seconds after its beginning when any of these sounds has died away. */
 const heardSeconds = 8;
 /** What an upright charge of so much strength is like: metres from it at which its front is as strong as the air's pressure. */
@@ -27,7 +30,8 @@ export function createCityListener() {
     // The last charge: when it went off and when it is heard.
     struck = { since: 0, at: 0 },
     seed = 0;
-  return (city: CityPicture, since: number): readonly SceneSounding[] => {
+  /** `from` is where one listens, if not from the middle in front. */
+  return (city: CityPicture, since: number, from?: MicrophonePlace): readonly SceneSounding[] => {
     const { charges, buried, heard, standing, buildings, country, side } = city,
       town = !country,
       more: SceneSounding[] = [];
@@ -39,18 +43,21 @@ export function createCityListener() {
     const all = [...charges, ...(buried ? [buried] : [])];
     for (const charge of all.filter((one) => !known.includes(one))) {
       const { x, y, strength } = charge,
-        aside = x - cityView.width / 2,
-        metres = Math.hypot(aside, cityListener),
+        aside = x - cityView.width / 2 - (from?.x ?? 0),
+        metres = from
+          ? Math.max(4, Math.hypot(aside, y - from.y, from.away))
+          : Math.hypot(aside, cityListener),
         inside = buildings.some(
           ({ left, right, height }, b) =>
             x > left && x < right && y < height && (standing.each[b] ?? 1) > 0.5,
         );
-      struck = { since, at: since + metres / soundSpeed };
+      struck = { since, at: since + (from ? Math.max(soonest, metres / soundSpeed) : metres / soundSpeed) };
       more.push({
         at: struck.at,
         of: {
           kind: 'charge',
           town,
+          ...(from && { from: { ...from, away: metres } }),
           of: {
             metres,
             side: aside / metres,
@@ -72,13 +79,21 @@ export function createCityListener() {
         landed = passed.filter((_, k) => k % 2 === 1).map((units) => units / landedUnits),
         seconds = heard.at - at;
       last = heard;
+      const way = from
+        ? nearestQuarter(from, (k) =>
+            [broken, landed].some((amounts) =>
+              amounts.slice(k * cityKinds.length, (k + 1) * cityKinds.length).some((amount) => amount > 0),
+            ),
+          ) / soundSpeed
+        : late;
       if (Math.max(...broken) > quiet || landed.reduce((sum, units) => sum + units, 0) > quiet) {
         more.push({
           // What a charge breaks is not heard before it.
-          at: Math.max(at + late, since + workSeconds, struck.since <= heard.at ? struck.at : 0),
+          at: Math.max(at + way, since + workSeconds, struck.since <= heard.at ? struck.at : 0),
           of: {
             kind: 'rubble',
             town,
+            ...(from && { from }),
             of: {
               seconds: Math.min(seconds, 3 * momentSeconds),
               broken,

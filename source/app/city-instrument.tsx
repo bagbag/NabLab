@@ -4,6 +4,8 @@ import { useEffect } from 'preact/hooks';
 import type { SkinView } from '../looks';
 import { cityOutlines, citySling, cityStreets, cityView, throwPath } from '../model/city-block';
 import type { FieldObjectDefinition, GridFieldObject } from '../model/field-document';
+import { placeInCity } from '../model/microphone';
+import { cityListener } from '../model/rubble-sound';
 import { viewCssToWorld, viewWorldToCss, type ViewTransform } from '../model/view-transform';
 import type { CityPicture, CityStanding } from '../runtime/city-grid';
 import type { MainController } from './main-controller';
@@ -133,5 +135,41 @@ export function CityGrip({
       )}
       {grip}
     </>
+  );
+}
+
+/** The microphone in the street, with how far in front it stands. The canvas under it takes the drags. */
+export function CityMicrophone({
+  microphone,
+  grid,
+  indoors,
+  view,
+}: {
+  microphone: FieldObjectDefinition;
+  grid: GridFieldObject;
+  indoors: boolean;
+  view: ViewTransform;
+}) {
+  const { x, y } = viewWorldToCss(view, microphone.frame),
+    size = Math.max(30, microphone.frame.size * view.pixelsPerWorld),
+    away = placeInCity(microphone.frame, grid.frame)?.away ?? cityListener;
+  return (
+    <div
+      class='city-microphone'
+      data-city-microphone
+      style={{ left: `${x}px`, top: `${y}px`, height: `${size}px` }}
+    >
+      <svg viewBox='-10 -14 20 28' aria-hidden='true'>
+        <rect x={-4.5} y={-13} width={9} height={16} rx={4.5} />
+        <path d='M-8 -2v1a8 8 0 0 0 16 0v-1M0 7v6M-5 13h10' />
+      </svg>
+      <span>
+        {indoors
+          ? 'Indoors'
+          : away > 5
+            ? `${away < 100 ? Math.round(away) : 5 * Math.round(away / 5)} m`
+            : 'In the street'}
+      </span>
+    </div>
   );
 }

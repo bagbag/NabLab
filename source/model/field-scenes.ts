@@ -31,6 +31,7 @@ import {
   type FieldDocument,
   type FieldGroupDefinition,
   type FieldObjectDefinition,
+  type GridFieldObject,
 } from './field-document';
 import { allocateFieldSubtreeIds } from './field-ids';
 import type { FieldRef, ScalarSelection } from './field-output';
@@ -6385,7 +6386,7 @@ function createBuiltScene(
   seed: number,
 ): FieldScene {
   validateSeed(seed);
-  const { grid, look } =
+  const parts: Readonly<{ grid: GridFieldObject; look: Look; others?: readonly FieldObjectDefinition[] }> =
     id === 'bridge-trucks'
       ? bridgeSceneParts(id)
       : id === 'save-the-tower'
@@ -6397,10 +6398,11 @@ function createBuiltScene(
             : id === 'glass-tension'
               ? glassSceneParts(id)
               : citySceneParts(id);
+  const { grid, look } = parts;
   const scene = sceneRecipe(
     id,
     seed,
-    [grid],
+    [grid, ...(parts.others ?? [])],
     null,
     viewQuantities({ object: grid.id, output: 'value' }, defaultScalarPolicy()),
     [],

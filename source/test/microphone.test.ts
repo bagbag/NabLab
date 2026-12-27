@@ -1,0 +1,50 @@
+import { expect, test } from 'vite-plus/test';
+
+import { dryRoom, fronts, lost, microphoneHome, microphonePlace, throughFront } from '../model/microphone';
+import { cityListener } from '../model/rubble-sound';
+import { fft } from '../model/sound-tools';
+
+const rate = 24000;
+/** The mean energy that an answer lets through in the octave round `f`. */
+function through(answer: Float32Array, f: number) {
+  const size = 16384,
+    re = new Float64Array(size),
+    im = new Float64Array(size);
+  re.set(answer);
+  fft(re, im, 1);
+  let sum = 0,
+    count = 0;
+  for (let i = Math.ceil((f * size) / rate / Math.SQRT2); i < (f * size * Math.SQRT2) / rate; i++) {
+    sum += re[i] ** 2 + im[i] ** 2;
+    count++;
+  }
+  return sum / count;
+}
+
+test('glass, panels and walls take what the tables say', () => {
+  for (const of of fronts) {
+    const answer = throughFront(of, rate);
+    lost[of].slice(1, 8).forEach((decibels, k) => {
+      expect(Math.abs(-10 * Math.log10(through(answer, 62.5 * 2 ** k)) - decibels)).toBeLessThan(2);
+    });
+  }
+});
+
+test('a small room gives back as much as comes in and is soon silent', () => {
+  for (const ear of dryRoom(rate)) {
+    for (const f of [125, 500, 2000, 8000]) {
+      expect(Math.abs(10 * Math.log10(through(ear, f)))).toBeLessThan(2);
+    }
+    const energy = (from: number) => ear.subarray(from).reduce((sum, v) => sum + v ** 2, 0);
+    expect(energy(0.3 * rate)).toBeLessThan(0.01 * energy(0));
+  }
+});
+
+test('the microphone starts where the street always was heard from, and stands farther off the lower it is', () => {
+  expect(microphonePlace(0, -microphoneHome)).toBeUndefined();
+  const away = (up: number) => microphonePlace(10, up)!.away;
+  expect(Math.abs(away(-microphoneHome) - cityListener)).toBeLessThan(0.5);
+  expect(away(-0.5)).toBeLessThan(away(-1));
+  expect(away(-1.6)).toBeGreaterThan(cityListener);
+  expect(microphonePlace(10, 12)).toMatchObject({ x: 10, y: 12 });
+});

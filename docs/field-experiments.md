@@ -1366,6 +1366,22 @@ value. There is no registry, plugin or general framework.
     heavy hits, a soft roar under them and a few small pieces. Ten thousand equal knocks a second, as at
     first, were a noise without shape. One that would come late is left out. Slow motion spreads the hits out
     and keeps their tone.
+  - A microphone in `city-collapse` can be dragged (`model/microphone.ts`); where it starts, the street sounds
+    as without one. Under the street's line it stands in front, 8 m off at the line and 250 m at the lowest.
+    Each quarter of the street is then heard from its own distance: later, softer (half of the difference in
+    decibels, and nearer than 115 m a third for what falls, so a loudspeaker can play both ends) and, by the
+    air's loss, duller. Only what starts after a drag is heard from the new place; what already sounds runs
+    on.
+  - Over a building it hangs in a room there. `runtime/city-room.ts` reads back which pieces of the front
+    round it, 5 × 3.5 m, are still within a metre of their place in it (one that only leans keeps its panes,
+    and is left behind from 2 to 4 m on), and `app/scene-ear.ts` sends all sound through what is left: panes,
+    panels, walls and the open share, each by its share of the energy, then through a small dry room. As the
+    frame goes, so does the room. Losses by octave are those of 6 mm glass, 25 mm plaster and 150 mm concrete
+    in the UFC Noise and Vibration Control Technical Guide (US Department of Defense, 14 May 2026; pages 119,
+    116, 114). Brick counts as concrete. Left out: what comes through the building's own frame, other storeys
+    and neighbours that stand between. Tests: `source/test/microphone.test.ts` (losses, room and places),
+    `source/test/browser/main-city-sound.test.ts` (dragged while it is heard, a pane that breaks) and
+    `source/test/browser/scene-sound.test.ts` (no click).
   - Scenes (`model/city-scenes.ts`): `city-collapse`, `city-ground`, `city-quake`. Tests:
     `source/test/browser/city-grid.test.ts` (a beam held at both ends sags within 5% of the formula at both
     details; the city stands still by itself and gains no energy as it falls; the other streets stand still at

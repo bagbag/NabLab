@@ -92,6 +92,7 @@ import { squareLattice, type Lattice } from '../model/lattice';
 import type { LoopProbe } from '../model/loop-probe';
 import { prepareLoopProbe, type LoopProbePlan } from '../model/loop-probe-plan';
 import { brakeTrack } from '../model/magnet-scenes';
+import { placeInCity } from '../model/microphone';
 import { quakeGround, townForces, townNeighbour, type TownFelt } from '../model/quake-ground';
 import { kindOf, typeOf } from '../model/quantity';
 import type { SceneHearing, SceneSounding } from '../model/scene-hearing';
@@ -119,6 +120,7 @@ import { createBoomGauge, type BoomReading } from './boom-gauge';
 import type { BridgeCrossing } from './bridge-grid';
 import type { ChainReadout } from './chain-reaction';
 import type { CityPicture, CityStanding } from './city-grid';
+import { createCityRoom } from './city-room';
 import { createCityListener } from './city-sounds';
 import { createDirectionalCouplerReader, type DirectionalCouplerReading } from './directional-coupler-read';
 import {
@@ -3380,7 +3382,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     citySounds = createCityListener(),
     tubeSounds = createTubeListener(tubeListener);
   let waterEar: ReturnType<typeof createWaterEar> | undefined,
-    strikeEar: ReturnType<typeof createStrikeEar> | undefined;
+    strikeEar: ReturnType<typeof createStrikeEar> | undefined,
+    cityRoom: ReturnType<typeof createCityRoom> | undefined;
   let pushGauge: ReturnType<typeof createPushGauge> | undefined,
     thunderGauge: ReturnType<typeof createPushGauge> | undefined,
     stemFinder: ReturnType<typeof createMachStemFinder> | undefined,
@@ -3427,6 +3430,22 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       () => place(grid.id),
       () => place('house-walls').x,
     );
+  }
+
+  /** What the microphone in a city hears; without one, what is heard from the middle in front. */
+  function hearCity(
+    current: Scene,
+    grid: GridFieldObject,
+    adapter: GridAdapter,
+    city: CityPicture,
+  ): SceneHearing {
+    const { since } = adapter,
+      { enabled, id } =
+        [...current.index.values()].find(({ appearance }) => appearance === 'microphone') ?? {},
+      frames = enabled && spatialWorldFrames(current.document.root, drawnSpatialState(current.state)),
+      place = frames ? placeInCity(frames.get(id!)!, frames.get(grid.id)!) : undefined,
+      room = (cityRoom ??= createCityRoom(context!))(adapter, city, place);
+    return { now: since, sounds: citySounds(city, since, place), ...(room && { room }) };
   }
 
   /** The pressures along the middle of a shock tube. */
@@ -3870,10 +3889,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
                 grid?.kind === 'grid' && {
                   cityStanding: city.standing,
                   cityBall: city.ball,
-                  hearing: {
-                    now: grids.get(grid.id)!.since,
-                    sounds: citySounds(city, grids.get(grid.id)!.since),
-                  },
+                  hearing: hearCity(current, grid, grids.get(grid.id)!, city),
                 }),
               ...(pane && { hearing: { now: grids.get(grid!.id)!.since, sounds: pane.sounds } }),
               ...(bridge && {

@@ -1,7 +1,8 @@
 import type { Look } from '../looks';
 import { cityView } from './city-block';
-import type { GridFieldObject } from './field-document';
+import type { FieldObjectDefinition, GridFieldObject } from './field-document';
 import { defaultGridDefinition } from './grid-field';
+import { microphoneHome } from './microphone';
 import { scalarObjectDefaults } from './scalar-document';
 import type { ScenePlay } from './scene-play';
 
@@ -12,7 +13,7 @@ export const citySceneCatalogue = [
     group: 'Buildings',
     description:
       'Streets of invented buildings from the side, made of small pieces that bend, crack and fall by the forces between them. Stone arches lean on each other, and silos pour out their grain. A charge bursts in air that is computed too: its blast bounces off walls and the street, bends round corners and blows windows out. In damp air a big one leaves a cloud for a moment, where the air has thinned and cooled. The biggest shaking is far stronger than any real earthquake.',
-    tryThis: 'Click: a charge. Swipe: cut through.',
+    tryThis: 'Click for a charge, swipe to cut. Drag the microphone indoors.',
     play: {
       choices: [
         {
@@ -159,9 +160,34 @@ const settings: Readonly<Record<CitySceneId, Readonly<Record<string, number>>>> 
 };
 
 /** The street, and the Look that leaves the picture to it. */
-export function citySceneParts(id: CitySceneId): Readonly<{ grid: GridFieldObject; look: Look }> {
+export function citySceneParts(id: CitySceneId): Readonly<{
+  others: readonly FieldObjectDefinition[];
+  grid: GridFieldObject;
+  look: Look;
+}> {
   const city = defaultGridDefinition('city');
   return {
+    others:
+      id === 'city-collapse'
+        ? [
+            {
+              ...scalarObjectDefaults('microphone'),
+              name: 'Microphone',
+              frame: {
+                x: 0.5,
+                y: 0.5 + (cityView.height / 2 - cityView.ground + microphoneHome) / cityView.width,
+                size: 0.022,
+                rotation: 0,
+              },
+              motion: { mode: 'still' },
+              kind: 'field',
+              gain: 1,
+              offset: 0,
+              producer: { kind: 'shape', shape: 'circle' },
+              appearance: 'microphone',
+            },
+          ]
+        : [],
     grid: {
       ...scalarObjectDefaults(`${id}-grid`),
       name: 'City block',

@@ -15,6 +15,7 @@ import {
 import { flybySystem, planFlyby } from '../model/flyby';
 import { loopVerticesValid, maxLoopVertices, type LoopProbe } from '../model/loop-probe';
 import { onMagnetTable } from '../model/magnet-scenes';
+import { microphoneMove } from '../model/microphone';
 import { isQuakeOrigin } from '../model/quake-ground';
 import { typeOf } from '../model/quantity';
 import type { ProbePoint } from '../model/scalar-probes';
@@ -37,7 +38,7 @@ import { spatialWorldFrames } from '../runtime/spatial-state';
 import { AirInstruments } from './air-instruments';
 import { BridgeInstrument, shownBridge } from './bridge-instrument';
 import { ChainInstrument } from './chain-instrument';
-import { cityBlockGrid, CityInstrument, CityGrip } from './city-instrument';
+import { cityBlockGrid, CityInstrument, CityGrip, CityMicrophone } from './city-instrument';
 import { ContextPopover } from './context-popover';
 import { CursorReadout } from './cursor-readout';
 import { radioStrengthOutputs } from './emitter-skin';
@@ -501,6 +502,8 @@ export function CanvasStage({
     ? undefined
     : windTunnelGrid(presentationObjects?.enabled.get(shownView.subject.object));
   const city = wipe ? undefined : cityBlockGrid(presentationObjects?.enabled.get(shownView.subject.object));
+  const microphone =
+    city && presented?.document.root.children.find(({ appearance }) => appearance === 'microphone');
   const bridge = wipe ? undefined : shownBridge(presentationObjects?.enabled.get(shownView.subject.object));
   const towers = wipe ? undefined : shownTowers(presentationObjects?.enabled.get(shownView.subject.object));
   const sand = wipe ? undefined : shownSand(presentationObjects?.enabled.get(shownView.subject.object));
@@ -1174,7 +1177,8 @@ export function CanvasStage({
         }
         if (intent.kind === 'move' && active.targets.length === 1) {
           const { root } = accepted.document;
-          intent = { ...intent, worldDelta: valleyMove(root, active.targets[0], intent.worldDelta) };
+          const worldDelta = valleyMove(root, active.targets[0], intent.worldDelta);
+          intent = { ...intent, worldDelta: microphoneMove(root, active.targets[0], worldDelta) };
         }
         lastAttemptedVersion = sampleVersion;
         if (
@@ -2381,6 +2385,14 @@ export function CanvasStage({
           reading={presented.submitted.sand}
           shown={presentedLook?.frame?.skinView}
           hand={currentTool === 'pan'}
+          view={view}
+        />
+      )}
+      {view && city && microphone?.enabled && (
+        <CityMicrophone
+          microphone={microphone}
+          grid={city}
+          indoors={(presented?.submitted.hearing?.room?.room ?? 0) > 0.5}
           view={view}
         />
       )}

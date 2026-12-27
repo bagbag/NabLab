@@ -35,5 +35,17 @@ test(
     expect(loud(small.ears[0], 0, 0.2)).toBeLessThan(0.3 * loud(left, 0, 0.2));
     const { ears } = sound(concrete(3, 5000), true);
     expect(loud(ears[1], 0, 0.2)).toBeGreaterThan(1.1 * loud(ears[0], 0, 0.2));
+    // A microphone nearer to it hears more of it, and most of the high tones that the way takes.
+    const [near, far] = [15, 230].map(
+        (away) => street(concrete(0, 5000), true, false, { x: -29, y: 2, away }).ears[0],
+      ),
+      shrill = (ear: Float32Array) =>
+        loud(
+          ear.map((v, i) => v - (ear[i - 1] ?? 0)),
+          0,
+          0.3,
+        ) / loud(ear, 0, 0.3);
+    expect(loud(near, 0, 0.3)).toBeGreaterThan(2 * loud(far, 0, 0.3));
+    expect(shrill(near)).toBeGreaterThan(1.1 * shrill(far));
   },
 );

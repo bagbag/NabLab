@@ -5,8 +5,9 @@
  */
 import { blastWave, loudness, murmur, type Blast } from './blast-sound';
 import { cityKinds, cityView, type CityKind } from './city-block';
+import type { MicrophonePlace } from './microphone';
 import { draws, once, put, type Draws } from './sound-tools';
-import { openLand, soundPlace, town, type Ears, type Send } from './surroundings';
+import { openLand, soundPlace, soundSpeed, town, type Ears, type Send } from './surroundings';
 
 /** Metres from the middle of the street to the listener in front of it. */
 export const cityListener = 115;
@@ -36,6 +37,39 @@ const voices: Readonly<Record<CityKind, readonly [of: Material, broken: number, 
   grain: ['concrete', 0, 0.1],
   soil: ['concrete', 0, 0.1],
 };
+/** Metres from a place to what breaks `x` to the right of the middle of the street, at any height. */
+const streetMetres = (from: MicrophonePlace, x: number) =>
+  Math.hypot(x - from.x, Math.max(0, from.y - 12), Math.max(6, from.away));
+const amountOf = (amounts: readonly number[], quarter: number) =>
+  amounts
+    .slice(quarter * cityKinds.length, (quarter + 1) * cityKinds.length)
+    .reduce((sum, own) => sum + own, 0);
+/** Metres from a place to the nearest quarter of the street in which something happens. */
+export const nearestQuarter = (from: MicrophonePlace, happens: (quarter: number) => boolean) =>
+  Math.min(
+    ...Array.from({ length: cityQuarters }, (_, k) => {
+      const left = quarterMetres * k - cityView.width / 2;
+      return happens(k)
+        ? streetMetres(from, Math.max(left, Math.min(left + quarterMetres, from.x)))
+        : Infinity;
+    }),
+  );
+/** Metres from a place to what happens in a moment, by how much of it happens where. */
+function meanMetres(from: MicrophonePlace, { broken, landed }: Rubble) {
+  let all = 0,
+    sum = 0;
+  for (let k = 0; k < cityQuarters; k++) {
+    const amount = amountOf(broken, k) + amountOf(landed, k);
+    all += amount;
+    sum += amount * streetMetres(from, quarterMetres * (k + 0.5) - cityView.width / 2);
+  }
+  return all ? sum / all : from.away;
+}
+/**
+ * How much louder it is from so many metres than from the middle in front. Farther off, half of the difference in
+ * decibels; nearer, a third of it, or all that lands would run into the limit of the loudspeaker.
+ */
+const nearer = (metres: number) => (cityListener / metres) ** (metres > cityListener ? 0.5 : 0.3);
 /** Units of energy a second that land in the thick of a collapse. */
 const thick = 60_000;
 /** Pressure to loudspeaker, of what lands in the thick of it. */
@@ -173,20 +207,51 @@ export function streetSounds(rate: number) {
   const knocksOf = once((of: Material) => knocks(of, rate, draws(2))),
     blow = once(() => blows(rate, draws(3))),
     // One place for all of the street, whose echoes it shares.
-    placeOf = once((inTown: boolean) =>
-      soundPlace(inTown ? town : openLand, [0, 2, cityListener], heardSeconds, ringSeconds + 0.5, rate),
-    );
-  return (what: Rubble | Blast, inTown: boolean, soon: boolean): { ears: Ears; whole: boolean } =>
-    placeOf(inTown)((send) => {
+    placeOf = once((key: string) => {
+      const [away, around] = key.split(' ');
+      return soundPlace(
+        around === 'town' ? town : openLand,
+        [0, 2, Number(away)],
+        heardSeconds,
+        ringSeconds + 0.5,
+        rate,
+      );
+    });
+  return (
+    what: Rubble | Blast,
+    inTown: boolean,
+    soon: boolean,
+    from?: MicrophonePlace,
+  ): { ears: Ears; whole: boolean } => {
+    const metres = from && ('metres' in what ? from.away : meanMetres(from, what));
+    // Places nearly as far off share their echoes.
+    const away = metres
+      ? cityListener * 2 ** (Math.round(2 * Math.log2(metres / cityListener)) / 2)
+      : cityListener;
+    return placeOf(`${away} ${inTown ? 'town' : 'land'}`)((send) => {
       if ('metres' in what) {
         send(blastWave(what, rate, ringSeconds), what.side, 0, 1);
       } else {
-        fall(what, send);
+        fall(what, send, from);
       }
     }, soon);
+  };
 
-  function fall({ seconds, broken, landed, seed }: Rubble, send: Send) {
-    const chance = draws(seed),
+  function fall(what: Rubble, send: Send, from?: MicrophonePlace) {
+    const { seconds, broken, landed, seed } = what,
+      chance = draws(seed),
+      nearest = from && nearestQuarter(from, (k) => amountOf(broken, k) + amountOf(landed, k) > 0),
+      /** A wave from `x` metres to the right of the middle: from the middle in front all of the street is as far away. */
+      sendFrom = (wave: Float64Array, x: number, at: number, gain: number, speed?: number) => {
+        const metres = from ? streetMetres(from, x) : cityListener;
+        send(
+          wave,
+          from ? (x - from.x) / metres : x / Math.hypot(x, cityListener),
+          from ? at + (Math.max(0, metres - nearest!) / soundSpeed) * rate : at,
+          from ? gain * nearer(metres) : gain,
+          speed,
+        );
+      },
       one = <Item>(list: readonly Item[]) => list[Math.floor(list.length * chance.even())],
       count = (mean: number) => Math.floor(mean + chance.even()),
       /** One of the quarters and kinds, the likelier the more happened there. */
@@ -202,7 +267,7 @@ export function streetSounds(rate: number) {
                 parts.findIndex((part) => (left -= part) < 0),
               ),
               x = quarterMetres * (Math.floor(at / cityKinds.length) + chance.even()) - cityView.width / 2;
-            return { of: voices[cityKinds[at % cityKinds.length]][0], side: x / Math.hypot(x, cityListener) };
+            return { of: voices[cityKinds[at % cityKinds.length]][0], x };
           },
         };
       },
@@ -213,13 +278,13 @@ export function streetSounds(rate: number) {
       // Blows are heard by their energy, but the ear takes the strongest for less.
       loud = (strength * Math.sqrt(power / (1 + power / 2))) / 10;
     for (let k = count(most.hits * Math.min(1, 6 * power)); k > 0; k--) {
-      const { of, side } = lands.next(),
+      const { of, x } = lands.next(),
         // Few are very heavy, and those are deeper.
         weight = chance.even() ** 2,
         then = when(),
         gain = loud * (0.12 + weight);
-      send(one(blow(0)), side, then, gain, 1.5 - 0.7 * weight);
-      send(one(knocksOf(of).land), side, then, 0.35 * gain, 0.9 - 0.4 * weight);
+      sendFrom(one(blow(0)), x, then, gain, 1.5 - 0.7 * weight);
+      sendFrom(one(knocksOf(of).land), x, then, 0.35 * gain, 0.9 - 0.4 * weight);
     }
     // All else that lands runs together. It swells up and dies away as long as the moment lasts, over its neighbours.
     if (power > 0) {
@@ -230,29 +295,29 @@ export function streetSounds(rate: number) {
           bed.map((value, i) => value * Math.sin((Math.PI * i) / bed.length)),
           side,
           0,
-          0.28 * loud,
+          0.28 * loud * (from ? nearer(meanMetres(from, what)) : 1),
         );
       }
     }
     for (let k = count(most.small * Math.min(1, 40 * power)); k > 0; k--) {
-      const { of, side } = lands.next();
-      send(
+      const { of, x } = lands.next();
+      sendFrom(
         one(knocksOf(of).land),
-        side,
+        x,
         when(),
         0.25 * loud ** 0.7 * chance.log(0.05, 0.4),
         chance.log(0.8, 1.6),
       );
     }
     for (let k = count(Math.min(most.cracks, breaks.all / 4)); k > 0; k--) {
-      const { of, side } = breaks.next(),
+      const { of, x } = breaks.next(),
         then = when(),
         gain = 0.02 * strength * Math.min(3, Math.sqrt(1 + breaks.all / 40)) * chance.log(0.1, 1);
-      send(one(knocksOf(of).crack), side, then, gain, chance.log(0.65, 1.5));
+      sendFrom(one(knocksOf(of).crack), x, then, gain, chance.log(0.65, 1.5));
       for (let shard = of === 'glass' ? 4 : 0; shard > 0; shard--) {
-        send(
+        sendFrom(
           one(knocksOf(of).land),
-          side,
+          x,
           then + chance.log(0.1, 0.8) * rate,
           0.3 * gain * chance.log(0.1, 1),
           chance.log(0.7, 1.6),

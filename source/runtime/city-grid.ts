@@ -80,6 +80,8 @@ export type CityPicture = Readonly<{
   faults: readonly CityFault[];
   rock: GPUTexture;
   buildings: CityBlock['buildings'];
+  /** As it was built, in the order of `pieces`. */
+  block: CityBlock;
   /** What broke and landed since the Restart, as last read. */
   heard: CityHeard | undefined;
   standing: CityStanding;
@@ -846,6 +848,7 @@ export async function createCityAdapter(
         count: block.count,
         side: block.side,
         street: block.ground,
+        block,
         gas: { first: block.gas, start: buried?.start ?? 0 },
         time,
         charges: fires,
