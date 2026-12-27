@@ -388,6 +388,8 @@ export function planSourceMarkers(
         'towers',
         'tree',
         'strings',
+        'tornado',
+        'avalanche',
         'sand',
         'piston',
         'glass-pane',

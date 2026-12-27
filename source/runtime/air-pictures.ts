@@ -7,8 +7,15 @@ import { microphoneOf } from '../model/microphone-object';
 import { antennaUp, vanAtta } from '../model/radar';
 import { vanAttaRow } from '../model/radar-scene';
 import type { ObjectAppearance } from '../model/scene-presentation';
-import { listenerPlace, thunderMetres, thunderX, type ThunderPlaces } from '../model/thunder-scene';
-import type { ViewPoint } from '../model/view-transform';
+import { strikeDistance } from '../model/strike';
+import {
+  listenerPlace,
+  thunderMetres,
+  thunderSoundSpeed,
+  thunderX,
+  type ThunderPlaces,
+} from '../model/thunder-scene';
+import type { ViewPoint, ViewTransform } from '../model/view-transform';
 import { flashOf, leaderSeconds, shownStrikes, type StormPicture } from './storm-grid';
 
 type Four = readonly [number, number, number, number];
@@ -268,20 +275,23 @@ export function airThings(
   }
 }
 
+const noChannel = Array.from({ length: 8 }, (): Four => [0, 0, 0, 0]);
 /** What a valley's picture shows of its strikes; `listener` is the microphone, in the places' metres. */
 export function thunderPicture(
   { grid: { params, size }, frame }: GridFieldObject,
   { strikes, since }: Pick<StormPicture, 'strikes' | 'since'>,
-  listener: ThunderPlaces['listener'],
+  { mountains, listener }: Pick<ThunderPlaces, 'mountains' | 'listener'>,
 ): Pick<AirPicture, 'things' | 'ground'> {
   const ground = frame.y + params.ground,
     ears = ([x, y]: readonly [number, number]) =>
       [0.5 + x / thunderMetres, ground - y / thunderMetres] as const;
+  const counted = strikes.length ? countedStrike(strikes) : undefined,
+    there = counted ? since - counted.at - counted.metres / thunderSoundSpeed : -1;
   return {
     ground,
     things: [
       [params.speed, thunderMetres, params.dropWidth * size, leaderSeconds],
-      [...ears(listener), 0, 0],
+      [...ears(listener), there < 0 ? 0 : Math.exp(-there / 1.2), 0],
       ...Array.from({ length: shownStrikes }, (_, slot) => {
         const strike = strikes.findLast((one) => one.slot === slot);
         if (!strike) {
@@ -295,8 +305,51 @@ export function thunderPicture(
           flashOf(strike.sound.of.places.strike, age),
         ] as const;
       }),
+      ...Array.from({ length: shownStrikes }, (_, slot): Four => {
+        const strike = strikes.findLast((one) => one.slot === slot);
+        return strike ? [...strike.foot, strike.leap, 0] : [0, 0, 0, 0];
+      }),
+      ...[0, 1].map((k): Four => [mountains[k]?.x ?? 0, mountains[k]?.size ?? 0, 0, 0]),
+      ...Array.from(
+        { length: shownStrikes },
+        (_, slot) => strikes.findLast((one) => one.slot === slot)?.channel ?? noChannel,
+      ).flat(),
     ],
   };
+}
+
+/** The strike one counts the seconds for: the latest that was asked for, when it flashed and how far it was from the microphone. */
+export function countedStrike(strikes: StormPicture['strikes']) {
+  const { sound } = strikes.findLast(({ first }) => first) ?? strikes.at(-1)!,
+    { places } = sound.of,
+    metres = distances.get(places) ?? strikeDistance(places.strike, places.listener);
+  distances.set(places, metres);
+  return { at: sound.at, metres };
+}
+/** Every frame asks, and a strike has some two thousand pieces. */
+const distances = new WeakMap<ThunderPlaces, number>();
+
+/** How a picture drawn for one view is laid under another: a pixel times `scale` and shifted is its place in it. */
+export type Laid = Readonly<{ scale: number; x: number; y: number }>;
+/** A share of the view that may stay uncovered, and how much larger a kept picture may be shown, before it is drawn afresh. */
+const bareShare = 0.04;
+const mostGrown = 1.6;
+/** Undefined where the picture drawn `from` a view no longer does for the other. */
+export function laidUnder(from: ViewTransform, to: ViewTransform): Laid | undefined {
+  const { width, height, cssWidth, cssHeight } = to.raster;
+  if (from.tilt || to.tilt || from.raster.width !== width || from.raster.height !== height) {
+    return undefined;
+  }
+  const scale = from.pixelsPerWorld / to.pixelsPerWorld,
+    shift = (axis: 'x' | 'y', dense: number) =>
+      dense *
+      (from.center[axis] +
+        (to.camera[axis] - from.camera[axis]) * from.pixelsPerWorld -
+        to.center[axis] * scale),
+    x = shift('x', width / cssWidth),
+    y = shift('y', height / cssHeight),
+    bare = Math.max(-x / width, -y / height, x / width + scale - 1, y / height + scale - 1);
+  return bare > bareShare * scale || scale < 1 / mostGrown ? undefined : { scale, x, y };
 }
 
 /** Where a valley's mountains and the microphone in it stand. */

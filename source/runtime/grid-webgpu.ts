@@ -23,6 +23,7 @@ import {
   type GridSolver,
 } from '../model/grid-field';
 import type { ViewPoint } from '../model/view-transform';
+import { avalancheKernelsOf, createAvalancheAdapter, type AvalanchePicture } from './avalanche-grid';
 import { withCharges, type Charge } from './blast-charges';
 import { createBridgeAdapter, type BridgePicture } from './bridge-grid';
 import { buildingKernelsOf, createBuildingAdapter, type BuildingPicture } from './building-grid';
@@ -84,6 +85,8 @@ import { roomKernelsOf } from './room-air';
 import { createSandAdapter, sandKernelsOf, type SandPicture } from './sand-grid';
 import { withStorm, type StormPicture } from './storm-grid';
 import { createStringsAdapter, type StringsPicture } from './strings-grid';
+import { tornadoKernelsOf } from './tornado-air';
+import { createTornadoAdapter, type TornadoPicture } from './tornado-grid';
 import { createTowersAdapter, type TowersPicture } from './towers-grid';
 import { treeKernelsOf } from './tree-air';
 import { createTreeAdapter, type TreePicture } from './tree-grid';
@@ -309,7 +312,7 @@ export type CrankState = Readonly<{
  * Every row but those with an adapter of their own (runtime/city-grid.ts, bridge-grid.ts, heat-pump-grid.ts,
  * towers-grid.ts, sand-grid.ts,
  * glass-grid.ts, wine-grid.ts, plastic-grid.ts, building-grid.ts, rain-grid.ts, tree-grid.ts, fault-grid.ts,
- * strings-grid.ts, machine-room-grid.ts).
+ * strings-grid.ts, machine-room-grid.ts, tornado-grid.ts, avalanche-grid.ts).
  */
 type NodeSolver = Exclude<
   GridSolver,
@@ -327,6 +330,8 @@ type NodeSolver = Exclude<
   | 'fault'
   | 'strings'
   | 'machine-room'
+  | 'tornado'
+  | 'avalanche'
 >;
 function solverOf(solver: NodeSolver): GridSolverRecord {
   switch (solver) {
@@ -553,6 +558,9 @@ export type GridAdapter = {
   readonly tree?: TreePicture;
   /** What draws two strings, and lends them to the sound. */
   readonly strings?: StringsPicture;
+  readonly tornado?: TornadoPicture;
+  /** What draws a mountainside under snow, and what became of it. */
+  readonly avalanche?: AvalanchePicture;
   /** What draws sand, and where its load goes. */
   readonly sand?: SandPicture;
   /** What draws a land under rain, and the map its radar makes. */
@@ -918,7 +926,9 @@ export function checkGridLimits(
     kind === 'tree' ||
     kind === 'fault' ||
     kind === 'strings' ||
-    kind === 'machine-room'
+    kind === 'machine-room' ||
+    kind === 'tornado' ||
+    kind === 'avalanche'
   ) {
     return;
   }
@@ -1316,21 +1326,25 @@ export function gridSolverReady(context: WebGpuContext, solver: GridSolver): boo
           ? sandKernelsOf(context).ready
           : solver === 'glass'
             ? glassKernelsOf(context).ready
-            : solver === 'tree'
-              ? treeKernelsOf(context).ready
-              : solver === 'fault'
-                ? faultKernelsOf(context).ready
-                : solver === 'machine-room'
-                  ? roomKernelsOf(context).ready
-                  : solver === 'wine'
-                    ? wineKernelsOf(context).ready
-                    : solver === 'plastic'
-                      ? plasticKernelsOf(context).ready
-                      : solver === 'building'
-                        ? buildingKernelsOf(context).ready
-                        : solver === 'rain'
-                          ? rainKernelsOf(context).ready
-                          : solverSetsOf(context).ready(solver))
+            : solver === 'tornado'
+              ? tornadoKernelsOf(context).ready
+              : solver === 'avalanche'
+                ? avalancheKernelsOf(context).ready
+                : solver === 'tree'
+                  ? treeKernelsOf(context).ready
+                  : solver === 'fault'
+                    ? faultKernelsOf(context).ready
+                    : solver === 'machine-room'
+                      ? roomKernelsOf(context).ready
+                      : solver === 'wine'
+                        ? wineKernelsOf(context).ready
+                        : solver === 'plastic'
+                          ? plasticKernelsOf(context).ready
+                          : solver === 'building'
+                            ? buildingKernelsOf(context).ready
+                            : solver === 'rain'
+                              ? rainKernelsOf(context).ready
+                              : solverSetsOf(context).ready(solver))
   );
 }
 /** Compiles a solver's pipelines ahead of the update that creates the first grid of it; rejects if the driver refuses one. */
@@ -1350,21 +1364,25 @@ export async function compileGridSolver(context: WebGpuContext, solver: GridSolv
         ? sandKernelsOf(context).kernels
         : solver === 'glass'
           ? glassKernelsOf(context).kernels
-          : solver === 'tree'
-            ? treeKernelsOf(context).kernels
-            : solver === 'fault'
-              ? faultKernelsOf(context).kernels
-              : solver === 'machine-room'
-                ? roomKernelsOf(context).kernels
-                : solver === 'wine'
-                  ? wineKernelsOf(context).kernels
-                  : solver === 'plastic'
-                    ? plasticKernelsOf(context).kernels
-                    : solver === 'building'
-                      ? buildingKernelsOf(context).kernels
-                      : solver === 'rain'
-                        ? rainKernelsOf(context).kernels
-                        : solverSetsOf(context).get(solver));
+          : solver === 'tornado'
+            ? tornadoKernelsOf(context).kernels
+            : solver === 'avalanche'
+              ? avalancheKernelsOf(context).kernels
+              : solver === 'tree'
+                ? treeKernelsOf(context).kernels
+                : solver === 'fault'
+                  ? faultKernelsOf(context).kernels
+                  : solver === 'machine-room'
+                    ? roomKernelsOf(context).kernels
+                    : solver === 'wine'
+                      ? wineKernelsOf(context).kernels
+                      : solver === 'plastic'
+                        ? plasticKernelsOf(context).kernels
+                        : solver === 'building'
+                          ? buildingKernelsOf(context).kernels
+                          : solver === 'rain'
+                            ? rainKernelsOf(context).kernels
+                            : solverSetsOf(context).get(solver));
 }
 
 /**
@@ -1413,8 +1431,14 @@ export async function createGridAdapter(
   if (node.grid.solver === 'strings') {
     return createStringsAdapter(context, node);
   }
+  if (node.grid.solver === 'tornado') {
+    return createTornadoAdapter(context, node);
+  }
   if (node.grid.solver === 'tree') {
     return createTreeAdapter(context, node);
+  }
+  if (node.grid.solver === 'avalanche') {
+    return createAvalancheAdapter(context, node);
   }
   if (node.grid.solver === 'rain') {
     return createRainAdapter(context, node);

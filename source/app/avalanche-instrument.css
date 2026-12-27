@@ -1,0 +1,96 @@
+.main-explorer .avalanche-reach {
+  position: absolute;
+  z-index: 2;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.main-explorer .avalanche-hint {
+  position: absolute;
+  z-index: 2;
+  padding: 0.25rem 0.6rem;
+  border-radius: 0.6rem;
+  background: rgb(21 34 44 / 88%);
+  color: #fff;
+  font-size: 0.85rem;
+  white-space: nowrap;
+  translate: -50% -50%;
+  pointer-events: none;
+}
+
+.main-explorer .avalanche-place {
+  position: absolute;
+  z-index: 3;
+  height: 2.25rem;
+  margin: 0;
+  translate: 0 -50%;
+  appearance: none;
+  background: none;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.main-explorer .avalanche-place::-webkit-slider-runnable-track {
+  height: 0.25rem;
+  border-radius: 0.125rem;
+  background: rgb(21 34 44 / 45%);
+}
+
+.main-explorer .avalanche-place::-moz-range-track {
+  height: 0.25rem;
+  border-radius: 0.125rem;
+  background: rgb(21 34 44 / 45%);
+}
+
+.main-explorer .avalanche-place::-webkit-slider-thumb {
+  width: 44px;
+  height: 1.75rem;
+  margin-top: -0.75rem;
+  border: 2px solid #fff;
+  border-radius: 0.875rem;
+  appearance: none;
+  background: #1f3a52;
+}
+
+.main-explorer .avalanche-place::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 44px;
+  height: 1.75rem;
+  border: 2px solid #fff;
+  border-radius: 0.875rem;
+  background: #1f3a52;
+}
+
+.main-explorer .avalanche-place:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 0.25rem;
+  border-radius: 0.875rem;
+}
+
+.main-explorer .avalanche-state {
+  position: absolute;
+  z-index: 4;
+  top: var(--clear-top);
+  left: calc(var(--cover-left) + 0.5rem);
+  display: grid;
+  gap: 0.15rem;
+  min-width: 11rem;
+  padding: 0.55rem 0.85rem;
+  border: 1px solid rgb(214 229 238 / 16%);
+  border-radius: 0.9rem;
+  background: rgb(21 34 44 / 88%);
+  color: #b3c4cd;
+  font-size: 0.85rem;
+  pointer-events: none;
+}
+
+.main-explorer .avalanche-state strong {
+  color: #fff;
+  font-size: 1.1rem;
+}
+
+.main-explorer .avalanche-state output {
+  color: #fff;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}

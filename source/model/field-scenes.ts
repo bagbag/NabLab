@@ -19,6 +19,7 @@ import {
 } from '../looks';
 import { createScene } from '../scenes';
 import { airScale } from './air';
+import { avalancheSceneCatalogue, avalancheSceneParts, type AvalancheSceneId } from './avalanche-scene';
 import { bridgeSceneCatalogue, bridgeSceneParts, type BridgeSceneId } from './bridge-scenes';
 import { buildingSceneCatalogue, buildingSceneParts, type BuildingSceneId } from './building-scene';
 import { citySceneCatalogue, citySceneParts, type CitySceneId } from './city-scenes';
@@ -145,6 +146,7 @@ import { stringsSceneCatalogue, stringsSceneParts, type StringsSceneId } from '.
 import { thunderScene, thunderSceneCatalogue, thunderSceneId } from './thunder-scene';
 import { moonPieces, nearestMoon, pieceMass, tidePlanetRadius } from './tide';
 import { pitches, toneMicrophones } from './tone-sound';
+import { tornadoSceneCatalogue, tornadoSceneParts, type TornadoSceneId } from './tornado-scene';
 import { towerSceneCatalogue, towerSceneParts, type TowerSceneId } from './tower-scene';
 import { treeSceneCatalogue, treeSceneParts, type TreeSceneId } from './tree-scene';
 import {
@@ -1619,8 +1621,10 @@ export const fieldScenePresets = [
   ...citySceneCatalogue,
   ...bridgeSceneCatalogue,
   ...towerSceneCatalogue,
+  ...tornadoSceneCatalogue,
   ...treeSceneCatalogue,
   ...stringsSceneCatalogue,
+  ...avalancheSceneCatalogue,
   ...buildingSceneCatalogue,
   ...glassSceneCatalogue,
   ...wineSceneCatalogue,
@@ -2488,6 +2492,8 @@ type WaveSceneId = Exclude<
   | CitySceneId
   | BridgeSceneId
   | TowerSceneId
+  | TornadoSceneId
+  | AvalancheSceneId
   | TreeSceneId
   | StringsSceneId
   | GlassSceneId
@@ -6603,8 +6609,10 @@ function createBuiltScene(
     | CitySceneId
     | BridgeSceneId
     | TowerSceneId
+    | TornadoSceneId
     | TreeSceneId
     | StringsSceneId
+    | AvalancheSceneId
     | HeatPumpSceneId
     | SandSceneId
     | PistonSceneId
@@ -6622,29 +6630,33 @@ function createBuiltScene(
       ? bridgeSceneParts(id)
       : id === 'save-the-tower'
         ? towerSceneParts(id)
-        : id === 'tree-storm'
-          ? treeSceneParts(id)
-          : id === 'two-strings'
-            ? stringsSceneParts(id)
-            : id === 'fridge-cycle'
-              ? heatPumpSceneParts(id)
-              : id === 'sand-chains'
-                ? sandSceneParts(id)
-                : id === 'piston-boiling'
-                  ? pistonSceneParts(id)
-                  : id === 'glass-tension'
-                    ? glassSceneParts(id)
-                    : id === 'wine-glass'
-                      ? wineSceneParts(id)
-                      : id === 'force-lab'
-                        ? plasticSceneParts(id)
-                        : id === 'building-fall'
-                          ? buildingSceneParts(id)
-                          : id === 'quake-fault'
-                            ? faultSceneParts(id)
-                            : id === 'house-two-machines'
-                              ? machineRoomSceneParts(id)
-                              : citySceneParts(id);
+        : id === 'tornado'
+          ? tornadoSceneParts(id)
+          : id === 'tree-storm'
+            ? treeSceneParts(id)
+            : id === 'two-strings'
+              ? stringsSceneParts(id)
+              : id === 'avalanche'
+                ? avalancheSceneParts(id)
+                : id === 'fridge-cycle'
+                  ? heatPumpSceneParts(id)
+                  : id === 'sand-chains'
+                    ? sandSceneParts(id)
+                    : id === 'piston-boiling'
+                      ? pistonSceneParts(id)
+                      : id === 'glass-tension'
+                        ? glassSceneParts(id)
+                        : id === 'wine-glass'
+                          ? wineSceneParts(id)
+                          : id === 'force-lab'
+                            ? plasticSceneParts(id)
+                            : id === 'building-fall'
+                              ? buildingSceneParts(id)
+                              : id === 'quake-fault'
+                                ? faultSceneParts(id)
+                                : id === 'house-two-machines'
+                                  ? machineRoomSceneParts(id)
+                                  : citySceneParts(id);
   const { grid, look } = parts;
   const scene = sceneRecipe(
     id,
@@ -6659,8 +6671,11 @@ function createBuiltScene(
   const camera = {
     'bridge-trucks': { x: 0.48, y: 0.545, zoom: 2.4 },
     'save-the-tower': { x: 0.565, y: 0.47, zoom: 1.76 },
+    tornado: { x: 0.5, y: 0.5, zoom: 1 },
     'tree-storm': { x: 0.526, y: 0.55, zoom: 2.8 },
     'two-strings': { x: 0.5, y: 0.5, zoom: 1.7 },
+    // The slope from the crack down to the hut, large.
+    avalanche: { x: 0.525, y: 0.5, zoom: 1.9 },
     'fridge-cycle': { x: 0.4924, y: 0.5, zoom: 1.74 },
     'city-collapse': { x: 0.5, y: 0.5, zoom: 1.5 },
     'city-big': { x: 0.5, y: -0.1, zoom: 0.5 },
@@ -6676,7 +6691,7 @@ function createBuiltScene(
     'house-two-machines': { x: 0.5, y: 0.5, zoom: 1.6 },
   }[id];
   const placed = { ...scene, workspace: { ...scene.workspace, camera } };
-  return id === 'building-fall' ? inTheRound(placed) : placed;
+  return id === 'building-fall' || id === 'tornado' ? inTheRound(placed) : placed;
 }
 
 /** A magnet table (model/magnet-scenes.ts), which draws itself. */
@@ -6944,8 +6959,10 @@ function authoredFieldScene(id: FieldSceneId, seed: number): FieldScene {
     case 'city-quake':
     case 'bridge-trucks':
     case 'save-the-tower':
+    case 'tornado':
     case 'tree-storm':
     case 'two-strings':
+    case 'avalanche':
     case 'glass-tension':
     case 'wine-glass':
     case 'force-lab':

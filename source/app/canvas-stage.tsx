@@ -36,6 +36,7 @@ import { lightInSpot, waterLens } from '../model/water-lens';
 import { airKind } from '../runtime/air-pictures';
 import { spatialWorldFrames } from '../runtime/spatial-state';
 import { AirInstruments } from './air-instruments';
+import { AvalancheInstrument, shownAvalanche } from './avalanche-instrument';
 import { BridgeInstrument, shownBridge } from './bridge-instrument';
 import { BuildingInstrument } from './building-instrument';
 import { ChainInstrument } from './chain-instrument';
@@ -116,6 +117,7 @@ import {
   type SpatialEditTarget,
 } from './spatial-edit-plan';
 import { shownStrings, StringsInstrument } from './strings-instrument';
+import { shownTornado, TornadoInstrument } from './tornado-instrument';
 import { shownTowers, TowerInstrument } from './tower-instrument';
 import { shownTree, TreeInstrument } from './tree-instrument';
 import { TunnelInstrument } from './tunnel-instrument';
@@ -533,7 +535,11 @@ export function CanvasStage({
   const bridge = wipe ? undefined : shownBridge(presentationObjects?.enabled.get(shownView.subject.object));
   const towers = wipe ? undefined : shownTowers(presentationObjects?.enabled.get(shownView.subject.object));
   const strings = wipe ? undefined : shownStrings(presentationObjects?.enabled.get(shownView.subject.object));
+  const tornado = wipe ? undefined : shownTornado(presentationObjects?.enabled.get(shownView.subject.object));
   const tree = wipe ? undefined : shownTree(presentationObjects?.enabled.get(shownView.subject.object));
+  const avalanche = wipe
+    ? undefined
+    : shownAvalanche(presentationObjects?.enabled.get(shownView.subject.object));
   const sand = wipe ? undefined : shownSand(presentationObjects?.enabled.get(shownView.subject.object));
   const wine = wipe ? undefined : shownWine(presentationObjects?.enabled.get(shownView.subject.object));
   const plastic = wipe ? undefined : shownPlastic(presentationObjects?.enabled.get(shownView.subject.object));
@@ -2464,6 +2470,17 @@ export function CanvasStage({
           view={view}
         />
       )}
+      {view && tornado && presented?.submitted.tornado && (
+        <TornadoInstrument
+          key={tornado.id}
+          controller={controller}
+          grid={tornado}
+          reading={presented.submitted.tornado}
+          surface={surface}
+          hand={currentTool === 'pan'}
+          view={view}
+        />
+      )}
       {view && tree && presented?.submitted.tree && (
         <TreeInstrument
           key={tree.id}
@@ -2503,6 +2520,16 @@ export function CanvasStage({
           controller={controller}
           grid={plastic}
           reading={presented.submitted.plastic}
+          hand={currentTool === 'pan'}
+          view={view}
+        />
+      )}
+      {view && avalanche && presented?.submitted.avalanche && (
+        <AvalancheInstrument
+          key={avalanche.id}
+          controller={controller}
+          grid={avalanche}
+          reading={presented.submitted.avalanche}
           hand={currentTool === 'pan'}
           view={view}
         />

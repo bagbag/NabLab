@@ -10,7 +10,9 @@ struct Air {
   ground: f32, // its surface, in the world's y
   knife: f32, // 1 for the knife-edge camera's picture, 2 where the view's own colours show the gas, 3 for its pressure
   shrink: vec2f, // the view's pixels in one of what lies behind
-  things: array<vec4f, 12>, // what the picture says they are
+  things: array<vec4f, 44>, // what the picture says they are
+  still: vec4f, // for what is drawn once and then kept: from a pixel of the view to one of it, its scale and shift, and how many of the view's pixels one of it takes
+  time: f32, // the scene's seconds
 }
 @group(1) @binding(8) var<uniform> air: Air;
 @group(1) @binding(9) var<storage, read> airWords: array<f32>;

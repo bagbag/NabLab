@@ -65,6 +65,8 @@ export const gridSolvers = [
   'fault',
   'strings',
   'machine-room',
+  'tornado',
+  'avalanche',
 ] as const;
 export type GridSolver = (typeof gridSolvers)[number];
 export const gridEdges = ['open', 'reflect', 'wrap', 'open-air'] as const;
@@ -1723,6 +1725,28 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     ],
     edges: ['open'],
   },
+  tornado: {
+    label: 'Whirlwind',
+    // The step is fixed (model/tornado.ts): the time step does not apply.
+    timeStep: { key: 'timeStep', label: 'Time step', min: 1, max: 1, initial: 1 },
+    params: [
+      { key: 'rise', label: 'Updraft (m/s)', min: 30, max: 100, initial: 80 },
+      // How the air turns around the storm: its speed times its distance, in 80 m/s times 1 km.
+      { key: 'turning', label: 'Turning around it', min: 0.06, max: 0.3, initial: 0.12 },
+      {
+        key: 'lays',
+        label: 'A click lays down (cold air, a wood)',
+        min: 0,
+        max: 1,
+        initial: 0,
+        integer: true,
+        step: 1,
+      },
+    ],
+    roles: [],
+    outputs: [{ selection: { output: 'value' }, label: 'No values (always 0)', units: 'dimensionless' }],
+    edges: ['open'],
+  },
   tree: {
     label: 'Tree in the wind',
     // The step is fixed (model/tree.ts): the time step does not apply.
@@ -1790,6 +1814,25 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     ],
     roles: [{ key: 'showers', label: 'Showers', mapping: [], kind: 'showers' }],
     outputs: [{ selection: { output: 'value' }, label: 'Rain (mm/h)', units: 'dimensionless' }],
+    edges: ['open'],
+  },
+  avalanche: {
+    label: 'Snow on a slope',
+    // The step follows from the size of the cells (runtime/avalanche-grid.ts): the time step does not apply.
+    timeStep: { key: 'timeStep', label: 'Time step', min: 1, max: 1, initial: 1 },
+    params: [
+      // What the hand does: 0 saws, 1 presses, 2 lets it snow.
+      { key: 'tool', label: 'Hand', min: 0, max: 2, initial: 0, integer: true, step: 1 },
+      // Degrees.
+      { key: 'angle', label: 'Slope', min: 28, max: 45, initial: 38, step: 1 },
+      // What the weak layer bears, in kPa.
+      { key: 'strength', label: 'Weak layer', min: 24, max: 60, initial: 24, step: 1 },
+      // What stands in the way, in the order of `snowBarriers` (model/snowslide.ts), and where, in metres from the left.
+      { key: 'barrier', label: 'In the way', min: 0, max: 2, initial: 0, integer: true, step: 1 },
+      { key: 'place', label: 'Place', min: 14.5, max: 34, initial: 30 },
+    ],
+    roles: [],
+    outputs: [{ selection: { output: 'value' }, label: 'Powder in the air', units: 'dimensionless' }],
     edges: ['open'],
   },
   sand: {

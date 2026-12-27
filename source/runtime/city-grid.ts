@@ -174,6 +174,9 @@ export const cityConstantsWgsl = [
   `const DUST_LEFT = ${dustLeft}.0;`,
   `const STIR_CELL = ${2 * dustCell};`,
   `const STIRRED = ${stirred};`,
+  // How hard dusty air falls and what share of its dust it loses in a second, set.
+  'const DUST_WEIGHT = 2.2;',
+  'const DUST_THINS = 0.03;',
   `const CRUMBS = ${crumbsPerJoint}u;`,
   `const CHARGES = ${burning}u;`,
   cityRockConstantsWgsl(rockTopAt / 4),

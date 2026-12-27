@@ -42,6 +42,8 @@ const families = {
   towers: 'towers',
   tree: 'tree',
   strings: 'strings',
+  tornado: 'tornado',
+  avalanche: 'avalanche',
   house: 'house',
   sand: 'sand',
   rain: 'rain',

@@ -16,7 +16,7 @@ import tiltPlaceWgsl from '../fields/tilt-place.wgsl?raw';
 import { districtSteps } from '../model/district-scene';
 import { reliefColumns } from '../model/view-tilt';
 import type { ViewTransform } from '../model/view-transform';
-import { airShowsWord, type AirKind, type AirPicture } from './air-pictures';
+import { airShowsWord, laidUnder, type AirKind, type AirPicture } from './air-pictures';
 import { composeSceneFormat } from './field-compose';
 import { reliefFormat, tiltDepthFormat, tiltSamples, tiltUniformBytes } from './field-tilt';
 import type { WebGpuContext } from './webgpu-context';
@@ -52,6 +52,18 @@ const pictures: Readonly<
       gather?: string;
       backdrop?: string;
       light?: readonly [string, string];
+      /** Cells along a texel of the light, 32 where not said. */
+      lightCells?: number;
+      /**
+       * What stands near, drawn once like the backdrop but in every pixel; both are then kept while the view moves. Things
+       * 10 and 11 say where it stands.
+       */
+      land?: string;
+      /**
+       * Times a scene second that the air is drawn anew while no light falls on it: that of things 2 to 5, their last
+       * number. Every frame where not said.
+       */
+      drifts?: number;
       air?: string;
       /** Scene seconds fog takes to form and to vanish; 0 where the air runs through the picture and brings it along. */
       fog?: number;
@@ -96,15 +108,22 @@ const pictures: Readonly<
     gather: 'thunder_gather',
     backdrop: 'thunder_backdrop',
     light: ['thunder_tiles', 'thunder_around'],
+    // THUNDER_TILE in its shader.
+    lightCells: 4,
+    land: 'thunder_land',
+    // Its cloud goes by some 4 pixels a second.
+    drifts: 10,
     air: 'thunder_air',
   },
   radar: { wgsl: radarWgsl, gather: 'radar_gather' },
   boom: { wgsl: boomWgsl, air: 'boom_air', fog: 0 },
   bubble: { wgsl: bubbleWgsl, air: 'bubble_air' },
 };
-const uniformBytes = 256;
-/** Cells along a texel of the light. */
-const lightCells = 32;
+/** Bytes before what tells how the still parts lie: four rows and then the things of field-air.wgsl. */
+const thingsEnd = 768,
+  uniformBytes = thingsEnd + 32;
+/** Milliseconds a view must rest before what was kept while it moved is drawn afresh in full. */
+const restsAfter = 150;
 /** The pixels of a view past which what lies behind is drawn with half of them each way: a 4K screen's 8.3 million do. */
 const finePixels = 6e6;
 
@@ -121,6 +140,9 @@ export async function createFieldAir(
       gather: gatherEntry = 'air_gather',
       backdrop: backdropEntry,
       light: lightEntries,
+      lightCells = 32,
+      land: landEntry,
+      drifts = 0,
       air: airEntry,
       fog: fogTime,
       stand,
@@ -146,7 +168,7 @@ export async function createFieldAir(
     });
   const plain = { format: composeSceneFormat } as const,
     towards = { srcFactor: 'constant', dstFactor: 'one-minus-constant' } as const;
-  const [draw, gather, backdropDraw, light, soften, airDraw, condense] = await Promise.all([
+  const [draw, gather, backdropDraw, light, soften, airDraw, condense, landDraw] = await Promise.all([
     pipeline(`${kind}_picture`, layout, {
       ...plain,
       // The frame keeps its alpha, which bloom reads as line emission.
@@ -157,11 +179,12 @@ export async function createFieldAir(
     }),
     pipeline(gatherEntry, wordsLayout, plain),
     backdropEntry && pipeline(backdropEntry, wordsLayout, plain),
-    lightEntries && pipeline(lightEntries[0], stateLayout, plain),
+    lightEntries && pipeline(lightEntries[0], layout, plain),
     lightEntries && pipeline(lightEntries[1], stateLayout, plain),
     airEntry && pipeline(airEntry, layout, plain),
     fogTime !== undefined &&
       pipeline('air_condense', stateLayout, { ...plain, blend: { color: towards, alpha: towards } }),
+    landEntry && pipeline(landEntry, wordsLayout, plain),
   ]);
   const tiltLayout =
       stand &&
@@ -214,8 +237,33 @@ export async function createFieldAir(
     // The view the backdrop was drawn for, and what all the rest was.
     drawn = '',
     shown = '',
+    // For a picture with land: the view its still parts were drawn for, how many pixels one of theirs takes and what stood
+    // where; then the last view and scene time, and since when that view rests.
+    still: Readonly<{ view: ViewTransform; coarse: 1 | 2; stands: string }> | undefined,
+    last: Readonly<{ view: string; time: number; since: number }> | undefined,
+    // The view and the moment that the kept air was drawn for.
+    aired = '',
     // The air the fog has followed so far, and until when.
     fogged: Readonly<{ outputs: GPUBuffer; fog: Texture; humidity: number; time: number }> | undefined;
+  /**
+   * How coarse to draw the still parts now, 0 to go on with those there are: while the view moves they are only laid under
+   * it, and drawn with half the pixels each way where that leaves too much bare or a mountain moves.
+   */
+  const stillFor = (view: ViewTransform, { things, ground, time }: AirPicture): 0 | 1 | 2 => {
+    const name = JSON.stringify(view),
+      now = performance.now(),
+      stands = JSON.stringify([ground, things.slice(10, 12)]),
+      // A scene that stands still draws no later frame that could make up for a coarse one.
+      halted = last?.time === time;
+    last = { view: name, time, since: last?.view === name && still?.stands === stands ? last.since : now };
+    const fits = still?.stands === stands && laidUnder(still.view, view),
+      settled = still?.coarse === 1 && still.stands === stands && JSON.stringify(still.view) === name;
+    const coarse = !still || halted || now - last.since > restsAfter ? (settled ? 0 : 1) : fits ? 0 : 2;
+    if (coarse) {
+      still = { view, coarse, stands };
+    }
+    return coarse;
+  };
   return {
     prepare(encoder, common, picture, outputs, view) {
       const { x, y, things } = picture,
@@ -226,6 +274,8 @@ export async function createFieldAir(
         lit: readonly [number, number] = light
           ? [Math.ceil(x[3] / lightCells), Math.ceil(y[3] / lightCells)]
           : [1, 1];
+      const redrawn = landDraw && stillFor(view, picture),
+        laid = (still && laidUnder(still.view, view)) ?? { scale: 1, x: 0, y: 0 };
       const bytes = new ArrayBuffer(uniformBytes);
       new Float32Array(bytes).set([
         ...x,
@@ -240,6 +290,7 @@ export async function createFieldAir(
         height / half[1],
         ...things.flat(),
       ]);
+      new Float32Array(bytes, thingsEnd).set([laid.scale, laid.x, laid.y, still?.coarse ?? 1, picture.time]);
       new Uint32Array(bytes, 32, 2).set(picture.words);
       gpu.queue.writeBuffer(params.gpu, 0, bytes);
       if (source?.outputs !== outputs) {
@@ -258,7 +309,8 @@ export async function createFieldAir(
         light: sized(kept?.light, lit),
         soft: sized(kept?.soft, lit),
         air: sized(kept?.air, airDraw ? half : [1, 1]),
-        fog: sized(kept?.fog, condense ? [x[3], y[3]] : [1, 1]),
+        // The land takes the place of the fog, which no picture has with it.
+        fog: sized(kept?.fog, condense ? [x[3], y[3]] : landDraw ? [width, height] : [1, 1]),
       };
       if (
         outputs !== kept?.outputs ||
@@ -298,11 +350,23 @@ export async function createFieldAir(
       // Fog goes on changing by itself.
       const all =
         picture.state === undefined || condense ? '' : JSON.stringify([view, { ...picture, time: 0 }]);
-      if (all && all === shown) {
+      const same = !!all && all === shown,
+        flash = things.slice(2, 6).some(([, , , light]) => light > 0.002),
+        tick = JSON.stringify([view, flash || Math.floor(picture.time * drifts)]),
+        // The cloud stays as it is while only the sound runs on; `all` is empty once its targets are new.
+        airs = !drifts || flash || redrawn || !shown || tick !== aired;
+      if (same && !airs) {
         return;
       }
       shown = all;
-      const fill = (target: Texture, pipe: GPURenderPipeline, group: GPUBindGroup, share?: number) => {
+      aired = tick;
+      const fill = (
+        target: Texture,
+        pipe: GPURenderPipeline,
+        group: GPUBindGroup,
+        share?: number,
+        coarse = 1,
+      ) => {
         const pass = encoder.beginRenderPass({
           colorAttachments: [
             {
@@ -313,6 +377,9 @@ export async function createFieldAir(
           ],
         });
         pass.setPipeline(pipe);
+        if (coarse > 1) {
+          pass.setViewport(0, 0, target.gpu.width / coarse, target.gpu.height / coarse, 0, 1);
+        }
         if (share !== undefined) {
           pass.setBlendConstant([share, share, share, share]);
         }
@@ -321,6 +388,16 @@ export async function createFieldAir(
         pass.draw(3);
         pass.end();
       };
+      if (redrawn && backdropDraw) {
+        fill(next.backdrop, backdropDraw, source.group, undefined, redrawn);
+        fill(next.fog, landDraw, source.group, undefined, redrawn);
+      }
+      if (same) {
+        if (airDraw) {
+          fill(next.air, airDraw, kept!.behind);
+        }
+        return;
+      }
       fill(next.state, gather, source.group);
       if (condense) {
         const now = { outputs, fog: next.fog, humidity: things[2][0], time: picture.time },
@@ -340,10 +417,10 @@ export async function createFieldAir(
         fogged = now;
       }
       if (light && soften) {
-        fill(next.light, light, kept!.fromState);
+        fill(next.light, light, kept!.behind);
         fill(next.soft, soften, kept!.fromLight);
       }
-      if (backdropDraw) {
+      if (backdropDraw && !landDraw) {
         const at = JSON.stringify([
           view,
           picture.ground,
@@ -354,7 +431,7 @@ export async function createFieldAir(
           fill(next.backdrop, backdropDraw, source.group);
         }
       }
-      if (airDraw) {
+      if (airDraw && airs) {
         fill(next.air, airDraw, kept!.behind);
       }
     },

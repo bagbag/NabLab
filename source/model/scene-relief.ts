@@ -1,5 +1,5 @@
 import type { MainWorkspace } from './field-workspace';
-import { openingCloudTilt, openingTilt, type SceneRelief, type ViewTilt } from './view-tilt';
+import { openingCloudTilt, openingTilt, tiltPitchLimit, type SceneRelief, type ViewTilt } from './view-tilt';
 
 const potential: SceneRelief = { around: '#0f1724', scale: 0.22, limit: 0.13, light: 0.5, lines: 0.05 };
 const sea: SceneRelief = { around: '#123641', scale: 3.5, limit: 0.1, light: 0.25 };
@@ -51,6 +51,8 @@ const sceneClouds: Readonly<Record<string, number | undefined>> = {
 /** The scenes that stand in the round by themselves, as they open. */
 const sceneRounds: Readonly<Record<string, ViewTilt | undefined>> = {
   'building-fall': { turn: 0.55, pitch: 1.05, height: 1, round: 0.105 },
+  // From the plain, as steep as it goes.
+  tornado: { turn: 0, pitch: tiltPitchLimit, height: 1, round: 0 },
 };
 
 /** How the open scene lies once tilted: in the round, a cloud, a relief, or nothing where it has no tilted view. */

@@ -131,10 +131,12 @@ import {
   flightNose,
   houseGaugeWords,
   boxOf,
+  countedStrike,
   listenerWord,
   thunderPicture,
   valleyPlaces,
 } from './air-pictures';
+import type { AvalancheReading } from './avalanche-grid';
 import { beachDepthSites } from './beach-depth';
 import { createBlastListener } from './blast-charges';
 import { createBoomGauge, type BoomReading } from './boom-gauge';
@@ -261,6 +263,7 @@ import { createSurfEar } from './surf-ear';
 import { createTapEar } from './tap-ear';
 import { createThermometers } from './thermometers';
 import { createToneEar } from './tone-ear';
+import type { TornadoReading } from './tornado-grid';
 import type { TowersReading } from './towers-grid';
 import type { TreeReading } from './tree-grid';
 import { barrierColumn, createTunnelGauge, type TunnelReading } from './tunnel-gauge';
@@ -619,10 +622,14 @@ export type FieldSubmittedView = Readonly<{
   towers?: TowersReading;
   /** How the shown strings swing. */
   strings?: StringsReading;
+  /** How strong the shown whirlwind is, and where it stands. */
+  tornado?: TornadoReading;
   /** What the wind does to the shown tree. */
   tree?: TreeReading;
   /** How the shown wine glass fares. */
   wine?: WineReading;
+  /** What became of the shown mountainside. */
+  avalanche?: AvalancheReading;
   /** Where the load of the shown sand goes. */
   sand?: SandReading;
   /** How hard the shown plastic is pulled. */
@@ -796,7 +803,13 @@ type ViewBuffers = Readonly<{
   published?: GPUBuffer;
 }>;
 /** What reached the listener until `now`, and when it flashed, in scene seconds since the Restart. */
-export type ThunderTrace = Readonly<{ now: number; flashes: readonly number[]; points: PushTrace }>;
+/** `counted` is the strike whose seconds are counted (`countedStrike`). */
+export type ThunderTrace = Readonly<{
+  now: number;
+  flashes: readonly number[];
+  counted: Readonly<{ at: number; metres: number }>;
+  points: PushTrace;
+}>;
 type DormantPolicy = {
   state: FieldGpuScalarPolicyState;
   descriptor: FieldOutputDescriptor;
@@ -2821,6 +2834,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         'towers',
         'tree',
         'strings',
+        'tornado',
+        'avalanche',
         'sand',
         'glass-pane',
         'wine-glass',
@@ -2859,6 +2874,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           gridObject!.id,
         )!,
       },
+      avalanche = block?.avalanche && { ...block.avalanche, ...blockAxes! },
       sand = block?.sand && { ...block.sand, ...blockAxes!, shown: view.look.frame?.skinView },
       building = block?.building && {
         ...block.building,
@@ -3081,9 +3097,11 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       ...(building && { building }),
       ...(heatPump && { heatPump }),
       ...(towers && { towers }),
+      ...(block?.tornado && { tornado: block.tornado }),
       ...(tree && { tree }),
       ...(wine && { wine }),
       ...(strings && { strings }),
+      ...(avalanche && { avalanche }),
       ...(sand && { sand }),
       ...(rain && { rain }),
       ...(filings && { filings }),
@@ -3519,11 +3537,11 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     grid: GridFieldObject,
     frames: ReadonlyMap<string, CompositionFrame>,
   ) => {
-    const { mountains, listener } = valleyPlaces(grid, document, index, frames),
+    const places = valleyPlaces(grid, document, index, frames),
       { storm, published } = grids.get(grid.id) ?? {};
-    storm?.look(mountains, listener);
+    storm?.look(places.mountains, places.listener);
     return {
-      ...thunderPicture(grid, storm ?? { strikes: [], since: 0 }, listener),
+      ...thunderPicture(grid, storm ?? { strikes: [], since: 0 }, places),
       state: published,
     };
   };
@@ -4218,7 +4236,17 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           heatPump = plan.request.heatPump && grid && grids.get(grid.id)?.heatPump,
           towers = plan.request.towers && grid && grids.get(grid.id)?.towers,
           sand = plan.request.sand && grid && grids.get(grid.id)?.sand,
-          { building, plastic, tree, fault, machineRoom, wine: goblet, strings } = plan.request;
+          {
+            building,
+            plastic,
+            tornado,
+            tree,
+            fault,
+            machineRoom,
+            wine: goblet,
+            strings,
+            avalanche,
+          } = plan.request;
         const heat =
           presenting &&
           grid?.kind === 'grid' &&
@@ -4239,6 +4267,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           heard = {
             now: since,
             flashes: strikes.map(({ sound }) => sound.at),
+            counted: countedStrike(strikes),
             points: await (thunderGauge ??= createPushGauge(context!, 60, 0)).read(
               `${current.restarts}`,
               since,
@@ -4457,6 +4486,10 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
                 towers: towers.reading,
                 hearing: { now: grids.get(grid!.id)!.since, sounds: towers.sounds },
               }),
+              ...(tornado && {
+                tornado: tornado.reading,
+                hearing: { now: grids.get(grid!.id)!.since, ...tornado.hearing },
+              }),
               ...(tree && {
                 tree: tree.reading,
                 hearing: { now: grids.get(grid!.id)!.since, ...tree.hearing },
@@ -4469,6 +4502,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
                 strings: strings.reading,
                 hearing: { now: grids.get(grid!.id)!.since, sounds: [], strings: strings.loan },
               }),
+              ...(avalanche && { avalanche: avalanche.reading }),
               ...(sand && { sand: sand.reading }),
               ...(plastic && { plastic: plastic.reading }),
               ...(fault && {

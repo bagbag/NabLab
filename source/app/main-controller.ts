@@ -2371,6 +2371,7 @@ export class MainController {
       grid.solver === 'sound' ||
       grid.solver === 'radar' ||
       grid.solver === 'rain' ||
+      grid.solver === 'tornado' ||
       (grid.solver === 'gas-dynamics' && grid.params.burstPressure > 0)
     );
   }

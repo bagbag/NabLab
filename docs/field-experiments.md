@@ -2289,6 +2289,76 @@ value. There is no registry, plugin or general framework.
     still points, bow, one string wakes the other, the hands, the loan) and
     `source/test/browser/two-strings.test.ts` (heard, muted, without permission to sound, and ended by another
     scene).
+- <a id="tornado"></a>**Tornado.** The row `tornado` computes a storm's air in three dimensions on the GPU
+  (`runtime/tornado-air.ts`, rules in `fields/tornado-air.wgsl` and `fields/tornado-look.wgsl`) and
+  `runtime/field-tornado.ts` draws it over a plain with a road, a fence, trees and an empty barn. The air
+  rests until Let warm air rise or a hand; a second press starts over with a whole barn.
+  - The box is 2 × 2 × 1 km in cells of 21 m. Each step of 1/75 (0.17 s) carries the wind along itself
+    (MacCormack), adds the forces and takes one multigrid cycle for the pressure. A scene second is 60 steps,
+    ten seconds of the storm.
+  - Set, not worked out: the updraft in the middle, the turning of the air around it, that this turning is
+    held up outside 650 m, the height of the cloud's base (480 m) and the gusts. Worked out: how the turning
+    is drawn together and speeds up, the pressure, the funnel, and how all of it answers the hand.
+  - Cloud stands where rising and low pressure cool the air below its dew point, one rule for the cloud's base
+    and the funnel. As it opens, the funnel reaches the ground after about 5 s with 75 to 85 m/s and some 60
+    hPa in its middle. In more turning air it is wider, and in the most a broad wedge.
+  - How strong it gets depends on the step and the cells. The layer of air at the ground, a few metres thick
+    in truth, is thinner than a cell, so the wind there is not to be trusted. It is no forecast.
+  - The box moves with the storm. A drag moves both over the land, at most at 22 m/s and no nearer than just
+    behind the barn, which would vanish in it, and in the box the ground slides the other way. Computed the
+    other way round, the updraft ran away from its whirlwind.
+  - Cold air sinks by its weight and spreads at the ground. A wood, 900 m across, holds the wind in the lowest
+    cells. Under the funnel, either makes it draw up.
+  - The ground wind lifts dust from 36 m/s on, and turbulence mixes it. Around the farm the soil is set to
+    hold, or dust would hide the barn. Sheets of the roof, boards, rails, bales and straw come loose when the
+    wind passes what holds each (all chosen) and then fly with the computed wind by their own weight and drag;
+    they do not push back. The crop lies flat and trees lose their leaves where the strongest wind has been.
+  - Drawn only: the ragged edges of cloud and dust, which are noise that the computed wind carries along and
+    winds up, the clouds outside the box, the rain, and how trees bend with the wind near them.
+  - The cloud is followed at 1280 pixels across and scaled up smoothly (`followed`).
+  - The panel shows the strongest wind up to 700 m once warm air rises, read back from the GPU, and the wind
+    is heard by it.
+  - Scene (`model/tornado-scene.ts`): `tornado`. Tests: `source/test/tornado.test.ts` (eye, pointer and land)
+    and `source/test/browser/tornado-grid.test.ts` (the funnel comes down, wrecks the barn, and draws up in
+    cold air).
+- <a id="avalanche"></a>**Avalanche.** The row `avalanche` (`runtime/avalanche-grid.ts`, solver in
+  `fields/avalanche.wgsl`, what the picture and the powder read of it in `fields/avalanche-show.wgsl`, picture
+  in `runtime/field-avalanche.ts` and `fields/field-avalanche.wgsl`) lets a slab of snow slide off its weak
+  layer, through a wood and onto a hut. Nothing happens before a hand saws, sets a boulder down or lets it
+  snow.
+  - Snow is some 42,000 material points on a grid of 0.1 m (MLS-MPM with affine transfer) in one plane, after
+    Gaume et al. (2018): elastic with a cohesive Cam clay yield surface, and a weak layer that loses its
+    cohesion and its room for good once it breaks. `model/snowslide.ts` holds the laws and the numbers, and
+    the same solver on the CPU that the unit tests run.
+  - The slab is 2.5 m thick, weighs 250 kg/m³ and has a stiffness of 1 MPa, less than real slabs of that
+    weight, which keeps the step at 0.55 ms, 31 of them in a frame at 60 Hz. So the crack runs slower than a
+    real one. The weak layer is 0.3 m thick, three cells, where real ones measure millimetres to centimetres.
+    The scene says so of the layer. It makes no claim about how long a cut must be.
+  - The slab's strength (25 kPa), cohesion and hardening are chosen so that it breaks into blocks that ride
+    along and crumble. The blocks are the solver's own: with less hardening it only flows.
+  - Snow slower than 1 cm/s for 0.25 s sleeps, in tiles of 8 × 8 nodes, until something moves beside it. A
+    frame in which nothing is awake takes no steps.
+  - While the weak layer breaks fast, time runs 5 times slower, then picks up within a second.
+  - Six spruces and the hut brake the snow and feel its push, eased over 0.1 s. What each bears before it
+    breaks is chosen, and so is what the wall bears: 100 kN a metre, by its weight, so less where the ground
+    falls away and nothing on a slope of 1 in 2. At the starting slope a wall 23 to 27 m from the left saves
+    the hut and every tree; at its starting place, 30 m, and further up it breaks. The dam is ground and never
+    gives way. How a tree or the hut falls is drawn, not worked out.
+  - The powder is the falling city's dust air (`fields/city-dust.wgsl`) with a lighter load. Snow faster than
+    2.5 m/s with open air above it gives off powder and throws it up in bursts. The rate, the speed and the
+    throw are chosen by eye: a real cloud needs a faster slide than this short slope allows. The air does not
+    push back on the snow. The nodes publish how much powder hangs in the air.
+  - Drawn only: the lumps in broken snow (each rides on one of the solver's points, their size and shape are
+    made up), the wall showing through the powder while it holds, the ground behind the cut with its lumps and
+    drifts, the finer bulges of the cloud, the mountains, the woods beyond and the white on the trees, which
+    follows the powder round them.
+  - Wall and dam stand where they are dragged. Moving them, the slope or the weak layer lays the snow anew. It
+    settles over some 16 frames before the clock goes on, and that state is kept for Lay the snow again.
+  - Mountains, rock and the bank in front are drawn once a view, the sky at a quarter of the pixels each way.
+  - Scene (`model/avalanche-scene.ts`): `avalanche`. Tests: `source/test/snowslide.test.ts` (the yield
+    surface; a slab at rest does no work; a cut runs along the whole layer and the slab slides, but only
+    settles on a gentle slope) and `source/test/browser/avalanche-grid.test.ts` (it waits, takes the hut, can
+    be laid again; one wall saves hut and wood).
 - <a id="magnetic-brake"></a>**Magnetic brake (shabx).** The row `brake` runs the magnet table's solver beside
   strips that conduct: three equal magnets fall between plastic, aluminium and copper.
   - In the metal ∇²A = κ ∂/∂t(A + A_magnets) with κ = μ0 × conductivity, one backward step an advance (at most
@@ -2525,10 +2595,30 @@ value. There is no registry, plugin or general framework.
     next. The microphone does not. The cliffs are drawn into smooth slopes by `carve`
     (`model/thunder-scene.ts`), which the shader repeats: a slope under 45° would throw every front up into
     the sky.
-  - `fields/field-thunder.wgsl` draws the change of pressure, compressed, so it shows fronts and not loudness.
-    Where the sound within some 100 m has gone to and fro so often that it fills the air evenly, it fades: a
-    few fronts have a far higher fourth power of the change than waves from everywhere. The part of the bolt
-    heard at this moment glows: its distance to the microphone is the way sound has gone.
+  - `fields/field-thunder.wgsl` draws the pressure itself, faintly, and over it one line for each strike's
+    first front. That line is drawn, not read from the field: it lies where sound from the main channel (16
+    points that keep its bends, `mainChannel` in `runtime/storm-grid.ts`) has come by now, shows only where
+    the solver has sound and is brighter where that is louder. The solver's own front lies there too, but as a
+    bundle of waves some 50 m deep, from the bolt's crooks and later strokes. Branches, echoes and what a bolt
+    to the ground sends from inside the cloud get no line; an echo from rough rock comes back as many weak
+    waves. The part of the bolt heard at this moment glows: its distance to the microphone is the way sound
+    has gone. Tiles of 4 cells blur the bolts' light into the glow round them.
+  - The picture is an alpine valley at late dusk. The rock's outline is the solver's, cell for cell; the
+    shader draws snow, ledges (from the same `carve`) and gullies into it. Only drawn, and without an echo:
+    the three far ranges, the lake, the village, the firs, the rain and the clouds behind. Houses are two to
+    three times too large. Lake and windows answer the solver's front at their own place, far more than real
+    ones would. A strike lights land and cloud from its own place, without shadows.
+  - Sky and far ranges (`thunder_backdrop`) and the land (`thunder_land`: how pale, material, slope) are drawn
+    once and then only lit. While the view moves they are laid under it (`laidUnder` in
+    `runtime/air-pictures.ts`), drawn with half the pixels each way when more than 4% is bare or a mountain
+    moves, and in full 0.15 s after it rests; a paused scene draws them in full at once. The drifting cloud is
+    drawn anew ten times a second, and in every frame while a flash lights it.
+  - The panel counts the seconds from the flash that was asked for until its thunder is at the microphone,
+    then says how far its nearest strong channel was; the microphone glows at that moment (`countedStrike` in
+    `runtime/air-pictures.ts`). Of a series only the first is counted, so a nearer later one may be heard
+    before.
+  - The noise has a hash of whole numbers: with `air_hash` a compiler that fuses products and sums rounds the
+    two sides of a cell differently, which shows as hard stripes.
   - `ThunderPlaces` holds bolt, mountains and listener in metres for the sound to read as well.
   - The sound is `thunder` (`model/thunder.ts`): an N-shaped pulse from every half metre of channel over every
     way to the microphone, straight, off one 12 m patch of rock, and off two of them on different slopes. The
@@ -2653,6 +2743,7 @@ value. There is no registry, plugin or general framework.
   - The cells carry only waves longer than about 20 m, too deep to hear; what is heard is worked out apart.
     The microphone is drawn far too large, and the bolt grows down much slower than a real one.
   - Scene `thunder-valley`. Tests: `source/test/thunder-scene.test.ts` (where a click's bolt runs),
+    `source/test/thunder-picture.test.ts` (the kept picture under a moved view, how far a strike was),
     `source/test/thunder.test.ts` (when the sound arrives), `source/test/browser/scene-sound.test.ts` (the
     limit, two sounds at once) and `source/test/browser/grid-sound.test.ts` (an echo from a cliff against
     geometry).

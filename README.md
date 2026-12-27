@@ -125,11 +125,13 @@ a beam from point to point and a click takes one away; Drive then sends a truck 
 that makes it. In How a heat pump works it turns the valve and the compressor up and down. In Lightning in the
 sand it pushes into the sand, pulls the plate and the wall, or pours. In Save the tower it pulls a tower, its
 bearings or its weight aside and lets go. In Glass under tension a click is a hammer blow. In Shatter a wine
-glass one on the glass taps it. In the Force lab it pulls the plastic. In Two ways to warm a room it switches
-the wall unit and the garden's heat pump. In Tree in a storm it pulls a branch until it breaks. In Two strings
-it pulls a string aside or strokes with the bow. Focus an Edit canvas to nudge the selection with the arrow
-keys or rotate an eligible single selected object or group with [ and ]. When canvas rotation applies, [
-rotates instead of closing the panel. Each burst is one Undo step.
+glass one on the glass taps it. In Tornado a drag takes the storm over the land and a click lays down cold air
+or a wood. In the Force lab it pulls the plastic. In Two ways to warm a room it switches the wall unit and the
+garden's heat pump. In Tree in a storm it pulls a branch until it breaks. In Avalanche it saws into the weak
+layer, lets a boulder down on the snow or lets it snow, and drags the wall or the dam. In Two strings it pulls
+a string aside or strokes with the bow. Focus an Edit canvas to nudge the selection with the arrow keys or
+rotate an eligible single selected object or group with [ and ]. When canvas rotation applies, [ rotates
+instead of closing the panel. Each burst is one Undo step.
 
 Use **All scenes** or press **O** to browse and search the scene catalogue by picture, and open a scene, slot,
 recipe file or recipe link.
@@ -287,7 +289,8 @@ fixed amount for each scene (the town's are not); **Tilted height** in Physics c
 keep the tilt.
 
 Falling building opens tilted, since it is computed in three dimensions: turn and tip it all the way round.
-What stands between you and the house turns faint. The flat view shows it from straight above.
+What stands between you and the house turns faint. The flat view shows it from straight above. Tornado is seen
+from the plain; tip it back or go to the flat view to rise to just under the cloud.
 
 In the orbital scenes **Tilt** shows the atom's electron cloud in the round. Its skin holds a share of the
 electron, 80 % to begin with: you would find the electron inside it 8 times out of 10. **Electron inside the

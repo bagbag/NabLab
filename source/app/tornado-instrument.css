@@ -1,0 +1,11 @@
+.main-explorer .tornado-reach {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  cursor: grab;
+  touch-action: none;
+}
+
+.main-explorer .tornado-reach:active {
+  cursor: grabbing;
+}

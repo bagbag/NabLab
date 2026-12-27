@@ -3136,6 +3136,40 @@
       "dials": [],
       "compare": []
     },
+    "tornado": {
+      "label": "Tornado",
+      "matches": ["grid:tornado"],
+      "fallback": "scalar",
+      "views": [
+        {
+          "id": "storm",
+          "label": "Storm",
+          "hint": "Cloud forms where the pressure is low.",
+          "default": true,
+          "look": { "layers": [], "frame": { "readout": false } }
+        }
+      ],
+      "setups": [],
+      "dials": [],
+      "compare": []
+    },
+    "avalanche": {
+      "label": "Avalanche",
+      "matches": ["grid:avalanche"],
+      "fallback": "scalar",
+      "views": [
+        {
+          "id": "avalanche",
+          "label": "Avalanche",
+          "hint": "The mountainside cut open, the weak layer in blue.",
+          "default": true,
+          "look": { "layers": [], "frame": { "readout": false } }
+        }
+      ],
+      "setups": [],
+      "dials": [],
+      "compare": []
+    },
     "tree": {
       "label": "Tree",
       "matches": ["grid:tree"],

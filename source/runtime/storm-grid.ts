@@ -24,9 +24,17 @@ const ready = 9;
 /** A strike as it runs; its sound starts at its flash. */
 export type RunningStrike = Readonly<{
   slot: number;
+  /** The first of its series, struck where the click asked. */
+  first: boolean;
   sound: SceneSounding<ThunderRecipe>;
   /** Where its light sits: metres right of the picture's middle and above the ground. */
   light: readonly [x: number, y: number];
+  /** Where its lowest light sits, in the same metres. */
+  foot: readonly [x: number, y: number];
+  /** 16 points along its main channel in those metres, two in each: its front is what this sends out. */
+  channel: readonly (readonly [x: number, y: number, x2: number, y2: number])[];
+  /** The point of those that a second line starts with, 0 for none. */
+  leap: number;
 }>;
 export type StormPicture = Readonly<{
   since: number;
@@ -128,8 +136,11 @@ export function withStorm(grid: GridAdapter): GridAdapter {
       ...strikes.slice(1 - heardStrikes),
       {
         slot,
+        first: !aim.after,
         sound: { at: flash, of, same: aim },
         light: inCloud(at) ? at : [strike.pieces[0].from[0], 1560],
+        foot: inCloud(at) ? at : strike.pieces.findLast(({ way, inside }) => !way && !inside)!.to,
+        ...mainChannel(strike),
       },
     ];
     due.push(
@@ -237,6 +248,52 @@ const cloudShare = 0.75;
 const seriesOf = (draw: number) => (draw < 0.5 ? 1 : draw < 0.88 ? 2 : 3);
 
 type Piece = Strike['pieces'][number];
+/**
+ * 16 points that keep the main channel's bends. In the clouds three channels leave one place: two make one line, the third
+ * another, and `leap` is the point it starts with. 0 where there is one line.
+ */
+export function mainChannel({ pieces }: Strike): Pick<RunningStrike, 'channel' | 'leap'> {
+  const down = pieces.filter(({ way, inside }) => !way && !inside),
+    runs: (readonly [number, number])[][] = [];
+  (down.length ? down : pieces.filter(({ way }) => !way)).forEach(({ from, to }) => {
+    const end = runs.at(-1)?.at(-1);
+    if (!end || Math.hypot(from[0] - end[0], from[1] - end[1]) > 1) {
+      runs.push([from]);
+    }
+    runs.at(-1)!.push(to);
+  });
+  const [one, two = [], three = []] = runs,
+    line = two.length ? [...one.toReversed(), ...two] : one,
+    points = [...line, ...three],
+    kept = [0, line.length - 1, ...(three.length ? [line.length, points.length - 1] : [])];
+  // Always the one farthest off the lines so far.
+  while (kept.length < 16) {
+    let most = -1,
+      next = 0;
+    for (let k = 1; k < kept.length; k++) {
+      const [ax, ay] = points[kept[k - 1]],
+        [bx, by] = points[kept[k]],
+        long = Math.hypot(bx - ax, by - ay) || 1;
+      for (let i = kept[k - 1] + 1; i < kept[k]; i++) {
+        const off = Math.abs((points[i][0] - ax) * (by - ay) - (points[i][1] - ay) * (bx - ax)) / long;
+        if (off > most) {
+          most = off;
+          next = i;
+        }
+      }
+    }
+    // A channel of fewer points repeats its end.
+    kept.push(most < 0 ? points.length - 1 : next);
+    kept.sort((a, b) => a - b);
+  }
+  return {
+    channel: Array.from(
+      { length: 8 },
+      (_, k) => [...points[kept[2 * k]], ...points[kept[2 * k + 1]]] as const,
+    ),
+    leap: three.length ? kept.indexOf(line.length) : 0,
+  };
+}
 /** Which pieces push the air together: the channel's at the flash and at every later stroke, a cloud's as they light. */
 function pushes({ pieces, strokes }: Strike) {
   const groups = new Map<number, Piece[]>([[0, []]]);

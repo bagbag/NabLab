@@ -1125,7 +1125,7 @@ function MainExplorer({
   );
   const district = overviewObject?.kind === 'grid' && overviewObject.appearance === 'district';
   // A height that is computed, or the scene's own, is not exaggerated.
-  const ownHeights = district || tilt?.round;
+  const ownHeights = district || tilt?.round !== undefined;
   const districtShown =
     district &&
     airShown(
@@ -1459,7 +1459,7 @@ function MainExplorer({
       content: (
         <>
           {sceneSetup}
-          {tilt && !tilt.round && (
+          {tilt && tilt.round === undefined && (
             <section class='main-controls mc-group' aria-label='Tilted view'>
               <div class='explorer-scene-setup'>
                 {cloud ? (
@@ -1986,7 +1986,7 @@ function MainExplorer({
                 tilt
                   ? 'Back to flat (or double-click an empty spot)'
                   : (cloudMissing ??
-                    `See ${openingTilt.cloud ? 'the electron cloud in the round' : openingTilt.round ? 'the scene in the round' : 'the picture as a relief'}. Turn it with the right mouse button.`)
+                    `See ${openingTilt.cloud ? 'the electron cloud in the round' : openingTilt.round !== undefined ? 'the scene in the round' : 'the picture as a relief'}. Turn it with the right mouse button.`)
               }
               onClick={() => controller.setTilted(!workspace.camera.tilt)}
             >

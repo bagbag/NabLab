@@ -130,7 +130,7 @@ fn dust_carry(@builtin(global_invocation_id) id: vec3u) {
   let way = slope / (length(slope) + 1e-3);
   next = vec4f(next.xy + 0.22 * vec2f(way.y, -way.x) * clamp(curl(c), -0.4, 0.4) * min(air.dt * 60.0, 1.0), next.zw);
   // Dusty air is heavy: it falls and runs out along the street.
-  next.y -= 2.2 * min(textureSampleLevel(haze, smooth_clamp, (vec2f(c) + 0.5) / size, 0.0).x, 4.0) * air.dt;
+  next.y -= DUST_WEIGHT * min(textureSampleLevel(haze, smooth_clamp, (vec2f(c) + 0.5) / size, 0.0).x, 4.0) * air.dt;
   if (hot) { next = burn(next, world); }
   // The charges' light of the last steps, for `dust_part` to go on from.
   var light = 0.0;
@@ -290,7 +290,7 @@ fn dust_drift(@builtin(global_invocation_id) id: vec3u) {
   let half_way = textureSampleLevel(source, smooth_clamp, (vec2f(c) + 0.5 - 0.5 * step * flow(c)) / size, 0.0).xy;
   let wind = textureSampleLevel(blast, smooth_clamp, (vec2f(c) + 0.5 + vec2f(0.0, AIR_GROUND)) / size, 0.0).yz;
   let back = vec2f(c) + 0.5 - step * (half_way + wind);
-  var dust = textureSampleLevel(haze, smooth_clamp, (back + vec2f(0.0, 0.35 * step)) / size, 0.0).x * exp(-air.dt * 0.03);
+  var dust = textureSampleLevel(haze, smooth_clamp, (back + vec2f(0.0, 0.35 * step)) / size, 0.0).x * exp(-air.dt * DUST_THINS);
   if (back.x < 0.0 || back.x > size.x || back.y > size.y) { dust = 0.0; }
   let p = (vec2f(c) + 0.5) * DUST_CELL / STIR_CELL - 0.5;
   let corner = floor(p);

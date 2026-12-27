@@ -213,8 +213,8 @@ export const thunderSceneCatalogue = [
     name: 'Thunder in the mountains',
     group: 'Shocks and blasts',
     description:
-      'A bolt strikes, and its thunder runs over the mountains at 343 metres a second. The sound is worked out from every branch and slope you see, so the echoes of the land shape what you hear.',
-    tryThis: 'Click the land or the clouds. Then drag the microphone and replay the same strike.',
+      'Thunder crosses the valley in true time, 343 metres a second, and comes back from the two near mountains. The part of the bolt that you hear now glows. Houses and microphone are too large, the bolt grows too slowly, and the far ranges only stand there: they send no echo.',
+    tryThis: 'Click land or cloud. Count until the microphone glows: 3 seconds are 1 kilometre.',
     play: {
       sliders: [
         {

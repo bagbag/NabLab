@@ -17,6 +17,12 @@ const pressIn = (name) => (page) => page.locator(`.room-press[aria-label="${name
 const click = (x, y) => (page) =>
   page.mouse.click(page.viewportSize().width * x, page.viewportSize().height * y);
 
+/** Saws into the weak layer in the middle of the slab. */
+const sawSnow = async (page) => {
+  const { x, y, width, height } = await page.locator('[data-avalanche-reach]').boundingBox();
+  await page.mouse.click(x + 0.5 * width, y + 0.5 * height, { delay: 120 });
+};
+
 /** Pulls the plate down on the sand and leaves it there. */
 const pressSand = async (page) => {
   const { x, y, width, height } = await page.locator('[data-sand-reach]').boundingBox();
@@ -92,7 +98,9 @@ export const starts = {
   'chain-reaction': press('Neutron'),
   'bridge-trucks': press('Drive'),
   'save-the-tower': press('Shake'),
+  tornado: press('Let warm air rise'),
   'tree-storm': press('Start storm'),
+  avalanche: sawSnow,
   'sand-chains': pressSand,
   'glass-tension': strikeHard,
   'liquids-oil-and-water': press('Shake'),
@@ -147,6 +155,9 @@ export const overlays = [
   '.push-gauge',
   '.piston-grip',
   '.piston-board',
+  '.avalanche-hint',
+  '.avalanche-place',
+  '.avalanche-state',
   '.sand-load',
   '.sand-grip',
   '.scene-reading',

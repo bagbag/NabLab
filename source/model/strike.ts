@@ -145,6 +145,14 @@ export function groundStrike(
   };
 }
 
+/** Metres from a place to the nearest strong channel, whose thunder comes first. */
+export const strikeDistance = (strike: Strike, [x, y]: Point): number =>
+  Math.min(
+    ...strike.pieces
+      .filter(({ energy }) => energy > 0.3)
+      .map(({ from: [a, b], to: [c, d] }) => Math.hypot((a + c) / 2 - x, (b + d) / 2 - y)),
+  );
+
 /** A strike inside and between the clouds, to both sides of a place. Two bolts go into it. */
 export function cloudStrike(bolts: readonly (readonly BoltPiece[])[], [x, y]: Point, seed: number): Strike {
   const random = draws(seed).even;

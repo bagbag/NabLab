@@ -49,6 +49,7 @@ import { fieldPalette, paletteIndexer, paletteLogDecades, paletteValidateRange }
 import type { AirKind, AirPicture } from './air-pictures';
 import { createFieldAir, type FieldAir } from './field-air';
 import { createFieldAtoms, type DrawFieldAtoms, type FieldAtoms } from './field-atoms';
+import { createFieldAvalanche, type FieldAvalanche } from './field-avalanche';
 import { createFieldBridge, type FieldBridge } from './field-bridge';
 import { createFieldBuilding, type FieldBuilding } from './field-building';
 import { createFieldCaustics, type FieldCaustics, type PoolFloor } from './field-caustics';
@@ -85,6 +86,7 @@ import { createFieldSand, type FieldSand } from './field-sand';
 import type { FieldSurfaceId } from './field-session';
 import { createFieldStrings, type FieldStrings } from './field-strings';
 import { createFieldTilt, reliefFormat } from './field-tilt';
+import { createFieldTornado } from './field-tornado';
 import { createFieldTowers, type FieldTowers } from './field-towers';
 import { createFieldTree, type FieldTree } from './field-tree';
 import { createFieldVessel, type FieldVessel } from './field-vessel';
@@ -101,6 +103,7 @@ import { createOffsetRings, offsetRingsArtWgsl, type OffsetRings } from './offse
 import { createPipelineCache, programCacheLimit } from './pipeline-cache';
 import { createSeaNoise } from './sea-noise';
 import { createSeaPicture } from './sea-picture';
+import type { TornadoPicture } from './tornado-grid';
 import type { OutputConfig, WebGpuContext } from './webgpu-context';
 
 /** Reuse span identity while field data is unchanged, independently of scene-time epochs. */
@@ -186,11 +189,15 @@ export type FieldViewRequest = Readonly<{
   heatPump?: FieldHeatPump;
   /** Three shaken towers, drawn over the whole view. */
   towers?: FieldTowers;
+  /** A whirlwind over a plain, drawn over the whole view. */
+  tornado?: TornadoPicture;
   /** A tree in the wind, drawn over the whole view. */
   tree?: FieldTree;
   /** Two strings on a cello, drawn over the whole view. */
   strings?: FieldStrings;
   sand?: FieldSand;
+  /** A mountainside under snow, drawn over the whole view. */
+  avalanche?: FieldAvalanche;
   /** A land under rain and the map of its radar, drawn over the whole view. */
   rain?: FieldRain;
   /** The shown grid as a magnet table with its filings. */
@@ -1448,9 +1455,11 @@ export async function createFieldWebGpuView(
     buildingArt?.dispose();
     heatPumpArt?.dispose();
     towersArt?.dispose();
+    tornadoArt?.dispose();
     treeArt?.dispose();
     stringsArt?.dispose();
     sandArt?.dispose();
+    avalancheArt?.dispose();
     rainArt?.dispose();
     filingsArt?.dispose();
     airArt.forEach((art) => art.dispose());
@@ -1581,10 +1590,12 @@ export async function createFieldWebGpuView(
   let machineRoomArt: Awaited<ReturnType<typeof createFieldMachineRoom>> | undefined;
   let plasticArt: Awaited<ReturnType<typeof createFieldPlastic>> | undefined;
   let towersArt: Awaited<ReturnType<typeof createFieldTowers>> | undefined;
+  let tornadoArt: Awaited<ReturnType<typeof createFieldTornado>> | undefined;
   let treeArt: Awaited<ReturnType<typeof createFieldTree>> | undefined;
   let stringsArt: Awaited<ReturnType<typeof createFieldStrings>> | undefined;
   let heatPumpArt: Awaited<ReturnType<typeof createFieldHeatPump>> | undefined;
   let rainArt: Awaited<ReturnType<typeof createFieldRain>> | undefined;
+  let avalancheArt: Awaited<ReturnType<typeof createFieldAvalanche>> | undefined;
   let sandArt: Awaited<ReturnType<typeof createFieldSand>> | undefined;
   let vesselArt: Awaited<ReturnType<typeof createFieldVessel>> | undefined;
   let pistonArt: Awaited<ReturnType<typeof createFieldPiston>> | undefined;
@@ -1913,6 +1924,10 @@ export async function createFieldWebGpuView(
           towersArt = await createFieldTowers(shared);
           counters.compileCount++;
         }
+        if (request.tornado && !tornadoArt) {
+          tornadoArt = await createFieldTornado(shared);
+          counters.compileCount++;
+        }
         if (request.tree && !treeArt) {
           treeArt = await createFieldTree(shared);
           counters.compileCount++;
@@ -1927,6 +1942,10 @@ export async function createFieldWebGpuView(
         }
         if (request.rain && !rainArt) {
           rainArt = await createFieldRain(shared);
+          counters.compileCount++;
+        }
+        if (request.avalanche && !avalancheArt) {
+          avalancheArt = await createFieldAvalanche(shared);
           counters.compileCount++;
         }
         if (request.sand && !sandArt) {
@@ -2370,6 +2389,14 @@ export async function createFieldWebGpuView(
         if (request.towers) {
           towersArt!.prepare(request.towers, createViewTransform(request.camera, request.raster));
         }
+        if (request.tornado) {
+          tornadoArt!.prepare(
+            encoder,
+            request.tornado,
+            createViewTransform(request.camera, request.raster),
+            (what) => shared.profiling.timestampWrites(encoder, `view.${what}.${surface}`),
+          );
+        }
         if (request.tree) {
           treeArt!.prepare(request.tree, createViewTransform(request.camera, request.raster));
         }
@@ -2381,6 +2408,13 @@ export async function createFieldWebGpuView(
         }
         if (request.rain) {
           rainArt!.prepare(request.rain, createViewTransform(request.camera, request.raster));
+        }
+        if (request.avalanche) {
+          avalancheArt!.prepare(
+            encoder,
+            request.avalanche,
+            createViewTransform(request.camera, request.raster),
+          );
         }
         if (request.sand) {
           sandArt!.prepare(request.sand, createViewTransform(request.camera, request.raster));
@@ -2491,6 +2525,8 @@ export async function createFieldWebGpuView(
           machineRoomArt!.draw(art);
         } else if (request.towers) {
           towersArt!.draw(art);
+        } else if (request.tornado) {
+          tornadoArt!.draw(art);
         } else if (request.tree) {
           treeArt!.draw(art);
         } else if (request.strings) {
@@ -2499,6 +2535,8 @@ export async function createFieldWebGpuView(
           heatPumpArt!.draw(art);
         } else if (request.rain) {
           rainArt!.draw(art);
+        } else if (request.avalanche) {
+          avalancheArt!.draw(art);
         } else if (request.sand) {
           sandArt!.draw(art);
         } else if (request.filings) {
@@ -2602,7 +2640,11 @@ export async function createFieldWebGpuView(
           prepared.look.overlays.criticalPoints === true ||
           prepared.look.overlays.phaseSingularities === true;
         const overlays =
-          !relief && !request.cloud && !request.building && (lattice || prepared.gradient || drawFlowArrows);
+          !relief &&
+          !request.cloud &&
+          !request.building &&
+          !request.tornado &&
+          (lattice || prepared.gradient || drawFlowArrows);
         if (overlays) {
           const pass = encoder.beginRenderPass({
             colorAttachments: [{ view: renderTarget.createView(), loadOp: 'load', storeOp: 'store' }],
