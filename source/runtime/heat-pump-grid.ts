@@ -165,7 +165,6 @@ export function createHeatPumpAdapter(context: WebGpuContext, node: GridFieldObj
       return time;
     },
     crank: undefined,
-    struck: undefined,
     cruise: undefined,
     flown: 0,
     chain: undefined,

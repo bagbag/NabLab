@@ -1,9 +1,8 @@
 import { signal } from '@preact/signals';
 
 import { browserStorage } from '../display';
+import type { SceneHearing, SceneSounding, SoundRecipe } from '../model/scene-hearing';
 import { soundRate } from '../model/thunder';
-import type { ThunderPlaces } from '../model/thunder-scene';
-import type { SceneHearing } from '../runtime/field-session';
 
 /** No sound leaves the page above this, whatever plays, with 1 the most a loudspeaker takes. */
 export const soundLimit = 0.8;
@@ -33,6 +32,9 @@ function loadSettings(): SoundSettings {
 /** What browsers let a page start its sound in; Safari only while it handles one. */
 const presses = ['pointerdown', 'click', 'keydown'] as const;
 
+/** Workers that sounds are worked out in, each one at a time. One is kept for the beginnings of new ones. */
+const mostWorkers = 3;
+
 /** What all sound goes through: the volume, then the limit. */
 export function soundOutput(context: BaseAudioContext): GainNode {
   const volume = context.createGain(),
@@ -48,9 +50,11 @@ export function soundOutput(context: BaseAudioContext): GainNode {
   return volume;
 }
 
+/** A sound as far as it is worked out, first its beginning and then all of it. */
+type Made = Readonly<{ buffer: AudioBuffer; whole: boolean }>;
 /** A sound that runs beside its picture: where it is, in seconds from its start, at the context's time `at`. */
 type Voice = {
-  of: ThunderPlaces;
+  buffer: AudioBuffer;
   source: AudioBufferSourceNode;
   gain: GainNode;
   at: number;
@@ -58,13 +62,16 @@ type Voice = {
   /** When it fades unless the picture moves on. */
   until: number;
 };
-
-const placesKey = ({ bolt, mountains, listener }: ThunderPlaces) =>
-  JSON.stringify([bolt.x, mountains, listener]);
+/** The night around a scene is no sound of the picture's, but is worked out and kept as one. */
+const night = { kind: 'night' } as const;
+type Source = SoundRecipe | typeof night;
+/** What a worker gets: `soon` asks for the beginning only, if that is quicker. */
+export type SoundJob = Readonly<{ of: Source; soon: boolean }>;
+export type SoundAnswer = Readonly<{ ears: readonly Float32Array<ArrayBuffer>[]; whole: boolean }>;
 
 /**
  * The one owner of the page's sound. A sound follows its picture as a tape does: slow motion plays it slower and deeper,
- * and a picture that falls behind takes its sound with it.
+ * and a picture that falls behind takes its sound with it. Any number of sounds run at once, each on its own tape.
  */
 export class SceneSound {
   readonly settings = signal(loadSettings());
@@ -78,11 +85,14 @@ export class SceneSound {
   private woken = false;
   /** The context's time from which on nothing plays. */
   private quiet = 0;
-  private worker: Worker | undefined;
-  private working: string | undefined;
-  private readonly made = new Map<string, AudioBuffer>();
-  private voice: Voice | undefined;
-  private lastAge = 0;
+  private readonly all: Worker[] = [];
+  private readonly idle: Worker[] = [];
+  private readonly working = new Set<Source>();
+  private readonly made = new WeakMap<Source, Made>();
+  private readonly voices = new Map<SceneSounding | typeof night, Voice>();
+  private lastNow = 0;
+  /** The context's time when `lastNow` was shown. */
+  private lastAt = 0;
   private speed = 1;
   /** Seconds of the picture a second, as it really runs. */
   private pace = 1;
@@ -139,8 +149,8 @@ export class SceneSound {
       }
       return;
     }
-    const { now, next } = heard;
-    this.prepare(now ? [now.places, next] : [next]);
+    const { now, sounds, around } = heard;
+    this.prepare([...(around ? [night] : []), ...sounds.map(({ of }) => of)]);
     if (this.waiting.peek()) {
       return;
     }
@@ -148,103 +158,131 @@ export class SceneSound {
       this.run(true);
       return;
     }
-    const buffer = now && this.made.get(placesKey(now.places));
-    if (!buffer || !speed || speed > fastest || now.age > buffer.duration) {
+    if (!speed || speed > fastest) {
       this.stop();
       return;
     }
     // Older Safaris do not know what comes after the page.
     const { currentTime, baseLatency, outputLatency = baseLatency } = this.context!,
-      voice = this.voice;
-    if (voice?.of !== now.places || speed !== this.speed) {
-      this.speed = this.pace = speed;
-    }
-    if (voice?.of === now.places && now.age === this.lastAge) {
+      passed = now - this.lastNow,
+      seconds = currentTime - this.lastAt;
+    // The context's clock moves in steps; the next one brings this picture's time too.
+    if (!passed || !seconds) {
       return;
     }
-    const passed = now.age - this.lastAge;
-    this.lastAge = now.age;
-    // What is given to the context now is heard later by its latency.
-    const due = now.age + outputLatency * this.pace;
-    if (voice?.of === now.places && currentTime < voice.until) {
-      const seconds = currentTime - voice.at;
-      if (!seconds) {
-        // The context's clock moves in steps; the next one brings this picture's time too.
-        this.lastAge -= passed;
-        return;
-      }
-      voice.position += seconds * voice.source.playbackRate.value;
-      voice.at = currentTime;
+    this.lastNow = now;
+    this.lastAt = currentTime;
+    if (speed !== this.speed || passed < 0 || seconds > patience) {
+      this.speed = this.pace = speed;
+    } else {
       this.pace += (passed / seconds - this.pace) * (1 - Math.exp(-seconds / 0.3));
-      const behind = due - voice.position;
-      if (Math.abs(behind) < slip * Math.max(1, speed)) {
-        voice.source.playbackRate.value = Math.max(0.01, this.pace + 2 * behind);
+    }
+    for (const sounding of this.voices.keys()) {
+      if (sounding === night ? !around : !sounds.includes(sounding as SceneSounding)) {
+        this.stop(sounding);
+      }
+    }
+    for (const sounding of sounds) {
+      // What is given to the context now is heard later by its latency.
+      this.play(sounding, sounding.of, now - sounding.at + outputLatency * this.pace);
+    }
+    if (around) {
+      this.play(night, night);
+    }
+  }
+
+  /** Keeps a sound at `due` seconds from its start; one without runs at its own pace, over and over. */
+  private play(sounding: SceneSounding | typeof night, of: Source, due?: number) {
+    const buffer = this.made.get(of)?.buffer,
+      { currentTime } = this.context!;
+    if (!buffer || (due !== undefined && (due < 0 || due > buffer.duration))) {
+      this.stop(sounding);
+      return;
+    }
+    const voice = this.voices.get(sounding);
+    let behind = 0;
+    if (voice && currentTime < voice.until) {
+      voice.position += (currentTime - voice.at) * voice.source.playbackRate.value;
+      voice.at = currentTime;
+      behind = due === undefined ? 0 : due - voice.position;
+      if (voice.buffer === buffer && Math.abs(behind) < slip * Math.max(1, this.speed)) {
+        if (due !== undefined) {
+          voice.source.playbackRate.value = Math.max(0.01, this.pace + 2 * behind);
+        }
         voice.gain.gain.cancelScheduledValues(voice.until);
         voice.until = currentTime + patience;
         voice.gain.gain.setTargetAtTime(0, voice.until, 0.02);
         return;
       }
     }
-    this.stop();
-    const source = new AudioBufferSourceNode(this.context!, { buffer, playbackRate: this.pace }),
+    this.stop(sounding);
+    const loop = due === undefined,
+      from = Math.max(0, due ?? 0),
+      source = new AudioBufferSourceNode(this.context!, { buffer, loop, playbackRate: loop ? 1 : this.pace }),
       gain = new GainNode(this.context!, { gain: 0 }),
       until = currentTime + patience;
     source.connect(gain).connect(this.output!);
-    // One that joins a running strike swells up, so that it never starts at its full level.
-    gain.gain.setTargetAtTime(1, currentTime, due > 0.1 ? 0.1 : 0.005);
+    // One that joins a running strike swells up, so that it never starts at its full level; the whole of one takes over
+    // from its beginning at once.
+    gain.gain.setTargetAtTime(1, currentTime, loop ? 0.5 : voice ? 0.015 : from > 0.1 ? 0.1 : 0.005);
     gain.gain.setTargetAtTime(0, until, 0.02);
-    source.start(0, Math.max(0, due));
-    this.voice = { of: now.places, source, gain, at: currentTime, position: Math.max(0, due), until };
+    source.start(0, from);
+    this.voices.set(sounding, { buffer, source, gain, at: currentTime, position: from, until });
   }
 
   dispose = () => {
     presses.forEach((press) => removeEventListener(press, this.wake, true));
     this.stop();
-    this.worker?.terminate();
+    this.all.forEach((worker) => worker.terminate());
     void this.context?.close();
   };
 
-  /** Works out what is missing, the first of them first, one at a time, and forgets the rest. */
-  private prepare(places: readonly ThunderPlaces[]) {
-    const keys = places.map(placesKey);
-    for (const key of this.made.keys()) {
-      if (!keys.includes(key)) {
-        this.made.delete(key);
+  /** Works out what is missing: first the beginnings, of the latest first as it is due soonest, then the rest. */
+  private prepare(all: readonly Source[]) {
+    const missing = all.toReversed().filter((of) => !this.working.has(of) && !this.made.get(of)?.whole);
+    for (const soon of [true, false]) {
+      for (const of of missing.filter((source) => soon !== this.made.has(source))) {
+        if (this.working.size < (soon ? mostWorkers : mostWorkers - 1)) {
+          this.work({ of, soon });
+        }
       }
     }
-    const missing = keys.findIndex((key) => !this.made.has(key));
-    if (this.working !== undefined || missing < 0) {
-      return;
+  }
+  private work(job: SoundJob) {
+    const { of } = job;
+    let worker = this.idle.pop();
+    if (!worker) {
+      worker = new Worker(new URL('./sound-worker.ts', import.meta.url), { type: 'module' });
+      this.all.push(worker);
     }
-    if (!this.worker) {
-      this.worker = new Worker(new URL('./sound-worker.ts', import.meta.url), { type: 'module' });
-      this.worker.onmessage = ({ data }: MessageEvent<readonly Float32Array<ArrayBuffer>[]>) => {
-        const buffer = new AudioBuffer({
-          numberOfChannels: 2,
-          length: data[0].length,
-          sampleRate: soundRate,
-        });
-        data.forEach((ear, k) => buffer.copyToChannel(ear, k));
-        this.made.set(this.working!, buffer);
-        this.working = undefined;
-      };
-    }
-    this.working = keys[missing];
-    this.worker.postMessage(places[missing]);
+    const free = worker;
+    this.working.add(of);
+    worker.onmessage = ({ data: { ears, whole } }: MessageEvent<SoundAnswer>) => {
+      const buffer = new AudioBuffer({ numberOfChannels: 2, length: ears[0].length, sampleRate: soundRate });
+      ears.forEach((ear, k) => buffer.copyToChannel(ear, k));
+      this.made.set(of, { buffer, whole });
+      this.working.delete(of);
+      this.idle.push(free);
+    };
+    worker.postMessage(job);
   }
 
-  private stop() {
-    if (!this.voice) {
-      return;
+  /** Ends one sound, or all of them. */
+  private stop(...ended: (SceneSounding | typeof night)[]) {
+    for (const sounding of ended.length ? ended : [...this.voices.keys()]) {
+      const voice = this.voices.get(sounding);
+      if (!voice) {
+        continue;
+      }
+      const { source, gain, until } = voice,
+        { currentTime } = this.context!;
+      this.voices.delete(sounding);
+      if (currentTime < until) {
+        gain.gain.cancelScheduledValues(until);
+        gain.gain.setTargetAtTime(0, currentTime, 0.015);
+      }
+      this.quiet = currentTime + 0.2;
+      source.stop(this.quiet);
     }
-    const { source, gain, until } = this.voice,
-      { currentTime } = this.context!;
-    this.voice = undefined;
-    if (currentTime < until) {
-      gain.gain.cancelScheduledValues(until);
-      gain.gain.setTargetAtTime(0, currentTime, 0.015);
-    }
-    this.quiet = currentTime + 0.2;
-    source.stop(this.quiet);
   }
 }

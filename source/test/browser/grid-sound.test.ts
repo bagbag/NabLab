@@ -3,15 +3,10 @@
 import { afterEach, expect, test } from 'vite-plus/test';
 
 import type { GridDefinition } from '../../model/grid-field';
-import { thunderBolt } from '../../model/thunder-bolt';
-import {
-  carve,
-  firstStrike,
-  thunderMetres,
-  thunderScene,
-  thunderSoundSpeed,
-} from '../../model/thunder-scene';
+import type { StrikePiece } from '../../model/strike';
+import { carve, thunderMetres, thunderScene, thunderSoundSpeed } from '../../model/thunder-scene';
 import { createGridAdapter, type GridAdapter } from '../../runtime/grid-webgpu';
+import { strikeItems } from '../../runtime/storm-grid';
 import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
 
 let context: WebGpuContext | undefined, grid: GridAdapter | undefined;
@@ -19,6 +14,18 @@ afterEach(() => {
   grid?.dispose();
   context?.dispose();
 });
+
+/** A straight channel 600 m left of the picture's middle; a grown bolt would reach past the cliff. */
+const channel = -600,
+  pole: StrikePiece[] = Array.from({ length: 100 }, (_, k) => ({
+    from: [channel, 1400 - 14 * k],
+    to: [channel, 1386 - 14 * k],
+    energy: 1,
+    born: 0,
+    way: 0,
+    after: 0,
+    inside: false,
+  }));
 
 const most = (values: Iterable<number>) => Math.max(...Array.from(values, Math.abs));
 
@@ -30,7 +37,6 @@ test('a cliff echoes as a mirror would, on time, and the open sky keeps still', 
     params: GridDefinition['params'] = {
       ...scene.grid.params,
       dropWidth: 2 * scene.grid.params.dropWidth,
-      strikeX: -0.3,
     },
     node = { ...scene, grid: { ...scene.grid, size, params, inputs: {} } };
   const device = context.device,
@@ -39,10 +45,11 @@ test('a cliff echoes as a mirror would, on time, and the open sky keeps still', 
   /** The pressure in two cells after every frame, over land that is `face` cells wide before a cliff, if any. */
   const record = async (face: number | undefined, cells: readonly (readonly [number, number])[]) => {
     grid?.dispose();
-    grid = await createGridAdapter(context!, node, 0);
+    // What lies under the storm, whose bolts grow by chance.
+    grid = Object.getPrototypeOf(await createGridAdapter(context!, node, 0)) as GridAdapter;
     const [nx, ny] = grid.nodes,
       band = grid.band,
-      target = device.createBuffer({ size: 6 * (nx - 2 * band) * (ny - 2 * band) * 4, usage: ['storage'] });
+      target = device.createBuffer({ size: 7 * (nx - 2 * band) * (ny - 2 * band) * 4, usage: ['storage'] });
     grid.advance(0, target.gpu, 0);
     const land = Float32Array.from({ length: nx * ny }, (_, k) => {
       const i = k % nx,
@@ -53,6 +60,12 @@ test('a cliff echoes as a mirror would, on time, and the open sky keeps still', 
       return (depth + carve(x, up)) / thunderMetres;
     });
     device.gpu.queue.writeBuffer(grid.inspect().medium, 0, land);
+    grid.poke([{ x: 0, y: 0, amplitude: 1, items: strikeItems(pole, 0, 'flashes') }], {
+      x: 0,
+      y: 0,
+      size: 1,
+      rotation: 0,
+    });
     const kept = device.createBuffer({ size: 4 * cells.length * frames, usage: ['copy_dst', 'copy_src'] });
     for (let k = 0; k < frames; k++) {
       grid.advance(frame, target.gpu, 0);
@@ -90,12 +103,8 @@ test('a cliff echoes as a mirror would, on time, and the open sky keeps still', 
   expect(peak).toBeGreaterThan(0.05);
   expect(most(echoed.map((value, k) => value - open[k] - behind[k])) / peak).toBeLessThan(0.02);
 
-  // The main stroke's nearest point: the strongest swing comes within the pulse's own length of its time.
-  const x = (ear - nx / 2 + 0.5) * metres - params.strikeX * thunderMetres,
-    near = Math.min(
-      ...thunderBolt.filter(([, , , , energy]) => energy === 1).map(([a, b]) => Math.hypot(a - x, b)),
-    ),
-    due = (firstStrike + near / thunderSoundSpeed) / frame,
+  // The strongest swing comes within the pulse's own length of its time.
+  const due = ((ear - nx / 2 + 0.5) * metres - channel) / thunderSoundSpeed / frame,
     first = open.findIndex((value) => Math.abs(value) > 0.5 * most(open));
   expect(Math.abs(first - due) * frame).toBeLessThan(0.06);
 

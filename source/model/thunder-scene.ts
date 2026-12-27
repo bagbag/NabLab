@@ -3,7 +3,7 @@ import type { FieldGroupDefinition, FieldObjectDefinition, GridFieldObject } fro
 import { defaultGridDefinition } from './grid-field';
 import { scalarObjectDefaults } from './scalar-document';
 import type { ScenePlay } from './scene-play';
-import { thunderBolt, type BoltPiece } from './thunder-bolt';
+import type { Strike } from './strike';
 import type { ViewPoint } from './view-transform';
 
 export const thunderSceneId = 'thunder-valley';
@@ -14,9 +14,6 @@ export const thunderMetres = 2000;
 export const thunderSoundSpeed = 343;
 /** The world's y of the flat ground. */
 export const thunderGround = 0.9;
-/** Scene seconds from a Restart to the flash, and from one flash to the next. */
-export const firstStrike = 0.6;
-export const strikeEvery = 24;
 
 /** The peaks of a mountain of size 1: metres from its middle, height and half the width at the foot. */
 const peaks = [
@@ -76,23 +73,28 @@ export function landHeight(mountains: readonly Mountain[], x: number): number {
  */
 export type ThunderPlaces = Readonly<{
   soundSpeed: number;
-  bolt: Readonly<{ x: number; pieces: readonly BoltPiece[] }>;
+  strike: Strike;
   mountains: readonly Mountain[];
   listener: readonly [x: number, y: number];
 }>;
 
 export function thunderPlaces(
-  strike: number,
+  strike: Strike,
   mountains: readonly Mountain[],
   listener: number,
 ): ThunderPlaces {
   return {
     soundSpeed: thunderSoundSpeed,
-    bolt: { x: strike, pieces: thunderBolt },
+    strike,
     mountains,
-    listener: [listener, landHeight(mountains, listener) + listenerHeight],
+    listener: listenerPlace(mountains, listener),
   };
 }
+/** The ears in the house, from how far right it stands. */
+export const listenerPlace = (mountains: readonly Mountain[], x: number): readonly [x: number, y: number] => [
+  x,
+  landHeight(mountains, x) + listenerHeight,
+];
 
 /** The land's outline from left to right in the places' metres, cliffs and ledges included. */
 export const landOutline = (mountains: readonly Mountain[]): readonly (readonly [x: number, y: number])[] =>
@@ -202,7 +204,6 @@ export function thunderScene(): Readonly<{
         params: {
           ...defaults.params,
           ground: thunderGround - (top + bottom) / 2,
-          strikeX: -100 / thunderMetres,
         },
         inputs: { walls: { object: land.id, mapping: { level: 0 } } },
       },
@@ -218,17 +219,11 @@ export const thunderSceneCatalogue = [
     name: 'Thunder in the mountains',
     group: 'Gas dynamics grid',
     description:
-      'A bolt strikes, and its thunder runs over the land in true time: 343 metres in a second. The bright lines are the fronts of the sound: where the pressure changes fastest, not how loud it is. The cells carry only waves longer than about 20 metres, too deep to hear. The part of the bolt that is heard at this moment glows again. What you hear is worked out from the bolt and the slopes you see, with quiet and loud brought closer together. Everything lies in one plane, and the house is drawn far too large.',
-    tryThis: 'Drag the house or a mountain, then watch and hear the same strike again.',
+      'Click, and a bolt strikes there. Its thunder runs over the land in true time: 343 metres in a second. The bright lines are the fronts of the sound: where the pressure changes fastest, not how loud it is. The cells carry only waves longer than about 20 metres, too deep to hear. The part of the bolt that is heard at this moment glows again. What you hear is worked out from every branch and slope you see, with near and far brought closer together. A flash may strike twice or more within a second. Everything lies in one plane, the house is drawn far too large, and the bolt grows down much slower than a real one.',
+    tryThis:
+      'Click the land, or up in the clouds for a flash between them. Then drag the house or a mountain and let the same strike come again.',
     play: {
       sliders: [
-        {
-          label: 'Strike',
-          role: '@grid.params.strikeX',
-          range: [-0.6, 0.6],
-          ends: ['left', 'right'],
-          wordsOnly: true,
-        },
         {
           label: 'Mountains',
           role: 'size',
@@ -241,8 +236,9 @@ export const thunderSceneCatalogue = [
       switches: [
         { label: 'Left mountain', of: 'mountain-left' },
         { label: 'Right mountain', of: 'mountain-right' },
+        { label: 'Storm', role: '@grid.params.storm' },
       ],
-      again: 'Same strike again',
+      events: [{ buttons: [{ label: 'Same strike again', event: 'again' }] }],
     } satisfies ScenePlay,
   },
 ] as const;

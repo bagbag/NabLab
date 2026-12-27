@@ -2,11 +2,17 @@
  * Thunder from the shape of a bolt. Each short piece of the hot channel sends a pressure pulse shaped like an N, and
  * each ear hears their sum, every pulse as late as its way at the speed of sound (Few, J. Geophys. Res. 74, 6926,
  * 1969; Ribner and Roy, J. Acoust. Soc. Am. 72, 1911, 1982). On the way the air stretches the pulses, dulls them and, by
- * its turbulence, smears them. Rock scatters the pulses on, from every place that the picture shows them hit, and shades
- * what lies behind it. Left out: wind, the bending of sound by warm air, the echo of the flat ground, and the channels
- * inside a real cloud, which rumble longest but are not in the picture.
+ * its turbulence, smears them, and what stands around the listener once more. Rock scatters the pulses on, from every place that the picture shows them hit, and shades
+ * what lies behind it. Left out: wind, the bending of sound by warm air, and the mirror that smooth ground is.
  */
-import { landOutline, rockDepth, thunderSoundSpeed as soundSpeed, type ThunderPlaces } from './thunder-scene';
+import { distantEchoes } from './outdoors';
+import { airLoss, fft } from './sound-tools';
+import {
+  landOutline,
+  thunderSoundSpeed as soundSpeed,
+  type Mountain,
+  type ThunderPlaces,
+} from './thunder-scene';
 
 /**
  * Joules a metre of a return stroke. Published values run from about 1e3 to 2.3e5 (Krider, Dawson and Uman, J. Geophys.
@@ -23,12 +29,32 @@ const pulseSeconds = 0.6626 / (0.63 * soundSpeed * Math.sqrt(101325 / strokeEner
 const stretchFrom = 5.6 * Math.sqrt(strokeEnergy / 101325);
 const stretchRate = (1.71 * 0.03 * stretchFrom) / (soundSpeed * pulseSeconds);
 /**
- * Turbulent air: the speed of sound varies by 0.3% from one 100 m parcel to the next, typical for a windy day. Sound
- * then arrives over many slightly bent ways (Chernov, Wave Propagation in a Random Medium, 1960): what still comes
- * straight fades with the distance and the frequency squared, and the spread in arrival grows with the distance squared.
+ * Turbulent air: the speed of sound varies from parcel to parcel, by about 0.3% over 100 m on a windy day and 0.14% over
+ * eddies of a metre. Both are from memory, not confirmed: the second after Daigle, Piercy and Embleton, J. Acoust. Soc.
+ * Am. 74, 1505, 1983. It takes most of the roughness from the sound.
+ * Sound then arrives over many slightly bent ways (Chernov, Wave Propagation in a Random Medium, 1960): what still comes straight fades with the
+ * distance and the frequency squared, and the spread in arrival grows with the distance squared, to 2 ms after 900 m.
  */
-const parcel = 100;
-const unevenness = 1e-5;
+const parcels = [
+  { metres: 100, unevenness: 1e-5 },
+  { metres: 1.1, unevenness: 2e-6 },
+] as const;
+
+/** Seconds of mean delay for a metre squared, and what a metre takes from the straight sound for a wavenumber squared. */
+const bentLate = parcels.reduce(
+  (sum, { metres, unevenness }) => sum + (Math.sqrt(Math.PI) * unevenness) / (3 * metres * soundSpeed),
+  0,
+);
+const bentShare = parcels.reduce(
+  (sum, { metres, unevenness }) => sum + (Math.sqrt(Math.PI) / 2) * unevenness * metres,
+  0,
+);
+
+/**
+ * The ground, trees and houses around the listener send back about as much as comes straight, spread out and dying away with
+ * a mean delay of 20 ms (a guess). Every part of a channel lies in another direction, so finds other ones.
+ */
+const around = { share: 1, seconds: 0.02 } as const;
 
 /** Half the way between the ears, in metres. */
 const headRadius = 0.0875;
@@ -40,21 +66,6 @@ const headRadius = 0.0875;
  */
 const shade = 0.9;
 const crossover = soundSpeed / (Math.PI * headRadius);
-
-/** Decibels a metre that air at 20 °C and 70% humidity takes from a tone (ISO 9613-1). */
-export function airAbsorption(frequency: number): number {
-  const kelvin = 293.15,
-    vapour = 70 * 10 ** (-6.8346 * (273.16 / kelvin) ** 1.261 + 4.6151);
-  const oxygen = 24 + (4.04e4 * vapour * (0.02 + vapour)) / (0.391 + vapour),
-    nitrogen = 9 + 280 * vapour;
-  return (
-    8.686 *
-    frequency ** 2 *
-    (1.84e-11 +
-      (0.01275 * Math.exp(-2239.1 / kelvin)) / (oxygen + frequency ** 2 / oxygen) +
-      (0.1068 * Math.exp(-3352 / kelvin)) / (nitrogen + frequency ** 2 / nitrogen))
-  );
-}
 
 /** Repeatable draws, evenly from −0.5 to 0.5: the same bolt always sounds the same. */
 function randoms(seed = 1): () => number {
@@ -114,10 +125,24 @@ const apart = 300;
 const drawn = 2;
 /** Metres of extra way over a crest, sorted into these. */
 const detours = [0, 2, 16, 128];
-/** A second stroke runs down the channel when the flash flickers: seconds after the first, and its energy. */
-const secondStroke = { after: 0.16, energy: 0.5 } as const;
 /** Seconds after the first sound; what comes later is too faint. */
 const longest = 22;
+/** Seconds of the direct sound that are worked out first. */
+const first = 3;
+
+/**
+ * A thinner channel's pulse is shorter by the root of its energy, and weaker as that of a line source is in strong-shock
+ * scaling (Few 1969). `thinness` sorts them by a quarter octave of length.
+ */
+const pulseOf = (energy: number) => ({
+  thinness: Math.round(-2 * Math.log2(energy)),
+  push: energy ** 0.375,
+});
+/**
+ * Octaves that the energy varies by along a channel (a guess). Pulses of one length all lack the same tones, which rings
+ * like a tin can.
+ */
+const uneven = 3;
 
 type Place = readonly [x: number, y: number];
 type Point = readonly [x: number, y: number, z: number];
@@ -132,8 +157,9 @@ const cosine = ({ at, face: [x, y] }: Patch, to: Place) =>
   Math.max(0, ((to[0] - at[0]) * x + (to[1] - at[1]) * y) / away(at, to));
 
 /** The land under sound: what stands in its way, and what throws it back. */
-function terrain(land: readonly Place[]) {
-  const step = land[1][0] - land[0][0];
+function survey(mountains: readonly Mountain[]) {
+  const land = landOutline(mountains),
+    step = land[1][0] - land[0][0];
   const under = (a: Place, b: Place) => {
     const [from, to] = a[0] < b[0] ? [a, b] : [b, a];
     return [
@@ -204,56 +230,71 @@ function terrain(land: readonly Place[]) {
       from = to;
     }
   }
-  return { detour, sees, patches };
+  let pairs: (readonly (readonly [first: number, between: number, facing: number])[])[] | undefined;
+  return {
+    detour,
+    sees,
+    patches,
+    /** For each patch, those that sound reaches it from, how far away they are, and both cosines. */
+    reached: () =>
+      (pairs ??= patches.map((last) =>
+        patches.flatMap((first, k) => {
+          const between = away(first.at, last.at),
+            facing = between > apart ? cosine(first, last.at) * cosine(last, first.at) : 0;
+          return facing && sees(first.at, last.at) ? [[k, between, facing] as const] : [];
+        }),
+      )),
+  };
+}
+let surveyed: Readonly<{ of: string; land: ReturnType<typeof survey> }> | undefined;
+/** The last land is kept, as most strikes find it unchanged. */
+function terrain(mountains: readonly Mountain[]) {
+  const of = JSON.stringify(mountains);
+  surveyed = surveyed?.of === of ? surveyed : { of, land: survey(mountains) };
+  return surveyed.land;
 }
 
 /**
  * The pressure at the left and right ear, in units of the pulse a metre of the main stroke sends over 1 m. `delay` is
  * the seconds from the flash to the first sample, which comes just before the first sound. The listener looks into the
- * picture.
+ * picture. `soon` gives the first seconds without echoes, in a tenth of the time.
  */
 export function thunder(
-  { bolt, mountains, listener }: ThunderPlaces,
+  { strike, mountains, listener }: ThunderPlaces,
   rate: number,
+  soon = false,
 ): Readonly<{ ears: readonly [Float32Array<ArrayBuffer>, Float32Array<ArrayBuffer>]; delay: number }> {
   const random = randoms(),
-    { detour, sees, patches } = terrain(landOutline(mountains));
+    { detour, sees, patches, reached } = terrain(mountains);
   const binOf = (extra: number) =>
     extra &&
     Math.max(
       1,
       detours.findLastIndex((metres) => extra >= metres / 2),
     );
-  // A thinner branch pushes too little to see, and would be heard before the first front that shows.
-  const pieces = bolt.pieces
-    .filter(
-      ([x, y, u, v, energy]) =>
-        energy >= 0.1 && rockDepth(mountains, bolt.x + 0.5 * (x + u), 0.5 * (y + v)) <= 0,
-    )
-    .flatMap(([x, y, u, v, energy]) => {
-      const at: Place = [bolt.x + 0.5 * (x + u), Math.max(1, 0.5 * (y + v))],
-        extra = detour(at, listener),
-        piece = {
-          at,
-          extra,
-          bin: binOf(extra),
-          parts: crooked([bolt.x + x, y, 0], [bolt.x + u, v, 0], 0.5, random),
-        };
-      // A pulse's length goes with the root of the energy; its strength for a stretch of channel does not.
-      const stroke = (share: number, after: number) => ({
-        ...piece,
-        after,
-        thinness: Math.round(-Math.log2(share)),
-      });
-      return energy === 1
-        ? [stroke(1, 0), stroke(secondStroke.energy, secondStroke.after)]
-        : [stroke(energy, 0)];
-    });
+  const pieces = strike.pieces.flatMap(({ from: [x, y], to: [u, v], energy, after, way }) => {
+    const at: Place = [0.5 * (x + u), Math.max(1, 0.5 * (y + v))],
+      extra = detour(at, listener),
+      piece = {
+        at,
+        extra,
+        bin: binOf(extra),
+        parts: crooked([x, y, 0], [u, v, 0], after > 0 ? 2 : 0.5, random),
+        // Many ways over rock need no finer ones.
+        coarse: crooked([x, y, 0], [u, v, 0], 12, random),
+        echoes: energy > 0.1,
+      },
+      own = 2 ** (uneven * random());
+    const stroke = (share: number, later: number) => ({ ...piece, after: later, ...pulseOf(share * own) });
+    return way
+      ? [stroke(energy, after)]
+      : strike.strokes.map(([later, share]) => stroke(energy * share, after + later));
+  });
   if (!pieces.length) {
     return { ears: [new Float32Array(1), new Float32Array(1)], delay: 0 };
   }
   type Piece = (typeof pieces)[number];
-  const rocks = patches.map((patch) => {
+  const rocks = (soon ? [] : patches).map((patch) => {
     const extra = detour(patch.at, listener),
       metres = away(patch.at, listener);
     return {
@@ -262,7 +303,7 @@ export function thunder(
       metres: metres + extra,
       side: (patch.at[0] - listener[0]) / metres,
       seen: cosine(patch, listener),
-      hears: pieces.filter(({ at }) => cosine(patch, at) > 0 && sees(patch.at, at)),
+      hears: pieces.filter(({ at, echoes: sent }) => sent && cosine(patch, at) > 0 && sees(patch.at, at)),
     };
   });
   /**
@@ -279,7 +320,7 @@ export function thunder(
     side: number;
     bin: number;
   }>[] = [];
-  for (const last of rocks) {
+  for (const [k, last] of rocks.entries()) {
     if (!last.seen) {
       continue;
     }
@@ -294,15 +335,11 @@ export function thunder(
       side,
       bin,
     });
-    for (const first of rocks) {
-      const facing =
-        first.hears.length &&
-        away(first.at, last.at) > apart &&
-        cosine(first, last.at) * cosine(last, first.at);
-      if (!facing || !sees(first.at, last.at)) {
+    for (const [other, between, facing] of reached()[k]) {
+      const first = rocks[other];
+      if (!first.hears.length) {
         continue;
       }
-      const between = away(first.at, last.at);
       echoes.push({
         from: first.at,
         pieces: Array.from(
@@ -327,14 +364,14 @@ export function thunder(
           Infinity,
         ) * perMetre,
       ) - block,
-    total = block * Math.ceil((longest * rate) / block);
+    total = block * Math.ceil(((soon ? first : longest) * rate) / block);
   const both = [new Float32Array(total), new Float32Array(total)] as const;
   /** Sound arriving at one time comes from one distance: how much longer its pulses are by then. */
   const stretch = (at: number) =>
     Math.sqrt(1 + stretchRate * Math.log(Math.max(1, (start + at) / perMetre / stretchFrom)));
   /** Gives each arrival its pulse, an N around it, and takes from high tones what a crest in the way does. */
   const pulses = (arrivals: Float64Array, into: Float32Array, thinness: number, detour: number) => {
-    const seconds = pulseSeconds / 2 ** (thinness / 2);
+    const seconds = pulseSeconds / 2 ** (thinness / 4);
     /** Leaves low tones and keeps a share of those far above `corner` hertz. */
     const shelf = (kept: number, corner: number) => {
       const ease = 1 - Math.exp((-2 * Math.PI * corner) / rate);
@@ -409,7 +446,7 @@ export function thunder(
         }
       }
     };
-    for (const { parts, after, extra } of near) {
+    for (const { parts, after, extra, push } of near) {
       for (const { from, to, long } of parts) {
         const a = metresTo(from, listener),
           b = metresTo(to, listener),
@@ -418,19 +455,19 @@ export function thunder(
           a + extra,
           b + extra,
           after,
-          long / (metres + extra),
+          (push * long) / (metres + extra),
           (0.5 * (from[0] + to[0]) - listener[0]) / metres,
         );
       }
     }
     for (const { from: rock, pieces: own, facing, beyond, through, side } of far) {
-      for (const { at, parts, after, thinness: its } of own) {
+      for (const { at, coarse, after, push, thinness: its } of own) {
         if (its !== thinness) {
           continue;
         }
         const metres = away(at, rock),
-          strength = Math.sqrt((through * facing(at)) / (metres * (metres + beyond)));
-        for (const { from, to, long } of parts) {
+          strength = push * Math.sqrt((through * facing(at)) / (metres * (metres + beyond)));
+        for (const { from, to, long } of coarse) {
           arrive(metresTo(from, rock) + beyond, metresTo(to, rock) + beyond, after, long * strength, side);
         }
       }
@@ -454,67 +491,73 @@ export function thunder(
     });
   }
   const frequencies = Float64Array.from({ length: block + 1 }, (_, k) => (k * rate) / size);
-  const absorption = frequencies.map((frequency) => (-Math.LN10 / 20) * airAbsorption(frequency));
+  const absorption = frequencies.map((frequency) => (-Math.LN10 / 20) * airLoss(frequency));
   const ears = [new Float32Array(total), new Float32Array(total)] as const;
   const re = new Float64Array(size),
     im = new Float64Array(size),
+    turnRe = new Float64Array(size),
+    turnIm = new Float64Array(size),
+    nearRe = new Float64Array(size),
+    nearIm = new Float64Array(size),
     bentRe = new Float64Array(size),
     bentIm = new Float64Array(size);
-  const bend = randoms();
-  let second = 1;
   for (let from = 0; from + block <= total; from += block / 2) {
     if (!both[0].subarray(from, from + block).some(Boolean)) {
       continue;
     }
     const metres = Math.max(1, (start + from + block / 2) / perMetre);
-    // The bent ways: chance pulses that thin out over the mean delay, their energies adding up to 1.
-    const late = ((Math.sqrt(Math.PI) * unevenness * metres ** 2) / (3 * parcel * soundSpeed)) * rate;
-    const straight = (Math.sqrt(Math.PI) / 2) * unevenness * parcel * metres;
-    // One transform does for two blocks: this one's pulses in the real part, the next one's in the imaginary.
-    second = 1 - second;
-    if (!second) {
-      for (const part of [bentRe, bentIm]) {
-        part.fill(0);
-        let energy = 0;
-        for (let k = 0; k < Math.min(block - 2 * lead, 1 + 6 * late); k++) {
-          part[k] = bend() * Math.exp(-k / (2 * late));
-          energy += part[k] ** 2;
-        }
-        const scale = 1 / Math.sqrt(energy);
-        for (let k = 0; k < Math.min(block - 2 * lead, 1 + 6 * late); k++) {
-          part[k] *= scale;
-        }
+    // The bent ways: chance pulses that thin out over the mean delay, their energies adding up to 1. They are new for every
+    // block, as the same ones all along colour the whole thunder like a tin can.
+    const late = bentLate * metres ** 2 * rate;
+    const straight = bentShare * metres,
+      chance = randoms(from);
+    const spread = (into: Float64Array, over: Float64Array, delay: number) => {
+      into.fill(0);
+      over.fill(0);
+      let energy = 0;
+      for (let k = 0; k < Math.min(block - 2 * lead, 1 + 6 * delay); k++) {
+        into[k] = chance() * Math.exp(-k / (2 * delay));
+        energy += into[k] ** 2;
       }
-      transform(bentRe, bentIm, -1);
-    }
+      transform(into, over, -1);
+      return 1 / Math.sqrt(energy);
+    };
+    const bentScale = spread(turnRe, turnIm, late),
+      nearScale = around.share * spread(nearRe, nearIm, around.seconds * rate);
     re.fill(0);
     im.fill(0);
+    bentRe.fill(0);
+    bentIm.fill(0);
     for (let k = 0; k < block; k++) {
-      const window = 0.5 - 0.5 * Math.cos((2 * Math.PI * (k + 0.5)) / block);
+      // Two blocks add up to 1 where they meet: what comes straight in pressure, what is bent, as it differs, in energy.
+      const root = Math.sin((Math.PI * (k + 0.5)) / block),
+        window = root ** 2;
       re[k + lead] = window * both[0][from + k];
       im[k + lead] = window * both[1][from + k];
+      bentRe[k + lead] = root * both[0][from + k];
+      bentIm[k + lead] = root * both[1][from + k];
     }
     // Left in the real part, right in the imaginary. The way through the air is the same for both, so they stay apart.
     transform(re, im, -1);
-    const turn = (k: number, wayRe: number, wayIm: number) => {
-      const x = re[k];
-      re[k] = x * wayRe - im[k] * wayIm;
-      im[k] = x * wayIm + im[k] * wayRe;
+    transform(bentRe, bentIm, -1);
+    const pass = (k: number, plain: number, wayRe: number, wayIm: number) => {
+      const x = bentRe[k],
+        y = bentIm[k];
+      re[k] = re[k] * plain + x * wayRe - y * wayIm;
+      im[k] = im[k] * plain + x * wayIm + y * wayRe;
     };
-    turn(0, 0, 0);
-    turn(block, 0, 0);
+    pass(0, 0, 0, 0);
+    pass(block, 0, 0, 0);
     for (let k = 1; k < block; k++) {
       const top = Math.min(1, Math.max(0, (0.48 * rate - frequencies[k]) / (0.08 * rate)));
       const air = top * Math.exp(absorption[k] * metres);
       const plain = late < 2 ? 1 : Math.exp(-straight * ((2 * Math.PI * frequencies[k]) / soundSpeed) ** 2),
-        bent = Math.sqrt(1 - plain ** 2);
-      const mirror = size - k,
-        noiseRe = second ? 0.5 * (bentIm[k] + bentIm[mirror]) : 0.5 * (bentRe[k] + bentRe[mirror]),
-        noiseIm = second ? 0.5 * (bentRe[mirror] - bentRe[k]) : 0.5 * (bentIm[k] - bentIm[mirror]);
-      const wayRe = air * (plain + bent * noiseRe),
-        wayIm = air * bent * noiseIm;
-      turn(k, wayRe, wayIm);
-      turn(size - k, wayRe, -wayIm);
+        bent = air * bentScale * Math.sqrt(1 - plain ** 2),
+        back = air * nearScale,
+        wayRe = bent * turnRe[k] + back * nearRe[k],
+        wayIm = bent * turnIm[k] + back * nearIm[k];
+      pass(k, air * plain, wayRe, wayIm);
+      pass(size - k, air * plain, wayRe, -wayIm);
     }
     transform(re, im, 1);
     for (let k = Math.max(0, lead - from); k < size && from + k - lead < total; k++) {
@@ -538,49 +581,95 @@ function crooked(from: Point, to: Point, finest: number, random: () => number): 
   return [...crooked(from, middle, finest, random), ...crooked(middle, to, finest, random)];
 }
 
+/** Metres that the land's answer is worked out for. */
+const typical = 1000;
+/**
+ * Thunder with the roll that the country beyond the picture sends after it. Sound that comes from twice as far finds
+ * twice as much of it, against its own strength.
+ */
+export function rolling(
+  { ears, delay }: ReturnType<typeof thunder>,
+  { strike }: ThunderPlaces,
+  rate: number,
+): ReturnType<typeof thunder> {
+  const total = ears[0].length + 4 * rate,
+    size = 2 ** Math.ceil(Math.log2(total)),
+    seed = Math.round(1000 * strike.pieces[0].from[0]);
+  /** Both ears as one complex sound. */
+  const pack = (at: (ear: 0 | 1, i: number) => number, length: number) => {
+    const re = new Float64Array(size),
+      im = new Float64Array(size);
+    for (let i = 0; i < length; i++) {
+      re[i] = at(0, i);
+      im[i] = at(1, i);
+    }
+    fft(re, im, -1);
+    return { re, im };
+  };
+  const answer = distantEchoes(
+      { metres: typical, hilly: 1, place: 5, seed },
+      2 ** Math.floor(Math.log2(11 * rate)),
+      rate,
+    ),
+    dry = pack((ear, i) => (ears[ear][i] * soundSpeed * (delay + i / rate)) / typical, ears[0].length),
+    land = pack((ear, i) => answer[ear][i], answer[0].length),
+    left = new Float64Array(size),
+    right = new Float64Array(size);
+  for (let k = 0; k < size; k++) {
+    const j = (size - k) % size;
+    // The left ear's part of each pair, then the right one's.
+    const a = 0.5 * (dry.re[k] + dry.re[j]),
+      b = 0.5 * (dry.im[k] - dry.im[j]),
+      c = 0.5 * (dry.im[k] + dry.im[j]),
+      d = 0.5 * (dry.re[j] - dry.re[k]),
+      e = 0.5 * (land.re[k] + land.re[j]),
+      f = 0.5 * (land.im[k] - land.im[j]),
+      g = 0.5 * (land.im[k] + land.im[j]),
+      h = 0.5 * (land.re[j] - land.re[k]);
+    left[k] = a * e - b * f - c * h - d * g;
+    right[k] = a * f + b * e + c * g - d * h;
+  }
+  fft(left, right, 1);
+  const heard = (ear: 0 | 1, rolled: Float64Array) =>
+    Float32Array.from({ length: total }, (_, i) => (ears[ear][i] ?? 0) + rolled[i] / size);
+  return { ears: [heard(0, left), heard(1, right)], delay };
+}
+
 /** Samples a second of what is played; from afar the air leaves nothing above 10 kHz. */
 export const soundRate = 24000;
-/** The level, as `thunder` has it, from which on more pressure hardly sounds louder. */
-const deafening = 0.016;
-/** The most that a strike comes to, of a loudspeaker's 1: the page's limit rounds its cracks, as in recordings. */
-export const loudestThunder = 1.8;
-/** Seconds over which the ear settles. */
-const settling = 0.5;
+/** The page's limit rounds the cracks of what this makes loud, as recordings have them rounded. */
+const loudness = 4.8;
 
 /**
- * A strike as it is played, its first sample at the flash. The pressure beside a bolt is some thousand times that behind
- * a mountain, more than loudspeakers and a room leave room for. As ears do, this takes half of every difference in
- * decibels, slowly enough to leave each crack its shape.
+ * A strike as it is played, its first sample at the flash. One gain for all of it, which halves the differences between
+ * strikes in decibels, since one beside the house has some hundred times the pressure of one behind a mountain. Within a
+ * strike nothing is evened out: recorded thunder fades just as this does.
  */
 export function heardThunder(
   { ears, delay }: ReturnType<typeof thunder>,
   rate: number,
 ): readonly [Float32Array<ArrayBuffer>, Float32Array<ArrayBuffer>] {
-  const long = Math.round(settling * rate),
-    total = ears[0].length,
-    count = Math.ceil(total / long) + 1,
-    peaks = new Float32Array(count + 2);
-  ears.forEach((ear) =>
-    ear.forEach((value, i) => {
-      const k = 1 + Math.floor(i / long);
-      peaks[k] = Math.max(peaks[k], Math.abs(value));
-    }),
-  );
-  // Over both stretches beside a joint, so that no peak passes the line between two joints.
-  const joints = Array.from({ length: count + 1 }, (_, k) => {
-    const level = Math.max(1e-6, peaks[k], peaks[k + 1]);
-    return loudestThunder / Math.sqrt(level * (level + deafening));
-  });
-  const late = Math.round(delay * rate),
-    end = total + late;
-  const played = [new Float32Array(end), new Float32Array(end)] as const;
-  played.forEach((into, ear) => {
+  // The loudest half second.
+  const long = Math.round(rate / 2),
+    late = Math.round(delay * rate),
+    total = ears[0].length;
+  let most = 1e-12;
+  for (let from = 0; from < total; from += long) {
+    most = Math.max(
+      most,
+      ears.reduce(
+        (sum, ear) => ear.subarray(from, from + long).reduce((all, value) => all + value ** 2, sum),
+        0,
+      ),
+    );
+  }
+  const gain = (loudness * rate ** 0.25) / most ** 0.25;
+  return ears.map((ear) => {
+    const played = new Float32Array(Math.max(1, total + late));
     for (let i = Math.max(0, -late); i < total; i++) {
-      const k = Math.floor(i / long),
-        gain = joints[k] + (i / long - k) * (joints[k + 1] - joints[k]);
       // The last second fades out.
-      into[i + late] = Math.min(1, (total - i) / rate) * gain * ears[ear][i];
+      played[i + late] = Math.min(1, (total - i) / rate) * gain * ear[i];
     }
-  });
-  return played;
+    return played;
+  }) as unknown as readonly [Float32Array<ArrayBuffer>, Float32Array<ArrayBuffer>];
 }

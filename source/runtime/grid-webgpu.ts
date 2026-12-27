@@ -64,6 +64,7 @@ import { waveSolver } from './grid-solvers/wave';
 import { createHeatPumpAdapter, type HeatPumpPicture } from './heat-pump-grid';
 import { magnetTableBytes } from './magnet-table';
 import { createPipelineCache, programCacheLimit, type PipelineCache } from './pipeline-cache';
+import { withStorm, type StormPicture } from './storm-grid';
 import type { WebGpuContext } from './webgpu-context';
 
 /** What the GPU needs of a solver; the document meaning is its row in `model/grid-field.ts`. */
@@ -206,7 +207,8 @@ export type GridSolverRecord = Readonly<{
   }>;
   /**
    * The poke's items for the poke entry, four floats each, from its centre in cells and the stir's velocity in world
-   * units per scene second in the grid's own frame when the poke has one. The uniform holds at most 64 items.
+   * units per scene second in the grid's own frame when the poke has one. The uniform holds at most 64 items, or
+   * `pokeItems`.
    */
   poke(
     definition: GridDefinition,
@@ -214,6 +216,7 @@ export type GridSolverRecord = Readonly<{
     amplitude: number,
     velocity?: Readonly<{ x: number; y: number }>,
   ): readonly number[];
+  pokeItems?: number;
   /** Scene seconds after a Restart before the first slice. */
   hold?(definition: GridDefinition): number;
   /**
@@ -334,6 +337,8 @@ export type GridPoke = Readonly<{
   velocity?: Readonly<{ x: number; y: number }>;
   /** The hand on the thing a grid lets it hold: true takes it here, false lets go. */
   holds?: boolean;
+  /** What the solver's `poke` would give, where the caller has made it. */
+  items?: readonly number[];
 }>;
 
 /** An emitter of the grid's bound `emitters` group, at its world pose now. */
@@ -402,8 +407,8 @@ export type GridAdapter = {
   readonly crank: CrankState | undefined;
   /** Scene seconds since its Restart. */
   readonly since: number;
-  /** The latest drop that fell by itself: x from the grid's middle, the scene seconds since then and which one it was. */
-  readonly struck: Readonly<{ x: number; age: number; count: number }> | undefined;
+  /** The strikes of a valley under thunderclouds. */
+  readonly storm?: StormPicture;
   /** The speed the state has been brought to, for a solver that does so. */
   readonly cruise: number | undefined;
   /** The sheet of nuclei, for a solver that runs one. */
@@ -510,8 +515,7 @@ const shapeBytes = 16,
   fillOffset = shapeBytes + 32,
   paramBytes = fillOffset + 48,
   resampleBytes = 80,
-  maxPokes = 64,
-  pokeBytes = 16 + maxPokes * 16,
+  pokeRoom = ({ pokeItems = 64 }: GridSolverRecord) => 16 + pokeItems * 16,
   // Header, then one 64-byte record per emitter version in force: its newest and the one it cross-fades from. The
   // buffer is sized to the records and grows with them.
   sourceHeader = 16,
@@ -974,7 +978,7 @@ async function buildSolverSet(context: WebGpuContext, solverId: NodeSolver) {
       bind.uniform(0, 'compute', { minBindingSize: paramBytes }),
       bind.storage(1, 'compute', { minBindingSize: 4 }),
       bind.storage(2, 'compute', { minBindingSize: 4 }),
-      bind.uniform(3, 'compute', { minBindingSize: pokeBytes }),
+      bind.uniform(3, 'compute', { minBindingSize: pokeRoom(solver) }),
       bind.readonlyStorage(4, 'compute', { minBindingSize: 4 }),
       bind.storage(5, 'compute', { minBindingSize: 4 }),
       bind.storage(6, 'compute', { minBindingSize: 4 }),
@@ -1233,7 +1237,7 @@ export async function createGridAdapter(
       ['storage', 'copy_dst'],
     );
   const params = buffer(paramBytes, ['uniform', 'copy_dst']),
-    pokeBuffer = buffer(pokeBytes, ['uniform', 'copy_dst']),
+    pokeBuffer = buffer(pokeRoom(solver), ['uniform', 'copy_dst']),
     outputUniform = buffer(outputBytes, ['uniform', 'copy_dst']),
     resampleUniform = buffer(resampleBytes, ['uniform', 'copy_dst']),
     status = buffer(4, ['storage', 'copy_src', 'copy_dst']),
@@ -1562,7 +1566,6 @@ export async function createGridAdapter(
   let setOff: number | undefined;
   let dripping: number | undefined = 0,
     sinceRestart = 0,
-    struck: { x: number; at: number; count: number } | undefined,
     lastBeat = { at: -Infinity, items: '' },
     flown = 0;
   // What the last advance read, and what it read before the hand moved things that no slice has seen yet.
@@ -2036,23 +2039,26 @@ export async function createGridAdapter(
           chain.fire((a * x + b * y + c + 0.5) / size, (d * x + e * y + f + 0.5) / size),
         );
     }
-    const items = pokes.map((item) =>
-      solver.poke(
-        current.grid,
-        { x: a * item.x + b * item.y + c + band, y: d * item.x + e * item.y + f + band },
-        item.amplitude,
-        // World to the grid's frame: the linear part of the cell map in cells per second, over the nodes per unit.
-        item.velocity && {
-          x: (a * item.velocity.x + b * item.velocity.y) / size,
-          y: (d * item.velocity.x + e * item.velocity.y) / size,
-        },
+    const items = pokes.map(
+        (item) =>
+          item.items ??
+          solver.poke(
+            current.grid,
+            { x: a * item.x + b * item.y + c + band, y: d * item.x + e * item.y + f + band },
+            item.amplitude,
+            // World to the grid's frame: the linear part of the cell map in cells per second, over the nodes per unit.
+            item.velocity && {
+              x: (a * item.velocity.x + b * item.velocity.y) / size,
+              y: (d * item.velocity.x + e * item.velocity.y) / size,
+            },
+          ),
       ),
-    );
+      { pokeItems = 64 } = solver;
     if (
       [...(restarting ? [] : pending), ...items].reduce((count, item) => count + item.length / 4, 0) >
-      maxPokes
+      pokeItems
     ) {
-      throw Error(`A grid takes at most ${maxPokes} poke items a frame (a fluid poke is two)`);
+      throw Error(`A grid takes at most ${pokeItems} poke items a frame (a fluid poke is two)`);
     }
     return () => {
       dripping = undefined;
@@ -2060,7 +2066,7 @@ export async function createGridAdapter(
       watch?.arm();
     };
   };
-  return {
+  const adapter: GridAdapter = {
     id: node.id,
     get definition() {
       return current.grid;
@@ -2082,9 +2088,6 @@ export async function createGridAdapter(
     },
     get crank() {
       return crank;
-    },
-    get struck() {
-      return struck && { x: struck.x, age: sinceRestart - struck.at, count: struck.count };
     },
     get since() {
       return sinceRestart;
@@ -2302,7 +2305,6 @@ export async function createGridAdapter(
       pending = [];
       dripping = 0;
       sinceRestart = 0;
-      struck = undefined;
       lastBeat = { at: -Infinity, items: '' };
       flown = 0;
       uploaded = 'spent';
@@ -2350,7 +2352,6 @@ export async function createGridAdapter(
       if (solver.drops && dripping !== undefined && !halted) {
         const { size, extent } = current.grid;
         for (const { x, y, amplitude } of solver.drops(current.grid, dripping, dripping + seconds)) {
-          struck = { x, at: dripping, count: (struck?.count ?? 0) + 1 };
           pending.push(
             solver.poke(
               current.grid,
@@ -2564,7 +2565,7 @@ export async function createGridAdapter(
       }
       if (pending.length || uploaded === 'spent') {
         const items = pending.flat(),
-          words = new ArrayBuffer(pokeBytes);
+          words = new ArrayBuffer(pokeRoom(solver));
         new Uint32Array(words, 0, 1)[0] = items.length / 4;
         new Float32Array(words, 16).set(items);
         gpu.queue.writeBuffer(pokeBuffer.gpu, 0, words);
@@ -2846,4 +2847,5 @@ export async function createGridAdapter(
       });
     },
   };
+  return node.grid.solver === 'sound' ? withStorm(adapter) : adapter;
 }

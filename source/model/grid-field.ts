@@ -865,9 +865,9 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       // σ of the pulse across the bolt, in world units: 7 m, so that its waves are about 30 m long (11 Hz).
       { key: 'dropWidth', label: 'Pulse width', min: 0.002, max: 0.05, initial: 0.0035 },
       { key: 'bandWidth', label: 'Band width', min: 0.5, max: 4, initial: 1.5 },
-      // World units from the grid's middle down to the flat ground, and right to where the bolt strikes by itself.
+      // World units from the grid's middle down to the flat ground; whether a storm strikes by itself.
       { key: 'ground', label: 'Ground', min: -5, max: 5, initial: 0.49 },
-      { key: 'strikeX', label: 'Strike', min: -5, max: 5, initial: 0 },
+      { key: 'storm', label: 'Storm', min: 0, max: 1, integer: true, initial: 0 },
     ],
     // Rock where the input, a depth in world units, exceeds the level; the solver breaks its slopes into cliffs.
     roles: [
@@ -878,7 +878,7 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       },
     ],
     outputs: [{ selection: { output: 'value' }, label: 'Pressure', units: 'dimensionless' }],
-    instruments: 5,
+    instruments: 6,
     edges: ['open'],
     longestWavelength: (definition) => waveDropWavelength * definition.params.dropWidth,
   },

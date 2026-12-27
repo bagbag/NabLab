@@ -93,6 +93,7 @@ const click = (x, y) => (page) => page.mouse.click(size.width * x, size.height *
 const starts = {
   'city-collapse': click(0.42, 0.62),
   'city-ground': click(0.5, 0.8),
+  'thunder-valley': click(0.42, 0.5),
   'grid-gas-box': press('Gate shut'),
   'grid-elastic-earthquake': press('Earthquake'),
   'grid-elastic-earth': press('Earthquake'),

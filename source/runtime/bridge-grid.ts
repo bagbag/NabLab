@@ -100,7 +100,6 @@ export function createBridgeAdapter(context: WebGpuContext, node: GridFieldObjec
       return time;
     },
     crank: undefined,
-    struck: undefined,
     cruise: undefined,
     flown: 0,
     chain: undefined,

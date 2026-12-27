@@ -1,8 +1,18 @@
-import { heardThunder, soundRate, thunder } from '../model/thunder';
-import type { ThunderPlaces } from '../model/thunder-scene';
+import { quietNight } from '../model/outdoors';
+import { heardThunder, rolling, soundRate, thunder } from '../model/thunder';
+import type { SoundAnswer, SoundJob } from './scene-sound';
 
-/** Works a strike out beside the page, which draws on meanwhile. */
-self.onmessage = ({ data }: MessageEvent<ThunderPlaces>) => {
-  const ears = heardThunder(thunder(data, soundRate), soundRate);
-  self.postMessage(ears, { transfer: ears.map(({ buffer }) => buffer) });
+function answer(ears: SoundAnswer['ears'], whole: boolean) {
+  self.postMessage({ ears, whole } satisfies SoundAnswer, { transfer: ears.map(({ buffer }) => buffer) });
+}
+
+/** Works a sound out beside the page, which draws on meanwhile. */
+self.onmessage = ({ data: { of, soon } }: MessageEvent<SoundJob>) => {
+  if (of.kind === 'night') {
+    answer(quietNight(soundRate), true);
+  } else {
+    // A strike close by is heard within a third of a second, its echoes later.
+    const heard = thunder(of.places, soundRate, soon);
+    answer(heardThunder(soon ? heard : rolling(heard, of.places, soundRate), soundRate), !soon);
+  }
 };

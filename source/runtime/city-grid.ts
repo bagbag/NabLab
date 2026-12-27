@@ -762,7 +762,6 @@ export async function createCityAdapter(
       return since;
     },
     crank: undefined,
-    struck: undefined,
     cruise: undefined,
     flown: 0,
     chain: undefined,

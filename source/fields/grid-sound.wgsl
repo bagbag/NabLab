@@ -2,7 +2,9 @@
 // a cell's side to rock, so a front comes back with its sign and a listener on the ground hears it. Every difference
 // over such a side is 0, in the corrections too, which keeps the operator symmetric and the step stable.
 // `kept` (the runtime's accumulator, which Restart clears) holds what a strike takes with it: plane 0 the latest change
-// of pressure, which fades; from the flash on, plane 1 the land's depth in metres and plane 2 how close the bolt is. So a thing dragged during the thunder waits for the next strike.
+// of pressure, which fades; plane 1 the land's depth in metres as the last flash found it, so a thing dragged during the
+// thunder waits for the next strike; plane 2 how far four bolts are, and plane 3 what the nearest piece of each is, both
+// in six bits a bolt.
 // Composed after grid-common.wgsl; runtime/grid-solvers/sound.ts.
 
 struct Sound {
@@ -21,7 +23,10 @@ struct GridPokes {
   pad0: u32,
   pad1: u32,
   pad2: u32,
-  items: array<vec4f, 64>, // x: metres from the picture's middle to the bolt's foot
+  // `strikeItems` in runtime/storm-grid.ts. First what they do (0 pushes the air, 1 the same at a flash, 2 marks the bolt),
+  // the bolt's place among the four and the number of groups. A group is the box around its 8 pieces, then for each its two
+  // ends in metres from the picture's middle and above the ground, its push, its light and when it lights.
+  items: array<vec4f, 4095>,
 }
 @group(0) @binding(0) var<uniform> sound: Sound;
 @group(0) @binding(1) var<storage, read_write> current: array<f32>;
@@ -135,50 +140,105 @@ fn sound_step(@builtin(global_invocation_id) id: vec3u) {
   }
 }
 
-// The flash: what is left of older thunder goes, the land is taken as it stands, and the whole bolt pushes at once, a pulse
-// across it whose mean is 0, as a real one's is. In waves this long a stroke's strength goes with its energy: a thin
-// branch's shorter pulse lies mostly above what the cells carry.
+const SOUND_METRES = 2000.0; // in a world unit
+
+fn sound_mark(plane: u32, index: u32, slot: u32, bits: u32) {
+  let at = plane * sound_count() + index;
+  kept[at] = f32((u32(kept[at]) & ~(63u << (6u * slot))) | (bits << (6u * slot)));
+}
+
+// A strike, added to the thunder that still runs. Its bolt pushes a pulse across every piece whose mean is 0, as a real
+// one's is. In waves this long a piece's strength goes with its energy: a thin branch's shorter pulse lies mostly above
+// what the cells carry.
+var<workgroup> close: array<u32, 256>;
+var<workgroup> closes: u32;
+
 @compute @workgroup_size(8, 8)
-fn sound_poke(@builtin(global_invocation_id) id: vec3u) {
+fn sound_poke(
+  @builtin(global_invocation_id) id: vec3u,
+  @builtin(workgroup_id) tile: vec3u,
+  @builtin(local_invocation_index) own: u32,
+) {
+  let head = pokes.items[0];
+  let marks = head.x > 1.5;
+  let sigma = sound.width * sound.metres;
+  let reach = select(5.0 * sigma, 60.0, marks);
+  // Which groups come near these 64 cells: few of some hundred do.
+  if (own == 0u) {
+    let a = sound_place(vec2f(8u * tile.xy));
+    let b = sound_place(vec2f(8u * tile.xy + 7u));
+    var n = 0u;
+    for (var g = 0u; g < u32(head.z); g++) {
+      let box = pokes.items[1u + 17u * g];
+      if (all(max(a, b) >= box.xy - reach) && all(min(a, b) <= box.zw + reach)) {
+        close[n] = g;
+        n++;
+      }
+    }
+    closes = n;
+  }
+  let near = workgroupUniformLoad(&closes);
   if (any(id.xy >= sound.shape.nodes)) {
     return;
   }
   let index = id.y * sound.shape.nodes.x + id.x;
   let count = sound_count();
-  let place = sound_place(vec2f(id.xy));
-  let depth = medium[index] * SOUND_METRES - sound_carve(place.x, place.y);
-  let at = place - vec2f(pokes.items[pokes.count - 1u].x, 0.0);
-  let sigma = sound.width * sound.metres;
+  let at = sound_place(vec2f(id.xy));
   let edge = 0.85 / sigma;
-  var glow = 0.0;
   var pulse = 0.0;
-  if (depth <= 0.0 && all(at > SOUND_BOLT_LOW) && all(at < SOUND_BOLT_HIGH)) {
-    for (var k = 0u; k < SOUND_PIECES; k++) {
-      let piece = sound_bolt[k];
-      let span = distance(piece.xy, piece.zw);
+  var least = 1e9;
+  var far = 60.0;
+  var lit = 0.0;
+  for (var c = 0u; c < near; c++) {
+    let first = 1u + 17u * close[c];
+    for (var k = 0u; k < 8u; k++) {
+      let piece = pokes.items[first + 1u + 2u * k];
+      let more = pokes.items[first + 2u + 2u * k];
+      let span = max(distance(piece.xy, piece.zw), 0.1);
       let along = (piece.zw - piece.xy) / span;
       let off = at - piece.xy;
       let s = dot(off, along);
-      let energy = sound_energy[k];
-      glow = max(glow, sqrt(energy) * (1.0 - length(off - clamp(s, 0.0, span) * along) / 60.0));
+      if (marks) {
+        // Beside a strong piece a weaker one does not show.
+        let away = length(off - clamp(s, 0.0, span) * along);
+        if (away - more.y < least) {
+          least = away - more.y;
+          far = away;
+          lit = 8.0 * more.y + more.z;
+        }
+        continue;
+      }
       let across = (off.x * along.y - off.y * along.x) / sigma;
-      if (energy < 0.05 || abs(across) > 5.0) {
+      if (abs(across) > 5.0) {
         continue;
       }
       // −σ²∇² of a smooth stroke, so the pieces join and hold no wave too short for the grid.
       let start = tanh(clamp(edge * s, -9.0, 9.0));
       let end = tanh(clamp(edge * (span - s), -9.0, 9.0));
       let bend = start * (1.0 - start * start) + end * (1.0 - end * end);
-      pulse += energy * exp(-across * across / 2.0) *
+      pulse += more.x * exp(-across * across / 2.0) *
         (0.5 * (start + end) * (1.0 - across * across) + 0.7225 * bend);
     }
   }
-  current[index] = pulse;
-  previous[index] = pulse;
-  third[index] = pulse;
-  kept[index] = 0.0;
-  kept[count + index] = depth;
-  kept[2u * count + index] = max(glow, 0.0);
+  if (marks) {
+    let slot = u32(head.y);
+    // Finer close by; 63 is out of reach.
+    sound_mark(2u, index, slot, select(63u, u32(round(62.0 * sqrt(far / 60.0))), far < 60.0));
+    sound_mark(3u, index, slot, u32(lit));
+    return;
+  }
+  if (head.x > 0.5) {
+    kept[count + index] = medium[index] * SOUND_METRES - sound_carve(at.x, at.y);
+  }
+  if (kept[count + index] > 0.0) {
+    current[index] = 0.0;
+    previous[index] = 0.0;
+    third[index] = 0.0;
+  } else {
+    current[index] += pulse;
+    previous[index] += pulse;
+    third[index] += pulse;
+  }
 }
 
 struct GridOutput {
@@ -191,7 +251,7 @@ struct GridOutput {
 @group(1) @binding(1) var<storage, read_write> gridOutputs: array<f32>;
 
 // Published over the extent: the pressure; then for the picture (`instruments`) how fast it changes, the latest change,
-// the land as it stands and as the thunder found it, both in metres of depth, and the bolt.
+// the land as it stands and as the thunder found it, both in metres of depth, and the four bolts' two planes.
 @compute @workgroup_size(8, 8)
 fn sound_output(@builtin(global_invocation_id) id: vec3u) {
   let size = sound.shape.nodes - 2u * sound.shape.band;
@@ -212,4 +272,5 @@ fn sound_output(@builtin(global_invocation_id) id: vec3u) {
   gridOutputs[to + 3u * n] = now;
   gridOutputs[to + 4u * n] = kept[count + index];
   gridOutputs[to + 5u * n] = kept[2u * count + index];
+  gridOutputs[to + 6u * n] = kept[3u * count + index];
 }

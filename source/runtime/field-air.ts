@@ -78,12 +78,11 @@ export async function createFieldAir(
   const uniform = bind.uniform(8, 'fragment', { minBindingSize: uniformBytes }),
     texture = (binding: number) => bind.texture(binding, 'fragment', { sampleType: 'float' }),
     sampler = bind.sampler(11, 'fragment', { type: 'filtering' }),
-    wordsLayout = createBindGroupLayout(shared.device, {
-      entries: [uniform, bind.readonlyStorage(9, 'fragment', { minBindingSize: 4 })],
-    }),
+    words = bind.readonlyStorage(9, 'fragment', { minBindingSize: 4 }),
+    wordsLayout = createBindGroupLayout(shared.device, { entries: [uniform, words] }),
     stateLayout = createBindGroupLayout(shared.device, { entries: [uniform, texture(10), sampler] }),
     layout = createBindGroupLayout(shared.device, {
-      entries: [uniform, texture(10), sampler, texture(12), texture(13)],
+      entries: [uniform, words, texture(10), sampler, texture(12), texture(13)],
     });
   const bilinear = createSampler(shared.device, { magFilter: 'linear', minFilter: 'linear' });
   const module = shared.device.createShader(`${viewWgsl}\n${airWgsl}\n${wgsl}`).gpu;
@@ -126,6 +125,7 @@ export async function createFieldAir(
   };
   const own = { binding: 8, resource: { buffer: params.gpu } };
   type Kept = Readonly<{
+    outputs: GPUBuffer;
     state: Texture;
     backdrop: Texture;
     light: Texture;
@@ -176,6 +176,7 @@ export async function createFieldAir(
         };
       }
       const next = {
+        outputs,
         state: sized(kept?.state, [x[3], y[3]]),
         backdrop: sized(kept?.backdrop, backdropDraw ? half : [1, 1]),
         light: sized(kept?.light, lit),
@@ -183,7 +184,8 @@ export async function createFieldAir(
         air: sized(kept?.air, airDraw ? half : [1, 1]),
       };
       if (
-        next.state !== kept?.state ||
+        outputs !== kept?.outputs ||
+        next.state !== kept.state ||
         next.backdrop !== kept.backdrop ||
         next.light !== kept.light ||
         next.soft !== kept.soft ||
@@ -196,7 +198,14 @@ export async function createFieldAir(
           before = (behind: Texture) =>
             gpu.createBindGroup({
               layout,
-              entries: [own, image(10, next.state), linear, image(12, behind), image(13, next.soft)],
+              entries: [
+                own,
+                { binding: 9, resource: { buffer: outputs } },
+                image(10, next.state),
+                linear,
+                image(12, behind),
+                image(13, next.soft),
+              ],
             });
         kept = {
           ...next,

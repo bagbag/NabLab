@@ -492,6 +492,7 @@ export function CanvasStage({
   const circuit = wipe ? undefined : shownCircuit(presentationObjects?.enabled.get(shownView.subject.object));
   const bowl = wipe ? undefined : stirredBowl(presentationObjects?.enabled.get(shownView.subject.object));
   const shownNode = wipe ? undefined : presentationObjects?.enabled.get(shownView.subject.object),
+    valley = shownNode?.kind === 'grid' && shownNode.grid.solver === 'sound',
     air =
       shownNode?.kind === 'grid' && (airKind(shownNode.appearance) || shownNode.grid.solver === 'gas')
         ? shownNode
@@ -2114,15 +2115,18 @@ export function CanvasStage({
             controller.selectObject(active.marker, { extend: true });
           }
         } else if (active.kind === 'press') {
-          const clicked = active.climb ?? active.grab;
-          if (clicked) {
+          const clicked = active.climb ?? active.grab,
+            world = point(event.clientX, event.clientY);
+          if (valley && controller.dropByClick(surface, [world.x, world.y])) {
+            // Lightning strikes a mountain and the house too.
+          } else if (clicked) {
             controller.selectObject(clicked);
             setOffQuake(clicked);
           }
         } else if (active.kind === 'pan' && active.click) {
           const world = viewCssToWorld(active.view, active.css);
-          if (city && controller.dropByClick(surface, [world.x, world.y])) {
-            // A click among the buildings sets off a charge.
+          if ((city || valley) && controller.dropByClick(surface, [world.x, world.y])) {
+            // A click among the buildings sets off a charge, one in the valley a strike.
           } else if (active.click.id) {
             controller.selectObject(active.click.id);
           } else {

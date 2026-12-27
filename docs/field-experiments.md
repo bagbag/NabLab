@@ -1437,10 +1437,17 @@ value. There is no registry, plugin or general framework.
   `fields/grid-sound.wgsl`): sound over land in true time, 343 m in a second and 2 km a world unit.
   - The scheme is the wave row's 4-4 one, but rock is hard: no difference is taken over a cell's side to rock,
     so an echo keeps its sign and a listener on the ground hears it. The wave row's walls hold the wave at 0.
-  - It strikes by itself 0.6 s after a Restart and every 24 s: the whole bolt (`model/thunder-bolt.ts`, grown
-    by the Lightning strike scene's rule) pushes at once with a pulse whose mean is 0. That hides most of the
-    wake that sound has in a plane and not in space. Its waves are about 30 m long (11 Hz) on cells of 2 m. A
-    branch pushes by its energy.
+  - Nothing strikes by itself, unless the switch Storm is on. A click sends a strike there
+    (`runtime/storm-grid.ts`): under 1300 m the bolt comes out of the cloud, passes through the clicked point
+    and ends at the land, above it the flash stays in the clouds. Bolts grow by the Lightning strike scene's
+    rule in a worker (`model/bolt.ts`), a few ahead; `model/strike.ts` brings them to their place and adds the
+    channels in the cloud, the strokes and short sparks from the ground. A flash hits 1.6 places on average,
+    and strokes follow each other after some 60 ms. "Same strike again" repeats all of it.
+  - All strikes push the one air: a strike adds its pulse and stops nothing. The picture shows four bolts at
+    once, one more replaces the oldest; eight sound at once.
+  - The whole bolt pushes at once with a pulse whose mean is 0. That hides most of the wake that sound has in
+    a plane and not in space. Its waves are about 30 m long (11 Hz) on cells of 2 m. A branch pushes by its
+    energy. Clouds lie inside the grid, so their fronts start along the whole channel too.
   - The land is taken at the flash, cliffs included, so a thing dragged during the thunder waits for the next.
     The cliffs are drawn into smooth slopes by `carve` (`model/thunder-scene.ts`), which the shader repeats: a
     slope under 45° would throw every front up into the sky.
@@ -1451,19 +1458,28 @@ value. There is no registry, plugin or general framework.
     way to the house, straight, off one 12 m patch of rock, and off two of them on different slopes. The
     patches come from `landOutline`. Rock scatters 80% of the sound by the cosine; as the picture is flat, a
     mountain is taken as an endless ridge, whose whole echo comes in the picture's plane. That fixes the
-    echoes' strength without a free number. They are weaker against the direct sound than in the picture,
-    since sound in space thins out faster than in a plane. Left out: branches under a tenth of the stroke's
-    energy, whose fronts are too faint to see, the ground's mirror, wind, and the channels in the cloud.
-  - `heardThunder` halves every difference in level in decibels. Without it a strike beside the house is about
-    80 dB louder than one behind a mountain.
-  - `app/scene-sound.ts` owns the page's sound for every scene that reports a `hearing`: the switch and the
-    volume (kept as `nablab:sound`, on until switched off), the worker that works a strike out ahead, and the
-    limit of 0.8 at the end. The shown frame is the clock: the sound runs like a tape at the picture's own
+    echoes' strength without a free number. Left out: echoes of thin branches, the ground's mirror, and wind.
+  - Turbulence takes the roughness out: eddies of a metre smear every arrival over some milliseconds. Their
+    size and strength are from memory, not confirmed. Ground, trees and houses around the listener spread it
+    once more. Both use new chances for every 0.17 s: the same ones all along gave the thunder one colour, and
+    so did pulses of one length, which sounded like a tin can.
+  - `rolling` adds what the country beyond the picture sends back (`distantEchoes` in `model/outdoors.ts`).
+  - `heardThunder` gives a strike one gain, which halves the differences between strikes in decibels. Without
+    it a strike beside the house is about 80 dB louder than one behind a mountain. Within a strike nothing is
+    evened out.
+  - Against 27 recordings, thunder beside the house fades too fast from 1 to 4 s, and its two ears differ too
+    much between 300 and 1000 Hz.
+  - `app/scene-sound.ts` owns the page's sound for every scene that reports a `hearing`
+    (`model/scene-hearing.ts`): a list of sounds, each with its start in scene time and the recipe it is
+    worked out from (`app/sound-worker.ts`), first its beginning and then all of it. It adds a quiet night
+    (`model/outdoors.ts`), and has the switch, the volume (kept as `nablab:sound`, on until switched off) and
+    the limit of 0.8 at the end. The shown frame is the clock: a sound runs like a tape at the picture's own
     pace, so ½× sounds slower and an octave deeper, over 4× is silent, and it fades 0.3 s after the last new
     frame.
-  - Scene `thunder-valley`. Tests: `source/test/thunder-scene.test.ts`, `source/test/thunder.test.ts` (when
-    the sound arrives), `source/test/browser/scene-sound.test.ts` (the limit) and
-    `source/test/browser/grid-sound.test.ts` (an echo from a cliff against geometry).
+  - Scene `thunder-valley`. Tests: `source/test/thunder-scene.test.ts` (where a click's bolt runs),
+    `source/test/thunder.test.ts` (when the sound arrives), `source/test/browser/scene-sound.test.ts` (the
+    limit, two sounds at once) and `source/test/browser/grid-sound.test.ts` (an echo from a cliff against
+    geometry).
 - <a id="elastic-waves"></a>**Elastic waves (fx-ouwcg, ruling fx-84xyk).** The row `elastic`
   (`runtime/grid-solvers/elastic.ts`, `fields/grid-elastic.wgsl`): a solid carries pressure (P) and shear (S)
   waves that colour differently, a surface wave rolls along its free top edge, and a liquid (S speed 0) blocks

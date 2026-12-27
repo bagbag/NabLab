@@ -4,8 +4,9 @@ import type { FieldObjectDefinition, GridFieldObject } from '../model/field-docu
 import type { FieldRef } from '../model/field-output';
 import { tubeLayout, tubeSolution } from '../model/gas-tube-scene';
 import type { ObjectAppearance } from '../model/scene-presentation';
-import { thunderMetres, thunderPlaces, thunderX, type ThunderPlaces } from '../model/thunder-scene';
+import { thunderMetres, thunderX, type Mountain } from '../model/thunder-scene';
 import type { ViewPoint } from '../model/view-transform';
+import { flashOf, leaderSeconds, shownStrikes, type StormPicture } from './storm-grid';
 
 type Four = readonly [number, number, number, number];
 /** The picture a gas shows by its appearance. */
@@ -208,12 +209,11 @@ export function airThings(
   }
 }
 
-/** What a valley's picture shows of the latest strike; `listener` is in metres from the picture's middle. */
+/** What a valley's picture shows of its strikes; `listener` is in metres from the picture's middle. */
 export function thunderPicture(
   { grid: { params, size }, frame }: GridFieldObject,
-  struck: Readonly<{ x: number; age: number }> | undefined,
+  { strikes, since }: Pick<StormPicture, 'strikes' | 'since'>,
   listener: readonly [number, number],
-  heard: readonly [number, number],
 ): Pick<AirPicture, 'things' | 'ground'> {
   const ground = frame.y + params.ground,
     ears = ([x, y]: readonly [number, number]) =>
@@ -221,27 +221,40 @@ export function thunderPicture(
   return {
     ground,
     things: [
-      [frame.x + (struck?.x ?? 0), struck?.age ?? -1, params.speed, thunderMetres],
-      [...ears(heard), ...ears(listener)],
-      [params.dropWidth * size, 0, 0, 0],
+      [params.speed, thunderMetres, params.dropWidth * size, leaderSeconds],
+      [...ears(strikes.at(-1)?.sound.of.places.listener ?? listener), ...ears(listener)],
+      ...Array.from({ length: shownStrikes }, (_, slot) => {
+        const strike = strikes.findLast((one) => one.slot === slot);
+        if (!strike) {
+          return [0, 0, -1, 0] as const;
+        }
+        const age = since - strike.sound.at;
+        return [
+          0.5 + strike.light[0] / thunderMetres,
+          strike.light[1] / thunderMetres,
+          age,
+          flashOf(strike.sound.of.places.strike, age),
+        ] as const;
+      }),
     ],
   };
 }
 
-/** The places of a valley as they stand, for the picture and for the sound. */
+/** Where a valley's mountains and its house stand, in metres right of the picture's middle. */
 export function valleyPlaces(
   grid: GridFieldObject,
   index: ReadonlyMap<string, FieldObjectDefinition>,
   frames: ReadonlyMap<string, CompositionFrame>,
-  strike: number,
-): ThunderPlaces {
-  const mountains = walls(grid, index).flatMap(({ id, appearance }) => {
-      const at = appearance === 'mountain' ? frames.get(id) : undefined;
-      return at ? [{ x: thunderX(at.x), size: at.size }] : [];
-    }),
-    listener = [...index.values()].find(({ appearance }) => appearance === 'listener'),
+): Readonly<{ mountains: readonly Mountain[]; listener: number }> {
+  const listener = [...index.values()].find(({ appearance }) => appearance === 'listener'),
     at = listener && frames.get(listener.id);
-  return thunderPlaces(strike, mountains, at ? thunderX(at.x) : 1e4);
+  return {
+    mountains: walls(grid, index).flatMap(({ id, appearance }) => {
+      const place = appearance === 'mountain' ? frames.get(id) : undefined;
+      return place ? [{ x: thunderX(place.x), size: place.size }] : [];
+    }),
+    listener: at ? thunderX(at.x) : 1e4,
+  };
 }
 
 /** The foremost point of the body in flight; the air comes from the left. */

@@ -146,6 +146,7 @@ import type { ProbePoint } from '../model/scalar-probes';
 import { mutateAmountPercent } from '../model/scalar-remix';
 import { sceneLeads } from '../model/scene-catalog';
 import { convertSceneDefinition } from '../model/scene-document';
+import type { SceneHearing } from '../model/scene-hearing';
 import { planMorph, type MorphShowing, type MorphStep } from '../model/scene-morph';
 import { startEvent } from '../model/scene-play';
 import { copySceneCallout, decorKinds, type DecorKind } from '../model/scene-presentation';
@@ -175,7 +176,6 @@ import {
   type FieldSessionObserveSpec,
   type FieldSessionUpdateTimings,
   type FieldSubmittedView,
-  type SceneHearing,
   type FieldSurfaceId,
   type FieldSessionOutput,
   type FieldSessionWorkspaceResult,
@@ -2191,7 +2191,7 @@ export class MainController {
     }
     return this.rippleTarget(surface)
       ? null
-      : 'Choose an enabled, directly shown Wave value, Water Surface/Depth, Composition, Crystal atoms, or City block.';
+      : 'Choose an enabled, directly shown Wave value, Water Surface/Depth, Composition, Crystal atoms, City block, or stormy valley.';
   }
   /**
    * The views a runtime ripple can land in now, for the tool strip. An edit still waiting for its frame counts as
@@ -2252,6 +2252,7 @@ export class MainController {
     return (
       grid.solver === 'chain' ||
       grid.solver === 'city' ||
+      grid.solver === 'sound' ||
       (grid.solver === 'gas-dynamics' && grid.params.burstPressure > 0)
     );
   }
