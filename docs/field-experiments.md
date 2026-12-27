@@ -1630,9 +1630,14 @@ value. There is no registry, plugin or general framework.
   - The trial before it ran on its own, without that correction, for one fixed state. Two of its limits were
     missed and accepted: a piece's share of gas was off by up to 0.115 (limit 0.10, only the twelfth piece),
     and 7.4% of what the last three pieces held was liquid (limit 5%). In the scene a piece is off by at most
-    0.05 and the last three hold 5.6%, still over the 5%. That is measured with the correction and with the
-    model's gas above the pool, so it is no better trial. As a flooded machine starts, the outlet's piece lags
-    behind the model for some seconds, by up to a third.
+    0.09 and the last three hold less than 1%, measured with the correction and with the model's gas above the
+    pool. What boils by heat is the model's within 1%; beside it the correction adds about 8% of what comes
+    from the valve and takes as much away. As a flooded machine starts, the outlet's piece lags behind the
+    model for some seconds, by up to a third.
+  - The warm coil was tried with the same pool and stays a drawn layer. What turned liquid as a film on the
+    ceiling and as drops that hung, let go and fell in came out right (within 1% of the model, shares within
+    0.104), but not its full end: the liquid packed at the outlet, 70 g where the model has 51, the pipe did
+    not fill to the ceiling, and the correction had to carry 2.7 times as much as came through.
   - The gas from the cold coil's pipe through the compressor to the warm coil's is one set of particles on the
     graphics chip (`fields/compressor-gas.wgsl`, run by `runtime/compressor-gas.ts`), each a few of the loop's
     parcels, as many as give it 40 square units of room. They push each other apart by their pressure

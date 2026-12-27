@@ -242,14 +242,23 @@ fn pool_hold() {
     if (here.z < 2.0) { continue; }
     wet[piece] += 1.0;
     let spot = spot_of(f32(x));
-    if (here.y >= FILM || bubble(spot).state == HOLDS) { spots[spot] += 1.0; continue; }
-    atomicAdd(&counts[bin_of(f32(x))], i32(LATENT * ps.piece[piece].boils / PIECE));
+    if (here.y >= FILM || bubble(spot).state == HOLDS) { spots[spot] += 1.0; }
+  }
+  // Heat for each column of wet floor. Dry floor hands its own to the wet one beside it, and what that cannot take goes upstream.
+  var heat: array<f32, PIECES>;
+  var rest = 0.0;
+  for (var k = i32(PIECES) - 1; k >= 0; k--) {
+    let all = ps.piece[k].boils + rest;
+    heat[k] = all / max(wet[k], PIECE / 3.0);
+    rest = all - heat[k] * wet[k];
+  }
+  for (var x = 0; x < NX; x++) {
+    let here = column(x);
+    if (here.z < 2.0 || here.y >= FILM || bubble(spot_of(f32(x))).state == HOLDS) { continue; }
+    atomicAdd(&counts[bin_of(f32(x))], i32(LATENT * heat[piece_of(f32(x))]));
   }
   for (var k = 0u; k < SPOTS; k++) {
-    let piece = piece_of(spot_x(k));
-    // Dry floor hands its heat to the wet one beside it.
-    let share = min(3.0 / PIECE, 1.0 / max(1.0, wet[piece]));
-    atomicAdd(&counts[HEAT + k], i32(LATENT * ps.piece[piece].boils * share * spots[k]));
+    atomicAdd(&counts[HEAT + k], i32(LATENT * heat[piece_of(spot_x(k))] * spots[k]));
   }
   var upstream = 0.0;
   var wanted = i32(ps.comes);

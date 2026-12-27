@@ -101,8 +101,7 @@ test('the pool keeps to the model’s liquid: boiling, switched off, and as a fl
     dry = 1000 * sum(pump.evaporator().stock.gas.slice(1, 4)),
     late = sum(liquid.slice(-3)) / (sum(liquid.slice(-3)) + dry);
   has.forEach((share, k) => expect(Math.abs(share - should[k])).toBeLessThan(0.1));
-  // The aim was 5 %, and it misses that by a little (docs/field-experiments.md). This holds it where it is.
-  expect(late).toBeLessThan(0.075);
+  expect(late).toBeLessThan(0.05);
   expect(Math.abs(sum(liquid) / sum(settled.model) - 1)).toBeLessThan(0.05);
 
   pump.set({ speed: 0 });

@@ -154,6 +154,8 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
   const kind = new Uint8Array(parcels),
     /** 0 the warm coil, 1 the cold one. */
     side = new Uint8Array(parcels),
+    /** Whether it left the cold coil as liquid. */
+    soaked = new Uint8Array(parcels),
     /** In cells from the compressor's end. */
     place = new Float32Array(parcels),
     /** How high in its layer, or how far across its pipe, 0 to 1, and how fast that changes. */
@@ -816,6 +818,8 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
         // Behind the compressor all gas is in its pipe already.
         place[i] = 1;
       } else if (place[i] < 1 && which === 1) {
+        // Liquid that leaves is seen in the pool, not as a speck of gas.
+        soaked[i] = +(kind[i] === liquid);
         kind[i] = eased;
         hold[i] = easing - (1 - place[i]) * cellWidth * (1 - (2 * easing) / gives);
         continue;
@@ -930,6 +934,9 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
         y[i] = narrow + (high - narrow) * smooth;
         const wayX = Math.max(-40, Math.min(40, trail * (px - before))),
           wayY = Math.max(-10, Math.min(10, trail * (y[i] - old)));
+        if (which && soaked[i]) {
+          continue;
+        }
         for (let n = 0; n < grainsOfGas; n++) {
           const a = (tone[i] * 7919 * (n + 1)) % 1,
             b = (tone[i] * 6007 * (n + 1)) % 1,
