@@ -1,0 +1,30 @@
+.main-explorer .rain-screen {
+  position: absolute;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.main-explorer .rain-screen text {
+  font: 500 14px system-ui;
+  font-variant-numeric: tabular-nums;
+  fill: #b3c4cd;
+}
+
+.main-explorer .rain-screen .title {
+  font-size: 17px;
+  font-weight: 600;
+  fill: #fff;
+}
+
+.main-explorer .rain-screen .ring {
+  font-size: 13px;
+  fill: #b3c4cd;
+  stroke: rgb(5 10 16 / 80%);
+  stroke-width: 3px;
+  paint-order: stroke;
+}
+
+.main-explorer .rain-screen .empty {
+  font-size: 15px;
+  fill: #dbe6ec;
+}

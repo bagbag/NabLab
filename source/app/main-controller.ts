@@ -144,6 +144,8 @@ import { createPaintedPattern, resamplePaintedProducer } from '../model/painted-
 import { kindOf, typeOf } from '../model/quantity';
 import { quantumSetupOverview } from '../model/quantum-setup-preset';
 import { radarAim, radarScreen } from '../model/radar-scene';
+import { rainScreen } from '../model/rain';
+import { addShower } from '../model/rain-scene';
 import { scalarObjectDefaults } from '../model/scalar-document';
 import type { ProbePoint } from '../model/scalar-probes';
 import { mutateAmountPercent } from '../model/scalar-remix';
@@ -609,7 +611,9 @@ function openingView(document: FieldDocument, { camera }: MainWorkspace): Openin
     // The two gauges of a gas stand on its box.
     const gauges = node.grid.solver === 'gas' && node.appearance === 'gas-box' ? 0.2 * frame.size : 0,
       // A radar's screen stands beside its air.
-      screen = node.appearance === 'radar-range' ? radarScreen * frame.size : 0;
+      screen =
+        (node.appearance === 'radar-range' ? radarScreen : node.appearance === 'weather' ? rainScreen : 0) *
+        frame.size;
     return [
       {
         left: frame.x - width,
@@ -2346,6 +2350,7 @@ export class MainController {
       grid.solver === 'glass' ||
       grid.solver === 'sound' ||
       grid.solver === 'radar' ||
+      grid.solver === 'rain' ||
       (grid.solver === 'gas-dynamics' && grid.params.burstPressure > 0)
     );
   }
@@ -2378,7 +2383,31 @@ export class MainController {
     if (target?.node.grid.solver === 'radar') {
       return this.aimRadar(target.node, point);
     }
+    if (target?.node.grid.solver === 'rain') {
+      return this.makeShower(target.node, point);
+    }
     return !!target && this.takesClicks(target.node) && this.dropRipple(surface, point);
+  }
+  /** Lets it rain at `point`, where the radar can see. */
+  private makeShower({ frame, grid }: GridFieldObject, [x, y]: ProbePoint): boolean {
+    const showers = findEnabledFieldObject(
+      this.acceptedView.document.root,
+      grid.inputs.showers?.object ?? '',
+    )?.node;
+    if (
+      this.replacementPending.value ||
+      showers?.kind !== 'group' ||
+      Math.hypot(x - frame.x, y - frame.y) > frame.size / 2
+    ) {
+      return false;
+    }
+    this.queueStructuralEdit(
+      addShower(showers, this.worldToGroupFrame(showers.id, { x, y }), this.allocateStructuralId('source')),
+      'Shower',
+    ).catch((error: unknown) => {
+      this.error.value = error instanceof Error ? error.message : String(error);
+    });
+    return true;
   }
   /** Turns a radar's beam towards `point` and sends a pulse there; a sweep ends with that. */
   private aimRadar({ id, frame, grid }: GridFieldObject, [x, y]: ProbePoint): boolean {

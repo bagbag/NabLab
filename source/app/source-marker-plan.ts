@@ -345,9 +345,16 @@ export function planSourceMarkers(
   for (const node of objects?.enabled.values() ?? []) {
     if (
       node.kind === 'grid' &&
-      ['nuclei-sheet', 'city-block', 'bridge', 'cooling-circuit', 'towers', 'sand', 'glass-pane'].includes(
-        node.appearance ?? '',
-      )
+      [
+        'nuclei-sheet',
+        'city-block',
+        'bridge',
+        'cooling-circuit',
+        'towers',
+        'sand',
+        'glass-pane',
+        'weather',
+      ].includes(node.appearance ?? '')
     ) {
       pictured.add(node.id);
     }
@@ -360,6 +367,9 @@ export function planSourceMarkers(
       node.appearance === 'radar-range'
     ) {
       pictured.add(node.id);
+    }
+    if (node.kind === 'grid' && node.appearance === 'weather') {
+      pictured.add(node.grid.inputs.showers?.object ?? '');
     }
     if (node.kind === 'grid' && (node.appearance === 'storm-valley' || node.appearance === 'radar-range')) {
       pictured.add(node.grid.inputs.walls?.object ?? '');

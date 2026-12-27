@@ -1,0 +1,126 @@
+import type { Look } from '../looks';
+import type { FieldGroupDefinition, FieldObjectDefinition, GridFieldObject } from './field-document';
+import type { FieldEditOperation } from './field-edits';
+import { defaultGridDefinition } from './grid-field';
+import { mostShowers, rainKm, rainScreen } from './rain';
+import { scalarObjectDefaults } from './scalar-document';
+import type { ScenePlay } from './scene-play';
+
+export type RainSceneId = 'weather-radar';
+
+/** A shower at a place among the others, by its size in km. */
+export function shower(
+  id: string,
+  { x, y }: Readonly<{ x: number; y: number }>,
+  wide = 6,
+  share = 1,
+): FieldObjectDefinition {
+  return {
+    ...scalarObjectDefaults(id),
+    name: 'Shower',
+    frame: { x, y, size: wide / rainKm, rotation: 0 },
+    motion: { mode: 'still' },
+    kind: 'field',
+    gain: share,
+    offset: 0,
+    producer: { kind: 'shape', shape: 'circle' },
+  };
+}
+const at = (right: number, down: number) => ({ x: 0.5 + right / rainKm, y: 0.5 + down / rainKm });
+
+/** A new shower at a place in the group; the oldest goes once there are as many as the radar takes. */
+export function addShower(
+  group: FieldGroupDefinition,
+  place: Readonly<{ x: number; y: number }>,
+  id: string,
+): readonly FieldEditOperation[] {
+  return [
+    ...group.children
+      .slice(0, Math.max(0, group.children.length + 1 - mostShowers))
+      .map(({ id: target }): FieldEditOperation => ({ kind: 'remove-object', target })),
+    { kind: 'insert-object', parent: group.id, object: shower(id, place) },
+  ];
+}
+
+/** An invented land with a weather radar in its middle and a little rain in the distance. */
+export function rainScene(): Readonly<{
+  grid: GridFieldObject;
+  others: readonly FieldObjectDefinition[];
+  look: Look;
+  camera: Readonly<{ x: number; y: number; zoom: number }>;
+}> {
+  const showers: FieldGroupDefinition = {
+    ...scalarObjectDefaults('showers'),
+    name: 'Showers',
+    frame: { x: 0.5, y: 0.5, size: 1, rotation: 0 },
+    // The air carries all showers alike, so one that hides another goes on hiding it. It turns back after 60 km.
+    motion: { mode: 'drift' },
+    initialVelocity: { x: 0.2 / rainKm, y: 0.05 / rainKm },
+    domain: { x: 0.5, y: 0.5, size: 3, rotation: 0 },
+    kind: 'group',
+    aggregate: {
+      kind: 'scalar',
+      method: 'union',
+      units: 'world',
+      gain: 1,
+      offset: 0,
+      blend: { width: 0, profile: 'circular' },
+    },
+    memberMotion: { mode: 'still' },
+    children: [shower('shower-north', at(-16, -40), 9, 0.3), shower('shower-south', at(24, 40), 7, 0.5)],
+  };
+  return {
+    others: [showers],
+    grid: {
+      ...scalarObjectDefaults('weather-radar-grid'),
+      name: 'Land',
+      appearance: 'weather',
+      frame: { x: 0.5, y: 0.5, size: 1, rotation: 0 },
+      motion: { mode: 'still' },
+      kind: 'grid',
+      grid: {
+        ...defaultGridDefinition('rain'),
+        size: 256,
+        extent: { width: 1, height: 1 },
+        inputs: { showers: { object: showers.id, mapping: {} } },
+      },
+    },
+    look: { layers: [], frame: { objects: 'skins' } },
+    camera: { x: 0.5 + rainScreen / 2, y: 0.5, zoom: 0.8 },
+  };
+}
+
+export const rainSceneCatalogue = [
+  {
+    id: 'weather-radar',
+    name: 'Weather radar',
+    group: 'Wave grid',
+    description:
+      'A radar measures rain from far away: every drop throws a little of its pulse back. On the left is the land with what really falls, on the right what the radar makes of the echoes, and it knows nothing else. The echo is the sum of the waves of tens of thousands of drops, each with its true distance, and each stands for very many. So the mistakes of real rain maps come about by themselves: heavy rain weakens the beam and hides what lies behind it, hills shine as if it rained there and block the view, and drops twice as wide echo 64 times as strongly, so that a few large ones look like a downpour. Longer waves pass through rain more easily, but hail shines brighter in them. The land is 120 km wide. The pulses are shown some 6000 times slower than they are, and the clouds drift ten times faster.',
+    tryThis: 'Click on the land to make it rain, then turn the beam. Drag one shower behind another.',
+    play: {
+      events: [{ buttons: [{ label: 'Turn the beam', event: 'turn' }] }],
+      sliders: [
+        {
+          label: 'Rain',
+          role: '@grid.params.amount',
+          range: [2, 100],
+          scale: 'log',
+          unit: ' mm/h',
+        },
+        { label: 'Drops', role: '@grid.params.wide', range: [0.6, 2], ends: ['small', 'large'] },
+        { label: 'Hail', role: '@grid.params.hail', range: [0, 1], ends: ['none', 'much'] },
+      ],
+      choices: [
+        {
+          label: 'Wave',
+          role: '@grid.params.wave',
+          options: [
+            { label: '3 cm', value: 0 },
+            { label: '5 cm', value: 1 },
+          ],
+        },
+      ],
+    } satisfies ScenePlay,
+  },
+] as const;

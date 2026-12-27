@@ -2863,6 +2863,23 @@
       ],
       "compare": []
     },
+    "rain": {
+      "label": "Weather radar",
+      "matches": ["grid:rain"],
+      "fallback": "scalar",
+      "views": [
+        {
+          "id": "weather",
+          "label": "Weather",
+          "hint": "Left what falls, right what the radar believes.",
+          "default": true,
+          "look": { "layers": [], "scales": [] }
+        }
+      ],
+      "setups": [],
+      "dials": [{ "label": "Time of a turn", "role": "@grid.params.turn" }],
+      "compare": []
+    },
     "sand": {
       "label": "Sand",
       "matches": ["grid:sand"],

@@ -71,6 +71,7 @@ import { createHeatPumpAdapter, type HeatPumpPicture } from './heat-pump-grid';
 import { magnetTableBytes } from './magnet-table';
 import { createPipelineCache, programCacheLimit, type PipelineCache } from './pipeline-cache';
 import { withRadar, type RadarReading } from './radar-grid';
+import { createRainAdapter, rainKernelsOf, type RainPicture, type Shower } from './rain-grid';
 import { createSandAdapter, sandKernelsOf, type SandPicture } from './sand-grid';
 import { withStorm, type StormPicture } from './storm-grid';
 import { createTowersAdapter, type TowersPicture } from './towers-grid';
@@ -269,9 +270,9 @@ export type CrankState = Readonly<{
 /**
  * Every row but those with an adapter of their own (runtime/city-grid.ts, bridge-grid.ts, heat-pump-grid.ts,
  * towers-grid.ts, sand-grid.ts,
- * glass-grid.ts).
+ * glass-grid.ts, rain-grid.ts).
  */
-type NodeSolver = Exclude<GridSolver, 'city' | 'bridge' | 'heat-pump' | 'towers' | 'sand' | 'glass'>;
+type NodeSolver = Exclude<GridSolver, 'city' | 'bridge' | 'heat-pump' | 'towers' | 'sand' | 'glass' | 'rain'>;
 function solverOf(solver: NodeSolver): GridSolverRecord {
   switch (solver) {
     case 'wave':
@@ -400,6 +401,8 @@ export type GridMedium = Readonly<{
   lamp?: CompositionFrame;
   /** World frame of the bar behind a radar's Van Atta row while it is enabled. */
   row?: CompositionFrame;
+  /** The showers over a weather radar, the oldest first. */
+  showers?: readonly Shower[];
   /**
    * Whether the grid itself is compiled, so `roles` reflect its inputs: false while it or an ancestor is disabled or
    * Painted is shown (unbound roles then say nothing). The `init` entry and the fill after a resample wait for true;
@@ -469,6 +472,8 @@ export type GridAdapter = {
   readonly towers?: TowersPicture;
   /** What draws sand, and where its load goes. */
   readonly sand?: SandPicture;
+  /** What draws a land under rain, and the map its radar makes. */
+  readonly rain?: RainPicture;
   /** The particles to draw, for a solver that draws them; undefined while the grid is not compiled. */
   readonly atoms: FieldAtoms | undefined;
   /** Whether `node` keeps this adapter's solver, so `update` can take it once `checkGridLimits` admits it. */
@@ -822,7 +827,8 @@ export function checkGridLimits(
     kind === 'heat-pump' ||
     kind === 'towers' ||
     kind === 'sand' ||
-    kind === 'glass'
+    kind === 'glass' ||
+    kind === 'rain'
   ) {
     return;
   }
@@ -1202,7 +1208,9 @@ export function gridSolverReady(context: WebGpuContext, solver: GridSolver): boo
           ? sandKernelsOf(context).ready
           : solver === 'glass'
             ? glassKernelsOf(context).ready
-            : solverSetsOf(context).ready(solver))
+            : solver === 'rain'
+              ? rainKernelsOf(context).ready
+              : solverSetsOf(context).ready(solver))
   );
 }
 /** Compiles a solver's pipelines ahead of the update that creates the first grid of it; rejects if the driver refuses one. */
@@ -1218,7 +1226,9 @@ export async function compileGridSolver(context: WebGpuContext, solver: GridSolv
         ? sandKernelsOf(context).kernels
         : solver === 'glass'
           ? glassKernelsOf(context).kernels
-          : solverSetsOf(context).get(solver));
+          : solver === 'rain'
+            ? rainKernelsOf(context).kernels
+            : solverSetsOf(context).get(solver));
 }
 
 /**
@@ -1248,6 +1258,9 @@ export async function createGridAdapter(
   }
   if (node.grid.solver === 'towers') {
     return createTowersAdapter(context, node);
+  }
+  if (node.grid.solver === 'rain') {
+    return createRainAdapter(context, node);
   }
   if (node.grid.solver === 'sand') {
     return createSandAdapter(context, node, onHalt);

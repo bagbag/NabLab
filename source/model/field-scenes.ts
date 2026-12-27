@@ -111,6 +111,7 @@ import {
 } from './poisson-scenes';
 import { quakeScene, quakeSceneCatalogue, type QuakeSceneId } from './quake-scenes';
 import { radarScene, radarSceneCatalogue, type RadarSceneId } from './radar-scene';
+import { rainScene, rainSceneCatalogue, type RainSceneId } from './rain-scene';
 import { sandSceneCatalogue, sandSceneParts, type SandSceneId } from './sand-scene';
 import { scalarObjectDefaults, type ShapeProducer } from './scalar-document';
 import { convertSceneDefinition } from './scene-document';
@@ -1538,6 +1539,7 @@ export const fieldScenePresets = [
   ...nuclearSceneCatalogue,
   ...thunderSceneCatalogue,
   ...radarSceneCatalogue,
+  ...rainSceneCatalogue,
   ...quakeSceneCatalogue,
   {
     id: 'gravity-rutherford',
@@ -2411,6 +2413,7 @@ type WaveSceneId = Exclude<
   | NuclearSceneId
   | typeof thunderSceneId
   | RadarSceneId
+  | RainSceneId
   | QuakeSceneId
   | SpinSceneId
   | RutherfordSceneId
@@ -6755,11 +6758,12 @@ function authoredFieldScene(id: FieldSceneId, seed: number): FieldScene {
         look,
       );
     }
+    case 'weather-radar':
     case 'grid-radar':
     case 'grid-radar-stealth':
     case 'grid-radar-answer':
     case 'grid-radar-speed': {
-      const { grid, others, look, camera } = radarScene(id),
+      const { grid, others, look, camera } = id === 'weather-radar' ? rainScene() : radarScene(id),
         scene = sceneRecipe(
           id,
           seed,

@@ -1827,6 +1827,36 @@ value. There is no registry, plugin or general framework.
   - Scenes in `model/radar-scene.ts`. Tests: `source/test/radar.test.ts` (the trace from made-up voltages) and
     `source/test/browser/grid-radar.test.ts` (the rules above on the real grid) and `main-radar.test.ts` (the
     scenes).
+- <a id="weather-radar"></a>**Weather radar.** The row `rain` (`runtime/rain-grid.ts`,
+  `fields/rain-sum.wgsl`): rain over 120 km of invented land, and the map that a radar in its middle makes of
+  the echoes alone.
+  - No wave runs on a grid here: 60 km are two million waves. The echo is the sum of the waves that single
+    drops throw back once each. 360 directions of a degree and 240 gates of 250 m make the cells. A cell has 8
+    drops (and 4 hailstones), each out of a hash, for an eighth of all sizes; in the trial 8 scattered as
+    little as many. A direction hears the drops of its neighbours and of the gates beside it with the shapes
+    of beam and pulse, over 32 pulses a millisecond apart in which each drop moves by its own share of the
+    wave.
+  - What a drop throws back and takes out comes from Mie's solution (`model/mie.ts`, the recurrences of Bohren
+    and Huffman 1983) for water at 10 °C: 7.853 + 2.387i at 3.2 cm and 8.517 + 1.783i at 5 cm (Liebe, Hufford
+    and Manabe 1991), and 1.78 for ice (Gunn and East 1954). Sizes are Marshall and Palmer's (1948), scaled so
+    that wider drops are fewer at the same rain (they fall at 3.78 D^0.67 m/s, Atlas and Ulbrich 1977); hail
+    is Cheng and English's (1983) with a slope of 0.22 per mm, coarser than most.
+  - What the drops take out weakens all behind them. 3 cm waves lose about a tenth less than Recommendation
+    ITU-R P.838-3 says. Nothing in the shader says hiding, glare or flicker.
+  - The ground throws back `γ sin(grazing angle)` with γ from -20 dB on plains to -10 dB on wooded hills (the
+    constant-gamma model, values as in table 3.1 of Salie's thesis on land clutter, University of Cape Town),
+    stands still, and blocks the beam, which looks 0.6 degrees up from a tower of 40 m.
+  - The map reads rain as weather services do, Z = 200 R^1.6, and corrects nothing. A real service filters out
+    what stands still and adds back what rain took; both would take away what this scene shows.
+  - A direction is heard as the beam passes it, so the map is as old as the beam's last visit. Pulses in the
+    picture are some 6000 times slower than real ones, and what comes back is the echo just worked out.
+  - Showers are discs of a bound group (role `showers`): the hand drags them, a click adds one, and the oldest
+    goes beyond 12. The group drifts, not each disc, so none can be thrown and one that hides another goes on
+    hiding it. `rain_fall` paints them once a picture into a sheet that sum, picture and nodes read.
+  - Not in it: melting snow, wind (the phase from pulse to pulse is there but not read), rain that ends below
+    the beam, and waves that go from drop to drop.
+  - Scene in `model/rain-scene.ts`. Tests: `source/test/rain.test.ts`, `source/test/browser/rain-grid.test.ts`
+    (rain, hail, loss and ridge against the numbers above) and `main-rain.test.ts` (click and beam).
 - <a id="thunder-valley"></a>**Thunder in the mountains.** The row `sound` (`runtime/grid-solvers/sound.ts`,
   `fields/grid-sound.wgsl`): sound over land in true time, 343 m in a second and 2 km a world unit.
   - The scheme is the wave row's 4-4 one, but rock is hard: no difference is taken over a cell's side to rock,

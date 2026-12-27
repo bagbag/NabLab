@@ -104,6 +104,7 @@ import { quakeGround, townForces, townNeighbour, townSurface, type TownFelt } fr
 import { createShaking, createTownListener, rumbleSounds } from '../model/quake-sound';
 import { kindOf, typeOf } from '../model/quantity';
 import { radarThings, type RadarThing } from '../model/radar-scene';
+import { showerSeed } from '../model/rain';
 import type { SceneHearing } from '../model/scene-hearing';
 import type { BeachDepths, ObjectAppearance } from '../model/scene-presentation';
 import { tiltedRelief } from '../model/scene-relief';
@@ -597,6 +598,8 @@ export type FieldSubmittedView = Readonly<{
   towers?: TowersReading;
   /** Where the load of the shown sand goes. */
   sand?: SandReading;
+  /** Whether the beam of the shown weather radar has turned at all. */
+  rain?: Readonly<{ heard: boolean }>;
   /** The wrecking ball or the stone in the sling, in metres on the street (model/city-block.ts). */
   cityBall?: CityPicture['ball'];
   /** The forces on the bodies in the shown wind tunnel. */
@@ -2751,7 +2754,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       );
     const block =
       gridObject?.kind === 'grid' &&
-      ['city-block', 'bridge', 'cooling-circuit', 'towers', 'sand', 'glass-pane'].includes(
+      ['city-block', 'bridge', 'cooling-circuit', 'towers', 'sand', 'glass-pane', 'weather'].includes(
         gridObject.appearance ?? '',
       ) &&
       view.look.frame?.objects === 'skins' &&
@@ -2774,6 +2777,12 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         byPressure: view.look.frame?.skinView === 'pressure',
       },
       towers = block?.towers && { ...block.towers, ...blockAxes! },
+      rain = block?.rain && {
+        ...block.rain,
+        frame: spatialWorldFrames(current.document.root, drawnSpatialState(current.state)).get(
+          gridObject!.id,
+        )!,
+      },
       sand = block?.sand && { ...block.sand, ...blockAxes!, shown: view.look.frame?.skinView },
       glass = block?.glass && {
         ...block.glass,
@@ -2973,6 +2982,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       ...(heatPump && { heatPump }),
       ...(towers && { towers }),
       ...(sand && { sand }),
+      ...(rain && { rain }),
       ...(filings && { filings }),
       ...(air && { air }),
       ...(gridObject?.kind === 'grid' &&
@@ -4139,6 +4149,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
                 hearing: { now: grids.get(grid!.id)!.since, sounds: towers.sounds },
               }),
               ...(sand && { sand: sand.reading }),
+              ...(plan.request.rain && { rain: { heard: plan.request.rain.turns > 0 } }),
               ...(wind && { wind }),
               ...(steady && { hearing: { now: current.state.time, sounds: [], steady } }),
               ...(beach && { beachDepths: beach }),
@@ -4794,6 +4805,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         const boundIndex = node.grid.solver === 'wave' && node.grid.inputs.index;
         const lamp = node.grid.inputs.lamp?.object;
         const row = node.grid.inputs.row?.object;
+        const showers = node.grid.inputs.showers?.object;
         const retained = retainedHeatRoles.get(node.id);
         const retention = retained && thermalByGrid.get(node.id);
         return {
@@ -4809,6 +4821,13 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             enabledSourceLeaves(document.root, lamp, state).length > 0 && { lamp: frames.get(lamp)! }),
           ...(row !== undefined &&
             enabledSourceLeaves(document.root, row, state).length > 0 && { row: frames.get(row)! }),
+          ...(showers !== undefined && {
+            showers: enabledSourceLeaves(document.root, showers, state).map(({ id }) => {
+              const { x, y, size } = frames.get(id)!,
+                shower = index.get(id);
+              return { x, y, size, share: shower?.kind === 'field' ? shower.gain : 1, seed: showerSeed(id) };
+            }),
+          }),
           compiled: running,
           body: followed.bodies.get(node.id),
           ...(onMagnets(node) && {

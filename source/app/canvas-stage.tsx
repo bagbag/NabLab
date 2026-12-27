@@ -61,6 +61,7 @@ import { planOrbitPaths } from './orbit-path-plan';
 import { descendants, outputChoices } from './output-choices';
 import { paintBrushRadius } from './paint-stroke';
 import { ProbeGeometryOverlay } from './probe-geometry-overlay';
+import { RainInstrument } from './rain-instrument';
 import {
   recordPlateCorners,
   recordPlateGrid,
@@ -512,6 +513,7 @@ export function CanvasStage({
   const shownNode = wipe ? undefined : presentationObjects?.enabled.get(shownView.subject.object),
     valley = shownNode?.kind === 'grid' && shownNode.grid.solver === 'sound',
     glass = shownNode?.kind === 'grid' && shownNode.grid.solver === 'glass',
+    rain = shownNode?.kind === 'grid' && shownNode.grid.solver === 'rain' ? shownNode : undefined,
     air =
       shownNode?.kind === 'grid' && (airKind(shownNode.appearance) || shownNode.grid.solver === 'gas')
         ? shownNode
@@ -2376,6 +2378,9 @@ export function CanvasStage({
           hand={currentTool === 'pan'}
           view={view}
         />
+      )}
+      {view && rain && presented?.submitted.rain && (
+        <RainInstrument frame={rain.frame} view={view} heard={presented.submitted.rain.heard} />
       )}
       {view && sand && presented?.submitted.sand && (
         <SandInstrument

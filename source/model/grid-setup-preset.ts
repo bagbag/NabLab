@@ -37,6 +37,7 @@ const families = {
   towers: 'towers',
   house: 'house',
   sand: 'sand',
+  rain: 'rain',
   magnets: 'magnets',
   brake: 'brake',
   chain: 'chain',

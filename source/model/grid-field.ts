@@ -56,6 +56,7 @@ export const gridSolvers = [
   'towers',
   'sand',
   'glass',
+  'rain',
 ] as const;
 export type GridSolver = (typeof gridSolvers)[number];
 export const gridEdges = ['open', 'reflect', 'wrap', 'open-air'] as const;
@@ -112,11 +113,11 @@ export type GridRole = Readonly<{
   label: string;
   mapping: readonly GridSetting[];
   /**
-   * `emitters` binds a coherent group whose emitters drive the grid, packed each frame with their world poses; `lamp`
+   * `emitters` binds a coherent group whose emitters drive the grid, packed each frame with their world poses; `showers` binds the group whose discs are showers of rain; `lamp`
    * binds an object whose pose places a beam; `row` binds a bar whose pose places a row of antennas; `body` binds a disc the grid itself moves; `pieces` binds the group of
    * what lies on a magnet table; every other role is a medium role, mapped per node by the medium pass.
    */
-  kind?: 'emitters' | 'lamp' | 'body' | 'pieces' | 'row';
+  kind?: 'emitters' | 'lamp' | 'body' | 'pieces' | 'row' | 'showers';
 }>;
 /**
  * One published output. A row declares extra scalar or vector outputs as `{ kind: 'scalar' | 'vector', output: 'named',
@@ -1582,6 +1583,24 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     outputs: [
       { selection: { output: 'value' }, label: 'Bend of a storey (% of its height)', units: 'dimensionless' },
     ],
+    edges: ['open'],
+  },
+  rain: {
+    label: 'Weather radar',
+    // Nothing is stepped (runtime/rain-grid.ts): the time step does not apply.
+    timeStep: { key: 'timeStep', label: 'Time step', min: 1, max: 1, initial: 1 },
+    params: [
+      // Of a shower with a strength of 1, in mm an hour at its middle.
+      { key: 'amount', label: 'Rain (mm/h)', min: 1, max: 150, initial: 40 },
+      // How wide drops are against usual ones in the same amount of rain.
+      { key: 'wide', label: 'Width of the drops', min: 0.5, max: 2.5, initial: 1 },
+      { key: 'hail', label: 'Hail in heavy rain', min: 0, max: 1, initial: 0 },
+      // In the order of `rainWaves` (model/rain.ts).
+      { key: 'wave', label: 'Wave', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      { key: 'turn', label: 'Time of a turn (s)', min: 3, max: 60, initial: 10 },
+    ],
+    roles: [{ key: 'showers', label: 'Showers', mapping: [], kind: 'showers' }],
+    outputs: [{ selection: { output: 'value' }, label: 'Rain (mm/h)', units: 'dimensionless' }],
     edges: ['open'],
   },
   sand: {
