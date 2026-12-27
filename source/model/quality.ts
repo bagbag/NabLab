@@ -140,6 +140,7 @@ export const qualityTable: Readonly<{
     bridge: { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },
     glass: { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },
     'heat-pump': { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },
+    towers: { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },
     sand: { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },
     air: { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },
     vessel: { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },

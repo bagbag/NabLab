@@ -331,6 +331,11 @@
   gap: 0.5rem;
 }
 
+.main-controls.scene-card .scene-card-start {
+  display: flex;
+  gap: 6px;
+}
+
 .main-controls.scene-card .scene-card-start button {
   width: 100%;
   min-height: 2.6rem;
@@ -343,6 +348,13 @@
 
 .main-controls.scene-card .scene-card-start button:hover:not(:disabled) {
   background: #ffd3a1;
+}
+
+.main-controls.scene-card .scene-card-start button:nth-child(2):not(:disabled) {
+  flex: 0 0 auto;
+  width: auto;
+  background: rgb(255 194 125 / 22%);
+  color: #ffd9ae;
 }
 
 .scene-card-events {

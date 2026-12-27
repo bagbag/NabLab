@@ -123,6 +123,7 @@ import {
 import { seaScene, seaSceneCatalogue, type SeaSceneId } from './sea-scenes';
 import { thunderScene, thunderSceneCatalogue, thunderSceneId } from './thunder-scene';
 import { moonPieces, nearestMoon, pieceMass, tidePlanetRadius } from './tide';
+import { towerSceneCatalogue, towerSceneParts, type TowerSceneId } from './tower-scene';
 import { vesselSceneCatalogue, vesselSceneParts, type VesselSceneId } from './vessel-scenes';
 import type { ViewPoint } from './view-transform';
 import { centimetres, floorLine } from './water-lens';
@@ -1456,6 +1457,7 @@ export const fieldScenePresets = [
   ...vesselSceneCatalogue,
   ...citySceneCatalogue,
   ...bridgeSceneCatalogue,
+  ...towerSceneCatalogue,
   ...glassSceneCatalogue,
   ...heatPumpSceneCatalogue,
   ...sandSceneCatalogue,
@@ -2302,6 +2304,7 @@ type WaveSceneId = Exclude<
   | VesselSceneId
   | CitySceneId
   | BridgeSceneId
+  | TowerSceneId
   | GlassSceneId
   | HeatPumpSceneId
   | SandSceneId
@@ -6376,20 +6379,22 @@ function createVesselScene(id: VesselSceneId, seed: number): FieldScene {
 
 /** A block of buildings, a bridge, a pane, a machine or sand (model/city-scenes.ts, bridge-scenes.ts, glass-scene.ts …), which draws itself. */
 function createBuiltScene(
-  id: CitySceneId | BridgeSceneId | HeatPumpSceneId | SandSceneId | GlassSceneId,
+  id: CitySceneId | BridgeSceneId | TowerSceneId | HeatPumpSceneId | SandSceneId | GlassSceneId,
   seed: number,
 ): FieldScene {
   validateSeed(seed);
   const { grid, look } =
     id === 'bridge-trucks'
       ? bridgeSceneParts(id)
-      : id === 'fridge-cycle'
-        ? heatPumpSceneParts(id)
-        : id === 'sand-chains'
-          ? sandSceneParts(id)
-          : id === 'glass-tension'
-            ? glassSceneParts(id)
-            : citySceneParts(id);
+      : id === 'save-the-tower'
+        ? towerSceneParts(id)
+        : id === 'fridge-cycle'
+          ? heatPumpSceneParts(id)
+          : id === 'sand-chains'
+            ? sandSceneParts(id)
+            : id === 'glass-tension'
+              ? glassSceneParts(id)
+              : citySceneParts(id);
   const scene = sceneRecipe(
     id,
     seed,
@@ -6402,6 +6407,7 @@ function createBuiltScene(
   // As large as the panels leave room for, and clear of the card.
   const camera = {
     'bridge-trucks': { x: 0.48, y: 0.545, zoom: 2.4 },
+    'save-the-tower': { x: 0.565, y: 0.47, zoom: 1.76 },
     'fridge-cycle': { x: 0.5, y: 0.5, zoom: 1.7 },
     'city-collapse': { x: 0.5, y: 0.5, zoom: 1.5 },
     'city-ground': { x: 0.43, y: 0.555, zoom: 1.75 },
@@ -6653,6 +6659,7 @@ function authoredFieldScene(id: FieldSceneId, seed: number): FieldScene {
     case 'city-collapse':
     case 'city-ground':
     case 'bridge-trucks':
+    case 'save-the-tower':
     case 'glass-tension':
     case 'fridge-cycle':
     case 'sand-chains':

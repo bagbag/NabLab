@@ -344,7 +344,7 @@ export function planSourceMarkers(
   for (const node of objects?.enabled.values() ?? []) {
     if (
       node.kind === 'grid' &&
-      ['nuclei-sheet', 'city-block', 'bridge', 'cooling-circuit', 'sand', 'glass-pane'].includes(
+      ['nuclei-sheet', 'city-block', 'bridge', 'cooling-circuit', 'towers', 'sand', 'glass-pane'].includes(
         node.appearance ?? '',
       )
     ) {

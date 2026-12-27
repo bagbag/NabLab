@@ -101,35 +101,45 @@ export function ViewPresetPicker({
     </small>
   );
   const list = compact && tight;
+  // A single look that is already shown leaves nothing to choose.
+  const lone = compact && common.length === 1 && active === common[0].key && !canRestore;
   const choices = (
     <>
-      {compact && !list && <span>Show</span>}
-      <PresetChoices
-        label={list ? 'Show as' : 'Show presets'}
-        list={list || undefined}
-        choices={common.map(choice)}
-        active={active}
-        disabled={disabled}
-        preview={preview}
-        pick={pick}
-      >
-        {!mixed && edited && first?.baseline && (
-          <button
-            type='button'
-            aria-label={`Reset ${first.name} preset`}
-            title={details.join('\n')}
-            disabled={disabled || globalOrigin?.unavailable}
-            onClick={() => pick(first.baseline!.key)}
+      {!lone && (
+        <>
+          {compact && !list && <span>Show</span>}
+          <PresetChoices
+            label={list ? 'Show as' : 'Show presets'}
+            list={list || undefined}
+            choices={common.map(choice)}
+            active={active}
+            disabled={disabled}
+            preview={preview}
+            pick={pick}
           >
-            ↺
-          </button>
-        )}
-        {canRestore && (
-          <button type='button' disabled={disabled} onClick={() => onIntent({ kind: 'restore-look', views })}>
-            Your look
-          </button>
-        )}
-      </PresetChoices>
+            {!mixed && edited && first?.baseline && (
+              <button
+                type='button'
+                aria-label={`Reset ${first.name} preset`}
+                title={details.join('\n')}
+                disabled={disabled || globalOrigin?.unavailable}
+                onClick={() => pick(first.baseline!.key)}
+              >
+                ↺
+              </button>
+            )}
+            {canRestore && (
+              <button
+                type='button'
+                disabled={disabled}
+                onClick={() => onIntent({ kind: 'restore-look', views })}
+              >
+                Your look
+              </button>
+            )}
+          </PresetChoices>
+        </>
+      )}
       {compact && (
         <p class='explorer-show-hint'>
           {first?.baseline?.hint ?? 'Pick one to see the scene in another way.'}

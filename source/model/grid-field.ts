@@ -51,6 +51,7 @@ export const gridSolvers = [
   'city',
   'bridge',
   'heat-pump',
+  'towers',
   'sand',
   'glass',
 ] as const;
@@ -1404,6 +1405,53 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     ],
     roles: [],
     outputs: [{ selection: { output: 'value' }, label: 'Temperature (°C)', units: 'dimensionless' }],
+    edges: ['open'],
+  },
+  towers: {
+    label: 'Towers',
+    // The step is fixed (model/towers.ts): the time step does not apply.
+    timeStep: { key: 'timeStep', label: 'Time step', min: 1, max: 1, initial: 1 },
+    params: [
+      // What shakes them: 0 an earthquake, 1 wind.
+      {
+        key: 'source',
+        label: 'Shaken by (earthquake, wind)',
+        min: 0,
+        max: 1,
+        initial: 0,
+        integer: true,
+        step: 1,
+      },
+      // The top speed of the ground in m/s; the seconds of its main rhythm, which 1 makes its only one.
+      { key: 'strength', label: 'Ground speed (m/s)', min: 0.02, max: 1.5, initial: 0.4 },
+      { key: 'rhythm', label: 'Shaking swings in (s)', min: 0.4, max: 10, initial: 2 },
+      { key: 'pure', label: 'One pure rhythm', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      { key: 'wind', label: 'Wind (km/h)', min: 20, max: 300, initial: 135 },
+      // Seconds a whole tower takes to swing on them, their share of critical damping in %, metres to the edge of the pit.
+      { key: 'bearings', label: 'Bearings swing in (s)', min: 0.8, max: 10, initial: 5 },
+      { key: 'bearingDamping', label: 'Damping of the bearings (%)', min: 0, max: 60, initial: 20 },
+      { key: 'gap', label: 'Gap round the bearings (m)', min: 0.1, max: 0.6, initial: 0.45 },
+      {
+        key: 'locked',
+        label: 'Bearings held fast in wind',
+        min: 0,
+        max: 1,
+        initial: 1,
+        integer: true,
+        step: 1,
+      },
+      // Seconds the weight swings in, its damping, its share of the tower's mass in %.
+      { key: 'weight', label: 'Weight swings in (s)', min: 0.8, max: 2.8, initial: 2.13 },
+      { key: 'weightDamping', label: 'Damping of the weight (%)', min: 0, max: 60, initial: 18 },
+      { key: 'share', label: 'Weight, share of the tower (%)', min: 0.5, max: 6, initial: 2.5 },
+      { key: 'damping', label: 'Damping of the towers (%)', min: 0.5, max: 10, initial: 2 },
+      // Tower seconds per scene second.
+      { key: 'pace', label: 'Speed of time', min: 0.1, max: 2, initial: 1 },
+    ],
+    roles: [],
+    outputs: [
+      { selection: { output: 'value' }, label: 'Bend of a storey (% of its height)', units: 'dimensionless' },
+    ],
     edges: ['open'],
   },
   sand: {

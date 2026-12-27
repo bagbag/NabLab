@@ -44,6 +44,7 @@ export const objectAppearances = [
   { id: 'bridge', name: 'Bridge' },
   { id: 'glass-pane', name: 'Glass pane' },
   { id: 'cooling-circuit', name: 'Cooling circuit' },
+  { id: 'towers', name: 'Towers' },
   { id: 'sand', name: 'Sand' },
   { id: 'filings-paper', name: 'Iron filings on paper' },
   { id: 'bar-magnet', name: 'Bar magnet' },

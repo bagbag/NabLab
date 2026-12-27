@@ -11,6 +11,7 @@ export const featuredSceneIds: readonly string[] = [
   'fridge-cycle',
   'sand-chains',
   'glass-tension',
+  'save-the-tower',
   'splash-dam-break',
   'light-prism',
   'city-ground',

@@ -1,0 +1,171 @@
+.main-explorer [data-tower='plain'] {
+  --tower: #ff8f76;
+}
+
+.main-explorer [data-tower='bearings'] {
+  --tower: #62d8c6;
+}
+
+.main-explorer [data-tower='weight'] {
+  --tower: #ffd05e;
+}
+
+.main-explorer .tower-reach {
+  position: absolute;
+  z-index: 2;
+  cursor: grab;
+  touch-action: none;
+}
+
+.main-explorer .tower-reach:active {
+  cursor: grabbing;
+}
+
+.main-explorer .tower-tip {
+  position: absolute;
+  z-index: 3;
+  padding: 0.25rem 0.6rem;
+  border-radius: 0.6rem;
+  background: rgb(21 34 44 / 88%);
+  color: #fff;
+  font-size: 0.85rem;
+  white-space: nowrap;
+  translate: -50% -50%;
+  pointer-events: none;
+}
+
+.main-explorer .tower-name {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  justify-items: center;
+  padding: 0.35rem 0.8rem;
+  border-bottom: 3px solid var(--tower);
+  border-radius: 0.5rem;
+  background: rgb(21 26 36 / 86%);
+  color: #cdd8df;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+  white-space: nowrap;
+  translate: -50% -100%;
+  pointer-events: none;
+}
+
+.main-explorer .tower-heat {
+  color: #ffb27a;
+}
+
+.main-explorer .tower-name strong {
+  color: #fff;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.main-explorer .tower-name[data-tower-state='cracked'] output {
+  color: #ffc66e;
+}
+
+.main-explorer .tower-name[data-tower-state='down'] output {
+  color: #ff9079;
+}
+
+.main-explorer .tower-side {
+  position: absolute;
+  z-index: 4;
+  top: var(--clear-top);
+  right: calc(var(--cover-right) + 0.5rem);
+  display: grid;
+  gap: 0.5rem;
+  width: 17rem;
+  color: #b9c8d0;
+  font-size: 0.78rem;
+  pointer-events: none;
+}
+
+.main-explorer .tower-side figure {
+  margin: 0;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid rgb(214 229 238 / 16%);
+  border-radius: 0.9rem;
+  background: rgb(21 34 44 / 88%);
+}
+
+.main-explorer .tower-side figcaption {
+  margin-bottom: 0.3rem;
+  color: #fff;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.main-explorer .tower-side p {
+  margin: 0.25rem 0 0;
+}
+
+.main-explorer .tower-side svg {
+  display: block;
+  width: 100%;
+}
+
+.main-explorer .tower-side text {
+  fill: #b9c8d0;
+  font-size: 11px;
+  text-anchor: middle;
+}
+
+.main-explorer .tower-side :is(text[data-side], .tower-zone) {
+  text-anchor: end;
+}
+
+.main-explorer .tower-falls {
+  fill: rgb(240 96 72 / 24%);
+}
+
+.main-explorer .tower-cracks {
+  fill: rgb(240 178 72 / 17%);
+}
+
+.main-explorer .tower-rule {
+  stroke: rgb(214 229 238 / 14%);
+}
+
+.main-explorer .tower-now {
+  stroke: rgb(255 255 255 / 70%);
+  stroke-dasharray: 3 3;
+}
+
+.main-explorer .tower-chart path {
+  fill: none;
+  stroke: var(--tower);
+  stroke-width: 2.2;
+  stroke-linejoin: round;
+}
+
+.main-explorer .tower-chart path[data-same] {
+  stroke-dasharray: 7 7;
+}
+
+.main-explorer .tower-chart circle {
+  fill: var(--tower);
+  stroke: rgb(12 20 27);
+  stroke-width: 1.5;
+}
+
+.main-explorer .tower-above rect {
+  fill: var(--tower);
+}
+
+.main-explorer .tower-wind,
+.main-explorer .tower-eddy path {
+  fill: none;
+  stroke: rgb(205 222 240 / 80%);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+
+/* A narrow stage has no room beside the towers. */
+@media (width < 60rem) {
+  .main-explorer .tower-side {
+    display: none;
+  }
+}

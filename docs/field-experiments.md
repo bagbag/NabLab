@@ -1507,6 +1507,51 @@ value. There is no registry, plugin or general framework.
     `source/test/compressors.test.ts` (the four kinds), `source/test/heat-pump-flow.test.ts` (the parcels
     against it) and `source/test/heat-pump-scene.test.ts` (the balance, the pump's search and its limits, the
     curves, each mistake and its label, the card's settings and Undo, the drop's way round).
+- <a id="save-the-tower"></a>**Save the tower.** The row `towers` (`runtime/towers-grid.ts`, picture in
+  `runtime/field-towers.ts` and `fields/field-towers.wgsl`) shakes three equal towers: a plain one, one on
+  soft bearings, one with a heavy weight hung at its top. Nothing moves until Shake, Blow or a hand starts it,
+  and once all is still nothing is worked out.
+  - The state is `model/towers.ts`: a chain of ten floors that move aside only, 58 t each (180 kg/m³), with a
+    slab under it and the weight at its end, in steps of 1/500 s on the CPU. Storeys get stiffer toward the
+    foot so that the slowest sway, 2 s, bends all alike (ASCE 7 puts a 40 m steel frame between 1.4 and 1.9
+    s). A slim tower also bends as a whole, which is left out. The towers' damping is 2%.
+  - A storey comes back whole up to a bend of 1.2% of its height, upper ones a little further (the factor Ai
+    of Japan's building law). Beyond it stays bent and its joints tear, at 5% it gives way (FEMA 356, table
+    C1-3: 2.5% badly bent, 5% about to fall), and the weight above, which always pushes a leaning storey on,
+    brings the block down on it. The 70% of its resistance lost by then and how fast it comes down are chosen.
+  - The earthquake (`source` 0) is like Mexico City's in 1985, whose clay swayed in 2 s for half a minute (17%
+    of gravity at the station SCT; Beck in Caltech's Engineering & Science): waves within 10% of `rhythm`,
+    faint faster ones and a surge 3 to 5 times as slow, made from a fixed seed, not a record. `strength` is
+    the ground's top speed in m/s; its words follow USGS ShakeMap. `pure` 1 leaves one rhythm, which goes on
+    until Stop.
+  - The bearings are springs with 20% damping (`bearings`, `bearingDamping`), `gap` metres from the pit's
+    edge. Too stiff the tower falls as the plain one does, too soft it hits the edge.
+  - The weight is 2.5% of the tower, 6.5% of what its slowest sway moves, much as the hung weights on Tokyo's
+    towers (Kajima's D3SKY: 2.5% and just over 6%). `weight` is its swing in seconds, which is its cables'
+    length: g T²/4π², 1.1 m at the best 2.13 s. Its damper turns what it takes out into heat, up to about 180
+    kW. It swings 1 m before it meets rubber, and as evenly there as close to the middle, which a real
+    pendulum does not quite.
+  - The wind (`source` 1) blows into the picture. Eddies leave each tower left and right in turn, 0.12 × speed
+    ÷ width times a second (Strouhal number of a square, EN 1991-1-4, figure E.1), and pull it sideways. A
+    wake oscillator (Facchinetti, de Langre and Biolley 2004) gives their beat and lets the swinging tower
+    hold on to it. Their pull is 0.7 of the dynamic pressure; the code gives 1.1 for smooth wind. At 135 km/h
+    they meet the tower's 2 s. Gusts and the push along the wind are left out.
+  - In wind the bearings are held fast (`locked` 1), as in real isolated towers such as Tokyo's Tekko
+    Building, whose dampers lock in a storm: there the tower is a plain one, so only the weight helps. With
+    `locked` 0 this wind hardly swings it, since its own rhythm then lies at 5 s and its bearings damp it; the
+    gusts for which real ones are held are not in the model.
+  - Drawn larger than life: all that moves aside 5 times (ground, towers, gap), the weight and its cables 2.5
+    times, so that hitting an edge looks like it; the bearings and the weight themselves are about twice as
+    large. A fallen storey's block is kept within 3 m aside in the picture.
+  - The chart's lines are the steady answer of the same chain to lasting, pure shaking of each rhythm, before
+    anything bends for good (`steadyBend`); its dots are how far each top has just swung.
+  - A hand leans a tower up to just below what bends it for good, slides it on its bearings or draws the
+    weight. Swinging along in the tower's rhythm still breaks it. The nodes publish how far the storey there
+    is bent, in % of its height.
+  - Scene (`model/tower-scene.ts`): `save-the-tower`. Tests: `source/test/towers.test.ts` (its own rhythm; Den
+    Hartog's best weight within 9%, and a wrongly tuned one three times worse; the steps against the curves;
+    bearings in fast and slow shaking; the worst wind; who stands and who falls as it opens and badly set) and
+    `source/test/browser/save-the-tower.test.ts` (it waits, falls, and swings from a hand).
 - <a id="magnetic-brake"></a>**Magnetic brake (shabx).** The row `brake` runs the magnet table's solver beside
   strips that conduct: three equal magnets fall between plastic, aluminium and copper.
   - In the metal ∇²A = κ ∂/∂t(A + A_magnets) with κ = μ0 × conductivity, one backward step an advance (at most

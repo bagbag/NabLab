@@ -34,6 +34,7 @@ const families = {
   bridge: 'bridge',
   glass: 'glass',
   'heat-pump': 'heat-pump',
+  towers: 'towers',
   sand: 'sand',
   magnets: 'magnets',
   brake: 'brake',

@@ -2938,6 +2938,23 @@
       "dials": [],
       "compare": []
     },
+    "towers": {
+      "label": "Towers",
+      "matches": ["grid:towers"],
+      "fallback": "scalar",
+      "views": [
+        {
+          "id": "towers",
+          "label": "Towers",
+          "hint": "Sideways, all is drawn 5 times as far as it moves.",
+          "default": true,
+          "look": { "layers": [] }
+        }
+      ],
+      "setups": [],
+      "dials": [],
+      "compare": []
+    },
     "bridge": {
       "label": "Bridge",
       "matches": ["grid:bridge"],

@@ -49,7 +49,13 @@ test('every authored slider and switch works in its scene, at both ends of its t
     ];
     expect(play.sliders.length + (play.choices?.length ?? 0), id).toBeGreaterThanOrEqual(1);
     for (const version of versions) {
-      const shown = play.sliders.filter((slider) => resolveSlider(slider, version, view));
+      // As the card, which leaves out those of another choice.
+      const shown = play.sliders.filter(
+        (slider) =>
+          resolveSlider(slider, version, view) &&
+          (!slider.when ||
+            resolveSlider({ label: '', role: slider.when.role }, version, view)?.value === slider.when.value),
+      );
       expect(shown.length, id).toBeLessThanOrEqual(4);
     }
     for (const slider of play.sliders) {

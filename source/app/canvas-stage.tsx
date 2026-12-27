@@ -102,6 +102,7 @@ import {
   type SpatialEditPlanRequest,
   type SpatialEditTarget,
 } from './spatial-edit-plan';
+import { shownTowers, TowerInstrument } from './tower-instrument';
 import { stirredBowl, VesselInstrument } from './vessel-instrument';
 import { planWaterLens } from './water-lens-skin';
 import { WindInstruments } from './wind-instruments';
@@ -492,6 +493,7 @@ export function CanvasStage({
     : windTunnelGrid(presentationObjects?.enabled.get(shownView.subject.object));
   const city = wipe ? undefined : cityBlockGrid(presentationObjects?.enabled.get(shownView.subject.object));
   const bridge = wipe ? undefined : shownBridge(presentationObjects?.enabled.get(shownView.subject.object));
+  const towers = wipe ? undefined : shownTowers(presentationObjects?.enabled.get(shownView.subject.object));
   const sand = wipe ? undefined : shownSand(presentationObjects?.enabled.get(shownView.subject.object));
   const circuit = wipe ? undefined : shownCircuit(presentationObjects?.enabled.get(shownView.subject.object));
   const bowl = wipe ? undefined : stirredBowl(presentationObjects?.enabled.get(shownView.subject.object));
@@ -2300,6 +2302,16 @@ export function CanvasStage({
           grid={circuit}
           state={presented.submitted.heatPump}
           pressure={presentedLook?.frame?.skinView === 'pressure'}
+          hand={currentTool === 'pan'}
+          view={view}
+        />
+      )}
+      {view && towers && presented?.submitted.towers && (
+        <TowerInstrument
+          key={towers.id}
+          controller={controller}
+          grid={towers}
+          reading={presented.submitted.towers}
           hand={currentTool === 'pan'}
           view={view}
         />

@@ -75,6 +75,7 @@ import { toSelectionShape } from './field-plan';
 import { createFieldRays, type LightRays } from './field-rays';
 import { createFieldSand, type FieldSand } from './field-sand';
 import type { FieldSurfaceId } from './field-session';
+import { createFieldTowers, type FieldTowers } from './field-towers';
 import { createFieldVessel, type FieldVessel } from './field-vessel';
 import type { FieldGpuScalarFrame } from './field-webgpu-queries';
 import {
@@ -159,6 +160,8 @@ export type FieldViewRequest = Readonly<{
   /** A pane of glass and what lies under it, drawn over the whole view. */
   glass?: FieldGlass;
   heatPump?: FieldHeatPump;
+  /** Three shaken towers, drawn over the whole view. */
+  towers?: FieldTowers;
   sand?: FieldSand;
   /** The shown grid as a magnet table with its filings. */
   filings?: FieldFilings;
@@ -1397,6 +1400,7 @@ export async function createFieldWebGpuView(
     bridgeArt?.dispose();
     glassArt?.dispose();
     heatPumpArt?.dispose();
+    towersArt?.dispose();
     sandArt?.dispose();
     filingsArt?.dispose();
     airArt.forEach((art) => art.dispose());
@@ -1498,6 +1502,7 @@ export async function createFieldWebGpuView(
   let cityArt: Awaited<ReturnType<typeof createFieldCity>> | undefined;
   let bridgeArt: Awaited<ReturnType<typeof createFieldBridge>> | undefined;
   let glassArt: Awaited<ReturnType<typeof createFieldGlass>> | undefined;
+  let towersArt: Awaited<ReturnType<typeof createFieldTowers>> | undefined;
   let heatPumpArt: Awaited<ReturnType<typeof createFieldHeatPump>> | undefined;
   let sandArt: Awaited<ReturnType<typeof createFieldSand>> | undefined;
   let vesselArt: Awaited<ReturnType<typeof createFieldVessel>> | undefined;
@@ -1773,6 +1778,10 @@ export async function createFieldWebGpuView(
         }
         if (request.glass && !glassArt) {
           glassArt = await createFieldGlass(shared);
+          counters.compileCount++;
+        }
+        if (request.towers && !towersArt) {
+          towersArt = await createFieldTowers(shared);
           counters.compileCount++;
         }
         if (request.heatPump && !heatPumpArt) {
@@ -2190,6 +2199,9 @@ export async function createFieldWebGpuView(
         if (request.glass) {
           glassArt!.prepare(request.glass, createViewTransform(request.camera, request.raster));
         }
+        if (request.towers) {
+          towersArt!.prepare(request.towers, createViewTransform(request.camera, request.raster));
+        }
         if (request.heatPump) {
           heatPumpArt!.prepare(request.heatPump, createViewTransform(request.camera, request.raster));
         }
@@ -2244,6 +2256,8 @@ export async function createFieldWebGpuView(
           bridgeArt!.draw(art);
         } else if (request.glass) {
           glassArt!.draw(art);
+        } else if (request.towers) {
+          towersArt!.draw(art);
         } else if (request.heatPump) {
           heatPumpArt!.draw(art);
         } else if (request.sand) {
