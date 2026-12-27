@@ -79,6 +79,7 @@ const ownSeconds = {
   'bridge-trucks': 9,
   'save-the-tower': 14,
   'tree-storm': 11.3,
+  'two-strings': 1.2,
   'glass-tension': 3,
   'wine-glass': 13.5,
   'building-fall': 3.2,

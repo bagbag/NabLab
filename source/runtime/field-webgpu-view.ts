@@ -81,6 +81,7 @@ import { createFieldRain, type FieldRain } from './field-rain';
 import { createFieldRays, type LightRays } from './field-rays';
 import { createFieldSand, type FieldSand } from './field-sand';
 import type { FieldSurfaceId } from './field-session';
+import { createFieldStrings, type FieldStrings } from './field-strings';
 import { createFieldTilt, reliefFormat } from './field-tilt';
 import { createFieldTowers, type FieldTowers } from './field-towers';
 import { createFieldTree, type FieldTree } from './field-tree';
@@ -181,6 +182,8 @@ export type FieldViewRequest = Readonly<{
   towers?: FieldTowers;
   /** A tree in the wind, drawn over the whole view. */
   tree?: FieldTree;
+  /** Two strings on a cello, drawn over the whole view. */
+  strings?: FieldStrings;
   sand?: FieldSand;
   /** A land under rain and the map of its radar, drawn over the whole view. */
   rain?: FieldRain;
@@ -1437,6 +1440,7 @@ export async function createFieldWebGpuView(
     heatPumpArt?.dispose();
     towersArt?.dispose();
     treeArt?.dispose();
+    stringsArt?.dispose();
     sandArt?.dispose();
     rainArt?.dispose();
     filingsArt?.dispose();
@@ -1568,6 +1572,7 @@ export async function createFieldWebGpuView(
   let plasticArt: Awaited<ReturnType<typeof createFieldPlastic>> | undefined;
   let towersArt: Awaited<ReturnType<typeof createFieldTowers>> | undefined;
   let treeArt: Awaited<ReturnType<typeof createFieldTree>> | undefined;
+  let stringsArt: Awaited<ReturnType<typeof createFieldStrings>> | undefined;
   let heatPumpArt: Awaited<ReturnType<typeof createFieldHeatPump>> | undefined;
   let rainArt: Awaited<ReturnType<typeof createFieldRain>> | undefined;
   let sandArt: Awaited<ReturnType<typeof createFieldSand>> | undefined;
@@ -1895,6 +1900,10 @@ export async function createFieldWebGpuView(
         }
         if (request.tree && !treeArt) {
           treeArt = await createFieldTree(shared);
+          counters.compileCount++;
+        }
+        if (request.strings && !stringsArt) {
+          stringsArt = await createFieldStrings(shared);
           counters.compileCount++;
         }
         if (request.heatPump && !heatPumpArt) {
@@ -2338,6 +2347,9 @@ export async function createFieldWebGpuView(
         if (request.tree) {
           treeArt!.prepare(request.tree, createViewTransform(request.camera, request.raster));
         }
+        if (request.strings) {
+          stringsArt!.prepare(request.strings, createViewTransform(request.camera, request.raster));
+        }
         if (request.heatPump) {
           heatPumpArt!.prepare(request.heatPump, createViewTransform(request.camera, request.raster));
         }
@@ -2443,6 +2455,8 @@ export async function createFieldWebGpuView(
           towersArt!.draw(art);
         } else if (request.tree) {
           treeArt!.draw(art);
+        } else if (request.strings) {
+          stringsArt!.draw(art);
         } else if (request.heatPump) {
           heatPumpArt!.draw(art);
         } else if (request.rain) {

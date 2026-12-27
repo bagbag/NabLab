@@ -20,7 +20,7 @@ const { params } = sceneGrids(createFieldScene('fridge-cycle').document).find(
   [wide, high] = heatTank.cells;
 
 /** The tank beside the machine, which has heated a floor until now. */
-async function heating() {
+async function heating(coiled = false) {
   const context = await createWebGpuContext(),
     { gpu } = context.device,
     tank = await createHeatTank(context),
@@ -32,13 +32,14 @@ async function heating() {
   return {
     news: tank.news,
     heat: () => heat,
+    power: () => reading().heatOut,
     efficiency: () => pumpBalance(reading()).lasting,
     async seconds(count: number, draws = 0) {
       for (let k = 0; k < 10 * count; k++) {
         runCircuit(circuit, settings(), 0.1);
         const { heatOut } = reading();
         heat += heatOut * 0.1 * heatTank.faster;
-        tank.run({ heat: heatOut, flow: circuit.litres, draws }, 0.1);
+        tank.run({ heat: heatOut, flow: circuit.litres, draws, coiled }, 0.1);
         // What it tells is a frame late, as on a screen.
         await gpu.queue.onSubmittedWorkDone();
         await new Promise((next) => setTimeout(next));
@@ -101,4 +102,33 @@ test('the tank keeps the machine’s heat in layers, and its tap draws them from
   expect(Math.min(...water)).toBeGreaterThan(heatTank.cold - 0.5);
   await balance();
   machine.close();
+}, 60_000);
+
+test('through a coil the tank gets all the heat, but the machine runs hotter for it', async () => {
+  const direct = await heating(),
+    coil = await heating(true);
+  /** How far apart the rows are, but for those at the roof and the floor. */
+  const layers = ({ news }: typeof coil) => {
+    const rows = news().rows.subarray(12, high - 12);
+    return Math.max(...rows) - Math.min(...rows);
+  };
+  await direct.seconds(16);
+  await coil.seconds(16);
+  // What rises off the coil stirs the tank, before the machine has drawn all the cold water from the other.
+  expect(layers(coil)).toBeLessThan(0.3 * layers(direct));
+  await direct.seconds(14);
+  await coil.seconds(14);
+  const inWater =
+      (await coil.water()).reduce((sum, celsius) => sum + celsius - heatTank.start, 0) * cellHolds,
+    { tube, turns, left, right } = heatTank.coil,
+    area = turns * Math.PI * (right - left) * heatTank.cell * Math.PI * tube,
+    { gap } = coil.news();
+  expect(Math.abs(inWater / coil.heat() - 1)).toBeLessThan(0.02);
+  // W/m²·K, of water that rises by itself off a level tube, less what the tube holds back.
+  const passes = (1000 * coil.power()) / area / gap;
+  expect(passes).toBeGreaterThan(250);
+  expect(passes).toBeLessThan(600);
+  expect(coil.efficiency()).toBeLessThan(0.9 * direct.efficiency());
+  direct.close();
+  coil.close();
 }, 60_000);

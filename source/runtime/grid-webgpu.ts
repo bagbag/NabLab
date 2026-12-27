@@ -80,6 +80,7 @@ import { withRadar, type RadarReading } from './radar-grid';
 import { createRainAdapter, rainKernelsOf, type RainPicture, type Shower } from './rain-grid';
 import { createSandAdapter, sandKernelsOf, type SandPicture } from './sand-grid';
 import { withStorm, type StormPicture } from './storm-grid';
+import { createStringsAdapter, type StringsPicture } from './strings-grid';
 import { createTowersAdapter, type TowersPicture } from './towers-grid';
 import { treeKernelsOf } from './tree-air';
 import { createTreeAdapter, type TreePicture } from './tree-grid';
@@ -287,7 +288,8 @@ export type CrankState = Readonly<{
 /**
  * Every row but those with an adapter of their own (runtime/city-grid.ts, bridge-grid.ts, heat-pump-grid.ts,
  * towers-grid.ts, sand-grid.ts,
- * glass-grid.ts, wine-grid.ts, plastic-grid.ts, building-grid.ts, rain-grid.ts, tree-grid.ts, fault-grid.ts).
+ * glass-grid.ts, wine-grid.ts, plastic-grid.ts, building-grid.ts, rain-grid.ts, tree-grid.ts, fault-grid.ts,
+ * strings-grid.ts).
  */
 type NodeSolver = Exclude<
   GridSolver,
@@ -303,6 +305,7 @@ type NodeSolver = Exclude<
   | 'rain'
   | 'tree'
   | 'fault'
+  | 'strings'
 >;
 function solverOf(solver: NodeSolver): GridSolverRecord {
   switch (solver) {
@@ -515,6 +518,8 @@ export type GridAdapter = {
   readonly towers?: TowersPicture;
   /** What draws a tree in the wind, and what gave way. */
   readonly tree?: TreePicture;
+  /** What draws two strings, and lends them to the sound. */
+  readonly strings?: StringsPicture;
   /** What draws sand, and where its load goes. */
   readonly sand?: SandPicture;
   /** What draws a land under rain, and the map its radar makes. */
@@ -878,7 +883,8 @@ export function checkGridLimits(
     kind === 'building' ||
     kind === 'rain' ||
     kind === 'tree' ||
-    kind === 'fault'
+    kind === 'fault' ||
+    kind === 'strings'
   ) {
     return;
   }
@@ -1267,6 +1273,7 @@ export function gridSolverReady(context: WebGpuContext, solver: GridSolver): boo
   return (
     solver === 'bridge' ||
     solver === 'towers' ||
+    solver === 'strings' ||
     (solver === 'city'
       ? cityKernelsOf(context).ready
       : solver === 'heat-pump'
@@ -1292,7 +1299,7 @@ export function gridSolverReady(context: WebGpuContext, solver: GridSolver): boo
 }
 /** Compiles a solver's pipelines ahead of the update that creates the first grid of it; rejects if the driver refuses one. */
 export async function compileGridSolver(context: WebGpuContext, solver: GridSolver): Promise<void> {
-  if (solver === 'bridge' || solver === 'towers') {
+  if (solver === 'bridge' || solver === 'towers' || solver === 'strings') {
     return;
   }
   await (solver === 'city'
@@ -1361,6 +1368,9 @@ export async function createGridAdapter(
   }
   if (node.grid.solver === 'towers') {
     return createTowersAdapter(context, node);
+  }
+  if (node.grid.solver === 'strings') {
+    return createStringsAdapter(context, node);
   }
   if (node.grid.solver === 'tree') {
     return createTreeAdapter(context, node);

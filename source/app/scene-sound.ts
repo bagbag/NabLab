@@ -3,10 +3,12 @@ import { signal } from '@preact/signals';
 import { browserStorage } from '../display';
 import type { SceneHearing, SceneSounding, SoundRecipe } from '../model/scene-hearing';
 import type { Steady } from '../model/steady-sound';
+import type { StringLoan } from '../model/string-play';
 import { soundRate } from '../model/thunder';
 import type { Tone } from '../model/tone-sound';
 import { sceneEar } from './scene-ear';
 import { steadyVoice } from './steady-voice';
+import { stringsVoice } from './strings-voice';
 import { toneVoice } from './tone-voice';
 
 /** No sound leaves the page above this, whatever plays, with 1 the most a loudspeaker takes. */
@@ -127,6 +129,7 @@ export class SceneSound {
     object,
     { sounding: SceneSounding; wanted: SoundRecipe; since: number }
   >();
+  private strings: ReturnType<typeof stringsVoice> | undefined;
   private lastNow = 0;
   /** The context's time when `lastNow` was shown. */
   private lastAt = 0;
@@ -180,6 +183,7 @@ export class SceneSound {
     this.offered.value = heard !== undefined;
     const wanted = heard !== undefined && this.settings.peek().on;
     this.waiting.value = wanted && !this.woken;
+    this.playStrings(heard?.strings, wanted && this.woken ? speed : 0);
     if (!wanted) {
       this.stop();
       if (this.context?.state === 'running' && this.context.currentTime > this.quiet) {
@@ -250,6 +254,20 @@ export class SceneSound {
     steady.forEach((one, slot) => this.keep(slot, one));
     if (around) {
       this.play(night, night, 0);
+    }
+  }
+
+  /** Hands the strings to the sound while they can be heard, and back to the picture else. */
+  private playStrings(loan: StringLoan | undefined, speed: number) {
+    if (!loan) {
+      this.strings?.end();
+      this.strings = undefined;
+    } else if (speed && speed <= fastest && this.context!.state === 'running') {
+      this.strings ??= stringsVoice(this.context!, this.ear!.input);
+      this.strings.follow(loan, speed);
+      this.quiet = this.context!.currentTime + patience;
+    } else {
+      this.strings?.rest();
     }
   }
 
@@ -382,6 +400,7 @@ export class SceneSound {
 
   dispose = () => {
     presses.forEach((press) => removeEventListener(press, this.wake, true));
+    this.strings?.end();
     this.stop();
     this.all.forEach((worker) => worker.terminate());
     void this.context?.close();

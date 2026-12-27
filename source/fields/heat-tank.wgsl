@@ -1,7 +1,8 @@
 // The water in the heat pump's tank (runtime/heat-tank.ts lists the passes of a slice): a slice of real water between
 // four walls, moved by what comes in and goes out and by its own weight, which follows its temperature. Speeds lie on
 // the cells' sides and are carried back along the flow; the heat goes through the sides as what leaves one cell and
-// enters the next, so none is lost. Openings in the walls are SLOT cells high, and HIGH cells from the roof and the floor. Metres, seconds, °C; row 0 is the top. Composed after grid-common.wgsl and poisson-solve.wgsl.
+// enters the next, so none is lost. With a coil the
+// machine's water stays in there: nothing hinders the water where the coil is, but its cells take the heat. Openings in the walls are SLOT cells high, and HIGH cells from the roof and the floor. Metres, seconds, °C; row 0 is the top. Composed after grid-common.wgsl and poisson-solve.wgsl.
 
 struct Tank {
   shape: GridShape,
@@ -11,8 +12,8 @@ struct Tank {
   tap: f32,
   cold: f32,
   carries: f32, // kJ that the tap's water carries in a slice for each kelvin
-  pad0: f32,
-  pad1: f32,
+  coil: f32, // kW that the coil's stream carries for each kelvin, 0 where the machine's water goes into the tank's
+  inner: f32, // m²·K/kW that the coil's wall and its stream hold back
 }
 @group(0) @binding(0) var<uniform> ps: Tank;
 /** Planes of cells: °C, twice; speed to the right at each cell's left side and down at its upper side; both once more. */
@@ -33,6 +34,8 @@ const TAPPED = DRAWN + 1u;
 const COMES = DRAWN + 2u;
 const ROW = DRAWN + 3u;
 const TAKEN = DRAWN + 4u;
+/** °C in the coil by cut: where the slice crosses it, first on the left and then on the right of each turn. */
+const COIL = DRAWN + 5u;
 const LOW = NY - HIGH - SLOT;
 const CONDUCTS = 1.5e-7;
 
@@ -68,6 +71,75 @@ fn tank_rows(@builtin(global_invocation_id) id: vec3u) {
   for (var x = 0; x < NX; x++) { sum += celsius(T, x, i32(id.x)); }
   told[id.x] = sum / f32(NX);
 }
+/** Whether a cell is one of those round a cut, which reach from -3 to 2. */
+fn in_cut(d: vec2i) -> bool { let q = vec2f(d) + 0.5; return dot(q, q) < 7.8; }
+const CUT_CELLS = 24.0;
+fn cut_at(n: i32) -> vec2i { return vec2i(select(COIL_LEFT, COIL_RIGHT, n % 2 == 1), COIL_TOP + (n / 2) * COIL_PITCH); }
+fn cut_celsius(n: i32) -> f32 {
+  var sum = 0.0;
+  for (var k = 0; k < 36; k++) {
+    let d = vec2i(k % 6, k / 6) - 3;
+    let q = cut_at(n) + d;
+    if (in_cut(d)) { sum += celsius(T, q.x, q.y) / CUT_CELLS; }
+  }
+  return sum;
+}
+/**
+ * kW/K between the coil's stream and the water round a cut. That rises off the warm tube by its own weight, as Churchill
+ * and Chu's formula for a level cylinder has it, with what water is at the mean temperature of both.
+ */
+fn cut_passes(inside: f32, outside: f32) -> f32 {
+  var skin = 0.6 * (inside - outside);
+  var h = 0.0;
+  for (var k = 0; k < 4; k++) {
+    let film = outside + 0.5 * skin;
+    let nu = 1.79e-6 / (1.0 + 0.0337 * film + 0.000221 * film * film);
+    let light = max(abs(lighter(outside + skin) - lighter(outside)), 1e-5);
+    let rayleigh = 9.81 * light * COIL_TUBE * COIL_TUBE * COIL_TUBE / (nu * CONDUCTS);
+    let shape = pow(1.0 + pow(0.559 * CONDUCTS / nu, 0.5625), 0.2963);
+    let nusselt = 0.6 + 0.387 * pow(rayleigh, 1.0 / 6.0) / shape;
+    h = nusselt * nusselt * 0.62e-3 / COIL_TUBE;
+    skin = (inside - outside) / (1.0 + h * ps.inner);
+  }
+  return COIL_SHARE * h / (1.0 + h * ps.inner);
+}
+/**
+ * The machine's water on its way down the coil. What comes back is what the machine warms again, so it goes in as warm
+ * as makes the coil give off just the machine's heat.
+ */
+fn pass_coil() {
+  var outside: array<f32, CUTS>;
+  for (var n = 0; n < CUTS; n++) { outside[n] = cut_celsius(n); }
+  // How much passes hangs on how warm the coil is, and that on how much passes.
+  for (var turn = 0; turn < 3; turn++) {
+    // Of what goes in `keeps` is left at the end, and `gets` comes from the tank's water.
+    var keeps = 1.0;
+    var gets = 0.0;
+    var left: array<f32, CUTS>;
+    for (var n = 0; n < CUTS; n++) {
+      left[n] = exp(-cut_passes(told[COIL + u32(n)], outside[n]) / ps.coil);
+      keeps *= left[n];
+      gets = mix(outside[n], gets, left[n]);
+    }
+    var inside = (gets + ps.warms) / (1.0 - keeps);
+    told[COMES] = inside;
+    for (var n = 0; n < CUTS; n++) {
+      let after = mix(outside[n], inside, left[n]);
+      told[COIL + u32(n)] = 0.5 * (inside + after);
+      if (turn == 2) { warm_cut(n, inside - after); }
+      inside = after;
+    }
+    told[DRAWN] = inside;
+  }
+}
+/** The water round a cut takes what the coil's stream has cooled by. */
+fn warm_cut(n: i32, cooled: f32) {
+  for (var k = 0; k < 36; k++) {
+    let d = vec2i(k % 6, k / 6) - 3;
+    let q = cut_at(n) + d;
+    if (in_cut(d)) { water[plane(T, q.x, q.y)] += cooled * ps.coil * ps.dt / (CUT_CELLS * CELL_HOLDS); }
+  }
+}
 /**
  * What goes out, what the machine sends back, and where: the slotted pipe lets it out at the highest place that is not
  * warmer than it is, as water does that rises in such a pipe.
@@ -84,9 +156,13 @@ fn tank_openings() {
   var row = 0;
   while (row < NY && told[row] > comes + 0.05) { row++; }
   let was = i32(told[ROW]);
-  told[DRAWN] = drawn;
   told[TAPPED] = tapped;
-  told[COMES] = comes;
+  if (ps.coil > 0.0) {
+    pass_coil();
+  } else {
+    told[DRAWN] = drawn;
+    told[COMES] = comes;
+  }
   told[ROW] = f32(clamp(clamp(row - SLOT / 2, HIGH, LOW - 2 * SLOT), was - 2, was + 2));
   told[TAKEN] += ps.carries * (tapped - ps.cold);
 }

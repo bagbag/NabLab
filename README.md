@@ -126,9 +126,9 @@ that makes it. In How a heat pump works it turns the valve and the compressor up
 sand it pushes into the sand, pulls the plate and the wall, or pours. In Save the tower it pulls a tower, its
 bearings or its weight aside and lets go. In Glass under tension a click is a hammer blow. In Shatter a wine
 glass one on the glass taps it. In the Force lab it pulls the plastic. In Tree in a storm it pulls a branch
-until it breaks. Focus an Edit canvas to nudge the selection with the arrow keys or rotate an eligible single
-selected object or group with [ and ]. When canvas rotation applies, [ rotates instead of closing the panel.
-Each burst is one Undo step.
+until it breaks. In Two strings it pulls a string aside or strokes with the bow. Focus an Edit canvas to nudge
+the selection with the arrow keys or rotate an eligible single selected object or group with [ and ]. When
+canvas rotation applies, [ rotates instead of closing the panel. Each burst is one Undo step.
 
 Use **All scenes** or press **O** to browse and search the scene catalogue by picture, and open a scene, slot,
 recipe file or recipe link.

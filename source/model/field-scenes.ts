@@ -133,6 +133,7 @@ import {
 } from './scene-presentation';
 import { sceneTilt } from './scene-relief';
 import { seaScene, seaSceneCatalogue, type SeaSceneId } from './sea-scenes';
+import { stringsSceneCatalogue, stringsSceneParts, type StringsSceneId } from './strings-scene';
 import { thunderScene, thunderSceneCatalogue, thunderSceneId } from './thunder-scene';
 import { moonPieces, nearestMoon, pieceMass, tidePlanetRadius } from './tide';
 import { pitches, toneMicrophones } from './tone-sound';
@@ -1540,6 +1541,7 @@ export const fieldScenePresets = [
   ...bridgeSceneCatalogue,
   ...towerSceneCatalogue,
   ...treeSceneCatalogue,
+  ...stringsSceneCatalogue,
   ...buildingSceneCatalogue,
   ...glassSceneCatalogue,
   ...wineSceneCatalogue,
@@ -2419,6 +2421,7 @@ type WaveSceneId = Exclude<
   | BridgeSceneId
   | TowerSceneId
   | TreeSceneId
+  | StringsSceneId
   | GlassSceneId
   | WineSceneId
   | PlasticSceneId
@@ -6511,6 +6514,7 @@ function createBuiltScene(
     | BridgeSceneId
     | TowerSceneId
     | TreeSceneId
+    | StringsSceneId
     | HeatPumpSceneId
     | SandSceneId
     | GlassSceneId
@@ -6528,21 +6532,23 @@ function createBuiltScene(
         ? towerSceneParts(id)
         : id === 'tree-storm'
           ? treeSceneParts(id)
-          : id === 'fridge-cycle'
-            ? heatPumpSceneParts(id)
-            : id === 'sand-chains'
-              ? sandSceneParts(id)
-              : id === 'glass-tension'
-                ? glassSceneParts(id)
-                : id === 'wine-glass'
-                  ? wineSceneParts(id)
-                  : id === 'force-lab'
-                    ? plasticSceneParts(id)
-                    : id === 'building-fall'
-                      ? buildingSceneParts(id)
-                      : id === 'quake-fault'
-                        ? faultSceneParts(id)
-                        : citySceneParts(id);
+          : id === 'two-strings'
+            ? stringsSceneParts(id)
+            : id === 'fridge-cycle'
+              ? heatPumpSceneParts(id)
+              : id === 'sand-chains'
+                ? sandSceneParts(id)
+                : id === 'glass-tension'
+                  ? glassSceneParts(id)
+                  : id === 'wine-glass'
+                    ? wineSceneParts(id)
+                    : id === 'force-lab'
+                      ? plasticSceneParts(id)
+                      : id === 'building-fall'
+                        ? buildingSceneParts(id)
+                        : id === 'quake-fault'
+                          ? faultSceneParts(id)
+                          : citySceneParts(id);
   const { grid, look } = parts;
   const scene = sceneRecipe(
     id,
@@ -6558,6 +6564,7 @@ function createBuiltScene(
     'bridge-trucks': { x: 0.48, y: 0.545, zoom: 2.4 },
     'save-the-tower': { x: 0.565, y: 0.47, zoom: 1.76 },
     'tree-storm': { x: 0.526, y: 0.55, zoom: 2.8 },
+    'two-strings': { x: 0.5, y: 0.5, zoom: 1.7 },
     'fridge-cycle': { x: 0.4924, y: 0.5, zoom: 1.74 },
     'city-collapse': { x: 0.5, y: 0.5, zoom: 1.5 },
     'city-big': { x: 0.5, y: -0.1, zoom: 0.5 },
@@ -6840,6 +6847,7 @@ function authoredFieldScene(id: FieldSceneId, seed: number): FieldScene {
     case 'bridge-trucks':
     case 'save-the-tower':
     case 'tree-storm':
+    case 'two-strings':
     case 'glass-tension':
     case 'wine-glass':
     case 'force-lab':

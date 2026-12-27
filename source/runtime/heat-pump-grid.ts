@@ -129,6 +129,7 @@ export async function createHeatPumpAdapter(
             warmest: tank.news().tapped,
             open: current.grid.params.tap > 0,
             poured,
+            gap: current.grid.params.coil > 0 ? tank.news().gap : undefined,
           }
         : undefined,
       cools: !inputs.heating,
@@ -401,7 +402,12 @@ export async function createHeatPumpAdapter(
         const { reading } = read(),
           draws = current.grid.params.tap * heatTank.draws;
         tank.run(
-          { heat: reading.heating ? reading.heatOut : -reading.heatIn, flow: circuit.litres, draws },
+          {
+            heat: reading.heating ? reading.heatOut : -reading.heatIn,
+            flow: circuit.litres,
+            draws,
+            coiled: current.grid.params.coil > 0,
+          },
           taken * slice,
         );
         poured += (draws * taken * slice) / 60;

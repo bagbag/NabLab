@@ -1,0 +1,68 @@
+.main-explorer .strings-reach {
+  position: absolute;
+  z-index: 2;
+  cursor: grab;
+  touch-action: none;
+}
+
+.main-explorer .strings-reach:active {
+  cursor: grabbing;
+}
+
+.main-explorer .strings-state {
+  position: absolute;
+  z-index: 4;
+  top: var(--clear-top);
+  right: calc(var(--cover-right) + 0.5rem);
+  display: grid;
+  gap: 0.35rem;
+  width: 14.5rem;
+  padding: 0.6rem 0.85rem;
+  border: 1px solid rgb(214 229 238 / 16%);
+  border-radius: 0.9rem;
+  background: rgb(30 22 18 / 86%);
+  color: #cdbfb2;
+  font-size: 0.85rem;
+  pointer-events: none;
+}
+
+.main-explorer .strings-state dl {
+  display: grid;
+  gap: 0.3rem;
+  margin: 0;
+}
+
+.main-explorer .strings-state dl div {
+  display: grid;
+  grid-template-columns: 7.2rem 1fr;
+  align-items: center;
+}
+
+.main-explorer .strings-state output {
+  color: #fff;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.main-explorer .strings-state dd {
+  height: 0.5rem;
+  margin: 0;
+  overflow: hidden;
+  border-radius: 0.25rem;
+  background: rgb(214 229 238 / 14%);
+}
+
+.main-explorer .strings-state dd i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #ffdc80;
+}
+
+.main-explorer .strings-state [data-string='1'] dd i {
+  background: #8cccff;
+}
+
+.main-explorer .strings-state small {
+  font-size: 0.75rem;
+}

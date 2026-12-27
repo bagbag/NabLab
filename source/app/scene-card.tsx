@@ -164,7 +164,8 @@ export function SceneCard({
           ? []
           : item.options.filter(({ value }) => value === valueOf(item.role));
       })
-      .find(({ tryThis }) => tryThis)?.tryThis ??
+      // A later choice belongs to what an earlier one brought.
+      .findLast(({ tryThis }) => tryThis)?.tryThis ??
     scene.tryThis;
   const choice = (item: SceneChoice) => {
     const resolved = resolveChoice(item, document, view),

@@ -51,6 +51,7 @@ export const objectAppearances = [
   { id: 'cooling-circuit', name: 'Cooling circuit' },
   { id: 'towers', name: 'Towers' },
   { id: 'tree', name: 'Tree' },
+  { id: 'strings', name: 'Strings' },
   { id: 'sand', name: 'Sand' },
   { id: 'weather', name: 'Land under rain' },
   { id: 'filings-paper', name: 'Iron filings on paper' },

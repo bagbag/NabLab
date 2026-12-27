@@ -13,6 +13,7 @@ import {
   diagramPlace,
   heatColour,
   heatTank,
+  houseGets,
   joins,
   mistakeTexts,
   partSentence,
@@ -532,18 +533,31 @@ export function HeatPumpInstrument({
     ask([set('tap', params.tap > 0 ? 0 : 1)], 'tap');
     controller.endPropertyGesture(owner);
   };
+  /** Turns the machine round, with the temperatures of the other season, as the card does. */
+  const next = houseGets[params.cools > 0 ? 0 : 1];
+  const turnRound = () => {
+    controller.beginPropertyGesture('pump-turn', next.label, owner);
+    ask(
+      [
+        set('cools', next.value),
+        ...Object.entries(next.sets).map(([role, value]) => set(role.slice('@grid.params.'.length), value)),
+      ],
+      'turn',
+    );
+    controller.endPropertyGesture(owner);
+  };
   /** Changes the superheat that the valve holds. */
   const holdsTitle = 'So many degrees above its boiling point the valve lets the gas leave the cold coil';
   const warmer = (by: number, sign: string) => {
-    const next = Math.max(0, Math.min(20, Math.round(params.superheat) + by));
+    const superheat = Math.max(0, Math.min(20, Math.round(params.superheat) + by));
     return (
       <button
         type='button'
         aria-label={by > 0 ? 'More superheat' : 'Less superheat'}
-        disabled={!hand || next === params.superheat}
+        disabled={!hand || superheat === params.superheat}
         onClick={() => {
           controller.beginPropertyGesture('pump-superheat', 'Superheat', owner);
-          ask([set('superheat', next)], 'superheat');
+          ask([set('superheat', superheat)], 'superheat');
           controller.endPropertyGesture(owner);
         }}
       >
@@ -926,6 +940,8 @@ export function HeatPumpInstrument({
               {state.tank.open ? 'Close the tap' : 'Open the tap'}
             </button>
             <span>
+              {state.tank.gap !== undefined &&
+                `The coil’s water is ${Math.max(0, state.tank.gap).toFixed(1)} K warmer than the tank’s round it. `}
               {heatTank.litres} litres. The tank’s time runs {heatTank.faster} times faster than the
               machine’s.
             </span>
@@ -942,6 +958,22 @@ export function HeatPumpInstrument({
             />
           )}
         </>
+      )}
+      {hand && !straight && (
+        <div
+          class='pump-grip pump-tap'
+          title={`Switch to ${next.label.toLowerCase()}`}
+          data-pump-turn
+          style={{
+            '--x': fourWay.left - 14,
+            '--y': fourWay.top - 14,
+            '--w': fourWay.right - fourWay.left + 28,
+            '--h': fourWay.bottom - fourWay.top + 28,
+          }}
+          onPointerDown={(event) => event.stopPropagation()}
+          onPointerUp={(event) => event.stopPropagation()}
+          onClick={turnRound}
+        />
       )}
       {hand && (
         <>

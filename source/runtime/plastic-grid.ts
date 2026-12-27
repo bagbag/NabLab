@@ -56,13 +56,20 @@ const { nx: wide, ny: high, width } = plasticView,
   rounds = 35,
   /** Rounds in one frame while the clock runs: the first few already show nearly everything. */
   roundsPerFrame = 7,
-  /** After each step of a crack: on rails, where a piece can swing, and how many more at a time if it is not at rest. */
+  /** With a crack, for a new hold: on rails, and where a piece can swing. */
   railRounds = 28,
   swingRounds = 42,
-  moreRounds = 14,
-  mostRounds = 112,
-  /** Cells by which a crack is drawn on in a frame, about as fast as it is worked out. */
-  drawnPerFrame = 2,
+  /**
+   * While a crack runs it is cut on by about a cell a frame and the rest state follows with so many rounds, so every
+   * frame does the same work and shows it a little further. After the last cut of a step it comes to rest, with one
+   * frame more at a time where it has not yet.
+   */
+  cutPerFrame = 1,
+  tearRoundsPerFrame = 2,
+  tearRounds = 6,
+  mostRounds = 56,
+  /** Cells a frame on the last stretch, which is only drawn: what hangs on nothing has no rest state. */
+  lastPerFrame = 2,
   /** Cracks at once: as many as fit in the shader's `tips`. */
   mostCracks = 4,
   /** Cells a second, each second, by which a loose piece falls. */
@@ -195,7 +202,7 @@ export async function createPlasticAdapter(
     left = 0,
     done = 0,
     /** What has to be worked out anew before the next round: how the cells hold together, and where the hand pulls. */
-    fresh = { cells: true, hold: true },
+    fresh = { cells: true, hold: true, cut: [] as number[] },
     /** The shape as it is now, with its cracks. */
     now = { cells: sheet.cells, depths: sheet.depths, count: 0 },
     cracks: readonly Crack[] = [],
@@ -240,9 +247,10 @@ export async function createPlasticAdapter(
     held = undefined;
     pull = 'waits';
     turning = sheet.turn(sheet.start.x, sheet.start.y, ...sheet.start.way);
-    fresh = { cells: true, hold: true };
+    fresh = { cells: true, hold: true, cut: [] };
     force = { x: 0, y: 0, near: 0 };
     begins++;
+    solver.fit(sheet.filled);
     cracks = sheet.crack ? [sheet.crack] : [];
     tips = drawn = loose = undefined;
     ran = torn = false;
@@ -289,13 +297,21 @@ export async function createPlasticAdapter(
     const share = Math.min(1, reach / Math.max(1e-9, Math.hypot(x, y)));
     return [share * x, share * y];
   };
-  /** Draws the cracks on, as far as `share` of their last stretch. */
-  const draw = (share: number) => {
+  /** Runs the cracks on, as far as `share` of their last stretch: in the picture, and in the cells unless a piece comes off. */
+  const runOn = (share: number) => {
     for (const { path } of drawn!.cracks) {
       const { x, y, toX, toY } = cutDepths(now.depths, wide, path, share);
       for (let j = y; j <= toY; j++) {
         const from = 2 * (j * (wide + 1) + x);
         gpu.queue.writeBuffer(depths, 4 * from, now.depths, from, 2 * (toX - x + 1));
+      }
+      if (!loose) {
+        const [a, b] = path.slice(-2),
+          end = { x: a.x + share * (b.x - a.x), y: a.y + share * (b.y - a.y) };
+        for (const e of cutCells(now.cells, wide, [...path.slice(0, -1), end])) {
+          gpu.queue.writeBuffer(solver.cells, 16 * e, now.cells, 4 * e, 4);
+          fresh.cut.push(e);
+        }
       }
     }
     drawn = share < 1 ? { ...drawn!, share } : undefined;
@@ -347,36 +363,32 @@ export async function createPlasticAdapter(
     if (!changed.length) {
       return;
     }
-    if (drawn) {
-      draw(1);
-    }
     cracks = next;
     ran = true;
     tips = undefined;
+    if (changed.some(({ through }) => through)) {
+      const cells = now.cells.slice();
+      changed.forEach(({ path }) => cutCells(cells, wide, path));
+      const off = looseCells(cells, wide);
+      if (off.length) {
+        const mean = (of: ArrayLike<number>) => {
+          let sum = 0;
+          for (let k = 0; k < of.length; k++) {
+            sum += Math.floor(of[k] / wide);
+          }
+          return sum / of.length;
+        };
+        now.cells = cells;
+        loose = { cells: off, behind: [0, 0], above: mean(off) > mean(sheet.filled) };
+      }
+    }
     const length = Math.max(
       ...changed.map(({ path }) => {
         const [a, b] = path.slice(-2);
         return Math.hypot(b.x - a.x, b.y - a.y);
       }),
     );
-    drawn = { cracks: changed, share: 0, step: 1 / Math.ceil(length / drawnPerFrame) };
-    const cut = changed.flatMap(({ path }) => cutCells(now.cells, wide, path)),
-      off = changed.some(({ through }) => through) ? looseCells(now.cells, wide) : [];
-    if (off.length) {
-      const mean = (cells: ArrayLike<number>) => {
-        let sum = 0;
-        for (let k = 0; k < cells.length; k++) {
-          sum += Math.floor(cells[k] / wide);
-        }
-        return sum / cells.length;
-      };
-      loose = { cells: off, behind: [0, 0], above: mean(off) > mean(sheet.filled) };
-      return;
-    }
-    for (const e of cut) {
-      gpu.queue.writeBuffer(solver.cells, 16 * e, now.cells, 4 * e, 4);
-    }
-    fresh.cells = true;
+    drawn = { cracks: changed, share: 0, step: 1 / Math.ceil(length / (loose ? lastPerFrame : cutPerFrame)) };
   };
   /** The piece that came off starts to follow the hand: marks its nodes for `part_in_two`. */
   const comeOff = (off: NonNullable<typeof loose>) => {
@@ -465,6 +477,7 @@ export async function createPlasticAdapter(
         !!held &&
         (pull === 'follows' || pull === 'stays') &&
         !left &&
+        !drawn &&
         !fresh.cells &&
         !fresh.hold &&
         !loose,
@@ -499,7 +512,7 @@ export async function createPlasticAdapter(
         // A push along x moves the spot up as far as one up moves it along x, once the shape is at rest.
         const unrest = sheet.rails ? 0 : Math.abs(across - back) / Math.sqrt(right * up);
         if (!tips && cracks.length && unrest > 0.012 && done < mostRounds) {
-          left = moreRounds;
+          left = tearRoundsPerFrame;
           return;
         }
         tips ??= ends.map((crack, k) => {
@@ -658,8 +671,8 @@ export async function createPlasticAdapter(
           clearOff(loose);
         }
       }
-      if (drawn) {
-        draw(Math.min(1, drawn.share + 1.001 * drawn.step));
+      if (drawn && seconds) {
+        runOn(Math.min(1, drawn.share + 1.001 * drawn.step));
       }
       const parts = !!loose && loose.since === undefined && !drawn;
       if (parts) {
@@ -667,10 +680,10 @@ export async function createPlasticAdapter(
       }
       write(offset);
       const encoder = gpu.createCommandEncoder(),
-        anew = fresh.cells || fresh.hold;
+        anew = fresh.cells || fresh.hold || fresh.cut.length > 0;
       if (loose) {
         // Nothing is left to solve: what is held carries no load, and the rest goes with the hand.
-        fresh = { cells: false, hold: false };
+        fresh = { cells: false, hold: false, cut: [] };
         left = 0;
       }
       if (fresh.hold) {
@@ -693,6 +706,8 @@ export async function createPlasticAdapter(
       if (anew && !loose) {
         if (fresh.cells) {
           solver.setup(pass);
+        } else if (fresh.cut.length) {
+          solver.setup(pass, fresh.cut);
         }
         if (fresh.hold) {
           run('hold', ...every);
@@ -700,15 +715,19 @@ export async function createPlasticAdapter(
           run('total_gives', 1);
           run('share_out', ...every);
         }
+        const runs = ran && !fresh.hold;
+        if (runs) {
+          solver.mix(pass);
+        }
         solver.resume(pass);
-        left = !cracks.length ? rounds : sheet.rails ? railRounds : swingRounds;
+        left = runs ? tearRounds : !cracks.length ? rounds : sheet.rails ? railRounds : swingRounds;
         done = 0;
-        fresh = { cells: false, hold: false };
+        fresh = { cells: false, hold: false, cut: [] };
         solves++;
       }
       if (left) {
         // A clock that stands gives no more frames, except those of the hand.
-        const count = seconds || held ? Math.min(left, roundsPerFrame) : left;
+        const count = seconds || held ? Math.min(left, ran ? tearRoundsPerFrame : roundsPerFrame) : left;
         for (let k = 0; k < count; k++) {
           solver.round(pass);
         }
@@ -731,7 +750,7 @@ export async function createPlasticAdapter(
       pass.end();
       context.submit(encoder);
       // While a crack runs only its rest states count: a reading on its way would hold up the next.
-      if (!reading && !(ran && left)) {
+      if (!reading && !(ran && (left || drawn))) {
         feel(seconds > 0);
       }
       return 1;

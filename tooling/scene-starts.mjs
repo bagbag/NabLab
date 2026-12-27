@@ -95,6 +95,14 @@ export const starts = {
   'grid-optical-two-bit-adder': press('Input A0', 'Input B0'),
   'quake-fault': press('Push'),
   'wine-glass': singLoud,
+  'two-strings': async (page) => {
+    const { width, height } = page.viewportSize();
+    await page.mouse.move(0.45 * width, 0.55 * height);
+    await page.mouse.down();
+    await page.mouse.move(0.45 * width, 0.63 * height, { steps: 6 });
+    await page.waitForTimeout(250);
+    await page.mouse.up();
+  },
 };
 
 /** What stands over the picture and is not part of the scene: gauges, notices, handles and the way back. */
@@ -117,6 +125,7 @@ export const overlays = [
   '.sand-load',
   '.sand-grip',
   '.scene-reading',
+  '.strings-state',
   '.tower-name',
   '.tower-side',
   '.tower-tip',

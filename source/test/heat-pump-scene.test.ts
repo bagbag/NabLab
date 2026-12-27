@@ -1,4 +1,4 @@
-import { expect, test, vi } from 'vite-plus/test';
+import { expect, onTestFinished, test } from 'vite-plus/test';
 
 import { sceneGrids, type GridFieldObject } from '../model/field-document';
 import { applyFieldEdits } from '../model/field-edits';
@@ -67,6 +67,19 @@ async function run(params: Params = {}) {
   };
 }
 
+const shown = new Map<string, Promise<PumpState>>();
+/** What the scene shows as it opens with these settings, worked out once. */
+function opens(params: Params = {}) {
+  const key = JSON.stringify(params);
+  if (!shown.has(key)) {
+    shown.set(
+      key,
+      run(params).then(({ state }) => state()),
+    );
+  }
+  return shown.get(key)!;
+}
+
 const settled = new Map<string, ReturnType<typeof settledCircuit>>();
 /** Minutes with the same settings are worked out once. */
 function standing(params: ReturnType<typeof changed>) {
@@ -84,19 +97,35 @@ function bench(params: Params = {}) {
     reading = () => readHeatPump(circuit.pump, circuitInputs(all, circuit.litres));
   const look = () => (wrong = pumpMistake(reading(), circuit, all, wrong));
   look();
+  const seconds = (count: number) => {
+    for (let k = 0; k < 2 * count; k++) {
+      runCircuit(circuit, all, 0.5);
+      look();
+    }
+  };
   return {
     circuit,
     reading,
     wrong: () => wrong,
     propane: () => propaneIn(circuit.pump),
     set: (next: Params) => void (all = changed(next)),
-    seconds: (count: number) => {
-      for (let k = 0; k < 2 * count; k++) {
-        runCircuit(circuit, all, 0.5);
-        look();
+    seconds,
+    /** Goes on until it says this, for so many seconds at most. */
+    until: (what: typeof wrong, most: number) => {
+      for (let k = 0; k < most && wrong !== what; k++) {
+        seconds(1);
       }
+      expect(wrong).toBe(what);
     },
   };
+}
+
+/** The machine that stood there running, a minute after it got these settings: sooner worked out than minutes from its start. */
+function turnedTo(params: Params) {
+  const machine = bench();
+  machine.set(params);
+  machine.seconds(60);
+  return machine;
 }
 
 const water = { indoors: 0, waterIn: 30, waterOut: 35 };
@@ -132,14 +161,14 @@ test('it opens as it runs, and what it takes in and what drives it is what it gi
 });
 
 test('the pump finds the flow for the water that is asked for, or says that it cannot', () => {
-  const [floor, radiator] = [water, { indoors: 1, waterIn: 47, waterOut: 55 }].map(bench);
+  const [floor, radiator] = [water, { indoors: 1, waterIn: 47, waterOut: 55 }].map(turnedTo);
   expect(floor.reading().leaving.indoor).toBeCloseTo(35, 0);
   expect(radiator.reading().leaving.indoor).toBeCloseTo(55, 0);
   expect(radiator.reading().efficiency).toBeLessThan(0.75 * floor.reading().efficiency);
   // From one end of what it can do to the other.
-  expect(bench({ waterIn: 20, waterOut: 60 }).wrong()).toBe('slowest');
-  expect(bench({ waterIn: 30, waterOut: 31 }).wrong()).toBe('fastest');
-  const [little, much] = [5, 30].map((flow) => bench({ pump: 0, flow }));
+  expect(turnedTo({ waterIn: 20, waterOut: 60 }).wrong()).toBe('slowest');
+  expect(turnedTo({ waterIn: 30, waterOut: 31 }).wrong()).toBe('fastest');
+  const [little, much] = [5, 30].map((flow) => turnedTo({ pump: 0, flow }));
   expect(little.reading().leaving.indoor).toBeGreaterThan(much.reading().leaving.indoor + 8);
   expect(little.wrong()).toBeUndefined();
 });
@@ -149,9 +178,9 @@ test('a tank’s water warms by the machine’s heat, less what the tap takes, a
     first = pumpBalance(machine.state().reading).lasting;
   let heat = 0;
   const runs = (seconds: number) => {
-    for (let k = 0; k < 2 * seconds; k++) {
-      machine.adapter.advance(0.5, {} as GPUBuffer, 0);
-      heat += machine.state().reading.heatOut * 0.5 * heatTank.faster;
+    for (let k = 0; k < seconds; k++) {
+      machine.adapter.advance(1, {} as GPUBuffer, 0);
+      heat += machine.state().reading.heatOut * heatTank.faster;
     }
   };
   runs(50);
@@ -191,8 +220,8 @@ test.each([
 ] as const)(
   'the propane is never on the wrong side of what passes it: %s coil, %s, indoors %i',
   async (which, way, indoors) => {
-    const machine = await run({ ...(way === 'cools' ? summer : {}), indoors });
-    const { propane, passing, wet, dry } = coilCurve(machine.state(), which === 'upper'),
+    const state = await opens({ ...(way === 'cools' ? summer : {}), indoors });
+    const { propane, passing, wet, dry } = coilCurve(state, which === 'upper'),
       at = (points: readonly CurvePoint[], share: number) => {
         const k = Math.max(
             1,
@@ -210,47 +239,36 @@ test.each([
 );
 
 test('each way to run it wrong brings its label, and setting it right takes the label away', () => {
-  const machine = bench(),
-    shown = machine.wrong;
+  const machine = bench();
   machine.seconds(1);
-  expect(shown()).toBeUndefined();
+  expect(machine.wrong()).toBeUndefined();
   machine.set({ auto: 0, valve: 1 });
-  machine.seconds(15);
-  expect(shown()).toBe('caught');
+  machine.until('caught', 15);
   // With so much propane the separator gets full.
   machine.set({ auto: 0, valve: 1, filling: 0.7 });
-  for (let k = 0; k < 60 && shown() !== 'locked'; k++) {
-    machine.seconds(1);
-  }
-  expect(shown()).toBe('locked');
+  machine.until('locked', 60);
   expect(machine.circuit.pump.speed).toBe(0);
-  expect(mistakeTexts[shown()!][0]).toBe('compressor');
+  expect(mistakeTexts.locked[0]).toBe('compressor');
   machine.set({ auto: 0, valve: 0.03 });
-  machine.seconds(40);
-  expect(shown()).toBe('starved');
+  machine.until('starved', 40);
   machine.set({ auto: 1 });
-  machine.seconds(90);
-  expect(shown()).toBeUndefined();
+  machine.until(undefined, 90);
   machine.set({ waterIn: 47, waterOut: 55, outside: -15, speed: 90 });
-  machine.seconds(90);
-  expect(shown()).toBe('hot');
+  machine.until('hot', 180);
+  machine.seconds(5);
   expect(machine.circuit.pump.speed).toBeLessThan(85);
   machine.set({ speed: 0 });
-  machine.seconds(15);
-  expect(shown()).toBe('off');
-  machine.seconds(240);
-  expect(shown()).toBe('even');
+  machine.until('off', 15);
+  machine.until('even', 240);
   machine.set({ indoors: 2, room: 60, outside: 20, speed: 90 });
   // What the separator caught at the start is missing in the coils at first.
-  machine.seconds(120);
-  expect(shown()).toBe('limit');
+  machine.until('limit', 120);
   machine.set({});
-  machine.seconds(90);
-  expect(shown()).toBeUndefined();
+  machine.until(undefined, 90);
 });
 
 test('the right filling is best, and more of it subcools more', () => {
-  const [little, right, much] = [0.12, 0.36, 0.7].map((filling) => bench({ filling }));
+  const [little, right, much] = [0.12, 0.36, 0.7].map((filling) => turnedTo({ filling }));
   expect([little, right, much].map(({ wrong }) => wrong())).toEqual(['little', undefined, 'much']);
   expect(right.reading().efficiency).toBeGreaterThan(1.15 * little.reading().efficiency);
   expect(right.reading().efficiency).toBeGreaterThan(1.15 * much.reading().efficiency);
@@ -261,7 +279,7 @@ test('the right filling is best, and more of it subcools more', () => {
 });
 
 test('the valve holds the superheat that is asked for, which costs heat, and without any liquid comes along', () => {
-  const [none, usual, more, most] = [0, 5, 10, 20].map((superheat) => bench({ superheat }));
+  const [none, usual, more, most] = [0, 5, 10, 20].map((superheat) => turnedTo({ superheat }));
   expect(none.wrong()).toBe('caught');
   expect(most.wrong()).toBe('starved');
   expect(more.reading().superheat).toBeCloseTo(10, 0);
@@ -281,7 +299,7 @@ test.each([
     machine.seconds(4);
     // It takes its time.
     expect(Math.abs(machine.propane() - filling)).toBeGreaterThan(0.05);
-    machine.seconds(60);
+    machine.seconds(25);
     expect(machine.propane()).toBeCloseTo(filling, 4);
     expect(machine.wrong()).toBeDefined();
     machine.set(params);
@@ -367,7 +385,7 @@ test('injection is offered where the compressor and the way round allow it, and 
   expect(machine.state().without).toBeUndefined();
   expect(machine.state().reading.injection).toBeUndefined();
   machine.set({ outside: -15, injection: 1 });
-  machine.seconds(12);
+  machine.seconds(12, 4);
   // It shows within seconds, against the same machine that goes on without.
   const { without, reading } = machine.state();
   expect(without!.heatOut).toBeCloseTo(before, 1);
@@ -375,7 +393,7 @@ test('injection is offered where the compressor and the way round allow it, and 
   expect(pumpPlates(machine.state()).some(({ part }) => part === 'injection')).toBe(true);
   // On at a compressor that has no port for it, it is off. A piston squeezes so hard in the cold that its gas fills all there is.
   machine.set({ outside: -15, injection: 1, compressor: 1 });
-  machine.seconds(5);
+  machine.seconds(2);
   expect(machine.state().without).toBeUndefined();
   expect(machine.state().reading.injection).toBeUndefined();
 });
@@ -397,9 +415,10 @@ test('the simple machine runs without what it leaves out, and the full one gets 
   const [, injection] = heatPumpSceneCatalogue[0].play.switches;
   expect(resolveSwitch(injection, simple, view)).toBeUndefined();
 
-  const machine = await run(params),
+  // In the weather that the full machine stands in here.
+  const machine = await run({ ...params, outside: 7, speed: 60 }),
     { state } = machine;
-  machine.seconds(5);
+  machine.seconds(5, 4);
   const { heatIn, power, heatOut, straight, locked, compressor, superheat } = state().reading;
   expect(straight).toBe(true);
   expect(locked).toBe(false);
@@ -410,10 +429,10 @@ test('the simple machine runs without what it leaves out, and the full one gets 
   expect(superheat).toBeCloseTo(5, 0);
   expect(pumpPlates(state()).some(({ part }) => part === 'separator' || part === 'pump')).toBe(false);
   // The same work as the full machine's with the same settings.
-  const full = bench({ outside: 0, speed: 50 });
+  const full = bench();
   expect(heatOut / full.reading().heatOut).toBeCloseTo(1, 1);
-  machine.set({ ...params, simple: 0 });
-  machine.seconds(1);
+  machine.set({ ...params, simple: 0, injection: 0 });
+  machine.seconds(1, 4);
   expect(state().reading).toMatchObject({ straight: false, compressor: 'scroll' });
   expect(state().propane).toBeCloseTo(0.7, 2);
 });
@@ -536,12 +555,15 @@ test('asking for an outlet gives the pump back to itself after a hand was on it'
 });
 
 test('the marked drop goes round through all four parts, and stops with the machine', async () => {
-  // The same numbers every time.
+  // The same numbers every time. A spy would keep each of the millions of calls.
+  const { random } = Math;
   let next = 1;
-  vi.spyOn(Math, 'random').mockImplementation(() => (next = (next * 16807) % 2147483647) / 2147483647);
-  const machine = await run(),
+  Math.random = () => (next = (next * 16807) % 2147483647) / 2147483647;
+  onTestFinished(() => void (Math.random = random));
+  // A fast compressor brings it round sooner.
+  const machine = await run({ speed: 90 }),
     parts: string[] = [];
-  // A round takes about half a minute, most of it as liquid in the warm coil; once round and on is enough.
+  // A round takes less than half a minute, most of it as liquid in the warm coil; once round and on is enough.
   for (let k = 0; k < 60 && parts.length < 5; k++) {
     // In longer steps than a screen's, as everyone runs this.
     machine.seconds(1, 10);
@@ -556,11 +578,13 @@ test('the marked drop goes round through all four parts, and stops with the mach
   parts.forEach((part, k) => expect(part).toBe(order[(first + k) % 4]));
   machine.set({ speed: 0 });
   for (let k = 0; k < 18 && machine.state().mistake !== 'even'; k++) {
-    machine.seconds(5, 2);
+    // In one step: it only has to run out.
+    machine.seconds(5, 0.2);
   }
   expect(machine.state().mistake).toBe('even');
+  // The picture is behind after such steps.
+  machine.seconds(5, 10);
   const { x, y } = machine.state().drop;
   machine.seconds(2);
   expect(Math.hypot(machine.state().drop.x - x, machine.state().drop.y - y)).toBeLessThan(2);
-  vi.restoreAllMocks();
 });

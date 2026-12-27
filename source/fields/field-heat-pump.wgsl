@@ -12,7 +12,7 @@ struct View {
   water: f32, fans: f32, outdoor: f32, indoor: f32, // 1 where there is water indoors; turns of the fans; °C of what comes in on both sides
   metal: vec4f, // °C of the compressor's; 1 where the upper coil is the warm one; the middle of the four-way valve's cup; 1 where there is neither that valve nor a separator: both pipes run straight
   separator: vec4f, // how high liquid stands in it, 0 to 1, how much of the pipe out of it is liquid, and how much its surface shakes
-  tank: vec4f, // 1 where there is a tank, 1 while its tap is open, and units that the tap's water has come
+  tank: vec4f, // 1 where there is a tank, 1 while its tap is open, units that the tap's water has come, and 1 with a coil in it
   branch: vec4f, // of gas injection: 1 where there is its branch, ln of bar in it, °C at which it boils and of its gas
   joins: vec4f, // how far its valve is open, °C of the main liquid behind the double pipe, how far up in there all has boiled, how far the port's flap is open
   cells: array<vec4f, CELLS>, // °C, vapour, kW from the air, °C of the metal; the upper coil first
@@ -30,7 +30,7 @@ struct Room { drop: vec2f, held: f32, squeezed: f32, place: f32, inlet: f32, out
 
 // The liquid in the cold coil and its bubbles (coil-pool.wgsl), by unit from the coil's upper left corner: over 0.5 is liquid.
 @group(0) @binding(4) var<storage, read> pool: array<f32>;
-// The tank's water (heat-tank.wgsl): °C by cell; and by row, then what the machine and the tap draw, what the machine sends and into which row.
+// The tank's water (heat-tank.wgsl): °C by cell; and by row, then what the machine and the tap draw, what the machine sends and into which row, what the tap took, and the °C in the coil by cut.
 @group(0) @binding(5) var<storage, read> tank_water: array<f32>;
 @group(0) @binding(6) var<storage, read> tank_told: array<f32>;
 
@@ -665,6 +665,38 @@ fn tank_at(p: vec2f) -> f32 {
 }
 /** Of what the tank told, after its rows. */
 fn tank_tells(k: i32) -> f32 { return tank_told[TANK_CELLS.y + k]; }
+/** The coil in the tank, over what is behind it: its turns' far halves lie in the water, the near ones are cut away. */
+fn coil_in(p: vec2f, behind: vec3f) -> vec3f {
+  let half = TURNS_AT.w;
+  let top = TANK_LOW - (TURNS_OF - 1.0) * TURNS_AT.z;
+  let s = clamp((TURNS_AT.y - p.x) / (TURNS_AT.y - TURNS_AT.x), 0.0, 1.0);
+  var c = behind;
+  // Each goes from its right cut down to the next one's left, the last one out through the wall.
+  let k = clamp(round((p.y - top) / TURNS_AT.z - s), 0.0, TURNS_OF - 2.0);
+  var off = p.y - top - (k + s) * TURNS_AT.z;
+  var celsius = mix(tank_tells(6 + 2 * i32(k)), tank_tells(7 + 2 * i32(k)), s);
+  var far = max(abs(off) - half, max(p.x - TURNS_AT.y, TURNS_AT.x - p.x));
+  c = mix(c, coil_tube(off / half, celsius), 0.6 * within(far));
+  off = p.y - TANK_LOW;
+  far = max(abs(off) - half, p.x - TURNS_AT.y);
+  c = mix(c, coil_tube(off / half, tank_tells(0)), select(0.6, 1.0, p.x < TURNS_AT.x) * within(far));
+  // What the machine sends comes down to the first turn.
+  let line = bend_of(p, vec2f(TANK_SLOTS, top), RISES, RIGHT, 0.0, 12.0);
+  let comes = max(abs(line.off) - half, max(p.x - TURNS_AT.x, p.y - top - half));
+  c = mix(c, coil_tube(line.off / half, tank_tells(2)), within(comes));
+  let turn = clamp(round((p.y - top) / TURNS_AT.z), 0.0, TURNS_OF - 1.0);
+  let right = p.x > 0.5 * (TURNS_AT.x + TURNS_AT.y);
+  let q = p - vec2f(select(TURNS_AT.x, TURNS_AT.y, right), top + turn * TURNS_AT.z);
+  let r = length(q);
+  c *= 1.0 - 0.35 * smoothstep(half + 5.0, half, r);
+  c = mix(c, metal(vec3f(0.72, 0.78, 0.82), r - half - 1.0, q / max(r, 0.1), 3.0, p), within(r - half - 1.0));
+  return mix(c, water_of(tank_tells(5 + 2 * i32(turn) + i32(right))) * 1.08, within(r - half + 1.6));
+}
+/** A tube of the coil from outside, as warm as its stream; `t` is -1 to 1 across it. */
+fn coil_tube(t: f32, celsius: f32) -> vec3f {
+  let round_it = sqrt(max(0.0, 1.0 - t * t));
+  return mix(vec3f(0.66, 0.72, 0.76), water_of(celsius), 0.6) * (0.5 + 0.55 * round_it) + 0.18 * exp(-square((t + 0.4) / 0.22));
+}
 /** The tank cut open: its wall, its water as warm as it is, and the slotted pipe that lets the machine's water in. */
 fn tank_body(p: vec2f) -> vec4f {
   let half = 0.5 * vec2f(TANK.y - TANK.x, TANK.w - TANK.z);
@@ -683,7 +715,8 @@ fn tank_body(p: vec2f) -> vec4f {
   // Openings on both sides.
   let side = select(TANK_LOW, TANK_HIGH, q.y < 0.0);
   let hole = max(abs(p.y - side) - PIPES.w, -outer - TANK_WALL - 2.0);
-  let left_top = q.x < 0.0 && q.y < 0.0;
+  let coiled = view.tank.w > 0.5;
+  let left_top = q.x < 0.0 && (q.y < 0.0 || coiled);
   let open = select(inner, min(inner, max(hole, outer)), !left_top);
   let within_water = clamp(p, TANK.xz + 1.0, TANK.yw - 1.0);
   let celsius = tank_at(within_water);
@@ -695,6 +728,12 @@ fn tank_body(p: vec2f) -> vec4f {
   stuff *= 1.0 + clamp(0.12 * dot(vec2f(step_x, step_y), LIGHT), -0.14, 0.14);
   stuff += 0.06 * exp(-square((t + 0.62) / 0.10)) + 0.04 * exp(-square((t - 0.80) / 0.05));
   stuff *= 0.80 + 0.20 * smoothstep(0.0, 12.0, -inner);
+  if (coiled) {
+    c = mix(c, stuff, within(open));
+    c *= 1.0 - 0.5 * within(abs(open) - 1.0);
+    if (inner < 1.0 || (q.x < 0.0 && abs(p.y - TANK_LOW) < 14.0)) { c = coil_in(p, c); }
+    return vec4f(c, max(within(outer), within(leg)));
+  }
   // The slotted pipe: down to the row where it lets the water out it is as warm as what the machine sends.
   let x = p.x - TANK_SLOTS;
   let row = TANK.z + (tank_tells(3) + TANK_OPENS) * TANK_CELL;
@@ -831,7 +870,7 @@ fn separator_at(p: vec2f, line: Line) -> vec4f {
     let ring = box(p - vec2f(x, VESSEL.z - VESSEL_WALL - 2.0), vec2f(half + 10.0, 5.0), 2.0);
     c = mix(c, metal(STEEL * 1.25, ring, vec2f(0.0, -1.0), 3.0, p), within(ring));
     a = max(a, within(ring));
-    hole = min(hole, max(abs(p.x - x) - half, p.y - VESSEL.z - 1.0));
+    hole = min(hole, max(abs(p.x - x) - half, p.y - VESSEL.z - 32.0)); // deep enough to draw no edge where they join
   }
   let open = min(room, hole);
   let gas = gas_of(view.suction, 0.0) * (0.80 + 0.20 * smoothstep(0.0, 16.0, -open));
@@ -1062,17 +1101,18 @@ fn turner_at(p: vec2f) -> vec4f {
   var c = warmed(metal(STEEL * 1.12, outer, n, 6.0, p), view.discharge);
   var a = within(outer);
   // Rings that hold the pipes in its roof, and the one below.
+  // Each opening reaches 24 into the chamber, so that no edge is drawn where they join.
   var hole = 1000.0;
   for (var k = 0; k < 3; k++) {
     let ring = box(p - vec2f(PORTS[k], ROOM4.z - FOUR_WALL - 3.0), vec2f(PIPE.y + 11.0, 6.0), 2.0);
     c = mix(c, metal(STEEL * 1.25, ring, vec2f(0.0, -1.0), 3.0, p), within(ring));
     a = max(a, within(ring));
-    hole = min(hole, max(abs(p.x - PORTS[k]) - FOUR_PORT, p.y - ROOM4.z - 1.0));
+    hole = min(hole, max(abs(p.x - PORTS[k]) - FOUR_PORT, p.y - ROOM4.z - 24.0));
   }
   let ring = box(p - vec2f(PORTS.x, ROOM4.w + FOUR_WALL + 3.0), vec2f(PIPE.x + 11.0, 6.0), 2.0);
   c = mix(c, metal(STEEL * 1.25, ring, vec2f(0.0, 1.0), 3.0, p), within(ring));
   a = max(a, within(ring));
-  hole = min(hole, max(abs(p.x - PORTS.x) - PIPE.x, ROOM4.w - 1.0 - p.y));
+  hole = min(hole, max(abs(p.x - PORTS.x) - PIPE.x, ROOM4.w - 24.0 - p.y));
   let open = min(room, hole);
   var stuff = gas_of(view.discharge, 1.0) * (0.86 + 0.14 * smoothstep(0.0, 9.0, -open));
   let cup = cup_box(p, 0.0);
@@ -1085,7 +1125,7 @@ fn turner_at(p: vec2f) -> vec4f {
   bare = max(bare, 0.9);
   stuff = lay(stuff, brass * (1.0 - 0.4 * within(abs(shell) - 0.9)), within(shell));
   let joined = max(within(cup), f32(under));
-  let cold = piped_stuff(view.suction, 0.0, cold_fill()) * (0.82 + 0.18 * smoothstep(0.0, 10.0, -cup));
+  let cold = piped_stuff(view.suction, 0.0, cold_fill()) * (0.82 + 0.18 * smoothstep(0.0, 10.0, -min(cup, hole)));
   stuff = mix(stuff, cold, joined);
   bare = max(bare, joined);
   c = mix(c, stuff, within(open));

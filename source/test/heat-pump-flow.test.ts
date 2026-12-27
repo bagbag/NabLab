@@ -47,19 +47,19 @@ function run(settled = running, gas = straightGas()) {
 test('the parcels are where the model has its propane, as liquid and as gas, also while it changes', () => {
   const machine = run();
   for (const [seconds, inputs] of [
-    [5, usual],
-    [4, { ...usual, valve: 0.6 }],
-    [8, { ...usual, speed: 0 }],
-    // Filled to the most, and emptied: that long it takes to settle.
-    [15, { ...usual, charge: heatPumpMachine.mostCharge }],
-    [20, { ...usual, charge: 0.12 }],
-    [15, usual],
+    [2, usual],
+    [3, { ...usual, valve: 0.6 }],
+    [4, { ...usual, speed: 0 }],
+    [3, usual],
     // Turned round and back while it runs.
     [1, summer],
     [3, summer],
-    [14, summer],
+    [6, summer],
     [2, usual],
-    [10, usual],
+    [4, usual],
+    // Emptied, and filled to the most: that long it takes.
+    [9, { ...usual, charge: 0.12 }],
+    [21, { ...usual, charge: heatPumpMachine.mostCharge }],
   ] as const) {
     machine.seconds(seconds, inputs);
     const both = coilsOf(machine.read(inputs)),
@@ -91,8 +91,8 @@ test('with injection a part of the parcels goes from the warm coil to the port, 
   const machine = run(running, gas);
   // Switched on, then off again.
   for (const [seconds, inputs] of [
-    [14, injects],
-    [6, usual],
+    [13, injects],
+    [2, usual],
   ] as const) {
     for (let k = 0; k < 30 * seconds; k++) {
       machine.seconds(1 / 30, inputs);
@@ -115,8 +115,8 @@ test('without a separator the liquid goes on into the compressor, and no parcel 
     floods: HeatPumpInputs = { ...usual, valve: 1 };
   for (const [seconds, inputs] of [
     [1, usual],
-    [7, floods],
-    [8, usual],
+    [5, floods],
+    [9, usual],
   ] as const) {
     machine.seconds(seconds, inputs);
     const reading = machine.read(inputs),

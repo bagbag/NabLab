@@ -354,6 +354,7 @@ export function planSourceMarkers(
         'cooling-circuit',
         'towers',
         'tree',
+        'strings',
         'sand',
         'glass-pane',
         'wine-glass',

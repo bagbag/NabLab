@@ -40,6 +40,7 @@ const families = {
   'heat-pump': 'heat-pump',
   towers: 'towers',
   tree: 'tree',
+  strings: 'strings',
   house: 'house',
   sand: 'sand',
   rain: 'rain',

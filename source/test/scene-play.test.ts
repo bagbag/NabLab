@@ -41,7 +41,10 @@ test('every authored slider and switch works in its scene, at both ends of its t
       document,
       ...(play.choices ?? []).flatMap((item) => {
         const when = [item.when ?? []].flat().at(-1),
-          leads = play.choices!.find(({ role }) => when && role === when.role),
+          leads = play.choices!.find(
+            ({ role, options }) =>
+              when && role === when.role && options.some(({ value }) => value === when.value),
+          ),
           from = leads
             ? apply(document, resolveChoice(leads, document, view)!.pick(String(when!.value)))
             : document;

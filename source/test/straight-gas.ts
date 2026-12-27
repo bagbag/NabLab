@@ -86,6 +86,7 @@ export function stirredTank(): HeatTank {
       drawn: celsius,
       tapped: celsius,
       taken,
+      gap: 0,
     }),
     inspect() {
       throw Error('It has no buffers');

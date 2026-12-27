@@ -149,6 +149,7 @@ export const qualityTable: Readonly<{
     'heat-pump': { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },
     towers: { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },
     tree: { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },
+    strings: { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },
     sand: { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },
     rain: { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },
     fault: { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },

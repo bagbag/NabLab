@@ -7,6 +7,7 @@ import type { Knock } from './knock-sound';
 import type { MicrophonePlace, Room } from './microphone';
 import type { Rubble } from './rubble-sound';
 import type { Steady, SteadyRecipe } from './steady-sound';
+import type { StringLoan } from './string-play';
 import type { ThunderPlaces } from './thunder-scene';
 import type { Tone } from './tone-sound';
 import type { WaterMoment } from './water-sound';
@@ -58,6 +59,8 @@ export type SceneHearing = Readonly<{
   sounds: readonly SceneSounding[];
   /** What goes on as long as the scene runs, louder and softer with what happens. Each keeps its place in the list. */
   steady?: readonly (Steady | Tone)[];
+  /** Strings under a hand, which swing beside the sound while they are heard (`app/strings-voice.ts`). */
+  strings?: StringLoan;
   /** What it happens in: a quiet night outdoors. */
   around?: 'night';
   /** The room that all of it is heard in. */

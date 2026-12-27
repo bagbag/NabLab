@@ -3136,6 +3136,23 @@
       "dials": [],
       "compare": []
     },
+    "strings": {
+      "label": "Strings",
+      "matches": ["grid:strings"],
+      "fallback": "scalar",
+      "views": [
+        {
+          "id": "strings",
+          "label": "Strings",
+          "hint": "The band beside a string shows how far it swings.",
+          "default": true,
+          "look": { "layers": [], "frame": { "readout": false } }
+        }
+      ],
+      "setups": [],
+      "dials": [],
+      "compare": []
+    },
     "house": {
       "label": "House air",
       "matches": ["grid:house"],

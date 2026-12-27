@@ -521,7 +521,7 @@ export async function createCityAdapter(
       tally: own(gpu.createBuffer({ size: rockTopAt + rockTopBytes, usage: 0x80 | 0x08 | 0x04 })),
     },
     staging = own(gpu.createBuffer({ size: readBytes + 36 + heardBytes, usage: 0x01 | 0x08 })),
-    airParams = own(gpu.createBuffer({ size: 32 + 16 * burning, usage: 0x40 | 0x08 })),
+    airParams = own(gpu.createBuffer({ size: 48 + 16 * burning, usage: 0x40 | 0x08 })),
     press = own(gpu.createBuffer({ size: 8 * dust[0] * dust[1], usage: 0x80 | 0x08 })),
     // The air and its next state, then where fallen pieces lie.
     airs = [0, 1, 2].map(() =>
@@ -1057,12 +1057,12 @@ export async function createCityAdapter(
       encoder = take(slices, encoder);
       time = started + step;
       const lattice = nodes(),
-        words = new ArrayBuffer(32 + 16 * burning);
+        words = new ArrayBuffer(48 + 16 * burning);
       new Uint32Array(words).set([0, offset, ...lattice]);
       const f = new Float32Array(words);
       f[0] = step;
-      f.set([cellMetres(), cityView.ground, time, state.block.ground], 4);
-      fires.forEach(({ x, y, strength, start }, k) => f.set([x, y, strength, start], 8 + 4 * k));
+      f.set([cellMetres(), cityView.ground, time, state.block.ground, current.grid.params.dust], 4);
+      fires.forEach(({ x, y, strength, start }, k) => f.set([x, y, strength, start], 12 + 4 * k));
       gpu.queue.writeBuffer(airParams, 0, words);
       if (output?.buffer !== outputs) {
         output = {

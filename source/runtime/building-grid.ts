@@ -38,6 +38,8 @@ export type BuildingPicture = Readonly<{
   moved: number;
   /** The share of concrete and brick that is still where it was built. */
   standing: number;
+  /** Whether its dust is drawn. */
+  dusty: boolean;
   heard: BuildingHeard | undefined;
   /** Since the Restart, once it is known where they burst. */
   charges: readonly BuildingCharge[];
@@ -591,6 +593,7 @@ export async function createBuildingAdapter(
         time,
         moved,
         standing,
+        dusty: current.grid.params.dust > 0,
         heard,
         charges,
       };

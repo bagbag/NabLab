@@ -69,9 +69,9 @@ const {
     tank,
     injection,
   } = cutaway,
-  /** Units down to the middle of the tank's upper openings, and up to that of its lower ones (fields/heat-tank.wgsl). */
-  opening =
-    ((heatTank.openings.from + heatTank.openings.high / 2) * (tank.right - tank.left)) / heatTank.cells[0],
+  /** Units that a cell of the tank's water is wide, and those down to the middle of its upper openings, and up to that of its lower ones (fields/heat-tank.wgsl). */
+  tankCell = (tank.right - tank.left) / heatTank.cells[0],
+  opening = (heatTank.openings.from + heatTank.openings.high / 2) * tankCell,
   { cells } = heatPumpMachine,
   /** Pieces of air on their way through each side. */
   airs = 420,
@@ -165,6 +165,9 @@ const constants = [
   `const TANK_OVER = ${tank.over}.0;`,
   `const TANK_DOWN = ${tank.down}.0;`,
   `const TANK_SLOTS = ${tank.left + tank.slots}.0;`,
+  // The coil in it: where it is cut on the left and on the right, how far its turns lie apart, and half its tube.
+  `const TURNS_AT = ${vector(tank.left + heatTank.coil.left * tankCell, tank.left + heatTank.coil.right * tankCell, heatTank.coil.pitch * tankCell, (heatTank.coil.tube / 2 / heatTank.cell) * tankCell)};`,
+  `const TURNS_OF = ${heatTank.coil.turns}.0;`,
   `const TANK_COLD = ${heatTank.cold}.0;`,
   `const TAP = ${vector(tank.tap.x, tank.tap.y, tank.tap.basin)};`,
   // The branch for injection: where it leaves the main pipe, goes down, has its valve and goes on; the double pipe's top,
@@ -370,7 +373,7 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
         +!!state.tank,
         +!!state.tank?.open,
         200 * (state.tank?.poured ?? 0),
-        0,
+        +(state.tank?.gap !== undefined),
         ...(branch
           ? [
               1,

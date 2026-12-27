@@ -1409,6 +1409,8 @@ value. There is no registry, plugin or general framework.
     Nothing else pushes the buildings. Size 1 moves the ground by up to 0.18 m and reaches about 0.7 g, a very
     strong earthquake; size 4 is four times that and far beyond any real one. The ground does not move up and
     down, and all footings move together.
+  - The card's Dust switch (`dust`) clears dust and smoke, so that one sees what breaks; the fall stays the
+    same.
   - Dust (`fields/city-dust.wgsl`) comes from hard knocks and, a little, from broken joints. It lies on cells
     of 0.25 m in a flow without divergence that the pieces drag along. It is heavy, so it runs out along the
     street. The air outside is still, and the push that keeps small eddies alive is limited: without both, the
@@ -1811,8 +1813,13 @@ value. There is no registry, plugin or general framework.
     comes from the shift in a ring 5 to 13 cells round it (interaction integral), so the few wrong cells at
     the tip do not count: within 1.2% of the handbook (Tada) for a straight crack in a plate 256 cells wide.
     It turns to where the pull round the tip is greatest (Erdogan and Sih).
-  - After a step the plates need 28 rounds on rails. A piece that swings needs 42 and gets up to 112, until a
-    pull to the right moves the spot up as far as one up moves it to the right.
+  - A step is cut over 8 frames, about a cell each, so the crack runs on in every frame and every frame does
+    the same work: 2 rounds, then 4 more after the last cut, before the tip is read. That is enough because
+    each cut starts from the best mix of the two shifts so far (`mix`), which catches a piece that swings
+    wider at once: the tip load stays within 3% and the direction within a degree of the state at rest.
+    Without the mix 16 rounds were up to 30% off, and 42 in one go made the picture stutter.
+  - The passes cover only the box that the shape fills, a cut renews the coarser grids only round itself, and
+    the coarsest grid is solved within one group.
   - Set, not found: how much the plastic bears. A crack opens at 4% mean stretch over a millimetre and runs on
     at a tip load of 0.18 (stiffness times the root of a cell, about 30 J/m² at 4 N/mm²). Real rubber takes
     far more of both, and there the bends would be too large for this solver.
@@ -1892,12 +1899,12 @@ value. There is no registry, plugin or general framework.
     `filling` (kg of propane, 0.10 to 0.70; a change goes through a bottle at the upper coil's pipe, about
     0.03 kg a second), `cools` (1: asked to cool), `outside` (the outside air in °C), `indoors` (0 and 1 water
     for a floor or for radiators, which are fan coils when it cools and differ only in what the card sets; 2
-    air; 3 a buffer tank, below), `waterIn` and `waterOut`, `flow` (litres a minute, 3 to 40) with `pump` (1:
-    the pump finds the flow for the wanted outlet), and `room` (the room's air). Heating and Cooling set the
-    weather and the water with them: 7 °C outside and 30 to 35 °C, or 32 °C and 23 to 18 °C for a cooled
-    floor; a fan coil gets 12 to 7 °C. A hand on the valve or the pump in the picture sets `auto` or `pump` to
-    0 in the same edit; asking for an outlet gives the pump back to itself. Water out stays at least 1 K above
-    Water in, or below it when it cools (`field-edits.ts`).
+    air; 3 a buffer tank, below, with a `coil` or without), `waterIn` and `waterOut`, `flow` (litres a minute,
+    3 to 40) with `pump` (1: the pump finds the flow for the wanted outlet), and `room` (the room's air).
+    Heating and Cooling set the weather and the water with them: 7 °C outside and 30 to 35 °C, or 32 °C and 23
+    to 18 °C for a cooled floor; a fan coil gets 12 to 7 °C. A hand on the valve or the pump in the picture
+    sets `auto` or `pump` to 0 in the same edit; asking for an outlet gives the pump back to itself. Water out
+    stays at least 1 K above Water in, or below it when it cools (`field-edits.ts`).
   - It opens settled, as after minutes of running with its settings, and so does Replay. While it changes, the
     heat that goes out is not what comes in: the metal and the propane keep some or give it back (`stored` in
     `model/heat-pump.ts`), which the picture says instead of a COP. The nodes publish the temperature in °C of
@@ -2013,6 +2020,19 @@ value. There is no registry, plugin or general framework.
     - The warm water comes in through an upright pipe with slots, at the highest row that is no warmer than
       it. Let in at the top, it stirs the warm water there as soon as the tap has made it colder, and the tap
       runs cool long before the cold arrives; let in at half height, it mixes the tank.
+    - **Direct or Coil** (`coil`) is whether the machine's water goes into the tank's or stays in a coil, so
+      that the tank's could be for drinking. The coil is a tube of 28 mm in 15 turns, 1.4 m² or 0.25 m² for
+      each kW: makers ask for 0.2 or more, and the cylinders in a test for the British government had 2 and 3
+      m². The slice cuts it in 30 places. At each, heat passes by its area and by how much warmer the stream
+      is there than the water round it, with the coefficient of a level tube from which water rises by itself
+      (Churchill and Chu) and what the wall and the stream inside hold back (Dittus and Boelter). The stream
+      goes in as warm as makes it give off just the machine's heat. The tube itself hinders no water.
+      - It comes to about 390 W/m²·K, and the coil's water is about 8 K warmer than the tank's for 4 to 5 kW.
+        No measured gap was found to hold against that. With as much heat in the tank (31.5 °C on average) the
+        propane turns liquid at 45.7 instead of 37.8 °C and the COP is 3.9 instead of 4.7: 2.1% for each
+        kelvin. The fit to makers' data by Ruhnau and others (2019) gives 1.8% there.
+      - The coil does not keep the layers calmer: what rises off it stirs the tank, which is as warm all over
+        while it heats. Only the tap's cold water makes a layer below. The direct way has layers of 14 K.
     - Its time runs 20 times faster than the machine's, and the scene says so. Water warms faster there than
       the machine can settle, so its metal always stores heat or gives some back. The COP beside the tank
       therefore counts what the propane brings to the warm side, the heat out of the air and the electricity,
@@ -2052,10 +2072,10 @@ value. There is no registry, plugin or general framework.
     `source/test/gas-injection.test.ts`, `source/test/compressors.test.ts` (the four kinds),
     `source/test/heat-pump-flow.test.ts` (the parcels against it), `source/test/browser/coil-pool.test.ts`
     (the pool against it, also switched off and started flooded), `source/test/browser/heat-tank.test.ts` (the
-    tank's water beside the machine: heat, layers, tap) and `source/test/heat-pump-scene.test.ts` (the
-    balance, the tank with a stirred stand-in for its water, the pump's search and its limits, the curves,
-    each mistake and its label, the card's settings and Undo, the switch to cooling, injection's gain, the
-    simple machine's balance, the drop's way round).
+    tank's water beside the machine: heat, layers, tap, and the coil) and
+    `source/test/heat-pump-scene.test.ts` (the balance, the tank with a stirred stand-in for its water, the
+    pump's search and its limits, the curves, each mistake and its label, the card's settings and Undo, the
+    switch to cooling, injection's gain, the simple machine's balance, the drop's way round).
 - <a id="save-the-tower"></a>**Save the tower.** The row `towers` (`runtime/towers-grid.ts`, picture in
   `runtime/field-towers.ts` and `fields/field-towers.wgsl`) shakes three equal towers: a plain one, one on
   soft bearings, one with a heavy weight hung at its top. Nothing moves until Shake, Blow or a hand starts it,
@@ -2163,6 +2183,37 @@ value. There is no registry, plugin or general framework.
   - Scene (`model/tree-scene.ts`): `tree-storm`. Tests: `source/test/tree.test.ts` (what gives way with the
     scene's own settings, sway, drag) and `source/test/browser/tree-grid.test.ts` (the crown slows the air,
     the three ends in it, a hand breaks a branch).
+- <a id="two-strings"></a>**Two strings.** The row `strings` (`runtime/strings-grid.ts`, picture in
+  `runtime/field-strings.ts` and `fields/field-strings.wgsl`, the body's outline in `model/cello.ts`) holds
+  two cello strings over one bridge. A hand pulls a string and lets go, or strokes with the bow; a finger
+  touches both strings at a half, a third or a quarter; the upper string's peg sets its pitch.
+  - The strings are `model/strings.ts`: 147 points each in 48,000 steps a second, with tension, stiffness and
+    losses as measured on a cello's G string (Mansour, Woodhouse and Scavone 2016). A bow holds the string by
+    friction until it slips. Both strings pull at the bridge and it moves them, so one wakes the other when
+    their pitches agree.
+  - Sound and picture share one state (`StringLoan` in `model/string-play.ts`). While the page may sound, an
+    AudioWorklet (`app/strings-worklet.ts`, `app/strings-voice.ts`) steps the strings and sends their state at
+    each look. Otherwise the picture steps them. The worklet falls silent 0.3 s after the page's last word,
+    and nothing is made up for later.
+  - At 98 swings a second the picture shows true moments that lie many swings apart, as under a flashing lamp.
+    100× slower shows every moment, without sound and without the lamp. A pull itself is never slowed. Swings
+    are drawn 11 times as wide, and the strings lie wider apart than on a cello. The band beside a string is
+    how far each point gets in its present swing, worked out from where the string is and how fast
+    (`reachOf`).
+  - The bow's force follows its speed and its distance from the bridge (Schelleng 1973); Bow makes it lighter
+    or heavier. Its speed is the slope of the pointer's way over 0.1 s: taken from picture to picture, the
+    pointer's whole pixels made it flutter and the string scratch. In 108 starts from rest 94 came to a clear
+    tone within half a second. In the page a stroke is rough for about its first half second, and again after
+    the pointer stalls for 0.1 s on a busy machine.
+  - Set, not worked out: the wooden box (four tones it answers to, at 85, 176, 415 and 760 Hz, and how loud it
+    is), the rosin's friction, how the finger damps and how the hand follows the pointer.
+  - Left out: twisting of the string, the width of the bow's hair, swinging up and down, and the higher pitch
+    of a hard pluck. The hardest force that still gives a tone is about half of what Schelleng's rule allows.
+  - Nobody has judged the sound by ear yet: spectrum, envelope and repetition were checked.
+  - Scene (`model/strings-scene.ts`): `two-strings`. Tests: `source/test/strings.test.ts` (pitch, losses,
+    still points, bow, one string wakes the other, the hands, the loan) and
+    `source/test/browser/two-strings.test.ts` (heard, muted, without permission to sound, and ended by another
+    scene).
 - <a id="magnetic-brake"></a>**Magnetic brake (shabx).** The row `brake` runs the magnet table's solver beside
   strips that conduct: three equal magnets fall between plastic, aluminium and copper.
   - In the metal ∇²A = κ ∂/∂t(A + A_magnets) with κ = μ0 × conductivity, one backward step an advance (at most
@@ -2421,7 +2472,8 @@ value. There is no registry, plugin or general framework.
     (`model/outdoors.ts`), and has the switch, the volume (kept as `nablab:sound`, on until switched off) and
     the limit of 0.8 at the end. The shown frame is the clock: a sound runs like a tape at the picture's own
     pace, so ½× sounds slower and an octave deeper, over 4× is silent, and it fades 0.3 s after the last new
-    frame.
+    frame. Only [Two strings](#two-strings) sound straight from their own steps instead, under the same
+    switch, volume and limit.
   - <a id="microphone"></a>One microphone (`microphoneAt` in `model/microphone.ts`, drawn by
     `app/scene-microphone.tsx`) can be dragged in the scenes that are heard from a place outdoors: both
     thunders, Blast wave, Sonic boom, Falling city, Big city, Ground that gives way, Earthquake under the

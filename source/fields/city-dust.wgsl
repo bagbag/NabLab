@@ -1,7 +1,9 @@
 // The dust and the fire in the air round the pieces: carried by an incompressible flow that the pieces drag along. Beside the dust
 // `haze` holds how much light of the sky and of the low sun on the left comes through it, and how its billows face that sun.
 // The air's texture holds the flow, the heat of a fire, and the light that charges throw past what stands.
-struct Air { dt: f32, offset: u32, nodes: vec2u, scale: f32, ground: f32, time: f32, street: f32, charges: array<vec4f, CHARGES>, }
+struct Air { dt: f32, offset: u32, nodes: vec2u, scale: f32, ground: f32, time: f32, street: f32,
+  /** 0 where nothing hides the pieces: neither dust nor smoke. */
+  dusty: vec4f, charges: array<vec4f, CHARGES>, }
 @group(0) @binding(0) var<uniform> air: Air;
 @group(0) @binding(1) var source: texture_2d<f32>;
 @group(0) @binding(2) var to: texture_storage_2d<rgba16float, write>;
@@ -307,7 +309,7 @@ fn dust_drift(@builtin(global_invocation_id) id: vec3u) {
   // Fire that has nearly cooled is smoke.
   let heat = textureLoad(source, c, 0).z;
   dust += 1.3 * air.dt * smoothstep(0.02, 0.12, heat) * smoothstep(0.5, 0.15, heat);
-  textureStore(haze_to, c, vec4f(min(dust, 9.0), 0.0, 0.0, 0.0));
+  textureStore(haze_to, c, vec4f(air.dusty.x * min(dust, 9.0), 0.0, 0.0, 0.0));
 }
 
 // Follows light through the dust, one ray an invocation: down, down to either side, and flatter from the sun on the left.

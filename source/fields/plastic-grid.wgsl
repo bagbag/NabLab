@@ -110,6 +110,11 @@ fn plastic_of(cell: vec4f) -> f32 { return select(cell.x, 0.0, cell.x > 1.0); }
 
 @compute @workgroup_size(8, 8) fn stresses(@builtin(global_invocation_id) id: vec3u) {
   if (any(id.xy > SIZE)) { return; }
+  let depth = depths[id.y * WIDE + id.x];
+  if (max(depth.x, depth.y) < -4.0) {
+    stress[id.y * WIDE + id.x] = vec4f(0.0);
+    return;
+  }
   var sum = vec4f(0.0);
   var weight = 0.0;
   // The four cells round the node. In steel one cell further, or the stripes would run out over the last cell before it.

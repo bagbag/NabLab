@@ -13,12 +13,28 @@ Work reaches `main` in packages of 3 to 5 finished changes. One session combines
 
 1. Freeze the package once 3 to 5 changes are ready. What comes later goes into the next one; a finished
    change never waits for an unfinished one.
-2. Check it against the version before it (below) and run the full unit, browser and e2e suites once.
+2. Check it against the version before it (below). Run the full unit suite and only those browser and e2e
+   files that the changes can affect. A change to code that all scenes share (session, renderer, shell, card)
+   also gets three to five scenes that use it.
 3. Fix what fails, rerun only that, and land.
+
+The full browser and e2e suites run once a day at most, while the user is away, and never hold up a landing.
+What they find is fixed in the next package.
+
+## Look and play
+
+Agree on the picture before the details: one target picture of a new or reworked scene in use, judged large
+beside the featured scenes. A scene lands only if it holds up beside them.
+
+- **A place:** time of day, one main light, real materials and something of known size; never an object before
+  an empty dark ground. The subject fills the free middle of a wide screen.
+- **Three moments:** something clear within 3 seconds of the first click, a "wow" with consequences within a
+  minute, and a goal or puzzle that invites another try.
+- **Honest:** consequences come from the simulation where viable; the docs name what is only drawn.
 
 ## While building
 
-- Run only the test files your change can affect. The full suites belong to whoever combines the package.
+- Run only the one to five test files your change can affect, never a full suite.
 - Check models, layouts and numbers in unit tests or a script, without a browser.
 - Keep a unit test file under about 10 seconds, since everyone runs it: share worked-out states between tests
   and simulate no longer than the rule needs.
@@ -56,8 +72,8 @@ Nothing lands on `main` before these hold:
   Look at each one large; an overview of small pictures hides faults, and a passing test does not show that it
   looks good.
 - **Physics:** a changed solver or grid size keeps its known results.
-- **Tests:** type check, lint, unit, browser and e2e show no failure that the version before did not have.
-  Compare with the latest results from `main` instead of running the old version again.
+- **Tests:** type check, lint, unit and the chosen browser and e2e files show no failure that the version
+  before did not have. Compare with the latest results from `main` instead of running the old version again.
 
 ## Speed
 

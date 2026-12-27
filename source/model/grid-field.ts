@@ -62,6 +62,7 @@ export const gridSolvers = [
   'rain',
   'tree',
   'fault',
+  'strings',
 ] as const;
 export type GridSolver = (typeof gridSolvers)[number];
 export const gridEdges = ['open', 'reflect', 'wrap', 'open-air'] as const;
@@ -1489,6 +1490,8 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       { key: 'detail', label: 'Detail', min: 1, max: 2, initial: 2, integer: true, step: 1 },
       // As for a gas: what the air cannot hold as a blast thins it is fog. Less than this hardly shows any.
       { key: 'humidity', label: 'Humidity', min: 0, max: 1, initial: 0.95 },
+      // 0 hides nothing behind dust and smoke; what breaks and falls stays the same.
+      { key: 'dust', label: 'Dust', min: 0, max: 1, initial: 1, integer: true, step: 1 },
     ],
     roles: [],
     outputs: [{ selection: { output: 'value' }, label: 'Dust', units: 'dimensionless' }],
@@ -1516,6 +1519,8 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       { key: 'strength', label: 'Size of charge or ball', min: 0.35, max: 1.4, initial: 1 },
       // The house's seconds per scene second.
       { key: 'pace', label: 'Speed of time', min: 0.05, max: 1, initial: 0.6 },
+      // 0 hides nothing behind dust and smoke; what breaks and falls stays the same.
+      { key: 'dust', label: 'Dust', min: 0, max: 1, initial: 1, integer: true, step: 1 },
     ],
     roles: [],
     outputs: [{ selection: { output: 'value' }, label: 'Height in m', units: 'dimensionless' }],
@@ -1638,6 +1643,8 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       { key: 'pump', label: 'Pump sets itself', min: 0, max: 1, initial: 1, integer: true, step: 1 },
       // °C of the air at the upper coil, where that heats or cools air.
       { key: 'room', label: 'Room air', min: 15, max: 60, initial: 22 },
+      // Whether the machine's water goes through a coil in the tank, or into its water.
+      { key: 'coil', label: 'Coil in the tank', min: 0, max: 1, initial: 0, integer: true, step: 1 },
       // Whether the tank's tap is open.
       { key: 'tap', label: 'Tap open', min: 0, max: 1, initial: 0, integer: true, step: 1 },
       // Whether gas is let into the compressor half way (model/gas-injection.ts), where that can be (model/heat-pump-scene.ts).
@@ -1717,6 +1724,22 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     outputs: [
       { selection: { output: 'value' }, label: 'Load of the wood (1 breaks)', units: 'dimensionless' },
     ],
+    edges: ['open'],
+  },
+  strings: {
+    label: 'Two strings',
+    // The step is one sample of the sound (model/strings.ts): the time step does not apply.
+    timeStep: { key: 'timeStep', label: 'Time step', min: 1, max: 1, initial: 1 },
+    params: [
+      { key: 'second', label: 'Upper string (Hz)', min: 92, max: 147, initial: 98 },
+      // Times the force that gives a clear tone (model/string-play.ts).
+      { key: 'press', label: 'Bow pressed', min: 0.1, max: 6, initial: 1 },
+      // A share of the length from the nut, 0 for no finger.
+      { key: 'finger', label: 'Finger at', min: 0, max: 0.5, initial: 0 },
+      { key: 'slower', label: 'Times slower', min: 1, max: 300, initial: 1 },
+    ],
+    roles: [],
+    outputs: [{ selection: { output: 'value' }, label: 'Swing (mm)', units: 'dimensionless' }],
     edges: ['open'],
   },
   rain: {

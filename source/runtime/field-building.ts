@@ -459,8 +459,8 @@ export async function createFieldBuilding(shared: WebGpuContext) {
           veils: layerOf(dusty),
         };
       }
-      const { count, joints, panes, time } = drawn!,
-        dusts = time > 0;
+      const { count, joints, panes, time, dusty } = drawn!,
+        dusts = dusty && time > 0;
       if (dusts) {
         const behind = targets.behind.createView(),
           hiding = encoder.beginRenderPass({

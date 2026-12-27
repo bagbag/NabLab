@@ -40,6 +40,12 @@ export const heatTank = {
   cold: 10,
   draws: 20,
   lift: 8,
+  /**
+   * A coil in it, for a machine whose water stays by itself: a tube of `tube` metres across in so many turns, `pitch` cells
+   * under each other down to the lower opening. The slice cuts each turn at `left` and at `right`, in cells. That makes
+   * 1.4 m², or 0.25 m² for each kW of the machine; makers ask for 0.2 or more (Kensa's guide to cylinders).
+   */
+  coil: { tube: 0.028, inside: 0.024, turns: 15, pitch: 10, left: 14, right: 82 },
   /** Its time runs so many times faster than the machine's. */
   faster: 20,
 } as const;
@@ -47,7 +53,8 @@ export const heatTank = {
 const whenFull = { role: '@grid.params.simple', value: 0 } as const,
   whenSimple = { role: '@grid.params.simple', value: 1 } as const,
   whenHeating = { role: '@grid.params.cools', value: 0 } as const,
-  whenCooling = { role: '@grid.params.cools', value: 1 } as const;
+  whenCooling = { role: '@grid.params.cools', value: 1 } as const,
+  whenTank = { role: '@grid.params.indoors', value: indoorKinds.indexOf('tank') } as const;
 
 const heats = [
   {
@@ -63,14 +70,41 @@ const heats = [
   },
   { label: 'Air', value: 2, tryThis: 'Make the room warmer, or the outside colder.' },
 ] as const;
+/** What the four-way valve is turned to, from the card or by a click on it. */
+export const houseGets = [
+  {
+    label: 'Heating',
+    value: 0,
+    sets: {
+      '@grid.params.indoors': 0,
+      '@grid.params.outside': 7,
+      '@grid.params.waterIn': 30,
+      '@grid.params.waterOut': 35,
+      '@grid.params.room': 22,
+      '@grid.params.pump': 1,
+    },
+  },
+  {
+    label: 'Cooling',
+    value: 1,
+    sets: {
+      '@grid.params.indoors': 0,
+      '@grid.params.outside': 32,
+      '@grid.params.waterIn': 23,
+      '@grid.params.waterOut': 18,
+      '@grid.params.room': 26,
+      '@grid.params.pump': 1,
+    },
+  },
+] as const;
 export const heatPumpSceneCatalogue = [
   {
     id: 'fridge-cycle',
     name: 'How a heat pump works',
     group: 'Machines',
     description:
-      'Heat never goes from cold to warm by itself. A heat pump carries it there with propane, whose boiling point follows its pressure: at low pressure the cold air outside boils it, at high pressure the water for the house turns it liquid again. In summer it runs the other way round, as an air conditioner or a fridge does: a four-way valve over the compressor swaps the two pipes to the heat exchangers, so the water boils the propane and the hot air outside turns it liquid, while the compressor turns as before. The pressure of the squeezed gas pushes the valve’s slider, which a real machine does in a tenth of a second. Liquid that then comes back with the gas stays in the separator before the compressor, which could not squeeze it. Only gas is drawn off at its top, and a small hole in the bent pipe brings a little liquid and the oil back. With too much propane it gets full, and liquid spills over: a compressor that cannot squeeze it stops until a heater has boiled it off. The simple machine is the same one without what a real one has besides: no four-way valve, no separator, one kind of compressor, and always the right filling. All of it is calculated, for a machine of the size of a small house’s: the propane goes round as thousands of parcels of 0.05 g, which boil and turn liquid where heat passes. A valve in good order leaves the gas a few degrees above its boiling point, and the right filling leaves the liquid a few degrees below it: superheated and subcooled. Filling or emptying the machine takes about ten seconds here, a real one takes minutes. The metal is coloured by its own temperature: the compressor warms up in half a minute, as its metal holds a tenth of a real one’s heat. One channel of each heat exchanger is drawn, and much larger than it is: real ones are stacks of thin plates and long thin pipes. The liquid is drawn higher, in the cold coil up to 3.5 times its volume and pulled along at the calculated pace, the compressor with its pipes at least 80 times slower, and the marked parcel takes its time around it. The best possible COP is that of a perfect machine between the outside air and the water that leaves. The model agrees with real machines from −7 to 35 °C outside and with water up to 55 °C; beyond that it is a guess. The tank holds 100 litres of water, of which a slice is calculated. Its time runs 20 times faster than the machine’s. The machine draws from its bottom and its pump warms the water by 8 degrees on each way round, which a slotted pipe lets out where the tank is as warm as that. Warm water is lighter and stays on top, so the bottom stays cold for long and the machine’s work easy. Injection sends a part of the liquid through a small valve of its own: it boils at a middle pressure, round the pipe of the rest, which it cools, and its gas goes into the compressor half way through the squeezing. So more gas gets to the warm coil for the same stroke, and the cold coil gets colder liquid. That helps most in the cold. The branch holds less than a gram, and the machine without it runs along unseen to tell what it brings. While cooling it is off: what gets to the double pipe has boiled already. Frost is left out: below about 5 °C outside a real one ices up and has to thaw itself now and then.',
-    tryThis: 'Switch to cooling and watch the valve over the compressor.',
+      'Heat never goes from cold to warm by itself. A heat pump carries it there with propane, whose boiling point follows its pressure: at low pressure the cold air outside boils it, at high pressure the water for the house turns it liquid again. In summer it runs the other way round, as an air conditioner or a fridge does: a four-way valve over the compressor swaps the two pipes to the heat exchangers, so the water boils the propane and the hot air outside turns it liquid, while the compressor turns as before. The pressure of the squeezed gas pushes the valve’s slider, which a real machine does in a tenth of a second. Liquid that then comes back with the gas stays in the separator before the compressor, which could not squeeze it. Only gas is drawn off at its top, and a small hole in the bent pipe brings a little liquid and the oil back. With too much propane it gets full, and liquid spills over: a compressor that cannot squeeze it stops until a heater has boiled it off. The simple machine is the same one without what a real one has besides: no four-way valve, no separator, one kind of compressor, and always the right filling. All of it is calculated, for a machine of the size of a small house’s: the propane goes round as thousands of parcels of 0.05 g, which boil and turn liquid where heat passes. A valve in good order leaves the gas a few degrees above its boiling point, and the right filling leaves the liquid a few degrees below it: superheated and subcooled. Filling or emptying the machine takes about ten seconds here, a real one takes minutes. The metal is coloured by its own temperature: the compressor warms up in half a minute, as its metal holds a tenth of a real one’s heat. One channel of each heat exchanger is drawn, and much larger than it is: real ones are stacks of thin plates and long thin pipes. The liquid is drawn higher, in the cold coil up to 3.5 times its volume and pulled along at the calculated pace, the compressor with its pipes at least 80 times slower, and the marked parcel takes its time around it. The best possible COP is that of a perfect machine between the outside air and the water that leaves. The model agrees with real machines from −7 to 35 °C outside and with water up to 55 °C; beyond that it is a guess. The tank holds 100 litres of water, of which a slice is calculated. Its time runs 20 times faster than the machine’s. The machine draws from its bottom and its pump warms the water by 8 degrees on each way round, which a slotted pipe lets out where the tank is as warm as that. Warm water is lighter and stays on top, so the bottom stays cold for long and the machine’s work easy. With a coil the machine’s water stays in a tube of 1.4 m² inside the tank and never mixes with its water. Heat passes only as far as it is warmer than what is round it, so the machine runs hotter for the same tank. What rises off the tube stirs the water, so it warms evenly and no warm layer gathers on top. Injection sends a part of the liquid through a small valve of its own: it boils at a middle pressure, round the pipe of the rest, which it cools, and its gas goes into the compressor half way through the squeezing. So more gas gets to the warm coil for the same stroke, and the cold coil gets colder liquid. That helps most in the cold. The branch holds less than a gram, and the machine without it runs along unseen to tell what it brings. While cooling it is off: what gets to the double pipe has boiled already. Frost is left out: below about 5 °C outside a real one ices up and has to thaw itself now and then.',
+    tryThis: 'Click the valve over the compressor: the machine turns round and cools.',
     play: {
       choices: [
         {
@@ -100,32 +134,7 @@ export const heatPumpSceneCatalogue = [
           label: 'The house gets',
           role: '@grid.params.cools',
           when: whenFull,
-          options: [
-            {
-              label: 'Heating',
-              value: 0,
-              sets: {
-                '@grid.params.indoors': 0,
-                '@grid.params.outside': 7,
-                '@grid.params.waterIn': 30,
-                '@grid.params.waterOut': 35,
-                '@grid.params.room': 22,
-                '@grid.params.pump': 1,
-              },
-            },
-            {
-              label: 'Cooling',
-              value: 1,
-              sets: {
-                '@grid.params.indoors': 0,
-                '@grid.params.outside': 32,
-                '@grid.params.waterIn': 23,
-                '@grid.params.waterOut': 18,
-                '@grid.params.room': 26,
-                '@grid.params.pump': 1,
-              },
-            },
-          ],
+          options: houseGets,
         },
         {
           label: 'Heats',
@@ -162,6 +171,20 @@ export const heatPumpSceneCatalogue = [
           ],
         },
         {
+          label: 'Into the tank',
+          role: '@grid.params.coil',
+          when: [whenFull, whenHeating, whenTank],
+          list: 'tight',
+          options: [
+            { label: 'Direct', value: 0 },
+            {
+              label: 'Coil',
+              value: 1,
+              tryThis: 'Only heat gets through the coil: the machine must run hotter. Watch the COP.',
+            },
+          ],
+        },
+        {
           label: 'Propane',
           role: '@grid.params.filling',
           when: whenFull,
@@ -177,7 +200,7 @@ export const heatPumpSceneCatalogue = [
         {
           label: 'Tap open',
           role: '@grid.params.tap',
-          when: { role: '@grid.params.indoors', value: indoorKinds.indexOf('tank') },
+          when: whenTank,
         },
         {
           label: 'Injection',
@@ -521,7 +544,16 @@ export type PumpState = Readonly<{
   filling: number;
   indoors: Indoors;
   /** °C of the tank's water by row, from the top down, and of what the tap draws or would, whether that is open, and the litres that it has drawn. */
-  tank: Readonly<{ rows: ArrayLike<number>; warmest: number; open: boolean; poured: number }> | undefined;
+  tank:
+    | Readonly<{
+        rows: ArrayLike<number>;
+        warmest: number;
+        open: boolean;
+        poured: number;
+        /** With a coil, by how much the water in it is warmer than the tank's round it, in the middle. */
+        gap: number | undefined;
+      }>
+    | undefined;
   /** Whether it is asked to cool the house; which way it runs is `heating` of the reading. */
   cools: boolean;
   /** With gas injection, the same machine without it. */
@@ -705,9 +737,11 @@ export function partSentence(part: PumpPlace, state: PumpState): string {
     case 'pump':
       return 'More water changes its temperature less, less water more: the heat is nearly the same.';
     case 'tank':
-      return state.tank?.open
-        ? 'The tap takes the warmest water from the top, and cold water comes in below.'
-        : 'Warm water is lighter and stays on top: the machine draws the coldest from the bottom.';
+      return state.tank?.gap !== undefined
+        ? 'Both waters stay apart, so the tank’s could be for drinking. Heat needs a difference to get through the coil.'
+        : state.tank?.open
+          ? 'The tap takes the warmest water from the top, and cold water comes in below.'
+          : 'Warm water is lighter and stays on top: the machine draws the coldest from the bottom.';
   }
 }
 

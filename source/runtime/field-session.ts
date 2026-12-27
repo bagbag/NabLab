@@ -252,6 +252,7 @@ import {
   type WorldCursor,
 } from './spatial-state';
 import { createStrikeEar } from './strike-ear';
+import type { StringsReading } from './strings-grid';
 import { createSurfEar } from './surf-ear';
 import { createTapEar } from './tap-ear';
 import { createThermometers } from './thermometers';
@@ -609,6 +610,8 @@ export type FieldSubmittedView = Readonly<{
   heatPump?: PumpState;
   /** How the shown towers fare. */
   towers?: TowersReading;
+  /** How the shown strings swing. */
+  strings?: StringsReading;
   /** What the wind does to the shown tree. */
   tree?: TreeReading;
   /** How the shown wine glass fares. */
@@ -2786,6 +2789,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         'cooling-circuit',
         'towers',
         'tree',
+        'strings',
         'sand',
         'glass-pane',
         'wine-glass',
@@ -2814,6 +2818,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         byPressure: view.look.frame?.skinView === 'pressure',
       },
       towers = block?.towers && { ...block.towers, ...blockAxes!, shown: view.look.frame?.skinView },
+      strings = block?.strings && { ...block.strings, ...blockAxes! },
       tree = block?.tree && { ...block.tree, ...blockAxes!, shown: view.look.frame?.skinView },
       wine = block?.wine && { ...block.wine, ...blockAxes! },
       rain = block?.rain && {
@@ -3039,6 +3044,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       ...(towers && { towers }),
       ...(tree && { tree }),
       ...(wine && { wine }),
+      ...(strings && { strings }),
       ...(sand && { sand }),
       ...(rain && { rain }),
       ...(filings && { filings }),
@@ -4054,7 +4060,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           heatPump = plan.request.heatPump && grid && grids.get(grid.id)?.heatPump,
           towers = plan.request.towers && grid && grids.get(grid.id)?.towers,
           sand = plan.request.sand && grid && grids.get(grid.id)?.sand,
-          { building, plastic, tree, fault, wine: goblet } = plan.request;
+          { building, plastic, tree, fault, wine: goblet, strings } = plan.request;
         const heat =
           presenting &&
           grid?.kind === 'grid' &&
@@ -4294,6 +4300,10 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               ...(goblet && {
                 wine: goblet.reading,
                 hearing: { now: grids.get(grid!.id)!.since, sounds: goblet.sounds, steady: goblet.steady },
+              }),
+              ...(strings && {
+                strings: strings.reading,
+                hearing: { now: grids.get(grid!.id)!.since, sounds: [], strings: strings.loan },
               }),
               ...(sand && { sand: sand.reading }),
               ...(plastic && { plastic: plastic.reading }),
