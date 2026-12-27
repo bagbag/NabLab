@@ -26,7 +26,7 @@ export const windSceneCatalogue = [
     name: 'Kármán street',
     group: windGroup,
     description:
-      'A post in the wind sheds one swirl after the other, clockwise in blue, the other way in orange.',
+      'A post in the wind sheds one swirl after the other, clockwise in blue, the other way in orange. Each pulls the post a little to its side, and that beat makes a wire hum in the wind. You hear it 250 times as high as it beats here.',
     tryThis: 'Swap the post for a square, a plate or a wing. Make it bigger to slow the beat.',
     play: {
       choices: [

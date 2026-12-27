@@ -122,11 +122,13 @@ import {
   roomWindow,
   type DecorProp,
   type ObjectAppearance,
+  type SceneCallout,
 } from './scene-presentation';
 import { sceneTilt } from './scene-relief';
 import { seaScene, seaSceneCatalogue, type SeaSceneId } from './sea-scenes';
 import { thunderScene, thunderSceneCatalogue, thunderSceneId } from './thunder-scene';
 import { moonPieces, nearestMoon, pieceMass, tidePlanetRadius } from './tide';
+import { pitches } from './tone-sound';
 import { towerSceneCatalogue, towerSceneParts, type TowerSceneId } from './tower-scene';
 import { vesselSceneCatalogue, vesselSceneParts, type VesselSceneId } from './vessel-scenes';
 import type { ViewPoint } from './view-transform';
@@ -463,6 +465,8 @@ export const fieldScenePresets = [
     id: 'wave-chladni',
     name: 'Chladni mode',
     group: 'Wave patterns',
+    description:
+      'An idealized plate that shakes in one of its patterns. You hear it 440 times as high as it shakes in the picture.',
     tryThis: 'Watch an idealized plate shake up and down. The lines between its patches stay still.',
     play: {
       sliders: [
@@ -481,7 +485,9 @@ export const fieldScenePresets = [
           ],
           range: [0.5, 20],
           scale: 'log',
-          ends: ['slow', 'fast'],
+          unit: 'Hz',
+          // It turns by so many radians a second.
+          times: pitches.plate / (2 * Math.PI),
         },
         lines(),
       ],
@@ -492,9 +498,22 @@ export const fieldScenePresets = [
     name: 'Doppler effect',
     group: 'Wave patterns',
     description:
-      'A steady point source follows a bounded, subsonic path. The retarded wavefronts bunch ahead of it and spread behind.',
-    tryThis: 'Watch the waves bunch up ahead of the moving source.',
-    play: { sliders: [waves('moving-emitter', [1.5, 9]), lines()] },
+      'A steady point source follows a bounded, subsonic path. The retarded wavefronts bunch ahead of it and spread behind. The tone is what reaches the microphone, 65 times as high as in the picture so that you can hear it.',
+    tryThis: 'Listen to the pitch drop as the source passes the microphone. Its waves bunch up ahead of it.',
+    play: {
+      sliders: [
+        {
+          label: 'Pitch',
+          role: 'frequency',
+          of: 'moving-emitter',
+          range: [1.5, 9],
+          scale: 'log',
+          unit: 'Hz',
+          times: pitches.passing,
+        },
+        lines(),
+      ],
+    },
   },
   {
     id: 'shape-union',
@@ -678,7 +697,7 @@ export const fieldScenePresets = [
     name: 'Sound in open air',
     group: 'Wave grid',
     description:
-      'A speaker sends a pulse with a 686 Hz peak through uniform air to a microphone half a metre away. At 343 m/s the trip takes 1.46 ms. This scene slows it to about one second.',
+      'A speaker sends a pulse with a 686 Hz peak through uniform air to a microphone half a metre away. At 343 m/s the trip takes 1.46 ms. This scene slows it to about one second, but you hear the sound at its real pitch as it passes the microphone.',
     tryThis: 'Watch the sound reach the microphone. Then drag the speaker.',
     play: {
       sliders: [
@@ -699,7 +718,7 @@ export const fieldScenePresets = [
     name: 'Two speakers in open air',
     group: 'Wave grid',
     description:
-      'Two 686 Hz speakers reinforce each other at the microphone, which starts equally far from both. Reverse one speaker and the pressure waves cancel where the distances are equal. The colors show relative mean-square pressure.',
+      'Two 686 Hz speakers reinforce each other at the microphone, which starts equally far from both. Reverse one speaker and the pressure waves cancel where the distances are equal. The colors show relative mean-square pressure, and you hear what reaches the microphone at its real pitch.',
     tryThis:
       'Drag a speaker to move the dark, quiet lines. Flip the right speaker and the middle goes quiet.',
     play: {
@@ -2487,11 +2506,17 @@ function sourceGroup(id: string, name: string, members: readonly Member[]): Fiel
  * Open-space wave scenes: coherent members summed as amplitudes, shown as the signed real part (moving crests) or
  * the density |u|² (coverage, where interference leaves its dead spots). No grid: emitters show their exact field.
  */
+/** Says where someone listens to the waves of a scene (runtime/tone-ear.ts). */
+const microphone = (point: Readonly<{ x: number; y: number }>): readonly SceneCallout[] => [
+  { id: 'microphone', text: 'Microphone', anchor: { kind: 'world', point } },
+];
+
 function waveScene(
   id: WaveSceneId,
   seed: number,
   members: readonly Member[],
   show: 'signed' | 'density',
+  heard?: Readonly<{ x: number; y: number }>,
 ): FieldScene {
   validateSeed(seed);
   const name = fieldScenePresets.find((preset) => preset.id === id)!.name;
@@ -2511,7 +2536,7 @@ function waveScene(
   });
   const look = recommendedFieldLook(id);
   const visibleLook = id === 'wifi-dead-spots' ? patchLook(look, { scale: { palette: 'cividis' } }) : look;
-  return recipe(
+  const scene = recipe(
     id,
     seed,
     scalarAggregate,
@@ -2525,6 +2550,7 @@ function waveScene(
     members.map((member) => member.id),
     visibleLook,
   );
+  return heard ? { ...scene, document: { ...scene.document, callouts: microphone(heard) } } : scene;
 }
 
 /** A line of coherent emitters along y through x, spaced by `spacing`, centred on the view. */
@@ -2742,6 +2768,7 @@ export function createWaveScene(id: WaveSceneId, seed = 17): FieldScene {
           },
         ],
         'signed',
+        { x: 0.5, y: 0.66 },
       );
     }
     case 'wave-chladni': {
@@ -2766,7 +2793,7 @@ export function createWaveScene(id: WaveSceneId, seed = 17): FieldScene {
           },
         })),
       );
-      return waveScene(id, seed, members, 'signed');
+      return waveScene(id, seed, members, 'signed', { x: 0.5, y: 0.9 });
     }
   }
 }
@@ -3296,13 +3323,7 @@ function createOpenAirSoundScene(seed: number): FieldScene {
   return {
     document: {
       ...scene.document,
-      callouts: [
-        {
-          id: 'microphone',
-          text: 'Microphone',
-          anchor: { kind: 'world', point: { x: 0.625, y: 0.5 } },
-        },
-      ],
+      callouts: microphone({ x: 0.625, y: 0.5 }),
     },
     workspace: {
       ...scene.workspace,
@@ -3341,13 +3362,7 @@ function createTwoSpeakerSoundScene(seed: number): FieldScene {
   return {
     document: {
       ...scene.document,
-      callouts: [
-        {
-          id: 'microphone',
-          text: 'Microphone',
-          anchor: { kind: 'world', point: { x: 0.5, y: 0.75 } },
-        },
-      ],
+      callouts: microphone({ x: 0.5, y: 0.75 }),
     },
     workspace: {
       ...scene.workspace,

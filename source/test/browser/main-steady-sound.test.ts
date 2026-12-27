@@ -1,10 +1,14 @@
 // Scenes that sound for as long as something goes on in them: silent while nothing does.
-import { afterEach, expect, test } from 'vite-plus/test';
+import { afterEach, expect, test, vi } from 'vite-plus/test';
+import { userEvent } from 'vite-plus/test/browser';
 
 import { initialMainRecipe, type MainController } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
+import { SceneSound } from '../../app/scene-sound';
 import { steadyVoice } from '../../app/steady-voice';
+import type { SceneHearing } from '../../model/scene-hearing';
 import { steadyBeds } from '../../model/steady-sound';
+import { pitches, tone } from '../../model/tone-sound';
 import { applied } from '../fixtures/frame-pump';
 
 let mounted: ReturnType<typeof mountMainExplorer> | undefined;
@@ -84,6 +88,71 @@ test.for(scenes)('%s', { timeout: 60_000 }, async ([, scene, heard, change, act]
     .toBeGreaterThan(1.5);
 });
 
+/** Scenes with a tone, the least and most it may be in hertz there, and what silences it. */
+test.for([
+  ['wave-doppler', 170, 560],
+  ['wave-chladni', 219, 221],
+  ['grid-sound-open-air', 685, 687],
+  [
+    'grid-sound-two-speakers',
+    685,
+    687,
+    () => host.querySelector<HTMLElement>('[aria-label="Flip right speaker"]')!.click(),
+  ],
+  ['grid-lbm-karman', 0.6 * pitches.wire, 1.6 * pitches.wire],
+] as const)('%s sounds with a tone', { timeout: 60_000 }, async ([scene, low, high, silence]) => {
+  document.body.append(host);
+  mounted = mountMainExplorer(host, initialMainRecipe(scene));
+  const { controller } = mounted,
+    heard = () => {
+      const now = controller.hearing?.steady?.[0];
+      return now && 'hertz' in now && now.level > 0.012 ? now.hertz : 0;
+    };
+  await controller.ready;
+  await applied(controller);
+  await expect.poll(heard, { timeout: 40_000, interval: 30 }).toBeGreaterThan(low);
+  expect(heard()).toBeLessThan(high);
+  if (silence) {
+    silence();
+    await expect.poll(heard, { timeout: 30_000, interval: 30 }).toBe(0);
+  }
+});
+
+test('a tone ends when another scene has another one or a bed of noise', { timeout: 30_000 }, async () => {
+  const ended = vi.spyOn(OscillatorNode.prototype, 'stop'),
+    sound = new SceneSound();
+  try {
+    await userEvent.click(document.body);
+    let now = 0;
+    const play = async (steady: SceneHearing['steady']) => {
+      const from = now;
+      while (now < from + 0.5) {
+        await new Promise(requestAnimationFrame);
+        now += 1 / 60;
+        sound.follow({ now, sounds: [], steady }, 1);
+      }
+    };
+    await play([tone('a', 300, 1)]);
+    await play([tone('a', 400, 1)]);
+    expect(ended).toHaveBeenCalledTimes(0);
+    await play([tone('b', 300, 1)]);
+    expect(ended).toHaveBeenCalledTimes(1);
+    await play([{ of: steadyBeds.rumble, level: 0.1, side: 0 }]);
+    expect(ended).toHaveBeenCalledTimes(2);
+  } finally {
+    sound.dispose();
+    ended.mockRestore();
+  }
+});
+
+test('waves that nobody listens to have no tone', { timeout: 60_000 }, async () => {
+  document.body.append(host);
+  mounted = mountMainExplorer(host, initialMainRecipe('wave-beam-steering'));
+  await mounted.controller.ready;
+  await applied(mounted.controller);
+  expect(mounted.controller.hearing).toBeUndefined();
+});
+
 test('a steady sound follows its strength without a click and goes on past the end of its bed', async () => {
   const context = new OfflineAudioContext(2, 48000, 48000),
     // A bed of a tenth of a second.
@@ -119,7 +188,9 @@ test('the glass rings under the tap, and not when the tap runs beside it', { tim
     await expect
       .poll(() => controller.hearing?.steady?.[0].level, { timeout: 30_000, interval: 30 })
       .toBeGreaterThan(0.1);
-    expect(controller.hearing!.steady![0].column !== undefined).toBe(rings);
+    expect(
+      'column' in controller.hearing!.steady![0] && controller.hearing!.steady![0].column !== undefined,
+    ).toBe(rings);
     mounted.dispose();
     mounted = undefined;
   }

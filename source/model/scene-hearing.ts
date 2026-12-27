@@ -7,6 +7,7 @@ import type { MicrophonePlace, Room } from './microphone';
 import type { Rubble } from './rubble-sound';
 import type { Steady, SteadyRecipe } from './steady-sound';
 import type { ThunderPlaces } from './thunder-scene';
+import type { Tone } from './tone-sound';
 import type { WaterMoment } from './water-sound';
 
 export type ThunderRecipe = Readonly<{ kind: 'thunder'; places: ThunderPlaces }>;
@@ -47,7 +48,7 @@ export type SceneHearing = Readonly<{
   now: number;
   sounds: readonly SceneSounding[];
   /** What goes on as long as the scene runs, louder and softer with what happens. Each keeps its place in the list. */
-  steady?: readonly Steady[];
+  steady?: readonly (Steady | Tone)[];
   /** What it happens in: a quiet night outdoors. */
   around?: 'night';
   /** The room that all of it is heard in. */

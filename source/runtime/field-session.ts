@@ -107,6 +107,7 @@ import type { SpatialObjectBase } from '../model/spatial-document';
 import { sandSounds, surfSounds } from '../model/steady-sound';
 import { mirrorImages, mirrorPoint } from '../model/symmetry';
 import { listenerPlace } from '../model/thunder-scene';
+import { pitches, tone } from '../model/tone-sound';
 import type { ReliefMap } from '../model/view-tilt';
 import type { ViewPoint } from '../model/view-transform';
 import type { ViewCamera, ViewRaster } from '../model/view-transform';
@@ -237,6 +238,7 @@ import { createStrikeEar } from './strike-ear';
 import { createSurfEar } from './surf-ear';
 import { createTapEar } from './tap-ear';
 import { createThermometers } from './thermometers';
+import { createToneEar } from './tone-ear';
 import type { TowersReading } from './towers-grid';
 import { createWaterEar } from './water-ear';
 import {
@@ -3414,6 +3416,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     tapEar: ReturnType<typeof createTapEar> | undefined,
     surfEar: ReturnType<typeof createSurfEar> | undefined,
     groundEar: ReturnType<typeof createGroundEar> | undefined,
+    toneEar: ReturnType<typeof createToneEar> | undefined,
     cityRoom: ReturnType<typeof createCityRoom> | undefined;
   let pushGauge: ReturnType<typeof createPushGauge> | undefined,
     thunderGauge: ReturnType<typeof createPushGauge> | undefined,
@@ -3951,6 +3954,19 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           grid.appearance === 'wind-tunnel'
             ? await windFor(current, grid, exact)
             : undefined;
+        // A post in the wind hums with the beat of its swirls, as a wire does.
+        const beat = wind?.[0]?.beat,
+          hum = !wind
+            ? presenting &&
+              current.document.callouts &&
+              (await (toneEar ??= createToneEar(context!))(
+                current,
+                gridOutputs?.gpu,
+                () => gridOutputLayout(current.document).offsets,
+                exact,
+              ))
+            : [...current.index.values()].some(({ appearance }) => appearance === 'wind-post') &&
+              tone('post', pitches.wire * (beat?.turns ?? 1), beat?.swing ?? 0);
         await renderer.render(
           plan.root,
           plan.request,
@@ -4031,6 +4047,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               }),
               ...(sand && { sand: sand.reading }),
               ...(wind && { wind }),
+              ...(hum && { hearing: { now: current.state.time, sounds: [], steady: [hum] } }),
               ...(beach && { beachDepths: beach }),
               ...heat,
               ...(optics && { opticalHalfAdder: optics }),

@@ -18,6 +18,8 @@ export type WindReading = Readonly<{
   lift: number;
   /** The beat of the wake, f · length / wind, once a few swings of the lift have been timed. */
   strouhal?: number;
+  /** That beat in swings a second, and how far the lift swings to either side. */
+  beat?: Readonly<{ turns: number; swing: number }>;
   /** The lift and drag averaged around every whole setting tried so far, in order. */
   curve: readonly WindCurvePoint[];
 }>;
@@ -125,7 +127,7 @@ export function createWindGauge() {
       setting,
       drag: body.drag,
       lift: body.lift,
-      ...(beating && { strouhal: passing / period }),
+      ...(beating && { strouhal: passing / period, beat: { turns: 1 / period, swing: body.swing } }),
       curve: averaged([...body.sums.values()]),
     };
   };

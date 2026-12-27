@@ -4,8 +4,10 @@ import { browserStorage } from '../display';
 import type { SceneHearing, SceneSounding, SoundRecipe } from '../model/scene-hearing';
 import type { Steady } from '../model/steady-sound';
 import { soundRate } from '../model/thunder';
+import type { Tone } from '../model/tone-sound';
 import { sceneEar } from './scene-ear';
 import { steadyVoice } from './steady-voice';
+import { toneVoice } from './tone-voice';
 
 /** No sound leaves the page above this, whatever plays, with 1 the most a loudspeaker takes. */
 export const soundLimit = 0.8;
@@ -17,6 +19,8 @@ const patience = 0.3;
 const slip = 0.15;
 /** How many times as fast as real time a sound can still be followed. */
 const fastest = 4;
+/** Seconds in which a tone begins and ends: softly, as a tone that is cut off clicks. */
+const toneFades = { in: 0.3, out: 0.08 } as const;
 
 type SoundSettings = Readonly<{ on: boolean; volume: number }>;
 /** At the volume it starts with, a sound plays as its scene made it; above there is room for quiet loudspeakers. */
@@ -57,14 +61,19 @@ export function soundOutput(context: BaseAudioContext): GainNode {
 type Made = Readonly<{ buffer: AudioBuffer; whole: boolean }>;
 /** A sound that runs beside its picture: where it is, in seconds from its start, at the context's time `at`. */
 type Voice = {
-  buffer: AudioBuffer;
-  source: AudioBufferSourceNode;
+  /** What is played, of something that goes on. */
+  of?: unknown;
+  /** A tone has none. */
+  buffer?: AudioBuffer;
+  source: AudioBufferSourceNode | OscillatorNode;
   gain: GainNode;
   at: number;
   position: number;
   /** When it fades unless the picture moves on. */
   until: number;
-  steer?: ReturnType<typeof steadyVoice>['steer'];
+  steer?: (one: Steady | Tone, speed: number) => void;
+  /** The seconds in which it ends, where that must be soft. */
+  fades?: number;
 };
 /** The night around a scene is no sound of the picture's, but is worked out and kept as one. */
 const night = { kind: 'night' } as const;
@@ -168,7 +177,7 @@ export class SceneSound {
     }
     this.prepare([
       ...(around ? [night] : []),
-      ...new Set(steady.map(({ of }) => of)),
+      ...new Set(steady.flatMap((one) => ('of' in one ? [one.of] : []))),
       // Of the many moments of a fall, one that would come late is left out: a busy machine makes it thinner, not halting.
       ...sounds.filter(({ at, of }) => ofMany(of) && now < at).map(({ of }) => of),
       ...sounds.filter(({ of }) => !ofMany(of)).map(({ of }) => of),
@@ -208,7 +217,8 @@ export class SceneSound {
         sounding === night
           ? !around
           : typeof sounding === 'number'
-            ? sounding >= steady.length
+            ? // Another scene's tone, or one before a Restart, is no tone that glides to this one.
+              sounding >= steady.length || (passed < 0 && 'hertz' in steady[sounding])
             : !sounds.includes(sounding as SceneSounding)
       ) {
         this.stop(sounding);
@@ -232,15 +242,16 @@ export class SceneSound {
       this.stop(sounding);
       return;
     }
-    const voice = this.voices.get(sounding);
+    const voice = this.voices.get(sounding),
+      rate = voice && 'playbackRate' in voice.source ? voice.source.playbackRate : undefined;
     let behind = 0;
     if (voice && currentTime < voice.until) {
-      voice.position += (currentTime - voice.at) * voice.source.playbackRate.value;
+      voice.position += (currentTime - voice.at) * rate!.value;
       voice.at = currentTime;
       behind = due === undefined ? 0 : due - voice.position;
       if (voice.buffer === buffer && Math.abs(behind) < slip * Math.max(1, this.speed)) {
         if (due !== undefined) {
-          voice.source.playbackRate.value = Math.max(0.01, this.pace + 2 * behind);
+          rate!.value = Math.max(0.01, this.pace + 2 * behind);
         }
         voice.gain.gain.cancelScheduledValues(voice.until);
         voice.until = currentTime + patience;
@@ -264,26 +275,39 @@ export class SceneSound {
   }
 
   /** Keeps a steady sound running, as loud as it is now. */
-  private keep(slot: number, one: Steady) {
-    const buffer = this.made.get(one.of)?.buffer,
+  private keep(slot: number, one: Steady | Tone) {
+    const of = 'of' in one ? one.of : one.from,
+      buffer = 'of' in one ? this.made.get(one.of)?.buffer : undefined,
       { currentTime } = this.context!,
       until = currentTime + patience;
     let voice = this.voices.get(slot);
-    if (!buffer || voice?.buffer !== buffer || currentTime >= voice.until) {
+    if (!voice || voice.of !== of || voice.buffer !== buffer || currentTime >= voice.until) {
       this.stop(slot);
-      if (!buffer) {
+      if (!buffer && 'of' in one) {
         return;
       }
-      const gain = new GainNode(this.context!),
-        { source, steer } = steadyVoice(this.context!, buffer, gain, slot);
+      const gain = new GainNode(this.context!, { gain: buffer ? 1 : 0 }),
+        made = buffer ? steadyVoice(this.context!, buffer, gain, slot) : toneVoice(this.context!, gain);
       gain.connect(this.ear!.input);
-      voice = { buffer, source, gain, at: currentTime, position: 0, until, steer };
+      if (!buffer) {
+        gain.gain.setTargetAtTime(1, currentTime, toneFades.in);
+      }
+      voice = {
+        ...made,
+        of,
+        steer: made.steer as Voice['steer'],
+        ...(buffer ? { buffer } : { fades: toneFades.out }),
+        gain,
+        at: currentTime,
+        position: 0,
+        until,
+      };
       this.voices.set(slot, voice);
     } else {
       voice.gain.gain.cancelScheduledValues(voice.until);
       voice.until = until;
     }
-    voice.gain.gain.setTargetAtTime(0, until, 0.02);
+    voice.gain.gain.setTargetAtTime(0, until, voice.fades ?? 0.02);
     voice.steer!(one, this.speed);
   }
 
@@ -332,15 +356,16 @@ export class SceneSound {
       if (!voice) {
         continue;
       }
-      const { source, gain, until } = voice,
+      const { source, gain, until, fades = 0.015 } = voice,
         { currentTime } = this.context!;
       this.voices.delete(sounding);
       if (currentTime < until) {
         gain.gain.cancelScheduledValues(until);
-        gain.gain.setTargetAtTime(0, currentTime, 0.015);
+        gain.gain.setTargetAtTime(0, currentTime, fades);
       }
-      this.quiet = currentTime + 0.2;
-      source.stop(this.quiet);
+      const end = currentTime + Math.max(0.2, 8 * fades);
+      this.quiet = Math.max(this.quiet, end);
+      source.stop(end);
     }
   }
 }

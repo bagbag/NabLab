@@ -1843,6 +1843,16 @@ value. There is no registry, plugin or general framework.
       Tiles, chimney and windows of the town come down with the street's sounds, once the force on them is
       reached. Inside the Earth and the layer that converts waves stay silent: nobody hears a planet or a
       block of rock.
+    - Tones (`model/tone-sound.ts`, played by an oscillator in `app/tone-voice.ts`): a scene with a callout
+      `microphone` is heard at that place (`runtime/tone-ear.ts`), with all its waves together. In a wave grid
+      that is the mean-square pressure in that cell, over the last turn of the wave, so two speakers cancel
+      there as in the picture. A moving source is heard with the pitch and strength that its wave had when it
+      was sent. A post in the wind hums with the beat of its lift, once the wind gauge has timed a few swings.
+      Speakers in air have their real pitch (343 m/s over the 0.25 of the picture: 1372 times). What is too
+      slow to hear is raised by a fixed factor, named in the scene's description: Doppler 65 times, the
+      Chladni plate 440, the Kármán street 250. A tone keeps its pitch in slow motion. It swells up in about
+      half a second and ends in 0.1 s, is softer the higher it is, and stays far below the page's limit, which
+      would bend it. Tests: `source/test/tone-sound.test.ts`.
     - Loudness and colour of the beds are fitted to the octaves of recordings of small surf and of pouring
       water; for sand there was only one, of gravel. Tests: `source/test/steady-sound.test.ts` and
       `source/test/browser/main-steady-sound.test.ts` (silent while nothing goes on).
