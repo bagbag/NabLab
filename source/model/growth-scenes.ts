@@ -14,8 +14,7 @@ export const growthSceneCatalogue = [
     name: 'Lightning strike',
     group: 'Growth',
     description: 'A bolt feels its way down from a storm cloud and strikes whatever reaches up to it.',
-    tryThis:
-      'Let it strike, then drag the rod, the house or the tree under the cloud, or move the cloud, and strike again. Drag the microphone away, or into the house.',
+    tryThis: 'Click Strike, then move the rod or a tree and strike again.',
     play: {
       events: [{ buttons: [{ label: 'Strike', event: 'strike' }] }],
       sliders: [
@@ -51,7 +50,7 @@ export const growthSceneCatalogue = [
     group: 'Growth',
     description:
       'Frost grows from a seed, and its tips catch what drifts past before the gaps behind them can fill.',
-    tryThis: 'Drag the seed while it grows. Lower Straightness for moss, raise it for bare needles.',
+    tryThis: 'Drag the seed as it grows. This is branching growth, not real ice.',
     play: {
       sliders: [
         { label: 'Straightness', role: '@grid.params.exponent', range: [0, 4], ends: ['moss', 'needles'] },

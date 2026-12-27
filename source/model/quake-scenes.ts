@@ -19,8 +19,7 @@ export const quakeSceneCatalogue = [
     group: 'Earthquakes',
     description:
       'An earthquake below a town: the blue P wave jolts first, then the orange S wave shakes everything sideways. Soft ground shakes harder and longer than rock, so the same house breaks there first.',
-    tryThis:
-      'Start the quake, or click or drag the star. Move a building to see the damage at its new place.',
+    tryThis: 'Start the quake, or drag the star. Move a building to compare damage.',
     play: {
       events: [{ buttons: [{ label: 'Earthquake', event: startEvent }] }],
       sliders: [
@@ -54,8 +53,7 @@ export const quakeSceneCatalogue = [
     group: 'Earthquakes',
     description:
       'Waves of one earthquake cross the whole planet. The liquid core stops the orange S waves and bends the blue P waves, so parts of the surface feel it less.',
-    tryThis:
-      'Start the quake, or drag the star round the globe. Watch the ring outside: its blue marks are fainter in the shadow zone.',
+    tryThis: 'Start the quake, or drag the star round the globe.',
     play: {
       events: [{ buttons: [{ label: 'Earthquake', event: startEvent }] }],
       sliders: [
@@ -76,7 +74,7 @@ export const quakeSceneCatalogue = [
     name: 'Mode conversion at a layer',
     group: 'Earthquakes',
     description: 'Part of a P wave turns into S waves where it meets a stiffer layer.',
-    tryThis: 'Give it a jolt and watch a second kind of wave start where the first one hits the layer.',
+    tryThis: 'Click Jolt and watch a second kind of wave start at the layer.',
     play: {
       events: [{ buttons: [{ label: 'Jolt', event: startEvent }] }],
       sliders: [

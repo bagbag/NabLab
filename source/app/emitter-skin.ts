@@ -7,10 +7,11 @@ import { emitterUnits, gridUnitsRows } from '../model/grid-field';
 import { clearEdges, type ViewPoint, type ViewTransform } from '../model/view-transform';
 
 export type EmitterSkin = Readonly<{
-  kind: 'router' | 'speaker';
+  kind: 'router' | 'speaker' | 'antenna';
   rotation: number;
-  label: string;
-  /** In CSS pixels. A router keeps one size; a speaker is as big as the world it stands in. */
+  /** Antennas stand too close together for one. */
+  label?: string;
+  /** In CSS pixels. A speaker in a room is as big as the world it stands in; the others keep one size. */
   halfHeight: number;
 }>;
 
@@ -24,11 +25,16 @@ export function emitterSkin(
   frame: CompositionFrame,
   { pixelsPerWorld }: Pick<ViewTransform, 'pixelsPerWorld'>,
 ): EmitterSkin | undefined {
-  if (
-    object.appearance !== 'emitter-device' ||
-    object.kind !== 'complex-field' ||
-    object.producer.kind !== 'emitter'
-  ) {
+  if (object.kind !== 'complex-field' || object.producer.kind !== 'emitter') {
+    return undefined;
+  }
+  if (object.appearance === 'antenna') {
+    return { kind: 'antenna', halfHeight: 14, rotation: frame.rotation };
+  }
+  if (object.appearance === 'speaker') {
+    return { kind: 'speaker', halfHeight: 20, rotation: frame.rotation, label: object.name };
+  }
+  if (object.appearance !== 'emitter-device') {
     return undefined;
   }
   const units = emitterUnits(root, object.id);
@@ -117,6 +123,9 @@ export function emitterSkinHit(skin: EmitterSkin, x: number, y: number): boolean
   const sin = Math.sin(skin.rotation);
   const u = Math.abs(x * cos + y * sin);
   const v = -x * sin + y * cos;
+  if (skin.kind === 'antenna') {
+    return u <= 10 && Math.abs(v) <= skin.halfHeight;
+  }
   return skin.kind === 'router'
     ? (u <= 22 && Math.abs(v) <= 8) || (v < -8 && v >= -31 && Math.abs(u - (14 - (v + 8) * 0.25)) <= 3)
     : u <= speakerAspect * skin.halfHeight && Math.abs(v) <= skin.halfHeight;
@@ -170,6 +179,28 @@ function paintSpeaker(context: CanvasRenderingContext2D, h: number, selected: bo
   ]);
 }
 
+/** A dipole: two rods fed in the middle. */
+function paintAntenna(context: CanvasRenderingContext2D, h: number, selected: boolean) {
+  context.lineCap = 'round';
+  for (const [width, color] of [
+    [6, '#10131a'],
+    [3.5, selected ? '#fff' : '#d8dee8'],
+  ] as const) {
+    context.beginPath();
+    for (const sign of [-1, 1]) {
+      context.moveTo(0, 3.5 * sign);
+      context.lineTo(0, h * sign);
+    }
+    context.lineWidth = width;
+    context.strokeStyle = color;
+    context.stroke();
+  }
+  context.beginPath();
+  context.arc(0, 0, 3.5, 0, 2 * Math.PI);
+  context.fillStyle = '#e2a04a';
+  context.fill();
+}
+
 export function paintEmitterSkin(
   context: CanvasRenderingContext2D,
   point: ViewPoint,
@@ -202,6 +233,8 @@ export function paintEmitterSkin(
       context.fillStyle = '#4b946d';
       context.fill();
     }
+  } else if (skin.kind === 'antenna') {
+    paintAntenna(context, skin.halfHeight, selected);
   } else {
     paintSpeaker(context, skin.halfHeight, selected);
   }

@@ -3,7 +3,7 @@ import { page } from 'vite-plus/test/browser';
 
 import { initialMainRecipe, type MainController } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
-import { colorScaleOf, layerOf, resolve } from '../../looks';
+import { colorScaleOf, layerOf, patchLook, resolve } from '../../looks';
 import { sameFieldGeneration } from '../../model/field-generation';
 import {
   photonicCrystalBendReceiver as bendReceiver,
@@ -12,11 +12,11 @@ import {
   photonicCrystalSceneIds,
   type PhotonicCrystalSceneId,
 } from '../../model/photonic-crystal-scene';
-import { clearEdges, viewWorldToCss, type ViewTransform } from '../../model/view-transform';
+import { clearEdges, viewWorldToCss } from '../../model/view-transform';
+import type { FieldSession } from '../../runtime/field-session';
 import { openPanel } from '../fixtures/explorer-shell';
 import { browserScreenshotPath } from './browser-artifact-path';
 
-type Strip = Readonly<{ x: number; y0: number; y1: number }>;
 type Region = Readonly<{ x0: number; x1: number; y0: number; y1: number }>;
 const box = (x: number, y: number, dx: number, dy: number): Region => ({
   x0: x - dx * period,
@@ -24,56 +24,60 @@ const box = (x: number, y: number, dx: number, dy: number): Region => ({
   y0: y - dy * period,
   y1: y + dy * period,
 });
-const receiver: Strip = { x: receiverX, y0: 0.5 - 4.5 * period, y1: 0.5 + 4.5 * period };
-const incident: Strip = { x: 0.5 - 4.5 * period, y0: 0.5 - 4.5 * period, y1: 0.5 - 1.5 * period };
+const receiver = box(receiverX, 0.5, 0.25, 4.5);
+const incident = box(0.5 - 4.5 * period, 0.5 - 3 * period, 0.25, 1.5);
 
-async function stageImage(stage: HTMLElement, name: string) {
-  const shot = await page.screenshot({ element: stage, base64: true, path: browserScreenshotPath(name) });
-  const image = new Image();
-  image.src = `data:image/png;base64,${shot.base64}`;
-  await image.decode();
-  const canvas = document.createElement('canvas');
-  canvas.width = image.width;
-  canvas.height = image.height;
-  const context = canvas.getContext('2d')!;
-  context.drawImage(image, 0, 0);
-  return { image, context };
-}
-
-function readLuma(
-  { image, context }: Awaited<ReturnType<typeof stageImage>>,
-  view: ViewTransform,
-  region: Region,
-) {
-  const a = viewWorldToCss(view, { x: region.x0, y: region.y0 });
-  const b = viewWorldToCss(view, { x: region.x1, y: region.y1 });
-  const { cssWidth, cssHeight } = view.raster;
+/** The mean light over a region: the picture shows a swinging wave, whose brightness hangs on the moment. */
+async function lightIn(controller: MainController, { x0, x1, y0, y1 }: Region) {
+  const { session } = controller as unknown as { session: FieldSession };
+  const { commit, view } = controller.presentedScene(0)!;
   const clear = clearEdges(view.raster);
-  expect(a.x).toBeGreaterThan(clear.left);
-  expect(a.y).toBeGreaterThan(clear.top);
-  expect(b.x).toBeLessThan(clear.right);
-  expect(b.y).toBeLessThan(clear.bottom);
-  const sx = image.width / cssWidth;
-  const sy = image.height / cssHeight;
-  const left = Math.ceil(a.x * sx);
-  const top = Math.ceil(a.y * sy);
-  const width = Math.floor(b.x * sx) - left;
-  const height = Math.floor(b.y * sy) - top;
-  expect(Math.min(width, height)).toBeGreaterThanOrEqual(12);
-  const { data } = context.getImageData(left, top, width, height);
-  let total = 0;
-  for (let i = 0; i < data.length; i += 4) {
-    total += 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+  for (const { x, y } of [viewWorldToCss(view, { x: x0, y: y0 }), viewWorldToCss(view, { x: x1, y: y1 })]) {
+    expect(x).toBeGreaterThan(clear.left);
+    expect(x).toBeLessThan(clear.right);
+    expect(y).toBeGreaterThan(clear.top);
+    expect(y).toBeLessThan(clear.bottom);
   }
-  return total / (width * height);
+  const output = commit.outputs.find(({ descriptor }) => descriptor.ref.output === 'density')?.descriptor;
+  if (!output) {
+    throw Error('Missing the light of the crystal grid');
+  }
+  const steps = Array.from({ length: 9 }, (_, i) => i / 8);
+  const reading = await session.observe(
+    {
+      kind: 'samples',
+      view: 0,
+      source: 'drawn',
+      output: output.ref,
+      latticeId: output.lattice.id,
+      policyRevision: controller.getQuantityControls(0, output.ref)?.identity.policyRevision ?? 0,
+      geometryRevision: 0,
+      points: steps.flatMap((v) => steps.map((u) => [x0 + u * (x1 - x0), y0 + v * (y1 - y0)] as const)),
+    },
+    commit.generation.document,
+  );
+  if (reading.kind !== 'samples' || reading.samples.some(({ nativeValid }) => !nativeValid)) {
+    throw Error('Missing light samples');
+  }
+  return reading.samples.reduce((sum, { components }) => sum + components[0], 0) / reading.samples.length;
 }
 
-async function strength(stage: HTMLElement, view: ViewTransform, strip: Strip, name: string) {
-  return readLuma(await stageImage(stage, name), view, {
-    ...strip,
-    x0: strip.x - 0.25 * period,
-    x1: strip.x + 0.25 * period,
+/** The view draws the swinging wave only; an Analysis layer has the grid publish its mean light as a drawn reading. */
+async function readLight(controller: MainController) {
+  const settled = () => !document.querySelector('[data-morph]');
+  await expect.poll(settled).toBe(true);
+  // The accepted view can still be on its way to the scene's camera.
+  const workspace = controller.workspace.value;
+  const [view] = workspace.viewState.views;
+  const quantity = { object: view.subject.object, output: 'density' } as const;
+  const look = patchLook(view.look, { layers: { analysis: { quantity, points: true, hidden: undefined } } });
+  controller.setWorkspace({
+    ...workspace,
+    viewState: { ...workspace.viewState, views: [{ ...view, look }] },
   });
+  await expect
+    .poll(() => controller.presentedScene(0)?.commit.outputs.map(({ descriptor }) => descriptor.ref.output))
+    .toContain('density');
 }
 
 async function openCrystal(host: HTMLElement, controller: MainController, id: PhotonicCrystalSceneId) {
@@ -120,16 +124,16 @@ async function openCrystal(host: HTMLElement, controller: MainController, id: Ph
   try {
     await browser.getByRole('button', { name: 'Open', exact: true }).click();
     await expect.poll(() => zero, { timeout: 15_000 }).toBeDefined();
+    await readLight(controller);
     await page.getByRole('button', { name: 'Send a pulse', exact: true }).click();
     await expect
       .poll(() => pane()?.commit.time, { interval: 50, timeout: 20_000 })
       .toBeGreaterThanOrEqual(10);
     const early = pane()!;
-    const stage = host.querySelector<HTMLElement>('.explorer-stage[data-view="0"]')!;
     const name = id === photonicCrystalSceneIds.pass ? 'pass' : 'stop';
-    const earlyLight = await strength(stage, early.view, incident, `crystal-${name}-incident.png`);
+    const earlyLight = await lightIn(controller, incident);
     const earlyAt = performance.now();
-    expect(earlyLight).toBeGreaterThanOrEqual(2);
+    expect(earlyLight).toBeGreaterThan(0.05);
     await expect
       .poll(() => pane()?.commit.time, { interval: 45, timeout: 24_000 })
       .toBeGreaterThanOrEqual(36);
@@ -144,23 +148,23 @@ async function openCrystal(host: HTMLElement, controller: MainController, id: Ph
     const { look, subject } = current.workspace.viewState.views[0];
     expect(resolve(subject, layerOf(look, 'field')?.quantity)?.ref).toEqual({
       object: subject.object,
-      output: 'density',
+      output: 'value',
     });
     expect(current.submitted.output).toEqual(subject);
     expect(colorScaleOf(look)).toMatchObject({
       palette: 'magma',
       colorRange: 'fixed',
-      fixedBounds: { min: 0, max: 1.4567763805389404 },
+      fixedBounds: { max: 1.9 },
     });
-    const luma = await strength(stage, current.view, receiver, `crystal-${name}-receiver.png`);
+    const light = await lightIn(controller, receiver);
     openPanel('Physics');
     const overview = page.getByRole('region', { name: 'Scene overview', exact: true });
     await expect.element(overview.getByText(/the rods/)).toBeVisible();
     const labels = page.getByRole('list', { name: 'Scene callouts' });
     await expect
       .poll(() => Array.from(labels.element().querySelectorAll('li'), (item) => item.textContent))
-      .toEqual(['Launch', 'Crystal slab', 'Receiver']);
-    for (const label of ['Launch', 'Crystal slab', 'Receiver']) {
+      .toEqual(['Light goes in', 'Glass rods', 'Behind the rods']);
+    for (const label of ['Light goes in', 'Glass rods', 'Behind the rods']) {
       await expect.element(labels.getByText(label, { exact: true })).toBeVisible();
     }
     await page.screenshot({ path: browserScreenshotPath(`crystal-${name}-desktop.png`) });
@@ -176,7 +180,7 @@ async function openCrystal(host: HTMLElement, controller: MainController, id: Ph
         earlyLight,
         earlyTime: early.commit.time,
         captureTime: current.commit.time,
-        luma,
+        light,
         openToZeroMs: zero! - openedAt,
         openToSampledIlluminationMs: earlyAt - openedAt,
         zeroTo36Ms: target.at - zero!,
@@ -187,7 +191,7 @@ async function openCrystal(host: HTMLElement, controller: MainController, id: Ph
       }),
     );
     expect(target.at - zero!).toBeLessThan(24_000);
-    return { luma, time: current.commit.time, stage, view: current.view };
+    return { light, time: current.commit.time };
   } finally {
     stopCommit();
     stopPresent();
@@ -209,14 +213,13 @@ test(
       await expect.poll(() => controller.available.value).toBe(true);
       const stop = await openCrystal(host, controller, photonicCrystalSceneIds.stop);
       const pass = await openCrystal(host, controller, photonicCrystalSceneIds.pass);
-      expect(pass.luma - stop.luma).toBeGreaterThanOrEqual(16);
-      expect(pass.luma).toBeGreaterThanOrEqual(1.5 * stop.luma);
+      expect(pass.light).toBeGreaterThan(0.2);
+      expect(stop.light).toBeLessThan(0.02);
       const original = controller.acceptedView.document;
       await page.getByRole('button', { name: 'Replay', exact: true }).click();
       await expect.poll(() => controller.presentedScene(0)?.commit.time).toBe(0);
       expect(controller.acceptedView.document).toEqual(original);
-      const rest = await strength(pass.stage, pass.view, receiver, 'crystal-pass-restart-zero.png');
-      expect(rest).toBeLessThan(pass.luma - 16);
+      expect(await lightIn(controller, receiver)).toBe(0);
       await page.getByRole('button', { name: 'Send a pulse', exact: true }).click();
       await page.getByRole('button', { name: 'Play', exact: true }).click();
       await expect
@@ -226,19 +229,12 @@ test(
       await expect.poll(() => controller.presentedScene(0)?.workspace.playback.playing).toBe(false);
       const replay = controller.presentedScene(0)!;
       expect(replay.commit.time).toBeLessThanOrEqual(42);
-      const luma = await strength(pass.stage, replay.view, receiver, 'crystal-pass-replay.png');
+      const light = await lightIn(controller, receiver);
       console.info(
         'CRYSTAL_PACKET_REPLAY',
-        JSON.stringify({
-          rest,
-          originalTime: pass.time,
-          replayTime: replay.commit.time,
-          luma,
-        }),
+        JSON.stringify({ originalTime: pass.time, replayTime: replay.commit.time, light }),
       );
-      expect(luma - rest).toBeGreaterThanOrEqual(16);
-      expect(luma - stop.luma).toBeGreaterThanOrEqual(16);
-      expect(luma).toBeGreaterThanOrEqual(1.5 * stop.luma);
+      expect(light).toBeGreaterThan(0.2);
     } finally {
       mounted.dispose();
       host.remove();
@@ -295,17 +291,17 @@ test('desktop Browse plays and replays the photonic-crystal bend', { timeout: 80
     try {
       await browser.getByRole('button', { name: 'Open', exact: true }).click();
       await expect.poll(() => zeroTime, { timeout: 15_000 }).toBeDefined();
+      await readLight(controller);
       await page.getByRole('button', { name: 'Send a pulse', exact: true }).click();
       await expect
         .poll(() => pane()?.commit.time, { interval: 50, timeout: 20_000 })
         .toBeGreaterThanOrEqual(12);
       const early = pane()!;
-      const stage = host.querySelector<HTMLElement>('.explorer-stage[data-view="0"]')!;
       const launch = box(0.5 - 4.5 * period, 0.5, 0.25, 0.75);
       const exit = box(bendReceiver.x, bendReceiver.y, 0.75, 0.25);
       const unused = box(0.5 + 4.5 * period, 0.5, 0.25, 0.75);
-      const earlyLuma = readLuma(await stageImage(stage, 'crystal-bend-launch.png'), early.view, launch);
-      expect(earlyLuma).toBeGreaterThanOrEqual(16);
+      const earlyLight = await lightIn(controller, launch);
+      expect(earlyLight).toBeGreaterThan(0.015);
 
       const peak = async () => {
         await expect
@@ -317,12 +313,11 @@ test('desktop Browse plays and replays the photonic-crystal bend', { timeout: 80
         expect(settled.commit.time).toBeLessThanOrEqual(46);
         return settled;
       };
-      const compare = async (view: ViewTransform, name: string) => {
-        const image = await stageImage(stage, name);
-        const receiving = readLuma(image, view, exit);
-        const unusedLight = readLuma(image, view, unused);
-        expect(receiving - unusedLight).toBeGreaterThanOrEqual(16);
-        expect(receiving).toBeGreaterThanOrEqual(1.5 * unusedLight);
+      const compare = async () => {
+        const receiving = await lightIn(controller, exit);
+        const unusedLight = await lightIn(controller, unused);
+        expect(receiving).toBeGreaterThan(0.2);
+        expect(unusedLight).toBeLessThan(0.02);
         return { receiving, unusedLight };
       };
 
@@ -334,22 +329,23 @@ test('desktop Browse plays and replays the photonic-crystal bend', { timeout: 80
       const { look, subject } = initial.workspace.viewState.views[0];
       expect(resolve(subject, layerOf(look, 'field')?.quantity)?.ref).toEqual({
         object: subject.object,
-        output: 'density',
+        output: 'value',
       });
       expect(colorScaleOf(look)).toMatchObject({
         palette: 'magma',
         colorRange: 'fixed',
-        fixedBounds: { min: 0, max: 0.12 },
+        fixedBounds: { max: 1.25 },
       });
       expect(controller.startedAgain.value).toBeUndefined();
       openPanel('Physics');
       const overview = page.getByRole('region', { name: 'Scene overview', exact: true });
       await expect.element(overview.getByText(/the rods/)).toBeVisible();
       const labels = page.getByRole('list', { name: 'Scene callouts' });
-      for (const label of ['Launch', 'Bend', 'Receiver']) {
+      for (const label of ['Light goes in', 'Bend', 'Light comes out']) {
         await expect.element(labels.getByText(label, { exact: true })).toBeVisible();
       }
-      const visible = await compare(pane()!.view, 'crystal-bend-peak.png');
+      const visible = await compare();
+      await page.screenshot({ path: browserScreenshotPath('crystal-bend-desktop.png') });
       const original = controller.acceptedView.document;
       const recent = frames.filter(({ at }) => at >= target.at - 3000 && at <= target.at);
       const gaps = recent
@@ -360,24 +356,20 @@ test('desktop Browse plays and replays the photonic-crystal bend', { timeout: 80
       await page.getByRole('button', { name: 'Replay', exact: true }).click();
       await expect.poll(() => pane()?.commit.time).toBe(0);
       expect(controller.acceptedView.document).toEqual(original);
-      const stopped = pane()!;
-      const rest = readLuma(await stageImage(stage, 'crystal-bend-rest.png'), stopped.view, exit);
-      expect(visible.receiving - rest).toBeGreaterThanOrEqual(16);
+      expect(await lightIn(controller, exit)).toBe(0);
       await page.getByRole('button', { name: 'Send a pulse', exact: true }).click();
       await page.getByRole('button', { name: 'Play', exact: true }).click();
       const replay = await peak();
-      const replayLuma = await compare(replay.view, 'crystal-bend-replay.png');
-      expect(replayLuma.receiving - rest).toBeGreaterThanOrEqual(16);
+      const replayLight = await compare();
       console.info(
         'CRYSTAL_BEND_DESKTOP',
         JSON.stringify({
           earlyTime: early.commit.time,
-          earlyLuma,
+          earlyLight,
           peakTime: initial.commit.time,
           visible,
-          rest,
           replayTime: replay.commit.time,
-          replayLuma,
+          replayLight,
           openToZeroMs: zeroTime! - openedAt,
           openToPeakMs: target.at - openedAt,
           medianFps: 1000 / gaps[Math.floor(gaps.length / 2)],

@@ -604,6 +604,7 @@ test('softness: catalog metadata, defaults, validation and fourth argument', () 
     'star',
     'flower',
     'well',
+    'charge',
   ]);
   assert.ok(createSources().every((s) => s.softness === 0.12));
   for (const softness of [0, -1, Infinity, NaN, null, '0.1']) {
@@ -688,8 +689,8 @@ test('softness: nonzero native tails merge across gaps outside the former hard b
 });
 
 test('softness: occupancy stays fixed across widths and heart preserves the implicit sign', () => {
-  // The mass well's softness is a gravitational core, not an edge width (mass-well tests).
-  for (const p of sourceFormulas.filter((p) => p.supportsSoftness && p.id !== 'well')) {
+  // The softness of a mass well and a charge is a core, not an edge width (mass-well tests).
+  for (const p of sourceFormulas.filter((p) => p.supportsSoftness && !['well', 'charge'].includes(p.id))) {
     for (let row = 0; row <= 60; row++) {
       for (let column = 0; column <= 60; column++) {
         const x = column / 20 - 1.5,
@@ -2224,6 +2225,7 @@ test('catalog families derive from native identity metadata without changing fun
         wire: { min: -Infinity, max: 1 },
         dipole: { min: -1, max: 1 },
         well: { min: -Infinity, max: 0 },
+        charge: { min: 0, max: Infinity },
       }[p.id] ?? {
         min: 0,
         max: 1,

@@ -17,8 +17,8 @@ import { openPanel } from '../fixtures/explorer-shell';
 import { browserScreenshotPath } from './browser-artifact-path';
 
 const cases = [
-  { id: opticalRingSceneIds.drop, name: 'Drop', carrier: 3.072 },
-  { id: opticalRingSceneIds.through, name: 'Through', carrier: 3.104 },
+  { id: opticalRingSceneIds.drop, name: 'Drop', carrier: 3.072, text: 'comes out of the lower exit' },
+  { id: opticalRingSceneIds.through, name: 'Through', carrier: 3.104, text: 'runs on to the upper exit' },
 ] as const;
 const h = 1 / 320;
 const rows = 65;
@@ -46,7 +46,7 @@ function admitted(document: FieldDocument, carrier: number) {
   expect(grid.grid.reference).toBe(emitters[12].id);
   const { nx, ny } = gridLattice(grid.grid, grid.frame);
   const band = gridBandCells(grid.grid, gridEmitterWavelength(emitters.map(({ producer }) => producer)));
-  expect([nx, ny, band]).toEqual([592, 358, 57]);
+  expect([nx, ny, band]).toEqual([640, 384, 57]);
   return grid;
 }
 
@@ -197,14 +197,14 @@ async function mountedRing(
   ring: (typeof cases)[number],
   baseline: number,
 ) {
-  const { id, name, carrier } = ring;
+  const { id, name, carrier, text } = ring;
   await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser' });
   await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('Ring resonator');
   const card = () => browser.element().querySelector<HTMLButtonElement>(`[data-scene-card="${id}"]`);
   await expect.poll(() => !!card()).toBe(true);
   await page.elementLocator(card()!).click();
-  await expect.poll(() => browser.element().textContent).toContain(`${carrier} scene Hz`);
+  await expect.poll(() => browser.element().textContent).toContain(text);
 
   const session = (controller as unknown as { session: FieldSession }).session;
   const previousDocument = controller.committed.value?.generation.document;
@@ -276,7 +276,7 @@ async function mountedRing(
     const earlyLight = earlyRead.samples[0].components[0];
     expect(earlyLight).toBeGreaterThan(0.005);
     const guidance = () => host.textContent;
-    expect(guidance()).toContain(`${carrier} scene Hz`);
+    expect(guidance()).toContain(text);
 
     await expect
       .poll(() => submitted.find(({ time, morphing }) => time >= 131 && !morphing), {
@@ -317,14 +317,18 @@ async function mountedRing(
     expect(layerOf(shown.look, 'field')?.quantity).toEqual(density);
     expect(colorScaleOf(shown.look)).toMatchObject({
       colorRange: 'fixed',
-      fixedBounds: { min: 0, max: 0.12 },
+      fixedBounds: { min: 0, max: 0.18 },
     });
-    expect(pane.view.camera).toEqual({ x: 0.5, y: 0.5, zoom: 0.4 });
-    expect(pane.document.callouts?.map(({ text }) => text)).toEqual(['Launch', 'Through', 'Drop']);
+    expect(pane.view.camera).toEqual({ x: 0.48, y: 0.5, zoom: 0.5 });
+    expect(pane.document.callouts?.map((callout) => callout.text)).toEqual([
+      'Light goes in',
+      'Upper exit',
+      'Lower exit',
+    ]);
     const renderedCallouts = page.getByRole('list', { name: 'Scene callouts' });
     await expect
       .poll(() => Array.from(renderedCallouts.element().querySelectorAll('li'), (node) => node.textContent))
-      .toEqual(['Launch', 'Through', 'Drop']);
+      .toEqual(['Light goes in', 'Upper exit', 'Lower exit']);
     for (const { anchor } of pane.document.callouts ?? []) {
       if (anchor.kind !== 'world') {
         throw Error('Expected fixed ring callout anchors');
@@ -408,6 +412,8 @@ async function mountedRing(
     admitted(restarted.document, carrier);
     const rest = await observe(session, restarted.commit!, amplitude, [points[0]]);
     expect(rest.samples[0].components).toEqual([0, 0]);
+    // The scene fills the window and cannot move aside: an open drawer would cover the next ring's right exit.
+    await page.getByRole('button', { name: 'Hide panel', exact: true }).click();
   } catch (error) {
     console.info(
       'OPTICAL_RING_DESKTOP_PROGRESS',

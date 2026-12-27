@@ -10,9 +10,8 @@ export const nuclearSceneCatalogue = [
     name: 'Chain reaction',
     group: 'Nuclei',
     description:
-      'A neutron splits a heavy nucleus, and two or three new ones fly on, the first few in slow motion. Whether that dies out or runs away hangs on one number: how many new neutrons there are for each one lost. Real nuclei are far smaller for their distance, and all of this takes less than a millionth of a second.',
-    tryThis:
-      'Start a neutron, or click where one should start. Then make the sheet smaller or sparser until the reaction dies out.',
+      'A neutron splits a heavy nucleus, which throws out two or three new ones. Whether that dies out or runs away hangs on one number: new neutrons per neutron lost. A real chain takes less than a millionth of a second.',
+    tryThis: 'Start a neutron. Then shrink the sheet until the chain dies out.',
     play: {
       events: [{ buttons: [{ label: 'Neutron', event: 'neutron' }] }],
       sliders: [

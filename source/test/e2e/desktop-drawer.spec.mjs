@@ -134,7 +134,7 @@ test('Scalar and Signed presets follow the view subject in scenes beyond Droplet
   await look.getByRole('combobox', { name: 'Show', exact: true }).click();
   await page
     .getByRole('listbox', { name: 'Show', exact: true })
-    .getByRole('option', { name: 'Positive pole', exact: true })
+    .getByRole('option', { name: 'Positive charge', exact: true })
     .click();
   await expect(showPreset(look, 'Potential')).toBeVisible();
 });
@@ -777,9 +777,9 @@ test('Show presets respect solver variants and native secondary outputs', async 
   await expect(show('Domain walls')).toHaveAttribute('aria-pressed', 'true');
   await expect(show('Vortices')).toHaveCount(0);
   await pickScene(page, 'spin-kt');
-  await show('Vortices').click();
-  await expect(show('Vortices')).toHaveAttribute('aria-pressed', 'true');
-  await expect(show('Domain walls')).toHaveCount(0);
+  // It opens on its only view, so there is nothing to pick.
+  await expect(scene.getByText(/Marks are\s+whirls/)).toBeVisible();
+  await expect(shows).toHaveCount(0);
 
   await pickScene(page, 'quantum-scars');
   await show('Average density').click();
@@ -1176,13 +1176,13 @@ test('one edited Look number restores each selected view’s own preset value', 
   await expect(showPreset(scene, 'Isotherms')).toBeEnabled({ timeout: 15_000 });
   await openPanel(page, 'Look');
   await a.click();
-  await expect(look.getByText('Original', { exact: true }).first()).toBeVisible();
+  await expect(look.getByText('Heat and walls', { exact: true }).first()).toBeVisible();
   const sceneBrightness = await brightness.evaluate((input) => Number(input.value));
   await edit(brightness, '1.7');
   await expect(brightness).toHaveAttribute('data-from-baseline', 'true');
   await brightness.dblclick();
   await hasNumber(brightness, sceneBrightness);
-  await expect(look.getByText('Original · edited', { exact: true })).toHaveCount(0);
+  await expect(look.getByText('Heat and walls · edited', { exact: true })).toHaveCount(0);
 });
 
 test('Droplets Setup and its dials edit the accepted scene and view', async ({ page }, info) => {

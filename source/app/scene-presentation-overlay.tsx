@@ -8,7 +8,8 @@ import { paintChip } from './chip-skin';
 import { paintCloak } from './cloak-skin';
 import { paintEmitterSkin, paintRadioScale, type EmitterSkin } from './emitter-skin';
 import { paintFlyby } from './flyby-skin';
-import { paintGrowthSkin } from './growth-skin';
+import { paintGlassBody, type GlassBody } from './glass-body';
+import { paintCloudPuffs, paintGrowthSkin } from './growth-skin';
 import { paintHouse } from './house-skin';
 import { paintLagrange } from './lagrange-skin';
 import { emitterBarWidth } from './lens-skin-plan';
@@ -50,17 +51,24 @@ export type SourceMarker = Readonly<{
   faint?: boolean;
   /** A wall's two ends in CSS pixels, drawn as a dashed segment. */
   wall?: readonly [ViewPoint, ViewPoint];
-  metalPlate?: SkinBox;
+  /** Round with a corner radius of its half width, and then a ring with a `hole` of that radius. */
+  metalPlate?: SkinBox & Readonly<{ cornerRadius?: number; hole?: number }>;
+  /** A point charge by its sign. */
+  charge?: number;
+  /** A storm cloud of one puff, by its radius. */
+  cloud?: number;
   quake?: QuakeSkin;
   wind?: WindSkin;
   road?: RoadSkin;
   glassLens?: Readonly<{ outline: readonly ViewPoint[]; index: number }>;
-  emitterBar?: readonly [ViewPoint, ViewPoint];
+  glassBody?: GlassBody;
+  /** Where a front of waves starts, with its name where a scene has several. */
+  emitterBar?: Readonly<{ ends: readonly [ViewPoint, ViewPoint]; label?: string }>;
   wireCurrent?: number;
   solar?: SolarSkin;
   optic?: OpticSkin;
   device?: EmitterSkin;
-  petriDish?: SkinBox & Readonly<{ feed: number; kill: number }>;
+  petriDish?: SkinBox;
   heaterRoom?: SkinBox;
   gasBox?: SkinBox & Readonly<{ caption: string }>;
   poolRim?: SkinBox;
@@ -72,7 +80,6 @@ export type SourceMarker = Readonly<{
     Readonly<{
       cornerRadius: number;
       kind: 'quantum-wall' | 'quantum-barrier' | 'gas-partition' | 'hot-plate';
-      cap?: number;
       clip: ViewPoint & SkinBox;
     }>;
   magnet?: Readonly<{ halfWidth: number; halfHeight: number; rotation: number; northAtPositiveX: boolean }>;
@@ -101,7 +108,12 @@ function paintMetalPlate(context: CanvasRenderingContext2D, marker: SourceMarker
   if (!plate) {
     return;
   }
-  const { halfWidth, halfHeight, rotation } = plate;
+  const {
+    halfWidth,
+    halfHeight,
+    rotation,
+    cornerRadius = Math.min(2, halfWidth / 2, halfHeight / 2),
+  } = plate;
   context.save();
   context.translate(marker.x, marker.y);
   context.rotate(rotation);
@@ -118,15 +130,13 @@ function paintMetalPlate(context: CanvasRenderingContext2D, marker: SourceMarker
   sweep.addColorStop(0.67, '#8e959e');
   sweep.addColorStop(1, '#464c55');
   context.beginPath();
-  context.roundRect(
-    -halfWidth,
-    -halfHeight,
-    halfWidth * 2,
-    halfHeight * 2,
-    Math.min(2, halfWidth / 2, halfHeight / 2),
-  );
+  context.roundRect(-halfWidth, -halfHeight, halfWidth * 2, halfHeight * 2, cornerRadius);
+  if (plate.hole) {
+    context.moveTo(plate.hole, 0);
+    context.arc(0, 0, plate.hole, 0, 2 * Math.PI);
+  }
   context.fillStyle = sweep;
-  context.fill();
+  context.fill('evenodd');
   context.strokeStyle = marker.selected ? '#fff' : '#232734';
   context.lineWidth = marker.selected ? 2 : 1;
   context.stroke();
@@ -204,7 +214,7 @@ function paintSkinLabel(context: CanvasRenderingContext2D, text: string, x: numb
 
 function paintEmitterBar(
   context: CanvasRenderingContext2D,
-  [a, b]: NonNullable<SourceMarker['emitterBar']>,
+  { ends: [a, b], label }: NonNullable<SourceMarker['emitterBar']>,
   selected: boolean,
 ) {
   const length = Math.hypot(b.x - a.x, b.y - a.y);
@@ -224,9 +234,17 @@ function paintEmitterBar(
   context.lineWidth = selected ? 2 : 1;
   context.stroke();
   context.restore();
-  const text = 'Plane-wave source';
-  const labelX = (a.x + b.x) / 2 + width / 2 + context.measureText(text).width / 2 + 14;
-  paintSkinLabel(context, text, labelX, (a.y + b.y) / 2 - 23);
+  if (label) {
+    // Before the bar, clear of the light that leaves it.
+    const upright = Math.abs(b.y - a.y) > Math.abs(b.x - a.x),
+      half = context.measureText(label).width / 2 + 14;
+    paintSkinLabel(
+      context,
+      label,
+      (a.x + b.x) / 2 - (upright ? width / 2 + half : 0),
+      (a.y + b.y) / 2 + (upright ? -8 : width / 2 + 8),
+    );
+  }
 }
 
 function paintWire(context: CanvasRenderingContext2D, { x, y, selected }: SourceMarker, current: number) {
@@ -276,7 +294,7 @@ function paintMagnet(
   context.fillText('S', -north, 4);
   context.restore();
   const verticalReach = Math.abs(Math.sin(rotation)) * halfWidth + Math.abs(Math.cos(rotation)) * halfHeight;
-  paintSkinLabel(context, 'Dipole · bar magnet', marker.x, marker.y + verticalReach + 7);
+  paintSkinLabel(context, 'Bar magnet', marker.x, marker.y + verticalReach + 7);
 }
 
 function paintSolarDecor(context: CanvasRenderingContext2D, markers: readonly SourceMarker[]) {
@@ -305,6 +323,56 @@ function paintSolarDecor(context: CanvasRenderingContext2D, markers: readonly So
       context.fillStyle = glow;
       context.fill();
     }
+  }
+}
+
+/** A ball with its sign, in the color the field takes round it. */
+function paintCharge(context: CanvasRenderingContext2D, { x, y, selected }: SourceMarker, sign: number) {
+  context.beginPath();
+  context.arc(x, y, 10, 0, 2 * Math.PI);
+  context.fillStyle = sign > 0 ? '#c8472f' : sign < 0 ? '#2f7fc4' : '#6b7078';
+  context.fill();
+  context.strokeStyle = '#fff';
+  context.lineWidth = selected ? 2.5 : 1;
+  context.stroke();
+  if (sign) {
+    context.lineWidth = 2;
+    context.beginPath();
+    context.moveTo(x - 5, y);
+    context.lineTo(x + 5, y);
+    if (sign > 0) {
+      context.moveTo(x, y - 5);
+      context.lineTo(x, y + 5);
+    }
+    context.stroke();
+  }
+}
+
+/** A cloud with its charge written on it. */
+function paintCloud(context: CanvasRenderingContext2D, marker: SourceMarker, radius: number) {
+  const { x, y, selected } = marker;
+  paintCloudPuffs(context, [
+    { x: x - 0.55 * radius, y: y + 0.12 * radius, halfWidth: 0.6 * radius },
+    { x: x + 0.55 * radius, y: y + 0.12 * radius, halfWidth: 0.6 * radius },
+    { x, y: y - 0.12 * radius, halfWidth: 0.85 * radius },
+  ]);
+  context.strokeStyle = '#ffd9a0';
+  context.lineWidth = Math.max(2, 0.09 * radius);
+  context.beginPath();
+  for (const [across, down] of [
+    [0.28 * radius, 0],
+    [0, 0.28 * radius],
+  ]) {
+    context.moveTo(x - across, y - down);
+    context.lineTo(x + across, y + down);
+  }
+  context.stroke();
+  if (selected) {
+    context.beginPath();
+    context.arc(x, y, radius, 0, 2 * Math.PI);
+    context.strokeStyle = '#fff';
+    context.lineWidth = 2;
+    context.stroke();
   }
 }
 
@@ -388,7 +456,7 @@ function paintSolarBody(
 function paintPetriDish(
   context: CanvasRenderingContext2D,
   marker: SourceMarker,
-  { halfWidth, halfHeight, rotation, feed, kill }: NonNullable<SourceMarker['petriDish']>,
+  { halfWidth, halfHeight, rotation }: SkinBox,
 ) {
   context.save();
   context.translate(marker.x, marker.y);
@@ -407,7 +475,7 @@ function paintPetriDish(
   context.stroke();
   context.restore();
   const top = marker.y - Math.abs(Math.sin(rotation)) * halfWidth - Math.abs(Math.cos(rotation)) * halfHeight;
-  paintSkinLabel(context, `Petri dish · feed ${feed} · kill ${kill}`, marker.x, top + 8);
+  paintSkinLabel(context, 'Petri dish', marker.x, top + 8);
 }
 
 function paintHeaterRoom(context: CanvasRenderingContext2D, marker: SourceMarker, box: SkinBox) {
@@ -467,7 +535,7 @@ function paintRadiator(
 function paintBoundWall(
   context: CanvasRenderingContext2D,
   marker: SourceMarker,
-  { halfWidth, halfHeight, cornerRadius, rotation, kind, cap, clip }: NonNullable<SourceMarker['boundWall']>,
+  { halfWidth, halfHeight, cornerRadius, rotation, kind, clip }: NonNullable<SourceMarker['boundWall']>,
 ) {
   context.save();
   // Build the clip in the grid's frame and keep it while drawing in the shape's frame.
@@ -503,8 +571,8 @@ function paintBoundWall(
   context.lineWidth = marker.selected ? 2 : 1;
   context.stroke();
   context.restore();
-  if (cap !== undefined && hitsOrientedBox(marker, clip)) {
-    paintSkinLabel(context, `Potential cap · ${Number(cap.toPrecision(3))} rad/s`, marker.x, marker.y + 14);
+  if (barrier && hitsOrientedBox(marker, clip)) {
+    paintSkinLabel(context, 'Barrier', marker.x, marker.y + 14);
   }
 }
 
@@ -536,7 +604,6 @@ function paintPoolRim(
   context: CanvasRenderingContext2D,
   marker: SourceMarker,
   { halfWidth, halfHeight, rotation }: SkinBox,
-  depth: number,
 ) {
   context.save();
   context.translate(marker.x, marker.y);
@@ -552,7 +619,7 @@ function paintPoolRim(
   context.restore();
   const sin = Math.abs(Math.sin(rotation));
   const cos = Math.abs(Math.cos(rotation));
-  const text = `Pool floor · depth ${Number(depth.toPrecision(3))}`;
+  const text = 'Pool floor';
   const labelX = marker.x - cos * halfWidth - sin * halfHeight + context.measureText(text).width / 2 + 14;
   paintSkinLabel(context, text, labelX, marker.y - sin * halfWidth - cos * halfHeight + 11);
 }
@@ -692,6 +759,10 @@ export function paintScenePresentation(
       paintWindBody(context, marker.wind);
       continue;
     }
+    if (marker.glassBody) {
+      paintGlassBody(context, marker.glassBody);
+      continue;
+    }
     if (marker.glassLens) {
       paintGlassLens(context, marker.glassLens, marker);
       continue;
@@ -702,11 +773,21 @@ export function paintScenePresentation(
     }
     if (marker.device) {
       paintEmitterSkin(context, marker, marker.device, marker.selected);
-      paintSkinLabel(context, marker.device.label, marker.x, marker.y + marker.device.halfHeight + 6);
+      if (marker.device.label) {
+        paintSkinLabel(context, marker.device.label, marker.x, marker.y + marker.device.halfHeight + 6);
+      }
       continue;
     }
     if (marker.solar) {
       paintSolarBody(context, marker, marker.solar, markers);
+      continue;
+    }
+    if (marker.charge !== undefined) {
+      paintCharge(context, marker, marker.charge);
+      continue;
+    }
+    if (marker.cloud !== undefined) {
+      paintCloud(context, marker, marker.cloud);
       continue;
     }
     if (marker.wireCurrent !== undefined) {
@@ -728,11 +809,11 @@ export function paintScenePresentation(
       paintQuantumGun(context, gun, marker.selected);
       paintSkinLabel(context, 'Electron gun', gun.x, gun.y + 17);
       if (gun.repeats) {
-        paintSkinLabel(context, 'Repeats on hit', gun.x, gun.y + 35);
+        paintSkinLabel(context, 'Keeps firing', gun.x, gun.y + 35);
       }
-      const detectorLabelX = detector.x - detector.halfWidth - context.measureText('Detector').width / 2 - 12;
+      const detectorLabelX = detector.x - detector.halfWidth - context.measureText('Screen').width / 2 - 12;
       const detectorTop = detector.y - Math.abs(Math.cos(detector.rotation)) * detector.halfHeight;
-      paintSkinLabel(context, 'Detector', detectorLabelX, Math.max(8, detectorTop + 8));
+      paintSkinLabel(context, 'Screen', detectorLabelX, Math.max(8, detectorTop + 8));
       continue;
     }
     if (marker.boundWall) {
@@ -758,7 +839,7 @@ export function paintScenePresentation(
       continue;
     }
     if (marker.poolRim) {
-      paintPoolRim(context, marker, marker.poolRim, decor?.poolDepth ?? causticSettings.depth.value);
+      paintPoolRim(context, marker, marker.poolRim);
       if (!marker.selected) {
         continue;
       }
@@ -865,6 +946,7 @@ export function ScenePresentationOverlay({
         class='explorer-scene-presentation-overlay'
         data-props={decor?.props.length || undefined}
         data-glass-lens={markers.some(({ glassLens }) => glassLens) || undefined}
+        data-glass-body={markers.some(({ glassBody }) => glassBody) || undefined}
         data-emitter-bar={markers.some(({ emitterBar }) => emitterBar) || undefined}
         data-solar-bodies={markers.filter(({ solar }) => solar).length || undefined}
         data-solar-guides={markers.filter(({ solar }) => solar?.orbit).length || undefined}

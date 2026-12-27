@@ -22,7 +22,7 @@ test('local grid restart invalidates a settled detector frame before the replace
     const prior = (await session.draw())?.views[0]?.opticalHalfAdder;
     expect(prior).toMatchObject({
       status: 'ready',
-      bits: [false, false],
+      bits: [true, false],
       basis: settled?.opticalHalfAdderBasis,
     });
 

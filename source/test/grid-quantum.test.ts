@@ -105,7 +105,7 @@ test('the flux packs as its phase and the cut as state nodes of the solenoid, ke
   expect(flux({ solenoidY: 1 }, 0)[2]).toBe(256 - 5);
 });
 
-test('a hit is a one-cell dot at the screen column and the row; a launch fires the packet at its centre only when repeating', () => {
+test('a hit is a one-cell dot at the screen column and the row; a launch fires the packet at its centre, by itself when repeating', () => {
   const definition = {
       ...quantum,
       size: 256,
@@ -113,8 +113,8 @@ test('a hit is a one-cell dot at the screen column and the row; a launch fires t
     },
     screen = quantumSolver.screen!;
   expect(screen.hit(definition, 12, 100)).toEqual([242, 112, 1, -1]);
-  expect(screen.launch(definition, 12)).toBeUndefined();
   const firing = { ...definition, params: { ...definition.params, fireRepeatedly: 1 } };
+  expect([definition, firing].map(screen.repeats)).toEqual([false, true]);
   expect(screen.launch(firing, 12)).toEqual([0.25 * 255 + 12, 0.5 * 255 + 12, 1, 0.04 * 256]);
   expect(() => validateGridDefinition({ ...quantum, params: { ...quantum.params, screenX: 1.5 } })).toThrow(
     'Screen x',

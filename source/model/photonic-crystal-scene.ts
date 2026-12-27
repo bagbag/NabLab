@@ -8,6 +8,7 @@ import type {
 import { defaultGridDefinition, waveSpeed } from './grid-field';
 import { scalarObjectDefaults } from './scalar-document';
 import { lightColour, startEvent } from './scene-play';
+import { glassAppearance } from './wave-glass';
 
 export const photonicCrystalSceneIds = {
   pass: 'grid-photonic-crystal-pass',
@@ -21,7 +22,7 @@ export const photonicCrystalCatalogue = [
     id: photonicCrystalSceneIds.pass,
     name: 'Photonic crystal · Pass',
     group: 'Wave experiments',
-    description: 'A packet of light passes through a periodic array of dielectric rods.',
+    description: 'A pulse of light meets a regular grid of glass rods. This colour gets through.',
     tryThis: 'Send a pulse and watch it pass through the rods. Change its colour until they stop it.',
     play: {
       events: [{ buttons: [{ label: 'Send a pulse', event: startEvent }] }],
@@ -42,7 +43,8 @@ export const photonicCrystalCatalogue = [
     id: photonicCrystalSceneIds.stop,
     name: 'Photonic crystal · Stop',
     group: 'Wave experiments',
-    description: 'The same array of rods blocks most of the shorter-wavelength packet.',
+    description:
+      'The same glass rods with a shorter wave: what the rows send back adds up, and most of the light returns.',
     tryThis: 'Send a pulse and watch the rods turn it back. Change its colour until it gets through.',
     play: {
       events: [{ buttons: [{ label: 'Send a pulse', event: startEvent }] }],
@@ -64,7 +66,7 @@ export const photonicCrystalCatalogue = [
     name: 'Photonic crystal · Bend',
     group: 'Wave experiments',
     description:
-      'A channel of missing rods guides the packet around a right angle at the Stop scene’s frequency.',
+      'The rods let this colour go nowhere, so the light has to stay on the path where they are missing, even round a sharp corner.',
     tryThis: 'Send a pulse and watch it follow the path between the rods.',
     play: {
       events: [{ buttons: [{ label: 'Send a pulse', event: startEvent }] }],
@@ -128,7 +130,7 @@ function binaryRods(): readonly number[] {
   }
   // The nearest rod factorizes on the two axes of the rectangular array.
   const horizontal = axisDistances(center.x, 6);
-  const vertical = axisDistances(center.y, 12);
+  const vertical = axisDistances(center.y, 16);
   rodValues = vertical.flatMap((y) => horizontal.map((x) => rodIndex(x + y, paintSpan)));
   return rodValues;
 }
@@ -162,8 +164,9 @@ export function photonicCrystal(id: PhotonicCrystalSceneId) {
   const emitterIndices = bend ? [centerEmitter] : Array.from({ length: launchCount }, (_, i) => i);
   const launch: FieldGroupDefinition = {
     ...scalarObjectDefaults('crystal-launch'),
-    name: 'Packet launch',
+    name: 'Light pulse',
     kind: 'group',
+    ...(!bend && { appearance: 'emitter-bar' }),
     motion: { mode: 'still' },
     memberMotion: { mode: 'still' },
     aggregate: { kind: 'coherent-amplitude', units: 'dimensionless' },
@@ -195,7 +198,8 @@ export function photonicCrystal(id: PhotonicCrystalSceneId) {
   };
   const index: ScalarFieldObject = {
     ...scalarObjectDefaults('crystal-index'),
-    name: 'Dielectric rods',
+    name: 'Glass rods',
+    appearance: glassAppearance,
     frame: { ...center, size: bend ? bendPaintSpan : paintSpan, rotation: 0 },
     motion: { mode: 'still' },
     kind: 'field',
@@ -207,13 +211,15 @@ export function photonicCrystal(id: PhotonicCrystalSceneId) {
   const grid: GridFieldObject = {
     ...scalarObjectDefaults('crystal-wave'),
     name: 'Wave grid',
+    appearance: 'open-space',
     frame: { ...center, size: 1, rotation: 0 },
     motion: { mode: 'still' },
     kind: 'grid',
     grid: {
       ...defaults,
       size,
-      extent: { width: 16 * period, height: (bend ? 16 : 27) * period },
+      // The shape of a 16:9 view; the rods run on past its upper and lower edges.
+      extent: { width: 25 * period, height: 14 * period },
       units: 'scaled',
       edges: 'open',
       // Band width is in carrier wavelengths. All presets use the same number of padded cells.
@@ -223,15 +229,15 @@ export function photonicCrystal(id: PhotonicCrystalSceneId) {
     },
   };
   const callouts: FieldDocument['callouts'] = [
-    { id: 'launch', text: 'Launch', anchor: { kind: 'world', point: { x: launchX, y: center.y } } },
+    { id: 'launch', text: 'Light goes in', anchor: { kind: 'world', point: { x: launchX, y: center.y } } },
     {
       id: bend ? 'bend' : 'slab',
-      text: bend ? 'Bend' : 'Crystal slab',
+      text: bend ? 'Bend' : 'Glass rods',
       anchor: { kind: 'world', point: center },
     },
     {
       id: 'receiver',
-      text: 'Receiver',
+      text: bend ? 'Light comes out' : 'Behind the rods',
       anchor: {
         kind: 'world',
         point: bend ? photonicCrystalBendReceiver : { x: photonicCrystalReceiverX, y: center.y },

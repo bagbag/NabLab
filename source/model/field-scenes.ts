@@ -14,6 +14,7 @@ import {
   type Look,
   type LookPatch,
   type LookReference,
+  type QuantityRef,
   warmBloom,
 } from '../looks';
 import { createScene } from '../scenes';
@@ -37,7 +38,6 @@ import {
   type GridFieldObject,
 } from './field-document';
 import { allocateFieldSubtreeIds } from './field-ids';
-import type { FieldRef, ScalarSelection } from './field-output';
 import {
   defaultMainWorkspace,
   defaultScalarPolicy,
@@ -62,7 +62,11 @@ import {
   defaultGridDefinition,
   gridBandCells,
   gridLattice,
+  isingCriticalTemperature,
+  crowdEvent,
+  particleEvent,
   quantumHbarOverMass,
+  xyTransitionTemperature,
   type GridDefinition,
 } from './grid-field';
 import { growthScene, growthSceneCatalogue, type GrowthSceneId } from './growth-scenes';
@@ -77,6 +81,8 @@ import {
   machZehnderLaunchProfile,
   machZehnderPhaseSwitchIds,
   machZehnderPhaseSwitchSceneId,
+  machZehnderCenter,
+  machZehnderPoint,
   machZehnderWavelength,
 } from './mach-zehnder-phase-switch';
 import { magnetSceneCatalogue, magnetTable, type MagnetSceneId } from './magnet-scenes';
@@ -108,11 +114,13 @@ import {
   photonicCrystalSceneIds,
   type PhotonicCrystalSceneId,
 } from './photonic-crystal-scene';
+import { pistonSceneCatalogue, pistonSceneParts, type PistonSceneId } from './piston-scene';
 import { plasticSceneCatalogue, plasticSceneParts, type PlasticSceneId } from './plastic-scene';
 import {
   poissonSceneCatalogue,
   poissonSceneMedia,
   type PoissonSceneId as PoissonExampleSceneId,
+  type PoissonShown,
 } from './poisson-scenes';
 import { quakeScene, quakeSceneCatalogue, type QuakeSceneId } from './quake-scenes';
 import { radarScene, radarSceneCatalogue, type RadarSceneId } from './radar-scene';
@@ -139,10 +147,16 @@ import { moonPieces, nearestMoon, pieceMass, tidePlanetRadius } from './tide';
 import { pitches, toneMicrophones } from './tone-sound';
 import { towerSceneCatalogue, towerSceneParts, type TowerSceneId } from './tower-scene';
 import { treeSceneCatalogue, treeSceneParts, type TreeSceneId } from './tree-scene';
+import {
+  machineRoomSceneCatalogue,
+  machineRoomSceneParts,
+  type MachineRoomSceneId,
+} from './two-machines-scene';
 import { vesselSceneCatalogue, vesselSceneParts, type VesselSceneId } from './vessel-scenes';
 import type { ViewPoint } from './view-transform';
 import { centimetres, floorLine } from './water-lens';
 import { splashScene, splashSceneCatalogue, type SplashSceneId } from './water-scenes';
+import { glassAppearance } from './wave-glass';
 import { fibre, fibreBends, fibreGlass, slitRow, slitRowPieces } from './wave-shapes';
 import { windSceneCatalogue, windSceneParts, type WindSceneId } from './wind-scenes';
 import { wineSceneCatalogue, wineSceneParts, type WineSceneId } from './wine-scene';
@@ -177,6 +191,9 @@ const camp = airScale(2);
 /** A smoke channel on a table, half a metre to the unit: the cylinder is 7 cm across. */
 const smokeChannel = airScale(0.5);
 
+/** A spin scene fills a 16:9 window. The nodes, 480 by 272, are even in number, so the checkerboard has no seam where the edges wrap. */
+const spinExtent = { width: 1.875, height: 1.0625 } as const;
+
 const singleOrbitalPlay: ScenePlay = {
   sliders: [
     {
@@ -208,13 +225,13 @@ export const fieldScenePresets = [
     id: 'field-vortex',
     name: 'Vortex flow',
     group: 'Flow fields',
-    tryThis: 'Drag the vortex to see the flow follow it.',
+    tryThis: 'Drag the vortex: the flow goes with it, fastest round the middle.',
   },
   {
     id: 'flow-curl-currents',
     name: 'Curl currents',
     group: 'Flow fields',
-    tryThis: 'Follow the ribbons as they turn through the eddies.',
+    tryThis: 'Make the eddies smaller, then speed up. The flow is a made-up pattern, not water.',
     play: {
       sliders: [
         {
@@ -241,7 +258,7 @@ export const fieldScenePresets = [
     fixed: ['cylinder-flow', 'cylinder-core'],
     name: 'Potential flow around a cylinder',
     group: 'Flow fields',
-    tryThis: 'Follow the ribbons as they part around the circle.',
+    tryThis: 'Raise the wind: fastest above and below. This air has no friction, so no wake.',
     play: {
       sliders: [
         {
@@ -279,7 +296,7 @@ export const fieldScenePresets = [
     id: 'orbital-beat',
     name: 'Electron cloud of an atom',
     group: 'Complex fields',
-    tryThis: 'Watch the electron cloud turn and change shape.',
+    tryThis: 'Turn the atom and watch the electron cloud change shape.',
     play: {
       sliders: [
         {
@@ -305,21 +322,21 @@ export const fieldScenePresets = [
     id: 'orbital-signed',
     name: 'Turning 3d orbital',
     group: 'Complex fields',
-    tryThis: 'Watch the lobes turn, then press Tilt to see the whole electron cloud.',
+    tryThis: 'Click Tilt to see the whole electron cloud.',
     play: singleOrbitalPlay,
   },
   {
     id: 'orbital-4d',
     name: 'Electron cloud: 4d',
     group: 'Complex fields',
-    tryThis: 'Look into the cut: no electron where the colour flips.',
+    tryThis: 'Switch Cut open off and on. No electron where the colour flips.',
     play: singleOrbitalPlay,
   },
   {
     id: 'orbital-4s',
     name: 'Electron cloud: 4s',
     group: 'Complex fields',
-    tryThis: 'Look into the cut: four shells, one inside the other.',
+    tryThis: 'Switch Cut open off and on: four shells, one inside the other.',
     play: singleOrbitalPlay,
   },
   {
@@ -378,6 +395,8 @@ export const fieldScenePresets = [
     id: 'wifi-router',
     name: 'Router in open space',
     group: 'Wi-Fi',
+    description:
+      'The left half is worked out from the formula of a wave, the right half step by step, as it spreads from the router. Both come to the same.',
     tryThis: 'Drag the router to move its signal.',
     play: {
       sliders: [
@@ -406,8 +425,8 @@ export const fieldScenePresets = [
     name: 'Two routers and dead spots',
     group: 'Wi-Fi',
     description:
-      'Watch the wave on the left and its settled coverage on the right, from the same two routers.',
-    tryThis: 'Drag a router and watch the dead spots shift.',
+      'Left are the waves of two routers, right how good their signal is: bright is good, a dark spot is dead. There are no walls here.',
+    tryThis: 'Drag a router and the dead spots on the right move.',
     play: {
       sliders: [
         {
@@ -430,13 +449,14 @@ export const fieldScenePresets = [
     id: 'wave-pulses',
     name: 'Pulse, burst and chirp',
     group: 'Wave patterns',
-    tryThis: 'Watch the short pulse, the burst and the rising chirp set off one after another.',
+    tryThis: 'Replay it: a short pulse, a burst and a rising chirp set off one after another.',
   },
   {
     id: 'wave-two-slits',
     name: 'Two slits',
     group: 'Wave patterns',
-    tryThis: 'Close one slit and watch the stripes disappear.',
+    description: 'Two points send out the same wave, as two very narrow slits would.',
+    tryThis: 'Close one slit and the stripes disappear.',
     play: {
       sliders: [waves('wave-two-slits-sources')],
       switches: [
@@ -449,14 +469,17 @@ export const fieldScenePresets = [
     id: 'wave-grating',
     name: 'Grating',
     group: 'Wave patterns',
-    tryThis: 'Make the waves shorter and watch the beams draw together.',
+    description: 'Nine points send out the same wave, as a row of very narrow slits would.',
+    tryThis: 'Make the waves shorter and the beams draw together.',
     play: { sliders: [waves('wave-grating-sources')] },
   },
   {
     id: 'wave-beam-steering',
     name: 'Beam steering',
     group: 'Wave patterns',
-    tryThis: 'Watch the beam sweep from side to side. Make it sweep faster or slower.',
+    description:
+      'Eight antennas send the same wave, each a little later than the one before. Together they make one beam, and the delay turns it.',
+    tryThis: 'Make the beam sweep faster or slower.',
     play: {
       sliders: [
         {
@@ -508,8 +531,8 @@ export const fieldScenePresets = [
     name: 'Doppler effect',
     group: 'Wave patterns',
     description:
-      'A steady point source follows a bounded, subsonic path. The retarded wavefronts bunch ahead of it and spread behind. The tone is what reaches the microphone, 65 times as high as in the picture so that you can hear it.',
-    tryThis: 'Hear the pitch drop as the source passes. Drag the microphone too.',
+      'A speaker goes round and round, slower than its sound. The waves bunch up ahead of it and spread out behind. You hear what reaches the microphone, 65 times as high as in the picture.',
+    tryThis: 'Drag the microphone close to the path and hear the pitch drop as the speaker passes.',
     play: {
       sliders: [
         {
@@ -529,7 +552,7 @@ export const fieldScenePresets = [
     id: 'shape-union',
     name: 'Smooth union',
     group: 'Shape fields',
-    tryThis: 'Watch one circle pass through the other. A smooth bridge forms, then lets go.',
+    tryThis: 'Drag one circle through the other and watch a smooth bridge form.',
   },
   {
     id: 'shape-depth',
@@ -541,19 +564,19 @@ export const fieldScenePresets = [
     id: 'shape-lens-crescent',
     name: 'Moon phases',
     group: 'Shape fields',
-    tryThis: 'Watch the Moon go near-dark and full while the left lens breathes.',
+    tryThis: 'Drag a circle of the left lens and watch its shape change.',
   },
   {
     id: 'shape-jelly',
     name: 'Jelly',
     group: 'Shape fields',
-    tryThis: 'Watch the outline wobble.',
+    tryThis: 'Drag the jelly and watch its outline.',
   },
   {
     id: 'shape-liquid-drops',
     name: 'Liquid drops',
     group: 'Shape fields',
-    tryThis: 'Watch two circles attract, join into one smooth outline, and bounce apart again.',
+    tryThis: 'Drag one drop into the other and watch them join.',
   },
   ...paintedPatterns.map(({ id, label }) => ({
     id: `paint-${id}` as const,
@@ -610,10 +633,10 @@ export const fieldScenePresets = [
     name: 'Whispering gallery',
     group: 'Wave experiments',
     description:
-      'A source near the edge of a circular cavity excites a wave whose energy stays near the rim.',
-    tryThis: 'Send a pulse and watch it run along the round wall.',
+      'A source close to the round wall sends out a wave. It runs along the wall and leaves the middle of the room quiet.',
+    tryThis: 'Send a wave and see it keep to the round wall.',
     play: {
-      events: [{ buttons: [{ label: 'Send a pulse', event: startEvent }] }],
+      events: [{ buttons: [{ label: 'Send a wave', event: startEvent }] }],
       sliders: [
         waves('grid-whispering-gallery-emitters', [1, 4]),
         {
@@ -632,7 +655,7 @@ export const fieldScenePresets = [
     name: 'Zone plate',
     group: 'Wave experiments',
     description:
-      'Record interference from the reference beam and a point source, then focus the reference beam with the recorded plate.',
+      'A plate of rings records how waves from a point source interfere with a straight wave. Lit by the straight wave alone, it focuses it like a lens, by diffraction instead of glass.',
     tryThis: 'Watch the rings gather the waves in one point.',
   },
   {
@@ -658,8 +681,9 @@ export const fieldScenePresets = [
     id: 'grid-prism-gap-narrow',
     name: 'Prism tunneling · Narrow gap',
     group: 'Wave experiments',
-    description: 'Light reflects inside the first prism. A nearby second prism picks up part of the pulse.',
-    tryThis: 'Send a pulse and watch part of it jump the narrow gap between the two prisms.',
+    description:
+      'The light meets the gap so flat that the glass should turn all of it back. If the second prism is close enough, part of it gets across.',
+    tryThis: 'Send a pulse. Part of it jumps the narrow gap into the second prism.',
     play: {
       events: [{ buttons: [{ label: 'Send a pulse', event: startEvent }] }],
       sliders: [
@@ -679,8 +703,8 @@ export const fieldScenePresets = [
     id: 'grid-prism-gap-wide',
     name: 'Prism tunneling · Wide gap',
     group: 'Wave experiments',
-    description: 'The same light pulse meets a wider air gap and sends much less into the second prism.',
-    tryThis: 'Send a pulse and watch the wide gap turn it back.',
+    description: 'The same pulse meets a gap four times as wide, and hardly any of it gets across.',
+    tryThis: 'Send a pulse. The wide gap turns nearly all of it back.',
     play: {
       events: [{ buttons: [{ label: 'Send a pulse', event: startEvent }] }],
       sliders: [
@@ -700,14 +724,16 @@ export const fieldScenePresets = [
     id: directionalCouplerSceneId,
     name: 'Directional coupler',
     group: 'Wave experiments',
-    tryThis: 'Change the close-section length and watch the detector shares at the two exits.',
+    description:
+      'Light goes in at the upper left. Where the two glass guides run close together, it crosses from one to the other.',
+    tryThis: 'Change how long the guides run close, and more light takes the other exit.',
   },
   {
     id: 'grid-sound-open-air',
     name: 'Sound in open air',
     group: 'Wave experiments',
     description:
-      'A speaker sends a pulse with a 686 Hz peak through uniform air to a microphone half a metre away. At 343 m/s the trip takes 1.46 ms. This scene slows it to about one second, but you hear the sound at its real pitch as it passes the microphone.',
+      'A speaker sends a pulse to a microphone half a metre away. At 343 m/s the trip takes only 1.46 ms, so it is slowed to about one second, while you hear the pulse at its real pitch.',
     tryThis: 'Watch the pulse arrive. Then drag the microphone or the speaker.',
     play: {
       sliders: [
@@ -728,7 +754,7 @@ export const fieldScenePresets = [
     name: 'Two speakers in open air',
     group: 'Wave experiments',
     description:
-      'Two 686 Hz speakers reinforce each other at the microphone, which starts equally far from both. Reverse one speaker and the pressure waves cancel where the distances are equal. The colors show relative mean-square pressure, and you hear what reaches the microphone at its real pitch.',
+      'Two speakers play the same 686 Hz tone, and their waves add up in some places and cancel in others. Colours show how loud each place is, and you hear what reaches the microphone at its real pitch.',
     tryThis: 'Drag the microphone over the dark lines. Then flip the right speaker.',
     play: {
       sliders: [
@@ -755,7 +781,9 @@ export const fieldScenePresets = [
     fixed: ['optical-half-adder-emitters'],
     name: 'Optical half-adder',
     group: 'Wave experiments',
-    tryThis: 'Switch the two inputs and watch where the light comes out.',
+    description:
+      'A circuit that adds with light. One input alone sends light to both exits, which counts as 1. Both inputs together send it all to the lower exit, the carry, which counts as 2.',
+    tryThis: 'Switch on input B too. The light gathers in the lower exit: 1 + 1 = 2.',
     play: { sliders: [lightColour('optical-half-adder-emitters', [2.6, 3.8])] },
   },
   {
@@ -763,7 +791,9 @@ export const fieldScenePresets = [
     fixed: ['low', 'high', 'restored'].map((stage) => `${stage}-optical-half-adder-emitters`),
     name: 'Two-bit optoelectronic adder',
     group: 'Wave experiments',
-    tryThis: 'Switch the inputs and watch the light add the two numbers.',
+    description:
+      'Three light circuits add two numbers from 0 to 3. The top one adds the ones, the middle one the twos, and the bottom one adds what the top one carries. In between, the light is measured and sent out afresh.',
+    tryThis: 'It opens with 2 + 1 = 3. Switch on another input and read the new sum.',
     play: {
       sliders: [
         lightColour(
@@ -781,8 +811,7 @@ export const fieldScenePresets = [
     id: 'grid-lensing',
     name: 'Gravitational lensing',
     group: 'Wave experiments',
-    tryThis:
-      'Drag the dark mass and watch the bright spot follow. This is an optical stand-in: denser glass bends the wave as gravity would.',
+    tryThis: 'Drag the dark mass. An optical stand-in: denser glass bends waves as gravity would.',
     play: {
       sliders: [
         { label: 'Mass', role: 'strength', of: 'lens-mass', range: [0, 3], ends: ['light', 'heavy'] },
@@ -794,8 +823,7 @@ export const fieldScenePresets = [
     id: 'grid-lensing-point',
     name: 'Lensing a point source',
     group: 'Wave experiments',
-    tryThis:
-      'Drag the dark mass across the line to the star. An optical stand-in: denser glass bends the wave as gravity would.',
+    tryThis: 'Drag the dark mass past the star. Here denser glass stands in for gravity.',
     play: {
       sliders: [
         { label: 'Mass', role: 'strength', of: 'lens-mass', range: [0, 3], ends: ['light', 'heavy'] },
@@ -807,8 +835,7 @@ export const fieldScenePresets = [
     id: 'grid-lensing-binary',
     name: 'Lensing binary (optical analogy)',
     group: 'Wave experiments',
-    tryThis:
-      'Watch the bright bands swing as the two dark masses circle. An optical stand-in: denser glass bends the wave as gravity would.',
+    tryThis: 'Watch the bands swing as two dark masses circle. Denser glass stands in for gravity.',
     play: {
       sliders: [
         {
@@ -872,8 +899,9 @@ export const fieldScenePresets = [
     id: 'grid-mach-zehnder',
     name: 'Mach–Zehnder interferometer',
     group: 'Wave experiments',
-    description: 'Two equal light paths meet again. A phase plate changes which output is bright.',
-    tryThis: 'Drag the glass plate up into the lower beam and watch the light change exits.',
+    description:
+      'Light comes from the left, is split onto two paths and meets again. Glass on one path holds the light back by half a wave, and that decides which exit is bright.',
+    tryThis: 'Drag the glass plate into the lower beam. The light moves to the upper exit.',
     play: {
       sliders: [lightColour('grid-mach-zehnder-emitters', [2.2, 2.8])],
       switches: [
@@ -887,8 +915,8 @@ export const fieldScenePresets = [
     name: 'Mach–Zehnder · Phase switch',
     group: 'Wave experiments',
     description:
-      'Two coherent inputs feed the same interferometer. Their relative phase selects the bright exit.',
-    tryThis: 'Flip one of the two beams and watch the light change exits.',
+      'Two beams go in, from the left and from below. Whether their waves go up together or in turn decides which exit is bright.',
+    tryThis: 'Flip the lower beam and the light changes exits.',
     play: {
       sliders: [lightColour('grid-mach-zehnder-phase-switch-emitters', [2.2, 2.8])],
       switches: [
@@ -914,9 +942,8 @@ export const fieldScenePresets = [
     name: 'Room with an air conditioner',
     group: 'Air and smoke',
     description:
-      'Cold air sinks from the air conditioner while the radiator warms the room. Through the window, warm air leaves at the top and cooler air comes in below, or the other way round on a hot day. The radiator and the air conditioner are 3 times as strong as real ones, so that you can watch the temperature move.',
-    tryThis:
-      'Click the window to shut, tilt or open it. Drag the air conditioner or the radiator, or stir the air.',
+      'Cold air sinks from the air conditioner while the radiator warms the room. At the window, warm air leaves at the top and cooler air comes in below, or the other way round on a hot day.',
+    tryThis: 'Drag the radiator or the air conditioner. Both are 3 times too strong.',
     play: {
       sliders: [
         { label: 'AC air', role: '@input:vents.mapping.supply', unit: '°C' },
@@ -952,7 +979,7 @@ export const fieldScenePresets = [
     name: 'Campfire',
     group: 'Air and smoke',
     description: 'Hot air races up from the logs and drags the flames along until the night cools them away.',
-    tryThis: 'Drag a log and its flames go with it. Drag the microphone to the fire, or away from it.',
+    tryThis: 'Drag a log and its flames follow. Drag the microphone near or away.',
     play: {
       sliders: [
         { label: 'Fire', role: '@input:dyeSource.mapping.scale', range: [14, 80], ends: ['small', 'big'] },
@@ -1009,7 +1036,7 @@ export const fieldScenePresets = [
     id: 'grid-barkley-spiral',
     name: 'Spiral from a broken front',
     group: 'Heat and patterns',
-    tryThis: 'Drag the front to curl a new spiral.',
+    tryThis: 'Drag the yellow wave to curl a new spiral, like waves in heart muscle.',
     play: {
       sliders: [
         {
@@ -1071,7 +1098,7 @@ export const fieldScenePresets = [
     id: 'grid-fluid-cylinder',
     name: 'Flow past a cylinder',
     group: 'Air and smoke',
-    tryThis: 'Drag the cylinder and watch its wake follow, or stir the flow yourself.',
+    tryThis: 'Drag the cylinder up or down and its wake follows. Drag elsewhere to stir.',
     play: {
       sliders: [
         {
@@ -1098,7 +1125,7 @@ export const fieldScenePresets = [
     fixed: ['nozzle', 'inlet'],
     name: 'Smoke splitter',
     group: 'Air and smoke',
-    tryThis: 'Drag the gate across the fork to send the smoke the other way. Drag the smoke to stir it.',
+    tryThis: 'Drag the gate across to send the smoke the other way, or stir it.',
     play: {
       sliders: [
         {
@@ -1124,7 +1151,7 @@ export const fieldScenePresets = [
     id: 'grid-fluid-heater',
     name: 'Heater in a box',
     group: 'Air and smoke',
-    tryThis: 'Drag the heater and watch the warm air rise from it, or stir the air yourself.',
+    tryThis: 'Drag the heater or stir the air, and watch the warm air rise.',
     play: {
       sliders: [
         { label: 'Rising', role: '@grid.params.buoyancy', range: [-0.5, 0.5], ends: ['sinks', 'rises'] },
@@ -1139,7 +1166,9 @@ export const fieldScenePresets = [
     id: 'quantum-tunnel',
     name: 'Tunnelling through a barrier',
     group: 'Quantum',
-    tryThis: 'Send a wave, then lower the barrier and watch more of the next one slip through.',
+    description:
+      'The wave has too little energy to climb the barrier, yet a part of it comes out behind. The per cents are measured from the wave itself.',
+    tryThis: 'Send a wave, then lower the barrier: more of the next one gets through.',
     play: {
       events: [{ buttons: [{ label: 'Send a wave', event: startEvent }] }],
       sliders: [
@@ -1183,8 +1212,18 @@ export const fieldScenePresets = [
     id: 'quantum-hits',
     name: 'Double slit one particle at a time',
     group: 'Quantum',
-    tryThis: 'Watch the dots build up stripes, one particle at a time.',
+    description:
+      'A particle crosses both slits as a wave and lands as one dot. No dot tells where the next will be, but many make stripes.',
+    tryThis: 'Send a particle and see where it lands. Then send 100 more: the dots make stripes.',
     play: {
+      events: [
+        {
+          buttons: [
+            { label: 'Send a particle', event: particleEvent },
+            { label: '100 more', event: crowdEvent },
+          ],
+        },
+      ],
       sliders: [
         { label: 'Speed', role: '@grid.params.momentumX', range: [30, 140], ends: ['slow', 'fast'] },
         {
@@ -1197,6 +1236,7 @@ export const fieldScenePresets = [
           replay: true,
         },
       ],
+      switches: [{ label: 'Keep firing', role: '@grid.params.fireRepeatedly' }],
     },
   },
   {
@@ -1210,7 +1250,9 @@ export const fieldScenePresets = [
     fixed: ['stadium-wall'],
     name: 'Stadium scars',
     group: 'Quantum',
-    tryThis: 'Move the start and watch the wave trace another path.',
+    description:
+      'A wave runs up and down between the walls of a stadium. Average density adds up where it has been.',
+    tryThis: 'Move the start and the wave takes another path.',
     play: {
       sliders: [
         {
@@ -1235,7 +1277,9 @@ export const fieldScenePresets = [
     id: 'quantum-flux-slit',
     name: 'Aharonov-Bohm double slit',
     group: 'Quantum',
-    tryThis: 'Send a wave, then turn up the hidden magnet and watch the stripes shift.',
+    description:
+      'The magnet is shut inside the wall, where the wave never goes. It still moves the stripes on the screen.',
+    tryThis: 'Send a wave, then turn up the hidden magnet: the stripes on the screen move.',
     play: {
       events: [{ buttons: [{ label: 'Send a wave', event: startEvent }] }],
       sliders: [
@@ -1252,13 +1296,22 @@ export const fieldScenePresets = [
   },
   {
     id: 'spin-curie',
+    fixed: ['start-strip'],
     name: 'Ising magnet through the Curie point',
     group: 'Atomic magnets',
-    tryThis: 'Cool the magnet and watch it split into two camps.',
+    description:
+      'Every dot is an atom that points up or down and likes to point as its neighbours do. Heat turns them at random.',
+    tryThis: 'Warm the magnet until its pull is gone. Then cool it again: it splits into two camps.',
     play: {
       sliders: [
-        { label: 'Temperature', role: '@grid.params.temperature', range: [0.5, 6], ends: ['cold', 'hot'] },
-        { label: 'Magnet', role: '@grid.params.field', range: [-2, 2], ends: ['down', 'up'] },
+        {
+          label: 'Temperature',
+          role: '@grid.params.temperature',
+          range: [1, 4],
+          ends: ['cold', 'hot'],
+          mark: { at: isingCriticalTemperature, label: `${isingCriticalTemperature}: the pull ends` },
+        },
+        { label: 'Magnet nearby', role: '@grid.params.field', range: [-2, 2], ends: ['down', 'up'] },
         {
           label: 'Speed',
           role: '@grid.params.sweeps',
@@ -1271,13 +1324,28 @@ export const fieldScenePresets = [
   },
   {
     id: 'spin-hysteresis',
+    fixed: ['sweep-wave'],
     name: 'Hysteresis loop',
     group: 'Atomic magnets',
-    tryThis: 'Watch the magnet flip late when the push changes sides.',
+    description:
+      'A magnet remembers: without a push it keeps the way it was last pushed. That is why the two ways of the loop differ.',
+    tryThis: 'Push fully up, down, then up again: the magnet flips late, which draws a loop.',
     play: {
       sliders: [
-        { label: 'Temperature', role: '@grid.params.temperature', range: [0.5, 4], ends: ['cold', 'hot'] },
-        { label: 'Push', role: '@input:field.mapping.scale', range: [0, 2], ends: ['gentle', 'hard'] },
+        { label: 'Push', role: '@grid.params.field', range: [-1, 1], ends: ['down', 'up'] },
+        {
+          label: 'Swing by itself',
+          role: '@input:field.mapping.scale',
+          range: [0, 1],
+          ends: ['off', 'wide'],
+        },
+        {
+          label: 'Temperature',
+          role: '@grid.params.temperature',
+          range: [1, 4],
+          ends: ['cold', 'hot'],
+          mark: { at: isingCriticalTemperature, label: 'no loop above' },
+        },
         {
           label: 'Speed',
           role: '@grid.params.sweeps',
@@ -1293,11 +1361,25 @@ export const fieldScenePresets = [
     fixed: ['ramp-strip'],
     name: 'KT transition',
     group: 'Atomic magnets',
-    tryThis: 'Compare the calm cold side with the noisy hot side.',
+    description:
+      'Every dot is a needle that can point any way in the plane. Marks are whirls: in the cold they stay in pairs, in the heat they come apart.',
+    tryThis: 'Warm the left side: its calm colours break up into whirls.',
     play: {
       sliders: [
-        { label: 'Cold side', role: '@grid.params.temperature', range: [0.05, 2], ends: ['cold', 'hot'] },
-        { label: 'Hot side', role: '@input:temperature.mapping.scale', range: [0, 4], ends: ['cold', 'hot'] },
+        {
+          label: 'Left side',
+          role: '@grid.params.temperature',
+          range: [0.05, 2],
+          ends: ['cold', 'hot'],
+          mark: { at: xyTransitionTemperature, label: 'whirls come apart' },
+        },
+        {
+          label: 'Right side warmer by',
+          role: '@input:temperature.mapping.scale',
+          range: [0, 2],
+          times: spinExtent.width,
+          ends: ['nothing', 'a lot'],
+        },
         {
           label: 'Speed',
           role: '@grid.params.sweeps',
@@ -1315,7 +1397,7 @@ export const fieldScenePresets = [
     group: 'Gas',
     description:
       'Atoms fill the left half of a box behind a shut gate. Open it and they fly through the gap, each by chance, until both sides push alike.',
-    tryThis: 'Open the gate and watch the two pressures meet. Shut it again on the way.',
+    tryThis: 'Open the gate and watch the pressures meet. Shut it on the way.',
     play: {
       sliders: [
         {
@@ -1345,7 +1427,7 @@ export const fieldScenePresets = [
     group: 'Shocks and blasts',
     description:
       'A diaphragm bursts and dense gas rushes into thin gas. The shock ahead squeezes and heats the gas, the fan behind thins and cools it, and the curves follow the exact solution.',
-    tryThis: 'Burst the diaphragm. Raise the pressure on the left and watch the shock run faster.',
+    tryThis: 'Burst the diaphragm. More pressure on the left makes a faster shock.',
     play: {
       events: [{ buttons: [{ label: 'Burst the diaphragm', event: startEvent }] }],
       sliders: [
@@ -1376,7 +1458,7 @@ export const fieldScenePresets = [
     group: 'Shocks and blasts',
     description:
       'A bullet in flight, as a knife-edge camera sees the air around it. Past the speed of sound the air has no warning, and the bow wave folds back to the Mach angle.',
-    tryThis: 'Take the speed through 1 and watch the bow wave form. Swap the bullet for a ball.',
+    tryThis: 'Take the speed past 1, the speed of sound. Then try a ball.',
     play: {
       choices: [
         {
@@ -1406,9 +1488,8 @@ export const fieldScenePresets = [
     name: 'Sonic boom',
     group: 'Shocks and blasts',
     description:
-      'A jet passes over a town. Faster than sound it drags two shocks along, from its nose and its tail, and whoever they sweep over hears a double bang. The picture flies along with it; it is 17 times slower than life, and the jet far lower and its bang far harder than a real one. Beside the jet the air thins and cools, and its water shows as a cloud; a flat jet thins it all the way down, so here the cloud reaches the ground.',
-    tryThis:
-      'Slow the jet below the speed of sound: its last bang runs on ahead, then no more come. Drag the jet lower, or the microphone up from the ground.',
+      'A jet flying faster than sound drags two shocks along, from nose and tail, and whoever they sweep over hears a double bang. Beside the jet the air thins and cools, and its water shows as a cloud.',
+    tryThis: 'Slow the jet below sound and the bangs stop. Shown 17 times slower.',
     play: {
       sliders: [
         {
@@ -1434,9 +1515,8 @@ export const fieldScenePresets = [
     name: 'Shock and bubble',
     group: 'Shocks and blasts',
     description:
-      'A shock runs down the tube and over the bubbles. In a light one it runs ahead and turns it inside out into two whirls; a heavy one bends it to a point behind. The bubbles are hot or cold air here, as light or heavy as those gases.',
-    tryThis:
-      'Send a shock over the bubbles. Click to blow more of hot or cold air, or drag a ring, and send another.',
+      'A shock runs over bubbles in a tube. It races through a light one and turns it inside out into two whirls, while a heavy one bends it to a point behind. Light and heavy here mean hot and cold air.',
+    tryThis: 'Send a shock over the bubbles. Click to blow more, then send another.',
     play: {
       events: [{ buttons: [{ label: 'Send a shock', event: 'shock' }] }],
       sliders: [
@@ -1465,8 +1545,7 @@ export const fieldScenePresets = [
     group: 'Shocks and blasts',
     description:
       'A charge goes off above the ground. Its shock front and the echo from the ground join into one stronger front, the Mach stem, and a wall takes the worst of it. Behind the front the air thins and cools, and in damp air a cloud shows there for a moment.',
-    tryThis:
-      'Set it off, or click in the air for a charge there. Drag the wall or the house and see what it shelters, or the microphone and hear it from there, in the house too.',
+    tryThis: 'Set it off, or click in the air. Drag the wall, house or microphone.',
     play: {
       events: [{ buttons: [{ label: 'Set it off', event: startEvent }] }],
       sliders: [
@@ -1497,8 +1576,7 @@ export const fieldScenePresets = [
     group: 'Shocks and blasts',
     description:
       'A charge goes off in an invented district. A narrow street holds the wave together, an open square lets it spread, and a large house shelters what lies behind it.',
-    tryThis:
-      'Set it off, or click anywhere, and compare the gauges. You listen at the one with the ear: drag it behind the hall.',
+    tryThis: 'Set it off, or click anywhere. Drag the ear gauge behind the hall.',
     play: {
       events: [{ buttons: [{ label: 'Set it off', event: startEvent }] }],
       sliders: [
@@ -1516,7 +1594,7 @@ export const fieldScenePresets = [
     id: 'grid-poisson-capacitor',
     name: 'Capacitor fringe field',
     group: 'Steady fields',
-    tryThis: 'Drag a plate and watch the lines between them bend.',
+    tryThis: 'Drag a plate and the lines between them bend. Each line joins places of equal voltage.',
     play: {
       sliders: [
         {
@@ -1537,6 +1615,7 @@ export const fieldScenePresets = [
   ...lightSceneCatalogue,
   ...windSceneCatalogue,
   ...vesselSceneCatalogue,
+  ...pistonSceneCatalogue,
   ...citySceneCatalogue,
   ...bridgeSceneCatalogue,
   ...towerSceneCatalogue,
@@ -1550,23 +1629,24 @@ export const fieldScenePresets = [
   ...sandSceneCatalogue,
   ...magnetSceneCatalogue,
   ...nuclearSceneCatalogue,
+  {
+    id: 'gravity-rutherford',
+    name: 'Rutherford scattering',
+    group: 'Nuclei',
+    tryThis: 'Drag the nucleus across the beam. Both are positive, so it pushes paths away.',
+    play: {
+      sliders: [
+        { label: 'Charge', role: 'strength', of: 'nucleus', range: [0, 4], ends: ['small', 'large'] },
+        { ...ribbons([100, 1500]), label: 'Beam' },
+      ],
+    },
+  },
   ...thunderSceneCatalogue,
   ...radarSceneCatalogue,
   ...rainSceneCatalogue,
   ...quakeSceneCatalogue,
   ...faultSceneCatalogue,
-  {
-    id: 'gravity-rutherford',
-    name: 'Rutherford scattering',
-    group: 'Gravity',
-    tryThis: 'Drag the nucleus across the beam and watch the paths bend.',
-    play: {
-      sliders: [
-        { label: 'Nucleus', role: 'strength', of: 'nucleus', range: [0, 4], ends: ['light', 'heavy'] },
-        ribbons([100, 1500]),
-      ],
-    },
-  },
+  ...machineRoomSceneCatalogue,
   {
     id: 'gravity-solar-system',
     name: 'Solar system',
@@ -1590,7 +1670,7 @@ export const fieldScenePresets = [
     id: 'gravity-binary-stars',
     name: 'Binary stars',
     group: 'Gravity',
-    tryThis: 'Drag a star and watch both paths change.',
+    tryThis: 'Drag a star and let go to throw it: both paths change, as each star pulls the other.',
     play: {
       sliders: [
         { label: 'Big star', role: 'strength', of: 'primary', range: [0.05, 3], ends: ['light', 'heavy'] },
@@ -1602,7 +1682,6 @@ export const fieldScenePresets = [
           ends: ['light', 'heavy'],
         },
         trails(),
-        ribbons([100, 2000]),
       ],
     },
   },
@@ -1610,7 +1689,7 @@ export const fieldScenePresets = [
     id: 'gravity-two-galaxies',
     name: 'Two galaxies',
     group: 'Gravity',
-    tryThis: 'Watch the galaxies pull tails of stars out of each other.',
+    tryThis: 'Throw one galaxy past the other to tear long tails. Stars are pulled but don’t pull.',
     play: {
       sliders: [
         {
@@ -1627,7 +1706,7 @@ export const fieldScenePresets = [
           range: [0.05, 4],
           ends: ['light', 'heavy'],
         },
-        ribbons(),
+        { ...ribbons(), label: 'Stars' },
         trails(),
       ],
     },
@@ -1666,7 +1745,7 @@ export const fieldScenePresets = [
     id: 'gravity-figure-eight',
     name: 'Figure-eight',
     group: 'Gravity',
-    tryThis: 'Drag one star a little and watch the dance fall apart.',
+    tryThis: 'Drag one star a little and the dance falls apart. Reset puts all three back.',
     play: {
       sliders: [
         {
@@ -1720,8 +1799,7 @@ export const fieldScenePresets = [
     id: 'gravity-lagrange',
     name: 'Lagrange points',
     group: 'Gravity',
-    tryThis:
-      'Click near a mark to let a small body go there. Near L4 and L5 it stays; near the others it drifts off.',
+    tryThis: 'Click near a mark to drop a small body. It stays at L4 and L5, else drifts off.',
     fixed: ['sun', 'planet', 'swing'],
     play: {
       sliders: [
@@ -1745,11 +1823,11 @@ export const fieldScenePresets = [
     id: 'gravity-sandbox',
     name: 'Gravity sandbox',
     group: 'Gravity',
-    tryThis: 'Drag the star and watch the dust swing round it.',
+    tryThis: 'Click beside the star to set planets circling. The massless dust only follows.',
     play: {
       sliders: [
         { label: 'Star', role: 'strength', of: 'star', range: [0, 10], ends: ['light', 'heavy'] },
-        ribbons(),
+        { ...ribbons(), label: 'Dust' },
         trails(),
       ],
     },
@@ -1784,7 +1862,7 @@ export const fieldScenePresets = [
     id: 'caustics-lens',
     name: 'Focusing bump',
     group: 'Caustics',
-    tryThis: 'Make the water deeper until the light gathers in one bright point on the floor.',
+    tryThis: 'Deepen the water until the light gathers in one point on the floor.',
     play: {
       sliders: [
         {
@@ -1906,7 +1984,10 @@ function recommendedFieldLook(id: FieldSceneId): Look {
     frame: { objects: 'skins', readout: true },
   };
   const look = (patch: LookPatch) => patchLook(base, patch);
-  return id.startsWith('grid-') || id.startsWith('water-')
+  return id.startsWith('grid-') ||
+    id.startsWith('water-') ||
+    id === 'wifi-router' ||
+    id === 'wave-beam-steering'
     ? look({ scale: { palette: 'berlin' } })
     : id in singleOrbitals || id === 'wave-chladni' || id === 'wave-doppler'
       ? look({ scale: { palette: 'berlin' }, layers: { contours: { levels: {} } } })
@@ -1914,20 +1995,16 @@ function recommendedFieldLook(id: FieldSceneId): Look {
         ? look({ scale: { palette: 'berlin' }, layers: { contours: { threshold: {}, levels: {} } } })
         : base;
 }
-/** A Flow scene's own Look: velocity direction colours (not dimmed by speed) with ribbons riding the flow, and arrows when asked. */
-function flowLook(arrows: boolean): Look {
+/** A Flow scene that opens on its Speed view: bright where it runs fast, with ribbons drifting along. */
+function speedLook(): Look {
+  const speed: QuantityRef = { from: 'view', derive: [{ op: 'magnitude' }] };
   return {
     layers: [
-      {
-        kind: 'field',
-        quantity: { from: 'view', derive: [{ op: 'direction' }] },
-        draw: 'cyclic',
-        cyclicWeight: 'none',
-      },
-      ...(arrows ? [{ kind: 'arrows' as const }] : []),
-      { kind: 'ribbons' },
+      { kind: 'field', quantity: speed, draw: 'palette' },
+      { kind: 'ribbons', quantity: { from: 'view' }, follow: 'true', count: 1400, swirl: 0 },
     ],
-    frame: { readout: true },
+    scales: [{ quantity: speed, palette: 'viridis', colorRange: 'field' }],
+    frame: { objects: 'skins', readout: true },
   };
 }
 /** A complex scene's own Look: phase colours dimmed by density, brightness over `weightBounds` unless it fits them. */
@@ -2006,11 +2083,11 @@ export function createFlowVortexScene(seed = 17): FieldScene {
     scalarAggregate,
     viewQuantities({ object: flow.id, output: 'velocity', meaning: 'velocity' }),
     [flow.id],
-    flowLook(true),
+    speedLook(),
   );
 }
 
-/** A stationary seeded curl-noise velocity field, shown by direction colours and ribbons moving at its true speed. */
+/** A stationary seeded curl-noise velocity field, shown by its speed and ribbons moving with it. */
 export function createFlowCurlCurrentsScene(seed = 17): FieldScene {
   validateSeed(seed);
   const flow: FieldObjectDefinition = {
@@ -2037,11 +2114,11 @@ export function createFlowCurlCurrentsScene(seed = 17): FieldScene {
     speed,
     viewQuantities({ object: flow.id, output: 'velocity', meaning: 'velocity' }),
     [flow.id],
-    flowLook(true),
+    speedLook(),
   );
 }
 
-/** Uniform flow plus a matched doublet: exact potential flow outside its reference radius, regularized inside. */
+/** Uniform flow plus a matched doublet: exact potential flow outside the cylinder. */
 export function createFlowCylinderScene(seed = 17): FieldScene {
   validateSeed(seed);
   const strength = 0.74,
@@ -2065,34 +2142,24 @@ export function createFlowCylinderScene(seed = 17): FieldScene {
     flow = group('cylinder-flow', 'Potential flow around a cylinder', [uniform, doublet], {
       kind: 'velocity-sum',
     }),
-    core = shape(
-      'cylinder-core',
-      'Reference core radius',
-      { x: 0.5, y: 0.5, size: coreRadius, rotation: 0 },
-      { kind: 'shape', shape: 'circle' },
-    ),
-    outline: FieldRef<ScalarSelection> = { object: core.id, output: 'value' };
-  const quantities = withPolicy(
-    viewQuantities({ object: flow.id, output: 'velocity', meaning: 'velocity' }),
-    outline,
-    {
-      ...defaultScalarPolicy(),
-      threshold: 0,
-      autoThreshold: false,
-      rangeMode: 'manual',
-      bounds: { min: -0.1, max: 0.1 },
-    },
-  );
+    // Inside the circle the formula goes on running, where nothing could flow: a disc covers it.
+    core: FieldObjectDefinition = {
+      ...shape(
+        'cylinder-core',
+        'Cylinder',
+        { x: 0.5, y: 0.5, size: coreRadius, rotation: 0 },
+        { kind: 'shape', shape: 'circle' },
+      ),
+      appearance: 'metal-plate',
+    };
   return sceneRecipe(
     'flow-cylinder',
     seed,
     [flow, core],
     null,
-    quantities,
+    viewQuantities({ object: flow.id, output: 'velocity', meaning: 'velocity' }),
     [flow.id],
-    patchLook(flowLook(false), {
-      layers: { contours: { quantity: outline, threshold: { color: '#a1acb5' } } },
-    }),
+    speedLook(),
   );
 }
 
@@ -2417,6 +2484,7 @@ type WaveSceneId = Exclude<
   | CreatureSceneId
   | WindSceneId
   | VesselSceneId
+  | PistonSceneId
   | CitySceneId
   | BridgeSceneId
   | TowerSceneId
@@ -2435,6 +2503,7 @@ type WaveSceneId = Exclude<
   | RainSceneId
   | QuakeSceneId
   | FaultSceneId
+  | MachineRoomSceneId
   | SpinSceneId
   | RutherfordSceneId
   | GravitySceneId
@@ -2512,7 +2581,7 @@ type Member = Readonly<{
   rotation?: number;
   orbit?: OrbitPath;
   producer: ComplexProducer;
-  appearance?: 'emitter-device' | 'pool-drip';
+  appearance?: 'emitter-device' | 'pool-drip' | 'antenna' | 'speaker';
 }>;
 
 const emitter = (frequency: number, patch: Partial<EmitterProducer> = {}): EmitterProducer => ({
@@ -2565,6 +2634,28 @@ const microphone = (point: Readonly<{ x: number; y: number }>): readonly SceneCa
   { id: 'microphone', text: 'Microphone', anchor: { kind: 'world', point } },
 ];
 
+/** Crests that glow on dark water: a little below zero is as dark as it gets, so still water is dark too. */
+const glowing = (peak: number): LookPatch => ({
+  scale: { palette: 'deep-sea', colorRange: 'fixed', fixedBounds: { min: -peak / 8, max: peak } },
+});
+/** How the open-space scenes differ from the plain Waves view; the numbers are set by eye from each scene's own crests. */
+const openWaveLooks: Partial<Record<WaveSceneId, LookPatch>> = {
+  // Bright is good signal; the dead spots stay dark while most of the room is well above them.
+  'wifi-dead-spots': {
+    scale: {
+      palette: 'inferno',
+      colorRange: 'fixed',
+      fixedBounds: { min: 0, max: 0.16 },
+      mapping: 'gamma',
+      gamma: 0.5,
+    },
+  },
+  'wave-pulses': glowing(0.25),
+  'wave-two-slits': glowing(0.32),
+  'wave-grating': glowing(0.2),
+  'wave-doppler': { scale: { colorRange: 'fixed', fixedBounds: { min: -0.2, max: 0.2 } } },
+};
+
 function waveScene(
   id: WaveSceneId,
   seed: number,
@@ -2589,7 +2680,6 @@ function waveScene(
     },
   });
   const look = recommendedFieldLook(id);
-  const visibleLook = id === 'wifi-dead-spots' ? patchLook(look, { scale: { palette: 'cividis' } }) : look;
   const scene = recipe(
     id,
     seed,
@@ -2602,7 +2692,7 @@ function waveScene(
       },
     ),
     members.map((member) => member.id),
-    visibleLook,
+    patchLook(look, openWaveLooks[id] ?? {}),
   );
   return heard ? { ...scene, document: { ...scene.document, callouts: microphone(heard) } } : scene;
 }
@@ -2716,7 +2806,13 @@ export function createWaveScene(id: WaveSceneId, seed = 17): FieldScene {
                     { ...defaultScalarPolicy(), bounds: signedBounds },
                   ),
                   look: patchLook(coverage.look, {
-                    scale: { palette: 'berlin', colorRange: 'fixed', fixedBounds: signedBounds },
+                    scale: {
+                      palette: 'berlin',
+                      colorRange: 'fixed',
+                      fixedBounds: signedBounds,
+                      mapping: undefined,
+                      gamma: undefined,
+                    },
                   }),
                 },
               ],
@@ -2792,7 +2888,7 @@ export function createWaveScene(id: WaveSceneId, seed = 17): FieldScene {
         seed,
         emitterLine('antenna', 8, 0.2, wavelength / 2, (n) =>
           emitter(f, { amplitude: [0.1, 0], phaseRate: 0.25 * (n - 3.5) }),
-        ),
+        ).map((member) => ({ ...member, appearance: 'antenna' as const })),
         'signed',
       );
     case 'wave-doppler': {
@@ -2814,7 +2910,8 @@ export function createWaveScene(id: WaveSceneId, seed = 17): FieldScene {
         [
           {
             id: 'moving-emitter',
-            name: 'Moving emitter',
+            name: 'Moving speaker',
+            appearance: 'speaker',
             x: start.x,
             y: start.y,
             orbit,
@@ -3206,6 +3303,7 @@ function gridScene(
     bandWidth,
     emitterAppearance,
     gridAppearance,
+    center,
   }: Readonly<{
     size?: number;
     colors?: Readonly<{ min: number; max: number }>;
@@ -3217,6 +3315,8 @@ function gridScene(
     bandWidth?: number;
     emitterAppearance?: FieldGroupDefinition['appearance'];
     gridAppearance?: FieldObjectDefinition['appearance'];
+    /** The middle of the grid; it lies left of what happens, so that the card covers empty space. */
+    center?: Readonly<{ x: number; y: number }>;
   }> = {},
 ): FieldScene {
   validateSeed(seed);
@@ -3229,6 +3329,7 @@ function gridScene(
     ...scalarObjectDefaults(`${id}-grid`),
     name: 'Wave grid',
     ...(gridAppearance && { appearance: gridAppearance }),
+    ...(center && { frame: { ...identityFrame, ...center } }),
     motion: { mode: 'still' },
     kind: 'grid',
     grid: {
@@ -3322,14 +3423,18 @@ function createWhisperingGalleryScene(seed: number): FieldScene {
     'value',
     {
       size: 128,
+      extent: { width: 1.625, height: 0.9375 },
+      center: { x: 0.3625, y: 0.5 },
+      gridAppearance: 'open-space',
       units: 'scaled',
-      colors: { min: -0.8, max: 0.8 },
+      colors: { min: -0.6, max: 0.6 },
     },
   );
   return {
     ...scene,
     workspace: {
       ...scene.workspace,
+      camera: { x: 0.5, y: 0.5, zoom: 0.6 },
       playback: { ...scene.workspace.playback, speed: 4 },
     },
   };
@@ -3339,6 +3444,18 @@ function createWhisperingGalleryScene(seed: number): FieldScene {
 const waveWindow = { extent: { width: 1.95, height: 1.08 }, gridAppearance: 'open-space' } as const;
 /** Waves drawn like light on dark water. */
 const waterLight = { scale: { palette: 'deep-sea' } } as const satisfies LookPatch;
+
+/**
+ * Light in glass, drawn as the running wave itself: a crest of `peak` is as bright as it gets, so that nothing burns
+ * out, and where there is no light it is nearly black. The strength would hide the crests.
+ */
+const lightInGlass = (palette: 'inferno' | 'magma', peak: number): LookPatch => {
+  const quantity = { from: 'subject-object', output: 'value' } as const;
+  return {
+    scale: { quantity, palette, colorRange: 'fixed', fixedBounds: { min: -peak / 8, max: peak } },
+    layers: { field: { quantity } },
+  };
+};
 
 /** 2.8 m of air, in about the shape of a 16:9 view. */
 const openAirExtent = { width: 2.85, height: 1.58 };
@@ -3495,6 +3612,7 @@ function createPrismGapScene(id: 'grid-prism-gap-narrow' | 'grid-prism-gap-wide'
     kind: 'field',
     name: 'Glass prisms',
     frame: { x: 0.5, y: 0.5, size: 2, rotation: 0 },
+    appearance: glassAppearance,
     motion: { mode: 'still' },
     gain: 1,
     offset: 0,
@@ -3510,52 +3628,33 @@ function createPrismGapScene(id: 'grid-prism-gap-narrow' | 'grid-prism-gap-wide'
     return { offset, weight: Math.exp(-0.5 * (offset / 0.075) ** 2) };
   });
   const weightSum = aperture.reduce((sum, { weight }) => sum + weight, 0);
-  const launch = aperture.map(({ offset, weight }, index): Member => ({
-    id: `prism-burst-${index}`,
-    name: `Pulse element ${index + 1}`,
-    x: sourceX - offset * Math.sin(angle),
-    y: sourceY + offset * Math.cos(angle),
-    producer: emitter(frequencyFor(0.1), {
-      waveform: { kind: 'burst', cycles: 6, repeat: 0 },
-      amplitude: [(0.12 * weight) / weightSum, 0],
-    }),
-  }));
-  const outline = { object: medium.id, output: 'value' } as const;
+  // A second row a quarter wavelength behind says the opposite a quarter of a period later: what both send backwards
+  // cancels at every colour, and what they send forwards adds up.
+  const frequency = frequencyFor(0.1),
+    quarter = 0.1 / 1.5 / 4;
+  const launch = [0, 1].flatMap((row) =>
+    aperture.map(({ offset, weight }, index): Member => ({
+      id: row ? `prism-burst-back-${index}` : `prism-burst-${index}`,
+      name: `${row ? 'Rear' : 'Front'} pulse element ${index + 1}`,
+      x: sourceX - offset * Math.sin(angle) - row * quarter * Math.cos(angle),
+      y: sourceY + offset * Math.cos(angle) - row * quarter * Math.sin(angle),
+      producer: emitter(frequency, {
+        waveform: { kind: 'burst', cycles: 6, repeat: 0 },
+        start: row / (4 * frequency),
+        amplitude: [((row ? -0.06 : 0.06) * weight) / weightSum, 0],
+      }),
+    })),
+  );
   const scene = gridScene(id, seed, [{ role: 'index', medium, mapping: {} }], launch, 'density', {
     size,
-    extent: { width: 1.9, height: 1.72 },
+    extent: { width: 1.95, height: 1.1 },
+    center: { x: 0.35, y: 0.6 },
+    gridAppearance: 'open-space',
     units: 'scaled',
     averaging: 0.25,
-    look: {
-      scale: {
-        palette: 'magma',
-        colorRange: 'fixed',
-        fixedBounds: { min: 0, max: 0.006 },
-        mapping: 'gamma',
-        gamma: 0.55,
-      },
-      layers: { contours: { quantity: outline, threshold: { color: '#49a6cc' } } },
-    },
+    look: lightInGlass('inferno', 0.12),
   });
-  const { workspace } = scene;
-  const view = withPolicy(workspace.viewState.views[0], outline, {
-    ...defaultScalarPolicy(),
-    threshold: 0.25,
-    autoThreshold: false,
-    rangeMode: 'manual',
-    bounds: { min: 0, max: 0.5 },
-  });
-  return {
-    ...scene,
-    workspace: {
-      ...workspace,
-      camera: { x: 0.56, y: 0.53, zoom: 0.53 },
-      viewState: {
-        ...workspace.viewState,
-        views: [{ ...view, look: patchLook(view.look, { frame: { objects: undefined } }) }],
-      },
-    },
-  };
+  return { ...scene, workspace: { ...scene.workspace, camera: { x: 0.5, y: 0.6, zoom: 0.5 } } };
 }
 
 function createThinFilmScene(id: 'grid-thin-film-bare' | 'grid-thin-film-coated', seed: number): FieldScene {
@@ -3650,14 +3749,8 @@ function createMachZehnderScene(
   const phaseSwitch = id === machZehnderPhaseSwitchSceneId;
   const size = 320;
   const wavelength = machZehnderWavelength;
-  const extent = { width: 20 * wavelength, height: 22 * wavelength };
   const diagonalRow = 1 / (size * Math.SQRT2);
-  const { i0, j0, ny } = gridLattice({ ...defaultGridDefinition('wave'), size, extent }, identityFrame);
-  // Optical coordinates are in wavelengths with y pointing up. The solver lattice is in world units with y down.
-  const point = (x: number, y: number) => ({
-    x: i0 / size + x * wavelength,
-    y: (j0 + ny - 1) / size - y * wavelength,
-  });
+  const point = machZehnderPoint;
   const plate = (
     object: string,
     name: string,
@@ -3692,51 +3785,54 @@ function createMachZehnderScene(
     'mach-zehnder-phase-plate',
     'Phase plate',
     8.5,
-    phaseSwitch ? 8 : 2.5,
+    phaseSwitch ? 8 : 4,
     4.8 * wavelength,
     wavelength,
     -Math.PI / 2,
     1 / (40 * size),
   );
-  const index = group(
-    'mach-zehnder-index',
-    'Dielectric plates',
-    [
-      dielectric(
-        'mach-zehnder-splitter-medium',
-        plate(
-          'mach-zehnder-splitter',
-          'First splitter',
-          4.5,
-          8,
-          9 * wavelength,
-          7 * diagonalRow,
-          -Math.PI / 4,
-          diagonalRow / 40,
+  const index = {
+    ...group(
+      'mach-zehnder-index',
+      'Glass plates',
+      [
+        dielectric(
+          'mach-zehnder-splitter-medium',
+          plate(
+            'mach-zehnder-splitter',
+            'First splitter',
+            4.5,
+            8,
+            9 * wavelength,
+            7 * diagonalRow,
+            -Math.PI / 4,
+            diagonalRow / 40,
+          ),
+          0.84,
         ),
-        0.84,
-      ),
-      dielectric(
-        'mach-zehnder-combiner-medium',
-        plate(
-          'mach-zehnder-combiner',
-          'Recombiner',
-          12.5,
-          16,
-          9 * wavelength,
-          7 * diagonalRow,
-          -Math.PI / 4,
-          diagonalRow / 40,
+        dielectric(
+          'mach-zehnder-combiner-medium',
+          plate(
+            'mach-zehnder-combiner',
+            'Recombiner',
+            12.5,
+            16,
+            9 * wavelength,
+            7 * diagonalRow,
+            -Math.PI / 4,
+            diagonalRow / 40,
+          ),
+          0.84,
         ),
-        0.84,
-      ),
-      {
-        ...dielectric('mach-zehnder-phase-medium', phasePlate, phaseSwitch ? 0.25 : 0.5),
-        name: 'Phase plate index',
-      },
-    ],
-    { kind: 'scalar', method: 'sum', units: 'dimensionless', gain: 1, offset: 0 },
-  );
+        {
+          ...dielectric('mach-zehnder-phase-medium', phasePlate, phaseSwitch ? 0.25 : 0.5),
+          name: 'Phase plate index',
+        },
+      ],
+      { kind: 'scalar', method: 'sum', units: 'dimensionless', gain: 1, offset: 0 },
+    ),
+    appearance: glassAppearance,
+  };
   const mirrors = mediumGroup('mach-zehnder-mirrors', 'Mirrors', [
     {
       ...plate(
@@ -3769,9 +3865,6 @@ function createMachZehnderScene(
     ...point(1.5, 8 + offset),
     producer: emitter(machZehnderCarrier, { amplitude: [amplitude, 0], detail: 16 }),
   }));
-  const indexRef = { object: index.id, output: 'value' } as const;
-  const density = { object: `${id}-grid`, output: 'density' } as const;
-  const strength = phaseSwitch ? ({ from: 'subject-object', output: 'density' } as const) : density;
   const scene = gridScene(
     id,
     seed,
@@ -3783,23 +3876,14 @@ function createMachZehnderScene(
     'density',
     {
       size,
-      extent,
+      extent: { width: 3.2, height: 1.9 },
+      center: machZehnderCenter,
+      gridAppearance: 'open-space',
       units: 'scaled',
       bandWidth: 2,
       reference: 'mach-zehnder-front-5',
       ...(phaseSwitch ? {} : { emitterAppearance: 'emitter-bar' as const }),
-      look: {
-        scale: {
-          quantity: strength,
-          palette: 'magma',
-          colorRange: 'fixed',
-          fixedBounds: phaseSwitch ? { min: 0.06, max: 0.28 } : { min: 0, max: 0.16 },
-        },
-        layers: {
-          field: { quantity: strength },
-          contours: { quantity: indexRef, threshold: { color: '#66b7d7' } },
-        },
-      },
+      look: lightInGlass('magma', 0.45),
     },
   );
   const { document, workspace } = scene;
@@ -3810,58 +3894,51 @@ function createMachZehnderScene(
           ? {
               ...object,
               children: [
-                sourceGroup(ids.west, 'West input', members),
-                sourceGroup(
-                  ids.south,
-                  'South input',
-                  members.map((source, i) => ({
-                    ...source,
-                    id: `${source.id}-south`,
-                    ...point(4.5 + machZehnderLaunchProfile[i].offset, 5),
-                  })),
-                ),
+                { ...sourceGroup(ids.west, 'Left beam', members), appearance: 'emitter-bar' as const },
+                {
+                  ...sourceGroup(
+                    ids.south,
+                    'Lower beam',
+                    members.map((source, i) => ({
+                      ...source,
+                      id: `${source.id}-south`,
+                      ...point(4.5 + machZehnderLaunchProfile[i].offset, 5),
+                    })),
+                  ),
+                  appearance: 'emitter-bar' as const,
+                },
               ],
             }
           : object,
       )
     : document.root.children;
-  const view = withPolicy(
-    {
-      ...workspace.viewState.views[0],
-      ...viewQuantities({ object: density.object, output: 'amplitude' }),
-    },
-    indexRef,
-    {
-      ...defaultScalarPolicy(),
-      threshold: 0.2,
-      autoThreshold: false,
-      rangeMode: 'manual',
-      bounds: { min: 0, max: 0.84 },
-    },
-  );
+  const view = {
+    ...workspace.viewState.views[0],
+    ...viewQuantities({ object: `${id}-grid`, output: 'amplitude' }),
+  };
   return {
     ...scene,
     document: {
       ...document,
       root: { ...document.root, children },
       callouts: [
-        { id: 'phase-plate', text: 'Phase plate', anchor: { kind: 'object', object: phasePlate.id } },
+        { id: 'phase-plate', text: 'Glass plate', anchor: { kind: 'object', object: phasePlate.id } },
         {
           id: 'right-output',
-          text: phaseSwitch ? 'Right exit →' : 'Right output',
+          text: 'Right exit',
           anchor: { kind: 'world', point: point(15.5, 16) },
         },
         {
           id: 'upper-output',
-          text: phaseSwitch ? 'Upper exit ↑' : 'Upper output',
-          anchor: { kind: 'world', point: point(12.5, 19) },
+          text: 'Upper exit',
+          anchor: { kind: 'world', point: point(12.5, 18) },
         },
       ],
     },
     workspace: {
       ...workspace,
       selection: [phasePlate.id],
-      camera: { x: 0.5, y: 0.5, zoom: phaseSwitch ? 0.34 : 0.38 },
+      camera: { ...point(8.5, 11.5), zoom: 0.3 },
       viewState: { ...workspace.viewState, views: [view] },
     },
   };
@@ -3871,8 +3948,9 @@ function coupledGuide(id: string): FieldObjectDefinition {
   const { gridFrame, guideSpan, samples } = coupledWaveguideGeometry;
   return {
     ...scalarObjectDefaults(id),
-    name: 'Coupled guide index',
+    name: 'Two glass guides',
     kind: 'field',
+    appearance: glassAppearance,
     frame: { x: gridFrame.centerX, y: gridFrame.centerY, rotation: 0, size: guideSpan },
     motion: { mode: 'still' },
     gain: 1,
@@ -3887,6 +3965,7 @@ function coupledGuide(id: string): FieldObjectDefinition {
 
 function createOpticalHalfAdderScene(seed: number): FieldScene {
   validateSeed(seed);
+  const { gridFrame } = coupledWaveguideGeometry;
   const profile = coupledWaveguideLaunchProfile();
   const inputs = opticalHalfAdderCalibration.inputGroupIds.map((id, port) => {
     const centerY = port === 0 ? 0.4 : 0.6;
@@ -3911,7 +3990,8 @@ function createOpticalHalfAdderScene(seed: number): FieldScene {
         kind: 'coherent-amplitude',
         units: 'dimensionless',
       }),
-      enabled: false,
+      appearance: 'emitter-bar' as const,
+      enabled: port === 0,
     };
   }) as [FieldGroupDefinition, FieldGroupDefinition];
   const emitterGroup = group(opticalHalfAdderCalibration.emitterGroupId, 'Inputs', inputs, {
@@ -3924,12 +4004,13 @@ function createOpticalHalfAdderScene(seed: number): FieldScene {
     name: 'Wave grid',
     motion: { mode: 'still' },
     kind: 'grid',
-    frame: { x: 0.75, y: 0.5, rotation: 0, size: 1 },
+    appearance: 'open-space',
+    frame: { x: gridFrame.centerX, y: gridFrame.centerY, rotation: 0, size: 1 },
     grid: {
       ...defaultGridDefinition('wave'),
       size: 320,
-      extent: { width: 2.5, height: 0.7 },
-      units: 'scaled',
+      extent: { width: gridFrame.width, height: gridFrame.height },
+      units: gridFrame.units,
       reference: opticalHalfAdderCalibration.referenceEmitterId,
       params: { ...defaultGridDefinition('wave').params, averaging: 0.25 },
       edges: 'open',
@@ -3946,12 +4027,7 @@ function createOpticalHalfAdderScene(seed: number): FieldScene {
     null,
   );
   const id = opticalHalfAdderCalibration.sceneId;
-  const look = patchLook(recommendedFieldLook(id), {
-    scale: { palette: 'magma', colorRange: 'fixed', fixedBounds: { min: 0, max: 0.025 } },
-    layers: {
-      contours: { quantity: { object: guide.id, output: 'value' }, threshold: { color: '#5ae6ee' } },
-    },
-  });
+  const look = patchLook(recommendedFieldLook(id), lightInGlass('inferno', guidedPeak));
   const scene = sceneRecipe(
     id,
     seed,
@@ -3969,21 +4045,29 @@ function createOpticalHalfAdderScene(seed: number): FieldScene {
     [inputs[0].id, inputs[1].id],
     look,
   );
-  const viewState = scene.workspace.viewState;
-  const view = viewState.views[0];
   return {
     ...scene,
+    document: { ...scene.document, callouts: opticalExits(['Sum', 'Carry']) },
     workspace: {
       ...scene.workspace,
-      camera: { x: 0.68, y: 0.5, zoom: 0.48 },
+      camera: { x: 0.97, y: 0.5, zoom: 0.5 },
       playback: { ...scene.workspace.playback, speed: 2 },
-      viewState: {
-        ...viewState,
-        views: [{ ...view, look: patchLook(view.look, { frame: { objects: undefined } }) }],
-      },
     },
   };
 }
+
+/** The highest crest of one input's light in a guide of the adders, worked out with the grid's own scheme. */
+const guidedPeak = 0.3;
+
+const exitNameX = 1.72;
+
+/** The two exits of the coupled guides, named a little before their ends, which the tool rail covers. */
+const opticalExits = (names: readonly [string, string]): readonly SceneCallout[] =>
+  coupledWaveguideGeometry.apertures.map(({ y }, index) => ({
+    id: `exit-${index + 1}`,
+    text: names[index],
+    anchor: { kind: 'world', point: { x: exitNameX, y } },
+  }));
 
 function createDirectionalCouplerScene(seed: number): FieldScene {
   validateSeed(seed);
@@ -4007,6 +4091,7 @@ function createDirectionalCouplerScene(seed: number): FieldScene {
   const grid: FieldObjectDefinition = {
     ...scalarObjectDefaults(ids.grid),
     name: 'Wave grid',
+    appearance: 'open-space',
     motion: { mode: 'still' },
     kind: 'grid',
     frame: { x: gridFrame.centerX, y: gridFrame.centerY, rotation: 0, size: 1 },
@@ -4026,12 +4111,10 @@ function createDirectionalCouplerScene(seed: number): FieldScene {
   };
   const assembly = group(ids.assembly, 'Coupled guides', [grid, guide, launch], null);
   const bounds = { min: 0, max: 0.025 };
-  const look = patchLook(recommendedFieldLook(directionalCouplerSceneId), {
-    scale: { palette: 'magma', colorRange: 'fixed', fixedBounds: bounds },
-    layers: {
-      contours: { quantity: { object: guide.id, output: 'value' }, threshold: { color: '#5ae6ee' } },
-    },
-  });
+  const look = patchLook(
+    recommendedFieldLook(directionalCouplerSceneId),
+    lightInGlass('inferno', guidedPeak),
+  );
   const scene = sceneRecipe(
     directionalCouplerSceneId,
     seed,
@@ -4044,22 +4127,19 @@ function createDirectionalCouplerScene(seed: number): FieldScene {
     [],
     look,
   );
-  const viewState = scene.workspace.viewState;
-  const view = viewState.views[0];
   return {
     ...scene,
     document: {
       ...scene.document,
-      callouts: [{ id: 'launch', text: 'Launch', anchor: { kind: 'object', object: ids.reference } }],
+      callouts: [
+        { id: 'launch', text: 'Light goes in', anchor: { kind: 'object', object: ids.reference } },
+        ...opticalExits(['Upper exit', 'Lower exit']),
+      ],
     },
     workspace: {
       ...scene.workspace,
-      camera: { x: 0.48, y: 0.5, zoom: 0.4 },
+      camera: { x: 0.97, y: 0.5, zoom: 0.5 },
       playback: { ...scene.workspace.playback, speed: 2 },
-      viewState: {
-        ...viewState,
-        views: [{ ...view, look: patchLook(view.look, { frame: { objects: undefined } }) }],
-      },
     },
   };
 }
@@ -4067,20 +4147,11 @@ function createDirectionalCouplerScene(seed: number): FieldScene {
 function createPhotonicCrystalScene(id: PhotonicCrystalSceneId, seed: number): FieldScene {
   validateSeed(seed);
   const { grid, index, launch, callouts } = photonicCrystal(id);
-  const density = { from: 'subject-object', output: 'density' } as const;
-  const indexValue = { object: index.id, output: 'value' } as const;
-  const look = patchLook(recommendedFieldLook(id), {
-    scale: {
-      quantity: density,
-      palette: 'magma',
-      colorRange: 'fixed',
-      fixedBounds: { min: 0, max: id === photonicCrystalSceneIds.bend ? 0.12 : 1.4567763805389404 },
-    },
-    layers: {
-      field: { quantity: density },
-      contours: { quantity: indexValue, threshold: { color: '#66b7d7' } },
-    },
-  });
+  // The highest crests of each packet, worked out with the grid's own scheme.
+  const look = patchLook(
+    recommendedFieldLook(id),
+    lightInGlass('magma', id === photonicCrystalSceneIds.bend ? 1.25 : 1.9),
+  );
   const { document, workspace } = sceneRecipe(
     id,
     seed,
@@ -4098,20 +4169,12 @@ function createPhotonicCrystalScene(id: PhotonicCrystalSceneId, seed: number): F
     [],
     look,
   );
-  const view = withPolicy(workspace.viewState.views[0], indexValue, {
-    ...defaultScalarPolicy(),
-    threshold: 1,
-    autoThreshold: false,
-    rangeMode: 'manual',
-    bounds: { min: 0, max: 2 },
-  });
   return {
     document: { ...document, callouts },
     workspace: {
       ...workspace,
       camera: { x: 0.5, y: 0.5, zoom: 0.25 },
       playback: { ...workspace.playback, speed: 4 },
-      viewState: { ...workspace.viewState, views: [view] },
     },
   };
 }
@@ -4120,14 +4183,18 @@ function createOpticalRingScene(id: OpticalRingSceneId, seed: number): FieldScen
   validateSeed(seed);
   const { grid, index, launch, callouts } = opticalRing(id);
   const density = { object: grid.id, output: 'density' } as const;
-  const indexValue = { object: index.id, output: 'value' } as const;
-  const bounds = { min: 0, max: 0.12 };
+  // The waves run by too fast to follow, so this one shows how strong the light is.
+  const bounds = { min: 0, max: ringPeak };
   const look = patchLook(recommendedFieldLook(id), {
-    scale: { quantity: density, palette: 'magma', colorRange: 'fixed', fixedBounds: bounds },
-    layers: {
-      field: { quantity: density },
-      contours: { quantity: indexValue, threshold: { color: '#66b7d7' } },
+    scale: {
+      quantity: density,
+      palette: 'magma',
+      colorRange: 'fixed',
+      fixedBounds: bounds,
+      mapping: 'gamma',
+      gamma: 0.5,
     },
+    layers: { field: { quantity: density } },
   });
   const scene = sceneRecipe(
     id,
@@ -4139,43 +4206,37 @@ function createOpticalRingScene(id: OpticalRingSceneId, seed: number): FieldScen
     look,
   );
   const { workspace } = scene;
-  let view = workspace.viewState.views[0];
-  view = withPolicy(view, density, {
+  const view = withPolicy(workspace.viewState.views[0], density, {
     ...defaultScalarPolicy(),
-    threshold: 0.06,
+    threshold: ringPeak / 2,
     autoThreshold: false,
     rangeMode: 'manual',
     bounds,
-  });
-  view = withPolicy(view, indexValue, {
-    ...defaultScalarPolicy(),
-    threshold: 0.25,
-    autoThreshold: false,
-    rangeMode: 'manual',
-    bounds: { min: 0, max: 0.5 },
   });
   return {
     ...scene,
     document: { ...scene.document, callouts },
     workspace: {
       ...workspace,
-      camera: { x: 0.5, y: 0.5, zoom: 0.4 },
+      camera: { x: 0.48, y: 0.5, zoom: 0.5 },
       playback: { ...workspace.playback, speed: 12 },
-      viewState: {
-        ...workspace.viewState,
-        views: [view],
-      },
+      viewState: { ...workspace.viewState, views: [view] },
     },
   };
 }
 
+/** The strength of the light in the full ring, worked out with the grid's own scheme. */
+const ringPeak = 0.18;
+
 function createOpticalTwoBitAdderScene(seed: number): FieldScene {
   const halfAdder = createOpticalHalfAdderScene(seed);
   const stock = opticalHalfAdderFixture(halfAdder.document)!;
-  const stages = opticalTwoBitStages.map((name) => opticalTwoBitStageAssembly(stock, name));
+  // It opens on 2 + 1: A's twos and B's ones are lit.
+  const lit = { Low: [false, true], High: [true, false], Restored: [false, false] } as const;
+  const stages = opticalTwoBitStages.map((name) => opticalTwoBitStageAssembly(stock, name, lit[name]));
   const assembly = group(
     opticalTwoBitAdderAssemblyId,
-    'Two-bit optoelectronic circuit',
+    'Two-bit adder',
     [stock.guide, ...stages.map(({ assembly }) => assembly)],
     null,
   );
@@ -4204,6 +4265,7 @@ function createOpticalTwoBitAdderScene(seed: number): FieldScene {
   return {
     ...scene,
     carriesViews: true,
+    document: { ...scene.document, callouts: opticalExits(['Sum', 'Carry']) },
     workspace: {
       ...scene.workspace,
       camera: halfAdder.workspace.camera,
@@ -4818,6 +4880,9 @@ export function createReactionScene(id: ReactionSceneId, seed = 17): FieldScene 
   }
 }
 
+/** Fills a widescreen view. */
+const wide = { width: 16 / 9, height: 1 };
+
 /**
  * Fluid scenes: the grid and its obstacle and dye-source groups as siblings under the scene root, each
  * bound to its role, the view showing the grid's `output` (the velocity as a Flow ribbons follow, or the dye).
@@ -4854,7 +4919,7 @@ function fluidScene(
         );
   const look =
     output === 'velocity'
-      ? flowLook(false)
+      ? speedLook()
       : patchLook(
           recommendedFieldLook(id),
           id === 'grid-fluid-splitter'
@@ -5139,8 +5204,6 @@ function roomScene(id: 'grid-fluid-room', seed: number): FieldScene {
 }
 
 export function createFluidScene(id: FluidSceneId, seed = 17): FieldScene {
-  // Fills a widescreen view.
-  const wide = { width: 16 / 9, height: 1 };
   switch (id) {
     case 'grid-fluid-room':
       return roomScene(id, seed);
@@ -5193,14 +5256,17 @@ export function createFluidScene(id: FluidSceneId, seed = 17): FieldScene {
       // An open channel at inflow 2 (a unit box in half a second) round a cylinder 0.14 across, about 54 cells: the
       // street sheds at roughly 2.9 Hz (Strouhal 0.2). Five thin bars upstream hold dye (their depth reaches 0.01,
       // which scale 200 turns into full dye); the cylinder group is the obstacles, solid inside at level 0.
-      const cylinder = mediumGroup('cylinder', 'Cylinder', [
-        shape(
-          'cylinder-disc',
-          'Cylinder',
-          { x: 0.3, y: 0.5, size: 0.07, rotation: 0 },
-          { kind: 'shape', shape: 'circle' },
-        ),
-      ]);
+      const cylinder = {
+        ...mediumGroup('cylinder', 'Cylinder', [
+          shape(
+            'cylinder-disc',
+            'Cylinder',
+            { x: 0.3, y: 0.5, size: 0.07, rotation: 0 },
+            { kind: 'shape', shape: 'circle' },
+          ),
+        ]),
+        appearance: 'metal-plate' as const,
+      };
       const bars = mediumGroup(
         'dye-bars',
         'Dye bars',
@@ -5291,14 +5357,13 @@ function quantumScene(
     mapping: Readonly<Record<string, number>>;
   }>[],
   densityMax = 1,
-  // The view shows the average density (scalar) instead of the wave function's phase and density.
-  average = false,
 ): FieldScene {
   validateSeed(seed);
   const object: FieldObjectDefinition = {
     ...scalarObjectDefaults(`${id}-grid`),
     name: 'Quantum grid',
     ...(id === 'quantum-hits' && { appearance: 'quantum-apparatus' as const }),
+    ...(id === 'quantum-flux-slit' && { appearance: 'quantum-stripes' as const }),
     motion: { mode: 'still' },
     kind: 'grid',
     grid: {
@@ -5315,14 +5380,9 @@ function quantumScene(
     seed,
     [object, ...media.map(({ object: medium }) => medium)],
     null,
-    average
-      ? viewQuantities(
-          { object: object.id, output: 'density' },
-          { ...defaultScalarPolicy(), bounds: { min: 0, max: densityMax } },
-        )
-      : viewQuantities({ object: object.id, output: 'amplitude' }),
+    viewQuantities({ object: object.id, output: 'amplitude' }),
     [],
-    average ? recommendedFieldLook(id) : phaseLook([0, densityMax], false),
+    phaseLook([0, densityMax], false),
   );
 }
 
@@ -5346,9 +5406,9 @@ const slitWall = (stone = false) =>
 export function createQuantumScene(id: QuantumSceneId, seed = 17): FieldScene {
   switch (id) {
     case 'quantum-tunnel': {
-      // A packet at wavenumber 100 (energy 12.5) meets a barrier 0.035 thick (9 cells) at 1.3 times its energy: the
-      // rectangular barrier transmits 6.86 percent on this grid (exact 7.77). The scale saturates the clamp
-      // within a cell, so the barrier is flat; outside the shape the clamp floors the potential at 0.
+      // A packet at wavenumber 100 (energy 12.5) meets a barrier 0.035 thick at 1.3 times its energy: 8.4 percent get
+      // through on this grid, where its first cell is half as high (7.0 for a sharp one, tunnel-gauge.test.ts). The scale saturates
+      // the clamp within a cell, so the barrier is flat; outside the shape the clamp floors the potential at 0.
       const height = 1.3 * ((quantumHbarOverMass * 100 ** 2) / 2);
       return quantumScene(
         id,
@@ -5363,6 +5423,8 @@ export function createQuantumScene(id: QuantumSceneId, seed = 17): FieldScene {
             mapping: { scale: 1e4, min: 0, max: height },
           },
         ],
+        // A few hundredths of the density get through and still show; the packet itself saturates.
+        0.3,
       );
     }
     case 'quantum-double-slit': {
@@ -5382,40 +5444,23 @@ export function createQuantumScene(id: QuantumSceneId, seed = 17): FieldScene {
       );
     }
     case 'quantum-hits': {
-      // The double slit's packet and wall with the detector screen at 0.9 firing packet after packet: view A the wave
-      // function, view B the dots (fx-htpl1). The views cannot be summed, so the dots have a view of their own.
-      const scene = quantumScene(
+      // The double slit's packet and wall with the detector screen at 0.9 (fx-htpl1). The screen's dots are drawn beside
+      // it (app/screen-instrument.tsx), so the wave and its hits are one picture. It waits for the first particle.
+      return quantumScene(
         id,
         seed,
         {
           edges: 'open',
+          waits: true,
           params: quantumParams({
             packetX: 0.17,
             packetWidth: 0.09,
             momentumX: (2 * Math.PI) / 0.08,
             screenX: 0.9,
-            fireRepeatedly: 1,
           }),
         },
         [{ role: 'walls', object: slitWall(true), mapping: { level: 0 } }],
         0.15,
-      );
-      return withCarriedViews(
-        scene,
-        [],
-        [
-          {
-            ...viewQuantities(
-              { object: `${id}-grid`, kind: 'scalar', output: 'named', name: 'hits' },
-              { ...defaultScalarPolicy(), bounds: { min: 0, max: 1 } },
-            ),
-            // The dots are a count, so A's phase colours do not apply: a plain heatmap.
-            look: patchLook(recommendedFieldLook('quantum-hits'), {
-              scale: { palette: 'gray', colorRange: 'fixed', fixedBounds: { min: 0, max: 1 } },
-            }),
-            lookId: 'custom',
-          },
-        ],
       );
     }
     case 'quantum-trap': {
@@ -5479,14 +5524,12 @@ export function createQuantumScene(id: QuantumSceneId, seed = 17): FieldScene {
           params: quantumParams({ packetX: 0.5, packetY: 0.5, momentumX: 0, momentumY: 100, averaging: 15 }),
         },
         [{ role: 'walls', object: stadium, mapping: { level: 0 } }],
-        // The orbit's average reaches 0.1 to 0.14.
-        0.15,
-        true,
+        0.3,
       );
     }
     case 'quantum-flux-slit': {
-      // The double slit's packet and wall with a solenoid disc (0.03 radius, 7 cells) in the pier at (0.4, 0.5), half a
-      // flux quantum: the fringes sit half a period from the flux 0 scene's (fx-sdgox). The cut runs from the disc to
+      // The double slit's packet and wall with a solenoid disc (0.03 radius, 7 cells) in the pier at (0.4, 0.5), without
+      // flux at first; half a flux quantum moves the fringes by half a period (fx-sdgox). The cut runs from the disc to
       // the right edge; the disc keeps the packet off its start.
       const disc = shape(
         'solenoid',
@@ -5504,7 +5547,7 @@ export function createQuantumScene(id: QuantumSceneId, seed = 17): FieldScene {
             packetX: 0.17,
             packetWidth: 0.09,
             momentumX: (2 * Math.PI) / 0.08,
-            flux: 0.5,
+            flux: 0,
             solenoidX: 0.4,
             solenoidY: 0.5,
           }),
@@ -5595,10 +5638,20 @@ export function createGasDynamicsScene(id: GasDynamicsSceneId, seed = 17): Field
   return sceneRecipe(id, seed, [grid, left], null, pressureOf(grid.id), [], look);
 }
 
+const needleTurn = { from: 'view', derive: [{ op: 'phase' }] } as const;
+/** The Vortices view of desktop-preset-catalogue.json: the way of each needle as a colour, the whirls marked. */
+const whirlLook: Look = {
+  layers: [
+    { kind: 'field', quantity: needleTurn, draw: 'cyclic', cyclicWeight: 'none' },
+    { kind: 'analysis', phaseSingularities: true },
+  ],
+  scales: [{ quantity: needleTurn, palette: 'twilight' }],
+  frame: { readout: true },
+};
+
 /**
  * A spin scene: the Ising or XY grid and the sources its temperature and field roles bind, as siblings under an
- * scene root. A plane wave on a frame much wider than the grid is uniform in space and sweeps with scene
- * time (period 2π s), 0.5 + 0.5 sin(6x′ − t) with x′ = (x − frame x) / size, so `phase` places the start on that cycle.
+ * scene root.
  */
 function spinScene(
   id: SpinSceneId,
@@ -5622,6 +5675,7 @@ function spinScene(
     grid: {
       ...defaultGridDefinition(solver),
       size: 256,
+      extent: spinExtent,
       params: { ...defaultGridDefinition(solver).params, ...params },
       inputs: Object.fromEntries(
         media.map(({ role, object: medium, mapping }) => [role, { object: medium.id, mapping }]),
@@ -5641,20 +5695,23 @@ function spinScene(
         )
       : viewQuantities({ object: object.id, output: 'amplitude' }),
     [],
-    ising ? patchLook(recommendedFieldLook(id), { scale: { palette: 'classic' } }) : phaseLook([0, 1], false),
+    ising ? patchLook(recommendedFieldLook(id), { scale: { palette: 'classic' } }) : whirlLook,
   );
 }
 
-/** A plane wave over the whole grid, gain · (w + offset) with w = 0.5 + 0.5 sin(phase − t), as a medium group. */
-const sweepGroup = (groupId: string, name: string, phase: number, gain: number, offset: number) =>
+/**
+ * Swings between -1 and 1 with scene time (period 2π s): 2 · (0.5 + 0.5 sin(6x′ − t)) - 1 with x′ = (x − frame x) / size.
+ * On a frame this much wider than the grid it is the same everywhere to a hundredth of its width.
+ */
+const swing = () =>
   group(
-    groupId,
-    name,
+    'sweep',
+    'Swing of the push',
     [
       {
-        ...scalarObjectDefaults(`${groupId}-wave`),
+        ...scalarObjectDefaults('sweep-wave'),
         name: 'Plane wave',
-        frame: { x: 0.5 - (phase * 40) / 6, y: 0.5, size: 40, rotation: 0 },
+        frame: { x: 0.5, y: 0.5, size: 1000, rotation: 0 },
         motion: { mode: 'still' },
         kind: 'field',
         gain: 1,
@@ -5662,7 +5719,7 @@ const sweepGroup = (groupId: string, name: string, phase: number, gain: number, 
         producer: { kind: 'influence', formula: 'wave', softness: 1 },
       },
     ],
-    { kind: 'scalar', method: 'sum', units: 'dimensionless', gain, offset },
+    { kind: 'scalar', method: 'sum', units: 'dimensionless', gain: 2, offset: -0.5 },
   );
 
 /** Rutherford's head-on closest approach, in world units. */
@@ -5742,6 +5799,7 @@ type Body = Readonly<{
   motion?: CompositionMotion;
   /** Holds its place and only pulls. */
   still?: true;
+  appearance?: ObjectAppearance;
 }>;
 
 /** The bodies with the centre of mass's velocity taken off, so the system stays put instead of drifting into the walls. */
@@ -5761,7 +5819,7 @@ function binaryStarBodies(): Body[] {
   return atRest([
     {
       id: 'primary',
-      name: 'Primary',
+      name: 'Big star',
       x: 0.5 - (r * m2) / total,
       y: 0.5,
       vx: 0,
@@ -5769,10 +5827,11 @@ function binaryStarBodies(): Body[] {
       mass: m1,
       core: 0.03,
       color: '#ffd54f',
+      appearance: 'gravity-star',
     },
     {
       id: 'companion',
-      name: 'Companion',
+      name: 'Small star',
       x: 0.5 + (r * m1) / total,
       y: 0.5,
       vx: 0,
@@ -5780,6 +5839,7 @@ function binaryStarBodies(): Body[] {
       mass: m2,
       core: 0.025,
       color: '#ff8a65',
+      appearance: 'gravity-star',
     },
   ]);
 }
@@ -5795,6 +5855,7 @@ function gravityBodyField(body: Body): FieldObjectDefinition {
     kind: 'field',
     gain: body.mass,
     offset: 0,
+    ...(body.appearance && { appearance: body.appearance }),
     color: body.color,
     producer: { kind: 'influence', formula: 'well', softness: 1 },
   };
@@ -5843,9 +5904,6 @@ function gravityRecipe(
       bodies.map((body) => ({
         ...gravityBodyField(body),
         ...(options.domain && { domain: options.domain }),
-        ...(id === 'gravity-solar-system' && {
-          appearance: body.id === 'sun' ? 'gravity-star' : 'gravity-planet',
-        }),
       })),
       { kind: 'scalar', method: 'sum', units: 'dimensionless', gain: 1, offset: 0 },
     ),
@@ -5883,7 +5941,7 @@ function gravityRecipe(
         document: {
           ...scene.document,
           callouts: [
-            { id: 'earth-core', text: 'Earth · contact core', anchor: { kind: 'object', object: 'earth' } },
+            { id: 'earth', text: 'Earth', anchor: { kind: 'object', object: 'earth' } },
             {
               id: 'scale-note',
               text: 'Not to scale',
@@ -5931,7 +5989,7 @@ export function createGravityScene(id: GravitySceneId, seed = 17): FieldScene {
       const sun = 1;
       const planets = solarPlanets.map((planet, index) =>
         keplerBody(
-          { id: planet.name.toLowerCase(), ...planet },
+          { id: planet.name.toLowerCase(), ...planet, appearance: 'gravity-planet' },
           sun,
           planet.a,
           planet.e,
@@ -5944,7 +6002,18 @@ export function createGravityScene(id: GravitySceneId, seed = 17): FieldScene {
         seed,
         'Solar system',
         atRest([
-          { id: 'sun', name: 'Sun', x: 0.5, y: 0.5, vx: 0, vy: 0, mass: sun, core: 0.03, color: star },
+          {
+            id: 'sun',
+            name: 'Sun',
+            x: 0.5,
+            y: 0.5,
+            vx: 0,
+            vy: 0,
+            mass: sun,
+            core: 0.03,
+            color: star,
+            appearance: 'gravity-star',
+          },
           ...planets,
         ]),
         0.5,
@@ -5952,12 +6021,21 @@ export function createGravityScene(id: GravitySceneId, seed = 17): FieldScene {
       );
     }
     case 'gravity-binary-stars': {
-      return gravityRecipe(id, seed, 'Binary stars', binaryStarBodies(), 0.6, {
-        count: 500,
-        lifetime: 10,
-        tail: 80,
-        opacity: 0.35,
-      });
+      return gravityRecipe(
+        id,
+        seed,
+        'Binary stars',
+        binaryStarBodies(),
+        0.6,
+        { count: 500, lifetime: 10, tail: 80, opacity: 0.35, hidden: true },
+        // Only the stars and the paths they take: a lap is a little longer than what the trails keep.
+        {
+          look: {
+            layers: { field: { hidden: true }, trails: { seconds: 4, opacity: 0.8 } },
+            frame: { orbitPaths: true },
+          },
+        },
+      );
     }
     case 'gravity-two-galaxies':
       // Two mass-one cores with their own rings of stars pass close by and pull a bridge and tails out of one another.
@@ -5969,7 +6047,7 @@ export function createGravityScene(id: GravitySceneId, seed = 17): FieldScene {
         [
           {
             id: 'galaxy-a',
-            name: 'Galaxy A core',
+            name: 'Left galaxy',
             x: 0.22,
             y: 0.39,
             vx: 0.13,
@@ -5977,10 +6055,11 @@ export function createGravityScene(id: GravitySceneId, seed = 17): FieldScene {
             mass: 1,
             core: 0.02,
             color: star,
+            appearance: 'gravity-star',
           },
           {
             id: 'galaxy-b',
-            name: 'Galaxy B core',
+            name: 'Right galaxy',
             x: 0.78,
             y: 0.61,
             vx: -0.13,
@@ -5988,6 +6067,7 @@ export function createGravityScene(id: GravitySceneId, seed = 17): FieldScene {
             mass: 1,
             core: 0.02,
             color: '#64b5f6',
+            appearance: 'gravity-star',
           },
         ],
         2.5,
@@ -5996,10 +6076,13 @@ export function createGravityScene(id: GravitySceneId, seed = 17): FieldScene {
           birth: { kind: 'orbit', sense: 1 },
           start: 'sources',
           sourceRing: { inner: 0.08, outer: 0.15 },
-          count: 500,
+          // Points of light, each with a tail too short to draw its orbit.
+          count: 1600,
           lifetime: 25,
-          tail: 120,
-          opacity: 0.35,
+          tail: 5,
+          width: 2,
+          opacity: 1,
+          color: '#dfe9ff',
         },
         // Heavier or lighter ones fly farther than the picture is wide: no wall near it throws them back.
         { domain: { x: 0.5, y: 0.5, size: 8, rotation: 0 } },
@@ -6021,6 +6104,7 @@ export function createGravityScene(id: GravitySceneId, seed = 17): FieldScene {
         mass,
         core: figureEightCore,
         color,
+        appearance: 'gravity-star',
       });
       return gravityRecipe(
         id,
@@ -6059,6 +6143,7 @@ export function createGravityScene(id: GravitySceneId, seed = 17): FieldScene {
             core: 0.03,
             color: star,
             still: true,
+            appearance: 'gravity-star',
           },
         ],
         1,
@@ -6255,27 +6340,27 @@ const sandboxStarMass = 5;
 export function createSpinScene(id: SpinSceneId, seed = 17): FieldScene {
   switch (id) {
     case 'spin-curie': {
-      // T = 3.4 - 2.4 w with w from 0 (hot) to 1 (cold) and back: it crosses the Curie point twice a period, starting
-      // hot (phase -π/2).
-      const cooling = sweepGroup('cooling', 'Cooling', -Math.PI / 2, 1, 0);
-      return spinScene(id, seed, 'ising', 'Ising grid', { temperature: 3.4, sweeps: 120 }, [
-        { role: 'temperature', object: cooling, mapping: { scale: -2.4 } },
+      // All atoms start pointing one way: warmed from there, the pull follows Onsager's curve down to nothing at 2.269.
+      // From a random start it would be nothing at any temperature, since the two camps cancel.
+      const start = mediumGroup('start', 'All up at the start', [
+        strip('start-strip', 'Start', -3, 4, -3, 4),
+      ]);
+      return spinScene(id, seed, 'ising', 'Ising grid', { temperature: 2, sweeps: 120 }, [
+        { role: 'initial', object: start, mapping: { level: 0 } },
       ]);
     }
-    case 'spin-hysteresis': {
-      // h = 0.6 (2 w - 1) swings between ±0.6 at T = 1.9, below the Curie point at 2.269: nucleation is quick enough for
-      // the magnet to follow, late.
-      const sweep = sweepGroup('sweep', 'Field sweep', 0, 2, -0.5);
+    case 'spin-hysteresis':
+      // At T = 1.9, below the Curie point at 2.269, the magnet flips at a push of about 0.2 within a few seconds.
       return spinScene(id, seed, 'ising', 'Ising grid', { temperature: 1.9, sweeps: 120 }, [
-        { role: 'field', object: sweep, mapping: { scale: 0.6 } },
+        { role: 'field', object: swing(), mapping: { scale: 0 } },
       ]);
-    }
     case 'spin-kt': {
-      // A temperature ramp from 0.3 at x = 0.5 to 1.5 at the right edge, the depth inside a strip times 2.4, crosses
-      // the transition at 0.89 about x = 0.87.
-      const hot = mediumGroup('ramp', 'Temperature ramp', [strip('ramp-strip', 'Ramp', 0.5, 1.5, -0.3, 1.3)]);
+      // The temperature rises evenly from 0.3 at the left edge to 1.5 at the right one, by the depth inside a strip that
+      // starts at the left edge, and crosses the transition at 0.89 in the middle.
+      const left = 0.5 - spinExtent.width / 2,
+        ramp = mediumGroup('ramp', 'Temperature ramp', [strip('ramp-strip', 'Ramp', left, left + 5, -2, 3)]);
       return spinScene(id, seed, 'xy', 'XY grid', { temperature: 0.3, sweeps: 120 }, [
-        { role: 'temperature', object: hot, mapping: { scale: 2.4 } },
+        { role: 'temperature', object: ramp, mapping: { scale: 1.2 / spinExtent.width } },
       ]);
     }
   }
@@ -6283,7 +6368,7 @@ export function createSpinScene(id: SpinSceneId, seed = 17): FieldScene {
 
 /**
  * A Poisson scene (fx-tcgex): the grid and its conductor and ground groups as siblings under the scene root,
- * the view on the potential in `bounds` with its equipotentials drawn.
+ * the view on the potential in `bounds` with its equipotentials drawn, or on the strength of what is `shown`.
  */
 function poissonScene(
   id: 'grid-poisson-capacitor' | PoissonExampleSceneId,
@@ -6292,7 +6377,7 @@ function poissonScene(
   grid: Partial<GridDefinition>,
   media: readonly GridMedium[],
   bounds: Readonly<{ min: number; max: number }>,
-  vectorOutput?: 'field' | 'flux',
+  shown?: PoissonShown,
 ): FieldScene {
   validateSeed(seed);
   const object: FieldObjectDefinition = {
@@ -6302,6 +6387,8 @@ function poissonScene(
     kind: 'grid',
     grid: {
       ...defaultGridDefinition('poisson'),
+      extent: wide,
+      edges: 'reflect',
       size: 256,
       ...grid,
       inputs: Object.fromEntries(
@@ -6309,34 +6396,45 @@ function poissonScene(
       ),
     },
   };
-  const look = vectorOutput
-    ? patchLook(flowLook(false), {
-        layers: {
-          contours: {
-            quantity: { from: 'subject-object', output: 'value' },
-            threshold: { hidden: true },
-            levels: { count: 14, colored: false },
-          },
-        },
-      })
-    : recommendedFieldLook(id);
   return sceneRecipe(
     id,
     seed,
     [object, ...media.map(({ medium }) => medium)],
     null,
     viewQuantities(
-      vectorOutput
-        ? { object: object.id, kind: 'vector', output: 'named', name: vectorOutput }
+      shown
+        ? { object: object.id, kind: 'vector', output: 'named', name: shown.output }
         : { object: object.id, output: 'value' },
       { ...defaultScalarPolicy(), bounds: { ...bounds } },
     ),
     [],
-    patchLook(look, {
-      scale: { palette: 'berlin' },
-      layers: { contours: { threshold: { hidden: true }, levels: { count: 14, colored: false } } },
-    }),
+    shown
+      ? poissonStrengthLook(shown)
+      : patchLook(recommendedFieldLook(id), {
+          layers: { contours: { threshold: { hidden: true }, levels: { count: 14, colored: false } } },
+        }),
   );
+}
+
+/** Opens on how strong the field or the current is, with streaks along it that end where next to none is left. */
+function poissonStrengthLook({ output, streaks }: PoissonShown): Look {
+  const vector = { from: 'subject-object', output: 'named', name: output, kind: 'vector' } as const;
+  const strength: QuantityRef = { ...vector, derive: [{ op: 'magnitude' }] };
+  return {
+    layers: [
+      { kind: 'field', quantity: strength, draw: 'palette' },
+      {
+        kind: 'ribbons',
+        quantity: vector,
+        coloring: 'single',
+        ...(streaks === undefined
+          ? { follow: 'even', count: 1000 }
+          : { follow: 'capped', strength: streaks, count: 700, color: '#cfe3ff' }),
+      },
+    ],
+    scales: [{ quantity: strength, palette: output === 'field' ? 'magma' : 'viridis', colorRange: 'field' }],
+    frame: { objects: 'skins', readout: true },
+  };
 }
 
 export function createPoissonScene(
@@ -6366,7 +6464,7 @@ export function createPoissonScene(
         id,
         seed,
         'Poisson grid',
-        { edges: 'reflect' },
+        {},
         [
           { role: 'conductor', medium: live, mapping: { level: 0, held: 1 } },
           { role: 'ground', medium: ground, mapping: { level: 0 } },
@@ -6433,15 +6531,7 @@ export function createPoissonScene(
           medium: input.source,
           mapping: input.input.mapping,
         }));
-      return poissonScene(
-        id,
-        seed,
-        metadata.name,
-        { edges: 'reflect' },
-        media,
-        definition.bounds,
-        definition.view,
-      );
+      return poissonScene(id, seed, metadata.name, {}, media, definition.bounds, definition.shown);
     }
   }
 }
@@ -6517,11 +6607,13 @@ function createBuiltScene(
     | StringsSceneId
     | HeatPumpSceneId
     | SandSceneId
+    | PistonSceneId
     | GlassSceneId
     | WineSceneId
     | PlasticSceneId
     | BuildingSceneId
-    | FaultSceneId,
+    | FaultSceneId
+    | MachineRoomSceneId,
   seed: number,
 ): FieldScene {
   validateSeed(seed);
@@ -6538,17 +6630,21 @@ function createBuiltScene(
               ? heatPumpSceneParts(id)
               : id === 'sand-chains'
                 ? sandSceneParts(id)
-                : id === 'glass-tension'
-                  ? glassSceneParts(id)
-                  : id === 'wine-glass'
-                    ? wineSceneParts(id)
-                    : id === 'force-lab'
-                      ? plasticSceneParts(id)
-                      : id === 'building-fall'
-                        ? buildingSceneParts(id)
-                        : id === 'quake-fault'
-                          ? faultSceneParts(id)
-                          : citySceneParts(id);
+                : id === 'piston-boiling'
+                  ? pistonSceneParts(id)
+                  : id === 'glass-tension'
+                    ? glassSceneParts(id)
+                    : id === 'wine-glass'
+                      ? wineSceneParts(id)
+                      : id === 'force-lab'
+                        ? plasticSceneParts(id)
+                        : id === 'building-fall'
+                          ? buildingSceneParts(id)
+                          : id === 'quake-fault'
+                            ? faultSceneParts(id)
+                            : id === 'house-two-machines'
+                              ? machineRoomSceneParts(id)
+                              : citySceneParts(id);
   const { grid, look } = parts;
   const scene = sceneRecipe(
     id,
@@ -6571,11 +6667,13 @@ function createBuiltScene(
     'city-ground': { x: 0.43, y: 0.555, zoom: 1.75 },
     'city-quake': { x: 0.49, y: 0.59, zoom: 1.65 },
     'sand-chains': { x: 0.5, y: 0.5, zoom: 1.5 },
+    'piston-boiling': { x: 0.5, y: 0.5, zoom: 0.77 },
     'glass-tension': { x: 0.5, y: 0.5, zoom: 2.15 },
     'wine-glass': { x: 0.5, y: 0.5, zoom: 1.6 },
     'force-lab': { x: 0.5, y: 0.5, zoom: 1.5 },
     'building-fall': { x: 0.5, y: 0.5, zoom: 3.3 },
     'quake-fault': { x: 0.5, y: 0.5, zoom: 2.5 },
+    'house-two-machines': { x: 0.5, y: 0.5, zoom: 1.6 },
   }[id];
   const placed = { ...scene, workspace: { ...scene.workspace, camera } };
   return id === 'building-fall' ? inTheRound(placed) : placed;
@@ -6853,8 +6951,10 @@ function authoredFieldScene(id: FieldSceneId, seed: number): FieldScene {
     case 'force-lab':
     case 'building-fall':
     case 'quake-fault':
+    case 'house-two-machines':
     case 'fridge-cycle':
     case 'sand-chains':
+    case 'piston-boiling':
       return createBuiltScene(id, seed);
     case 'grid-lbm-stirring-rod':
       return createVesselScene(id, seed);

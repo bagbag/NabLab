@@ -26,7 +26,12 @@ export type OpticalTwoBitAdderFixture = Readonly<{
 const stageId = (name: StageName, original: string) => `${name.toLowerCase()}-${original}`;
 const child = (group: FieldGroupDefinition, id: string) => group.children.find((object) => object.id === id);
 
-export function opticalTwoBitStageAssembly(fixture: OpticalHalfAdderFixture, name: StageName) {
+/** One stage with its two inputs on or off. The stages lie in one place, so their inputs are named by the controls alone. */
+export function opticalTwoBitStageAssembly(
+  fixture: OpticalHalfAdderFixture,
+  name: StageName,
+  lit: readonly [boolean, boolean],
+) {
   const ids = new Map<string, string>();
   function collect(node: FieldObjectDefinition) {
     if (node.id === fixture.guide.id) {
@@ -46,7 +51,20 @@ export function opticalTwoBitStageAssembly(fixture: OpticalHalfAdderFixture, nam
       name: `${name} optical stage`,
       children: stage.children
         .filter(({ id }) => id !== fixture.guide.id)
-        .map((node) => (node.kind === 'grid' ? { ...node, name: `${name} Wave grid` } : node)),
+        .map((node) =>
+          node.kind === 'grid'
+            ? { ...node, name: `${name} Wave grid` }
+            : node.kind === 'group'
+              ? {
+                  ...node,
+                  children: node.children.map((input, index) => ({
+                    ...input,
+                    enabled: lit[index],
+                    appearance: undefined,
+                  })),
+                }
+              : node,
+        ),
     },
   };
 }

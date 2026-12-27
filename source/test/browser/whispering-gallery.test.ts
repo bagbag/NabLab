@@ -126,7 +126,7 @@ test('the desktop gallery waits for its pulse, sends it again after a setting th
       highest = () => controller.getQuantityControls(0, wave)?.statistics.max ?? 0;
     await expect.poll(time).toBeGreaterThan(3);
     expect(highest()).toBe(0);
-    await page.getByRole('button', { name: 'Send a pulse', exact: true }).click();
+    await page.getByRole('button', { name: 'Send a wave', exact: true }).click();
     await expect.poll(highest, { timeout: 5_000 }).toBeGreaterThan(0.08);
     controller.handle({ kind: 'restart-time', mode: 'keep' });
     await expect.poll(time, { interval: 20 }).toBeLessThan(1.5);

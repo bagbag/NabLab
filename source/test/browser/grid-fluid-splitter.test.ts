@@ -156,7 +156,7 @@ test('the Scene picker opens Smoke splitter and one gate drag switches and clear
     .toMatchObject({ id: 'grid-fluid-splitter' });
   await expect
     .poll(() => host!.textContent)
-    .toContain('Drag the gate across the fork to send the smoke the other way. Drag the smoke to stir it.');
+    .toContain('Drag the gate across to send the smoke the other way, or stir it.');
   playback(controller, false);
   await applied(controller);
   await runFor(controller, 3);

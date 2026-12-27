@@ -625,6 +625,17 @@ export const sourceFormulas: {
         return (0.02 * w) / softness;
       },
     },
+    {
+      id: 'charge',
+      name: 'Point charge',
+      // The potential 1/r of a unit charge by the Coulomb pull's own law: a mass well upside down, softened alike.
+      supportsSoftness: true,
+      outputBounds: { min: 0, max: Infinity },
+      evaluate: (x, y, t, softness) => {
+        well ??= sourceFormulas.find(({ id }) => id === 'well')!.evaluate;
+        return -well(x, y, t, softness);
+      },
+    },
   ] satisfies {
     id: string;
     name: string;
@@ -646,6 +657,8 @@ export const sourceFormulas: {
     max: ('outputBounds' in shape ? shape.outputBounds?.max : undefined) ?? 1,
   }),
 }));
+
+let well: Formula | undefined;
 
 export const phaseEvaluators = new Map<string, PhaseEvaluator>();
 for (const preset of sourceFormulas) {
@@ -1618,9 +1631,9 @@ export function advanceSourceTargets<T extends MotionActor>(
  * well's formula inlines it, so the drawn potential and the masses' pull are one law (fx-pj263). */
 export const gravityConstant = 0.02;
 
-/** Factor on a formula's value: the mass well's coordinates are in source sizes, its potential per world distance. */
+/** Factor on a formula's value: a mass well's or charge's coordinates are in source sizes, its potential per world distance. */
 export function influenceSizeGain(formula: string, size: number): number {
-  return formula === 'well' ? 1 / size : 1;
+  return formula === 'well' || formula === 'charge' ? 1 / size : 1;
 }
 
 /** Pull of a unit mass at distance r, as g in a = g·offset: 1/r³ beyond the core h, the Gadget-2 cubic spline

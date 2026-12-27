@@ -11,6 +11,8 @@ const press =
         .dispatchEvent('click');
     }
   };
+/** A button in the picture, by its name. */
+const pressIn = (name) => (page) => page.locator(`.room-press[aria-label="${name}"]`).dispatchEvent('click');
 /** A click on the picture, from its left and top edge as a share of its size. */
 const click = (x, y) => (page) =>
   page.mouse.click(page.viewportSize().width * x, page.viewportSize().height * y);
@@ -24,6 +26,21 @@ const pressSand = async (page) => {
   await page.mouse.move(x + 0.5 * width, y + 0.6 * height, { steps: 20 });
   await page.waitForTimeout(1500);
   await page.mouse.up();
+};
+
+/** A wall with a gap, from top to bottom across the waves. */
+const paintWall = async (page) => {
+  await page.keyboard.press('k');
+  for (const [from, to] of [
+    [0.02, 0.4],
+    [0.6, 0.98],
+  ]) {
+    await page.mouse.move(page.viewportSize().width * 0.5, page.viewportSize().height * from);
+    await page.mouse.down();
+    await page.mouse.move(page.viewportSize().width * 0.5, page.viewportSize().height * to, { steps: 20 });
+    await page.mouse.up();
+  }
+  await page.keyboard.press('h');
 };
 
 /** A blow hard enough for the toughened pane. */
@@ -90,8 +107,6 @@ export const starts = {
   'grid-photonic-crystal-pass': press('Send a pulse'),
   'grid-photonic-crystal-stop': press('Send a pulse'),
   'grid-photonic-crystal-bend': press('Send a pulse'),
-  'grid-whispering-gallery': press('Send a pulse'),
-  'grid-optical-half-adder': press('Input A'),
   'grid-optical-two-bit-adder': press('Input A0', 'Input B0'),
   'quake-fault': press('Push'),
   'wine-glass': singLoud,
@@ -103,6 +118,11 @@ export const starts = {
     await page.waitForTimeout(250);
     await page.mouse.up();
   },
+  'quantum-hits': press('Send a particle'),
+  'grid-whispering-gallery': press('Send a wave'),
+  'grid-optical-half-adder': press('Input B'),
+  'grid-paint-wall': paintWall,
+  'house-two-machines': pressIn('Air conditioner'),
 };
 
 /** What stands over the picture and is not part of the scene: gauges, notices, handles and the way back. */
@@ -120,8 +140,13 @@ export const overlays = [
   '.city-standing',
   '.fault-side',
   '.flyby-instrument',
+  '.electron-screen',
+  '.magnet-chart',
   '.pump',
+  '.room-machines',
   '.push-gauge',
+  '.piston-grip',
+  '.piston-board',
   '.sand-load',
   '.sand-grip',
   '.scene-reading',

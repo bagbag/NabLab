@@ -10,6 +10,14 @@ struct Crystal {
   shape: GridShape,
   a: vec4f, // atom size in cells, slice in τ, friction in 1/τ, bath temperature
   b: vec4f, // start (0 spread, 1 one crystal)
+  fill: u32,
+  // The piston's alone (grid-piston.wgsl), in atom sizes and τ: where it stood before this advance, what it goes in a slice,
+  // its speed outward, the steps of the advance, and where it stands after it.
+  from_: f32,
+  go: f32,
+  speed: f32,
+  steps: f32,
+  length: f32,
 }
 // A poke per item: centre in cells, radius in cells, a seed.
 struct GridPokes {

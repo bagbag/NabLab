@@ -114,11 +114,15 @@ Wi-Fi, wave patterns, water, and quantum and gravity.
   - Motion settings: collision off, bounce or merge (fx-80s96); release Stop, Throw (default) or Slingshot
     (fx-oi6xf); a velocity arrow sets the starting velocity, saved with the scene (fx-b4e7k). Both built in
     fx-8p79r, below.
+  - Cyclotron: with Mass left at its default, a charge circles at the radius v/(Force strength·|Bz|), whatever
+    its charge strength, as the default mass equals that strength; positive ones turn clockwise.
   - Charge merging uses signed Coulomb Merge with linear damping off: after the opposite charges merge, the
-    remaining positive charges continue under their mutual repulsion. Falling wells uses Gravity Bounce with
-    restitution 0.99 and linear damping off; its authored five-body trace stays within the scene frame and is
-    still moving at 120 scene seconds. Contact restitution dissipates a small amount of energy on each bounce;
-    this is not the fully elastic solver regression case below.
+    remaining positive charges continue under their mutual repulsion. Its charges, like those of the other
+    charge scenes, are `charge` sources: the mass well upside down, so the picture and the Coulomb pull have
+    one law. Falling wells uses Gravity Bounce with restitution 0.99 and linear damping off; its authored
+    five-body trace stays within the scene frame and is still moving at 120 scene seconds. Contact restitution
+    dissipates a small amount of energy on each bounce; this is not the fully elastic solver regression case
+    below.
   - Built (fx-r9c): G = 0.02 in world units (`gravityConstant`; a strength-1 mass holds a radius-0.25 circular
     orbit at about 5.5 s a turn), shared by the Mass well formula and the pull, so the well draws -G·m/d and
     Fall ribbons at strength 1 feel the masses' pull (fx-pj263). The well's coordinates are in source sizes,
@@ -185,28 +189,31 @@ Wi-Fi, wave patterns, water, and quantum and gravity.
   - Gravity scenes (fx-ism2l; `createGravityScene` in model/field-scenes.ts): each scene is one sum group of
     mass wells (softness 1, so size is the core) under Gravity, since pair forces act only between siblings,
     drawn as potential fields, usually on Berlin with fixed symmetric bounds (wells glow blue out of a black
-    zero); Tidal breakup, Slingshot and Lagrange points use Frost. Markers are on and Fall ribbons use
-    strength 1. Bound orbital systems start with zero total momentum so they stay in view. Trojans and the
-    probe are massless test particles. Distances and masses read well, not to scale. Built: Solar system (Sun
-    1, planets of 1e-5 to 1e-4 at 0.075 to 0.43; planets 4 to 10 times heavier crossed orbits within two
-    minutes, as these spacings are tighter than the real ones), Binary stars (1 and 0.6, a = 0.26, e = 0.4),
-    Figure-eight (Chenciner–Montgomery at 0.3 world per unit, masses 2, core 0.5% of the figure, a lap in 5.2
-    s), Slingshot and Lagrange points (both below) and the Gravity sandbox (one Still star of 5, fx-44mu6).
-    Tidal breakup (fx-09xr9; `source/model/tide.ts`) is a moon of 19 bouncing pieces (0.018 in all) on a round
-    orbit, turning with it, round a Still planet of 1. The drawn ring is the gravel limit R (3M/m)^(1/3) =
-    0.234, R the moon's radius: on the scene's own steps a moon let go at 0.85 of it is in lumps of under 10
-    pieces after 10 s and one at 1.15 keeps all 19, for a planet of 1 and of 2 (`source/test/tide.test.ts`).
-    Pieces do not collide with the planet and pass behind it. A click starts the moon there. Two galaxies adds
-    equal-mass cores that pass close by and stay bound, so they meet again every 15 s or so; their motion box
-    is 8 wide, or a wall no one sees would throw them back in space; the two source rings span 0.08–0.15 world
-    units, inherit each core's velocity, and live 25 s so their 2 s trails cross the encounter. Tests
-    (`source/test/gravity-scenes.test.ts`, each over a 120 s visit on the real step): the figure-eight returns
-    within 0.0074 world of its start after every lap (bound 0.02, also at 60 slices a second); the binary
-    keeps its energy within 1e-4 and its separation within 0.156 to 0.364; Trojans hold 60° and the swinging
-    ones stay within 38° to 85° of the planet; planets keep within 2% below and 55% above their starting
-    distance; a mass of 1 thrown at 0.4 or 0.7 a second beside the sandbox star orbits without reaching a
-    wall. Two galaxies (fx-qab94) follow once ribbons can be born in rings that move with each core (fx-a0u4b,
-    fx-bfkm0).
+    zero); Tidal breakup, Slingshot and Lagrange points use Frost. Binary stars opens on its paths, with the
+    potential and the Fall ribbons hidden. Stars and planets carry their skins and Fall ribbons use strength
+    1. Bound orbital systems start with zero total momentum so they stay in view. Trojans and the probe are
+       massless test particles. Distances and masses read well, not to scale. Built: Solar system (Sun 1,
+       planets of 1e-5 to 1e-4 at 0.075 to 0.43; planets 4 to 10 times heavier crossed orbits within two
+       minutes, as these spacings are tighter than the real ones), Binary stars (1 and 0.6, a = 0.26, e =
+       0.4), Figure-eight (Chenciner–Montgomery at 0.3 world per unit, masses 2, core 0.5% of the figure, a
+       lap in 5.2 s), Slingshot and Lagrange points (both below) and the Gravity sandbox (one Still star of 5,
+       fx-44mu6; a click adds a planet of 0.1 on a round orbit, `dropPlanet` in
+       `source/model/gravity-orbit.ts`, at most 12). Tidal breakup (fx-09xr9; `source/model/tide.ts`) is a
+       moon of 19 bouncing pieces (0.018 in all) on a round orbit, turning with it, round a Still planet of 1.
+       The drawn ring is the gravel limit R (3M/m)^(1/3) = 0.234, R the moon's radius: on the scene's own
+       steps a moon let go at 0.85 of it is in lumps of under 10 pieces after 10 s and one at 1.15 keeps all
+       19, for a planet of 1 and of 2 (`source/test/tide.test.ts`). Pieces do not collide with the planet and
+       pass behind it. A click starts the moon there. Two galaxies adds equal-mass cores that pass close by
+       and stay bound, so they meet again every 15 s or so; their motion box is 8 wide, or a wall no one sees
+       would throw them back in space; the two source rings span 0.08–0.15 world units, inherit each core's
+       velocity, and live 25 s across the encounter, drawn as points of light with short tails. Tests
+       (`source/test/gravity-scenes.test.ts`, each over a 120 s visit on the real step): the figure-eight
+       returns within 0.0074 world of its start after every lap (bound 0.02, also at 60 slices a second); the
+       binary keeps its energy within 1e-4 and its separation within 0.156 to 0.364; Trojans hold 60° and the
+       swinging ones stay within 38° to 85° of the planet; planets keep within 2% below and 55% above their
+       starting distance; a mass of 1 thrown at 0.4 or 0.7 a second beside the sandbox star orbits without
+       reaching a wall. Two galaxies (fx-qab94) follow once ribbons can be born in rings that move with each
+       core (fx-a0u4b, fx-bfkm0).
   - Slingshot (`source/model/flyby.ts`): a massless probe crosses behind a planet to Jupiter's scale (mass
     0.3, 0.15 world/s for 13.07 km/s, core at Jupiter's radius) on a 4.8 s lap that keeps the exit in the
     picture. It is never bound, so the pass has a true before and after: equally far from the planet, the
@@ -615,6 +622,11 @@ value. There is no registry, plugin or general framework.
     per cell, a different ratio of barrier to energy, so it is a different experiment, not a figure to match.
   - Flux: the params `flux`, `solenoidX`, `solenoidY` put an Aharonov-Bohm branch cut into H (below,
     fx-sdgox).
+  - What got through a barrier and what came back (`runtime/tunnel-gauge.ts`) is summed from the published ψ
+    on either side, plus the current out of the grid's open edges since the start; before the barrier the
+    current parts what comes from what returns. Shown for an upright barrier in the way of the packet. In the
+    scene 8.4% get through: the strip's first cell is half as high, so more passes than the 9 full cells above
+    (`source/test/tunnel-gauge.test.ts`).
   - Scenes (`quantum-tunnel`, `quantum-double-slit`, `quantum-trap`) show the phase and density view of ψ. The
     trap is a Gaussian-blob influence well, harmonic near its bottom (a shape field is linear in depth).
   - <a id="quantum-average"></a>**Average density (fx-gouyx, ruling fx-fye1u; built).** The row publishes the
@@ -625,13 +637,14 @@ value. There is no registry, plugin or general framework.
     seconds, default 10; ninth solver float, packed before the screen's column). Published after the hits
     (word 3·nodes). Scene `quantum-scars` (Stadium scars): a stadium of straight walls 0.4 long and radius
     0.25 (the walls role is a cut group, a box minus a capsule), a packet (k = 100, σ 0.05) launched straight
-    down the middle, the bouncing-ball orbit, τ = 15 s, the view on the average density; the packet's wave
-    spreads across the section but the average gathers in a vertical stripe with bounce fringes. Measured
-    (Chromium and Firefox alike, 256 cells, time step 0.9): after 30 s the average along the orbit (x = 0.5)
-    is 2.9 times the stadium's mean (0.101 against 0.0345); the EMA of a constant density reaches 1 − 1/e
-    after τ and 1 at 20 τ. Tests: the scene in `source/test/browser/grid-scenes.test.ts`, the EMA in
-    `source/test/browser/grid-quantum.test.ts`. A bow-tie orbit (unstable) is not launched. Saved quantum
-    grids from before the param fail the exact-key check.
+    down the middle, the bouncing-ball orbit, τ = 15 s, opening on the moving wave with an Average density
+    view on the card; the wave spreads across the section but the average gathers in a vertical stripe with
+    bounce fringes. Measured (Chromium and Firefox alike, 256 cells, time step 0.9): after 30 s the average
+    along the orbit (x = 0.5) is 2.9 times the stadium's mean (0.101 against 0.0345); the EMA of a constant
+    density reaches 1 − 1/e after τ and 1 at 20 τ. Tests: the scene in
+    `source/test/browser/grid-scenes.test.ts`, the EMA in `source/test/browser/grid-quantum.test.ts`. A
+    bow-tie orbit (unstable) is not launched. Saved quantum grids from before the param fail the exact-key
+    check.
   - <a id="quantum-screen"></a>**Detector screen (fx-htpl1, ruling fx-4pb8p; built).** Every quantum grid has
     a screen at the param `screenX` (a fraction of the extent) and publishes the scalar `hits`. The
     accumulator (`planes: 3`: average density; hits; arrival) gets, in `quantum_step`, ∫ Re(ψ_n\*ψ_n+1) dt at
@@ -642,23 +655,27 @@ value. There is no registry, plugin or general framework.
     inverse cumulative sampling (negative ripple left out, a seeded stream restarted by Restart) and queues a
     hit poke item: a negative width marks it, and `quantum_poke` adds a Gaussian dot of σ one cell at (screen,
     row) to the hits plane and clears the arrival plane. One launch makes one hit; with `fireRepeatedly` (0 or
-    1, from 0.5 up) the hit also queues the next packet at the params' centre. Hits are running state: they
-    resample with the grid (a refine scales a dot's cells, not its place), survive edits and clear on Restart,
-    never saved. A packet that never settles on the screen (a bound state) makes no hit. Scene `quantum-hits`
-    (Double slit one particle at a time): the double slit's packet and wall with the screen at 0.9 and Fire
-    repeatedly on, view A the wave function and view B the dots; the two cannot share a view, the view kinds
-    having no sum of an amplitude's density and a scalar (fx-xguxw, user, r44: a summed view of both outputs
-    of the grid child is added, so one view shows the wave and the hits). Measured (Chromium and Firefox
-    alike): 10 launches make 10 dots; 300 dots (2144 scene seconds at 128 cells, about 7 s a packet) correlate
-    0.878 with one packet's arrival density over 16 row bins (0.879 at time step 0.5); tests in
-    `source/test/browser/grid-quantum.test.ts` and `source/test/quantum-detector.test.ts`, at the scene's
-    default time step 0.9. Launches used to grow an unstable mode at 0.9 (fx-p159h: norm 7.7e2 after 50, 1.5e6
-    after 75, 9e10 after 100 launches 3 s apart, against 7.43e2 flat at 0.5): the start passes rebuilt the
-    whole previous level by the second-order Taylor step at every poke batch, a gain sqrt(1 + θ⁴/4) per poke
-    for a mode at θ = dt·E (1.08 at 0.9, 1.008 at 0.5). Now a poke batch adds the Taylor step of its own
-    packets to the previous level the leapfrog made (see the Quantum solver row above); the test holds the
-    norm after 75 launches at 0.9 within 10% of 0.5's. Saved grid definitions from before the two params fail
-    the exact-key check.
+    1, from 0.5 up) the hit also queues the next packet at the params' centre. `createElectronScreen` in the
+    same file holds the watch, the list of hits and what the scene's buttons ask for. Hits are running state:
+    they resample with the grid (a refine scales a dot's cells, not its place), survive edits and clear on
+    Restart, never saved. A packet that never settles on the screen (a bound state) makes no hit. Scene
+    `quantum-hits` (Double slit one particle at a time): the double slit's packet and wall with the screen at
+    0.9, waiting for the first particle. One view shows both: the wave in the grid, and the hits as dots on a
+    screen turned to face the user, drawn beside the detector (`app/screen-instrument.tsx`) from the adapter's
+    list. No scalar sum of the wave's density and the hits is needed for that, and the wave keeps its phase
+    colours. Send a particle flies one packet and makes one hit; 100 more draws 100 rows from the wave that
+    arrived last, since every packet is sent the same way, and sends one first if none has arrived. After an
+    edit of the grid or its wall the next wave comes first. The dots of the hits plane follow in batches while
+    no packet is near the screen. Measured (Chromium and Firefox alike): 10 launches make 10 dots; 300 dots
+    (2144 scene seconds at 128 cells, about 7 s a packet) correlate 0.878 with one packet's arrival density
+    over 16 row bins (0.879 at time step 0.5); tests in `source/test/browser/grid-quantum.test.ts` and
+    `source/test/quantum-detector.test.ts`, at the scene's default time step 0.9. Launches used to grow an
+    unstable mode at 0.9 (fx-p159h: norm 7.7e2 after 50, 1.5e6 after 75, 9e10 after 100 launches 3 s apart,
+    against 7.43e2 flat at 0.5): the start passes rebuilt the whole previous level by the second-order Taylor
+    step at every poke batch, a gain sqrt(1 + θ⁴/4) per poke for a mode at θ = dt·E (1.08 at 0.9, 1.008 at
+    0.5). Now a poke batch adds the Taylor step of its own packets to the previous level the leapfrog made
+    (see the Quantum solver row above); the test holds the norm after 75 launches at 0.9 within 10% of 0.5's.
+    Saved grid definitions from before the two params fail the exact-key check.
   - <a id="quantum-flux"></a>**Aharonov-Bohm flux (design fx-4vglz, ruling fx-01p4k; built fx-sdgox; scheme
     ruled by fx-6q21a: B, the complex leapfrog, for every quantum grid, flux or not; the step itself
     fx-mtg5x).** Params `flux` (flux quanta, -3 to 3, default 0, the shipped step) and `solenoidX`,
@@ -686,10 +703,11 @@ value. There is no registry, plugin or general framework.
       column, cut row; `runtime/grid-webgpu.ts` `paramBytes`), which every grid row binds; no other row
       changed.
     - Scene: `quantum-flux-slit` (Aharonov-Bohm double slit): the double slit's wall with a disc of radius
-      0.03 in the pier at (0.4, 0.5), flux 0.5. A circulating ring scene was dropped (fx-sdgox review): the
-      cut gauge leaves the kinetic momentum unchanged, so a packet circling a ring winds the same with or
-      without flux; flux shows only as the fringe shift (self-interference of paths either side of the
-      solenoid), not as a change of a single path's motion.
+      0.03 in the pier at (0.4, 0.5), flux 0 at first. The screen shows what arrived on each row and, with
+      flux on, the last run without it as a thin line, until anything but the flux changes. A circulating ring
+      scene was dropped (fx-sdgox review): the cut gauge leaves the kinetic momentum unchanged, so a packet
+      circling a ring winds the same with or without flux; flux shows only as the fringe shift
+      (self-interference of paths either side of the solenoid), not as a change of a single path's motion.
     - The seam: the published ψ is the cut's gauge, so it jumps by e^(iθ) across the cut, a line from the
       solenoid to the right edge in the phase view. Measured 1.5 cells either side of the cut at x = 0.75 in
       the slit scene: ψ above the cut leads ψ below by phase (cos, sin) = (1.00, 0.01) at flux 0 and (-0.02,
@@ -799,6 +817,55 @@ value. There is no registry, plugin or general framework.
   - Tests: `source/test/browser/grid-crystal.test.ts` (rest distance 2^(1/6)σ, the set temperature within 5%,
     energy within 0.01 ε per atom over 10 000 slices without the bath, order in the cold and none in the
     heat).
+- <a id="piston"></a>**Cylinder with a piston.** The row `piston` (`runtime/grid-solvers/piston.ts`,
+  `fields/grid-piston.wgsl`) with the scene `piston-boiling` (`model/piston-scene.ts`): 800 attracting atoms
+  in a glass cylinder on a lecture bench. Over the lamp the liquid boils and pushes the piston out; over the
+  ice the vapour turns into drops and the air outside pushes it back; a pull by hand boils the liquid without
+  the flame. The shader is composed after Crystal's and shares its units, random numbers and limits.
+  - The twin: `model/piston.ts` is the same model on the processor, for tests and trials. The pair force is
+    cut at 2.5σ and shifted to end at zero, so that energy holds and published values apply. The step is 0.02
+    τ; 0.03 τ drifts, and so does 0.02 τ above a temperature of about 1, which only a hard push without heat
+    exchange reaches.
+  - Heat goes through the glass, over the whole picture at once, wherever lamp or ice stand under it; the
+    scene's description says so. This is a prescribed exchange, not a wall the atoms hit. Two single walls
+    failed: with only the closed end, or only the floor, at the set temperature, a push by hand heated the
+    vapour to 1.0 to 1.7 and left 13% to 18% liquid, because heat reached the atoms too slowly. The glass is
+    set to 0.52 over the lamp and 0.35 over the ice; the room is at 0.41.
+  - The glass acts only on the velocity across the piston's way. On both velocities it drags on the moving
+    gas, and the piston felt 3 to 5 times the pressure. Its rate, 0.5 per τ, is set: slower, and a push by
+    hand already heats the vapour.
+  - The free piston (`followPiston`): the atoms' pressure works against the air's, 0.0185, and the friction of
+    its rings, 0.0035, all set. It has no mass of its own: its speed follows the difference, with a limited
+    acceleration and at most 0.5 σ/τ. In the hand it goes at most 0.6 σ/τ, slows from half a set pressure of
+    0.12 and stops there. The chip's pressure reaches it a few frames late. For the first 90 τ it waits until
+    the atoms have found their places.
+  - This is a tiny, nearly weightless piece of matter. The atoms' weight, 0.003 ε/σ, is set just so high that
+    the liquid lies at the bottom; drops still hang in the vapour for seconds. A larger weight would make the
+    liquid's own pressure outweigh its vapour's.
+  - Pressure: the virial theorem along the cylinder, summed on the chip over each advance. Pushes counted on
+    the walls are noisier, and drops leaning on a side wall falsify them. It still wavers by 10% to 30%, so
+    the gauge is smoothed over 0.4 s.
+  - In the model, from rest: a pull tears one body of about 300 atoms into pieces of about 100 or less in 3 s
+    and takes the liquid from 45% to 28% of the atoms in 5 s (three starts); at 0.405 and a weight of 0.004 it
+    often stayed whole. Over the lamp the piston is fully out after 2.5 s with 8% liquid left; over the ice it
+    is back from 111 to 72 after 5 s. A fast pull of warm vapour gives no fog (four warm starts tried).
+  - The chart's dashed level is a fit through the model's pressure at rest without weight at 0.36, 0.38 and
+    0.40, not a published curve. A moving piston runs above it when pushed and below it when pulled. The heat
+    under the chart is what went through the glass per atom since the start, in bond energies.
+  - Checked against Midya and Das 2017 (arXiv 1609.04647, the same two-dimensional shifted-force model,
+    critical point near 0.41), without weight: gas at 0.35 and density 0.03 has a pressure of 0.0069
+    (published 0.0069); at 0.385 the vapour and liquid densities are 0.057 and 0.716 (published about 0.047
+    and 0.72). Evaporation takes about 1.8 ε per atom.
+  - Limits: the room is close to the critical point, so the liquid's edge is ragged and small drops come and
+    go; at 0.35 and below drops freeze. A drop's curved edge raises its vapour pressure, so small drops vanish
+    early.
+  - Drawing: `runtime/field-piston.ts` and `fields/field-piston.wgsl` draw the room, the bench and the
+    cylinder, the liquid as one body from each atom's liquid share (four neighbours within 1.5σ), and the
+    atoms as beads by speed, larger than they are so that a lone one is seen. Flame, frost, dust and the
+    window's light are only drawn. The grips and the chalk chart are `app/piston-instrument.tsx`.
+  - Tests: `source/test/piston.test.ts` (the twin, the hand, the free piston) and
+    `source/test/browser/grid-piston.test.ts` (the chip against the twin: energy without exchange, pressure,
+    liquid share, heat of a push, and lamp and ice).
 - <a id="splashing-water"></a>**Splashing water.** The row `splash` (`runtime/grid-solvers/splash.ts`,
   `fields/grid-splash.wgsl`): water in a vertical cut, with a surface that breaks and joins. World units and
   scene seconds; y points down.
@@ -905,17 +972,17 @@ value. There is no registry, plugin or general framework.
     is the native output. With nothing held the mean of the source and of the solution is projected out each
     slice (lead ruling, 2026-11-09). The row also publishes named vector outputs `field` (−∇φ) and `flux`
     (k·Field); their speed is magnitude, and divergence and curl are central differences at ±h.
-  - Scene `grid-poisson-capacitor` (`createPoissonScene`): two plates 0.7 long and 0.15 apart in a closed box,
-    one held at 1 and one grounded, on a 256 grid, with the equipotentials drawn.
+  - Scene `grid-poisson-capacitor` (`createPoissonScene`): two plates 0.7 long and 0.15 apart in a closed 16:9
+    box, as in the four below, one held at 1 and one grounded, on a 256 grid, with the equipotentials drawn.
   - Scenes `grid-poisson-lightning-rod`, `grid-poisson-faraday-cage`, `grid-poisson-cut-plate` and
     `grid-poisson-seepage` (`poisson-scenes.ts`): a positive charge cloud above a grounded tapered rod and
     ground plane; a grounded ring between held and grounded plates; a conducting plate with a cut running in
     from its upper edge, contacted at opposite ends; and held upstream/downstream heads with a
-    low-conductivity sheet pile extending down from the surface. The first two show `field` and potential
-    contours; the latter two show `flux` and potential contours. These are qualitative normalized
-    demonstrations: the current grid and authored geometry do not specify dimensional units or calibrated
-    material parameters, so the scenes do not claim lightning protection, structural stress, or hydraulic flow
-    rates.
+    low-conductivity sheet pile extending down from the surface. The first two show `field`, the latter two
+    `flux`. These are qualitative normalized demonstrations: the current grid and authored geometry do not
+    specify dimensional units or calibrated material parameters, so the scenes do not claim lightning
+    protection, structural stress, or hydraulic flow rates. They open on how strong the field or the current
+    is; the streaks of the first two end where next to no field is left.
   - Tests: `source/test/browser/grid-poisson.test.ts` (gap field within 1% of V/d, a grounded ring shields its
     inside below 1e-3, residual below 1e-4 within 30 slices after a 5-cell drag, 100:1 flux continuity, the
     mean projection for reflect and wrap) and `source/test/grid-poisson.test.ts`.
@@ -1841,6 +1908,7 @@ value. There is no registry, plugin or general framework.
     onto the lower one and can be picked up again; other pieces leave the picture.
   - It is no second sand box: the sand shows which grains carry a pile, this shows where one piece would
     break.
+  - The shapes are 24 cm wide.
   - Scene (`model/plastic-scene.ts`): `force-lab`. Tests: `source/test/browser/plastic-solve.test.ts` (3.03
     times the pull beside a hole a tenth as wide as its plate within 2%; even stripes in a bent bar within
     0.4%; a squeezed disc within 2%), `source/test/browser/plastic-grid.test.ts` (the spot follows the hand,
@@ -2072,6 +2140,9 @@ value. There is no registry, plugin or general framework.
       port of the rolling piston, at two holes in the scroll's plate.
     - In the Pressure view it has the colour of its own pressure, a third line in the diagram and one in the
       indicator.
+  - A real machine takes minutes to fill or empty, not the ten seconds here, and below about 5 °C outside it
+    ices up and has to thaw itself. The best possible COP shown is that of a perfect machine between the
+    outside air and the water that leaves.
   - Scene (`model/heat-pump-scene.ts`): `fridge-cycle`. Tests: `source/test/heat-pump.test.ts` (the model),
     `source/test/gas-injection.test.ts`, `source/test/compressors.test.ts` (the four kinds),
     `source/test/heat-pump-flow.test.ts` (the parcels against it), `source/test/browser/coil-pool.test.ts`
@@ -2236,6 +2307,7 @@ value. There is no registry, plugin or general framework.
   - A magnet keeps to its lane and stands upright; the hand moves it up and down. Its stopwatch runs from
     letting go to the first touch of the floor. At one step a frame a quick sweep of the hand shows currents
     up to 15% too weak.
+  - Flat, as the table: magnets and strips go on without end into the picture.
   - Scene (`model/magnet-scenes.ts`): `magnet-brake`. Tests: `source/test/magnet-table.test.ts` (steady speeds
     beside aluminium and copper within 3% of the exact ones between two endless plates; free fall beside
     plastic; the same race within 1% at 10 to 240 frames a second and with uneven frames, within 2% at the
@@ -2262,6 +2334,8 @@ value. There is no registry, plugin or general framework.
     speed and none come late, so nothing here holds steady the way a reactor does.
   - The grid only holds the heat of the splits, which spreads and cools. `fields/field-chain.wgsl` draws the
     rest and moves it on from the times the CPU gives, so the picture is as smooth as the screen.
+  - Real nuclei are far smaller for their distance, and a real chain like this takes less than a millionth of
+    a second.
   - Scene (`model/nuclear-scenes.ts`): `chain-reaction`. Tests: `source/test/chain-reaction.test.ts` (k
     without edges against the formula, each slider crosses k = 1, growth by k each generation) and the click
     in `source/test/browser/main-grab.test.ts`.
@@ -2350,6 +2424,8 @@ value. There is no registry, plugin or general framework.
     found at all), as it is in a real radar that does no more than add.
   - Not to scale: a real radar looks a million waves far, this one 55. In a plane a wave thins out with the
     distance and not with its square, so far things look stronger here than in space.
+  - All sizes are in waves: with 3 cm waves, as many radars use them, 40 waves are 1.2 m. A real radar's waves
+    are far too fast to watch.
   - Scenes in `model/radar-scene.ts`. Tests: `source/test/radar.test.ts` (the trace from made-up voltages) and
     `source/test/browser/grid-radar.test.ts` (the rules above on the real grid) and `main-radar.test.ts` (the
     scenes).
@@ -2421,6 +2497,7 @@ value. There is no registry, plugin or general framework.
     it can tell, 8 m/s at 3.2 cm and 12.5 at 5 cm: beyond that the colours flip, which nothing in the shader
     says. Hills show no speed. Colours are the usual ones: green comes, red goes. The clouds drift at their
     own pace whatever the wind, and falling itself is left out: it adds up to 0.8 m/s at a tilt of 6 degrees.
+  - The clouds drift ten times faster than real.
   - Not in it: rain that ends below the beam, and waves that go from drop to drop.
   - Scenes in `model/rain-scene.ts`. Tests: `source/test/rain.test.ts`,
     `source/test/browser/rain-grid.test.ts` (rain, hail, loss, ridge, ring and wind against the numbers
@@ -2573,6 +2650,8 @@ value. There is no registry, plugin or general framework.
       of fires and of wind; for sand there was only one, of gravel, and for frying and fans none. Tests:
       `source/test/air-sound.test.ts`, `source/test/steady-sound.test.ts` and
       `source/test/browser/main-steady-sound.test.ts` (silent while nothing goes on).
+  - The cells carry only waves longer than about 20 m, too deep to hear; what is heard is worked out apart.
+    The microphone is drawn far too large, and the bolt grows down much slower than a real one.
   - Scene `thunder-valley`. Tests: `source/test/thunder-scene.test.ts` (where a click's bolt runs),
     `source/test/thunder.test.ts` (when the sound arrives), `source/test/browser/scene-sound.test.ts` (the
     limit, two sounds at once) and `source/test/browser/grid-sound.test.ts` (an echo from a cliff against
@@ -2687,11 +2766,45 @@ value. There is no registry, plugin or general framework.
     12 km. Nothing here predicts anything.
   - Sound: the rumble of Earthquake town, by how fast the ground moves 8 km from the fault on the left and
     right.
+  - Houses and fields are drawn too large.
   - Scene (`model/fault-scene.ts`): `quake-fault`. Tests: `source/test/fault.test.ts` (nothing moves unpushed,
     front speed, crack theory, uneven quakes, the shifted load, water) and
     `source/test/browser/fault-grid.test.ts` (the chip's first long break against the model's: length, slip
     and front speed within 10%; the sum of the load after a shift into the grid; nothing before a push).
 
+- <a id="house-two-machines"></a>**Two ways to warm a room.** The row `machine-room`
+  (`runtime/machine-room-grid.ts`): a room in section with a monoblock heat pump in the garden, which sends
+  water into the floor, and a split air conditioner. Both warm or cool, one at a time, and nothing runs until
+  it is clicked. Machines, water and surfaces run on the processor (`model/two-machines.ts`), the air on the
+  chip (`runtime/room-air.ts`, `fields/room-air.wgsl`). `model/room-air.ts` is the same air in plain numbers,
+  which the tests compare with.
+  - Machines: both are the circuit of How a heat pump works, made 0.6 times as large (set). Electricity and
+    heat are what it gives; no scale is put on them.
+  - Air: 146 by 77 cells of 4 cm, 20 slices a second. It rises by its warmth, and heat goes through the cells'
+    sides, so none is lost. The wall unit draws in 500 m³/h and blows it out at 4 m/s, 60° down when it warms
+    and 10° when it cools (set). The section is flat: swirls live longer than in a real room.
+  - Surfaces give heat to the air by the formulas of Min and others (1956) and shine on each other. The floor
+    is checked against Ning, Schiavon and Bauman (2015): 82 W/m² with water of 35 °C, after 66 minutes. The
+    chip tells the air's warmth a few frames late, which a unit test covers with two whole seconds.
+  - Time: air and machines run in real time; floor, walls and water hold a 60th of their heat, so a second
+    counts as a minute for them. Six hours later runs 360 seconds in about 8 and hides the trails meanwhile.
+    The walls take longer than that to come to rest.
+  - Felt temperature is half the air round the body and half the surfaces. Colours and numbers are blue below
+    what is wanted and amber above it.
+  - Cooling water stays at 18 °C or 1.5 K above the dew point, whichever is warmer: a valve mixes water that
+    comes back into colder water. The wall unit takes vapour out of the air, but the room's moisture stays as
+    it is.
+  - Start: the room is as it settles some hours after both machines stopped, with two minutes of air on a
+    coarser grid, its heavy inner parts at 21 °C in winter and 27 °C in summer (set).
+  - Picture (`runtime/field-machine-room.ts`): all that stands still is worked out once per season in 72
+    parts, one a frame, and kept (`fields/machine-room-set.wgsl`). Candle, curtain, balloon and the lean of
+    the steam follow the worked-out air. Only drawn: the plume outdoors (its warmth is the machine's), the
+    folds and slow sway of the curtain, wisps of steam, snowflakes, and the depth of the room. The pipes in
+    the floor are drawn larger.
+  - Left out: frost on the outdoor unit, people and lamps as sources of heat, and a warm plume that differs
+    from front to back.
+  - Scene (`model/two-machines-scene.ts`): `house-two-machines`. Tests: `source/test/two-machines.test.ts` and
+    `source/test/browser/room-air.test.ts` (the chip's air against the model's).
 - **Spin models (fx-yeqkn, ruling fx-adtj8).** Two rows, `ising` and `xy`, in `runtime/grid-solvers/spins.ts`
   and `fields/grid-spins.wgsl` (one pair, as reaction-diffusion shares one). J = 1, edges wrap (an odd node
   count leaves one seam of same-coloured neighbours).
@@ -2712,10 +2825,15 @@ value. There is no registry, plugin or general framework.
   - Outputs: Ising `value`, the spin ±1; XY the complex `amplitude` e^(iθ) (the phase view; the singularity
     marks that show the vortices arrive with fx-j8o63) and the `velocity` Flow (cos θ, sin θ). The picture is
     the latest sweep, with no blend.
-  - Scenes: `spin-curie` (T = 3.4 − 2.4w with w a plane wave from 0 to 1 over a 2π s period, so it cools
-    through T_c = 2.269 and warms again), `spin-hysteresis` (T = 1.9, h = 0.6(2w − 1): up domains nucleate
-    after the field turns, and the magnet lags it) and `spin-kt` (XY with a temperature ramp from 0.3 at x =
-    0.5 to 1.5 at the right edge, crossing the transition at about 0.89 near x = 0.87).
+  - Scenes, 480 x 272 sites on a 16:9 extent: `spin-curie` (T = 2 from the slider alone, all spins up at the
+    start), `spin-hysteresis` (T = 1.9, h from the Push slider, plus a swing with a 2π s period that is off at
+    first) and `spin-kt` (XY with a temperature ramp from 0.3 at the left edge to 1.5 at the right one,
+    crossing the transition at about 0.89 in the middle).
+  - The magnet's chart (`runtime/magnet-gauge.ts`, `app/magnet-instrument.tsx`) draws the mean of all spins as
+    it is measured, against T with a mark at 2.269 or, where a field is bound, against h. T and h are the
+    params plus the medium planes at the middle node, so what the chart says is what the sweep used.
+    `source/test/magnet-gauge.test.ts`: warmed from all up the mean follows Yang's exact curve within 0.05 up
+    to T 2.1 and is gone at T 3; the loop is open at T 1.9 and closed at T 3.2.
   - Checked (`source/test/grid-spins.test.ts`, `source/test/browser/grid-spins.test.ts`): detailed balance of
     the acceptance on every state and site of a 4x4 lattice against exact enumeration, the CPU twin's long-run
     mean energy and magnetization against it, the GPU kernel equal to the twin sweep for sweep, a 256² magnet
@@ -3090,6 +3208,15 @@ value. There is no registry, plugin or general framework.
     - Double slit in a wall (`grid-double-slit`): a union of three metal boxes bound as walls at level 0 (a
       wall is the boxes' inside), with two slits a wavelength wide and four apart. Like the glass lens, the
       slits, paint, fibre and lensing scenes fill the picture with an `open-space` grid of 1.95 × 1.08.
+    - The light circuits (prisms, crystals, rings, coupler, adders, Mach–Zehnder) and the whispering gallery
+      fill it too, each with a grid in the shape of the window, wider on the left where the card lies. Their
+      glass is drawn as a body and their light as waves with fixed colours, dark where there is none; a ring
+      shows its mean light instead, because its waves would flicker at 12 times the speed. The peaks of these
+      colours are set by eye from a CPU simulation. `light-circuit-framing.test.ts` checks in a 1440 × 900 and
+      a 2560 × 1440 window that the working part of a circuit lies beside the controls and that its names
+      show; the half-adder's guides end slightly under the tool rail, and only the Mach–Zehnder is held to the
+      real height of the bars above and below; in a window narrower than about 3:2 the exits run out of the
+      picture.
     - Glass lens (`grid-glass-lens`): an Intersection of two circles bound as index. Index has no scale, so
       the group's gain 7 lifts the shape depth (peak 0.12) to an index of about 1.8 at the centre: a group's
       gain reaches a bound input through its reducer (fx-rm0ag R2, confirmed by the focus in
@@ -3112,8 +3239,8 @@ value. There is no registry, plugin or general framework.
     - Prism tunneling (`grid-prism-gap-narrow`, `grid-prism-gap-wide`): two matched index-1.5 prisms face
       across a 10- or 40-cell air gap at 320 nodes per world unit. A six-cycle burst meets the first face at
       55°, above the critical angle, and more of the pulse reaches the second prism across the narrow gap.
-      Both presets use the same source, layout and fixed mean-square color scale. Restart time replays the
-      pulse.
+      Both presets use the same source, layout and fixed colours. A second row of emitters behind the first
+      cancels the pulse that would run backwards. Restart time replays the pulse.
     - Gravitational lensing (fx-oh7ph, fx-1dnvo, `grid-lensing`, `createGridScene`): the Mass well source
       (size 0.25, softness 1, at x 0.3) in a group of gain -3 bound as index, so the negative well reads as
       n - 1 about 0.06 / d and the plane front bends into a focal line behind the mass (x about 0.5 to 0.7,
@@ -3152,30 +3279,30 @@ value. There is no registry, plugin or general framework.
       equal arms into the second plate. The source has eleven half-wavelength-spaced elements and a 32-cell
       vacuum wavelength on a 320-node-per-unit grid. Drag the marked index-1.5 plate up into the lower beam in
       Edit. Its one-wavelength thickness adds about half a wavelength of optical path, trading the bright
-      right output for the upper output. The visible Field layer uses one fixed mean-square scale, while the
-      view's lock-in subject supplies complex amplitude. The browser gate checks native Index, matched
-      directional port powers and the live move without restarting
-      (`source/test/browser/mach-zehnder-scenes.test.ts`).
+      right exit for the upper one. The picture shows the swinging wave, while the view's lock-in subject
+      supplies complex amplitude. The browser gate checks native Index, matched directional port powers and
+      the live move without restarting (`source/test/browser/mach-zehnder-scenes.test.ts`).
     - Mach–Zehnder · Phase switch (`grid-mach-zehnder-phase-switch`) uses two matched coherent launches with
       the phase plate already in the lower arm. One wavelength of index-1.25 material adds about a quarter
-      wavelength of optical path. South phase switches between 0° and 180° while the plate and both input
-      strengths stay fixed. At 0° the upper exit is bright. At 180° the right exit brightens. Let the wave
-      reach the exits after each change. The fixed Magma scale spans 0.06–0.28 mean-square strength. One Undo
-      restores all eleven south emitter coefficients, and the ordinary recipe saves their accepted phase. The
-      browser exercises normal Browse, the Scene Overview and the live phase change.
+      wavelength of optical path. The button Flip the lower beam turns its phase by 180° while the plate and
+      both input strengths stay fixed. Unflipped, the upper exit is bright; flipped, the right one. Let the
+      wave reach the exits after each change. One Undo restores all eleven south emitter coefficients, and the
+      ordinary recipe saves their accepted phase. The browser exercises normal Browse, the Scene Overview and
+      the live phase change.
     - Ring resonator · Drop and · Through (`grid-optical-ring-drop`, `grid-optical-ring-through`): open the
       same passive racetrack at 3.072 and 3.104 scene Hz. The 25 steady emitters launch from rest at the
       preset's frequency on the stock Size 320 Wave grid. Drop lights the lower-left guide after the ring
       builds up. Through leaves the upper-right guide bright. Both use the same mean-square color bounds and
       mark the launch and two exits. Restart time replays the selected frequency.
     - Photonic crystal · Pass and · Stop (`grid-photonic-crystal-pass`, `grid-photonic-crystal-stop`): both
-      open the same 6×12 array of index-3 dielectric rods at 12 Wave cells per period and 72 Open padding
-      cells. The same 25-element launch emits one 36-scene-second packet at about 0.333 or 0.507 scene Hz.
-      Compare the receiver on the common Magma scale. Restart time replays the packet from rest. Save JSON
-      keeps the exact painted Index. The sample array exceeds the share-link size limit.
+      open the same 6×16 array of index-3 glass rods, whose outer rows run past the edges of the grid, at 12
+      Wave cells per period and 72 Open padding cells. The same 25-element launch emits one 36-scene-second
+      packet at about 0.333 or 0.507 scene Hz. Compare the light behind the rods. Restart time replays the
+      packet from rest. Save JSON keeps the exact painted Index. The sample array exceeds the share-link size
+      limit.
     - Photonic crystal · Bend (`grid-photonic-crystal-bend`): a missing row turns through 90° in the same
       index-3 rod lattice at 12 Wave cells per period. One centered emitter sends a 48-scene-second packet at
-      the Stop carrier (about 0.507 scene Hz), and the missing rods guide it toward Receiver. The native
+      the Stop carrier (about 0.507 scene Hz), and the missing rods guide it to the exit above. The native
       comparison measures about 98% of the matched straight guide’s net energy at the turn’s output. Restart
       time replays the packet. Save JSON preserves the exact painted Index.
     - Reaction-diffusion scenes (fx-qrdw9, `createReactionScene`): the grid and its medium or initial groups
@@ -3191,20 +3318,21 @@ value. There is no registry, plugin or general framework.
       and the window a leak toward outside; each bound shape is the body the `furnished-room` skin draws and a
       drag takes. The view is on the velocity, for the ribbons, under the temperature's colour with fixed
       −1..1 bounds. The skin and the Overview dials read that as 8 to 36 °C with 22 °C at 0 (`roomCelsius`),
-      and the scene's point probe is drawn as the person. Flow past a cylinder (`grid-fluid-cylinder`): open
-      edges at inflow 2, a circle 0.14 across bound as obstacles at level 0, five dye bars upstream bound as
-      the dye source (scale 200), the view on the velocity with ribbons (the dye is the grid's other output).
-      Campfire (`grid-fluid-campfire`): open air whose dye is the heat, its lift that of flames 900 K above
-      the night. The dye source is a union of three logs, each a union of its wood, which burns weakly, and
-      uneven heaps of embers on top, which burn hard and wander: every heap sends up a tongue of its own,
-      where an even bed draws them into one. A drag takes a log with its embers. A leak over all the air pulls
-      the dye below 0, which ends the flames in tips; its rate sets how tall they get. Its dials (Fuel,
-      Updraft, Cooling) show on a Fluid with leaks and no vents. The view draws the dye as fire with bloom
-      under the `campfire` skin. Smoke splitter (`grid-fluid-splitter`): a 512 grid at inflow 1.2 with open
-      edges and dye fade 0.9; a forked channel and one movable gate send the smoke through either outlet. The
-      smoke starts behind a small post, whose wake rolls it into curls. The view draws the dye as smoke
-      between solid walls. Heater in a box (`grid-fluid-heater`): a closed box seen side-on with a heater
-      strip on the floor, Buoyancy 3 and Dye fade 0.4, the view on the dye.
+      and the scene's point probe is drawn as the person. The radiator and the air conditioner are 3 times as
+      strong as real ones, so that the temperature visibly moves. Flow past a cylinder
+      (`grid-fluid-cylinder`): open edges at inflow 2, a circle 0.14 across bound as obstacles at level 0,
+      five dye bars upstream bound as the dye source (scale 200), the view on the velocity with ribbons (the
+      dye is the grid's other output). Campfire (`grid-fluid-campfire`): open air whose dye is the heat, its
+      lift that of flames 900 K above the night. The dye source is a union of three logs, each a union of its
+      wood, which burns weakly, and uneven heaps of embers on top, which burn hard and wander: every heap
+      sends up a tongue of its own, where an even bed draws them into one. A drag takes a log with its embers.
+      A leak over all the air pulls the dye below 0, which ends the flames in tips; its rate sets how tall
+      they get. Its dials (Fuel, Updraft, Cooling) show on a Fluid with leaks and no vents. The view draws the
+      dye as fire with bloom under the `campfire` skin. Smoke splitter (`grid-fluid-splitter`): a 512 grid at
+      inflow 1.2 with open edges and dye fade 0.9; a forked channel and one movable gate send the smoke
+      through either outlet. The smoke starts behind a small post, whose wake rolls it into curls. The view
+      draws the dye as smoke between solid walls. Heater in a box (`grid-fluid-heater`): a closed box seen
+      side-on with a heater strip on the floor, Buoyancy 3 and Dye fade 0.4, the view on the dye.
     - Airing a house (`house-airing`, `model/house-scene.ts`): a house in section on a House air grid, 320
       nodes to 10 m, in true time at real speeds. The solver `house` (`runtime/grid-solvers/house.ts`,
       `fields/grid-house.wgsl`) is the fluid's own passes and two more that carry stale air and vapour with
@@ -3235,7 +3363,8 @@ value. There is no registry, plugin or general framework.
       windows' tops never left. A face holds only so much, and what it cannot take stays in the air. After a
       long shower the cold corner needs about two minutes of airing to dry. Air may carry more than it can
       hold, shown as 100 %. Left out: water in walls and furniture, the heat that condensing frees, frost, and
-      cold air falling off the panes. Mould is only a hint in words.
+      cold air falling off the panes. Mould is only a hint in words. The walls warm the air again within a
+      minute, the stove burns far more than a real one, and doors end 12 cm above the floor.
     - The grid panel picks each role's input among the shown branch's objects that `gridBindingRule`
       (`model/field-document.ts`, the rule `validateGridBindings` applies, read over the whole document)
       allows, with the role's mapping values (Walls level, Loss scale), and the lock-in reference from the
@@ -3696,6 +3825,8 @@ Its strength is the share of the absolute temperature that a value of 1 stands f
 is 14 °C in 295 K, 0.047; the button sets 0.075 there, about one and a half times the real contrast. Over the
 campfire the picture fades out into the night (`openAir` in the view request).
 
+The air moves 4 times slower than real, so that it can be followed.
+
 Exaggerated or left out: a flame is far hotter than 590 K; the hand's and the glass's temperatures (0.14 and
 −0.12, about 40 and −35 °C off the room instead of 13 and −15), how strongly the light bends, and the depth of
 a real plume along the light. The things do not block the air. Picking another thing starts the air at rest.
@@ -3788,21 +3919,21 @@ edits the existing painted index, preserves playback time, and adds one Undo ste
 resulting paint and restores the selected length when reopened. Editing the guide by hand disables the stock
 length buttons until its paint matches one of the two settings again.
 
-Through and Cross show the share of the two paired native mean-square aperture integrals. They are live
-relative detector signals. Shares remain hidden until a capture matches the current accepted scene and
+Upper exit and Lower exit show the share of the two paired native mean-square aperture integrals. They are
+live relative detector signals. Shares remain hidden until a capture matches the current accepted scene and
 detector basis. Play or step to advance the light and watch the signal change as it propagates.
 
 ### Optical half-adder design
 
 The desktop Optical half-adder scene uses one Wave grid. Input A and Input B switch two emitter groups on and
-off. A compact scene control shows SUM and CARRY, the mean-square strength at each exit, and whether the
-readings are ready to interpret. The bits come from the measured light.
+off. A compact scene control shows Sum and Carry, the addition in figures, the mean-square strength at each
+exit, and whether the readings are ready to interpret. The bits come from the measured light.
 
 - Author the guides and input groups as an ordinary scene recipe. Reuse the fibre scenes' painted index and
   mode-shaped launch. Keep the mirror geometry, fixed input phases, apertures and thresholds together with the
   fixture. Bind the common emitter parent to the Wave grid. A switch uses the existing group enable edit and
-  gets one Undo entry, including when raised during propagation. Start with both inputs off and frame the
-  guides and exits so the setup is visible before the first launch.
+  gets one Undo entry, including when raised during propagation. Start with Input A on, so that light runs at
+  once and the first click on Input B shows 1 + 1.
 - Resolve the accepted preset fixture by its owned identity and graph bindings, independent of names and Look.
   Use document-local identities that survive saving and opening an intact recipe. Keep the input buttons and
   detector display together in the desktop stage controls. Aperture geometry lives in the fixture frame and
@@ -3846,19 +3977,21 @@ window. Save JSON preserves the optics and switch positions.
 The two-bit preset lets a player switch A₁, A₀, B₁ and B₀ and watch three optical stages add two unsigned
 operands. The low stage measures sum S₀ and carry C₀. The high stage measures preliminary sum P and carry G.
 Two electronic detectors drive the restored stage's coherent emitter rows from P and C₀. Its measured exits
-give S₁ and H. The displayed result is C₂ S₁ S₀, with C₂ formed by a labeled electronic OR of G and H. The
-panel shows the measured strengths and which stage is waiting for light or a detector reading.
+give S₁ and H. The displayed result is C₂ S₁ S₀, with C₂ formed by an electronic OR of G and H. It opens on
+2 + 1 = 3, with the three stages one above the other. The panel shows the measured strengths and which stage
+is waiting for light or a detector reading.
 
 **Authored setup.** Reuse the half-adder's calibrated waveguide, launcher, mean-square aperture calculation
 and thresholds. Use three ordinary, independent Wave grids at the same world pose, each with its own source
 rows and reference identity. All three bind the same painted index object. One 993² raster fits the 1025²
 authored-paint sample limit and serializes once. Bind separate labeled views to each grid's density so the
-player can see all three stages. The guide overlays use the common index. Use the existing scene-authored view
-layout and test loading with Keep current look active. With fewer or hidden views, the whole adder still runs.
-The fixture owns the sources, aperture coordinates and wiring. Resolve it from accepted document identities
-and bindings. A stock assembly pose change moves the apertures with it. Relative physics changes disable
-binary interpretation and the automatic drives until calibration is restored. Preserve raw detector readings
-where they remain meaningful. Camera, Look and view selection do not change calibration or gate state.
+player can see all three stages. Each view draws the glass of the common index. Use the existing
+scene-authored view layout and test loading with Keep current look active. With fewer or hidden views, the
+whole adder still runs. The fixture owns the sources, aperture coordinates and wiring. Resolve it from
+accepted document identities and bindings. A stock assembly pose change moves the apertures with it. Relative
+physics changes disable binary interpretation and the automatic drives until calibration is restored. Preserve
+raw detector readings where they remain meaningful. Camera, Look and view selection do not change calibration
+or gate state.
 
 **Session update.** The execution session owns restoration. Use its accepted Wave grid publication as the
 sampling source, independently of view rendering. Reuse the native-node aperture integration, with one batch

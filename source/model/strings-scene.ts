@@ -31,7 +31,7 @@ export const stringsSceneCatalogue = [
     name: 'Two strings',
     group: 'Wave grid',
     description:
-      'Two cello strings over one bridge. What you hear is worked out from the swing you see. A string swings 98 times a second, so you see it as under a flashing lamp: every picture is a true moment, but many swings pass in between. Swings are drawn 11 times as wide. How the wooden body answers is set.',
+      'Two cello strings over one bridge, and you hear the very swing you see. They swing 98 times a second, so the picture shows them as under a flashing lamp would. Swings are drawn 11 times too wide.',
     tryThis: 'Pull a string and let go. Then stroke the bow up and down.',
     play: {
       choices: [

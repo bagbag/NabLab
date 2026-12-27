@@ -58,9 +58,10 @@ import { lbmSolver } from './grid-solvers/lbm';
 import { leniaSolver } from './grid-solvers/lenia';
 import { lampBytes, lightSolver, packLamp } from './grid-solvers/light';
 import { brakeSolver, magnetsSolver } from './grid-solvers/magnets';
+import { pistonSolver, type PistonHeard, type PistonState } from './grid-solvers/piston';
 import { poissonSolver } from './grid-solvers/poisson';
 import { quantumSolver } from './grid-solvers/quantum';
-import type { ScreenWatch } from './grid-solvers/quantum-detector';
+import type { ElectronPicture, ElectronScreen } from './grid-solvers/quantum-detector';
 import { radarSolver } from './grid-solvers/radar';
 import { barkleySolver, grayScottSolver, heatSolver } from './grid-solvers/reaction-diffusion';
 import { shallowWaterSolver } from './grid-solvers/shallow-water';
@@ -73,11 +74,13 @@ import { vesselSolver } from './grid-solvers/vessel';
 import { waveSolver } from './grid-solvers/wave';
 import { createHeatPumpAdapter, type HeatPumpPicture } from './heat-pump-grid';
 import { tankKernelsOf } from './heat-tank';
+import { createMachineRoomAdapter, type MachineRoomPicture } from './machine-room-grid';
 import { magnetTableBytes } from './magnet-table';
 import { createPipelineCache, programCacheLimit, type PipelineCache } from './pipeline-cache';
 import { createPlasticAdapter, plasticKernelsOf, type PlasticPicture } from './plastic-grid';
 import { withRadar, type RadarReading } from './radar-grid';
 import { createRainAdapter, rainKernelsOf, type RainPicture, type Shower } from './rain-grid';
+import { roomKernelsOf } from './room-air';
 import { createSandAdapter, sandKernelsOf, type SandPicture } from './sand-grid';
 import { withStorm, type StormPicture } from './storm-grid';
 import { createStringsAdapter, type StringsPicture } from './strings-grid';
@@ -125,6 +128,21 @@ export type GridSolverRecord = Readonly<{
     turn(state: CrankState): CrankState;
   }>;
   /**
+   * A piston the hand moves against its atoms, a step an advance; `write` as a crank's. The four words eight before the end
+   * of the accumulator's first plane are what the chip heard of the atoms, which `follow` gets a few frames late.
+   */
+  piston?: Readonly<{
+    start(definition: GridDefinition): PistonState;
+    follow(
+      state: PistonState,
+      definition: GridDefinition,
+      seconds: number,
+      heard: PistonHeard | undefined,
+    ): PistonState;
+    at: number;
+    write(before: PistonState, after: PistonState, slices: number): readonly number[];
+  }>;
+  /**
    * Planes of one f32 per node in the accumulator (binding 6, the mean-square buffer); 1 without. A resample
    * interpolates every plane and Restart clears them.
    */
@@ -132,16 +150,18 @@ export type GridSolverRecord = Readonly<{
   /**
    * A detector screen (fx-htpl1, quantum): the poke entry takes the items `hit` and `launch` return, and `plane` holds,
    * at node column `column`, what has arrived since the last hit. While armed, the adapter reads that column back every
-   * few scene seconds without waiting, and a `watch` that finds the packet arrived names the row to hit.
+   * few scene seconds without waiting, and a `watch` that finds the packet arrived names the rows to hit.
    */
   screen?: Readonly<{
     plane: number;
     column(definition: GridDefinition, band: number): number;
-    watch(): ScreenWatch;
+    watch(): ElectronScreen;
     /** The poke item of a hit at row `row` of the extent. */
     hit(definition: GridDefinition, band: number, row: number): readonly number[];
-    /** The poke item that fires the next packet after a hit; undefined when the grid does not fire repeatedly. */
-    launch(definition: GridDefinition, band: number): readonly number[] | undefined;
+    /** The poke item that fires the next packet. */
+    launch(definition: GridDefinition, band: number): readonly number[];
+    /** Whether each hit fires the next packet by itself. */
+    repeats(definition: GridDefinition): boolean;
   }>;
   /** Binding 8 holds the bound lamp (runtime/grid-solvers/light.ts) instead of emitters. */
   lamp?: true;
@@ -289,7 +309,7 @@ export type CrankState = Readonly<{
  * Every row but those with an adapter of their own (runtime/city-grid.ts, bridge-grid.ts, heat-pump-grid.ts,
  * towers-grid.ts, sand-grid.ts,
  * glass-grid.ts, wine-grid.ts, plastic-grid.ts, building-grid.ts, rain-grid.ts, tree-grid.ts, fault-grid.ts,
- * strings-grid.ts).
+ * strings-grid.ts, machine-room-grid.ts).
  */
 type NodeSolver = Exclude<
   GridSolver,
@@ -306,6 +326,7 @@ type NodeSolver = Exclude<
   | 'tree'
   | 'fault'
   | 'strings'
+  | 'machine-room'
 >;
 function solverOf(solver: NodeSolver): GridSolverRecord {
   switch (solver) {
@@ -359,6 +380,8 @@ function solverOf(solver: NodeSolver): GridSolverRecord {
       return twoLiquidsSolver;
     case 'vessel':
       return vesselSolver;
+    case 'piston':
+      return pistonSolver;
     case 'magnets':
       return magnetsSolver;
     case 'brake':
@@ -461,6 +484,10 @@ const sameMedium = (a: GridMedium | undefined, b: GridMedium | undefined) =>
     a.params.every((word, k) => word === b.params[k]) &&
     JSON.stringify(a.world) === JSON.stringify(b.world));
 
+/** What a wave on its way to a screen depends on, but for what is bound to the grid. */
+const experimentOf = ({ params, ...grid }: GridDefinition) =>
+  JSON.stringify([grid, { ...params, fireRepeatedly: 0 }]);
+
 export type GridAdapter = {
   readonly id: string;
   readonly definition: GridDefinition;
@@ -476,8 +503,12 @@ export type GridAdapter = {
   readonly halted: boolean;
   /** Where the crank stands, for a solver that turns one. */
   readonly crank: CrankState | undefined;
+  /** Where the piston stands and what the atoms do, for a solver that has one. */
+  readonly piston?: PistonState | undefined;
   /** Scene seconds since its Restart. */
   readonly since: number;
+  /** What an electron screen has taken since then. */
+  readonly electrons?: ElectronPicture;
   /** The last shock that was sent into a gas since then. */
   readonly shock?: SentShock | undefined;
   /** How often it has published, for one that does so only when something has changed. */
@@ -512,6 +543,8 @@ export type GridAdapter = {
   readonly building?: BuildingPicture;
   /** What draws two plates along a fault, and their years and quakes. */
   readonly fault?: FaultPicture;
+  /** What draws a room with two machines, and its readings. */
+  readonly machineRoom?: MachineRoomPicture;
   /** What draws a cooling circuit, and its readings. */
   readonly heatPump?: HeatPumpPicture;
   /** What draws the shaken towers, and how they fare. */
@@ -884,7 +917,8 @@ export function checkGridLimits(
     kind === 'rain' ||
     kind === 'tree' ||
     kind === 'fault' ||
-    kind === 'strings'
+    kind === 'strings' ||
+    kind === 'machine-room'
   ) {
     return;
   }
@@ -1286,15 +1320,17 @@ export function gridSolverReady(context: WebGpuContext, solver: GridSolver): boo
               ? treeKernelsOf(context).ready
               : solver === 'fault'
                 ? faultKernelsOf(context).ready
-                : solver === 'wine'
-                  ? wineKernelsOf(context).ready
-                  : solver === 'plastic'
-                    ? plasticKernelsOf(context).ready
-                    : solver === 'building'
-                      ? buildingKernelsOf(context).ready
-                      : solver === 'rain'
-                        ? rainKernelsOf(context).ready
-                        : solverSetsOf(context).ready(solver))
+                : solver === 'machine-room'
+                  ? roomKernelsOf(context).ready
+                  : solver === 'wine'
+                    ? wineKernelsOf(context).ready
+                    : solver === 'plastic'
+                      ? plasticKernelsOf(context).ready
+                      : solver === 'building'
+                        ? buildingKernelsOf(context).ready
+                        : solver === 'rain'
+                          ? rainKernelsOf(context).ready
+                          : solverSetsOf(context).ready(solver))
   );
 }
 /** Compiles a solver's pipelines ahead of the update that creates the first grid of it; rejects if the driver refuses one. */
@@ -1318,15 +1354,17 @@ export async function compileGridSolver(context: WebGpuContext, solver: GridSolv
             ? treeKernelsOf(context).kernels
             : solver === 'fault'
               ? faultKernelsOf(context).kernels
-              : solver === 'wine'
-                ? wineKernelsOf(context).kernels
-                : solver === 'plastic'
-                  ? plasticKernelsOf(context).kernels
-                  : solver === 'building'
-                    ? buildingKernelsOf(context).kernels
-                    : solver === 'rain'
-                      ? rainKernelsOf(context).kernels
-                      : solverSetsOf(context).get(solver));
+              : solver === 'machine-room'
+                ? roomKernelsOf(context).kernels
+                : solver === 'wine'
+                  ? wineKernelsOf(context).kernels
+                  : solver === 'plastic'
+                    ? plasticKernelsOf(context).kernels
+                    : solver === 'building'
+                      ? buildingKernelsOf(context).kernels
+                      : solver === 'rain'
+                        ? rainKernelsOf(context).kernels
+                        : solverSetsOf(context).get(solver));
 }
 
 /**
@@ -1359,6 +1397,9 @@ export async function createGridAdapter(
   }
   if (node.grid.solver === 'fault') {
     return createFaultAdapter(context, node);
+  }
+  if (node.grid.solver === 'machine-room') {
+    return createMachineRoomAdapter(context, node);
   }
   if (node.grid.solver === 'building') {
     return createBuildingAdapter(context, node);
@@ -1460,7 +1501,7 @@ export async function createGridAdapter(
     places = roles.map(() => buffer(placeBytes, ['uniform', 'copy_dst']));
   // GPUBufferUsage MAP_READ | COPY_DST, as numbers: the globals are not in this build's types.
   const staging = gpu.createBuffer({
-    size: solver.body ? 20 : 4,
+    size: solver.body || solver.piston ? 20 : 4,
     usage: 0x01 | 0x08,
   });
   // The body as last ordered or read, in cells at grid time `at`; reads issued before the last order are stale.
@@ -1672,6 +1713,8 @@ export async function createGridAdapter(
     // padded with zeros and wait for the init entry's rest state at the next compiled advance (undefined: all valid).
     valid: Readonly<{ x0: number; x1: number; y0: number; y1: number }> | undefined,
     crank = solver.crank?.start(node.grid),
+    piston = solver.piston?.start(node.grid),
+    heard: PistonHeard | undefined,
     cruise = solver.cruise?.follow(0, node.grid, 0),
     chain =
       solver.chain &&
@@ -1813,7 +1856,6 @@ export async function createGridAdapter(
   let watch = solver.screen?.watch(),
     watching = false,
     preparedColumn: GPUBuffer | undefined;
-  watch?.arm();
   // The output pass's bind group, kept while the session's output buffer stays the same.
   let outputGroup: Readonly<{ buffer: GPUBuffer; group: GPUBindGroup; spline?: GPUBindGroup }> | undefined;
   const splineUniform = buffer(splineBytes, ['uniform', 'copy_dst']);
@@ -2338,6 +2380,9 @@ export async function createGridAdapter(
     get crank() {
       return crank;
     },
+    get piston() {
+      return piston;
+    },
     get published() {
       return publishes;
     },
@@ -2346,6 +2391,9 @@ export async function createGridAdapter(
     },
     get since() {
       return sinceRestart;
+    },
+    get electrons() {
+      return watch?.picture;
     },
     get cruise() {
       return cruise;
@@ -2405,6 +2453,9 @@ export async function createGridAdapter(
       slice = nextSlice;
       published = undefined;
       solved = undefined;
+      if (watch && experimentOf(next.grid) !== experimentOf(current.grid)) {
+        watch.changed();
+      }
       current = next;
       lattice = nextLattice;
       writeParams();
@@ -2540,9 +2591,10 @@ export async function createGridAdapter(
     poke(pokes, world) {
       preparePokes(pokes, world)();
     },
-    trigger() {
+    trigger(event) {
       alive();
       setOff = time;
+      watch?.press(event, sinceRestart > 0);
       const items = solver.shock?.(current.grid) ?? [];
       if (items.length) {
         pending.push(...items);
@@ -2570,8 +2622,9 @@ export async function createGridAdapter(
       flown = 0;
       uploaded = 'spent';
       watch = solver.screen?.watch();
-      watch?.arm();
       crank = solver.crank?.start(current.grid);
+      piston = solver.piston?.start(current.grid);
+      heard = undefined;
       cruise = solver.cruise?.follow(0, current.grid, 0);
       chain?.restart();
       owed = 0;
@@ -2627,6 +2680,17 @@ export async function createGridAdapter(
           );
         }
         dripping += seconds;
+      }
+      if (solver.screen && watch && !halted && seconds > 0) {
+        if (lastInput && !sameMedium(lastInput, input)) {
+          watch.changed();
+        }
+        const { screen } = solver,
+          due = watch.take(time, screen.repeats(current.grid), 64 - pending.flat().length / 4);
+        pending.push(
+          ...due.rows.map((row) => screen.hit(current.grid, lattice.band, row)),
+          ...(due.launch ? [screen.launch(current.grid, lattice.band)] : []),
+        );
       }
       let slices = isHeat && seconds === 0 ? 0 : gridSlicesDue(owed);
       const poked = pending.length > 0;
@@ -2754,6 +2818,15 @@ export async function createGridAdapter(
           params.gpu,
           fillOffset + 4 + 4 * (solver.crank.at - 8),
           new Float32Array(solver.crank.write(before, crank, slices)),
+        );
+      }
+      if (solver.piston && piston && !halted) {
+        const before = piston;
+        piston = solver.piston.follow(before, current.grid, slices * slice, heard);
+        gpu.queue.writeBuffer(
+          params.gpu,
+          fillOffset + 4 + 4 * (solver.piston.at - 8),
+          new Float32Array(solver.piston.write(before, piston, slices)),
         );
       }
       let fillDone = false,
@@ -2975,7 +3048,7 @@ export async function createGridAdapter(
       const check = (poked || slices > 0) && !reading && !halted;
       if (check) {
         encoder.copyBufferToBuffer(status.gpu, 0, staging, 0, 4);
-        if (solver.body) {
+        if (solver.body || solver.piston) {
           encoder.copyBufferToBuffer(meanSquare.gpu, (bodyWord() + 8) * 4, staging, 4, 16);
         }
       }
@@ -3019,13 +3092,8 @@ export async function createGridAdapter(
             watching = false;
             const arrival = new Float32Array(columnStaging.getMappedRange().slice(0));
             columnStaging.destroy();
-            const row = disposed || issued !== restarts ? undefined : watch?.observe(arrival, at);
-            if (row !== undefined) {
-              const next = column.launch(current.grid, lattice.band);
-              pending.push(column.hit(current.grid, lattice.band, row), ...(next ? [next] : []));
-              if (next) {
-                watch!.arm();
-              }
+            if (!disposed && issued === restarts) {
+              watch?.observe(arrival, at);
             }
           },
           // Disposal destroys the buffer under a pending read.
@@ -3051,6 +3119,10 @@ export async function createGridAdapter(
             if (solver.body && ordered === orders && issued === restarts) {
               const [x, y, vx, vy] = new Float32Array(read, 4);
               bodyAt = { x, y, vx, vy, at };
+            }
+            if (solver.piston && issued === restarts) {
+              const [pressure, temperature, liquid, heat] = new Float32Array(read, 4);
+              heard = { pressure, temperature, liquid, heat };
             }
             staging.unmap();
             if (word !== 0 && issued === restarts && !halted) {

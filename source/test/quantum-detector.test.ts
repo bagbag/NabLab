@@ -1,8 +1,12 @@
 import { expect, test } from 'vite-plus/test';
 
+import { crowdEvent, particleEvent } from '../model/grid-field';
 import {
   columnTotal,
+  createElectronScreen,
   createScreenWatch,
+  createStripes,
+  crowdSize,
   detectorWindow,
   sampleColumn,
   seededStream,
@@ -69,4 +73,76 @@ test('the watch calls a packet arrived once the total grows under 1% over a wind
 
 test('the same seed draws the same rows, so Restart replays the same hits', () => {
   expect(draw()).toEqual(draw());
+});
+
+/** A screen whose wave arrives over the next few readings. */
+const arrive = (screen: ReturnType<typeof createElectronScreen>, time: number) => {
+  for (const [k, share] of [0, 0.5, 1, 1].entries()) {
+    screen.observe(
+      twoPeaks().map((value) => share * value),
+      time + k * detectorWindow,
+    );
+  }
+};
+
+test('particles fly one at a time, each leaves one dot, and nothing flies unasked', () => {
+  const screen = createElectronScreen(1);
+  // The first packet stands ready: the first press only lets the grid begin.
+  screen.press(particleEvent, false);
+  expect(screen.take(0, false, 64)).toEqual({ launch: false, rows: [] });
+  // Asked for while the first is on its way, the second waits.
+  screen.press(particleEvent, true);
+  expect(screen.take(1, false, 64).launch).toBe(false);
+  arrive(screen, 1);
+  expect(screen.picture.hits).toHaveLength(1);
+  const second = screen.take(4, false, 64);
+  expect(second.launch).toBe(true);
+  expect(second.rows).toHaveLength(1);
+  arrive(screen, 4);
+  expect(screen.picture.hits).toHaveLength(2);
+  expect(screen.take(7, false, 64).launch).toBe(false);
+  // Keep firing sets the next one off, also when it is switched on after the last has landed.
+  expect(screen.take(7, true, 64).launch).toBe(true);
+});
+
+test('a hundred more come from the wave that arrived, by its chances, and are dotted without disturbing the next', () => {
+  const screen = createElectronScreen(1);
+  screen.press(crowdEvent, false);
+  expect(screen.picture.hits).toHaveLength(0);
+  arrive(screen, 0);
+  expect(screen.picture.hits).toHaveLength(1 + crowdSize);
+  for (let k = 0; k < 40; k++) {
+    screen.press(crowdEvent, true);
+  }
+  const { hits } = screen.picture;
+  expect(hits).toHaveLength(1 + 41 * crowdSize);
+  // Two peaks over 64 rows, the upper one twice as strong, nothing between them.
+  const near = (row: number) => hits.filter((hit) => Math.abs(64 * hit - 0.5 - row) < 8).length;
+  expect(near(16) / near(44)).toBeGreaterThan(1.8);
+  expect(near(16) / near(44)).toBeLessThan(2.2);
+  expect(near(30)).toBeLessThan(0.01 * hits.length);
+  // At most as many at once as there is room for; none while a packet comes near.
+  expect(screen.take(3, false, 64).rows).toHaveLength(64);
+  expect(screen.take(3, true, 64)).toMatchObject({ launch: true });
+  expect(screen.take(3 + 2 * detectorWindow, true, 64).rows).toHaveLength(0);
+  // Another experiment: a wave of its own comes first.
+  arrive(screen, 5);
+  screen.changed();
+  const before = screen.picture.hits.length;
+  screen.press(crowdEvent, true);
+  expect(screen.picture.hits).toHaveLength(before);
+  expect(screen.take(8, false, 64).launch).toBe(true);
+});
+
+test('stripes with the hidden magnet stand beside those measured without it, until anything else changes', () => {
+  const stripes = createStripes(),
+    [off, on] = [twoPeaks(), column(1)],
+    arrived = (now: Float32Array, settled = true) => ({ hits: [], arrived: now, settled });
+  expect(stripes('a', 0, arrived(off, false))).toEqual({ now: off });
+  expect(stripes('a', 0.5, arrived(on))).toEqual({ now: on });
+  stripes('a', 0, arrived(off));
+  expect(stripes('a', 0, arrived(off)).without).toBeUndefined();
+  expect(stripes('a', 0.5, { hits: [], settled: false })).toEqual({ now: undefined, without: off });
+  expect(stripes('a', 0.5, arrived(on)).without).toBe(off);
+  expect(stripes('b', 0.5, arrived(on)).without).toBeUndefined();
 });

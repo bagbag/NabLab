@@ -22,8 +22,8 @@ export const treeSceneCatalogue = [
     name: 'Tree in a storm',
     group: 'Buildings',
     description:
-      'A beech 21 m high in the wind. The crown slows the air, and the air bends the wood, down to the roots. Whatever is nearest to its end goes first: a branch, the trunk or the hold of the roots. The tree sways about once in 3 seconds. How well the ground holds is an assumption.',
-    tryThis: 'Start the storm, or pull a branch until it breaks. Drag the microphone into the crown.',
+      'A 21 m beech in the wind: the crown slows the air, and the air bends the wood down to the roots. Whatever is nearest its limit goes first, a branch, the trunk or the hold of the roots.',
+    tryThis: 'Start the storm, or pull a branch until it breaks.',
     play: {
       events: [
         {

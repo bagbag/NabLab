@@ -119,6 +119,7 @@ import type { SpatialObjectBase } from '../model/spatial-document';
 import { sandSounds, surfSounds } from '../model/steady-sound';
 import { mirrorImages, mirrorPoint } from '../model/symmetry';
 import { pitches, tone } from '../model/tone-sound';
+import type { MachineRoomReading } from '../model/two-machines-scene';
 import type { ReliefMap } from '../model/view-tilt';
 import type { ViewPoint } from '../model/view-transform';
 import type { ViewCamera, ViewRaster } from '../model/view-transform';
@@ -203,6 +204,8 @@ import { followGridBodies, movedByGrid } from './grid-body';
 import { lensFocusRegion } from './grid-lens-focus';
 import { gridRays, hiddenWave, type HiddenWave } from './grid-rays';
 import { lbmCoefficients } from './grid-solvers/lbm';
+import { pistonPicture, type PistonState } from './grid-solvers/piston';
+import { createStripes, type Stripes } from './grid-solvers/quantum-detector';
 import { vesselPicture } from './grid-solvers/vessel';
 import {
   checkGridLimits,
@@ -220,6 +223,7 @@ import { createGroundEar } from './ground-ear';
 import type { HeardAt } from './heard-share';
 import { createHouseGauge, type HouseReading } from './house-gauge';
 import { createMachStemFinder, type MachStem } from './mach-stem';
+import { createMagnetGauge, type MagnetReading } from './magnet-gauge';
 import { createMagnetMotion, magnetPieces, onMagnets, packMagnetTable, type LaneWatch } from './magnet-table';
 import { ObjectTrailHistory, trailSliceSamples, type ObjectTrail } from './object-trails';
 import { createOpticalHalfAdderReader, type OpticalHalfAdderReadout } from './optical-half-adder-read';
@@ -259,6 +263,7 @@ import { createThermometers } from './thermometers';
 import { createToneEar } from './tone-ear';
 import type { TowersReading } from './towers-grid';
 import type { TreeReading } from './tree-grid';
+import { barrierColumn, createTunnelGauge, type TunnelReading } from './tunnel-gauge';
 import { createWaterEar } from './water-ear';
 import {
   configureOutput,
@@ -584,6 +589,8 @@ export type FieldSubmittedView = Readonly<{
   sides?: GasSides;
   /** Where the shown bowl's crank stands, in turns since the drops went in. */
   crankTurns?: number;
+  /** The piston of a shown cylinder, and the scene seconds since its Restart. */
+  piston?: PistonState & Readonly<{ since: number }>;
   /** The pressure at the house in a shown blast, and the stems its fronts stand on. */
   push?: PushTrace;
   /** The gauges of a shown town, and where its latest charge went off. */
@@ -622,6 +629,8 @@ export type FieldSubmittedView = Readonly<{
   plastic?: PlasticReading;
   /** The years and the quakes of the shown fault. */
   fault?: FaultReading;
+  /** How the machines and the person in the shown room fare. */
+  machineRoom?: MachineRoomReading;
   /** Whether the beam of the shown weather radar has turned at all, and the shower that is seen from near. */
   rain?: Readonly<{ heard: boolean; close: boolean; inside?: ViewPoint }>;
   /** The share of the shown house that still stands. */
@@ -636,6 +645,12 @@ export type FieldSubmittedView = Readonly<{
   temperatures?: readonly number[];
   /** What is measured in the shown house (house-gauge.ts). */
   house?: HouseReading;
+  /** The temperature, push and pull of the shown magnet of spins, and what they were before. */
+  magnet?: MagnetReading;
+  /** How much of the shown wave got through its barrier and how much came back. */
+  tunnel?: TunnelReading;
+  /** The dots on the shown electron screen, or the stripes of the wave that reached it. */
+  electrons?: Readonly<{ hits: readonly number[]; stripes?: Stripes }>;
   opticalHalfAdder?: OpticalHalfAdderReadout;
   directionalCoupler?: DirectionalCouplerReading;
 }>;
@@ -803,6 +818,7 @@ export type RestartMode = 'wait' | 'keep' | 'start';
 const isWaiting = (document: FieldDocument, going: boolean) =>
   !going && sceneGrids(document).some(({ node }) => node.grid.waits);
 
+type Gathered = Pick<FieldSubmittedView, 'magnet' | 'tunnel'>;
 type Scene = {
   document: FieldDocument;
   index: ReadonlyMap<string, FieldObjectDefinition>;
@@ -2781,6 +2797,21 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         spatialWorldFrames(current.document.root, drawnSpatialState(current.state)).get(gridObject!.id)!,
         gridObject!.frame,
       );
+    const cylinder =
+      gridObject?.kind === 'grid' &&
+      gridObject.appearance === 'piston' &&
+      view.look.frame?.objects === 'skins' &&
+      look.shading === 'shadingNone' &&
+      enabledSourceLeaves(current.document.root, gridObject.id, current.state).length
+        ? grids.get(gridObject.id)
+        : undefined;
+    const piston =
+      cylinder &&
+      pistonPicture(
+        cylinder,
+        spatialWorldFrames(current.document.root, drawnSpatialState(current.state)).get(gridObject!.id)!,
+        gridObject!.frame,
+      );
     const block =
       gridObject?.kind === 'grid' &&
       [
@@ -2796,6 +2827,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         'stressed-plastic',
         'building',
         'plates',
+        'machine-room',
         'weather',
       ].includes(gridObject.appearance ?? '') &&
       view.look.frame?.objects === 'skins' &&
@@ -2835,6 +2867,11 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       },
       fault = block?.fault && {
         ...block.fault,
+        ...blockAxes!,
+        shown: view.look.frame?.skinView,
+      },
+      machineRoom = block?.machineRoom && {
+        ...block.machineRoom,
         ...blockAxes!,
         shown: view.look.frame?.skinView,
       },
@@ -3034,11 +3071,13 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       ...(lightPicture && { lightPicture }),
       ...(lightRays && { lightRays }),
       ...(vessel && { vessel }),
+      ...(piston && { piston }),
       ...(city && { city }),
       ...(bridge && { bridge }),
       ...(glass && { glass }),
       ...(plastic && { plastic }),
       ...(fault && { fault }),
+      ...(machineRoom && { machineRoom }),
       ...(building && { building }),
       ...(heatPump && { heatPump }),
       ...(towers && { towers }),
@@ -3054,7 +3093,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         quantities.arrows?.object === gridObject.id &&
         quantities.arrows.output === 'value' && { magneticArrows: true }),
       ...(chain && { chain }),
-      ...(atoms && { atoms }),
+      ...(atoms && !piston && { atoms }),
       output: view.subject,
       analyticDisplay,
       ...(contourMode ? { contourMode } : {}),
@@ -3533,6 +3572,19 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       value?: HeatReading;
     }
   >();
+  /** Per magnet or barrier what its gauge has gathered since Restart, whatever was set on the way. */
+  const gatherings = new Map<
+    string,
+    {
+      restarts: number;
+      size: number;
+      time: number;
+      read: (current: Scene, grid: GridFieldObject) => Promise<Gathered>;
+      pending?: Promise<void>;
+      value?: Gathered;
+    }
+  >();
+  const stripes = createStripes();
   const opticalHalfAdder = createOpticalHalfAdderReader();
   const directionalCoupler = createDirectionalCouplerReader();
   const opticalTwoBit = createOpticalTwoBitAdder();
@@ -3877,6 +3929,111 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     return reading.value;
   }
 
+  /** Reads every spin, and the temperature and push the middle ones were last stepped with. */
+  function magnetReader() {
+    const gauge = createMagnetGauge();
+    return async (current: Scene, { id, grid, frame }: GridFieldObject): Promise<Gathered> => {
+      const { nx, ny } = gridLattice(grid, frame),
+        nodes = nx * ny,
+        middle = Math.floor(ny / 2) * nx + Math.floor(nx / 2),
+        adapter = grids.get(id)!,
+        { params } = adapter.definition,
+        [spins, [warmer, push]] = await Promise.all([
+          readWords(context!, gridOutputs!.gpu, [
+            { word: gridOutputLayout(current.document).offsets.get(id)!, count: nodes },
+          ]),
+          // The planes after the initial state's: added to the temperature and to the push.
+          readWords(context!, adapter.inspect().medium, [
+            { word: nodes + middle, count: 1 },
+            { word: 2 * nodes + middle, count: 1 },
+          ]),
+        ]);
+      return { magnet: gauge(spins, params.temperature + warmer, params.field + push) };
+    };
+  }
+
+  /** Reads the wave on every node, for an upright barrier that it flies towards. */
+  function tunnelReader({ grid, frame }: GridFieldObject) {
+    const { nx, ny } = gridLattice(grid, frame),
+      gauge = createTunnelGauge(nx, ny, grid.size);
+    return async (current: Scene, node: GridFieldObject): Promise<Gathered> => {
+      const wall = barrierColumn(node, current.index, framesOf(current));
+      if (wall === undefined) {
+        return {};
+      }
+      const { since } = grids.get(node.id)!,
+        psi = await readWords(context!, gridOutputs!.gpu, [
+          { word: gridOutputLayout(current.document).offsets.get(node.id)!, count: 2 * nx * ny },
+        ]);
+      return { tunnel: gauge(psi, since, wall, node.grid.params.momentumX / node.grid.size) };
+    };
+  }
+
+  /** What the gauge of a magnet or a barrier says, for a grid that has one. */
+  async function gatheredFor(current: Scene, grid: GridFieldObject, exact: boolean) {
+    const { solver, size } = grid.grid,
+      adapter = grids.get(grid.id);
+    if (
+      !gridOutputs ||
+      !adapter ||
+      adapter.halted ||
+      (solver !== 'ising' && (solver !== 'quantum' || !grid.grid.inputs.potential))
+    ) {
+      return undefined;
+    }
+    const { time } = current.state;
+    let gathering = gatherings.get(grid.id);
+    if (
+      !gathering ||
+      gathering.restarts !== current.restarts ||
+      gathering.size !== size ||
+      time < gathering.time
+    ) {
+      gathering = {
+        restarts: current.restarts,
+        size,
+        time: -Infinity,
+        read: solver === 'ising' ? magnetReader() : tunnelReader(grid),
+      };
+      gatherings.set(grid.id, gathering);
+    }
+    const reading = gathering;
+    if (!reading.pending && time - reading.time >= 0.05) {
+      reading.time = time;
+      reading.pending = reading
+        .read(current, grid)
+        .then((value) => {
+          reading.value = value;
+        })
+        // The picture is submitted without its instrument.
+        .catch(() => undefined)
+        .finally(() => {
+          reading.pending = undefined;
+        });
+    }
+    if (exact) {
+      await reading.pending;
+    }
+    return reading.value;
+  }
+
+  /** What the screen of a grid with an electron gun shows beside the picture. */
+  function electronsOf({ index }: Scene, { id, grid, appearance }: GridFieldObject) {
+    const picture = grids.get(id)?.electrons;
+    if (!picture) {
+      return undefined;
+    }
+    if (appearance === 'quantum-stripes') {
+      const { flux, fireRepeatedly: _again, ...params } = grid.params,
+        walls = grid.inputs.walls && index.get(grid.inputs.walls.object);
+      return {
+        hits: [],
+        stripes: stripes(JSON.stringify([id, grid.size, grid.extent, params, walls]), flux, picture),
+      };
+    }
+    return appearance === 'quantum-apparatus' ? { hits: picture.hits } : undefined;
+  }
+
   async function windFor(current: Scene, grid: GridFieldObject, exact: boolean) {
     const adapter = grids.get(grid.id);
     if (!adapter || current.document.symmetry || adapter.halted || !adapter.definition.params.inflow) {
@@ -4049,6 +4206,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             ? hearGrid(current, grid)
             : undefined;
         const crank = grid && grids.get(grid.id)?.crank;
+        const moved = plan.request.piston && grid && grids.get(grid.id);
         const lanes = grid && magnetMotion.watches(grid.id);
         const chain = plan.request.chain && grid && grids.get(grid.id)?.chain;
         if (grid) {
@@ -4060,7 +4218,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           heatPump = plan.request.heatPump && grid && grids.get(grid.id)?.heatPump,
           towers = plan.request.towers && grid && grids.get(grid.id)?.towers,
           sand = plan.request.sand && grid && grids.get(grid.id)?.sand,
-          { building, plastic, tree, fault, wine: goblet, strings } = plan.request;
+          { building, plastic, tree, fault, machineRoom, wine: goblet, strings } = plan.request;
         const heat =
           presenting &&
           grid?.kind === 'grid' &&
@@ -4186,6 +4344,11 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           grid.appearance === 'wind-tunnel'
             ? await windFor(current, grid, exact)
             : undefined;
+        const gathered =
+            presenting && grid?.kind === 'grid' && grid.enabled
+              ? await gatheredFor(current, grid, exact)
+              : undefined,
+          electrons = presenting && grid?.kind === 'grid' && grid.enabled && electronsOf(current, grid);
         const toned =
             !wind &&
             presenting &&
@@ -4228,6 +4391,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               ...(town && { town }),
               ...(sides && { sides }),
               ...(crank && { crankTurns: crank.turns }),
+              ...(moved && moved.piston && { piston: { ...moved.piston, since: moved.since } }),
               ...(push && { push }),
               ...(peaks && { peaks }),
               ...(district && { hearing: district }),
@@ -4315,6 +4479,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
                   steady: rumbleSounds(fault.reading.shakes),
                 },
               }),
+              ...(machineRoom && { machineRoom: machineRoom.reading }),
               ...(plan.request.rain && {
                 rain: {
                   heard: plan.request.rain.turns > 0,
@@ -4323,6 +4488,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
                 },
               }),
               ...(wind && { wind }),
+              ...gathered,
+              ...(electrons && { electrons }),
               ...(steady && { hearing: { now: current.state.time, sounds: [], steady } }),
               ...(beach && { beachDepths: beach }),
               ...heat,
@@ -5115,6 +5282,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             beachDepths.forget(id);
           }
           if (command.kind !== 'grid-input' || command.restart) {
+            gatherings.delete(id);
             target.restart(state.time);
           }
           if (inputPokes) {

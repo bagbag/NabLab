@@ -761,7 +761,9 @@ test('Heater in a box shows the live radiator and raw Dye probe', async ({ page 
   await expect(reading).toHaveAttribute('data-value', /.+/);
 });
 
-test('one-particle double slit shows the gun, slit and detector on both views', async ({ page }, info) => {
+test('one-particle double slit shows the gun, the slits and the dots on the screen in one view', async ({
+  page,
+}, info) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
@@ -772,69 +774,47 @@ test('one-particle double slit shows the gun, slit and detector on both views', 
   await browser.getByRole('button', { name: 'Open', exact: true }).click();
   await expect(page.locator('canvas.explorer-morph')).toBeHidden();
   const quantum = page.locator('canvas[data-quantum-apparatus][data-quantum-walls="3"]');
-  await expect(quantum).toHaveCount(2);
+  await expect(quantum).toHaveCount(1);
   await setZoom(page, '78');
   await setSpeed(page, '3');
-  const pane = await quantum.last().boundingBox();
-  const span = Math.min(pane.width, pane.height) * 0.78;
-  const x = Math.round(pane.x + pane.width / 2 + (231 / 256 - 0.5) * span);
-  const y = Math.round(pane.y + (pane.height - span) / 2 + 4);
-  // The detector's middle is empty until the native solver publishes a hit. Its green rails lie outside this crop.
-  await expect
-    .poll(
-      async () => {
-        const crop = await page.screenshot({ clip: { x: x - 2, y, width: 4, height: Math.floor(span - 8) } });
-        return page.evaluate(async (png) => {
-          const image = new Image();
-          image.src = 'data:image/png;base64,' + png;
-          await image.decode();
-          const canvas = document.createElement('canvas');
-          canvas.width = image.naturalWidth;
-          canvas.height = image.naturalHeight;
-          const context = canvas.getContext('2d');
-          context.drawImage(image, 0, 0);
-          const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
-          for (let i = 0; i < data.length; i += 4) {
-            if (data[i] > 165 && data[i + 1] > 165 && data[i + 2] > 165) {
-              return true;
-            }
-          }
-          return false;
-        }, crop.toString('base64'));
-      },
-      { timeout: 25_000 },
-    )
-    .toBe(true);
+  const screenDots = page.locator('.electron-screen');
+  await expect(screenDots).toHaveAttribute('data-hits', '0');
+  await page.getByRole('button', { name: 'Send a particle', exact: true }).click();
+  await expect(screenDots).toHaveAttribute('data-hits', '1', { timeout: 25_000 });
+  await page.getByRole('button', { name: '100 more', exact: true }).click();
+  await expect(screenDots).toHaveAttribute('data-hits', '101');
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
   for (const width of [1440, 1180]) {
     await page.setViewportSize({ width, height: 900 });
-    await expect(quantum).toHaveCount(2);
+    await expect(quantum).toHaveCount(1);
     await page.screenshot({ path: info.outputPath(`quantum-apparatus-${width}.png`) });
   }
-  const first = await quantum.first().boundingBox();
-  const firstSpan = Math.min(first.width, first.height) * 0.78;
+  // The columns the apparatus canvas paints on a row, in CSS pixels from its left edge.
+  const painted = (above) =>
+    quantum.evaluate((canvas, above) => {
+      const { width, height } = canvas.getBoundingClientRect();
+      const scale = canvas.width / width;
+      const context = canvas.getContext('2d');
+      const row = context.getImageData(0, Math.round((height / 2 - above) * scale), canvas.width, 1).data;
+      return Array.from({ length: Math.floor(width) }, (_, x) => row[4 * Math.floor(x * scale) + 3]);
+    }, above);
+  // The screen is the rightmost thing painted.
+  const box = await quantum.boundingBox();
+  const screenEdge = (await painted(32)).findLastIndex((alpha) => alpha > 90);
   await pickTool(page, 'e');
-  await page.mouse.click(
-    first.x + first.width / 2 + (231 / 256 - 0.5) * firstSpan,
-    first.y + first.height / 2 - 32,
-  );
+  await page.mouse.click(box.x + screenEdge - 5, box.y + box.height / 2 - 32);
   await openPanel(page, 'Objects');
   const screen = page.getByRole('spinbutton', { name: 'Screen x', exact: true });
   await screen.fill('0.17');
   await screen.press('Enter');
   await expect
-    .poll(() =>
-      quantum.last().evaluate((canvas) => {
-        const { width, height } = canvas.getBoundingClientRect();
-        const x = width / 2 + (44 / 256 - 0.5) * Math.min(width, height) * 0.78;
-        const scale = canvas.width / width;
-        const row = Math.round(canvas.height / 2);
-        const alpha = (offset) =>
-          canvas.getContext('2d').getImageData(Math.floor((x + offset) * scale), row, 1, 1).data[3];
-        // The left rail is in the gun's nozzle, whose interior must leave this detector column transparent.
-        return alpha(-5) > 90 && alpha(-2) === 0;
-      }),
-    )
+    .poll(async () => {
+      const alpha = await painted(0);
+      // The screen now stands at the gun's own x, 46 pixels right of the gun's back end. Its left rail is in the
+      // gun's nozzle, whose interior must leave the screen's column transparent.
+      const x = alpha.findIndex((value) => value > 90) + 46;
+      return alpha[x - 5] > 90 && alpha[x - 2] === 0;
+    })
     .toBe(true);
   await openPanel(page, 'Look');
   const frame = page.getByRole('region', { name: 'Frame', exact: true });
@@ -844,6 +824,50 @@ test('one-particle double slit shows the gun, slit and detector on both views', 
   }
   await objects.selectOption('markers');
   await expect(quantum).toHaveCount(1);
+});
+
+test('the quantum and magnet scenes show what they measure', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('./');
+  await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
+  const open = async (id, name) => {
+    await page.getByRole('button', { name: 'All scenes', exact: true }).click();
+    const browser = page.getByRole('dialog', { name: 'Scene browser' });
+    await browser.getByRole('searchbox', { name: 'Search scenes' }).fill(name);
+    await browser.locator(`[data-scene-card="${id}"]`).click();
+    await browser.getByRole('button', { name: 'Open', exact: true }).click();
+    await expect(page.locator('canvas.explorer-morph')).toBeHidden();
+  };
+  const card = page.locator('.explorer-card');
+
+  await open('quantum-tunnel', 'tunnelling through a barrier');
+  await page.getByRole('button', { name: 'Send a wave', exact: true }).click();
+  const shares = page.locator('.scene-reading');
+  await expect(shares).toContainText('On its way');
+  await expect(shares).not.toContainText('On its way', { timeout: 25_000 });
+  const [through, back] = (await shares.textContent()).match(/[\d.]+(?= %)/g).map(Number);
+  expect(through).toBeGreaterThan(5);
+  expect(through).toBeLessThan(12);
+  expect(Math.abs(through + back - 100)).toBeLessThan(1);
+  await page.screenshot({ path: info.outputPath('tunnel-shares.png') });
+
+  await open('spin-hysteresis', 'hysteresis loop');
+  const chart = page.locator('[data-magnet-chart="push"]');
+  const pull = async () => Number(await chart.getAttribute('data-pull'));
+  const push = card.getByRole('slider', { name: 'Push', exact: true });
+  await push.press('End');
+  await expect.poll(pull, { timeout: 15_000 }).toBeGreaterThan(0.9);
+  await push.press('Home');
+  await expect.poll(pull, { timeout: 15_000 }).toBeLessThan(-0.9);
+  await page.screenshot({ path: info.outputPath('hysteresis-loop.png') });
+
+  await open('spin-curie', 'curie point');
+  const warm = page.locator('[data-magnet-chart="temperature"]');
+  await expect.poll(async () => Number(await warm.getAttribute('data-pull'))).toBeGreaterThan(0.8);
+  await card.getByRole('slider', { name: 'Temperature', exact: true }).press('End');
+  await expect
+    .poll(async () => Math.abs(Number(await warm.getAttribute('data-pull'))), { timeout: 15_000 })
+    .toBeLessThan(0.1);
 });
 
 test('Wi-Fi dead spots compares a moving wave and steady coverage from two shared routers', async ({
@@ -942,7 +966,7 @@ test('Wi-Fi dead spots compares a moving wave and steady coverage from two share
 
   await page.getByRole('button', { name: 'Select view B', exact: true }).click();
   await openPanel(page, 'Look');
-  await expect(page.getByRole('combobox', { name: 'Scalar palette', exact: true })).toHaveText(/Cividis/);
+  await expect(page.getByRole('combobox', { name: 'Scalar palette', exact: true })).toHaveText(/Inferno/);
   const canvases = page.getByLabel('Rendered field', { exact: true });
   const sizes = () =>
     canvases.evaluateAll((fields) =>
@@ -1073,7 +1097,7 @@ test('Ising sites gain needles on zoom and the card edits solver settings', asyn
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
 
   const card = page.locator('.explorer-card');
-  await expect(card.getByText('3.4', { exact: true })).toBeVisible();
+  await expect(card.getByText('2', { exact: true })).toBeVisible();
   const needlePixels = async () => {
     const image = await page.screenshot({ clip: await freeStage(page) });
     return page.evaluate(async (png) => {
@@ -1108,7 +1132,7 @@ test('Ising sites gain needles on zoom and the card edits solver settings', asyn
   await temperature.fill('2.5');
   await temperature.press('Enter');
   await expect(card.getByText('2.5', { exact: true })).toBeVisible();
-  const slider = card.getByRole('slider', { name: 'Magnet', exact: true });
+  const slider = card.getByRole('slider', { name: 'Magnet nearby', exact: true });
   const track = await slider.boundingBox();
   await page.mouse.move(track.x + track.width * 0.5, track.y + track.height / 2);
   await page.mouse.down();

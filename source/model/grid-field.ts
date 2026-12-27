@@ -45,6 +45,7 @@ export const gridSolvers = [
   'splash',
   'two-liquids',
   'vessel',
+  'piston',
   'magnets',
   'brake',
   'chain',
@@ -63,6 +64,7 @@ export const gridSolvers = [
   'tree',
   'fault',
   'strings',
+  'machine-room',
 ] as const;
 export type GridSolver = (typeof gridSolvers)[number];
 export const gridEdges = ['open', 'reflect', 'wrap', 'open-air'] as const;
@@ -208,6 +210,9 @@ export const waterGravity = 1;
  * a packet of wavenumber k moves at α·k, 0.25 per second at k = 100, about 16 cells per wavelength on a 256 grid.
  */
 export const quantumHbarOverMass = 0.0025;
+/** What a user sets off at an electron screen: one more particle, or a hundred drawn from the wave that arrived last. */
+export const particleEvent = 'particle',
+  crowdEvent = 'crowd';
 
 /** The packet's wavenumber the band is sized for: |k|, floored by its width's own spread (1/σ) so a packet at rest has one. */
 export const quantumBandWavenumber = (definition: GridDefinition) =>
@@ -1585,6 +1590,23 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     outputs: [{ selection: { output: 'value' }, label: 'Load in MPa', units: 'dimensionless' }],
     edges: ['open'],
   },
+  'machine-room': {
+    label: 'Room with two machines',
+    // The step is fixed (model/two-machines.ts): the time step does not apply.
+    timeStep: { key: 'timeStep', label: 'Time step', min: 1, max: 1, initial: 1 },
+    params: [
+      // 0 winter, 1 summer: whether the machines warm or cool, and the picture.
+      { key: 'season', label: 'Season', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      { key: 'outside', label: 'Outside (°C)', min: -15, max: 40, initial: -5 },
+      // As the person is to feel it.
+      { key: 'wanted', label: 'Wanted (°C)', min: 17, max: 28, initial: 21 },
+      { key: 'sun', label: 'Sun through the window (kW)', min: 0, max: 1, initial: 0 },
+      { key: 'moisture', label: 'Moisture (g in a kg of air)', min: 3, max: 18, initial: 6 },
+    ],
+    roles: [],
+    outputs: [{ selection: { output: 'value' }, label: 'Air at this height in °C', units: 'dimensionless' }],
+    edges: ['open'],
+  },
   plastic: {
     label: 'Clear plastic',
     // It is at rest at once under every pull: the time step does not apply.
@@ -1888,6 +1910,33 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       },
       { selection: { output: 'value' }, label: 'Vorticity', units: '1/scene-second' },
     ],
+    edges: ['reflect'],
+  },
+  piston: {
+    label: 'Cylinder with a piston',
+    // The steps are fixed at 0.02 τ (model/piston.ts): 0.03 τ already heats the atoms by itself.
+    timeStep: { key: 'timeStep', label: 'Time step', min: 1, max: 1, initial: 1 },
+    // Reduced units as Crystal's.
+    params: [
+      // Where the hand holds the piston, 0 pushed in and 1 pulled out; it follows at up to 0.5 σ/τ and stops at a set push.
+      { key: 'stroke', label: 'Handle', min: 0, max: 1, initial: 0.22 },
+      // 0: nobody holds it, and the atoms and the air outside move it.
+      { key: 'held', label: 'Hand on the handle', min: 0, max: 1, initial: 0, integer: true },
+      // The room's, which the glass has with neither lamp nor ice under it.
+      { key: 'temperature', label: 'Room temperature', min: 0.3, max: 0.8, initial: 0.41, step: 0.005 },
+      // Where they stand, in atom sizes from the closed end; under the glass they set its temperature.
+      { key: 'lamp', label: 'Lamp', min: -20, max: 230, initial: 150 },
+      { key: 'ice', label: 'Ice', min: -20, max: 230, initial: 198 },
+      // 0: no heat goes through the panes.
+      { key: 'exchange', label: 'Heat exchange', min: 0, max: 1, initial: 1, integer: true },
+      // τ per scene second.
+      { key: 'pace', label: 'Pace', min: 1, max: 60, initial: 60 },
+      { key: 'count', label: 'Atoms', min: 200, max: 2000, initial: 800, integer: true },
+      // The atom size σ in world units.
+      { key: 'atomSize', label: 'Atom size', min: 0.004, max: 0.01, initial: 0.006 },
+    ],
+    roles: [],
+    outputs: [{ selection: { output: 'value' }, label: 'Temperature', units: 'dimensionless' }],
     edges: ['reflect'],
   },
   magnets: {

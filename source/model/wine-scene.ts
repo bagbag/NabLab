@@ -10,7 +10,7 @@ export const wineSceneCatalogue = [
     name: 'Shatter a wine glass',
     group: 'Buildings',
     description:
-      'A glass has a tone of its own. At this very pitch each wave of a loudspeaker pushes at the right moment, and the rim swings further and further, as an oval, now one way and now the other. A few hertz beside it nothing happens, however loud it is. The rim is drawn 8 times as far out as it goes, and shown as a flashing lamp shows it: really it swings hundreds of times a second. Bowl, water and cracks are worked out from stiffness, weight and strength; how long the glass rings and how much it bears are set as measured on real ones. As it breaks, time runs thousands of times slower. A glass with water in it does not break here, since its splash is not worked out: the loudspeaker stops instead.',
+      'At the glass’s own pitch each wave of sound pushes in step, and the rim swings further until it shatters. A few hertz beside it, nothing happens, however loud. The swing is drawn 8 times too far, as under a flashing lamp.',
     tryThis: 'Tap the glass to hear its tone, then play it loudly.',
     play: {
       events: [

@@ -19,7 +19,8 @@ import type { ScenePlay } from '../model/scene-play';
 import { lbmStepsPerSecond } from '../runtime/grid-solvers/lbm';
 import { createScene, scenePresets } from '../scenes';
 
-const catalog: readonly Readonly<{ id: string; tryThis?: string; play?: ScenePlay }>[] = mainSceneCatalog;
+const catalog: readonly Readonly<{ id: string; description?: string; tryThis?: string; play?: ScenePlay }>[] =
+  mainSceneCatalog;
 const open = (id: string): Readonly<{ document: FieldDocument; view: WorkspaceView }> => {
   const { document, workspace } = initialMainRecipe(id);
   const view = workspace.viewState.views[0];
@@ -142,6 +143,12 @@ test('more wind keeps the steps a second of the tunnel', () => {
     const { document, view } = open(id);
     const wind = resolveSlider({ label: 'Wind', role: '@grid.wind' }, document, view)!;
     expect(steps(apply(document, wind.change(0.55))), id).toBeCloseTo(steps(document));
+  }
+});
+
+test('scene descriptions fit on the card', () => {
+  for (const { id, description } of catalog) {
+    expect((description ?? '').length, id).toBeLessThanOrEqual(280);
   }
 });
 

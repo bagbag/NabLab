@@ -12,6 +12,9 @@ export const featuredSceneIds: readonly string[] = [
   'grid-gas-blast-wave',
   'grid-gas-district',
   'fridge-cycle',
+  'house-two-machines',
+  'piston-boiling',
+  'wine-glass',
   'sand-chains',
   'glass-tension',
   'force-lab',
@@ -21,6 +24,9 @@ export const featuredSceneIds: readonly string[] = [
   'orbital-beat',
   'city-ground',
   'grid-elastic-earthquake',
+  'quake-fault',
+  'tree-storm',
+  'two-strings',
   'grid-fluid-campfire',
   'grid-lbm-car',
   'grid-gas-sonic-boom',
@@ -100,9 +106,9 @@ export const sceneVersionGroups: readonly Readonly<Record<string, string>>[] = [
     'exb-drift': 'E × B drift',
   },
   {
+    'grid-lbm-karman': 'Kármán street',
     'grid-fluid-cylinder': 'Simulated flow',
     'flow-cylinder': 'Potential flow',
-    'grid-lbm-karman': 'Kármán street',
   },
   {
     'orbital-beat': '2p + 3d + 4f',
@@ -122,7 +128,7 @@ export const sceneVersionGroups: readonly Readonly<Record<string, string>>[] = [
   {
     'grid-double-slit': 'Slits in a wall',
     'wave-two-slits': 'Ideal slits',
-    'ripple-interference': 'Two ripples',
+    'ripple-interference': 'Three ripples',
   },
   {
     'grid-slit-row': 'One to many slits',
@@ -190,7 +196,10 @@ export function sceneVersions(id: string) {
 /** The scene whose card stands for this one. */
 export const mainSceneId = (id: string) => sceneVersions(id)[0]?.value ?? id;
 
-/** Scene seconds before a scene has much to show, while its waves cross to where it happens; it runs through them faster. */
+/**
+ * Scene seconds before a scene has much to show, while its waves cross to where it happens or its stars draw their first
+ * round; it runs through them faster.
+ */
 export const sceneLeads: ReadonlyMap<string, number> = new Map([
   ['grid-glass-lens', 2.4],
   ['grid-paint-wall', 2.4],
@@ -202,4 +211,17 @@ export const sceneLeads: ReadonlyMap<string, number> = new Map([
   ['grid-lensing-binary', 2.4],
   ['grid-sound-open-air', 2],
   ['grid-sound-two-speakers', 4],
+  ['gravity-binary-stars', 4],
+  ['gravity-figure-eight', 5],
+  ['wifi-dead-spots', 3],
+  ['wifi-router', 3],
+  ['wave-two-slits', 3],
+  ['wave-grating', 4],
+  ['wave-beam-steering', 3],
+  ['grid-optical-ring-drop', 30],
+  ['grid-optical-ring-through', 30],
+  ['grid-optical-half-adder', 5],
+  ['grid-directional-coupler', 5],
+  ['grid-mach-zehnder', 6],
+  ['grid-mach-zehnder-phase-switch', 6],
 ]);

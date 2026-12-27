@@ -333,11 +333,12 @@
 
 .main-controls.scene-card .scene-card-start {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
 
 .main-controls.scene-card .scene-card-start button {
-  width: 100%;
+  flex: 1 1 auto;
   min-height: 2.6rem;
   border-color: transparent;
   background: #ffc27d;

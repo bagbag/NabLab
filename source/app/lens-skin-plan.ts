@@ -4,11 +4,18 @@ import type { FieldGroupDefinition, FieldObjectDefinition, ScalarFieldObject } f
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import { glassAppearance, glassIndexIncrement } from '../model/wave-glass';
 import { spatialStrength, type SpatialRuntimeState } from '../runtime/spatial-state';
+import { planGlassBody, type GlassBody } from './glass-body';
 import type { SourceMarker } from './scene-presentation-overlay';
 
 export const emitterBarWidth = 10;
 
 type WaveSkin = Pick<SourceMarker, 'x' | 'y' | 'glassLens' | 'emitterBar'>;
+type WaveSkins = Readonly<{
+  /** Skins that stand for their whole object, by its id. */
+  objects: ReadonlyMap<string, WaveSkin>;
+  /** Glass that is seen but not taken hold of, by the id of its index object. */
+  bodies: ReadonlyMap<string, GlassBody>;
+}>;
 
 function glassLens(
   object: FieldGroupDefinition,
@@ -128,17 +135,14 @@ function emitterBar(
   enabled: ReadonlyMap<string, FieldObjectDefinition>,
   frames: ReadonlyMap<string, CompositionFrame>,
   view: ViewTransform,
+  label?: string,
 ): WaveSkin | undefined {
   const points: ViewPoint[] = [];
   for (const node of object.children) {
     if (!enabled.has(node.id)) {
       continue;
     }
-    if (
-      node.kind !== 'complex-field' ||
-      node.producer.kind !== 'emitter' ||
-      node.producer.waveform.kind !== 'steady'
-    ) {
+    if (node.kind !== 'complex-field' || node.producer.kind !== 'emitter') {
       return undefined;
     }
     if (node.producer.amplitude.some((component) => component !== 0)) {
@@ -163,7 +167,7 @@ function emitterBar(
   ) {
     return undefined;
   }
-  return { x: (base.x + tip.x) / 2, y: (base.y + tip.y) / 2, emitterBar: [base, tip] };
+  return { x: (base.x + tip.x) / 2, y: (base.y + tip.y) / 2, emitterBar: { ends: [base, tip], label } };
 }
 
 export function boundWaveSkins(
@@ -172,10 +176,11 @@ export function boundWaveSkins(
   view: ViewTransform,
   state: SpatialRuntimeState,
   mirrored: boolean,
-): ReadonlyMap<string, WaveSkin> {
+): WaveSkins {
   const skins = new Map<string, WaveSkin>();
+  const bodies = new Map<string, GlassBody>();
   if (mirrored) {
-    return skins;
+    return { objects: skins, bodies };
   }
   for (const grid of enabled.values()) {
     if (grid.kind !== 'grid' || grid.grid.solver !== 'wave') {
@@ -191,16 +196,29 @@ export function boundWaveSkins(
           : index.kind === 'field' && frame
             ? glassShape(index, frame, view, state)
             : undefined;
+      const body = !skin && planGlassBody(index, enabled, frames, view);
       if (skin) {
         skins.set(index.id, skin);
+      } else if (body) {
+        bodies.set(index.id, body);
       }
     }
-    if (emitters?.kind === 'group' && emitters.appearance === 'emitter-bar' && !skins.has(emitters.id)) {
-      const skin = emitterBar(emitters, enabled, frames, view);
-      if (skin) {
-        skins.set(emitters.id, skin);
+    if (emitters?.kind !== 'group') {
+      continue;
+    }
+    // Where several inputs stand apart, each says its name.
+    const inputs = emitters.children.filter((child) => child.kind === 'group' && enabled.has(child.id));
+    for (const [bar, label] of [
+      [emitters, undefined] as const,
+      ...inputs.map((input) => [input, input.name] as const),
+    ]) {
+      if (bar.kind === 'group' && bar.appearance === 'emitter-bar' && !skins.has(bar.id)) {
+        const skin = emitterBar(bar, enabled, frames, view, label);
+        if (skin) {
+          skins.set(bar.id, skin);
+        }
       }
     }
   }
-  return skins;
+  return { objects: skins, bodies };
 }

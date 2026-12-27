@@ -415,12 +415,12 @@ analysis grid. The dBm display requires calibrated transmitter power.
 
 The electron gun follows the accepted packet start and momentum. Repeat mode launches on a detected hit. Its
 timing follows the packet, so the gun omits the prototype’s fixed firing interval. The detector frame follows
-the solver’s rounded screen column. View B shows the actual accumulated Hits as bright dots; view A keeps the
-wave function and its phase colours. This uses the scene’s existing two views because the app has no display
-layer for combining the scalar Hits and complex wave function in the same pane. The slit uses the bound Walls
-level. The finite barrier in Quantum tunnelling shows its Potential cap in rad per scene second. Blended,
-mirrored and shared quantum wall inputs use ordinary markers when a single box would misrepresent their
-footprint.
+the solver’s rounded screen column. Beside it stands the same screen turned to face the user, with a dot at
+the height of each hit, so one view keeps the wave with its phase colours and shows the hits. The simulation
+is flat: where a dot lies from left to right means nothing. In the Aharonov-Bohm double slit that screen shows
+how much arrived at each height. The slit uses the bound Walls level. The finite barrier in Quantum tunnelling
+is labelled Barrier; how much gets through and comes back stands in the scene reading. Blended, mirrored and
+shared quantum wall inputs use ordinary markers when a single box would misrepresent their footprint.
 
 ## Gas through a gap
 
@@ -441,8 +441,9 @@ drive continuous waves, so there is no separate drop-impact clock.
 
 Skins draws discrete sites from the solver’s published spins. The needles appear when a site covers at least
 10 CSS pixels and point in the two directions along the grid’s x axis. Bound inputs can add a different value
-at each site, so the controls label the settings as base values. The cooling source keeps driving the bundled
-scene.
+at each site, so the controls label the settings as base values. In the bundled scene nothing adds to the
+temperature. The chart on the right draws the pull of the whole magnet as it is measured, against the
+temperature or, in Hysteresis loop, against the push.
 
 ## Export PNG
 

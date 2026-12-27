@@ -8,11 +8,12 @@ type AggregateMethod = Extract<NonNullable<FieldGroupDefinition['aggregate']>, {
 export const poissonSceneCatalogue = [
   {
     id: 'grid-poisson-lightning-rod',
+    fixed: ['ground-plane'],
     name: 'Lightning rod',
     description:
-      'A positive charge cloud above a grounded tapered rod concentrates the electric field near its tip.',
+      'A charged cloud hangs over a grounded, pointed rod. The field crowds at its sharp tip and is far stronger there than beside it.',
     group: 'Steady fields',
-    tryThis: 'Drag the cloud over the rod and watch the field crowd at its tip.',
+    tryThis: 'Drag the cloud over the rod and watch the tip glow. No lightning strikes here.',
     play: {
       sliders: [
         {
@@ -31,9 +32,10 @@ export const poissonSceneCatalogue = [
   {
     id: 'grid-poisson-faraday-cage',
     name: 'Faraday cage',
-    description: 'A grounded conducting ring shields its interior from a nearby held electrode.',
+    description:
+      'A grounded metal ring stands near a charged electrode. Inside the ring stays dark, because the metal keeps the electric field out.',
     group: 'Steady fields',
-    tryThis: 'Turn the cage off and watch the field rush in.',
+    tryThis: 'Turn the cage off: the dark inside lights up, as the field gets in.',
     play: {
       sliders: [
         { label: 'Cage size', role: 'size', of: 'cage-ring', range: [0.4, 1.6], ends: ['small', 'big'] },
@@ -47,15 +49,15 @@ export const poissonSceneCatalogue = [
     id: 'grid-poisson-cut-plate',
     name: 'Cut metal plate',
     description:
-      'Current through a conducting plate turns around a narrow cut that reaches in from its edge.',
+      'Current flows through a metal plate with a narrow cut in from its edge. It has to go round, and it crowds at the end of the cut.',
     group: 'Steady fields',
-    tryThis: 'Drag the cut plate and watch the current crowd round the end of the cut.',
+    tryThis: 'Drag the plate up or down and watch the bright spot at the end of the cut.',
   },
   {
     id: 'grid-poisson-seepage',
     name: 'Seepage under a dam',
     description:
-      'A low-conductivity sheet pile redirects flux beneath its tip between high and low water heads.',
+      'Water seeps under a dam from the high side to the low one. A wall in the ground that lets little through forces it the long way, under the wall’s tip.',
     group: 'Steady fields',
     tryThis: 'Drag the wall in the ground: the water that seeps under the dam has to go round it.',
   },
@@ -63,10 +65,16 @@ export const poissonSceneCatalogue = [
 
 export type PoissonSceneId = (typeof poissonSceneCatalogue)[number]['id'];
 
+/**
+ * What the scene opens on. `streaks` lets streaks along it run at 0.7 of their full pace where it is 1 / `streaks`, and
+ * none where it is a hundredth of that: without it they run everywhere.
+ */
+export type PoissonShown = Readonly<{ output: 'field' | 'flux'; streaks?: number }>;
+
 type MediumBinding = Readonly<{ source: FieldObjectDefinition; input: GridInput }>;
 export type PoissonSceneMedia = Readonly<{
   bounds: Readonly<{ min: number; max: number }>;
-  view: 'field' | 'flux';
+  shown: PoissonShown;
   inputs: Readonly<Partial<Record<'conductivity' | 'charge' | 'conductor' | 'ground', MediumBinding>>>;
 }>;
 
@@ -125,8 +133,11 @@ const medium = (
   name: string,
   children: readonly FieldObjectDefinition[],
   mapping: Readonly<Record<string, number>>,
-  method: AggregateMethod = 'union',
-): MediumBinding => ({ source: group(id, name, children, method), input: { object: id, mapping } });
+  appearance?: 'metal-plate',
+): MediumBinding => ({
+  source: { ...group(id, name, children, 'union'), ...(appearance && { appearance }) },
+  input: { object: id, mapping },
+});
 
 const livePlate = (id: string, x: number) => box(`${id}-live`, 'Held plate at 1', x, 0.5, 0.3, 0.025);
 const groundedPlate = (id: string, x: number) => box(`${id}-ground`, 'Grounded plate', x, 0.5, 0.3, 0.025);
@@ -145,12 +156,12 @@ function lightningRod(): PoissonSceneMedia {
   );
   return {
     bounds: { min: 0, max: 1 },
-    view: 'field',
+    shown: { output: 'field', streaks: 30 },
     inputs: {
       charge: medium(
         'cloud',
         'Positive charge cloud',
-        [circle('charge-cloud', 'Charge cloud', 0.52, 0.26, 0.08)],
+        [{ ...circle('charge-cloud', 'Charge cloud', 0.52, 0.26, 0.08), appearance: 'storm-cloud' }],
         {
           scale: 80,
         },
@@ -158,8 +169,9 @@ function lightningRod(): PoissonSceneMedia {
       ground: medium(
         'grounded-metal',
         'Grounded metal',
-        [box('ground-plane', 'Ground plane', 0.5, 0.92, 0.012, 0.5), spike],
+        [box('ground-plane', 'Ground plane', 0.5, 0.92, 0.012, 1), spike],
         { level: 0 },
+        'metal-plate',
       ),
     },
   };
@@ -174,15 +186,22 @@ function faradayCage(): PoissonSceneMedia {
   );
   return {
     bounds: { min: 0, max: 1 },
-    view: 'field',
+    shown: { output: 'field', streaks: 1 },
     inputs: {
-      conductor: medium('live-plate', 'Held plate', [livePlate('left-electrode', 0.12)], {
-        level: 0,
-        held: 1,
-      }),
-      ground: medium('grounded-cage', 'Ground and cage', [groundedPlate('right-electrode', 0.88), ring], {
-        level: 0,
-      }),
+      conductor: medium(
+        'live-plate',
+        'Held plate',
+        [livePlate('left-electrode', 0.12)],
+        { level: 0, held: 1 },
+        'metal-plate',
+      ),
+      ground: medium(
+        'grounded-cage',
+        'Ground and cage',
+        [groundedPlate('right-electrode', 0.88), ring],
+        { level: 0 },
+        'metal-plate',
+      ),
     },
   };
 }
@@ -196,7 +215,7 @@ function cutPlate(): PoissonSceneMedia {
   );
   return {
     bounds: { min: 0, max: 1 },
-    view: 'flux',
+    shown: { output: 'flux' },
     inputs: {
       conductivity: medium('plate-conductivity', 'Conductive plate', [conductiveSheet], {
         gain: 500,
@@ -227,7 +246,7 @@ function cutPlate(): PoissonSceneMedia {
 function seepage(): PoissonSceneMedia {
   return {
     bounds: { min: 0, max: 1 },
-    view: 'flux',
+    shown: { output: 'flux' },
     inputs: {
       conductivity: medium(
         'sheet-pile',

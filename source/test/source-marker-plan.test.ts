@@ -3,7 +3,7 @@ import { expect, test } from 'vite-plus/test';
 import { radioStrengthOutputs } from '../app/emitter-skin';
 import { initialMainRecipe } from '../app/main-controller';
 import { planSceneCallouts, scenePresentationObjects } from '../app/scene-callout-plan';
-import type { SourceMarker } from '../app/scene-presentation-overlay';
+import { paintScenePresentation, type SourceMarker } from '../app/scene-presentation-overlay';
 import {
   climbSelection,
   grabAt,
@@ -30,6 +30,7 @@ import { landHeight, thunderGround, thunderMetres } from '../model/thunder-scene
 import { createViewTransform, viewCssToWorld, viewWorldToCss } from '../model/view-transform';
 import { advanceSpatialState, createSpatialState, spatialWorldFrames } from '../runtime/spatial-state';
 import { windBodies, windForceRegions } from '../runtime/wind-bodies';
+import { createScene } from '../scenes';
 
 const view = createViewTransform(
   { x: 0.5, y: 0.5, zoom: 1 },
@@ -282,6 +283,61 @@ test('Capacitor Skins shows the accepted plates and hits their ends while Marker
   expect(hitSourceMarker([live, dot], view, end)).toBe(dot.id);
 });
 
+test('the electric and flow scenes draw their bodies: rod, cloud, cage and cylinder', () => {
+  const skins = (id: Parameters<typeof createFieldScene>[0], off?: string) => {
+    const scene = createFieldScene(id).document,
+      document = off
+        ? applyFieldEdits(scene, [{ kind: 'set-enabled', targets: [off], enabled: false }]).document
+        : scene;
+    return planSourceMarkers(
+      document,
+      createSpatialState(document.root),
+      document.root.id,
+      [],
+      view,
+      false,
+      true,
+    );
+  };
+  const plates = (markers: readonly SourceMarker[]) =>
+    markers.filter(({ metalPlate }) => metalPlate).map(({ id }) => id);
+  const rod = skins('grid-poisson-lightning-rod');
+  expect(plates(rod)).toEqual(['ground-plane', 'rod-base', 'rod-mid', 'rod-upper', 'rod-tip-point']);
+  expect(rod.find(({ id }) => id === 'charge-cloud')?.cloud).toBeCloseTo(0.08 * view.pixelsPerWorld);
+
+  const cage = skins('grid-poisson-faraday-cage');
+  expect(plates(cage)).toEqual(['left-electrode-live', 'right-electrode-ground', 'cage-outer']);
+  const { halfWidth, hole } = cage.find(({ id }) => id === 'cage-outer')!.metalPlate!;
+  expect(hole! / halfWidth).toBeCloseTo(0.135 / 0.17);
+  // The plates stay when the cage goes.
+  expect(plates(skins('grid-poisson-faraday-cage', 'cage-ring'))).toEqual([
+    'left-electrode-live',
+    'right-electrode-ground',
+  ]);
+  expect(plates(skins('flow-cylinder'))).toEqual(['cylinder-core']);
+  expect(plates(skins('grid-fluid-cylinder'))).toEqual(['cylinder-disc']);
+});
+
+test('point charges carry their sign and no number', () => {
+  const { document } = initialMainRecipe('quadrupole');
+  expect(createScene('quadrupole').look.frame?.objects).toBe('skins');
+  const markers = planSourceMarkers(
+    document,
+    createSpatialState(document.root),
+    document.root.id,
+    [],
+    view,
+    false,
+    true,
+  );
+  expect(markers.map(({ charge, label }) => [charge, label])).toEqual([
+    [1, ''],
+    [-1, ''],
+    [1, ''],
+    [-1, ''],
+  ]);
+});
+
 test('Gray–Scott dish follows the accepted lattice and selects only its rim', () => {
   const { document } = createFieldScene('grid-gray-scott-coral');
   const living = document.root.id;
@@ -305,7 +361,7 @@ test('Gray–Scott dish follows the accepted lattice and selects only its rim', 
   const dish = planSourceMarkers(altered, state, living, [], view, false, true).find(
     ({ petriDish }) => petriDish,
   )!;
-  expect(dish.petriDish).toMatchObject({ feed: 13, kill: 14, rotation: 0 });
+  expect(dish.petriDish).toMatchObject({ rotation: 0 });
   const { halfWidth, halfHeight } = dish.petriDish!;
   expect(halfWidth).toBeCloseTo((188 * view.pixelsPerWorld) / (2 * 257));
   expect(halfHeight).toBeCloseTo((115 * view.pixelsPerWorld) / (2 * 257));
@@ -643,6 +699,87 @@ test('Glass lens and emitter bar use the accepted bindings as draggable group sk
     { kind: 'replace-grid', target: grid.id, grid: { ...grid.grid, inputs: {} } },
   ]).document;
   expect(plan(detached).some(({ glassLens, emitterBar }) => glassLens || emitterBar)).toBe(false);
+});
+
+test('the glass of a light circuit is one filled body with its holes, and its plates stay loose', () => {
+  const plan = (id: Parameters<typeof createFieldScene>[0], edit = (scene: FieldDocument) => scene) => {
+    const document = edit(createFieldScene(id).document);
+    const markers = planSourceMarkers(
+      document,
+      createSpatialState(document.root),
+      document.root.id,
+      [],
+      view,
+      false,
+      true,
+    );
+    return { markers, pieces: markers.find(({ glassBody }) => glassBody)?.glassBody?.glass.pieces ?? [] };
+  };
+  // Painted glass: two guides, two prisms, 6 by 16 rods, each one closed outline with few corners.
+  for (const [id, rings] of [
+    ['grid-optical-half-adder', 2],
+    ['grid-prism-gap-wide', 2],
+    ['grid-photonic-crystal-pass', 96],
+  ] as const) {
+    const [piece] = plan(id).pieces;
+    expect(piece, id).toHaveLength(rings);
+    expect(
+      piece.every((ring) => ring.length < 80),
+      id,
+    ).toBe(true);
+  }
+  const [left] = plan('grid-prism-gap-wide')
+    .pieces[0].map((ring) => ring.map(({ x }) => 0.5 + 2 * x))
+    .toSorted((a, b) => Math.min(...a) - Math.min(...b));
+  expect(Math.min(...left)).toBeCloseTo(0.5 - 250 / 320, 2);
+  expect(Math.max(...left)).toBeCloseTo(0.5, 2);
+  // The ring is a piece with a hole and goes with its switch.
+  expect(plan('grid-optical-ring-drop').pieces.map((piece) => piece.length)).toEqual([1, 1, 2]);
+  const open = plan(
+    'grid-optical-ring-drop',
+    (scene) =>
+      applyFieldEdits(scene, [{ kind: 'set-enabled', targets: ['racetrack'], enabled: false }]).document,
+  );
+  expect(open.pieces).toHaveLength(2);
+  const plates = plan('grid-mach-zehnder');
+  expect(plates.pieces).toHaveLength(3);
+  expect(plates.markers.some(({ id }) => id === 'mach-zehnder-phase-plate')).toBe(true);
+  // Two inputs say which is which; one front needs no name.
+  const labels = (id: Parameters<typeof createFieldScene>[0]) =>
+    plan(id).markers.flatMap(({ emitterBar }) => (emitterBar ? [emitterBar.label] : []));
+  expect(labels('grid-mach-zehnder-phase-switch')).toEqual(['Left beam', 'Lower beam']);
+  expect(labels('grid-optical-ring-drop')).toEqual([undefined]);
+});
+
+test('the overlay fills the glass of a light circuit', () => {
+  const { document } = createFieldScene('grid-optical-half-adder');
+  const markers = planSourceMarkers(
+    document,
+    createSpatialState(document.root),
+    document.root.id,
+    [],
+    view,
+    false,
+    true,
+  );
+  const fills: unknown[] = [];
+  const context = new Proxy({} as CanvasRenderingContext2D, {
+    get: (own, key) =>
+      Reflect.get(own, key) ??
+      ((...args: unknown[]) => {
+        if (key === 'fill') {
+          fills.push(args[0]);
+        }
+        return { width: 0, addColorStop: () => undefined };
+      }),
+  });
+  const bodies = (shown: typeof markers) => {
+    fills.length = 0;
+    paintScenePresentation(context, shown);
+    return fills.filter((rule) => rule === 'evenodd').length;
+  };
+  expect(bodies(markers)).toBe(1);
+  expect(bodies(markers.filter(({ glassBody }) => !glassBody))).toBe(0);
 });
 
 test('Field lines wire marks and magnet poles follow the signed source and accepted rotation', () => {

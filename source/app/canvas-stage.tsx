@@ -54,6 +54,8 @@ import { HouseUnitFlow } from './house-unit-flow';
 import { turnTrails } from './lagrange-skin';
 import { LaneWatches } from './lane-watches';
 import { acceptedLensFocus } from './lens-focus-plan';
+import { MachineRoomInstrument, shownMachineRoom } from './machine-room-instrument';
+import { MagnetInstrument } from './magnet-instrument';
 import type { MainController, PresentedFieldScene } from './main-controller';
 import { mainSceneCatalog, quantityLabel } from './main-controls';
 import { numberStep } from './number-step';
@@ -62,6 +64,7 @@ import { observeViewRaster } from './observe-view-raster';
 import { planOrbitPaths } from './orbit-path-plan';
 import { descendants, outputChoices } from './output-choices';
 import { paintBrushRadius } from './paint-stroke';
+import { PistonInstrument, shownPiston } from './piston-instrument';
 import { PlasticInstrument, shownPlastic } from './plastic-instrument';
 import { ProbeGeometryOverlay } from './probe-geometry-overlay';
 import { RainInstrument } from './rain-instrument';
@@ -88,6 +91,7 @@ import { SceneMicrophone } from './scene-microphone';
 import { ScenePresentationOverlay } from './scene-presentation-overlay';
 import { SceneReading } from './scene-reading';
 import { grabSchlieren } from './schlieren-skin';
+import { ScreenInstrument } from './screen-instrument';
 import { SkinLegend } from './skin-legend';
 import {
   climbSelection,
@@ -114,6 +118,7 @@ import {
 import { shownStrings, StringsInstrument } from './strings-instrument';
 import { shownTowers, TowerInstrument } from './tower-instrument';
 import { shownTree, TreeInstrument } from './tree-instrument';
+import { TunnelInstrument } from './tunnel-instrument';
 import { stirredBowl, VesselInstrument } from './vessel-instrument';
 import { planWaterLens } from './water-lens-skin';
 import { WindInstruments } from './wind-instruments';
@@ -533,7 +538,11 @@ export function CanvasStage({
   const wine = wipe ? undefined : shownWine(presentationObjects?.enabled.get(shownView.subject.object));
   const plastic = wipe ? undefined : shownPlastic(presentationObjects?.enabled.get(shownView.subject.object));
   const circuit = wipe ? undefined : shownCircuit(presentationObjects?.enabled.get(shownView.subject.object));
+  const machines = wipe
+    ? undefined
+    : shownMachineRoom(presentationObjects?.enabled.get(shownView.subject.object));
   const bowl = wipe ? undefined : stirredBowl(presentationObjects?.enabled.get(shownView.subject.object));
+  const cylinder = wipe ? undefined : shownPiston(presentationObjects?.enabled.get(shownView.subject.object));
   const shownNode = wipe ? undefined : presentationObjects?.enabled.get(shownView.subject.object),
     valley = shownNode?.kind === 'grid' && shownNode.grid.solver === 'sound',
     glass = shownNode?.kind === 'grid' && shownNode.grid.solver === 'glass',
@@ -593,6 +602,7 @@ export function CanvasStage({
       : undefined;
   const lens = presentationObjects && presentedLook && waterLens(presented!.document.root, presentedLook),
     lensSkin = lens && planWaterLens(lens, presented!.commit.time, presented!.view);
+  const screen = markers?.find(({ quantum }) => quantum)?.quantum;
   const moon = presentationObjects && tidalSystem(presented!.document.root);
   const callouts =
     presentationObjects && presented && spatial && markers
@@ -2357,6 +2367,16 @@ export function CanvasStage({
           note='On a spot 2 cm wide. The same light falls on less floor.'
         />
       )}
+      {view && !wipe && presented?.submitted.tunnel && <TunnelInstrument {...presented.submitted.tunnel} />}
+      {view && !wipe && presented?.submitted.magnet && shownNode?.kind === 'grid' && (
+        <MagnetInstrument
+          reading={presented.submitted.magnet}
+          against={shownNode.grid.inputs.field ? 'push' : 'temperature'}
+        />
+      )}
+      {view && !wipe && screen && presented?.submitted.electrons && (
+        <ScreenInstrument detector={screen.detector} {...presented.submitted.electrons} />
+      )}
       {view && !wipe && moon && spatial && (
         <SceneReading
           rows={[
@@ -2469,6 +2489,14 @@ export function CanvasStage({
       {view && presented?.submitted.fault && (
         <FaultInstrument reading={presented.submitted.fault} shown={presentedLook?.frame?.skinView} />
       )}
+      {view && machines && presented?.submitted.machineRoom && (
+        <MachineRoomInstrument
+          controller={controller}
+          grid={machines}
+          reading={presented.submitted.machineRoom}
+          view={view}
+        />
+      )}
       {view && plastic && presented?.submitted.plastic && (
         <PlasticInstrument
           key={plastic.id}
@@ -2515,6 +2543,16 @@ export function CanvasStage({
           grid={bowl}
           turns={presented.submitted.crankTurns}
           grip={currentTool === 'pan'}
+          view={view}
+        />
+      )}
+      {view && cylinder && presented?.submitted.piston && (
+        <PistonInstrument
+          key={cylinder.id}
+          controller={controller}
+          grid={cylinder}
+          piston={presented.submitted.piston}
+          hand={currentTool === 'pan'}
           view={view}
         />
       )}

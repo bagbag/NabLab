@@ -2936,6 +2936,35 @@
       "dials": [],
       "compare": []
     },
+    "machine-room": {
+      "label": "Room with two machines",
+      "matches": ["grid:machine-room"],
+      "fallback": "scalar",
+      "views": [
+        {
+          "id": "room",
+          "label": "Room",
+          "default": true,
+          "hint": "Blue air is colder than wanted, amber air warmer.",
+          "look": { "layers": [], "frame": { "readout": false } }
+        },
+        {
+          "id": "heat",
+          "label": "Air temperature",
+          "hint": "The air alone: blue colder than wanted, amber warmer.",
+          "look": { "layers": [], "frame": { "skinView": "heat", "readout": false } }
+        },
+        {
+          "id": "wind",
+          "label": "Air movement",
+          "hint": "Where the air goes. Longer trails are faster.",
+          "look": { "layers": [], "frame": { "skinView": "wind", "readout": false } }
+        }
+      ],
+      "setups": [],
+      "dials": [],
+      "compare": []
+    },
     "plastic": {
       "label": "Clear plastic",
       "matches": ["grid:plastic"],
@@ -3402,6 +3431,34 @@
         { "label": "Nuclei", "role": "@grid.params.density" },
         { "label": "Sheet", "role": "@grid.params.sheet" },
         { "label": "Absorbers", "role": "@grid.params.absorbers" }
+      ],
+      "compare": []
+    },
+    "piston": {
+      "label": "Cylinder with a piston",
+      "matches": ["grid:piston"],
+      "fallback": "scalar",
+      "views": [
+        {
+          "id": "cylinder",
+          "label": "Cylinder",
+          "hint": "Blue is liquid.",
+          "default": true,
+          "look": { "layers": [] }
+        }
+      ],
+      "setups": [
+        {
+          "id": "boiling",
+          "label": "At the bench",
+          "set": { "count": 800 },
+          "default": true,
+          "hint": "Liquid and vapour side by side"
+        }
+      ],
+      "dials": [
+        { "label": "Room temperature", "role": "@grid.params.temperature", "range": [0.36, 0.5] },
+        { "label": "Atoms", "role": "@grid.params.count", "range": [500, 1200], "restartsOnRelease": true }
       ],
       "compare": []
     },
@@ -4284,8 +4341,7 @@
                   ]
                 },
                 "palette": "magma",
-                "colorRange": "field",
-                "mapping": "log"
+                "colorRange": "field"
               }
             ]
           }

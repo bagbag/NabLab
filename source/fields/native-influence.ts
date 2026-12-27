@@ -23,6 +23,7 @@ export const nativeInfluenceIds = [
   'wire',
   'dipole',
   'well',
+  'charge',
 ] as const;
 export type NativeInfluenceId = (typeof nativeInfluenceIds)[number];
 

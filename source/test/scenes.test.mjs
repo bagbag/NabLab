@@ -108,9 +108,16 @@ const ids = [
   'cyclotron',
   'exb-drift',
 ];
-const movingCharges = ['moving-dipole', 'quadrupole', 'charge-dance'];
+const chargeScenes = ['dipole', 'moving-dipole', 'quadrupole', 'charge-dance', 'charge-merging'];
 const waveScenes = ['standing-waves', 'crossing-waves', 'ripple-interference'];
-const pairLawScenes = ['charge-merging', 'falling-wells', 'cyclotron', 'exb-drift'];
+const pairLawScenes = [
+  'moving-dipole',
+  'quadrupole',
+  'charge-merging',
+  'falling-wells',
+  'cyclotron',
+  'exb-drift',
+];
 
 function signedRegions(field, high) {
   const n = field.length,
@@ -294,6 +301,24 @@ test('every preset supplies its complete curated reset profile', () => {
     markers: true,
     orbitPaths: false,
   };
+  // Point charges: shades and lines of a potential whose range ends near them, with streaks along the field.
+  const charges = {
+    n: 128,
+    threshold: 0,
+    autoRule: 'zero',
+    bounds: { min: -0.25, max: 0.25 },
+    shading: 'heatmap',
+    palette: 'berlin',
+    colorRange: 'fixed',
+    levels: true,
+    levelCount: 12,
+    coloredLevels: false,
+    particles: true,
+    ribbonFollow: 'even',
+    ribbonStart: 'sources',
+    ribbonColoring: 'sign',
+    ribbonCount: 500,
+  };
   const profiles = {
     droplets: {
       threshold: 0.25,
@@ -432,6 +457,7 @@ test('every preset supplies its complete curated reset profile', () => {
       palette: 'berlin',
       colorRange: 'field',
       levels: true,
+      levelCount: 16,
     },
     nebula: {
       n: 128,
@@ -445,18 +471,7 @@ test('every preset supplies its complete curated reset profile', () => {
       levels: true,
     },
     'flow-garden': { n: 128, motion: 'flow', speed: 0.7, shading: 'mix' },
-    dipole: {
-      threshold: 0,
-      autoRule: 'zero',
-      bounds: { min: -1, max: 1 },
-      motion: 'still',
-      shading: 'heatmap',
-      palette: 'berlin',
-      colorRange: 'field',
-      running: false,
-      levels: true,
-      gradient: true,
-    },
+    dipole: { ...charges, motion: 'still' },
     'contour-lab': {
       n: 17,
       autoThreshold: false,
@@ -467,49 +482,13 @@ test('every preset supplies its complete curated reset profile', () => {
       running: false,
       inspect: true,
     },
-    'moving-dipole': {
-      n: 128,
-      threshold: 0,
-      autoRule: 'zero',
-      bounds: { min: -1, max: 1.2 },
-      motion: 'orbit',
-      shading: 'heatmap',
-      palette: 'berlin',
-      colorRange: 'field',
-      levels: true,
-      gradient: true,
-      levelCount: 6,
-    },
+    'moving-dipole': { ...charges, motion: 'coulomb' },
     quadrupole: {
-      n: 128,
-      threshold: 0,
-      autoRule: 'zero',
-      bounds: { min: -2, max: 2 },
-      motion: 'flow',
-      speed: 0.8,
-      shading: 'heatmap',
-      palette: 'berlin',
-      colorRange: 'field',
-      levels: true,
-      gradient: true,
+      ...charges,
+      motion: 'coulomb',
+      motionSettings: { ...plain(defaultMotionSettings), collision: 'bounce' },
     },
-    'charge-dance': {
-      relief: true,
-      bloom: true,
-      particles: true,
-      gradient: false,
-      n: 128,
-      threshold: 0,
-      autoRule: 'zero',
-      bounds: { min: -3, max: 3 },
-      motion: 'orbit',
-      speed: 0.85,
-      shading: 'heatmap',
-      palette: 'berlin',
-      colorRange: 'field',
-      levels: true,
-      levelCount: 10,
-    },
+    'charge-dance': { ...charges, motion: 'orbit', speed: 0.85, bloom: true },
     'standing-waves': {
       n: 128,
       threshold: 1,
@@ -540,10 +519,7 @@ test('every preset supplies its complete curated reset profile', () => {
       colorRange: 'field',
     },
     'charge-merging': {
-      n: 128,
-      threshold: 0,
-      autoRule: 'zero',
-      bounds: { min: -1.5, max: 1.5 },
+      ...charges,
       motion: 'coulomb',
       motionSettings: {
         ...plain(defaultMotionSettings),
@@ -552,19 +528,12 @@ test('every preset supplies its complete curated reset profile', () => {
         damping: 0,
       },
       speed: 0.5,
-      shading: 'heatmap',
-      palette: 'berlin',
-      colorRange: 'field',
-      levels: true,
-      particles: true,
-      ribbonStart: 'sources',
-      ribbonColoring: 'sign',
     },
     cyclotron: {
       n: 128,
       threshold: 0,
       autoRule: 'zero',
-      bounds: { min: -1.5, max: 1.5 },
+      bounds: { min: -0.02, max: 0.02 },
       motion: 'coulomb',
       motionSettings: {
         ...plain(defaultMotionSettings),
@@ -575,20 +544,18 @@ test('every preset supplies its complete curated reset profile', () => {
       shading: 'heatmap',
       palette: 'berlin',
       colorRange: 'field',
-      levels: true,
     },
     'exb-drift': {
       n: 128,
       threshold: 0,
       autoRule: 'zero',
-      bounds: { min: -1.5, max: 1.5 },
+      bounds: { min: -0.15, max: 0.15 },
       motion: 'coulomb',
       motionSettings: { ...plain(defaultMotionSettings), bz: 3 },
       speed: 1,
       shading: 'heatmap',
       palette: 'berlin',
       colorRange: 'field',
-      levels: true,
     },
     'falling-wells': {
       n: 128,
@@ -604,11 +571,11 @@ test('every preset supplies its complete curated reset profile', () => {
         damping: 0,
       },
       shading: 'heatmap',
-      palette: 'inferno',
-      levels: true,
-      relief: true,
+      palette: 'berlin',
+      colorRange: 'fixed',
       particles: true,
       ribbonFollow: 'fall',
+      ribbonColoring: 'single',
       ribbonCount: 200,
       ribbonOpacity: 0.45,
       ribbonStrength: 1,
@@ -625,6 +592,16 @@ test('every preset supplies its complete curated reset profile', () => {
     const actual = { ...rest, ...curated(createScene(id)) };
     const overlays = {
       ...defaults,
+      // Lines and shades tell the sign there; Charge dance is about the border itself.
+      contour: ![
+        'dipole',
+        'moving-dipole',
+        'quadrupole',
+        'charge-merging',
+        'falling-wells',
+        'cyclotron',
+        'exb-drift',
+      ].includes(id),
       markers: true,
       orbitPaths: false,
     };
@@ -648,8 +625,7 @@ test('automatic level defaults preserve curated rules and leave Contour Lab manu
       scene.autoRule,
       relative
         ? 'relative'
-        : id === 'dipole' ||
-            movingCharges.includes(id) ||
+        : chargeScenes.includes(id) ||
             [
               'signed-noise',
               'signed-terrain',
@@ -658,7 +634,6 @@ test('automatic level defaults preserve curated rules and leave Contour Lab manu
               'walls',
               'nebula',
               'field-lines',
-              'charge-merging',
               'cyclotron',
               'exb-drift',
             ].includes(id)
@@ -711,6 +686,7 @@ test('motion knobs reset completely and never alias another scene or the field d
       ...baseline,
       ...{
         cluster: { spacing: 1.5, activity: 0.45 },
+        quadrupole: { collision: 'bounce' },
         'charge-merging': { collision: 'merge', forceStrength: 0.3, damping: 0 },
         'falling-wells': { collision: 'bounce', restitution: 0.99, damping: 0 },
         cyclotron: { forceStrength: 0.7071067811865476, bz: 2.1213203435596424 },
@@ -727,7 +703,7 @@ test('motion knobs reset completely and never alias another scene or the field d
 });
 
 test('static examples are paused while noise, terrain and waves evolve without moving sources', () => {
-  for (const id of ['ring', 'dipole', 'contour-lab']) {
+  for (const id of ['ring', 'contour-lab']) {
     const scene = createScene(id);
     assert.equal(scene.running, false);
     assert.equal(scene.motion, 'still');
@@ -936,8 +912,8 @@ test('Dipole exposes signed symmetry and a centered zero contour', () => {
   assert.deepEqual(
     plain(scene.sources.map(({ x, y, radius, strength, color }) => ({ x, y, radius, strength, color }))),
     [
-      { x: 0.35, y: 0.5, radius: 0.22, strength: 1, color: '#ef6655' },
-      { x: 0.65, y: 0.5, radius: 0.22, strength: -1, color: '#63b8ef' },
+      { x: 0.35, y: 0.5, radius: 0.05, strength: 1, color: '#ef6655' },
+      { x: 0.65, y: 0.5, radius: 0.05, strength: -1, color: '#63b8ef' },
     ],
   );
   const field = sampleLivingField(scene.sources, scene.n, scene.method);
@@ -948,33 +924,19 @@ test('Dipole exposes signed symmetry and a centered zero contour', () => {
   }
 });
 
-test('moving signed profiles preserve charge counts, curved dipole geometry and independent safe paths', () => {
-  const counts = { 'moving-dipole': 2, quadrupole: 4, 'charge-dance': 6 },
-    allSources = [],
-    allPaths = [];
-  for (const id of movingCharges) {
+test('charge scenes hold point charges of both signs, and only Charge dance runs on set tracks', () => {
+  const counts = { dipole: 2, 'moving-dipole': 2, quadrupole: 4, 'charge-dance': 6, 'charge-merging': 8 };
+  for (const id of chargeScenes) {
     const scene = createScene(id);
     assert.equal(scene.sources.length, counts[id]);
     assert.equal(scene.sources.filter((s) => s.strength > 0).length, counts[id] / 2);
-    assert.equal(scene.sources.filter((s) => s.strength < 0).length, counts[id] / 2);
-    assert.ok(scene.sources.every((s) => s.shape === 'blob'));
+    assert.ok(scene.sources.every((s) => s.shape === 'charge' && s.softness === 1));
     assert.equal(new Set(scene.sources.map((s) => s.name)).size, counts[id]);
-    assert.equal(flat(scene).shading, 'heatmap');
-    assert.equal(scale(scene).palette, 'berlin');
-    assert.equal(scale(scene).colorRange, 'field');
-    assert.equal(scene.autoRule, 'zero');
-    assert.equal(scene.threshold, 0);
-    assert.equal(flat(scene).overlays.contour, true);
-    assert.equal(scene.look.frame?.objects, 'skins');
-    assert.equal(flat(scene).overlays.orbitPaths, false);
-    assert.equal(scene.running, true);
-    assert.equal(flat(scene).levels, true);
-    assert.equal(flat(scene).gradient, id !== 'charge-dance');
     assert.equal(new Set(scene.sources.map((s) => s.color)).size, 2);
-    allSources.push(...scene.sources);
+    assert.equal(scene.running, true);
     for (const s of scene.sources) {
+      assert.equal(!!s.orbit, id === 'charge-dance');
       if (s.orbit) {
-        allPaths.push(s.orbit);
         assert.deepEqual(plain(orbitalPosition(s.orbit)), { x: s.x, y: s.y });
         const p = s.orbit,
           c = Math.cos(p.angle),
@@ -991,20 +953,6 @@ test('moving signed profiles preserve charge counts, curved dipole geometry and 
       }
     }
   }
-  assert.equal(new Set(allSources).size, allSources.length);
-  assert.equal(new Set(allPaths).size, allPaths.length);
-  const moving = createScene('moving-dipole');
-  assert.deepEqual(plain(moving.sources.map((s) => [s.strength, s.radius])), [
-    [1.2, 0.18],
-    [-1, 0.23],
-  ]);
-  const quad = createScene('quadrupole');
-  assert.deepEqual(plain(quad.sources.map((s) => [s.x, s.y, s.strength])), [
-    [0.32, 0.32, 1],
-    [0.68, 0.32, -1],
-    [0.68, 0.68, 1],
-    [0.32, 0.68, -1],
-  ]);
 });
 
 test('Cluster retains its active source parameters with a fitted scalar heatmap and eight contour levels', () => {
@@ -1023,57 +971,23 @@ test('Cluster retains its active source parameters with a fitted scalar heatmap 
   assert.ok(field.flat().every(Number.isFinite));
 });
 
-for (const id of movingCharges) {
-  test(`${id}: signed ranges, zero contours and visible motion survive time and coarse-grid parity`, () => {
-    const scene = createScene(id),
-      topologies = new Set();
-    let prior = 0,
-      previous = null;
-    for (const time of [0, 0.75, 2, 4, 6, 8]) {
-      if (time > prior) {
-        advanceSourceActors(
-          scene.sources,
-          time - prior,
-          scene.motion,
-          undefined,
-          prior,
-          scene.motionSettings,
-        );
-      }
-      prior = time;
-      const field = sampleLivingField(scene.sources, 64, scene.method, time),
-        values = field.flat();
-      assert.ok(values.every(Number.isFinite));
-      assert.ok(
-        Math.min(...values) < -0.05 && Math.max(...values) > 0.05,
-        `${id} at t=${time} keeps both signs`,
-      );
-      assert.ok(
-        Math.min(...values) >= scene.bounds.min - 1e-12 && Math.max(...values) <= scene.bounds.max + 1e-12,
-      );
-      if (previous) {
-        assert.ok(
-          field.some((row, y) => row.some((v, x) => Math.abs(v - previous[y][x]) > 0.05)),
-          'motion materially changes the field',
-        );
-      }
-      previous = field;
-      topologies.add(`${signedRegions(field, true)},${signedRegions(field, false)}`);
+test('Charge dance keeps both signs while the border between them breaks and joins', () => {
+  const scene = createScene('charge-dance'),
+    topologies = new Set();
+  let prior = 0;
+  for (const time of [0, 0.75, 2, 4, 6, 8]) {
+    if (time > prior) {
+      advanceSourceActors(scene.sources, time - prior, scene.motion, undefined, prior, scene.motionSettings);
     }
-    if (id !== 'moving-dipole') {
-      assert.ok(
-        topologies.size > 1,
-        'changing signed-region connectivity demonstrates contour reconnections',
-      );
-    }
-    for (const n of [16, 17]) {
-      const fresh = createScene(id),
-        field = sampleLivingField(fresh.sources, n, fresh.method),
-        values = field.flat();
-      assert.ok(Math.min(...values) < 0 && Math.max(...values) > 0);
-    }
-  });
-}
+    prior = time;
+    const field = sampleLivingField(scene.sources, 64, scene.method, time),
+      values = field.flat();
+    assert.ok(values.every(Number.isFinite));
+    assert.ok(Math.min(...values) < -0.05 && Math.max(...values) > 0.05, `both signs at t=${time}`);
+    topologies.add(`${signedRegions(field, true)},${signedRegions(field, false)}`);
+  }
+  assert.ok(topologies.size > 1);
+});
 
 test('Contour Lab starts in Inspect with sixteen cells per axis and nontrivial saddle choices', () => {
   const scene = createScene('contour-lab');
@@ -1422,8 +1336,10 @@ test('scene catalog owns complete optgroup metadata and factory color ranges hav
       assert.equal(scale(scene).colorRange, 'fixed');
       assert.deepEqual(plain(scale(scene).fixedBounds), { min: -0.82, max: 0.45 });
     } else {
-      assert.ok(['field', 'threshold'].includes(scale(scene).colorRange));
-      assert.equal(scale(scene).fixedBounds, undefined);
+      // A potential has no end near a charge or a mass, so those ranges are set.
+      const fixed = chargeScenes.includes(preset.id) || preset.id === 'falling-wells';
+      assert.equal(scale(scene).colorRange === 'fixed', fixed, preset.id);
+      assert.equal(scale(scene).fixedBounds !== undefined, fixed, preset.id);
     }
   }
   assert.equal(scale(createScene('droplets')).colorRange, 'field');

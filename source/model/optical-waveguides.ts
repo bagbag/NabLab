@@ -9,7 +9,8 @@ export const coupledWaveguideGeometry = {
   guideSpan: span,
   closeStart: approachStart + bendLength,
   shortEnd: 1.208,
-  gridFrame: { centerX: 0.75, centerY: 0.5, width: 2.5, height: 0.7, units: 'scaled' },
+  // A 16:9 or 16:10 view shows both ends, with the inputs right of the scene's card.
+  gridFrame: { centerX: 0.775, centerY: 0.5, width: 2.4, height: 1.5, units: 'scaled' },
   apertures: [
     { x: 1.8, y: 0.4, halfWidth },
     { x: 1.8, y: 0.6, halfWidth },

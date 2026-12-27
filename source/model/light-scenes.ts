@@ -33,7 +33,7 @@ export const lightSceneCatalogue = [
     group,
     description:
       'White light as a wave of twelve colours. This glass spreads them about 15 times more than real glass, so that the rainbow fits the picture.',
-    tryThis: 'Turn the prism to swing the rainbow. Drag it out of the beam to let the light pass.',
+    tryThis: 'Turn the prism. Its colours spread 15 times wider than in real glass.',
     play: {
       sliders: [
         colourSpread,
@@ -49,8 +49,7 @@ export const lightSceneCatalogue = [
     group,
     description:
       'A simple lens bends blue more than red. This glass spreads colours about 15 times more than real glass, so that you can see it.',
-    tryThis:
-      'Look for blue gathering closer to the lens than red. Lower the spread of colours to bring them together.',
+    tryThis: 'Lower Colour spread to join blue and red. Shown 15 times too wide.',
     play: { sliders: [colourSpread, bending, wavelength] } satisfies ScenePlay,
   },
   {
@@ -59,7 +58,7 @@ export const lightSceneCatalogue = [
     group,
     description:
       'Some light reflects once inside the drop and comes back in colours: the rainbow. This drop spreads them about 15 times more than real water.',
-    tryThis: 'Look above the drop for the colours that come back. Drag the drop up and down to swing them.',
+    tryThis: 'Drag the drop up or down. Its colours spread 15 times wider than real.',
     play: {
       sliders: [
         colourSpread,
@@ -74,7 +73,7 @@ export const lightSceneCatalogue = [
     name: 'Two slits in white light',
     group,
     description: 'Light of every colour passes two slits and meets itself behind them.',
-    tryThis: 'Look for the white middle stripe. Watch the others split into colours.',
+    tryThis: 'Slide Colours to green only: every stripe turns plain green.',
     play: {
       sliders: [
         { label: 'Colours', role: '@grid.params.spread', range: [0, 400], ends: ['green only', 'white'] },
@@ -88,8 +87,7 @@ export const lightSceneCatalogue = [
     name: 'Light as rays',
     group,
     description: 'Rays only say which way light goes. Waves also bend round edges and make fringes.',
-    tryThis:
-      'Slide from rays to wave to see the thin beam spread and grow fringes. Turn the mirror to send the rainbow elsewhere.',
+    tryThis: 'Slide Light as to wave: the thin beam spreads and grows fringes.',
     play: {
       sliders: [
         { label: 'Light as', role: '@grid.params.rays', range: [0, 1], ends: ['wave', 'rays'] },

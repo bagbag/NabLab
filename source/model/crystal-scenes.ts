@@ -10,8 +10,7 @@ export const crystalScenePresets = [
     id: 'grid-crystal-freeze',
     name: 'Freeze and melt',
     group: 'Crystals',
-    tryThis:
-      'Raise the temperature to melt the crystals. Lower it again and watch small grains join into big ones.',
+    tryThis: 'Heat until the crystals melt, then cool and watch grains join.',
     play: {
       sliders: [
         {
@@ -29,8 +28,7 @@ export const crystalScenePresets = [
     id: 'grid-crystal-hot-plate',
     name: 'Crystal on a hot plate',
     group: 'Crystals',
-    tryThis:
-      'Watch the hot side melt and boil away. Drag the hot plate across the crystal and see it freeze again behind.',
+    tryThis: 'Drag the hot plate across the crystal: it melts, then freezes again.',
     play: {
       sliders: [
         {

@@ -11,7 +11,7 @@ export const sandSceneCatalogue = [
     name: 'Lightning in the sand',
     group: 'Grains',
     description:
-      'Loose grains share their load unevenly: it runs along thin chains that branch and jump with every push. The grains are drawn as clear plastic between crossed filters, which light up where they are pressed. They are discs as big as footballs, and what holds them from rolling stands for the corners of real sand.',
+      'Loose grains share their load unevenly, along thin chains that branch and jump with every push. Seen between crossed filters, the pressed grains light up.',
     tryThis: 'Hold the hand on the sand. Pull the plate or the wall.',
     play: {
       choices: [

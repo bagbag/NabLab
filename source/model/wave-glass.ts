@@ -6,7 +6,7 @@ import {
 } from './field-document';
 
 export const glassIndexIncrement = 0.5;
-export const glassAppearance = 'glass-lens';
+export const glassAppearance = 'glass-lens' as const;
 
 /** The shapes the Glass skin can follow from the accepted spatial poses. */
 function glassFootprint(node: FieldObjectDefinition): boolean {

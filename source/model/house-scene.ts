@@ -209,7 +209,7 @@ const machine = {
     '@grid.params.fan': 120,
     '@grid.params.recovery': 1,
   },
-  tryThis: `Fresh air enters left, stale leaves right, ${unitPace} times too fast. Switch heat recovery off: more heat is lost.`,
+  tryThis: `Switch heat recovery off: more heat is lost. The unit runs ${unitPace} times too fast.`,
 };
 const starts = [
   start(
@@ -217,28 +217,28 @@ const starts = [
     [],
     0,
     0,
-    'Click the living-room window at the left: cold fresh air runs in below, stale air leaves above.',
+    'Click the living-room window: cold air comes in low, stale air leaves high.',
   ),
   start(
     'Draught',
     ['window-living', 'window-kitchen'],
     15,
     4,
-    'Wind blows through both windows. Click one of them shut and the draught is gone.',
+    'Click one window shut and the draught stops.',
   ),
   start(
     'Up the stairs',
     ['window-living', 'window-bedroom'],
     0,
     0,
-    'Cold air comes in below, warm air climbs the stairs and leaves above. Make it hotter outside than in and it turns round.',
+    'Make it hotter outside than in: the air on the stairs turns round.',
   ),
   start(
     'Stove and chimney',
     ['window-living', 'chimney-flap'],
     5,
     0,
-    'The fire draws fresh air through the whole house. Click the window shut: no air follows the smoke and the draught stops.',
+    'Click the window shut: the stove gets no air and the draught stops.',
     true,
   ),
   machine,
@@ -266,8 +266,8 @@ export const houseSceneCatalogue = {
     'wind-strip',
   ],
   description:
-    'A house cut open. Its air starts stale; what comes in from outside is fresh, and each room counts how much of its air has been replaced. Warm air is lighter than cold: the taller the way from a low opening to a high one and the greater the difference in temperature, the harder it pulls. Wind pushes on one side and pulls on the other. The air moves at its real speeds, but in a flat picture every window, door and chimney is a slot as deep as the house, so it airs several times faster than a real one, and the stove burns far more. The walls keep 20 °C and warm the air again within a minute. Doors end 12 cm above the floor.',
-  tryThis: 'Click windows, doors and the chimney flap to open or shut them. Shower and pot make steam.',
+    'A house cut open: fresh air replaces stale air, room by room. Warm air is lighter than cold, so it rises and draws cold air in below. The taller the way up and the warmer inside, the harder it pulls.',
+  tryThis: 'Click windows, doors or the chimney flap. Shower and pot make steam.',
   play: {
     choices: [{ label: 'Start with', among: allThings, options: starts, replay: true }],
     sliders: [

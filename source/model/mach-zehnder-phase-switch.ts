@@ -5,6 +5,13 @@ import type { FieldEditOperation } from './field-edits';
 export const machZehnderPhaseSwitchSceneId = 'grid-mach-zehnder-phase-switch';
 export const machZehnderWavelength = 0.1;
 export const machZehnderCarrier = openSpaceSpeed / machZehnderWavelength;
+/** Optical coordinates count wavelengths with y pointing up; the world has y down. */
+export const machZehnderPoint = (x: number, y: number) => ({
+  x: -159 / 320 + x * machZehnderWavelength,
+  y: 512 / 320 - y * machZehnderWavelength,
+});
+/** The middle of the grid: the circuit lies right of the scene's card and between the bars above and below. */
+export const machZehnderCenter = { x: 0.15, y: 0.53125 } as const;
 export const machZehnderPhaseSwitchIds = {
   grid: `${machZehnderPhaseSwitchSceneId}-grid`,
   inputs: `${machZehnderPhaseSwitchSceneId}-emitters`,

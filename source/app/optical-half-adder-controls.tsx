@@ -53,7 +53,7 @@ export function OpticalHalfAdderControls({
         const strength = readout?.sample?.strengths[index];
         return (
           <div key={label} class='explorer-optical-port'>
-            <span>{label}</span>
+            <span>{index === 0 ? 'Sum' : 'Carry'}</span>
             <output aria-label={`${label} bit`}>{bits ? Number(bits[index]) : '—'}</output>
             <span
               aria-label={`${label} mean-square strength`}
@@ -64,6 +64,12 @@ export function OpticalHalfAdderControls({
           </div>
         );
       })}
+      {readout?.bits && (
+        <output aria-label='Result'>
+          {fixture.inputs.map(({ enabled }) => Number(enabled)).join(' + ')} ={' '}
+          {Number(readout.bits[0]) + 2 * Number(readout.bits[1])}
+        </output>
+      )}
       <span class='explorer-optical-status' role='status'>
         {status}
       </span>

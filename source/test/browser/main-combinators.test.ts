@@ -189,13 +189,14 @@ test('Saturating sum bounds the field at its Level; Strongest keeps both signs o
 test('a Max crease rounds as the Blend width rises', async () => {
   const controller = await mount('dipole');
   const root = fieldGroup(controller);
-  // Make both equal-radius blobs positive so their overlapping values are equal at the midpoint.
+  // Make both charges positive so their overlapping values are equal at the midpoint.
   await controller.edit(
     [{ kind: 'patch-scalar-values', targets: [root.children[1].id], patch: { gain: 1 } }],
     'strength',
   );
   const midpoint = () => controller.readValueAt(0, [0.5, 0.5]);
-  await expect.poll(midpoint).toBeGreaterThan(1);
+  // Two charges at 0.15 from it, 0.02 / 0.15 each.
+  await expect.poll(midpoint).toBeGreaterThan(0.2);
   const summed = (await midpoint())!;
   await controller.edit(
     [{ kind: 'patch-scalar-aggregate', target: root.id, patch: { method: 'max' } }],

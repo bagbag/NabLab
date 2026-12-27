@@ -470,9 +470,9 @@ export function StageLayoutActions({
   );
 }
 
-/** Columns and rows of the near-square grid that holds `count` views (fx-46o). */
-export function viewGridShape(count: number): Readonly<{ columns: number; rows: number }> {
-  const columns = Math.ceil(Math.sqrt(count));
+/** Columns and rows of the near-square grid that holds `count` views (fx-46o), or of a stack of long, low ones. */
+export function viewGridShape(count: number, stacked = false): Readonly<{ columns: number; rows: number }> {
+  const columns = stacked ? 1 : Math.ceil(Math.sqrt(count));
   return { columns, rows: Math.ceil(count / columns) };
 }
 

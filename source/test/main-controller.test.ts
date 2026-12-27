@@ -1729,55 +1729,54 @@ test('Browse remaps authored Look quantities with colliding scene objects', asyn
     return { controller: controller!, accepted: controller!.acceptedView };
   };
 
-  const { controller: crystalController, accepted: contourCase } = await openWithCollision(
-    'grid-photonic-crystal-pass',
-    'crystal-index',
+  const { controller: fibreController, accepted: contourCase } = await openWithCollision(
+    'grid-fibre',
+    'fibre-index',
   );
   const crystal = contourCase.document.root.children.find((node) => node.kind === 'grid');
   if (crystal?.kind !== 'grid') {
-    throw Error('Missing Photonic Crystal grid');
+    throw Error('Missing fibre grid');
   }
-  const crystalIndexId = crystal.grid.inputs.index?.object;
-  expect(crystalIndexId).toBe('crystal-index~import-1');
-  const crystalView = activeView(contourCase.workspace, 0)!;
-  expect(layerOf(crystalView.look, 'contours')?.quantity).toEqual({
-    object: crystalIndexId,
+  const fibreIndexId = crystal.grid.inputs.index?.object;
+  expect(fibreIndexId).toBe('fibre-index~import-1');
+  const fibreView = activeView(contourCase.workspace, 0)!;
+  expect(layerOf(fibreView.look, 'contours')?.quantity).toEqual({
+    object: fibreIndexId,
     output: 'value',
   });
-  expect(layerOf(crystalView.look, 'field')?.quantity).toMatchObject({ from: 'subject-object' });
-  expect(crystalController.outputAvailable({ object: crystalIndexId!, output: 'value' })).toBe(true);
-  crystalController.handle({ kind: 'look', views: [0], id: 'outline' });
+  expect(fibreController.outputAvailable({ object: fibreIndexId!, output: 'value' })).toBe(true);
+  fibreController.handle({ kind: 'look', views: [0], id: 'outline' });
   await idle();
-  crystalController.handle({ kind: 'look', views: [0], id: 'recommended' });
+  fibreController.handle({ kind: 'look', views: [0], id: 'recommended' });
   await idle();
-  const reselected = activeView(crystalController.acceptedView.workspace, 0)!;
+  const reselected = activeView(fibreController.acceptedView.workspace, 0)!;
   expect(layerOf(reselected.look, 'contours')?.quantity).toEqual({
-    object: crystalIndexId,
+    object: fibreIndexId,
     output: 'value',
   });
-  crystalController.dispose();
+  fibreController.dispose();
 
-  const { controller: machController, accepted: densityCase } = await openWithCollision(
-    'grid-mach-zehnder',
-    'grid-mach-zehnder-grid',
+  const { controller: ringController, accepted: densityCase } = await openWithCollision(
+    'grid-optical-ring-drop',
+    'ring-wave',
   );
   const remappedGrid = densityCase.document.root.children.find((node) => node.kind === 'grid');
   if (remappedGrid?.kind !== 'grid') {
-    throw Error('Missing Mach–Zehnder grid');
+    throw Error('Missing ring grid');
   }
-  const machView = activeView(densityCase.workspace, 0)!;
+  const ringView = activeView(densityCase.workspace, 0)!;
   const density = { object: remappedGrid.id, output: 'density' } as const;
-  expect(remappedGrid.id).toBe('grid-mach-zehnder-grid~import-1');
-  expect(layerOf(machView.look, 'field')?.quantity).toEqual(density);
+  expect(remappedGrid.id).toBe('ring-wave~import-1');
+  expect(layerOf(ringView.look, 'field')?.quantity).toEqual(density);
   expect(
-    machView.look.scales?.some(
+    ringView.look.scales?.some(
       (scale) =>
         !('from' in scale.quantity) &&
         scale.quantity.object === density.object &&
         scale.quantity.output === density.output,
     ),
   ).toBe(true);
-  expect(machController.outputAvailable(density)).toBe(true);
+  expect(ringController.outputAvailable(density)).toBe(true);
 });
 
 /** The comparison scene's views as loading sets them: the exact field in A, the wave grid in B (fx-4udlg). */
@@ -1886,14 +1885,14 @@ test.each([false, true])(
 test.each([false, true])(
   'views kept across a scene load read only outputs the new scene has (Keep current look %s)',
   async (value) => {
-    const controller = await setup(false, 'grid-optical-two-bit-adder');
+    const controller = await setup(false, 'grid-fibre');
     // An added view makes the layout yours, so it stays without Keep current look too.
     controller.handle({ kind: 'add-view' });
     await idle();
     const before = livingViews();
-    // The adder's stage views outline a guide that no other scene has.
+    // The fibre's views outline a glass that no other scene has.
     expect(layerOf(before[1].look, 'contours')?.quantity).toMatchObject({
-      object: 'optical-half-adder-guide',
+      object: 'fibre-index',
     });
     controller.handle({ kind: 'keep-look', value });
     controller.handle({ kind: 'scene', id: 'grid-lensing' });

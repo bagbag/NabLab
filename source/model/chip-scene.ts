@@ -10,9 +10,8 @@ export const chipSceneCatalogue = {
   group: 'Heat and patterns',
   fixed: ['cooler', 'chip', 'board', 'pipes', 'chip-power'],
   description:
-    'A computer chip under its cooler, cut open and seen by a thermal camera that also sees the air. Pipes carry the heat up to the fins, and the wind between the fins carries it away. From 95 °C on the chip slows itself down. Not to scale: the metal holds far less heat than real metal, so it warms in seconds.',
-  tryThis:
-    'Drag the ball of dust in front of the fins: less air gets through and the chip gets hot. Or pull the fan away.',
+    'A computer chip under its cooler, seen by a thermal camera that also sees the air. Pipes carry the heat up to the fins and the wind takes it away. From 95 °C on the chip slows itself down.',
+  tryThis: 'Drag the dust in front of the fins: the chip heats up, far faster than real.',
   play: {
     choices: [
       {

@@ -1,0 +1,70 @@
+.main-explorer .magnet-chart {
+  position: absolute;
+  z-index: 4;
+  top: var(--clear-top);
+  right: calc(var(--cover-right) + 0.5rem);
+  width: 18rem;
+  margin: 0;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid rgb(214 229 238 / 16%);
+  border-radius: 0.9rem;
+  background: rgb(21 34 44 / 90%);
+  color: #b9c8d0;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.main-explorer .magnet-chart figcaption {
+  color: #fff;
+  font-weight: 600;
+}
+
+.main-explorer .magnet-chart p {
+  margin: 0.25rem 0 0;
+}
+
+.main-explorer .magnet-chart svg {
+  display: block;
+  width: 100%;
+  margin-top: 0.25rem;
+}
+
+.main-explorer .magnet-chart text {
+  fill: #b9c8d0;
+  font-size: 11px;
+  text-anchor: middle;
+}
+
+.main-explorer .magnet-chart text[data-side] {
+  text-anchor: end;
+}
+
+.main-explorer .magnet-chart line {
+  stroke: rgb(214 229 238 / 16%);
+}
+
+.main-explorer .magnet-chart .magnet-mark {
+  stroke: rgb(255 255 255 / 70%);
+  stroke-dasharray: 3 3;
+}
+
+.main-explorer .magnet-chart path {
+  fill: none;
+  stroke: #ffc66e;
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+}
+
+.main-explorer .magnet-chart circle {
+  fill: #ffc66e;
+  stroke: rgb(12 20 27);
+  stroke-width: 1.5;
+}
+
+/* A narrow stage has no room for it beside the card. */
+@media (width < 60rem) {
+  .main-explorer .magnet-chart {
+    display: none;
+  }
+}

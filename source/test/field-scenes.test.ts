@@ -118,8 +118,7 @@ test('Flow vortex scene rides ribbons on its velocity and has a real velocity-ma
   const second = createFlowVortexScene(1234);
   const { document, workspace } = first;
   const index = validateMainWorkspaceBindings(document, workspace);
-  // Original, not the plain preset it builds on: no swirl of 0 set (fx-ktv applies to presets).
-  expect(layerOf(workspace.viewState.views[0].look, 'ribbons')?.swirl).toBeUndefined();
+  expect(on(layerOf(workspace.viewState.views[0].look, 'ribbons'))).toBe(true);
   const aggregateId = workspace.scalarAggregate;
   if (aggregateId === null) {
     throw Error('Expected a speed aggregate');
@@ -179,13 +178,13 @@ test('analytic cylinder preset keeps the reference core outside its Flow sum and
   expect(doublet.producer).toMatchObject({ kernel: 'doublet', strength: 0.74, scale: 0.46, seed: 17 });
   expect(core).toMatchObject({
     kind: 'field',
-    name: 'Reference core radius',
+    name: 'Cylinder',
+    appearance: 'metal-plate',
     frame: { x: 0.5, y: 0.5, size: 0.23 },
     producer: { kind: 'shape', shape: 'circle' },
   });
   expect(view.subject).toEqual({ object: flow.id, output: 'velocity', meaning: 'velocity' });
   expect(on(layerOf(look, 'ribbons'))).toBe(true);
-  expect(layerOf(look, 'contours')?.quantity).toEqual({ object: 'cylinder-core', output: 'value' });
 
   // The normalized chart has R=.46; the model converts chart velocity to world units by 1/2.
   const at = (theta: number) => {
@@ -325,7 +324,7 @@ test('Heat flow follows the computed flux in every heat scene, on the colors of 
   }
 });
 
-test('the cut plate and seepage scenes show potential contours over physical flux', () => {
+test('the cut plate and seepage scenes show how much flows, with ribbons along it', () => {
   for (const [id, barrier] of [
     ['grid-poisson-cut-plate', 'plate-conductivity'],
     ['grid-poisson-seepage', 'sheet-pile'],
@@ -340,10 +339,9 @@ test('the cut plate and seepage scenes show potential contours over physical flu
       output: 'named',
       name: 'flux',
     });
-    expect(layerOf(view.look, 'field')?.quantity).toEqual({ from: 'view', derive: [{ op: 'direction' }] });
-    expect(layerOf(view.look, 'contours')?.quantity).toEqual({
-      from: 'subject-object',
-      output: 'value',
+    expect(layerOf(view.look, 'field')?.quantity).toMatchObject({
+      name: 'flux',
+      derive: [{ op: 'magnitude' }],
     });
     expect(on(layerOf(view.look, 'ribbons'))).toBe(true);
   }
@@ -464,6 +462,7 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     'grid-lbm-car',
     'grid-lbm-spinning-ball',
     'grid-lbm-stirring-rod',
+    'piston-boiling',
     'city-collapse',
     'city-big',
     'city-ground',
@@ -481,6 +480,7 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     'magnet-table',
     'magnet-brake',
     'chain-reaction',
+    'gravity-rutherford',
     'thunder-valley',
     'grid-radar',
     'grid-radar-stealth',
@@ -492,7 +492,7 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     'grid-elastic-earth',
     'grid-elastic-conversion',
     'quake-fault',
-    'gravity-rutherford',
+    'house-two-machines',
     'gravity-solar-system',
     'gravity-binary-stars',
     'gravity-two-galaxies',
@@ -510,14 +510,7 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     const scene = createFieldScene(preset.id, 321),
       reference = sceneLookReference(preset.id, 321);
     expect(scene.workspace.viewState.provenance).toEqual({ kind: 'preset', id: preset.id, seed: 321 });
-    const hidesObjects =
-      preset.id === directionalCouplerSceneId ||
-      preset.id === opticalHalfAdderCalibration.sceneId ||
-      preset.id === 'grid-optical-two-bit-adder' ||
-      preset.id === 'grid-prism-gap-narrow' ||
-      preset.id === 'grid-prism-gap-wide';
-    const objects = hidesObjects ? undefined : 'skins';
-    expect(scene.workspace.viewState.views.every(({ look }) => look.frame?.objects === objects)).toBe(true);
+    expect(scene.workspace.viewState.views.every(({ look }) => look.frame?.objects === 'skins')).toBe(true);
     const view = scene.workspace.viewState.views[0];
     expect(createLook('recommended', reference)).toEqual(view.look);
     // The chip's and the house's views are of the air, and their colors are of the heat.
@@ -543,22 +536,17 @@ test('the Mach–Zehnder preset admits its fixed optical bench and selects the m
     solver: 'wave',
     units: 'scaled',
     size: 320,
-    extent: { width: 2, height: 2.2 },
+    extent: { width: 3.2, height: 1.9 },
     edges: 'open',
     reference: 'mach-zehnder-front-5',
     params: { bandWidth: 2 },
   });
   expect(emitters.children).toHaveLength(11);
   expect(workspace.selection).toEqual([plate.id]);
-  expect(document.callouts?.map(({ text }) => text)).toEqual(['Phase plate', 'Right output', 'Upper output']);
+  expect(document.callouts?.map(({ text }) => text)).toEqual(['Glass plate', 'Right exit', 'Upper exit']);
   const view = workspace.viewState.views[0];
   expect(view.subject).toEqual({ object: grid.id, output: 'amplitude' });
-  expect(layerOf(view.look, 'field')?.quantity).toEqual({ object: grid.id, output: 'density' });
-  expect(colorScaleOf(view.look)).toMatchObject({
-    palette: 'magma',
-    colorRange: 'fixed',
-    fixedBounds: { min: 0, max: 0.16 },
-  });
+  expect(layerOf(view.look, 'field')?.quantity).toEqual({ from: 'subject-object', output: 'value' });
 });
 
 test('the Mach–Zehnder phase switch saves either coherent drive and refuses an incomplete launch', () => {
@@ -759,9 +747,7 @@ test('fluid scenes bind obstacles and dye sources to root-level objects and show
     expect(decoded.document).toEqual(document);
     expect(decoded.workspace).toEqual(workspace);
   }
-  // The cylinder colours its Flow by direction with ribbons following it; the heater paints a palette.
   const cylinder = createFieldScene('grid-fluid-cylinder').workspace.viewState.views[0].look;
-  expect(layerOf(cylinder, 'field')?.draw).toBe('cyclic');
   expect(on(layerOf(cylinder, 'ribbons'))).toBe(true);
   expect(
     layerOf(createFieldScene('grid-fluid-heater').workspace.viewState.views[0].look, 'field')?.draw,
@@ -822,7 +808,7 @@ test('quantum scenes bind walls and potentials beside the grid, show its wave fu
       Object.fromEntries(Object.entries(grid.grid.inputs).map(([role, input]) => [role, input!.object])),
     ).toEqual(roles);
     expect(workspace.scalarAggregate).toBeNull();
-    expect(kindOf(workspace.viewState.views[0].subject)).toBe(id === 'quantum-scars' ? 'scalar' : 'complex');
+    expect(kindOf(workspace.viewState.views[0].subject)).toBe('complex');
     const decoded = decodeFieldRecipe(encodeFieldRecipe(document, workspace));
     expect(decoded.document).toEqual(document);
     expect(decoded.workspace).toEqual(workspace);
@@ -830,7 +816,7 @@ test('quantum scenes bind walls and potentials beside the grid, show its wave fu
 });
 
 test('the flux scene puts the solenoid disc in its wall, at the solenoid params, with a flux the row allows', () => {
-  for (const [id, flux, centre] of [['quantum-flux-slit', 0.5, [0.4, 0.5]]] as const) {
+  for (const [id, flux, centre] of [['quantum-flux-slit', 0, [0.4, 0.5]]] as const) {
     const { document, workspace } = createFieldScene(id),
       index = validateMainWorkspaceBindings(document, workspace),
       grid = index.get(`${id}-grid`)!,
@@ -844,7 +830,7 @@ test('the flux scene puts the solenoid disc in its wall, at the solenoid params,
   }
 });
 
-test('the stadium scars scene launches the packet down the bouncing-ball orbit and views the average density', () => {
+test('the stadium scars scene launches the packet down the bouncing-ball orbit and opens on the moving wave', () => {
   const { document, workspace } = createFieldScene('quantum-scars'),
     grid = validateMainWorkspaceBindings(document, workspace).get('quantum-scars-grid')!;
   if (grid.kind !== 'grid') {
@@ -853,18 +839,18 @@ test('the stadium scars scene launches the packet down the bouncing-ball orbit a
   expect(grid.grid.params).toMatchObject({ packetX: 0.5, momentumX: 0, momentumY: 100 });
   // An orbit takes 4 s: a time constant of the same order would show the packet, not its paths (the browser test cannot tell).
   expect(grid.grid.params.averaging).toBeGreaterThanOrEqual(10);
-  expect(workspace.viewState.views[0].subject).toMatchObject({ output: 'density' });
+  expect(workspace.viewState.views[0].subject).toMatchObject({ output: 'amplitude' });
 });
 
-test('the one-particle double slit fires repeatedly at a screen near the right edge and shows the hits in view B', () => {
+test('the one-particle double slit waits for the first particle and shows the wave and the screen in one view', () => {
   const { document, workspace } = createFieldScene('quantum-hits'),
     grid = validateMainWorkspaceBindings(document, workspace).get('quantum-hits-grid')!;
   if (grid.kind !== 'grid') {
     throw Error('expected a grid');
   }
-  expect(grid.grid.params).toMatchObject({ screenX: 0.9, fireRepeatedly: 1 });
-  expect(workspace.viewState.views.map(({ subject }) => kindOf(subject))).toEqual(['complex', 'scalar']);
-  expect(workspace.viewState.views[1].subject).toMatchObject({ output: 'named', name: 'hits' });
+  expect(grid.grid.params).toMatchObject({ screenX: 0.9, fireRepeatedly: 0 });
+  expect(grid.grid.waits).toBe(true);
+  expect(workspace.viewState.views.map(({ subject }) => kindOf(subject))).toEqual(['complex']);
 });
 
 test('every wind scene is one view: smoke lines over the pressure or the swirl, starting out of sight', () => {
@@ -976,19 +962,16 @@ test('the two optical ring presets hold one apparatus and change the whole stead
     ).toBe(true);
     expect(node.grid.reference).toBe(emitters[12].id);
     const band = gridBandCells(node.grid, gridEmitterWavelength(emitters.map(({ producer }) => producer)));
-    expect(gridLattice(node.grid, node.frame)).toMatchObject({ nx: 592, ny: 358 });
+    expect(gridLattice(node.grid, node.frame)).toMatchObject({ nx: 640, ny: 384 });
     expect(band).toBe(57);
     const [view] = workspace.viewState.views;
-    const medium = { object: node.grid.inputs.index!.object, output: 'value' } as const;
     const density = { object: node.id, output: 'density' } as const;
     expect(view.subject).toEqual({ object: node.id, output: 'amplitude' });
     expect(layerOf(view.look, 'field')?.quantity).toEqual(density);
-    expect(layerOf(view.look, 'contours')?.quantity).toEqual(medium);
-    expect(policyOf(view, medium)).toMatchObject({ threshold: 0.25, bounds: { min: 0, max: 0.5 } });
     expect(workspace.playback).toEqual({ playing: true, speed: 12 });
     return {
       grid: node.grid,
-      index: index.get(medium.object),
+      index: index.get(node.grid.inputs.index!.object),
       sourceFrames: emitters.map(({ frame, producer }) => [frame, producer.amplitude]),
       look: view.look,
       callouts: document.callouts,
@@ -1010,13 +993,13 @@ test('matched crystal packets keep the measured rod mask, open padding and singl
     expect(node.grid).toMatchObject({
       solver: 'wave',
       size: 64,
-      extent: { width: 3, height: 5.0625 },
+      extent: { width: 4.6875, height: 2.625 },
       edges: 'open',
       units: 'scaled',
       params: { averaging: 2, dropWidth: 0.01 },
       reference: emitters[12].id,
     });
-    expect(gridLattice(node.grid, node.frame)).toMatchObject({ nx: 192, ny: 324 });
+    expect(gridLattice(node.grid, node.frame)).toMatchObject({ nx: 300, ny: 168 });
     expect(gridBandCells(node.grid, gridEmitterWavelength(emitters.map(({ producer }) => producer)))).toBe(
       72,
     );
@@ -1042,7 +1025,7 @@ test('matched crystal packets keep the measured rod mask, open padding and singl
     }
     expect(rods.frame).toEqual({ x: 0.5, y: 0.5, size: 3, rotation: 0 });
     expect(rods.producer.samples).toBe(1025);
-    // This hash is the independently measured fixture's exact binary Index, including sample order: inside the outline.
+    // The exact binary Index, including sample order: inside the outline. Its middle 12 rows are the measured fixture.
     expect(
       Array.from(
         new Uint8Array(
@@ -1053,21 +1036,9 @@ test('matched crystal packets keep the measured rod mask, open padding and singl
         ),
         (byte) => byte.toString(16).padStart(2, '0'),
       ).join(''),
-    ).toBe('53df051c88f842e5e11d768ce87d730b75656f073ad9abee74f7304b5124ad44');
+    ).toBe('d6158cf191f3ec68eba94b506637f1eeff8c2af36a138bc920404fd3ef6d6fcb');
     const [view] = workspace.viewState.views;
-    const density = { from: 'subject-object', output: 'density' };
-    const medium = { object: rods.id, output: 'value' } as const;
-    expect(layerOf(view.look, 'field')?.quantity).toEqual(density);
-    expect(layerOf(view.look, 'contours')?.quantity).toEqual(medium);
-    expect(policyOf(view, medium).threshold).toBe(1);
-    expect(view.look.scales).toContainEqual(
-      expect.objectContaining({
-        quantity: density,
-        palette: 'magma',
-        colorRange: 'fixed',
-        fixedBounds: { min: 0, max: 1.4567763805389404 },
-      }),
-    );
+    expect(layerOf(view.look, 'field')?.quantity).toEqual({ from: 'subject-object', output: 'value' });
     expect(workspace.playback).toEqual({ playing: true, speed: 4 });
     const decoded = decodeFieldRecipe(encodeFieldRecipe(document, workspace));
     expect(decoded.document).toEqual(document);
@@ -1087,7 +1058,7 @@ test('the photonic-crystal bend saves the exact measured missing row and finite 
   expect(node.grid).toMatchObject({
     solver: 'wave',
     size: 64,
-    extent: { width: 3, height: 3 },
+    extent: { width: 4.6875, height: 2.625 },
     timeStep: 0.9,
     edges: 'open',
     units: 'scaled',
@@ -1121,7 +1092,7 @@ test('the photonic-crystal bend saves the exact measured missing row and finite 
     'fd025f7bbd261301b3276d5c9df5807d2160ef63a7a9649522a9adb74a50a665',
   );
   expect(workspace.playback).toEqual({ playing: true, speed: 4 });
-  expect(document.callouts?.map(({ text }) => text)).toEqual(['Launch', 'Bend', 'Receiver']);
+  expect(document.callouts?.map(({ text }) => text)).toEqual(['Light goes in', 'Bend', 'Light comes out']);
   const decoded = decodeFieldRecipe(encodeFieldRecipe(document, workspace));
   expect(decoded.document).toEqual(document);
   expect(decoded.workspace).toEqual(workspace);
@@ -1171,7 +1142,6 @@ test('the coupler guide uses a sparse reversible edit and reopens at the chosen 
     rangeMode: 'manual',
     bounds: { min: 0, max: 0.025 },
   });
-  expect(layerOf(view.look, 'contours')?.quantity).toEqual({ object: fixture.guide.id, output: 'value' });
   const [short, long] = directionalCouplerLengths;
   expect(directionalCouplerLength(fixture.guide.producer)).toBe(short);
   expect(directionalCouplerPatches(short, short)).toEqual([]);
@@ -1197,7 +1167,7 @@ test('the optical half-adder scene owns its calibrated fixture and survives reci
   expect(fixture.grid.grid).toMatchObject({
     solver: 'wave',
     size: 320,
-    extent: { width: 2.5, height: 0.7 },
+    extent: { width: 2.4, height: 1.5 },
     units: 'scaled',
     reference: opticalHalfAdderCalibration.referenceEmitterId,
     inputs: {
@@ -1206,7 +1176,7 @@ test('the optical half-adder scene owns its calibrated fixture and survives reci
     },
   });
   expect(fixture.guide.producer).toMatchObject({ kind: 'painted', samples: 993 });
-  expect(fixture.inputs.map((input) => input.enabled)).toEqual([false, false]);
+  expect(fixture.inputs.map((input) => input.enabled)).toEqual([true, false]);
   expect(fixture.inputs.map((input) => input.children.length)).toEqual([25, 25]);
   const secondInputSource = fixture.inputs[1].children[0];
   expect(secondInputSource).toMatchObject({
@@ -1214,7 +1184,6 @@ test('the optical half-adder scene owns its calibrated fixture and survives reci
     producer: { kind: 'emitter', frequency: 3.125, amplitude: [expect.any(Number), expect.any(Number)] },
   });
   expect(fixture.assembly.frame).toEqual({ x: 0.5, y: 0.5, size: 1, rotation: 0 });
-  expect(scene.workspace.camera).toEqual({ x: 0.68, y: 0.5, zoom: 0.48 });
   expect(opticalHalfAdderCalibration.apertures).toEqual({
     sum: { x: 1.8, y: 0.4, halfWidth: 0.03 },
     carry: { x: 1.8, y: 0.6, halfWidth: 0.03 },
@@ -1332,9 +1301,9 @@ test('a saved optical recipe stays calibrated when emitter coefficients pack to 
   expect(calibratedAfterReopen([perturbed[0], nextPacked[0]])).toBe(false);
 });
 
-test('the spin scenes bind their temperature or field role to a source and start at their own T', () => {
+test('the spin scenes start at the temperature and push their sliders show, on a grid without a seam', () => {
   for (const [id, solver, role, temperature] of [
-    ['spin-curie', 'ising', 'temperature', 3.4],
+    ['spin-curie', 'ising', 'initial', 2],
     ['spin-hysteresis', 'ising', 'field', 1.9],
     ['spin-kt', 'xy', 'temperature', 0.3],
   ] as const) {
@@ -1347,6 +1316,13 @@ test('the spin scenes bind their temperature or field role to a source and start
     expect(grid.grid.solver).toBe(solver);
     expect(grid.grid.params.temperature).toBe(temperature);
     expect(index.has(grid.grid.inputs[role]!.object)).toBe(true);
+    // Nothing adds to the temperature of the magnets behind the slider, and nothing pushes until the user does.
+    if (solver === 'ising') {
+      expect(grid.grid.inputs.temperature).toBeUndefined();
+      expect([grid.grid.params.field, grid.grid.inputs.field?.mapping.scale ?? 0]).toEqual([0, 0]);
+    }
+    const { nx, ny } = gridLattice(grid.grid, grid.frame);
+    expect([nx, ny]).toEqual([480, 272]);
   }
 });
 
@@ -1418,14 +1394,38 @@ test('a scene opens in one of its views, which leads back to the opening look, a
     expect.arrayContaining([
       'grid-heat-sink-fins Thermal camera',
       'grid-heat-double-glazing Thermal camera',
-      'grid-heat-thermal-cloak Original',
+      'grid-heat-thermal-cloak Plate and boxes',
       'grid-crystal-freeze Grains',
-      'grid-gas-box Original',
+      'grid-gas-box Atoms',
+      'wifi-router Waves',
+      'wave-beam-steering Waves',
+      'grid-optical-half-adder Light',
       // Their pictures bring their own colors, so another palette changes nothing.
       'water-beach Sea',
       'light-prism Light',
       'orbital-beat Phase × density',
+      'quantum-tunnel Moving wave',
+      'quantum-hits Moving wave',
+      'quantum-scars Moving wave',
+      'spin-curie Up and down',
+      'spin-kt Vortices',
       'grid-fluid-schlieren Schlieren',
+      // Flows by how fast they run, electric fields by how strong they are, never by where they point.
+      'field-vortex Speed',
+      'flow-curl-currents Speed',
+      'flow-cylinder Speed',
+      'grid-fluid-cylinder Speed',
+      'grid-poisson-capacitor Potential',
+      'grid-poisson-lightning-rod Field strength',
+      'grid-poisson-faraday-cage Field strength',
+      'grid-poisson-cut-plate Flow',
+      'grid-poisson-seepage Flow',
+      'dipole Potential',
+      'moving-dipole Potential',
+      'quadrupole Potential',
+      'charge-merging Potential',
+      'falling-wells Potential well',
+      'gravity-binary-stars Orbits only',
       'grid-gas-bullet Schlieren',
     ]),
   );

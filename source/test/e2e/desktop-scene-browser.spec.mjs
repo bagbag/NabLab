@@ -123,14 +123,16 @@ test('Browse card arrows stay in their column at a partial final row', async ({ 
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
   await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser', exact: true }),
-    search = browser.getByRole('searchbox', { name: 'Search scenes' }),
+    shelves = browser.getByRole('navigation', { name: 'Scene shelves' }),
     cards = browser.locator('.scene-browser-cards > button');
-  await search.fill('Shape fields');
-  await expect(cards).toHaveCount(8);
+  await shelves.getByRole('button', { name: /^Bad/ }).click();
+  await shelves.getByRole('button', { name: /^Shape fields/ }).click();
+  await expect(cards).toHaveCount(5);
 
-  const above = cards.nth(3),
-    bottom = cards.nth(6),
-    right = cards.nth(7);
+  const above = cards.nth(0),
+    bottom = cards.nth(3),
+    right = cards.nth(4),
+    opened = await bottom.getAttribute('data-scene-card');
   await above.click();
   await expect(above).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('ArrowDown');
@@ -148,7 +150,7 @@ test('Browse card arrows stay in their column at a partial final row', async ({ 
   await expect(bottom).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(browser).toBeHidden();
-  await expect(page.locator('.explorer-title-scene')).toContainText('Jelly');
+  await expect(page).toHaveURL(new RegExp(`#${opened}$`));
 });
 
 test('the wide Scene Browser explains Look choices and keeps random selection visible', async ({
@@ -215,8 +217,8 @@ test('Bad scenes and variants leave the shelves but stay one search or button aw
   await expect(card('building-fall')).toHaveAttribute('aria-pressed', 'true');
   await shelves.getByRole('button', { name: /^Simulations/ }).click();
   await expect(card('city-collapse')).toHaveCount(1);
-  await expect(card('grid-fluid-cylinder')).toContainText('3 VERSIONS');
-  await expect(card('grid-lbm-karman')).toHaveCount(0);
+  await expect(card('grid-lbm-karman')).toContainText('3 VERSIONS');
+  await expect(card('grid-fluid-cylinder')).toHaveCount(0);
   await expect(card('quantum-trap')).toHaveCount(0);
   await shelves.getByRole('button', { name: /^Bad/ }).click();
   await expect(card('quantum-trap')).toBeVisible();
@@ -227,7 +229,7 @@ test('Bad scenes and variants leave the shelves but stay one search or button aw
   await expect(card('quantum-trap').getByText('BAD', { exact: true })).toBeVisible();
   await search.fill('potential flow around');
   await card('flow-cylinder').click();
-  await expect(detail.getByText('Version of Flow past a cylinder')).toBeVisible();
+  await expect(detail.getByText('Version of Kármán street')).toBeVisible();
   await browser.getByRole('button', { name: 'Open', exact: true }).click();
   await expect(title).toHaveText('Potential flow around a cylinder');
 
@@ -237,7 +239,7 @@ test('Bad scenes and variants leave the shelves but stay one search or button aw
     'aria-expanded',
     'true',
   );
-  await expect(card('grid-fluid-cylinder')).toHaveAttribute('aria-pressed', 'true');
+  await expect(card('grid-lbm-karman')).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('Escape');
 
   const versions = page.locator('.explorer-card').getByRole('group', { name: 'Versions', exact: true });

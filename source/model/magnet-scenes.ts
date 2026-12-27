@@ -17,9 +17,8 @@ export const magnetSceneCatalogue = [
     name: 'Magnet table',
     group: 'Magnets',
     description:
-      'Bar magnets, a piece of iron and a compass on paper strewn with iron filings. Everything is flat: magnets and iron go on without end above and below the table, so the field fades more slowly than a real one. How filings gather in chains is drawn by a rule; which way they point is calculated.',
-    tryThis:
-      'Bring a magnet to the iron or to the other one, then pull them apart again. Everything is flat, so the field reaches further than a real one.',
+      'Bar magnets, iron and a compass on paper strewn with iron filings. The filings point along the calculated field, while the way they gather into chains is drawn by a rule.',
+    tryThis: 'Bring a magnet to the iron, then pull. Flat, so fields reach too far.',
     play: {
       choices: [
         {
@@ -47,8 +46,8 @@ export const magnetSceneCatalogue = [
     name: 'Magnetic brake',
     group: 'Magnets',
     description:
-      'Three equal magnets fall between plastic, aluminium and copper. None of these is magnetic, yet a moving magnet drives currents in the metal, orange one way round and blue the other, and their field holds it back: the faster it falls, the harder. Everything is flat, and magnets and strips go on without end into the picture.',
-    tryThis: 'Let the magnets go, or drag one up and drop it. The glow shows the currents that brake it.',
+      'Magnets fall between plastic, aluminium and copper, none of them magnetic. Yet a moving magnet drives currents in the metal (orange and blue), and their field holds it back: the faster it falls, the harder.',
+    tryThis: 'Let the magnets go, or lift and drop one. The glow is the brake current.',
     play: {
       events: [{ buttons: [{ label: 'Let go', event: startEvent }] }],
       sliders: [

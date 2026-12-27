@@ -7,7 +7,7 @@ import { defaultMotionSettings, gravityConstant } from '../../field';
 import { layerOf } from '../../looks';
 import { fieldGroupMemberMotion, sliceRateOf, type FieldGroupDefinition } from '../../model/field-document';
 import { decodeFieldRecipe, encodeFieldRecipe } from '../../model/field-recipe';
-import { gravityBody } from '../../model/gravity-orbit';
+import { gravityBody, sandboxSystem } from '../../model/gravity-orbit';
 import { lagrangeNow, lagrangePoints, lagrangeSystem } from '../../model/lagrange';
 import { viewWorldToCss } from '../../model/view-transform';
 import { openPanel } from '../fixtures/explorer-shell';
@@ -300,6 +300,38 @@ test('a Mass well added in the sandbox can be thrown around the star', async () 
   expect(Math.hypot(relative().x, relative().y)).toBeLessThan(0.45);
   expect(controller.error.value).toBe('');
 }, 40_000);
+
+test('a click beside the running Sandbox star drops a planet that goes round it', async () => {
+  await page.viewport(1280, 900);
+  host = document.createElement('div');
+  host.style.width = '100%';
+  document.body.append(host);
+  mounted = mountMainExplorer(host, initialMainRecipe('gravity-sandbox'));
+  const { controller } = mounted;
+  await controller.ready;
+  await expect.poll(() => controller.committed.value?.time ?? 0, { timeout: 15_000 }).toBeGreaterThan(0.5);
+  const stage = host.querySelector<HTMLElement>('[aria-label="Field canvas"]')!,
+    bounds = stage.getBoundingClientRect(),
+    { x, y } = viewWorldToCss(controller.presentedScene(0)!.view, { x: 0.7, y: 0.5 });
+  for (const type of ['pointerdown', 'pointerup']) {
+    stage.dispatchEvent(
+      new PointerEvent(type, {
+        bubbles: true,
+        pointerId: 7,
+        button: 0,
+        clientX: bounds.left + x,
+        clientY: bounds.top + y,
+      }),
+    );
+  }
+  const planet = () => sandboxSystem(controller.acceptedView.document.root)!.children[1];
+  await expect.poll(planet).toBeDefined();
+  const { id } = planet(),
+    place = () => controller.committed.value!.poses[id]!.frame;
+  await expect.poll(() => place()?.x, { timeout: 20_000 }).toBeLessThan(0.4);
+  expect(Math.hypot(place().x - 0.5, place().y - 0.5)).toBeCloseTo(0.2, 2);
+  expect(controller.error.value).toBe('');
+}, 60_000);
 
 test('a small body dragged to L4 and let go at rest stays there with the planet', async () => {
   await page.viewport(1280, 900);

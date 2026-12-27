@@ -152,8 +152,10 @@ export const qualityTable: Readonly<{
     strings: { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },
     sand: { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },
     rain: { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },
+    'machine-room': { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },
     fault: { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },
     air: { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },
+    piston: { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },
     vessel: { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },
     chain: { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },
     // Shorter slices follow a splash more closely; more pressure steps keep deep water stiffer.

@@ -74,7 +74,11 @@ export function paintGrowthSkin(
   }
 }
 
-function paintCloud(context: CanvasRenderingContext2D, lobes: readonly GrowthPart[], scale: number): void {
+/** The body of a storm cloud, dark below and lit a little from above. */
+export function paintCloudPuffs(
+  context: CanvasRenderingContext2D,
+  lobes: readonly Readonly<{ x: number; y: number; halfWidth: number }>[],
+): void {
   const puff = (x: number, y: number, r: number, color: string, strength: number) => {
     const shade = context.createRadialGradient(x, y, 0, x, y, r);
     shade.addColorStop(0, `rgba(${color},${strength})`);
@@ -109,6 +113,10 @@ function paintCloud(context: CanvasRenderingContext2D, lobes: readonly GrowthPar
   for (const { x, y, halfWidth: r } of lobes) {
     puff(x, y + 0.55 * r, 0.75 * r, '38,42,70', 0.75);
   }
+}
+
+function paintCloud(context: CanvasRenderingContext2D, lobes: readonly GrowthPart[], scale: number): void {
+  paintCloudPuffs(context, lobes);
   // Rain hangs below it.
   context.strokeStyle = 'rgba(150,165,215,.1)';
   context.lineWidth = Math.max(0.75, 0.0011 * scale);

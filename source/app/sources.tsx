@@ -59,6 +59,7 @@ const addFamilies = [
     glyph: '●',
     choices: [
       ['blob', 'Charge'],
+      ['charge', 'Point charge'],
       ['sink', 'Sink'],
       ['vortex', 'Vortex'],
       ['wall', 'Wall'],
@@ -563,7 +564,11 @@ function objectDescription(node: FieldObjectDefinition): Pick<ObjectTreeEntry, '
         case 'influence': {
           const formula = node.producer.formula;
           const description =
-            formula === 'well' ? { kind: 'Mass well', glyph: '•' } : { kind: 'Source', glyph: '●' };
+            formula === 'well'
+              ? { kind: 'Mass well', glyph: '•' }
+              : formula === 'charge'
+                ? { kind: 'Point charge', glyph: '±' }
+                : { kind: 'Source', glyph: '●' };
           const functionName = sourceFormulas.find(({ id }) => id === formula)?.name;
           return {
             ...description,

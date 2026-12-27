@@ -11,8 +11,7 @@ export const vesselSceneCatalogue = [
     group: 'Wind and liquids',
     description:
       'A rod stirs six drops of dye into syrup. Turned back, it takes them apart again. Water does not find its way back.',
-    tryThis:
-      'Stir and undo, or drag the rod slowly round and back to 0, then try it in thinner syrup. The flow is flat, so the up-and-down swirls of a real bowl are missing.',
+    tryThis: 'Click Stir and undo: the dye comes back. A flat flow, unlike a real bowl.',
     play: {
       events: [{ buttons: [{ label: 'Stir and undo', event: 'turn' }] }],
       sliders: [

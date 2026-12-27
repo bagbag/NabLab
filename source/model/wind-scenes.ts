@@ -27,7 +27,7 @@ export const windSceneCatalogue = [
     group: windGroup,
     description:
       'A post in the wind sheds one swirl after the other, clockwise in blue, the other way in orange. Each pulls the post a little to its side, and that beat makes a wire hum in the wind. You hear it 250 times as high as it beats here.',
-    tryThis: 'Swap the post for a square, a plate or a wing. Make it bigger to slow the beat.',
+    tryThis: 'Swap the post for a square, plate or wing. A bigger one beats slower.',
     play: {
       choices: [
         {
@@ -52,8 +52,7 @@ export const windSceneCatalogue = [
     group: windGroup,
     description:
       'A smooth car hides behind a box van. Orange air pushes on a nose, blue air sucks at a tail.',
-    tryThis:
-      'Put a smooth car in front and watch the front drag fall. Close behind the van, the car has almost no drag.',
+    tryThis: 'Put a smooth car in front and watch the front drag fall.',
     play: {
       choices: [
         {
@@ -80,7 +79,7 @@ export const windSceneCatalogue = [
     group: windGroup,
     description:
       'A spinning ball drags the air around with it, and the air pushes back sideways: the Magnus effect.',
-    tryThis: 'Spin the ball and watch it pull upward. Spin it fast enough and the swirls behind it stop.',
+    tryThis: 'Spin the ball and watch it pull up. Spin fast and the swirls stop.',
     play: {
       sliders: [{ label: 'Spin', role: '@grid.params.spin', range: [0, 2.5], ends: ['still', 'fast'] }],
     } satisfies ScenePlay,

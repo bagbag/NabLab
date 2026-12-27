@@ -3,16 +3,16 @@ import { page } from 'vite-plus/test/browser';
 
 import { initialMainRecipe, type MainController } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
-import { identityCompositionFrame } from '../../composition';
-import { colorScaleOf, layerOf, resolve } from '../../looks';
+import { colorScaleOf, layerOf, patchLook, resolve } from '../../looks';
 import { validateFieldDocument, type FieldDocument, type GridFieldObject } from '../../model/field-document';
 import { applyFieldEdits } from '../../model/field-edits';
 import { createFieldScene } from '../../model/field-scenes';
-import { gridBandCells, gridCellAxes, gridLattice, waveSpeed } from '../../model/grid-field';
+import { gridBandCells, waveSpeed } from '../../model/grid-field';
 import {
   machZehnderPhaseSwitch,
   machZehnderPhaseSwitchIds,
   machZehnderPhaseSwitchSceneId,
+  machZehnderPoint,
 } from '../../model/mach-zehnder-phase-switch';
 import { clearEdges, viewWorldToCss, type ViewTransform } from '../../model/view-transform';
 import { FieldSession, type FieldSessionCommit } from '../../runtime/field-session';
@@ -47,21 +47,15 @@ function phasePlate(document: FieldDocument) {
   return plate;
 }
 
-function opticalPoint(grid: GridFieldObject, x: number, y: number): Point {
-  const axes = gridCellAxes(grid, identityCompositionFrame);
-  const { ny } = gridLattice(grid.grid, grid.frame);
-  const col = x * wavelength * grid.grid.size;
-  const row = ny - 1 - y * wavelength * grid.grid.size;
-  return [
-    axes.origin.x + col * axes.column.x + row * axes.row.x,
-    axes.origin.y + col * axes.column.y + row * axes.row.y,
-  ];
+function opticalPoint(x: number, y: number): Point {
+  const point = machZehnderPoint(x, y);
+  return [point.x, point.y];
 }
 
 function endpoint(document: FieldDocument, placement: Placement): FieldDocument {
   const grid = gridOf(document);
   if (placement === 'inserted') {
-    const [, y] = opticalPoint(grid, 8.5, 8);
+    const [, y] = opticalPoint(8.5, 8);
     return applyFieldEdits(document, [
       { kind: 'patch-spatial-transform', target: phasePlateId, patch: { frame: { y } } },
     ]).document;
@@ -126,20 +120,18 @@ const transverse = Array.from({ length: 33 }, (_, i) => (i - 16) / 8);
 const longitudinal = [-3 / 8, -1 / 8, 1 / 8, 3 / 8];
 const pointsPerCut = transverse.length * longitudinal.length;
 
-function cuts(grid: GridFieldObject) {
+function cuts() {
   const eastCut = (x: number, y: number) =>
-    transverse.flatMap((cross) => longitudinal.map((along) => opticalPoint(grid, x + along, y + cross)));
+    transverse.flatMap((cross) => longitudinal.map((along) => opticalPoint(x + along, y + cross)));
   return {
     incident: eastCut(2.5, 8),
     right: eastCut(15.5, 16),
-    upper: transverse.flatMap((cross) =>
-      longitudinal.map((along) => opticalPoint(grid, 12.5 + cross, 19 + along)),
-    ),
+    upper: transverse.flatMap((cross) => longitudinal.map((along) => opticalPoint(12.5 + cross, 19 + along))),
   };
 }
 
-function indexProbes(grid: GridFieldObject, placement: 'parked' | 'inserted'): readonly IndexProbe[] {
-  const point = (x: number, y: number) => opticalPoint(grid, x, y);
+function indexProbes(placement: 'parked' | 'inserted'): readonly IndexProbe[] {
+  const point = opticalPoint;
   const sourceChecks: IndexProbe[] = Array.from({ length: 11 }, (_, i) => [
     `emitter ${i}`,
     point(1.5, 8 + 0.5 * (i - 5)),
@@ -154,10 +146,10 @@ function indexProbes(grid: GridFieldObject, placement: 'parked' | 'inserted'): r
       return [`splitter ${plate + 1} diagonal row ${j}`, point(x + j / 32, y), Math.abs(j) <= 3 ? 1.84 : 1];
     }),
   );
-  const plateChecks: IndexProbe[] = [8, 2.5].flatMap((y) =>
+  const plateChecks: IndexProbe[] = [8, 4].flatMap((y) =>
     Array.from({ length: 35 }, (_, i): IndexProbe => {
       const dx = i - 17;
-      const present = y === (placement === 'inserted' ? 8 : 2.5);
+      const present = y === (placement === 'inserted' ? 8 : 4);
       const index = !present || Math.abs(dx) > 16 ? 1 : Math.abs(dx) === 16 ? 1.25 : 1.5;
       return [`phase y=${y} axial row ${dx}`, point(8.5 + dx / 32, y), index];
     }),
@@ -198,7 +190,7 @@ function directionalPower(phasors: readonly Phasor[], quarterTurn: number) {
 }
 
 async function nativePorts(session: FieldSession, commit: FieldSessionCommit, grid: GridFieldObject) {
-  const { right, upper } = cuts(grid);
+  const { right, upper } = cuts();
   const native = await observe(session, commit, grid.id, 'amplitude', [...right, ...upper]);
   const phasors = native.samples.map(({ components: [a, b] }): Phasor => [a, b]);
   return { time: native.time, right: phasors.slice(0, pointsPerCut), upper: phasors.slice(pointsPerCut) };
@@ -228,9 +220,30 @@ async function atRest(session: FieldSession, placement: Placement) {
   expect(grid.grid.size * wavelength).toBe(32);
   expect(grid.grid.units).toBe('scaled');
   expect(gridBandCells(grid.grid, wavelength)).toBe(64);
-  let commit = await session.replace(source, scene.workspace);
+  // The view draws the wave only; an Analysis layer has the grid publish the index as a drawn reading too.
+  const [view] = scene.workspace.viewState.views;
+  const workspace = {
+    ...scene.workspace,
+    viewState: {
+      ...scene.workspace.viewState,
+      views: [
+        {
+          ...view,
+          look: patchLook(view.look, {
+            layers: {
+              analysis: { quantity: { object: indexId, output: 'value' }, points: true, hidden: undefined },
+            },
+          }),
+        },
+      ],
+    },
+  };
+  let commit = await session.replace(
+    source,
+    placement === 'incident-reference' ? scene.workspace : workspace,
+  );
   if (placement !== 'incident-reference') {
-    const probes = indexProbes(grid, placement);
+    const probes = indexProbes(placement);
     const result = await observe(
       session,
       commit,
@@ -259,7 +272,7 @@ async function atRest(session: FieldSession, placement: Placement) {
     }
     expect(commit.time).toBeCloseTo(target, 7);
     if (placement === 'incident-reference') {
-      const reading = await observe(session, commit, grid.id, 'amplitude', cuts(grid).incident);
+      const reading = await observe(session, commit, grid.id, 'amplitude', cuts().incident);
       frames.push({
         time: reading.time,
         incident: reading.samples.map(({ components: [a, b] }): Phasor => [a, b]),
@@ -300,7 +313,7 @@ test(
   'the desktop Mach–Zehnder plate can be dragged live from right-bright to upper-bright',
   { timeout: 120_000 },
   async () => {
-    await page.viewport(1280, 900);
+    await page.viewport(1440, 900);
     const host = document.createElement('div');
     host.style.width = '100%';
     document.body.append(host);
@@ -333,25 +346,20 @@ test(
       const grid = gridOf(source);
       const shown = controller.acceptedView.workspace.viewState.views[0];
       expect(shown.subject).toEqual({ object: grid.id, output: 'amplitude' });
-      expect(layerOf(shown.look, 'field')?.quantity).toEqual({ object: grid.id, output: 'density' });
+      expect(layerOf(shown.look, 'field')?.quantity).toEqual({ from: 'subject-object', output: 'value' });
       expect(colorScaleOf(shown.look)).toMatchObject({
         palette: 'magma',
         colorRange: 'fixed',
-        fixedBounds: { min: 0, max: 0.16 },
       });
-      expect(source.callouts?.map(({ text }) => text)).toEqual([
-        'Phase plate',
-        'Right output',
-        'Upper output',
-      ]);
-      expect(mountedView.camera).toEqual({ x: 0.5, y: 0.5, zoom: 0.38 });
+      expect(source.callouts?.map(({ text }) => text)).toEqual(['Glass plate', 'Right exit', 'Upper exit']);
+      expect(mountedView.camera).toEqual({ ...machZehnderPoint(8.5, 11.5), zoom: 0.3 });
       const clear = clearEdges(mountedView.raster);
       for (const position of [
         [15.5, 16],
-        [12.5, 19],
-        [8.5, 2.5],
+        [12.5, 18],
+        [8.5, 4],
       ] as const) {
-        const [x, y] = opticalPoint(grid, position[0], position[1]);
+        const [x, y] = opticalPoint(position[0], position[1]);
         const css = viewWorldToCss(mountedView, { x, y });
         expect(css.x).toBeGreaterThan(clear.left);
         expect(css.x).toBeLessThan(clear.right);
@@ -373,7 +381,7 @@ test(
       await expect.poll(() => controller.acceptedView.workspace.tool).toBe('edit');
       await expect.poll(() => host.querySelector('[data-handle-grip="move"]') !== null).toBe(true);
       expect(controller.acceptedView.workspace.selection).toEqual([phasePlateId]);
-      const inserted = opticalPoint(grid, 8.5, 8);
+      const inserted = opticalPoint(8.5, 8);
       const startedDrag = performance.now();
       let mostRecent = acceptedTime();
       let wentBackward = false;
@@ -485,7 +493,7 @@ test(
   },
 );
 
-async function readExitImage(stage: HTMLElement, view: ViewTransform, grid: GridFieldObject, path: string) {
+async function readExitImage(stage: HTMLElement, view: ViewTransform, path: string) {
   const screenshot = await page.screenshot({
     element: stage,
     path: browserScreenshotPath(path),
@@ -502,7 +510,7 @@ async function readExitImage(stage: HTMLElement, view: ViewTransform, grid: Grid
   const { cssWidth, cssHeight } = view.raster;
   const clear = clearEdges(view.raster);
   const css = (x: number, y: number) => {
-    const [wx, wy] = opticalPoint(grid, x, y);
+    const [wx, wy] = opticalPoint(x, y);
     return viewWorldToCss(view, { x: wx, y: wy });
   };
   const sample = (x0: number, x1: number, y0: number, y1: number) => {
@@ -525,10 +533,10 @@ async function readExitImage(stage: HTMLElement, view: ViewTransform, grid: Grid
     }
     return { meanLuma: luma / (width * height), points: { left, top, width, height } };
   };
-  // Match the directional port centers, with equal rotated strips clear of the label boxes.
+  // One whole wavelength of either beam, mirrored at the splitter and clear of the label boxes.
   return {
-    right: sample(15.25, 15.75, 14.5, 17.5),
-    upper: sample(11, 14, 18.75, 19.25),
+    right: sample(14, 15, 14.1, 15.3),
+    upper: sample(10.6, 11.8, 17.5, 18.5),
   };
 }
 
@@ -565,9 +573,14 @@ test(
         });
       openPanel('Physics');
       const overview = page.getByRole('region', { name: 'Scene overview', exact: true });
-      await expect.element(overview.getByText(/Flip one of the two beams/)).toBeVisible();
-      const switchPhase = page.getByRole('button', { name: 'Oppose south input phase' });
+      await expect
+        .element(overview.getByText('Flip the lower beam and the light changes exits.'))
+        .toBeVisible();
+      const switchPhase = page.getByRole('button', { name: 'Flip the lower beam' });
       await expect.element(switchPhase).toHaveAttribute('aria-pressed', 'false');
+      // The scene fills the window and cannot move aside: the open drawer would cover the right exit.
+      await page.getByRole('button', { name: 'Hide panel', exact: true }).click();
+      await expect.poll(() => controller.presentedScene(0)?.view.raster.cover?.right ?? 0).toBeLessThan(200);
       const { session } = controller as unknown as { session: FieldSession };
       const stage = host.querySelector<HTMLElement>('.explorer-stage[data-view="0"]');
       if (!stage) {
@@ -582,17 +595,16 @@ test(
         throw Error('Expected the accepted phase switch view');
       }
       expect(view.raster).toMatchObject({ cssWidth: 1440, cssHeight: 900 });
-      expect(view.camera).toEqual({ x: 0.5, y: 0.5, zoom: 0.34 });
+      expect(view.camera).toEqual({ ...machZehnderPoint(8.5, 11.5), zoom: 0.3 });
       const { look, subject } = controller.acceptedView.workspace.viewState.views[0];
       expect(subject.object).not.toBe(machZehnderPhaseSwitchIds.grid);
       expect(resolve(subject, layerOf(look, 'field')?.quantity)?.ref).toEqual({
         object: subject.object,
-        output: 'density',
+        output: 'value',
       });
       expect(colorScaleOf(look)).toMatchObject({
         palette: 'magma',
         colorRange: 'fixed',
-        fixedBounds: { min: 0.06, max: 0.28 },
       });
       expect(controller.canUndo).toBe(false);
       const opening = controller.acceptedView.document;
@@ -601,7 +613,7 @@ test(
       const slope = incidentDirection(before.upper);
       const turn = (Math.sign(slope) * Math.PI) / 2;
       const beforePower = powers(before, turn);
-      const beforeImage = await readExitImage(stage, view, grid, 'mzi-phase-zero.png');
+      const beforeImage = await readExitImage(stage, view, 'mzi-phase-zero.png');
 
       let clock = time();
       let wentBackward = false;
@@ -624,7 +636,7 @@ test(
         const after = await nativePorts(session, controller.acceptedView.commit!, grid);
         const afterPower = powers(after, turn);
         expect(controller.presentedScene(0)?.view).toEqual(view);
-        const afterImage = await readExitImage(stage, view, grid, 'mzi-phase-pi.png');
+        const afterImage = await readExitImage(stage, view, 'mzi-phase-pi.png');
         console.log(
           'MACH_ZEHNDER_PHASE_SWITCH_MOUNTED',
           JSON.stringify({
@@ -657,8 +669,9 @@ test(
         ).toBeGreaterThanOrEqual(0.8);
         expect(beforeImage.upper.meanLuma).toBeGreaterThanOrEqual(16);
         expect(afterImage.right.meanLuma).toBeGreaterThanOrEqual(16);
-        expect(beforeImage.upper.meanLuma / beforeImage.right.meanLuma).toBeGreaterThanOrEqual(1.5);
-        expect(afterImage.right.meanLuma / afterImage.upper.meanLuma).toBeGreaterThanOrEqual(1.5);
+        // The picture shows the height of the wave, so a tenth of the power still leaves a third of the height.
+        expect(beforeImage.upper.meanLuma - beforeImage.right.meanLuma).toBeGreaterThanOrEqual(8);
+        expect(afterImage.right.meanLuma - afterImage.upper.meanLuma).toBeGreaterThanOrEqual(8);
         await controller.edit([
           { kind: 'set-enabled', targets: [machZehnderPhaseSwitchIds.south], enabled: false },
         ]);

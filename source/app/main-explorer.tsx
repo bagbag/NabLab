@@ -393,7 +393,7 @@ function MainExplorer({
           { minX: seam, maxX: wipeWidth },
         ]
       : undefined;
-  const gridShape = viewGridShape(views.length);
+  const gridShape = viewGridShape(views.length, twoBitFixture !== undefined);
   const provenance = acceptedWorkspace.viewState.provenance;
   const presetId = provenance.kind === 'preset' ? provenance.id : 'droplets';
   const presetSeed = provenance.kind === 'preset' ? provenance.seed : 17;
@@ -1184,10 +1184,9 @@ function MainExplorer({
         </label>
       )}
       {phaseSwitch && (
-        <section class='explorer-mach-zehnder-phase-switch' aria-label='Mach–Zehnder input phase'>
+        <section class='explorer-mach-zehnder-phase-switch' aria-label='Lower beam'>
           <button
             type='button'
-            aria-label='Oppose south input phase'
             aria-pressed={phaseSwitch.opposed}
             disabled={busy || controller.replacementPending.value || phaseSwitchPending.value}
             onClick={() => {
@@ -1205,7 +1204,7 @@ function MainExplorer({
                 });
             }}
           >
-            South phase {phaseSwitch.opposed ? '180°' : '0°'}
+            Flip the lower beam
           </button>
         </section>
       )}

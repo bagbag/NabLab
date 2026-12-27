@@ -18,7 +18,7 @@ test('the hidden two-bit stages add correctly from measured light and reject sup
   const inputs = [low.inputs[0], high.inputs[0], low.inputs[1], high.inputs[1]];
   const { thresholds } = opticalHalfAdderCalibration;
   let commit: FieldSessionCommit;
-  let enabled = [false, false, false, false];
+  let enabled = inputs.map((input) => input.enabled);
   const originalMap = GPUBuffer.prototype.mapAsync;
   let releaseMap: (() => void) | undefined;
 

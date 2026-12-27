@@ -1,0 +1,165 @@
+.main-explorer .room-machines {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  color: #fff;
+  font-size: clamp(0.7rem, calc(0.115 * var(--metre)), 1rem);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+  pointer-events: none;
+}
+
+.main-explorer .room-machines p {
+  margin: 0;
+}
+
+.main-explorer .room-press {
+  position: absolute;
+  box-sizing: border-box;
+  min-height: 1.75rem;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 0.6rem;
+  background: none;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+/* While both rest, a slow glow shows what can be pressed. */
+.main-explorer .room-press[data-waits] {
+  border-color: rgb(255 236 190 / 55%);
+}
+
+.main-explorer .room-press:is(:hover, :focus-visible) {
+  border-color: #ffecbe;
+  box-shadow: 0 0 1rem rgb(255 226 160 / 45%);
+}
+
+/* What it is, when one asks. */
+.main-explorer .room-press span {
+  position: absolute;
+  right: 50%;
+  bottom: calc(100% + 0.3em);
+  padding: 0.12em 0.6em;
+  border-radius: 1em;
+  background: rgb(16 26 36 / 84%);
+  color: #fff;
+  opacity: 0;
+  white-space: nowrap;
+  transform: translateX(50%);
+}
+
+.main-explorer .room-press:is(:hover, :focus-visible) span {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .main-explorer .room-press[data-waits]:not(:hover, :focus-visible) {
+    animation: room-waits 2.6s ease-in-out infinite;
+  }
+}
+
+@keyframes room-waits {
+  50% {
+    border-color: rgb(255 236 190 / 12%);
+  }
+}
+
+.main-explorer .room-panel {
+  position: absolute;
+  display: grid;
+  gap: 0.3em;
+  box-sizing: border-box;
+  width: 13.5em;
+  padding: 0.45em 0.7em;
+  border-radius: 0.7em;
+  background: rgb(16 26 36 / 84%);
+}
+
+/* It stands on its machine, so it grows upwards. */
+.main-explorer .room-panel[data-room-panel='floor'] {
+  transform: translateY(-50%);
+}
+
+.main-explorer .room-panel p {
+  display: flex;
+  gap: 0.8em;
+  justify-content: space-between;
+}
+
+.main-explorer .room-energy {
+  display: grid;
+  /* Each part has room for its number. */
+  grid-template-columns: minmax(0, calc(100% * var(--carried))) minmax(2.4em, 1fr);
+  overflow: hidden;
+  border-radius: 0.35em;
+}
+
+.main-explorer .room-energy i {
+  padding: 0.1em 0.45em;
+  background: #7fb8ef;
+  color: #0c1621;
+  font-style: normal;
+  font-weight: 700;
+}
+
+.main-explorer .room-energy i + i {
+  background: #ffd257;
+  text-align: right;
+}
+
+.main-explorer .room-key {
+  color: #c6d2de;
+}
+
+.main-explorer .room-felt {
+  position: absolute;
+  display: flex;
+  gap: 0.6em;
+  align-items: baseline;
+  justify-content: space-between;
+  min-width: 5.6em;
+  padding: 0.12em 0.6em;
+  border-radius: 1em;
+  background: rgb(16 26 36 / 80%);
+  transform: translateY(-50%);
+}
+
+.main-explorer .room-felt span {
+  color: #b9c6d2;
+}
+
+.main-explorer .room-felt output {
+  font-size: 1.25em;
+  font-weight: 700;
+}
+
+/* Both stand on the concrete under the floor. */
+.main-explorer :is(.room-clock, .room-water) {
+  position: absolute;
+  display: flex;
+  gap: 0.7em;
+  padding-top: 0.3em;
+  color: #c6d2de;
+  text-shadow: 0 1px 3px #000;
+  white-space: nowrap;
+  transform: translateY(calc(0.27 * var(--metre)));
+}
+
+.main-explorer .room-water {
+  color: #fff;
+  font-weight: 600;
+}
+
+.main-explorer .room-clock {
+  transform: translate(-100%, calc(0.27 * var(--metre)));
+}
+
+.main-explorer .room-clock output {
+  color: #fff;
+  font-weight: 700;
+}
+
+.main-explorer .room-clock[data-hurries] output {
+  color: #ffc66e;
+}

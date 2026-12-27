@@ -1,7 +1,9 @@
 import { composeCompositionFrames, identityCompositionFrame, type CompositionFrame } from '../composition';
 import { gravityConstant } from '../field';
 import { pairContactRadius, resolvedMotions } from '../runtime/spatial-state';
-import type { FieldGroupDefinition } from './field-document';
+import type { FieldGroupDefinition, FieldObjectDefinition, ScalarFieldObject } from './field-document';
+import type { FieldEditOperation } from './field-edits';
+import { scalarObjectDefaults } from './scalar-document';
 
 type Velocity = Readonly<{ x: number; y: number }>;
 export type GravityOrbitSpeed = 'circular' | 'escape';
@@ -101,4 +103,64 @@ export function gravityOrbitPlan(root: FieldGroupDefinition, bodyId: string): Or
     circular: { x: tangent.x * speed, y: tangent.y * speed },
     escape: { x: tangent.x * escape, y: tangent.y * escape },
   };
+}
+
+/** The group of the Gravity sandbox that takes a planet with each click. */
+export const sandboxSystem = (root: FieldGroupDefinition) =>
+  root.children.find(
+    (node): node is FieldGroupDefinition =>
+      node.kind === 'group' && node.enabled && node.id === 'gravity-sandbox-system',
+  );
+
+/** Beyond this many the oldest planet makes room. */
+const mostPlanets = 12;
+const planetColors = ['#7cc4f5', '#ffb35c', '#9be59b', '#f2a0c0', '#d9c68a'];
+const isDropped = (node: FieldObjectDefinition): node is ScalarFieldObject =>
+  node.kind === 'field' && node.appearance === 'gravity-planet';
+
+/** Puts a planet at `at`, in the sandbox's own frame, on a round orbit about its star; none inside the star or without one. */
+export function dropPlanet(
+  root: FieldGroupDefinition,
+  system: FieldGroupDefinition,
+  at: Readonly<{ x: number; y: number }>,
+  id: string,
+): readonly FieldEditOperation[] {
+  const dropped = system.children.filter(isDropped),
+    last = dropped.at(-1),
+    planet: FieldObjectDefinition = {
+      ...scalarObjectDefaults(id),
+      name: 'Planet',
+      frame: { ...at, size: 0.012, rotation: 0 },
+      kind: 'field',
+      // A fiftieth of the star's mass: enough for two that meet to throw each other off course.
+      gain: 0.1,
+      offset: 0,
+      color: planetColors[(planetColors.indexOf(String(last?.color)) + 1) % planetColors.length],
+      appearance: 'gravity-planet',
+      // Far beyond the picture, so one that is thrown out leaves instead of bouncing back.
+      domain: { x: 0.5, y: 0.5, size: 8, rotation: 0 },
+      producer: { kind: 'influence', formula: 'well', softness: 1 },
+    },
+    orbit = gravityOrbitPlan(
+      {
+        ...root,
+        children: root.children.map((node) =>
+          node === system ? { ...system, children: [...system.children, planet] } : node,
+        ),
+      },
+      id,
+    );
+  if ('reason' in orbit) {
+    return [];
+  }
+  return [
+    ...dropped
+      .slice(0, Math.max(0, dropped.length + 1 - mostPlanets))
+      .map((node): FieldEditOperation => ({ kind: 'remove-object', target: node.id })),
+    {
+      kind: 'insert-object',
+      parent: system.id,
+      object: { ...planet, initialVelocity: orbit.circular },
+    },
+  ];
 }

@@ -69,12 +69,14 @@ import {
 import { fieldGpuSamplingWgsl, prepareFieldGpuSampling } from './field-gpu-sampling';
 import { createFieldHeatPump, type FieldHeatPump } from './field-heat-pump';
 import { createFieldLight, type FieldLight, type LightPicture } from './field-light';
+import { createFieldMachineRoom, type FieldMachineRoom } from './field-machine-room';
 import {
   createFieldParticles,
   type FieldParticleInspection,
   type FieldParticles,
   type ParticleField,
 } from './field-particles';
+import { createFieldPiston, type FieldPiston } from './field-piston';
 import { toSelectionShape } from './field-plan';
 import { createFieldPlastic, type FieldPlastic } from './field-plastic';
 import { createFieldRain, type FieldRain } from './field-rain';
@@ -163,6 +165,8 @@ export type FieldViewRequest = Readonly<{
   isingSites?: true;
   /** The shown grid as a bowl of liquid with its dye, borrowed until this view's submission. */
   vessel?: FieldVessel;
+  /** A cylinder with a piston, under its atoms. */
+  piston?: FieldPiston;
   /** A block of buildings, drawn over the whole view. */
   city?: FieldCity;
   /** A bridge in its valley, drawn over the whole view. */
@@ -177,6 +181,8 @@ export type FieldViewRequest = Readonly<{
   plastic?: FieldPlastic;
   /** Two plates along a fault from above, drawn over the whole view. */
   fault?: FieldFault;
+  /** A room cut open and the two machines that warm it, drawn over the whole view. */
+  machineRoom?: FieldMachineRoom;
   heatPump?: FieldHeatPump;
   /** Three shaken towers, drawn over the whole view. */
   towers?: FieldTowers;
@@ -249,8 +255,9 @@ export type FieldViewRequest = Readonly<{
 
 export const drawsLines = (look: PassLook) => look.overlays.contour || look.levels || look.offsetRings;
 /** Pictures that cover the whole view: the field's palette is not drawn, and its lines go over the picture instead. */
-const paintsView = ({ vessel, filings, chain, lightPicture, air }: FieldViewRequest) =>
-  Boolean(vessel ?? filings ?? chain ?? lightPicture) || (air !== undefined && air.shows !== 'field');
+const paintsView = ({ vessel, piston, filings, chain, lightPicture, air }: FieldViewRequest) =>
+  Boolean(vessel ?? piston ?? filings ?? chain ?? lightPicture) ||
+  (air !== undefined && air.shows !== 'field');
 
 /** A lattice layer's own parameters, sampling and cache key (`prepareFieldView`). */
 type FieldViewLatticeContext = Readonly<{
@@ -1430,12 +1437,14 @@ export async function createFieldWebGpuView(
     rayArt?.dispose();
     atoms?.dispose();
     vesselArt?.dispose();
+    pistonArt?.dispose();
     cityArt?.dispose();
     bridgeArt?.dispose();
     glassArt?.dispose();
     wineArt?.dispose();
     plasticArt?.dispose();
     faultArt?.dispose();
+    machineRoomArt?.dispose();
     buildingArt?.dispose();
     heatPumpArt?.dispose();
     towersArt?.dispose();
@@ -1569,6 +1578,7 @@ export async function createFieldWebGpuView(
   let glassArt: Awaited<ReturnType<typeof createFieldGlass>> | undefined;
   let wineArt: Awaited<ReturnType<typeof createFieldWine>> | undefined;
   let faultArt: Awaited<ReturnType<typeof createFieldFault>> | undefined;
+  let machineRoomArt: Awaited<ReturnType<typeof createFieldMachineRoom>> | undefined;
   let plasticArt: Awaited<ReturnType<typeof createFieldPlastic>> | undefined;
   let towersArt: Awaited<ReturnType<typeof createFieldTowers>> | undefined;
   let treeArt: Awaited<ReturnType<typeof createFieldTree>> | undefined;
@@ -1577,6 +1587,7 @@ export async function createFieldWebGpuView(
   let rainArt: Awaited<ReturnType<typeof createFieldRain>> | undefined;
   let sandArt: Awaited<ReturnType<typeof createFieldSand>> | undefined;
   let vesselArt: Awaited<ReturnType<typeof createFieldVessel>> | undefined;
+  let pistonArt: Awaited<ReturnType<typeof createFieldPiston>> | undefined;
   let filingsArt: Awaited<ReturnType<typeof createFieldFilings>> | undefined;
   let chainArt: Awaited<ReturnType<typeof createFieldChain>> | undefined;
   // Built by the first frame that draws atoms.
@@ -1890,6 +1901,10 @@ export async function createFieldWebGpuView(
           faultArt = await createFieldFault(shared);
           counters.compileCount++;
         }
+        if (request.machineRoom && !machineRoomArt) {
+          machineRoomArt = await createFieldMachineRoom(shared);
+          counters.compileCount++;
+        }
         if (request.building && !buildingArt) {
           buildingArt = await createFieldBuilding(shared);
           counters.compileCount++;
@@ -1920,6 +1935,10 @@ export async function createFieldWebGpuView(
         }
         if (request.vessel && !vesselArt) {
           vesselArt = await createFieldVessel(shared);
+          counters.compileCount++;
+        }
+        if (request.piston && !pistonArt) {
+          pistonArt = await createFieldPiston(shared);
           counters.compileCount++;
         }
         if (request.filings && !filingsArt) {
@@ -2334,6 +2353,13 @@ export async function createFieldWebGpuView(
         if (request.fault) {
           faultArt!.prepare(request.fault, createViewTransform(request.camera, request.raster));
         }
+        if (request.machineRoom) {
+          machineRoomArt!.prepare(
+            encoder,
+            request.machineRoom,
+            createViewTransform(request.camera, request.raster),
+          );
+        }
         if (request.building) {
           buildingArt!.prepare(
             encoder,
@@ -2365,6 +2391,14 @@ export async function createFieldWebGpuView(
             request.vessel,
             createViewTransform(request.camera, request.raster),
             () => shared.profiling.timestampWrites(encoder, `view.dye.${surface}`),
+          );
+        }
+        if (request.piston) {
+          pistonArt!.prepare(
+            encoder,
+            request.piston,
+            createViewTransform(request.camera, request.raster),
+            () => shared.profiling.timestampWrites(encoder, `view.liquid.${surface}`),
           );
         }
         if (request.filings) {
@@ -2439,6 +2473,8 @@ export async function createFieldWebGpuView(
         };
         if (request.vessel) {
           vesselArt!.draw(art);
+        } else if (request.piston) {
+          pistonArt!.draw(art);
         } else if (request.city) {
           cityArt!.draw(art);
         } else if (request.bridge) {
@@ -2451,6 +2487,8 @@ export async function createFieldWebGpuView(
           plasticArt!.draw(art);
         } else if (request.fault) {
           faultArt!.draw(art);
+        } else if (request.machineRoom) {
+          machineRoomArt!.draw(art);
         } else if (request.towers) {
           towersArt!.draw(art);
         } else if (request.tree) {

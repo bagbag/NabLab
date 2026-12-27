@@ -135,7 +135,7 @@ import {
   type WorkspaceView,
 } from '../model/field-workspace';
 import { tubeLayout } from '../model/gas-tube-scene';
-import type { GravityOrbitSpeed } from '../model/gravity-orbit';
+import { dropPlanet, sandboxSystem, type GravityOrbitSpeed } from '../model/gravity-orbit';
 import { gasInflows, gridCellTransform, gridLattice, gridSolverRows } from '../model/grid-field';
 import { gridSetupChoices } from '../model/grid-setup-preset';
 import { dropTestBody, isTestBody, lagrangeSystem, startTurning } from '../model/lagrange';
@@ -573,7 +573,7 @@ const openCloud = (cloud: TiltedCloud): TiltedCloud => {
   return open;
 };
 /** The camera a scene opens with, and how far its running grids (else the scene square) reach from it. */
-function openingView(document: FieldDocument, { camera }: MainWorkspace): OpeningView {
+export function openingView(document: FieldDocument, { camera }: MainWorkspace): OpeningView {
   const frames = spatialWorldFrames(document.root, createSpatialState(document.root));
   const boxes = sceneGrids(document).flatMap(({ node, running }) => {
     const frame = running && frames.get(node.id);
@@ -2376,7 +2376,7 @@ export class MainController {
   }
   /**
    * Sets off a charge, hits glass or starts a neutron at `point` where this pane shows a grid that takes them, or lets a small body
-   * go beside a planet; whether it did.
+   * go beside a planet or a planet beside the sandbox's star; whether it did.
    */
   dropByClick(surface: FieldSurfaceId, point: ProbePoint): boolean {
     const { document, commit } = this.acceptedView,
@@ -2397,6 +2397,23 @@ export class MainController {
       void this.edit(setMoon(moon, { distance: Math.hypot(x, y), angle: Math.atan2(y, x) }), 'place-moon');
       this.endPropertyGesture();
       this.restartTime();
+      return true;
+    }
+    const sandbox = commit && !this.replacementPending.value && sandboxSystem(document.root);
+    if (sandbox) {
+      const [x, y] = point,
+        operations = dropPlanet(
+          document.root,
+          sandbox,
+          this.worldToGroupFrame(sandbox.id, { x, y }),
+          this.allocateStructuralId('source'),
+        );
+      if (!operations.length) {
+        return false;
+      }
+      this.queueStructuralEdit(operations, 'Planet').catch((error: unknown) => {
+        this.error.value = error instanceof Error ? error.message : String(error);
+      });
       return true;
     }
     const target = this.rippleTarget(surface);

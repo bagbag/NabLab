@@ -236,7 +236,19 @@ test('stadium scars: after 30 s the average density along the bouncing-ball orbi
   const session = new FieldSession(canvas, {});
   sessions.push(session);
   await session.ready;
-  let commit: FieldSessionCommit = await session.replace(scene.document, scene.workspace);
+  // The scene opens on the moving wave; the average is one of its views.
+  const { viewState } = scene.workspace,
+    averaged = {
+      ...scene.workspace,
+      viewState: {
+        ...viewState,
+        views: viewState.views.map((view) => ({
+          ...view,
+          ...viewQuantities({ object: 'quantum-scars-grid', output: 'density' }, subjectPolicy(view)),
+        })),
+      },
+    };
+  let commit: FieldSessionCommit = await session.replace(scene.document, averaged);
   for (let t = 0; t < 30; t += 0.5) {
     commit = await session.advance(0.5);
   }

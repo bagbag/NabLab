@@ -19,7 +19,7 @@ test('Optical half-adder reads all eight transitions from one live desktop scene
   const status = panel.getByRole('status', { name: '', exact: true });
   const sum = panel.getByLabel('SUM bit', { exact: true });
   const carry = panel.getByLabel('CARRY bit', { exact: true });
-  await expect(a).toHaveAttribute('aria-pressed', 'false');
+  await expect(a).toHaveAttribute('aria-pressed', 'true');
   await expect(b).toHaveAttribute('aria-pressed', 'false');
   await expect(panel).toBeVisible();
   const speed = (await openMore(page, 'More playback')).getByRole('spinbutton', {
@@ -29,12 +29,13 @@ test('Optical half-adder reads all eight transitions from one live desktop scene
   await expect.poll(async () => Number(await speed.inputValue())).toBe(2);
   await closeMore(page, 'More playback');
   const zoom = (await openMore(page, 'More tools')).getByRole('spinbutton', { name: 'Zoom', exact: true });
-  await expect.poll(async () => Number(await zoom.inputValue())).toBe(48);
+  await expect.poll(async () => Number(await zoom.inputValue())).toBe(50);
   await closeMore(page, 'More tools');
-  await page.screenshot({ path: info.outputPath('optical-half-adder-off.png') });
+  await page.screenshot({ path: info.outputPath('optical-half-adder-one.png') });
+  await expect(status).toHaveText('Outputs ready', { timeout: 20_000 });
+  await expect(panel.getByLabel('Result', { exact: true })).toHaveText('1 + 0 = 1');
 
   const changes = [
-    [a, true, '1', '0'],
     [b, true, '0', '1'],
     [a, false, '1', '0'],
     [b, false, '0', '0'],
@@ -42,6 +43,7 @@ test('Optical half-adder reads all eight transitions from one live desktop scene
     [a, true, '0', '1'],
     [b, false, '1', '0'],
     [a, false, '0', '0'],
+    [a, true, '1', '0'],
   ];
   for (const [index, [button, enabled, sumBit, carryBit]] of changes.entries()) {
     const started = Date.now();
@@ -54,7 +56,7 @@ test('Optical half-adder reads all eight transitions from one live desktop scene
     await expect(sum).toHaveText(sumBit);
     await expect(carry).toHaveText(carryBit);
     console.info('HALF_ADDER_MOUNTED', info.project.name, index + 1, Date.now() - started);
-    if (index === 1) {
+    if (index === 0) {
       const strength = (port) => panel.getByLabel(`${port} mean-square strength`).textContent();
       await expect.poll(async () => Number(await strength('CARRY'))).toBeGreaterThan(0.003925);
       await expect.poll(async () => Number(await strength('SUM'))).toBeLessThan(0.001025);
@@ -63,8 +65,8 @@ test('Optical half-adder reads all eight transitions from one live desktop scene
   }
 
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
-  await a.click();
-  await expect(a).toHaveAttribute('aria-pressed', 'true');
+  await b.click();
+  await expect(b).toHaveAttribute('aria-pressed', 'true');
   await expect(status).toHaveText('Propagation paused');
   await page.getByRole('button', { name: 'All settings ›', exact: true }).click();
   const recipes = page.getByRole('region', { name: 'Recipes', exact: true });
@@ -75,14 +77,14 @@ test('Optical half-adder reads all eight transitions from one live desktop scene
   await step(page);
   await expect(status).toHaveText('Propagation paused');
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
-  await expect(a).toHaveAttribute('aria-pressed', 'false');
+  await expect(b).toHaveAttribute('aria-pressed', 'false');
   await page.getByRole('button', { name: 'Replay', exact: true }).click();
   await expect(status).toHaveText('Propagation paused');
   await expect(sum).toHaveText('—');
   await recipes.getByLabel('Recipe JSON file', { exact: true }).setInputFiles(saved);
   await recipes.getByRole('button', { name: 'Open recipe', exact: true }).click();
   await expect(a).toHaveAttribute('aria-pressed', 'true');
-  await expect(b).toHaveAttribute('aria-pressed', 'false');
+  await expect(b).toHaveAttribute('aria-pressed', 'true');
   await expect(status).toHaveText('Propagation paused');
   await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('Droplets');

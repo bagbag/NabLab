@@ -40,7 +40,7 @@ export const towerSceneCatalogue = [
     name: 'Save the tower',
     group: 'Buildings',
     description:
-      'Three equal towers on the same ground: one plain, one on soft bearings, one with a heavy weight hung at its top. Their steel frame sways to and fro in 2 seconds by itself, and shaking or wind in that rhythm swings them more and more. Everything that moves aside is drawn 5 times as far as it goes, the weight 2.5 times. In wind the bearings are held fast, as in real towers.',
+      'Three equal towers: one plain, one on soft bearings, one with a heavy weight hung at its top. Their frame sways once in 2 seconds, and shaking in that rhythm builds up. Movement is drawn 5 times too far.',
     tryThis: 'Start the earthquake, or pull a tower and let go. Drag the microphone up to them.',
     play: {
       choices: [

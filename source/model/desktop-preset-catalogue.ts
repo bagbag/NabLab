@@ -169,8 +169,150 @@ export type DesktopShowPreset = Readonly<{
 
 /** The View preset identity of a scene in the look it opens in. */
 /** What the opening view of a scene is called where none of its other views is like it. */
-const openingViews: Readonly<Record<string, Readonly<{ label: string; hint: string }> | undefined>> = {
+const movingWave = {
+  label: 'Moving wave',
+  hint: 'Bright where the particle is likely to be. Places of the same colour swing in step.',
+};
+const upAndDown = { label: 'Up and down', hint: 'Amber atoms point up, blue ones down.' };
+const openingViews: Readonly<Record<string, Readonly<{ label: string; hint?: string }> | undefined>> = {
+  ...Object.fromEntries(
+    [
+      ['kaleido-droplets', 'Mirrored drops'],
+      ['nucleus', 'Atom'],
+      ['cluster', 'Drops'],
+      ['ring', 'Rings'],
+      ['noise', 'Hills'],
+      ['signed-noise', 'Warm and cool'],
+      ['signed-terrain', 'Land and water'],
+      ['holes', 'Holes'],
+      ['random', 'Blobs'],
+      ['vortex', 'Circling drops'],
+      ['whirlpool', 'Spiral'],
+      ['flow-garden', 'Shapes'],
+      ['field-lines', 'Magnet and wires'],
+      ['dipole', 'Charges'],
+      ['moving-dipole', 'Charges'],
+      ['quadrupole', 'Charges'],
+      ['charge-dance', 'Charges'],
+      ['charge-merging', 'Charges'],
+      ['contour-lab', 'Grid and values'],
+      ['cyclotron', 'Charges and paths'],
+      ['exb-drift', 'Charges and paths'],
+      ['orbital-signed', 'Electron cloud'],
+      ['orbital-4d', 'Electron cloud'],
+      ['orbital-4s', 'Electron cloud'],
+      ['optical-vortices', 'Whirls'],
+      ['shape-depth', 'Shapes'],
+      ['shape-lens-crescent', 'Moon'],
+      ['shape-jelly', 'Jelly'],
+      ['shape-liquid-drops', 'Drops'],
+      ['grid-fluid-room', 'Room'],
+      ['grid-fluid-campfire', 'Campfire'],
+      ['grid-fluid-heater', 'Warm air'],
+      ['grid-fluid-splitter', 'Smoke'],
+      ['grid-heat-insulator', 'Heat and walls'],
+      ['grid-heat-contact', 'Hot and cold blocks'],
+      ['grid-heat-thermal-cloak', 'Plate and boxes'],
+      ['grid-barkley-spiral', 'Waves'],
+      ['grid-gray-scott-coral', 'Coral'],
+      ['grid-smoothlife-blobs', 'Blobs'],
+      ['grid-oil-and-water', 'Mixture'],
+      ['grid-lenia-gliders', 'Creatures'],
+      ['grid-lenia-colony', 'Creatures'],
+      ['grid-lbm-wind-tunnel', 'Wind and forces'],
+      ['grid-lbm-karman', 'Wind and forces'],
+      ['grid-lbm-car', 'Wind and forces'],
+      ['grid-lbm-spinning-ball', 'Wind and forces'],
+      ['grid-gas-box', 'Atoms'],
+      ['grid-gas-dynamics-sod', 'Tube and curves'],
+      ['grid-gas-sonic-boom', 'Sky and town'],
+      ['grid-gas-shock-bubble', 'Tube and bubbles'],
+      ['grid-gas-blast-wave', 'Blast'],
+      ['grid-elastic-earthquake', 'Town'],
+      ['grid-elastic-earth', 'Cut-open Earth'],
+      ['grid-elastic-conversion', 'Layers'],
+      ['caustics-pool', 'Pool'],
+      ['caustics-lens', 'Light on the floor'],
+    ].map(([id, label]) => [id, { label }]),
+  ),
   [districtSceneId]: { label: 'Town', hint: 'The town and its damage.' },
+  'field-lines': {
+    label: 'Lines and colors',
+    hint: 'The lines run along the magnetic field. It is strong where they crowd.',
+  },
+  'charge-dance': { label: 'Charges and border', hint: 'The line is the border between plus and minus.' },
+  cyclotron: { label: 'Charges and paths', hint: 'Orange is around a plus, blue around a minus.' },
+  'exb-drift': { label: 'Charges and paths', hint: 'Orange is around a plus, blue around a minus.' },
+  'gravity-rutherford': {
+    label: 'Beam',
+    hint: 'The beam and how the nucleus bends it. Bright is where it pushes.',
+  },
+  'gravity-solar-system': { label: 'Planets', hint: 'The planets and the paths they set out on.' },
+  'gravity-two-galaxies': { label: 'Stars', hint: 'Every streak is a star that both galaxies pull.' },
+  'gravity-figure-eight': { label: 'Stars and trails', hint: 'The three stars and the path they share.' },
+  'gravity-sandbox': {
+    label: 'Star and dust',
+    hint: 'The dust falls round the star. Blue is where it pulls.',
+  },
+  'gravity-slingshot': { label: 'Flight', hint: 'The probe, the planet and the path between them.' },
+  'gravity-lagrange': {
+    label: 'Balance',
+    hint: 'The five places that turn with the planet, and what is put there.',
+  },
+  'gravity-tidal-breakup': { label: 'Moon', hint: 'The planet and the pieces of its moon.' },
+  'quantum-tunnel': movingWave,
+  'quantum-double-slit': movingWave,
+  'quantum-hits': movingWave,
+  'quantum-flux-slit': movingWave,
+  'quantum-scars': movingWave,
+  'spin-curie': upAndDown,
+  'spin-hysteresis': upAndDown,
+  ...Object.fromEntries(
+    [
+      'grid-prism-gap-narrow',
+      'grid-prism-gap-wide',
+      'grid-photonic-crystal-pass',
+      'grid-photonic-crystal-stop',
+      'grid-photonic-crystal-bend',
+      'grid-optical-half-adder',
+      'grid-optical-two-bit-adder',
+      'grid-directional-coupler',
+      'grid-mach-zehnder',
+      'grid-mach-zehnder-phase-switch',
+    ].map((id) => [
+      id,
+      { label: 'Light', hint: 'Bright lines are the crests of the light. Dark is no light.' },
+    ]),
+  ),
+  ...Object.fromEntries(
+    ['grid-optical-ring-drop', 'grid-optical-ring-through'].map((id) => [
+      id,
+      { label: 'Light', hint: 'Bright is strong light. Dark is no light.' },
+    ]),
+  ),
+  ...Object.fromEntries(
+    ['wave-pulses', 'wave-two-slits', 'wave-grating'].map((id) => [
+      id,
+      { label: 'Glowing crests', hint: 'Bright is a crest. Dark is a trough or still water.' },
+    ]),
+  ),
+  'wave-doppler': {
+    label: 'Waves with height lines',
+    hint: 'Orange is up, blue is down. A line joins places of one height.',
+  },
+};
+/** Views that mean nothing on a scene, by their keys. */
+const plainScalarViews = ['scalar/glow', 'scalar/map', 'scalar/inside', 'scalar/study'];
+const droppedViews: Readonly<Record<string, readonly string[] | undefined>> = {
+  'orbital-bonding': plainScalarViews,
+  'orbital-antibonding': plainScalarViews,
+  'orbital-signed': plainScalarViews,
+  'orbital-4d': plainScalarViews,
+  'orbital-4s': plainScalarViews,
+  'caustics-lens': plainScalarViews,
+  'signed-terrain': ['signed/field-lines', 'signed/potential'],
+  'caustics-pool': ['waves/signal', 'waves/rhythm'],
+  'shape-liquid-drops': ['gravity/well', 'gravity/fall', 'gravity/orbits'],
 };
 export const openingPresetId = 'look/recommended';
 
@@ -459,11 +601,11 @@ function waveInput(object: FieldObjectDefinition): boolean {
 
 type SignedSource = 'source:wire' | 'source:dipole' | 'source:signed-charge';
 
-function gaussianCharge(object: FieldObjectDefinition) {
+function chargeOf(object: FieldObjectDefinition) {
   return object.enabled &&
     object.kind === 'field' &&
     object.producer.kind === 'influence' &&
-    object.producer.formula === 'blob'
+    (object.producer.formula === 'blob' || object.producer.formula === 'charge')
     ? object.gain
     : 0;
 }
@@ -476,7 +618,7 @@ function hasOppositeCharge(group: FieldGroupDefinition, id: string): boolean {
     return (
       group.aggregate?.kind === 'scalar' &&
       group.aggregate.method === 'sum' &&
-      group.children.some((child) => gaussianCharge(child) < 0)
+      group.children.some((child) => chargeOf(child) < 0)
     );
   }
   return group.children.some((child) => child.kind === 'group' && hasOppositeCharge(child, id));
@@ -491,7 +633,7 @@ function signedInput(object: FieldObjectDefinition): SignedSource | undefined {
     if (formula === 'wire' || formula === 'dipole') {
       return `source:${formula}`;
     }
-    if (gaussianCharge(object) < 0) {
+    if (chargeOf(object) < 0) {
       return 'source:signed-charge';
     }
   } else if (object.kind === 'group') {
@@ -527,7 +669,7 @@ function subjectMatch(root: FieldGroupDefinition, object: FieldObjectDefinition)
   if (motion === 'gravity' || motion === 'coulomb') {
     return `motion:${motion}`;
   }
-  if (gaussianCharge(object) > 0 && hasOppositeCharge(root, object.id)) {
+  if (chargeOf(object) > 0 && hasOppositeCharge(root, object.id)) {
     return 'source:signed-charge';
   }
   return signedInput(object) ?? (isVelocitySumMember(object) ? 'flow-field' : undefined);
@@ -648,7 +790,8 @@ export function desktopShowPresets(context: ShowContext): readonly DesktopShowPr
       (sameCompositionValue(streaks, opened.streaks) || (colored && !streaks))
     );
   });
-  return same
+  const dropped = droppedViews[sceneId];
+  const all: readonly DesktopShowPreset[] = same
     ? shows.map((show) => (show === same ? { ...show, look, lookId: 'recommended', opening: true } : show))
     : [
         {
@@ -659,6 +802,7 @@ export function desktopShowPresets(context: ShowContext): readonly DesktopShowPr
         },
         ...shows,
       ];
+  return all.filter(({ key, opening }) => opening || !dropped?.includes(key));
 }
 function familyOrScalarShows(context: ShowContext): readonly DesktopShowPreset[] {
   const { root, object, subject, reference, sceneId } = context;
@@ -674,6 +818,10 @@ function familyOrScalarShows(context: ShowContext): readonly DesktopShowPreset[]
     return [];
   }
   return desktopPresetFamilies.scalar.views.flatMap(({ id }) => {
+    // Sheets of samples and insides say nothing about a single charge.
+    if (sceneId === 'gravity-rutherford' && id !== 'glow' && id !== 'heatmap') {
+      return [];
+    }
     const preset = scalarShowLook(id, reference, sceneId);
     return preset ? [{ ...preset, lookId: preset.existing }] : [];
   });

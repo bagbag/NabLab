@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 
-import { passLook, patchLook } from '../looks';
+import { passLook, patchLook, type Look } from '../looks';
 import { createFlowVortexScene } from '../model/field-scenes';
 import { FieldSession } from '../runtime/field-session';
 import { presentationCanvas } from './fixtures/session-host';
@@ -67,6 +67,28 @@ vi.mock('../runtime/field-webgpu-view', () => ({
 const sessions: FieldSession[] = [];
 afterEach(() => sessions.splice(0).forEach((session) => session.dispose()));
 
+/** The vortex by its direction, whose colors need no range of the values it shows. */
+function directionScene() {
+  const scene = createFlowVortexScene(71),
+    { viewState } = scene.workspace,
+    [view] = viewState.views,
+    look: Look = {
+      layers: [
+        {
+          kind: 'field',
+          quantity: { from: 'view', derive: [{ op: 'direction' }] },
+          draw: 'cyclic',
+          cyclicWeight: 'none',
+        },
+        { kind: 'ribbons' },
+      ],
+    };
+  return {
+    ...scene,
+    workspace: { ...scene.workspace, viewState: { ...viewState, views: [{ ...view, look }] } },
+  };
+}
+
 async function boot() {
   view.presented.length = 0;
   const session = new FieldSession(presentationCanvas());
@@ -77,7 +99,7 @@ async function boot() {
 
 test('a Flow scene draws ribbons, and a Look-only command redraws without a new generation', async () => {
   const session = await boot();
-  const recipe = createFlowVortexScene(71),
+  const recipe = directionScene(),
     living = recipe.workspace.viewState,
     workspace = {
       ...recipe.workspace,
@@ -109,7 +131,7 @@ test('a Flow scene draws ribbons, and a Look-only command redraws without a new 
 
 test('replace and advance on a Flow scene request no scalar summary', async () => {
   const session = await boot();
-  const recipe = createFlowVortexScene(71);
+  const recipe = directionScene();
   await session.replace(recipe.document, recipe.workspace);
   const advanced = await session.advance(1 / 60);
   expect(advanced.time).toBeCloseTo(1 / 60, 9);
@@ -117,7 +139,7 @@ test('replace and advance on a Flow scene request no scalar summary', async () =
 
 test('a Flow view draws no numeric overlays even when its Look carries the point marks', async () => {
   const session = await boot();
-  const recipe = createFlowVortexScene(71),
+  const recipe = directionScene(),
     living = recipe.workspace.viewState,
     look = patchLook(living.views[0].look, {
       layers: { analysis: { criticalPoints: true, phaseSingularities: true } },

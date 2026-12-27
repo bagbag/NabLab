@@ -11,6 +11,7 @@ import {
   clumpSoftness,
   createSources,
   defaultMotionSettings,
+  gravityConstant,
   orbitalPosition,
   sourceFormulas,
 } from './field.ts';
@@ -90,16 +91,17 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
       id: 'nucleus',
       group: 'Illustrations',
       name: 'Nucleus',
-      tryThis: 'Watch the electrons wander around the nucleus.',
+      tryThis: 'Drag a particle and watch the outlines change. A drawing, not real physics.',
       description:
-        'A carbon-12 illustration: six protons, six neutrons and six electrons wander within separate bounded regions. Not a physical simulation.',
+        'An illustration of carbon-12: six protons, six neutrons and six electrons wander, each kind within its own bounds.',
     },
     {
       id: 'cluster',
       group: 'Sources & motion',
       name: 'Cluster',
-      tryThis: 'Raise the level until the cluster breaks into blobs.',
-      description: 'Seven overlapping droplets form an attracting cluster with a visible field gradient.',
+      tryThis: 'Drag a droplet out of the cluster and back in.',
+      description:
+        'Seven droplets pull each other into a cluster. Where they are close their fields add up, so they share one outline.',
     },
     {
       id: 'ring',
@@ -120,7 +122,8 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
           lines(),
         ],
       } satisfies ScenePlay,
-      description: 'A centered annular field exposes inner and outer contours and opposing gradients.',
+      description:
+        'A ring-shaped ridge with two outlines, one inside and one outside. From both sides the field climbs towards the ring.',
     },
     {
       id: 'noise',
@@ -140,7 +143,8 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
           },
         ],
       } satisfies ScenePlay,
-      description: 'A stationary noise source evolves through its function as simulation time advances.',
+      description:
+        'Smooth random noise that slowly changes with time. The outline joins all places of one height, like a shoreline.',
     },
     {
       id: 'signed-noise',
@@ -161,7 +165,7 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
         ],
       } satisfies ScenePlay,
       description:
-        'Zero-centered coherent noise evolves through positive and negative regions with a zero contour.',
+        'Smooth random noise that swings above and below zero as it changes. The contour line marks exactly zero, the border between the two.',
     },
     {
       id: 'terrain',
@@ -182,7 +186,8 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
           level(),
         ],
       } satisfies ScenePlay,
-      description: 'A layered fractal noise field evolves as a colored landscape with topographic contours.',
+      description:
+        'A random landscape drawn like a map, with contour lines. It is fractal noise: small bumps ride on big hills, each size stacked on the next.',
     },
     {
       id: 'signed-terrain',
@@ -233,35 +238,36 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
         ],
       } satisfies ScenePlay,
       description:
-        'A plane wave and a radial wave interfere; phase shading shows their combined wave angle while gradients show field direction.',
+        'A straight wave meets a round one. Colour shows where each place is in its swing, and their sum makes a pattern that neither has alone.',
     },
     {
       id: 'noisy-waves',
       group: 'Waves',
       name: 'Noisy waves',
       tryThis: 'Raise the level to change which patches join.',
-      description: 'A centered radial wave and stronger fine coherent noise reshape a shared zero contour.',
+      description:
+        'A round wave with fine random noise on top. Both together decide where the zero line runs.',
     },
     {
       id: 'holes',
       group: 'Signed fields',
       name: 'Holes',
-      tryThis: 'Watch Gravity gather the cutouts, or drag one across the field.',
+      tryThis: 'Drag a hole across the field. The holes pull each other in.',
       description:
-        'Three Gaussian cutouts fall together under Gravity. Max keeps their overlapping hole from deepening in the positive field.',
+        'Three round holes fall towards each other under gravity. Where they overlap the hole does not get deeper, as only the strongest one counts.',
     },
     {
       id: 'random',
       group: 'Sources & motion',
       name: 'Random',
       tryThis: 'Drag a source to see how the arrangement reacts.',
-      description: 'A reproducible seeded arrangement of four to eight native sources.',
+      description: 'Four to eight shapes in a random arrangement. The same seed always gives the same one.',
     },
     {
       id: 'vortex',
       group: 'Sources & motion',
       name: 'Vortex',
-      tryThis: 'Watch the droplets circle the middle.',
+      tryThis: 'Drag a droplet out of the circle.',
       description: 'Eight colored droplets circulate around a shared vortex.',
     },
     {
@@ -289,21 +295,21 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
       group: 'Sources & motion',
       name: 'Walls',
       tryThis: 'Drag a wall to reshape the signed field.',
-      description: 'Two swaying wall segments, a charge and a sink shape the signed field.',
+      description: 'Two swaying walls, a charge and a sink make one field with positive and negative parts.',
     },
     {
       id: 'nebula',
       group: 'Sources & motion',
       name: 'Nebula',
-      tryThis: 'Watch the texture slide inside the still blobs.',
+      tryThis: 'Drag a blob and watch its texture slide inside it.',
       description:
-        'Two fixed noise blobs sit beside a sink; their texture slides within each blob as time advances.',
+        'Two clouds of noise stay put beside a sink, while the texture inside them keeps changing.',
     },
     {
       id: 'field-lines',
       group: 'Signed fields',
       name: 'Field lines',
-      tryThis: 'Drag a wire to bend the field lines.',
+      tryThis: 'Drag a wire and the field lines bend round it. A small magnet circles on a set track.',
       play: {
         sliders: [
           {
@@ -318,25 +324,25 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
         ],
       } satisfies ScenePlay,
       description:
-        'A magnetic dipole orbits two fixed wires carrying opposite currents. Their flux contours show the changing field lines.',
+        'A small magnet circles by two wires that carry opposite currents. The lines are the magnetic field lines of all three, and they change as the magnet moves.',
     },
     {
       id: 'flow-garden',
       group: 'Sources & motion',
       name: 'Flow garden',
       tryThis: 'Drag a shape and watch the flow follow it.',
-      description: 'Seven different soft shapes drift through an evolving noise flow.',
+      description: 'Seven different soft shapes drift along a slowly changing random flow.',
     },
     {
       id: 'dipole',
       group: 'Signed fields',
       name: 'Dipole',
-      tryThis: 'Drag the two poles together, then pull them apart.',
+      tryThis: 'Drag one charge up to the other, then pull it away.',
       play: {
         sliders: [
-          { label: 'Plus pole', role: 'strength', of: 'source-1', range: [0, 2], ends: ['weak', 'strong'] },
+          { label: 'Plus charge', role: 'strength', of: 'source-1', range: [0, 2], ends: ['weak', 'strong'] },
           {
-            label: 'Minus pole',
+            label: 'Minus charge',
             role: 'strength',
             of: 'source-2',
             range: [0.02, 2],
@@ -346,7 +352,7 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
         ],
       } satisfies ScenePlay,
       description:
-        'Equal positive and negative Gaussian fields form a signed dipole with a zero contour and gradient arrows.',
+        'A positive and a negative point charge of equal size. The lines join places of equal voltage, and the streaks run along the field between the two.',
     },
     {
       id: 'contour-lab',
@@ -375,13 +381,13 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
         ],
       } satisfies ScenePlay,
       description:
-        'A 16 by 16 cell field exposes sample values, corner classes and saddle choices in Inspect.',
+        'Marching squares on a coarse 16 by 16 grid: each cell looks only at its four corners. In a saddle, where corners cannot say which way the line goes, a rule has to decide.',
     },
     {
       id: 'moving-dipole',
       group: 'Signed fields',
       name: 'Moving dipole',
-      tryThis: 'Watch the two charges circle each other. Drag one to push it aside.',
+      tryThis: 'Drag a charge and let go to throw it: they circle or fly apart.',
       play: {
         sliders: [
           {
@@ -402,13 +408,13 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
         ],
       } satisfies ScenePlay,
       description:
-        'Unequal positive and negative Gaussian fields follow different ellipses, bending and sweeping the zero contour.',
+        'A positive and a negative point charge circle each other, held together only by their pull.',
     },
     {
       id: 'quadrupole',
       group: 'Signed fields',
       name: 'Quadrupole',
-      tryThis: 'Drag a charge and watch the borders between plus and minus move.',
+      tryThis: 'Drag one charge out of the ring and the round dance breaks up.',
       play: {
         sliders: [
           {
@@ -429,20 +435,20 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
             label: 'Charges',
             role: 'size',
             of: ['source-1', 'source-2', 'source-3', 'source-4'],
-            range: [0.08, 0.4],
+            range: [0.03, 0.12],
             scale: 'log',
             ends: ['small', 'big'],
           },
         ],
       } satisfies ScenePlay,
       description:
-        'Four alternating charges flow from a square arrangement, reshaping signed lobes and zero-contour saddles.',
+        'Four point charges, plus and minus in turn, circle in a ring held by their own pull. Such a ring is not steady: sooner or later it breaks up by itself.',
     },
     {
       id: 'charge-dance',
       group: 'Signed fields',
       name: 'Charge dance',
-      tryThis: 'Watch the borders between the charges break and join again.',
+      tryThis: 'Drag a charge to move the borders. They dance on set tracks.',
       play: {
         sliders: [
           {
@@ -463,7 +469,7 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
         ],
       } satisfies ScenePlay,
       description:
-        'Three positive and three negative charges follow opposing ellipses with different phases and speeds, reconnecting the zero contours.',
+        'Three positive and three negative point charges run on set tracks, not by their own forces. The field they make at each moment is the true one.',
     },
     {
       id: 'standing-waves',
@@ -485,7 +491,7 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
         switches: [{ label: 'Returning wave', of: 'source-2' }],
       } satisfies ScenePlay,
       description:
-        'Counter-propagating plane waves form stationary nodes and oscillating bands, with fitted colors and level contours.',
+        'Two equal waves run in opposite directions and seem to stand still. Some lines never move, while the bands between them keep swinging.',
     },
     {
       id: 'crossing-waves',
@@ -513,7 +519,8 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
           level(),
         ],
       } satisfies ScenePlay,
-      description: 'Horizontal and vertical waves cross in a phase-colored interference grid.',
+      description:
+        'A wave running sideways crosses one running up and down, and together they weave a checked pattern.',
     },
     {
       id: 'ripple-interference',
@@ -539,13 +546,13 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
         ],
       } satisfies ScenePlay,
       description:
-        'Three stationary radial emitters create overlapping ripple fronts and phase-interference patterns.',
+        'Three sources send out round ripples. Where two crests meet they grow, and where a crest meets a trough they cancel.',
     },
     {
       id: 'charge-merging',
       group: 'Signed fields',
       name: 'Charge merging',
-      tryThis: 'Watch opposite charges pull each other in and merge.',
+      tryThis: 'Drag a charge beside an opposite one: they merge.',
       play: {
         sliders: [
           {
@@ -558,6 +565,7 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
           ribbons(),
           lines(),
         ],
+        again: 'Start again',
       } satisfies ScenePlay,
       description:
         'Charges released at rest under Coulomb: like charges push apart, opposite ones pull together and merge, their charges adding by sign; the survivors keep moving after the mergers.',
@@ -566,7 +574,7 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
       id: 'falling-wells',
       group: 'Gravity',
       name: 'Falling wells',
-      tryThis: 'Drag a well and let go to throw it.',
+      tryThis: 'Drag a mass and let go to throw it. All five pull and bounce.',
       play: {
         sliders: [
           {
@@ -581,13 +589,13 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
         ],
       } satisfies ScenePlay,
       description:
-        'Five mass wells released at rest fall together under Gravity and bounce into a jostling cluster; falling ribbons trace the pull.',
+        'Five masses start at rest, fall together by their own gravity and bounce into a jostling cluster.',
     },
     {
       id: 'cyclotron',
       group: 'Signed fields',
       name: 'Cyclotron',
-      tryThis: 'Drag a charge and let go to throw it. The magnet bends its path.',
+      tryThis: 'Drag a charge and let go to throw it: it circles, the wider the faster you throw.',
       play: {
         sliders: [
           { label: 'Magnet', role: 'motion.bz', of: 'root', range: [-3, 3], ends: ['one way', 'other way'] },
@@ -602,13 +610,13 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
         ],
       } satisfies ScenePlay,
       description:
-        'With Mass left at its default, charges thrown under Coulomb circle at the same radius v/(Force strength·|Bz|) at a given speed, independent of charge strength; heavier charges arc wider. Positive ones turn clockwise, negative ones counterclockwise, drifting as they push on each other.',
+        'A magnetic field bends thrown charges into circles, positive ones clockwise, negative ones the other way. Here a stronger charge is also heavier, so at the same speed all circles are equally wide.',
     },
     {
       id: 'exb-drift',
       group: 'Signed fields',
       name: 'E × B drift',
-      tryThis: 'Weaken the magnet and watch the charges fly apart.',
+      tryThis: 'Weaken the magnet: the charges stop circling the middle one and fly away or fall in.',
       play: {
         sliders: [
           { label: 'Magnet', role: 'motion.bz', of: 'root', range: [-3, 3], ends: ['one way', 'other way'] },
@@ -623,7 +631,7 @@ export const scenePresets: readonly ScenePreset[] = Object.freeze(
         ],
       } satisfies ScenePlay,
       description:
-        'A fixed charge repels two moving ones, one of each sign. In Bz they do not recede: both drift sideways at E/Bz, around the fixed charge in the same direction whatever their sign.',
+        'In a magnetic field, charges pushed by a fixed charge do not fly away. They drift round it instead, both the same way whatever their sign. This is the E × B drift.',
     },
   ].map((preset) => Object.freeze(preset)),
 );
@@ -735,15 +743,36 @@ export function createScene(id: string, seed = 1): SceneDefinition {
     scene.root.children.push(leaf);
     return leaf;
   };
-  if (['moving-dipole', 'quadrupole', 'charge-dance'].includes(id)) {
+  /** A point charge. Within `size` of its middle its field is softened, and there another one touches it. */
+  const charge = (name: string, x: number, y: number, size: number, strength: number, vx = 0, vy = 0) => {
+    const source = add(name, 'charge', x, y, size, strength, vx, vy);
+    source.softness = 1;
+    source.color = strength > 0 ? '#ef6655' : '#63b8ef';
+    return source;
+  };
+  if (['dipole', 'moving-dipole', 'quadrupole', 'charge-dance', 'charge-merging'].includes(id)) {
     scene.n = 128;
     scene.threshold = 0;
     scene.autoRule = 'zero';
-    look({ layers: { field: { draw: 'palette' } } });
-    look({ scale: { palette: 'berlin' } });
-    look({ scale: { colorRange: 'field' } });
-    look({ layers: { contours: { levels: {} } } });
-    look({ layers: { arrows: { quantity: gradientQuantity } } });
+    // A charge's potential has no top: a range that ends near the charges keeps the shades between them.
+    const bounds = { min: -0.25, max: 0.25 };
+    scene.bounds = bounds;
+    // The shades and lines of the potential, with streaks along the field between the charges.
+    look({
+      layers: {
+        field: { draw: 'palette' },
+        contours: { threshold: { hidden: true }, levels: { count: 12, colored: false } },
+        ribbons: {
+          quantity: gradientQuantity,
+          follow: 'even',
+          start: 'sources',
+          sourceRing: { inner: 0.03, outer: 0.06 },
+          count: 500,
+          coloring: 'sign',
+        },
+      },
+      scale: { palette: 'berlin', colorRange: 'fixed', fixedBounds: bounds },
+    });
   }
   if (['whirlpool', 'walls', 'nebula', 'field-lines'].includes(id)) {
     scene.n = 128;
@@ -1061,6 +1090,7 @@ export function createScene(id: string, seed = 1): SceneDefinition {
         type('blob', 'Positive charge', 0, 0, 0.25, 0.8);
         type('sink', 'Sink', 0.62, -0.5, 0.2, -0.6);
       } else if (id === 'field-lines') {
+        look({ layers: { contours: { levels: { count: 16 } } } });
         type('wire', 'Wire out', -0.55, -0.4, 0.2, 1);
         type('wire', 'Wire in', -0.55, 0.4, 0.2, -1);
         const dipole = type('dipole', 'Dipole', 0.45, 0, 0.3, 1);
@@ -1097,18 +1127,9 @@ export function createScene(id: string, seed = 1): SceneDefinition {
       break;
     }
     case 'dipole':
-      scene.threshold = 0;
-      scene.bounds = { min: -1, max: 1 };
       scene.motion = 'still';
-      look({ layers: { field: { draw: 'palette' } } });
-      look({ scale: { palette: 'berlin' } });
-      look({ scale: { colorRange: 'field' } });
-      scene.running = false;
-      look({ layers: { contours: { levels: {} } } });
-      look({ layers: { arrows: { quantity: gradientQuantity } } });
-      scene.autoRule = 'zero';
-      add('Positive pole', 'blob', 0.35, 0.5, 0.22).color = '#ef6655';
-      add('Negative pole', 'blob', 0.65, 0.5, 0.22, -1).color = '#63b8ef';
+      charge('Positive charge', 0.35, 0.5, 0.05, 1);
+      charge('Negative charge', 0.65, 0.5, 0.05, -1);
       break;
     case 'contour-lab':
       scene.n = 17;
@@ -1127,64 +1148,53 @@ export function createScene(id: string, seed = 1): SceneDefinition {
       add('Saddle ring', 'ring', 0.5, 0.5, 0.27, 0.6);
       break;
     case 'moving-dipole': {
-      scene.bounds = { min: -1, max: 1.2 };
-      scene.motion = 'orbit';
-      look({ layers: { contours: { levels: { count: 6 } } } });
-      const paths: OrbitPath[] = [
-        { cx: 0.47, cy: 0.48, rx: 0.24, ry: 0.15, angle: 0.3, phase: Math.PI, speed: 0.65 },
-        { cx: 0.53, cy: 0.53, rx: 0.22, ry: 0.12, angle: -0.6, phase: 0.15, speed: -0.9 },
-      ];
-      for (const [i, orbit] of paths.entries()) {
-        const position = orbitalPosition(orbit),
-          source = add(
-            i === 0 ? 'Positive charge' : 'Negative charge',
-            'blob',
-            position.x,
-            position.y,
-            i === 0 ? 0.18 : 0.23,
-            i === 0 ? 1.2 : -1,
-          );
-        source.color = i === 0 ? '#ef6655' : '#63b8ef';
-        source.orbit = orbit;
-      }
+      // A bound pair on Kepler ellipses about its common middle: semi-major axis 0.24, eccentricity 0.35, starting
+      // farthest apart. The Coulomb pull of charge on charge has the masses' law, and a charge weighs its size.
+      scene.motion = 'coulomb';
+      const plus = 1.2,
+        minus = 1,
+        total = plus + minus,
+        apart = 0.24 * 1.35,
+        speed = Math.sqrt((gravityConstant * total * 0.65) / apart);
+      charge('Positive charge', 0.5 - (apart * minus) / total, 0.5, 0.05, plus, 0, (speed * minus) / total);
+      charge('Negative charge', 0.5 + (apart * plus) / total, 0.5, 0.05, -minus, 0, (-speed * plus) / total);
       break;
     }
     case 'quadrupole': {
-      scene.bounds = { min: -2, max: 2 };
-      scene.motion = 'flow';
-      scene.speed = 0.8;
-      const centers = [
-        [0.32, 0.32],
-        [0.68, 0.32],
-        [0.68, 0.68],
-        [0.32, 0.68],
-      ];
-      for (const [i, [x, y]] of centers.entries()) {
-        const positive = i % 2 === 0,
-          source = add(
-            `${positive ? 'Positive' : 'Negative'} charge ${Math.floor(i / 2) + 1}`,
-            'blob',
-            x,
-            y,
-            0.17,
-            positive ? 1 : -1,
-          );
-        source.color = positive ? '#ef6655' : '#63b8ef';
+      // On a ring of radius r each charge is pulled in by its two neighbours and pushed out by the one across:
+      // G (1/√2 - 1/4) / r² at charge 1, which this speed balances until rounding tips the ring over.
+      scene.motion = 'coulomb';
+      scene.motionSettings = { ...defaultMotionSettings, collision: 'bounce' };
+      const reach = 0.18,
+        radius = reach * Math.SQRT2,
+        speed = Math.sqrt((gravityConstant * (Math.SQRT1_2 - 0.25)) / radius) / Math.SQRT2;
+      for (const [i, [x, y]] of [
+        [-1, -1],
+        [1, -1],
+        [1, 1],
+        [-1, 1],
+      ].entries()) {
+        const positive = i % 2 === 0;
+        charge(
+          `${positive ? 'Positive' : 'Negative'} charge ${Math.floor(i / 2) + 1}`,
+          0.5 + reach * x,
+          0.5 + reach * y,
+          0.05,
+          positive ? 1 : -1,
+          -speed * y,
+          speed * x,
+        );
       }
       break;
     }
     case 'charge-dance': {
-      scene.bounds = { min: -3, max: 3 };
-      look({ layers: { field: { relief: {} } } });
       look({ effects: { bloom: {} } });
-      look({ layers: { ribbons: {} } });
-      // The trails show the same slope, and arrows over them read as clutter.
-      look({ layers: { arrows: null } });
+      // On set tracks: left to themselves, six charges soon fly about without a pattern.
       scene.motion = 'orbit';
       scene.speed = 0.85;
-      look({ layers: { contours: { levels: { count: 10 } } } });
-      const phases = [0.2, 1, 2.2],
-        radii = [0.14, 0.16, 0.15];
+      // The border between plus and minus is what breaks and joins here.
+      look({ layers: { contours: { threshold: { hidden: undefined } } } });
+      const phases = [0.2, 1, 2.2];
       for (let pair = 0; pair < 3; pair++) {
         for (let sign = 0; sign < 2; sign++) {
           const positive = sign === 0,
@@ -1198,15 +1208,13 @@ export function createScene(id: string, seed = 1): SceneDefinition {
               speed: positive ? 0.55 + pair * 0.17 : -0.65 - pair * 0.18,
             };
           const position = orbitalPosition(orbit),
-            source = add(
+            source = charge(
               `${positive ? 'Positive' : 'Negative'} charge ${pair + 1}`,
-              'blob',
               position.x,
               position.y,
-              radii[pair] + (positive ? 0 : 0.015),
+              0.06,
               positive ? 1 : -1,
             );
-          source.color = positive ? '#ef6655' : '#63b8ef';
           source.orbit = orbit;
         }
       }
@@ -1240,10 +1248,6 @@ export function createScene(id: string, seed = 1): SceneDefinition {
       break;
     }
     case 'charge-merging': {
-      scene.n = 128;
-      scene.threshold = 0;
-      scene.autoRule = 'zero';
-      scene.bounds = { min: -1.5, max: 1.5 };
       scene.motion = 'coulomb';
       // A gentler push and a slower clock stretch the merges over seconds; a little damping lets the survivors
       // settle apart instead of ricocheting off the walls forever.
@@ -1254,11 +1258,6 @@ export function createScene(id: string, seed = 1): SceneDefinition {
         forceStrength: 0.3,
         damping: 0,
       };
-      look({ layers: { field: { draw: 'palette' } } });
-      look({ scale: { palette: 'berlin' } });
-      look({ scale: { colorRange: 'field' } });
-      look({ layers: { contours: { levels: {} } } });
-      look({ layers: { ribbons: { start: 'sources', coloring: 'sign' } } });
       // Net charge +1.5: after the merges, the positive survivors keep moving under their mutual repulsion.
       const charges = [
         [0.22, 0.24, 1],
@@ -1270,18 +1269,8 @@ export function createScene(id: string, seed = 1): SceneDefinition {
         [0.3, 0.8, 0.9],
         [0.7, 0.8, -0.6],
       ];
-      for (const [i, [x, y, charge]] of charges.entries()) {
-        const source = add(
-          `${charge > 0 ? 'Positive' : 'Negative'} charge ${i + 1}`,
-          'blob',
-          x,
-          y,
-          0.05 + 0.025 * Math.abs(charge),
-          charge,
-        );
-        source.color = charge > 0 ? '#ef6655' : '#63b8ef';
-        // The core is the blob's size, so charges merge when their drawn blobs touch.
-        source.softness = clumpSoftness('blob', source.softness ?? 0.12);
+      for (const [i, [x, y, q]] of charges.entries()) {
+        charge(`${q > 0 ? 'Positive' : 'Negative'} charge ${i + 1}`, x, y, 0.05 + 0.025 * Math.abs(q), q);
       }
       break;
     }
@@ -1290,7 +1279,8 @@ export function createScene(id: string, seed = 1): SceneDefinition {
       scene.n = 128;
       scene.threshold = 0;
       scene.autoRule = 'zero';
-      scene.bounds = { min: -1.5, max: 1.5 };
+      // Near the strongest charge of each, so that what is farther out still shows.
+      scene.bounds = id === 'cyclotron' ? { min: -0.02, max: 0.02 } : { min: -0.15, max: 0.15 };
       scene.motion = 'coulomb';
       // Equal-and-opposite Coulomb exchange uses charge on both sides. Keep the Cyclotron's historical orbit by
       // preserving forceStrength² = 0.5 and forceStrength·Bz = 1.5; E × B keeps the original unit Force strength.
@@ -1301,7 +1291,8 @@ export function createScene(id: string, seed = 1): SceneDefinition {
       look({ layers: { field: { draw: 'palette' }, trails: {} } });
       look({ scale: { palette: 'berlin' } });
       look({ scale: { colorRange: 'field' } });
-      look({ layers: { contours: { levels: {} } } });
+      // Only the charges and where they went: the zero line would cut through the paths.
+      look({ layers: { contours: null } });
       const charges =
         id === 'cyclotron'
           ? [
@@ -1317,19 +1308,16 @@ export function createScene(id: string, seed = 1): SceneDefinition {
               [0.7, 0.5, 0.1, 0, -0.083],
               [0.3, 0.5, -0.1, 0, 0.083],
             ];
-      for (const [i, [x, y, charge, vx, vy]] of charges.entries()) {
-        const source = add(
-          `${charge > 0 ? 'Positive' : 'Negative'} charge ${i + 1}`,
-          'blob',
+      for (const [i, [x, y, q, vx, vy]] of charges.entries()) {
+        const source = charge(
+          `${q > 0 ? 'Positive' : 'Negative'} charge ${i + 1}`,
           x,
           y,
-          0.05 + 0.025 * Math.abs(charge),
-          charge,
+          0.05 + 0.025 * Math.abs(q),
+          q,
           vx,
           vy,
         );
-        source.color = charge > 0 ? '#ef6655' : '#63b8ef';
-        source.softness = clumpSoftness('blob', source.softness ?? 0.12);
         if (id === 'exb-drift' && i === 0) {
           (source as unknown as SourceNode).motion = { mode: 'still' };
         }
@@ -1339,8 +1327,6 @@ export function createScene(id: string, seed = 1): SceneDefinition {
     case 'falling-wells': {
       scene.n = 128;
       scene.autoThreshold = false;
-      // One outline per well that joins as they close in: below the saddles between wells (-0.28 to -0.40 at
-      // the start), above the shallowest well's floor.
       scene.threshold = -0.5;
       // Slower, so the infall reads before the cluster forms.
       scene.speed = 0.6;
@@ -1352,14 +1338,23 @@ export function createScene(id: string, seed = 1): SceneDefinition {
         restitution: 0.99,
         damping: 0,
       };
-      look({ layers: { field: { draw: 'palette' } } });
-      look({ scale: { palette: 'inferno' } });
-      look({ layers: { contours: { levels: {} } } });
-      look({ layers: { field: { relief: { strength: 0.35 } } } });
-      // Fall ribbons at strength 1 feel the masses' own pull (fx-pj263), starting at rest.
-      look({ layers: { ribbons: {} } });
-      look({ layers: { ribbons: { follow: 'fall' } } });
-      look({ layers: { ribbons: { strength: 1, count: 200, opacity: 0.45 } } });
+      // The shared view of a gravity potential, blue where it holds, with streaks that fall as the masses do (fx-pj263).
+      look({
+        layers: {
+          field: { draw: 'palette' },
+          contours: null,
+          ribbons: {
+            follow: 'fall',
+            strength: 1,
+            count: 200,
+            opacity: 0.45,
+            coloring: 'single',
+            color: '#cfe3ff',
+          },
+        },
+        scale: { palette: 'berlin', colorRange: 'fixed', fixedBounds: { min: -1.5, max: 1.5 } },
+        frame: { objects: 'markers' },
+      });
       const wells = [
         [0.5, 0.48, 1.5],
         [0.24, 0.3, 1],
@@ -1368,7 +1363,7 @@ export function createScene(id: string, seed = 1): SceneDefinition {
         [0.74, 0.72, 0.5],
       ];
       for (const [i, [x, y, mass]] of wells.entries()) {
-        const source = add(`Well ${i + 1}`, 'well', x, y, 0.1, mass);
+        const source = add(`Mass ${i + 1}`, 'well', x, y, 0.1, mass);
         // Core and contact radius 0.04 world: the bodies touch rather than slingshot through each other.
         source.softness = 0.4;
         source.color = '#ffb35c';

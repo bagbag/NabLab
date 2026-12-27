@@ -12,7 +12,7 @@ export const citySceneCatalogue = [
     name: 'Falling city',
     group: 'Buildings',
     description:
-      'Streets of invented buildings from the side, made of small pieces that bend, crack and fall by the forces between them. Stone arches lean on each other, and silos pour out their grain. A charge bursts in air that is computed too: its blast bounces off walls and the street, bends round corners and blows windows out. In damp air a big one leaves a cloud for a moment, where the air has thinned and cooled. The biggest shaking is far stronger than any real earthquake.',
+      'Invented buildings of small pieces that bend, crack and fall by the forces between them. A charge’s blast is computed through the air too: it bounces off walls, bends round corners and blows windows out.',
     tryThis: 'Click for a charge, swipe to cut. Drag the microphone indoors.',
     play: {
       switches: [{ label: 'Dust', role: '@grid.params.dust' }],
@@ -116,7 +116,7 @@ export const citySceneCatalogue = [
     name: 'Big city',
     group: 'Buildings',
     description:
-      'Sixteen invented buildings in one street, each built its own way: a chimney and silos, a cooling tower, thin flats, offices, old houses, a castle, and two high-rises over them all. All of it is computed, with the air between, but a house that nothing moves sleeps until a wave, a body or a neighbour reaches it.',
+      'Sixteen buildings in one street, from a castle to two high-rises, all computed with the air between them. A house that nothing moves sleeps until a blast wave, a ball or a neighbour reaches it.',
     tryThis: 'Click at the foot of the tallest tower. Drag the microphone indoors.',
     play: {
       switches: [{ label: 'Dust', role: '@grid.params.dust' }],
@@ -210,8 +210,8 @@ export const citySceneCatalogue = [
     name: 'Earthquake under the street',
     group: 'Buildings',
     description:
-      'A fault breaks through the rock along a line and leaves a step in it. Its waves run up through ten metres of soil into five invented houses: blue squeezes the rock, orange shears it. Rock, soil and houses are all computed. The waves are some twenty times slower than real ones, so that you can see which house they reach first, and time is slowed as well.',
-    tryThis: 'Click in the ground for an earthquake. Drag the microphone indoors.',
+      'A fault breaks through the rock, and its waves climb through ten metres of soil into five houses: blue squeezes the rock, orange shears it. Rock, soil and houses are all computed.',
+    tryThis: 'Click in the ground for a quake. Waves run 20 times slower than real.',
     play: {
       switches: [{ label: 'Dust', role: '@grid.params.dust' }],
       sliders: [

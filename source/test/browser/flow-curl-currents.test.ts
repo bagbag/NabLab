@@ -51,10 +51,10 @@ test('Browse opens Curl currents and its native ribbons move through seeded eddi
       (child) => child.kind === 'vector-field',
     ),
     view = controller.acceptedView.workspace.viewState.views[0],
-    direction = layerOf(view.look, 'field');
+    speed = layerOf(view.look, 'field');
   expect(velocity?.producer).toMatchObject({ kind: 'velocity', kernel: 'curl', seed: provenance.seed });
   expect(view.subject).toMatchObject({ object: velocity?.id, output: 'velocity' });
-  expect(direction?.quantity).toMatchObject({ derive: [{ op: 'direction' }] });
+  expect(speed?.quantity).toMatchObject({ derive: [{ op: 'magnitude' }] });
   expect(layerOf(view.look, 'ribbons')).toBeDefined();
 
   const playback = page.getByRole('region', { name: 'Playback' });

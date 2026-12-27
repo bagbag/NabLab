@@ -39,7 +39,7 @@ export const creatureCatalogue = [
     group: 'Heat and patterns',
     description:
       'A few creatures collide and grow into a colony that keeps splitting and letting gliders go.',
-    tryThis: 'Watch the creatures meet and multiply. Drag the stone through the colony.',
+    tryThis: 'Drag the stone through the colony and watch the creatures multiply.',
     play: {
       drop: 'Add a creature',
       sliders: [

@@ -11,6 +11,7 @@ import { defaultGridDefinition } from './grid-field';
 import { coupledWaveguideLaunchProfile } from './optical-waveguides';
 import { scalarObjectDefaults } from './scalar-document';
 import { lightColour } from './scene-play';
+import { glassAppearance } from './wave-glass';
 
 export const opticalRingSceneIds = {
   drop: 'grid-optical-ring-drop',
@@ -28,8 +29,9 @@ export const opticalRingCatalogue = [
     id: opticalRingSceneIds.drop,
     name: 'Ring resonator · Drop',
     group: 'Wave experiments',
-    description: `At ${frequencies[opticalRingSceneIds.drop]} scene Hz, light builds up in the ring and emerges from the lower guide.`,
-    tryThis: 'Change the colour of light and watch the ring fill or empty.',
+    description:
+      'Light goes in at the upper left. This colour fits a whole number of times round the ring, so it builds up there and comes out of the lower exit.',
+    tryThis: 'Change the light’s colour a little. The ring goes dark and the upper exit lights.',
     play: {
       sliders: [lightColour('ring-launch', [2.9, 3.3])],
       switches: [{ label: 'Ring', of: 'racetrack' }],
@@ -39,8 +41,9 @@ export const opticalRingCatalogue = [
     id: opticalRingSceneIds.through,
     name: 'Ring resonator · Through',
     group: 'Wave experiments',
-    description: `At ${frequencies[opticalRingSceneIds.through]} scene Hz, most light continues along the upper guide.`,
-    tryThis: 'Change the colour of light until the ring catches it.',
+    description:
+      'Light goes in at the upper left. This colour does not fit round the ring, so most of it runs on to the upper exit.',
+    tryThis: 'Change the colour of light until the ring lights up and the lower exit glows.',
     play: {
       sliders: [lightColour('ring-launch', [2.9, 3.3])],
       switches: [{ label: 'Ring', of: 'racetrack' }],
@@ -125,14 +128,17 @@ export function opticalRing(id: OpticalRingSceneId) {
     guide('lower-bus', 'Drop guide', 'box', lower, guideHalfWidth, 1.2),
     racetrack,
   ]);
-  const index = group('ring-index', 'Guide index', [guides], {
-    kind: 'scalar',
-    method: 'sum',
-    units: 'dimensionless',
-    gain: 0.5,
-    offset: 0,
-    childOutputs: { [guides.id]: { output: 'value', derive: [{ op: 'shape-influence' }] } },
-  });
+  const index: FieldGroupDefinition = {
+    ...group('ring-index', 'Glass guides', [guides], {
+      kind: 'scalar',
+      method: 'sum',
+      units: 'dimensionless',
+      gain: 0.5,
+      offset: 0,
+      childOutputs: { [guides.id]: { output: 'value', derive: [{ op: 'shape-influence' }] } },
+    }),
+    appearance: glassAppearance,
+  };
 
   const input = point(launchColumn, upper);
   const launch: FieldGroupDefinition = {
@@ -166,11 +172,14 @@ export function opticalRing(id: OpticalRingSceneId) {
     ...scalarObjectDefaults('ring-wave'),
     name: 'Wave grid',
     kind: 'grid',
+    appearance: 'open-space',
+    // Wider on the left, where the card lies.
+    frame: { x: 0.3375, y: center, size: 1, rotation: 0 },
     motion: { mode: 'still' },
     grid: {
       ...defaults,
       size,
-      extent: { width: 1.85, height: 1.12 },
+      extent: { width: 2, height: 1.2 },
       units: 'scaled',
       edges: 'open',
       params: { ...defaults.params, bandWidth: 2, dropWidth: 0.011 },
@@ -180,9 +189,9 @@ export function opticalRing(id: OpticalRingSceneId) {
   };
   const { x, y } = launch.children[0].frame;
   const callouts: FieldDocument['callouts'] = [
-    { id: 'launch', text: 'Launch', anchor: { kind: 'world', point: { x, y } } },
-    { id: 'through', text: 'Through', anchor: { kind: 'world', point: point(211, upper) } },
-    { id: 'drop', text: 'Drop', anchor: { kind: 'world', point: point(-211, lower) } },
+    { id: 'launch', text: 'Light goes in', anchor: { kind: 'world', point: { x, y } } },
+    { id: 'through', text: 'Upper exit', anchor: { kind: 'world', point: point(170, upper) } },
+    { id: 'drop', text: 'Lower exit', anchor: { kind: 'world', point: point(-211, lower) } },
   ];
   return { grid, index, launch, callouts };
 }

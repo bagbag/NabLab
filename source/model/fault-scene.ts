@@ -52,7 +52,7 @@ export const faultSceneCatalogue = [
     name: 'Earthquake fault',
     group: 'Elastic grid',
     description:
-      'Two plates of an invented land, 100 km of it from above, are pushed past each other by a few centimetres a year. Friction holds them along the fault, so the ground bends until a spot gives way and the break runs on at about 3 km a second. Ten years pass in a second; in a quake the years stand still and time runs 7 times faster than real. All movement is drawn 1,000 times too far, and houses and fields are too large. Once the plates have passed each other by 8 m, roads and fields are drawn anew. Where and when it breaks follows from load and friction alone. Bright load shows where the fault holds hardest, not where it breaks next. This fault breaks in big quakes more often than real ones do.',
+      'Two plates of an invented land are pushed past each other until friction gives way and the break races along at about 3 km a second. Ten years pass in a second, and movement is drawn 1,000 times too far.',
     tryThis: 'Push until the roads bend and break. Or wait, then click to jolt the fault.',
     play: {
       events: [

@@ -244,6 +244,10 @@ fn ni_well(p: vec2<f32>, sceneTime: f32, softness: f32) -> f32 {
   }
   return 0.02*w/softness;
 }
+// Point charge: the mass well upside down. Keep in step with field.ts.
+fn ni_charge(p: vec2<f32>, sceneTime: f32, softness: f32) -> f32 {
+  return -ni_well(p,sceneTime,softness);
+}
 fn ni_noiseBlob(p: vec2<f32>, sceneTime: f32, softness: f32) -> f32 {
   let envelope = exp(-dot(p,p));
   if (envelope == 0.0) { return 0.0; }

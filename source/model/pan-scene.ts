@@ -20,7 +20,7 @@ export const panSceneCatalogue = {
   fixed: ['pans'],
   description:
     'The same flame under a steel pan and a copper one, seen by a thermal camera about 14 times faster than in a kitchen. Copper carries heat 27 times better, so its egg cooks evenly.',
-  tryThis: 'Move a burner, then lay fresh food.',
+  tryThis: 'Move a burner, then lay fresh food. It cooks 14 times faster than real.',
   play: {
     sliders: [{ label: 'Burners', role: '@input:held.mapping.scale', range: [40, 200], unit: '°C' }],
     switches: [

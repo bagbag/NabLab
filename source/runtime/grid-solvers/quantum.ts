@@ -8,7 +8,7 @@ import {
   type GridDefinition,
 } from '../../model/grid-field';
 import type { GridSolverRecord } from '../grid-webgpu';
-import { createScreenWatch } from './quantum-detector';
+import { createElectronScreen } from './quantum-detector';
 
 /** The largest kinetic energy per ħ on the grid in rad per scene second: (α/2)·(32/3)/h², the 4th-order Laplacian's peak. */
 export function quantumKineticMax(definition: GridDefinition): number {
@@ -107,14 +107,13 @@ export const quantumSolver: GridSolverRecord = {
   screen: {
     plane: 2,
     column: (definition, band) => band + quantumScreenCell(definition),
-    watch: () => createScreenWatch(1),
+    watch: () => createElectronScreen(1),
     // A dot of σ one cell: the negative width marks a hit item (fields/grid-quantum.wgsl).
     hit: (definition, band, row) => [band + quantumScreenCell(definition), band + row, 1, -1],
-    launch: (definition, band) =>
-      definition.params.fireRepeatedly >= 0.5
-        ? (([x, y]) => [x + band, y + band, 1, definition.params.packetWidth * definition.size])(
-            quantumPacketCell(definition),
-          )
-        : undefined,
+    launch: (definition, band) => {
+      const [x, y] = quantumPacketCell(definition);
+      return [x + band, y + band, 1, definition.params.packetWidth * definition.size];
+    },
+    repeats: ({ params }) => params.fireRepeatedly >= 0.5,
   },
 };

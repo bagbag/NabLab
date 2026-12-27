@@ -880,7 +880,7 @@ group takes a Flow's speed. A Flow group (`velocity-sum`, fx-rfu9) sums the worl
 direct Flow members and nested Flow groups. Its native velocity feeds Show, arrows and ribbons. Speed projects
 the sum, and divergence and curl differentiate it. **Add Flow group** creates the group and **Flow** in Add
 places a uniform member. Point-vortex circulation is signed. The cylinder preset combines a uniform Flow and a
-doublet, with an ideal exterior and a finite core inside its marked reference radius.
+doublet, with an ideal exterior and a metal disc over the core, where the formula means nothing.
 
 A grid row's vector `velocity` output (not Poisson's named vectors) offers the same speed, divergence and curl
 (fx-nclrf; output picks `<grid> · Velocity · speed`, `· divergence`, `· curl`): the `velocity-reading`
@@ -1019,7 +1019,7 @@ skip it; that absence does not describe the verified headed path. Concrete layou
 existing owners. There is no WebGL2 backend.
 
 `runtime/field-plan.ts` owns the new main's mixed scalar/vector/complex instructions, document lowering and
-plan admission. `runtime/field-wgsl.ts` packs native parameters and emits its WGSL, including all 23 scalar
+plan admission. `runtime/field-wgsl.ts` packs native parameters and emits its WGSL, including all 25 scalar
 influences without native CPU samples. Shared `fields/native-influence.ts` owns wave membership and clock
 preparation: preserve raw scene time and wrap the four wave phases and the vortex phase (both read the wrapped
 clock; only the waves feed wave-phase views) before Float32 upload. Source types sink, vortex, wall and noise
@@ -1027,16 +1027,17 @@ blob are native influences with CPU oracles in `field.ts`, selected through the 
 is signed (output bounds -0.3 to 1) and is not a velocity field. Wire and dipole (fx-aurof, ruling fx-vcui)
 are native influences whose value is the flux function softened with ε² = 0.12 (wire `1 - ln(r/ε)`, unbounded
 below; dipole `2ε·y/(r²+ε²)` along the local +x axis, ±1), exact sources rather than grid; their contours are
-field lines. The type picker beside Add source picks the new source's type (default charge, not saved;
-emitters and Ideal waves join it, fx-xip09, user r44); markers show ↓ sink, ↻ vortex, ~ noise before their
-number and a dashed line along a wall; walls sway by 0.25·sin(0.2t) rad and noise drifts at (0.3, 0.17) cells
-per second of scene time, all walls in phase; the Whirlpool, Walls and Nebula scenes come from the prototype
-(fx-c7gz). The wobble lives in three copies kept in step: `ni_wall`, the wall formula's expression and
-`wallWobble` in `field.ts` for the marker. Gradient particles swirl around vortex leaves: the art program
-emits `fp_swirl` (`prepareFieldDisplayWgsl`), a tangential velocity of gain times the leaf's Gaussian envelope
-times 1.4 that the particle step adds to its gradient step, as the prototype does (fx-qcke).
-Pose/time/softness/gain edits retain shader topology. Device-specific resource limits remain graphics-owner
-checks, separate from document/plan integrity. A field program's structure is checked once, at creation
+field lines. A point charge (`charge`) is the mass well upside down, one law with the Coulomb pull. The type
+picker beside Add source picks the new source's type (default charge, not saved; emitters and Ideal waves join
+it, fx-xip09, user r44); markers show ↓ sink, ↻ vortex, ~ noise before their number and a dashed line along a
+wall; walls sway by 0.25·sin(0.2t) rad and noise drifts at (0.3, 0.17) cells per second of scene time, all
+walls in phase; the Whirlpool, Walls and Nebula scenes come from the prototype (fx-c7gz). The wobble lives in
+three copies kept in step: `ni_wall`, the wall formula's expression and `wallWobble` in `field.ts` for the
+marker. Gradient particles swirl around vortex leaves: the art program emits `fp_swirl`
+(`prepareFieldDisplayWgsl`), a tangential velocity of gain times the leaf's Gaussian envelope times 1.4 that
+the particle step adds to its gradient step, as the prototype does (fx-qcke). Pose/time/softness/gain edits
+retain shader topology. Device-specific resource limits remain graphics-owner checks, separate from
+document/plan integrity. A field program's structure is checked once, at creation
 (`validateOrderedFieldProgram`, fx-1sb); later stages trust it.
 
 Source colors use pixel-level analytic evaluation through the shared compiler, rather than dense native leaf

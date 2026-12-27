@@ -15,7 +15,7 @@ export const liquidSceneCatalogue = [
     group: 'Water',
     description:
       'A shaken jar: the oil breaks into drops, which meet, merge and rise back to the top. Both liquids flow alike here.',
-    tryThis: 'Shake the jar, or drag through it to stir. Soap lets the oil break up more easily.',
+    tryThis: 'Shake the jar or stir it. Soap helps the oil break up.',
     play: {
       events: [{ buttons: [{ label: 'Shake', event: 'shake' }] }],
       sliders: [
@@ -44,7 +44,7 @@ export const liquidSceneCatalogue = [
     group: 'Water',
     description:
       'Wax warms at the bottom, rises, cools under the lid and sinks again. It moves many times faster than in a real lamp.',
-    tryThis: 'Turn up the heat, or drag through the wax to pull it apart.',
+    tryThis: 'Turn up the heat, or drag the wax apart. Much faster than real.',
     play: {
       sliders: [
         { label: 'Heat', role: '@grid.params.heat', range: [1, 6], ends: ['warm', 'hot'] },

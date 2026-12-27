@@ -19,7 +19,7 @@ export const cloakSceneCatalogue = {
   fixed: ['plate-edges'],
   whole: ['cloaked'],
   description:
-    'Heat flows through a metal plate from its hot edge to its cold one, past two boxes that let no heat in. The lines join places of equal temperature. They bend round the bare box; the ring of better metal round the other one makes up for it, so outside the ring nothing shows that a box is there.',
+    'Heat flows from the hot edge to the cold one, past two boxes that let none in. Lines of equal temperature bend round the bare box. A ring of better metal round the other one hides it from the plate outside.',
   tryThis: 'Drag the cloaked box: the lines outside its ring stay straight.',
   play: {
     sliders: [{ label: 'Hot edge', role: 'strength', of: 'hot-edge', range: [20, 100], unit: '°C' }],

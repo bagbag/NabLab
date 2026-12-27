@@ -21,8 +21,8 @@ export const bridgeSceneCatalogue = [
     name: 'Bridge and trucks',
     group: 'Buildings',
     description:
-      'Steel beams over a river, bolted together so that they turn freely at their ends. Orange is pushed, blue is pulled. The steel tears at its real strength but is six times as stretchy, so you see it bend, and long pushed beams buckle at a sixth of the real load.',
-    tryThis: 'Draw beams from point to point, then Drive. Drag the microphone close to hear them groan.',
+      'Steel beams over a river, free to turn at their bolted ends. Orange is pushed, blue is pulled, and a long pushed beam can bow out and buckle long before its steel would be crushed.',
+    tryThis: 'Draw beams, then Drive. Steel stretches 6 times more than real.',
     play: {
       events: [{ buttons: [{ label: 'Drive', event: 'drive' }] }],
       sliders: [

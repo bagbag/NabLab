@@ -40,7 +40,7 @@ export const seaSceneCatalogue = [
     fixed: ['coast'],
     name: 'Waves round a low island',
     group: 'Water',
-    tryThis: 'Drag the reef to change where the swell breaks. Drag the microphone to a breaking wave.',
+    tryThis: 'Drag the reef to move the breakers. Drag the microphone to one.',
     play: { sliders: [swell, swellFrom, swellPeriod, tide] } satisfies ScenePlay,
   },
   {
@@ -48,8 +48,7 @@ export const seaSceneCatalogue = [
     fixed: ['coast'],
     name: 'Waves on a beach',
     group: 'Water',
-    tryThis:
-      'Drag the breakwater, the sandbar or a rock into the surf. Drag the microphone to where it breaks.',
+    tryThis: 'Drag the breakwater, sandbar or a rock into the surf, or the microphone.',
     play: { sliders: [swell, swellFrom, swellPeriod, tide] } satisfies ScenePlay,
   },
   {
@@ -57,8 +56,7 @@ export const seaSceneCatalogue = [
     fixed: ['tank'],
     name: 'Rotating tank',
     group: 'Water',
-    tryThis:
-      'Watch each drop wind the dye into a whirl that stays. Slow the spin to still, and the waves just slosh across.',
+    tryThis: 'Slow the spin to still: the waves then just slosh across.',
     play: {
       sliders: [
         { label: 'Spin', role: '@grid.params.f0', range: [0, 8], ends: ['still', 'fast'] },

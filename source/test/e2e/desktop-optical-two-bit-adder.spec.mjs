@@ -28,19 +28,23 @@ test('two-bit adder restores both measured links from the desktop picker at defa
   });
   await expect.poll(async () => Number(await speed.inputValue())).toBe(3);
   await closeMore(page, 'More playback');
-  await expect(result).toHaveText('000', { timeout: 20_000 });
-  await expect(panel.getByText('C₂ uses electronic OR', { exact: true })).toBeVisible();
-
-  for (const name of ['Input A0', 'Input A1']) {
-    await input(name).click();
-    await expect(input(name)).toHaveAttribute('aria-pressed', 'true');
+  for (const [name, on] of [
+    ['Input A0', false],
+    ['Input A1', true],
+    ['Input B0', true],
+    ['Input B1', false],
+  ]) {
+    await expect(input(name)).toHaveAttribute('aria-pressed', String(on));
   }
+  await expect(result).toHaveText('011', { timeout: 30_000 });
+  await expect(panel.getByLabel('Result', { exact: true })).toHaveText('2 + 1 = 3');
+
   const timing = await panel.evaluate((node) => {
     const latest = { fps: [] };
     const linkP = node.querySelector('[aria-label="Electronic link P"]');
     const linkC = node.querySelector('[aria-label="Electronic link C0"]');
     const result = node.querySelector('[aria-label="Result bits"]');
-    const accepted = node.querySelector('[aria-label="Input B0"]');
+    const accepted = node.querySelector('[aria-label="Input A0"]');
     window.nablabOpticsTiming = latest;
     const observer = new MutationObserver(() => {
       const now = performance.now();
@@ -59,7 +63,7 @@ test('two-bit adder restores both measured links from the desktop picker at defa
         }
         latest.lastSample = now;
       }
-      if (linkP.textContent.trim() === 'P 1' && linkC.textContent.trim() === 'C₀ 1') {
+      if (linkP.textContent.trim() === 'Sum 1' && linkC.textContent.trim() === 'Carry 1') {
         latest.handoff ??= now;
       }
       if (result.textContent.trim() === '100') {
@@ -71,12 +75,12 @@ test('two-bit adder restores both measured links from the desktop picker at defa
     return latest.fps.length;
   });
   expect(timing).toBe(0);
-  await input('Input B0').click();
-  await expect(input('Input B0')).toHaveAttribute('aria-pressed', 'true');
+  await input('Input A0').click();
+  await expect(input('Input A0')).toHaveAttribute('aria-pressed', 'true');
   await expect(result).toHaveText('———');
-  await expect(status).toHaveText('Waiting for upstream detectors');
-  await expect(p).toHaveText('P 1', { timeout: 15_000 });
-  await expect(c0).toHaveText('C₀ 1');
+  await expect(status).toHaveText('Light runs through the top and middle');
+  await expect(p).toHaveText('Sum 1', { timeout: 15_000 });
+  await expect(c0).toHaveText('Carry 1');
   await expect(result).toHaveText('100', { timeout: 20_000 });
   const measured = await page.evaluate(() => window.nablabOpticsTiming);
   const wallMs = measured.ready - measured.accepted;
@@ -117,8 +121,8 @@ test('two-bit adder restores both measured links from the desktop picker at defa
   const save = recipes.getByRole('button', { name: 'Save JSON', exact: true });
   const [download] = await Promise.all([page.waitForEvent('download', { timeout: 8_000 }), save.click()]);
   await playback.getByRole('button', { name: 'Replay', exact: true }).click();
-  await expect(p).toHaveText('P 0');
-  await expect(c0).toHaveText('C₀ 0');
+  await expect(p).toHaveText('Sum 0');
+  await expect(c0).toHaveText('Carry 0');
   await input('Input B0').click();
   await expect(input('Input B0')).toHaveAttribute('aria-pressed', 'false');
   await recipes.getByLabel('Recipe JSON file', { exact: true }).setInputFiles(await download.path());
@@ -126,11 +130,11 @@ test('two-bit adder restores both measured links from the desktop picker at defa
   await expect(input('Input A1')).toHaveAttribute('aria-pressed', 'false');
   await expect(input('Input B0')).toHaveAttribute('aria-pressed', 'true');
   await expect(status).toHaveText('Propagation paused');
-  await expect(p).toHaveText('P 0');
-  await expect(c0).toHaveText('C₀ 0');
+  await expect(p).toHaveText('Sum 0');
+  await expect(c0).toHaveText('Carry 0');
 
   await playback.getByRole('button', { name: 'Play', exact: true }).click();
   await expect(result).toHaveText('010', { timeout: 20_000 });
-  await expect(p).toHaveText('P 0');
-  await expect(c0).toHaveText('C₀ 1');
+  await expect(p).toHaveText('Sum 0');
+  await expect(c0).toHaveText('Carry 1');
 });

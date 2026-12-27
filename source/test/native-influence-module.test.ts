@@ -33,6 +33,7 @@ const ids = [
   'wire',
   'dipole',
   'well',
+  'charge',
 ] as const;
 
 test('native registry exactly covers the authoritative scalar registry', () => {

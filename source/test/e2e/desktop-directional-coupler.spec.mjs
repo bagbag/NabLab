@@ -23,16 +23,13 @@ test('changing the coupling length changes the live exit shares and survives Und
   const tools = await openMore(page, 'More tools');
   await expect
     .poll(async () => Number(await tools.getByRole('spinbutton', { name: 'Zoom', exact: true }).inputValue()))
-    .toBe(40);
+    .toBe(50);
   await closeMore(page, 'More tools');
   await openPanel(page, 'Measure');
   const threshold = page.getByRole('region', { name: 'Threshold', exact: true });
   await expect(threshold.getByRole('spinbutton', { name: 'Threshold', exact: true })).toHaveAttribute(
     'aria-invalid',
     'false',
-  );
-  await expect(threshold.getByRole('slider', { name: 'Threshold slider', exact: true })).toHaveValue(
-    '0.0125',
   );
   const sample = () =>
     panel.evaluate((element) => {

@@ -112,6 +112,14 @@ The Storm or frost appearance on a Growth grid paints what stands around it (`ap
 seed and ground objects by their own appearance (storm cloud, lightning rod, house, tree, ice seed), and a box
 without one as bare earth. The field draws the growth, and the cloud is thin enough for a flash to light it.
 
+### Glass of a light circuit
+
+A Wave grid's Index with the Glass lens appearance that is painted or built from several shapes is drawn as
+one body of glass (`app/glass-body.ts`): a faint blue fill with a bright rim, over the field, so the light
+inside keeps its colours. A painted Index is outlined once and kept. A drag passes through the body to its
+parts, such as the loose glass plate of the Mach–Zehnder. Where several groups of emitters have the Emitter
+bar appearance, each bar says its group's name.
+
 ### Light table
 
 A shape that a Light grid binds is drawn as what it is there: glass, a mirror or the lamp

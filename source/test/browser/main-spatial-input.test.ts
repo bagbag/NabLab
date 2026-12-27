@@ -627,7 +627,8 @@ test('two surfaces share one active spatial pointer and one history gesture', as
 
 test('focused canvas keys adjust the selection with one Undo per burst, and the wheel only zooms', async () => {
   await page.viewport(1280, 900);
-  const initial = initialMainRecipe('moving-dipole');
+  // Six charges on set tracks: a pair circling by its pull has no orbit to move.
+  const initial = initialMainRecipe('charge-dance');
   initial.workspace = { ...initial.workspace, playback: { playing: false, speed: 1 } };
   host = document.createElement('div');
   host.style.width = '100%';

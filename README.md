@@ -125,10 +125,11 @@ a beam from point to point and a click takes one away; Drive then sends a truck 
 that makes it. In How a heat pump works it turns the valve and the compressor up and down. In Lightning in the
 sand it pushes into the sand, pulls the plate and the wall, or pours. In Save the tower it pulls a tower, its
 bearings or its weight aside and lets go. In Glass under tension a click is a hammer blow. In Shatter a wine
-glass one on the glass taps it. In the Force lab it pulls the plastic. In Tree in a storm it pulls a branch
-until it breaks. In Two strings it pulls a string aside or strokes with the bow. Focus an Edit canvas to nudge
-the selection with the arrow keys or rotate an eligible single selected object or group with [ and ]. When
-canvas rotation applies, [ rotates instead of closing the panel. Each burst is one Undo step.
+glass one on the glass taps it. In the Force lab it pulls the plastic. In Two ways to warm a room it switches
+the wall unit and the garden's heat pump. In Tree in a storm it pulls a branch until it breaks. In Two strings
+it pulls a string aside or strokes with the bow. Focus an Edit canvas to nudge the selection with the arrow
+keys or rotate an eligible single selected object or group with [ and ]. When canvas rotation applies, [
+rotates instead of closing the panel. Each burst is one Undo step.
 
 Use **All scenes** or press **O** to browse and search the scene catalogue by picture, and open a scene, slot,
 recipe file or recipe link.
@@ -411,6 +412,10 @@ also move.
 
 Scenes for the newer families, each opening with its recommended Look:
 
+- **Dipole**, **Moving dipole** and **Quadrupole** (Signed fields): point charges drawn by their true 1/r
+  potential. Those of Dipole are held where you leave them; the others move only by their own pull and push.
+  The ring of Quadrupole breaks up by itself sooner or later. **Charge dance** has point charges too, but they
+  run on set tracks.
 - **Charge merging** (Signed fields): charges released at rest under Coulomb; like charges push apart,
   opposite ones pull together and merge, their charges adding by sign; the positive survivors keep moving
   under their mutual repulsion.
@@ -419,7 +424,7 @@ Scenes for the newer families, each opening with its recommended Look:
   strength·|Bz|), independent of charge strength; positive ones turn clockwise, negative ones the other way.
 - **E × B drift** (Signed fields): two moving charges of opposite sign beside a fixed one do not recede from
   it; Bz makes both drift sideways around it at E/Bz.
-- **Falling wells** (Gravity): five mass wells released at rest fall together under Gravity and bounce into a
+- **Falling wells** (Gravity): five masses released at rest fall together under Gravity and bounce into a
   moving cluster, with Fall ribbons tracing the pull.
 - **Room with an air conditioner** (Air and smoke): cold air from the air conditioner sinks while the radiator
   and the open window warm the room. Drag either device and its air follows; drag the person to feel each
@@ -437,17 +442,18 @@ Scenes for the newer families, each opening with its recommended Look:
   the crate through it, or throw the beach ball in and watch it float.
 - **Filling a glass** (Water): a tap fills a glass until it runs over the rim and off the table. Drag the tap,
   or shut it with the switch on the card.
-- **Gravity scenes** (Gravity): every body is a mass well under Gravity in one group, drawn as the potential
-  on Berlin with markers, distances and masses chosen to read well rather than to scale. Solar system: a Sun
-  and eight light planets on gently eccentric orbits, with orbit-born ribbons. Binary stars: masses 1 and 0.6
-  on an eccentric orbit. Figure-eight: three equal masses on the Chenciner–Montgomery orbit. Slingshot: a
-  probe swings behind a moving Jupiter and leaves over three times as fast, while the planet sees it leave as
-  fast as it came. Pull the probe to aim every 4.8 s lap; both speeds are plotted. Lagrange points: the five
-  places that turn with a planet are marked over the potential the planet sees. Click to let small bodies go:
-  near L4 and L5 they stay while the planet is under 4 % of the Sun, near the others they drift off. Tidal
-  breakup: a moon of 19 loose pieces, held together by their own pull alone, goes round a planet. Inside the
-  drawn ring it is torn into a stream, outside it survives; click to let it go somewhere else. Gravity
-  sandbox: one heavy Still star, so a mass you add and throw orbits at once.
+- **Gravity scenes** (Gravity): every body is a mass well under Gravity in one group, stars drawn as points of
+  light and the potential behind most of them, distances and masses chosen to read well rather than to scale.
+  Solar system: a Sun and eight light planets on gently eccentric orbits, with orbit-born ribbons. Binary
+  stars: masses 1 and 0.6 on an eccentric orbit, opening on their paths alone. Figure-eight: three equal
+  masses on the Chenciner–Montgomery orbit. Slingshot: a probe swings behind a moving Jupiter and leaves over
+  three times as fast, while the planet sees it leave as fast as it came. Pull the probe to aim every 4.8 s
+  lap; both speeds are plotted. Lagrange points: the five places that turn with a planet are marked over the
+  potential the planet sees. Click to let small bodies go: near L4 and L5 they stay while the planet is under
+  4 % of the Sun, near the others they drift off. Tidal breakup: a moon of 19 loose pieces, held together by
+  their own pull alone, goes round a planet. Inside the drawn ring it is torn into a stream, outside it
+  survives; click to let it go somewhere else. Gravity sandbox: one heavy Still star. Click beside it to let a
+  planet circle there; past 12 the oldest goes.
 - **Turning 3d orbital** (Complex fields): a 3d (m = 2) orbital in signed amplitude; its four lobes alternate
   sign and turn as the phase advances, and Reference phase turns them by hand. **Electron cloud of an atom**
   combines normalized 2p, 3d and 4f states; their different energies reshape the cloud during playback. Moving
@@ -463,12 +469,12 @@ Scenes for the newer families, each opening with its recommended Look:
   open-space wave speed. Its exact retarded-time field shows the crests bunch ahead and spread behind, the
   classical moving-source effect
   ([OpenStax University Physics §17.7](https://openstax.org/books/university-physics-volume-1/pages/17-7-the-doppler-effect)).
-- **Optical half-adder** (Wave experiments) uses two coupled guides. Toggle Input A and Input B above the
-  field and watch the signal travel to the exits. SUM and CARRY are thresholded, measured mean-square
-  strengths. The readings are shown as the light propagates, and the bits appear after 13 scene seconds and a
-  fresh detector sample. Pause freezes propagation. Edits to the calibrated optics leave the measured
-  strengths available where the detector can sample, and mark the bits uncalibrated. Use Save JSON to save a
-  recipe with the guide's painted index and the selected input positions.
+- **Optical half-adder** (Wave experiments) uses two coupled guides. It opens with Input A on. Toggle Input A
+  and Input B above the field and watch the signal travel to the exits. Sum and Carry are thresholded,
+  measured mean-square strengths. The readings are shown as the light propagates, and the bits appear after 13
+  scene seconds and a fresh detector sample. Pause freezes propagation. Edits to the calibrated optics leave
+  the measured strengths available where the detector can sample, and mark the bits uncalibrated. Use Save
+  JSON to save a recipe with the guide's painted index and the selected input positions.
 - **Lensing binary (optical analogy)** (Wave experiments) sends a plane-wave front past two orbiting Gravity
   wells that also shape the Wave Index. The moving pair reshapes the downstream mean-square pattern relative
   to a matched frozen-well control. The grid resolves 16 cells per open-space wavelength; at the sampled index
@@ -669,10 +675,12 @@ Magnetic dipole are exact sources whose value is the flux function, softened at 
 contours of the field (Levels, Threshold) are the magnetic field lines and several sources sum; a wire is -ln
 r (circles), a dipole points along its source's rotation (extremes ±1). Mass well is the Newtonian potential
 -G·m/d of a mass the size of its strength, softened by a spline inside its core (softness × size) and exact
-outside it, the same law Gravity pulls with, so Fall ribbons at strength 1 feel what the masses feel. In Edit,
-the buttons beside Add source (Charge, Sink, Vortex, Wall, Noise blob, Wire, Dipole, Mass well) choose the
-type the next source is added as. Markers show ↓ for a sink, ↻ for a vortex, ~ for a noise blob, ⊙ for a wire,
-↔ for a dipole and • for a mass well before the number, and a wall gets a dashed line along its length.
+outside it, the same law Gravity pulls with, so Fall ribbons at strength 1 feel what the masses feel. Point
+charge is the same upside down, the law Coulomb pushes and pulls with; the plain Charge is a soft blob. In
+Edit, the buttons beside Add source (Charge, Point charge, Sink, Vortex, Wall, Noise blob, Wire, Dipole, Mass
+well) choose the type the next source is added as. Markers show ↓ for a sink, ↻ for a vortex, ~ for a noise
+blob, ⊙ for a wire, ↔ for a dipole and • for a mass well before the number, a point charge shows + or −
+instead of one, and a wall gets a dashed line along its length.
 
 Focusing bump also draws a cut through its hump of water with the light in it, and tells how bright the middle
 of the floor is in plain sunlight.

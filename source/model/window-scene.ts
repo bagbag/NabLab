@@ -8,7 +8,7 @@ export const windowSceneCatalogue = {
   group: 'Heat and patterns',
   fixed: ['glazing', 'room-air', 'outside-air'],
   description:
-    'One pane above, two panes with air between them below, cut open and seen by a thermal camera. The thin layer on each side of the glass stands for the still air that clings to it. Water condenses on glass colder than 6 °C and freezes below 0 °C.',
+    'One pane above, two panes with air between them below, seen by a thermal camera. The still air clinging to glass insulates far better than the glass itself. Water condenses below 6 °C and freezes below 0 °C.',
   tryThis: 'Make it colder outside and watch the glass.',
   play: {
     sliders: [

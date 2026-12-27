@@ -11,7 +11,7 @@ export const plasticSceneCatalogue = [
     name: 'Force lab',
     group: 'Buildings',
     description:
-      'Shapes of clear, rubbery plastic, 24 cm wide, between two filters that together let no light through. Loaded plastic turns the light, so it gets past the second filter: black is no load, and every further stripe means one step more. Stripes crowd where the load does: in the bend of the hook, beside the hole, at the tip of the crack. The bending is as large as in real plastic. It tears where it is stretched by 4 %, far earlier and far slower than real rubber; gears and disc do not tear. The hand stops at 10 % stretch or a turn of 10 degrees. The swing back and the fall are drawn, not worked out.',
+      'Clear plastic shapes between crossed filters: black means no load, and each new stripe is one step more. Stripes crowd where the load does, in the bend of a hook, beside a hole and at the tip of a crack.',
     tryThis: 'Pull the hook down: stripes crowd in its bend. Pull harder and it tears.',
     play: {
       choices: [

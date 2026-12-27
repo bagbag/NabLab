@@ -37,7 +37,7 @@ import type { SourceMarker } from './scene-presentation-overlay';
 import { planSolarSkins } from './solar-skin-plan';
 import { hitsWindBody, projectRoad, projectWindBody, windTunnelGrid } from './wind-skin';
 
-/** Source type mark drawn before a marker's number; charges and walls have none. */
+/** Source type mark drawn before a marker's number; blobs and walls have none. */
 const sourceGlyphs: Readonly<Record<string, string>> = {
   sink: '↓',
   vortex: '↻',
@@ -45,6 +45,7 @@ const sourceGlyphs: Readonly<Record<string, string>> = {
   wire: '⊙',
   dipole: '↔',
   well: '•',
+  charge: '±',
   circle: '○',
   box: '□',
   capsule: '⬭',
@@ -127,7 +128,6 @@ type BoundSkinKind = 'radiator' | 'quantum-wall' | 'quantum-barrier' | 'gas-part
 type BoundSkin = {
   kind: BoundSkinKind;
   offset: number;
-  cap?: number;
   grid?: GridFieldObject;
 };
 
@@ -139,7 +139,6 @@ function boundShapeSkins(enabled: ReadonlyMap<string, FieldObjectDefinition>, st
     kind: BoundSkinKind,
     level: number,
     grid?: GridFieldObject,
-    cap?: number,
   ) => {
     if (!enabled.has(object.id)) {
       return;
@@ -153,7 +152,7 @@ function boundShapeSkins(enabled: ReadonlyMap<string, FieldObjectDefinition>, st
         !aggregate.blend?.width
       ) {
         const childLevel = level / aggregate.gain - aggregate.offset;
-        object.children.forEach((child) => visit(child, kind, childLevel, grid, cap));
+        object.children.forEach((child) => visit(child, kind, childLevel, grid));
       }
     } else if (object.kind === 'field' && object.appearance === kind) {
       const gain = spatialStrength(state, object.id, object.gain);
@@ -164,7 +163,7 @@ function boundShapeSkins(enabled: ReadonlyMap<string, FieldObjectDefinition>, st
         if (prior === null || (prior && grid && prior.grid?.id !== grid.id)) {
           skins.set(object.id, null);
         } else {
-          skins.set(object.id, { kind, offset: Math.max(offset, prior?.offset ?? -Infinity), grid, cap });
+          skins.set(object.id, { kind, offset: Math.max(offset, prior?.offset ?? -Infinity), grid });
         }
       }
     }
@@ -198,7 +197,7 @@ function boundShapeSkins(enabled: ReadonlyMap<string, FieldObjectDefinition>, st
         potential.mapping.scale > 0 &&
         potential.mapping.max > 0
       ) {
-        visit(potentialSource, 'quantum-barrier', 0, object, potential.mapping.max);
+        visit(potentialSource, 'quantum-barrier', 0, object);
       }
     }
   }
@@ -223,13 +222,47 @@ function projectedBoundBox(
   const extent = skin.grid && projectedGridBox(skin.grid, frames.get(skin.grid.id)!, view);
   return {
     kind: skin.kind,
-    cap: skin.cap,
     clip: extent && { x: extent.x, y: extent.y, ...extent.box },
     halfWidth: box.halfWidth + shift,
     halfHeight: box.halfHeight + shift,
     rotation: box.rotation,
     cornerRadius: Math.max(0, shift),
   };
+}
+
+/** A metal circle as a plate with round ends all the way, or a ring where another circle is cut out of it. */
+function projectedMetalDisc(
+  node: FieldObjectDefinition,
+  frame: CompositionFrame,
+  view: ViewTransform,
+  cut?: CompositionFrame,
+): SourceMarker['metalPlate'] {
+  if (!isCircle(node)) {
+    return undefined;
+  }
+  const radius = frame.size * view.pixelsPerWorld;
+  return {
+    halfWidth: radius,
+    halfHeight: radius,
+    rotation: 0,
+    cornerRadius: radius,
+    ...(cut && { hole: cut.size * view.pixelsPerWorld }),
+  };
+}
+
+const isCircle = (node: FieldObjectDefinition) =>
+  node.kind === 'field' && node.producer.kind === 'shape' && node.producer.shape === 'circle';
+
+/** A circle with another cut out of its middle. */
+function cutRing({ children }: FieldGroupDefinition, frames: ReadonlyMap<string, CompositionFrame>) {
+  if (children.length !== 2 || !children.every((child) => child.enabled && isCircle(child))) {
+    return undefined;
+  }
+  const [outer, inner] = children.map(({ id }) => ({ id, frame: frames.get(id)! }));
+  const apart = Math.hypot(outer.frame.x - inner.frame.x, outer.frame.y - inner.frame.y);
+  return apart < 1e-6 && inner.frame.size < outer.frame.size
+    ? { outer: outer.id, inner: inner.id, hole: inner.frame }
+    : undefined;
 }
 
 function boundPoolDrips(enabled: ReadonlyMap<string, FieldObjectDefinition>) {
@@ -356,11 +389,13 @@ export function planSourceMarkers(
         'tree',
         'strings',
         'sand',
+        'piston',
         'glass-pane',
         'wine-glass',
         'stressed-plastic',
         'building',
         'plates',
+        'machine-room',
         'weather',
       ].includes(node.appearance ?? '')
     ) {
@@ -395,6 +430,8 @@ export function planSourceMarkers(
   const selected = new Set(selection);
   const markers: SourceMarker[] = [];
   let ordinal = 0;
+  // The outer circle of each ring that a Cut leaves of two, with where the inner one is.
+  const rings = new Map<string, CompositionFrame>();
   const visit = (
     node: FieldObjectDefinition,
     enabled: boolean,
@@ -407,9 +444,34 @@ export function planSourceMarkers(
     enabled = enabled && node.enabled && !state.poses[node.id]?.removed;
     covered = covered || selected.has(node.id);
     inSubtree = inSubtree || node.id === subtreeId;
+    const glassBody = enabled && inSubtree && waveSkins?.bodies.get(node.id);
+    if (glassBody) {
+      markers.push({
+        id: node.id,
+        x: glassBody.place[4],
+        y: glassBody.place[5],
+        selected: covered,
+        label: '',
+        color: sourceColorHex(node),
+        glassBody,
+      });
+      if (node.kind !== 'group') {
+        ordinal++;
+        return;
+      }
+    }
     metal = metal || (skins && (materials ? materials.has(node.id) : node.appearance === 'metal-plate'));
     if (node.kind === 'group') {
-      const groupSkin = enabled && inSubtree && waveSkins?.get(node.id);
+      if (metal && node.aggregate?.kind === 'scalar' && node.aggregate.method === 'cut') {
+        const ring = cutRing(node, frames);
+        // Another cut has no metal picture: its first shape alone would cover what is cut out.
+        metal = !!ring;
+        if (ring) {
+          rings.set(ring.outer, ring.hole);
+          pictured.add(ring.inner);
+        }
+      }
+      const groupSkin = enabled && inSubtree && waveSkins?.objects.get(node.id);
       const body = enabled && inSubtree && wind.get(node.id);
       if (groupSkin) {
         markers.push({
@@ -446,6 +508,10 @@ export function planSourceMarkers(
       if (enabled && ((!skinnedGroup && !pictured.has(node.id)) || selected.has(node.id))) {
         const frame = frames.get(node.id)!;
         const formula = sourceFormula(node);
+        const sign =
+          formula === 'charge' && node.kind === 'field'
+            ? Math.sign(spatialStrength(state, node.id, node.gain))
+            : undefined;
         const marker: SourceMarker = {
           id: node.id,
           ...surfaceMark(view, frame),
@@ -454,6 +520,9 @@ export function planSourceMarkers(
           ...(faint ? { faint } : {}),
           label: String(ordinal),
           ...(formula && formula in sourceGlyphs ? { glyph: sourceGlyphs[formula] } : {}),
+          // A number behind its sign would read as how strong it is.
+          ...(sign !== undefined && { label: '', glyph: sign < 0 ? '−' : sign > 0 ? '+' : '0' }),
+          ...(skins && sign !== undefined && { charge: sign }),
         };
         const optic = optics?.get(node.id);
         if (optic && node.kind === 'field' && node.producer.kind === 'shape') {
@@ -474,12 +543,15 @@ export function planSourceMarkers(
         if (skins && node.kind === 'grid' && node.grid.solver === 'light') {
           return;
         }
-        const waveSkin = waveSkins?.get(node.id);
+        const waveSkin = waveSkins?.objects.get(node.id);
         if (waveSkin) {
           markers.push({ ...marker, ...waveSkin, label: '' });
           return;
         }
-        const metalPlate = metal ? projectedPlateBox(node, frame, view) : undefined;
+        const metalPlate = metal
+          ? (projectedPlateBox(node, frame, view) ??
+            projectedMetalDisc(node, frame, view, rings.get(node.id)))
+          : undefined;
         const boundBox = projectedBoundBox(node, frame, view, boundSkins?.get(node.id), frames);
         const bodySkin = solar?.get(node.id);
         const device = skins ? emitterSkin(document.root, node, frame, view) : undefined;
@@ -520,7 +592,7 @@ export function planSourceMarkers(
             ...marker,
             x,
             y,
-            petriDish: { ...box, feed: node.grid.params.feed, kill: node.grid.params.kill },
+            petriDish: box,
           });
         } else if (
           skins &&
@@ -543,7 +615,7 @@ export function planSourceMarkers(
           skins &&
           node.kind === 'grid' &&
           node.grid.solver === 'quantum' &&
-          node.appearance === 'quantum-apparatus'
+          (node.appearance === 'quantum-apparatus' || node.appearance === 'quantum-stripes')
         ) {
           markers.push({ ...marker, quantum: quantumApparatus(node, frame, view) });
         } else if (
@@ -577,6 +649,8 @@ export function planSourceMarkers(
           markers.push({ ...marker, device });
         } else if (metalPlate) {
           markers.push({ ...marker, metalPlate });
+        } else if (skins && node.appearance === 'storm-cloud' && isCircle(node)) {
+          markers.push({ ...marker, cloud: frame.size * view.pixelsPerWorld });
         } else if (bodySkin) {
           markers.push({ ...marker, solar: bodySkin });
         } else if (formula === 'wire' && magneticStrength !== undefined) {
@@ -621,7 +695,7 @@ function segmentDistance(point: ViewPoint, [a, b]: readonly [ViewPoint, ViewPoin
 
 function hitGroupSkin(marker: SourceMarker, point: ViewPoint): boolean {
   if (marker.emitterBar) {
-    return segmentDistance(point, marker.emitterBar) <= emitterBarWidth / 2 + 1;
+    return segmentDistance(point, marker.emitterBar.ends) <= emitterBarWidth / 2 + 1;
   }
   const outline = marker.glassLens?.outline;
   return (
@@ -668,7 +742,7 @@ export function hitSourceMarker(
       }
       continue;
     }
-    if (marker.road) {
+    if (marker.road || marker.glassBody) {
       continue;
     }
     if (marker.glassLens || marker.emitterBar) {
@@ -716,7 +790,11 @@ export function hitSourceMarker(
         sin = Math.sin(plate.rotation);
       const u = Math.abs(x * cos + y * sin),
         v = Math.abs(-x * sin + y * cos);
-      const radius = marker.radiator?.cornerRadius ?? marker.boundWall?.cornerRadius ?? 0;
+      const radius =
+        marker.metalPlate?.cornerRadius ??
+        marker.radiator?.cornerRadius ??
+        marker.boundWall?.cornerRadius ??
+        0;
       const inside = radius
         ? Math.hypot(Math.max(0, u - plate.halfWidth + radius), Math.max(0, v - plate.halfHeight + radius)) <=
           radius
@@ -735,8 +813,9 @@ export function hitSourceMarker(
         continue;
       }
     }
-    if (marker.solar) {
-      if (distance <= marker.solar.radius ** 2) {
+    const body = marker.solar?.radius ?? marker.cloud;
+    if (body !== undefined) {
+      if (distance <= body ** 2) {
         hitSkin = true;
         topPainted = marker.id;
       }

@@ -6,7 +6,7 @@ import type { FieldGroupDefinition, ScalarFieldObject } from '../model/field-doc
 import { sliceRateOf } from '../model/field-document';
 import { applyFieldEdits, type FieldEditOperation } from '../model/field-edits';
 import { createFieldScene, figureEightScale, type FieldSceneId } from '../model/field-scenes';
-import { gravityOrbitPlan } from '../model/gravity-orbit';
+import { dropPlanet, gravityOrbitPlan, sandboxSystem } from '../model/gravity-orbit';
 import { scalarObjectDefaults } from '../model/scalar-document';
 import { advanceSpatialState, createSpatialState, type SpatialRuntimeState } from '../runtime/spatial-state';
 
@@ -287,4 +287,30 @@ test('a mass added beside the Sandbox star and thrown sideways orbits it for a v
     expect(widest, `speed ${speed}`).toBeLessThan(0.45);
     expect(Math.abs(turn), `speed ${speed}`).toBeGreaterThan(2 * Math.PI);
   }
+});
+
+test('a click beside the Sandbox star drops a planet on a round orbit, and none inside the star', () => {
+  let { document } = createFieldScene('gravity-sandbox');
+  const drop = (at: { x: number; y: number }, id: string) => {
+    const system = sandboxSystem(document.root)!,
+      operations = dropPlanet(document.root, system, at, id);
+    if (operations.length) {
+      ({ document } = applyFieldEdits(document, operations));
+    }
+    return operations.length > 0;
+  };
+  expect(drop({ x: 0.51, y: 0.5 }, 'inside')).toBe(false);
+  expect(drop({ x: 0.8, y: 0.5 }, 'planet')).toBe(true);
+  let state = createSpatialState(document.root);
+  while (state.time < 20) {
+    state = advanceSpatialState(document.root, state, 1 / 60, sliceRateOf(document));
+    const { x, y } = state.poses.planet.frame;
+    expect(Math.abs(Math.hypot(x - 0.5, y - 0.5) - 0.3)).toBeLessThan(0.01);
+  }
+  for (let k = 0; k < 14; k++) {
+    drop({ x: 0.5, y: 0.2 + 0.01 * k }, `more-${k}`);
+  }
+  // The star and the newest twelve.
+  expect(sandboxSystem(document.root)!.children).toHaveLength(13);
+  expect(sandboxSystem(document.root)!.children.some(({ id }) => id === 'planet')).toBe(false);
 });

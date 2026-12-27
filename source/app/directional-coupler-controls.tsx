@@ -57,7 +57,7 @@ export function DirectionalCouplerControls({
       ))}
       {(['Through', 'Cross'] as const).map((label, index) => (
         <div key={label} class='explorer-optical-port'>
-          <span>{label}</span>
+          <span>{index === 0 ? 'Upper exit' : 'Lower exit'}</span>
           <output aria-label={label + ' live signal share'}>
             {sample && total && total > 0 ? ((100 * sample.strengths[index]) / total).toFixed(1) + '%' : '—'}
           </output>
