@@ -177,8 +177,9 @@ Wi-Fi, wave patterns, water, and quantum and gravity.
     0.234, R the moon's radius: on the scene's own steps a moon let go at 0.85 of it is in lumps of under 10
     pieces after 10 s and one at 1.15 keeps all 19, for a planet of 1 and of 2 (`source/test/tide.test.ts`).
     Pieces do not collide with the planet and pass behind it. A click starts the moon there. Two galaxies adds
-    equal-mass cores on an offset, slightly hyperbolic pass; the two source rings span 0.08–0.15 world units,
-    inherit each core's velocity, and live 25 s so their 2 s trails cross the encounter. Tests
+    equal-mass cores that pass close by and stay bound, so they meet again every 15 s or so; their motion box
+    is 8 wide, or a wall no one sees would throw them back in space; the two source rings span 0.08–0.15 world
+    units, inherit each core's velocity, and live 25 s so their 2 s trails cross the encounter. Tests
     (`source/test/gravity-scenes.test.ts`, each over a 120 s visit on the real step): the figure-eight returns
     within 0.0074 world of its start after every lap (bound 0.02, also at 60 slices a second); the binary
     keeps its energy within 1e-4 and its separation within 0.156 to 0.364; Trojans hold 60° and the swinging

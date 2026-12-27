@@ -184,6 +184,9 @@ test('Two galaxies loads moving cores, source-frame rings, and a real pass', () 
   expect(start['galaxy-a'].vx).toBeCloseTo(-start['galaxy-b'].vx, 12);
   expect(start['galaxy-a'].mass).toBe(1);
   expect(start['galaxy-b'].mass).toBe(1);
+  // A bounce off a wall would change how they turn about the middle.
+  const turn = (bodies: Record<string, Pose>) =>
+    Object.values(bodies).reduce((sum, { x, y, vx, vy }) => sum + (x - 0.5) * vy - (y - 0.5) * vx, 0);
   let closest = Infinity;
   const end = scene.run(5, (bodies) => {
     closest = Math.min(
@@ -197,6 +200,10 @@ test('Two galaxies loads moving cores, source-frame rings, and a real pass', () 
   );
   expect(closest).toBeLessThan(0.1);
   expect(finalDistance).toBeGreaterThan(closest * 2);
+  const later = scene.run(40, (bodies) => {
+    expect(Math.max(...Object.values(bodies).map(({ x }) => Math.abs(x - 0.5)))).toBeLessThan(0.65);
+  });
+  expect(turn(later)).toBeCloseTo(turn(start), 6);
 });
 
 test('Trojans keep to their Lagrange points 60° from the planet, and the swinging ones circle them, for a visit', () => {

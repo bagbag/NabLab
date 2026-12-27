@@ -5697,7 +5697,11 @@ function gravityRecipe(
   bodies: readonly Body[],
   depth: number,
   ribbons: NonNullable<NonNullable<LookPatch['layers']>['ribbons']>,
-  options: Readonly<{ motionSettings?: Partial<MotionSettings>; look?: LookPatch }> = {},
+  options: Readonly<{
+    motionSettings?: Partial<MotionSettings>;
+    look?: LookPatch;
+    domain?: FieldObjectDefinition['domain'];
+  }> = {},
 ): FieldScene {
   const system: FieldGroupDefinition = {
     ...group(
@@ -5705,6 +5709,7 @@ function gravityRecipe(
       name,
       bodies.map((body) => ({
         ...gravityBodyField(body),
+        ...(options.domain && { domain: options.domain }),
         ...(id === 'gravity-solar-system' && {
           appearance: body.id === 'sun' ? 'gravity-star' : 'gravity-planet',
         }),
@@ -5822,8 +5827,8 @@ export function createGravityScene(id: GravitySceneId, seed = 17): FieldScene {
       });
     }
     case 'gravity-two-galaxies':
-      // A slightly hyperbolic, offset pass: two mass-one cores draw their own ring stars in, then pull a bridge and
-      // tails through one another. Each core starts at about the parabolic speed for the initial separation.
+      // Two mass-one cores with their own rings of stars pass close by and pull a bridge and tails out of one another.
+      // They stay bound, so they turn back inside the picture and meet again about every 15 s.
       return gravityRecipe(
         id,
         seed,
@@ -5833,8 +5838,8 @@ export function createGravityScene(id: GravitySceneId, seed = 17): FieldScene {
             id: 'galaxy-a',
             name: 'Galaxy A core',
             x: 0.22,
-            y: 0.42,
-            vx: 0.19,
+            y: 0.39,
+            vx: 0.13,
             vy: 0,
             mass: 1,
             core: 0.02,
@@ -5844,8 +5849,8 @@ export function createGravityScene(id: GravitySceneId, seed = 17): FieldScene {
             id: 'galaxy-b',
             name: 'Galaxy B core',
             x: 0.78,
-            y: 0.58,
-            vx: -0.19,
+            y: 0.61,
+            vx: -0.13,
             vy: 0,
             mass: 1,
             core: 0.02,
@@ -5863,6 +5868,8 @@ export function createGravityScene(id: GravitySceneId, seed = 17): FieldScene {
           tail: 120,
           opacity: 0.35,
         },
+        // Heavier or lighter ones fly farther than the picture is wide: no wall near it throws them back.
+        { domain: { x: 0.5, y: 0.5, size: 8, rotation: 0 } },
       );
     case 'gravity-tidal-breakup':
       return createTidalScene(id, seed);
@@ -6392,16 +6399,16 @@ function createBuiltScene(
     [],
     look,
   );
-  // As large as the panels leave room for.
-  const zoom = {
-    'bridge-trucks': 1.85,
-    'fridge-cycle': 1.7,
-    'city-collapse': 1.5,
-    'city-ground': 1.5,
-    'sand-chains': 1.5,
-    'glass-tension': 2.15,
+  // As large as the panels leave room for, and clear of the card.
+  const camera = {
+    'bridge-trucks': { x: 0.48, y: 0.545, zoom: 2.4 },
+    'fridge-cycle': { x: 0.5, y: 0.5, zoom: 1.7 },
+    'city-collapse': { x: 0.5, y: 0.5, zoom: 1.5 },
+    'city-ground': { x: 0.43, y: 0.59, zoom: 1.75 },
+    'sand-chains': { x: 0.5, y: 0.5, zoom: 1.5 },
+    'glass-tension': { x: 0.5, y: 0.5, zoom: 2.15 },
   }[id];
-  return { ...scene, workspace: { ...scene.workspace, camera: { x: 0.5, y: 0.5, zoom } } };
+  return { ...scene, workspace: { ...scene.workspace, camera } };
 }
 
 /** A magnet table (model/magnet-scenes.ts), which draws itself. */

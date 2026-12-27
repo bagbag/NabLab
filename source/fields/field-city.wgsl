@@ -152,9 +152,12 @@ fn earth(place: vec2f, deep: f32) -> vec3f {
     c *= mix(1.0, 0.35, smoothstep(1.0, 11.0, deep));
     return vec4f(light_of(ground_seen(c, in.world) + 0.25 * glow(in.world) * exp(-deep)), 1.0);
   }
-  if (in.world.y < view.street && (in.world.x < view.gas.z || in.world.x > view.gas.w)) {
-    // The soil goes on past its last grains.
-    return vec4f(light_of(earth(in.world, view.street - in.world.y) * mix(1.0, 0.62, smoothstep(0.0, 11.0, view.street - in.world.y))), 1.0);
+  if (in.world.y < view.street) {
+    // The soil goes on past its last grains, and in the shade behind a cellar or a hole.
+    let deep = view.street - in.world.y;
+    let past = in.world.x < view.gas.z || in.world.x > view.gas.w;
+    let c = earth(in.world, deep) * mix(1.0, 0.62, smoothstep(0.0, 11.0, deep));
+    return vec4f(light_of(select(ground_seen(0.4 * c, in.world) + 0.25 * glow(in.world), c, past)), 1.0);
   }
   let over = in.world - vec2f(0.0, view.street);
   var c = sky(over);
@@ -167,8 +170,6 @@ fn earth(place: vec2f, deep: f32) -> vec3f {
   }
   c = mix(c, mix(vec3f(0.36, 0.26, 0.32), vec3f(0.62, 0.40, 0.33), exp(-max(over.y, 0.0) / 12.0)), 0.75 * back);
   c = mix(c, mix(vec3f(0.20, 0.17, 0.25), vec3f(0.42, 0.29, 0.29), exp(-max(over.y, 0.0) / 9.0)), 0.8 * front);
-  // Down in a hole the last light goes.
-  c *= mix(1.0, 0.45, smoothstep(0.0, 4.0, -over.y));
   return vec4f(light_of(ground_seen(c, in.world) + glow(in.world)), 1.0);
 }
 
