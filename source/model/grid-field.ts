@@ -1463,7 +1463,7 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       // on soil shakes by the waves of a fault under it.
       { key: 'tool', label: 'Wreck it with', min: 0, max: 3, initial: 0, integer: true, step: 1 },
       // How strong a charge or the shaking is, and how heavy the ball or a stone.
-      { key: 'strength', label: 'Size of charge, ball, stone or shaking', min: 0.25, max: 4, initial: 1 },
+      { key: 'strength', label: 'Size of charge, ball, stone or shaking', min: 0.25, max: 16, initial: 1 },
       // What stands there, in the order of `cityStreets` (model/city-block.ts).
       { key: 'street', label: 'Street', min: 0, max: 6, initial: 0, integer: true, step: 1 },
       // What the houses stand on: 0 a fixed floor, or soil with streets of its own: 1 loose, 2 firm, 3 soft, 4 stiff.
@@ -1518,7 +1518,7 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       { key: 'tool', label: 'Wreck it with', min: 0, max: 1, initial: 0, integer: true, step: 1 },
       { key: 'strength', label: 'Size of charge or ball', min: 0.35, max: 1.4, initial: 1 },
       // The house's seconds per scene second.
-      { key: 'pace', label: 'Speed of time', min: 0.05, max: 1, initial: 0.6 },
+      { key: 'pace', label: 'Speed of time', min: 0.05, max: 1, initial: 1 },
       // 0 hides nothing behind dust and smoke; what breaks and falls stays the same.
       { key: 'dust', label: 'Dust', min: 0, max: 1, initial: 1, integer: true, step: 1 },
     ],

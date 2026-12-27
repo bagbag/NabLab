@@ -1494,6 +1494,8 @@ value. There is no registry, plugin or general framework.
     but each other, push what they hit and leak out through cracks. A pressure pulse as in the air left two
     craters with a mound between them. Its fire is drawn on that gas and does not reach the air's; the pulse
     of a charge in the air moves only the soil's top metre.
+  - A charge's size goes up to 16, those of the ball, the stone and the shaking to 4: a heavier ball fills the
+    street, and a size of 4 shakes harder than any real earthquake.
   - It is heard from 115 m in front (`runtime/city-sounds.ts`). A charge is a blast (`model/blast-sound.ts`),
     muffled in a house and only a deep thump in the ground. For the rest the solver keeps two running totals
     by quarter of the street (20 m, or 63 m of the whole city) and kind of piece: joints broken, and energy
@@ -1688,6 +1690,8 @@ value. There is no registry, plugin or general framework.
     `source/test/building-sound.test.ts`. A ball has no bang, only what it breaks and what lands. What hits a
     car or a neighbour is not told apart.
   - Once all is slower than 3 cm/s and 20 s have passed, nothing is worked out until the next charge.
+  - It starts in real time: at a pace of 0.6 things fall as if gravity were 0.36 of ours (the pace squared),
+    and with the slow motion of a busy chip on top it looked like the moon, where it is 0.17.
   - Scene (`model/building-scene.ts`): `building-fall`. Tests: `source/test/browser/building-grid.test.ts`
     (stands still, sways and calms; falls without energy from nowhere, lies nearly still after 20 s, not in
     the ground; Replay; small charges add up; nothing ends inside a neighbour; a ball hits where the click was

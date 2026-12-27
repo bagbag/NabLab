@@ -797,6 +797,25 @@ test('a charge in the ground leaves its deepest crater from the middle of the so
   expect(holes[1]).toBeGreaterThan(1.15 * Math.max(holes[0], holes[2]));
 }, 120_000);
 
+test('the strongest charge brings down more than one of size 4 and throws nothing beyond reason', async () => {
+  for (const buried of [false, true]) {
+    const left: number[] = [];
+    for (const strength of [4, 16]) {
+      const block = buried ? soilStreet(1, soils[1]) : cityBlock(1, 0),
+        { run, adapter, standing } = await open(block, { strength });
+      await run(0.02);
+      chargeAt(adapter, 45, buried ? soilDepth - 3 : 2);
+      const pieces = await run(1);
+      expect(pieces.every(({ x, y, speed }) => Number.isFinite(x + y) && speed < 400)).toBe(true);
+      await run(4);
+      left.push((await standing()).all);
+      city!.dispose();
+      context.dispose();
+    }
+    expect(left[1]).toBeLessThan(left[0]);
+  }
+}, 120_000);
+
 test('what a charge breaks loose flies away from it and is not sucked back', async () => {
   const { run, adapter } = await open(buildCity([glassTower(56.5)])),
     from = 54.75;
