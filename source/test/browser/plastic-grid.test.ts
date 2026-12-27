@@ -124,8 +124,9 @@ test('a pressed disc carries the known load in its middle, and is not pulled', a
   await lab.frames(1);
   const { thickness } = node.grid.params,
     across = 2 * 0.232 * plasticView.width,
-    known = (8 * lab.force()) / (Math.PI * across * thickness),
-    middle = await lab.stress(0.5, 0.365);
+    middle = await lab.stress(0.5, 0.365),
+    // The force is read back a moment after its frame.
+    known = (8 * lab.force()) / (Math.PI * across * thickness);
   expect(lab.force()).toBeGreaterThan(1);
   expect(middle / known).toBeGreaterThan(0.95);
   expect(middle / known).toBeLessThan(1.05);

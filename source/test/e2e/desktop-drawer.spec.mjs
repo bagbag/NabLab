@@ -952,7 +952,18 @@ test('Droplets Show presets preview the live field and commit on activation', as
   await openPanel(page, 'Look');
   const look = page.getByRole('tabpanel', { name: 'Look', exact: true });
   clip = await freeStage(page);
-  const lookBaseline = await picture();
+  // The view moves aside for the panel first.
+  let lookBaseline;
+  await expect
+    .poll(
+      async () => {
+        const before = lookBaseline;
+        lookBaseline = await picture();
+        return before?.equals(lookBaseline) ?? false;
+      },
+      { intervals: [300] },
+    )
+    .toBe(true);
   const lookHeatmap = showPreset(look, 'Heatmap');
   await lookHeatmap.hover();
   await expect.poll(async () => (await picture()).equals(lookBaseline)).toBe(false);
