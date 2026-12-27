@@ -7,46 +7,68 @@ The project is evergreen: only the current shape exists. Write no migrations, ba
 readers, version shims or old-format fixtures. When a saved shape (recipe, link, stored state) changes, the
 old shape is refused or dropped, never converted. Remove existing migration code when you touch it.
 
-Run browser tests and probes only through `pnpm test:browser` or `pnpm test:e2e` (queued across sessions;
-README "Build and test"); never remove `/tmp/fx-browser-run.lock.d`, its queue or `/tmp/fx-gpu-lock` by hand.
-Tests and probes always run headless; never open a visible browser window.
+## Packages
 
-Up to two browser runs go at once, for all sessions. Give `--alone` to every run that measures time or frame
-rate, since only its numbers count, and to the full suites: one run of tests fills the GPU, so several take as
-long and time out (three: 54 s together against 59 s in turn, 2026-12-26). Pictures and checks go without it,
-apart from speed. A probe's Playwright config takes its port from `FX_BROWSER_PORT`, or it runs alone.
+Work reaches `main` in packages of 3 to 5 finished changes. One session combines them:
 
-Most queue time went to probes, not tests (445 of 520 minutes in 8 hours, 2026-12-26), so:
+1. Freeze the package once 3 to 5 changes are ready. What comes later goes into the next one; a finished
+   change never waits for an unfinished one.
+2. Check it against the version before it (below) and run the full unit, browser and e2e suites once.
+3. Fix what fails, rerun only that, and land.
 
-- **Speed is measured once, by whoever combines the changes:** one `--alone` run over all affected scenes.
-  While building, measure only when speed is the task or the change could plainly cost a lot.
-- **Pictures share a run:** open the scenes in up to three pages at the same time, and wait only until the
-  picture shows what you need. Never one run per scene or per try. Read the scene's clock (`t` at the bottom),
-  not the time on the wall: a busy GPU slows the scene. Keep the frame limit on, since a run without it takes
-  the whole GPU. Look at drafts at 1440×900; only the final pictures need 2560×1440 (2×).
-- **At most six jobs that need the browser at once,** and what the user waits for goes first. A finished fix
-  goes into the next version without waiting for the others.
-- **Check without a browser what needs none:** models, layouts and numbers belong in unit tests or a script.
+## While building
 
-Everyone waits for the one queue, so keep runs short. While working, run only the test files your change can
-affect, and have one run queued at a time. A probe holds a slot for at most about 3 minutes: check a few
-representative scenes, and split a sweep over all scenes into several runs. The full browser and e2e suites
-run once, when the change is combined with `main`; compare with the latest results from `main` instead of
-running the old version again, and rerun there only what fails.
+- Run only the test files your change can affect. The full suites belong to whoever combines the package.
+- Check models, layouts and numbers in unit tests or a script, without a browser.
+- Keep a unit test file under about 10 seconds, since everyone runs it: share worked-out states between tests
+  and simulate no longer than the rule needs.
+- When a test fails that your change cannot affect, run it once without your change or alone. If it fails
+  there too, or passes alone, name it in your report and go on.
+- Measure no speed. Remove plainly unnecessary work when you see it in the code.
 
-## Check every change against the version before it
+## Browser runs
 
-Nothing built or refactored lands on `main` before these hold (user, 2026-12-26):
+Everyone waits for one queue, and most of its time went to probes, not tests (445 of 520 minutes, 2026-12-26).
+
+- Run browser tests and probes only through `pnpm test:browser` or `pnpm test:e2e` (README "Build and test").
+  Never remove `/tmp/fx-browser-run.lock.d`, its queue or `/tmp/fx-gpu-lock` by hand.
+- Run headless. Never open a visible browser window.
+- Two runs go at once, for all sessions. Give `--alone` to the full suites and to every run that measures time
+  or frame rate, and to nothing else. A probe's Playwright config takes its port from `FX_BROWSER_PORT`, or it
+  runs alone.
+- Have one run queued at a time, and at most six jobs that need the browser across all workers. What the user
+  waits for goes first.
+- A probe holds a slot for at most about 3 minutes. Open its scenes in up to three pages at once instead of
+  one run per scene or per try, and split a sweep over all scenes into several runs.
+- Wait only until the picture shows what you need, by the scene's clock (`t` at the bottom): a busy GPU slows
+  the scene. Keep the frame limit on.
+- Take drafts at 1440×900 and only the final pictures at 2560×1440 (2×).
+
+## Check every package against the version before it
+
+Nothing lands on `main` before these hold:
 
 - **Features:** every control, tool, key, scene and setting still works or has a named new place. List what
   moved.
-- **Speed:** measure the affected scenes before and after on the same setup: 5120×2880 canvas, frame limit
-  off, GPU otherwise idle. Playwright's `deviceScaleFactor` leaves the field canvas at 2560×1440: start
-  Chromium with `--force-device-scale-factor=2 --window-size=2560,1440` and `viewport: null`, and log the
-  field canvas's width. Fix a slowdown, or show the user what it buys and let them decide. Note the power mode
-  with every number (`pmset -g | grep powermode`; 1 is low power, which slows the GPU) and compare only
-  numbers taken in the same mode. Never change the mode yourself.
+- **First minute:** open each new or changed scene and do what its card says first, with the starting values.
+  The first click must show clearly what the scene is about.
 - **Picture:** compare screenshots of the affected scenes, closed and in use, at 2560×1440 (2×) and 1440×900.
-  Look at them; a passing test does not show that it looks good.
+  Look at each one large; an overview of small pictures hides faults, and a passing test does not show that it
+  looks good.
 - **Physics:** a changed solver or grid size keeps its known results.
 - **Tests:** type check, lint, unit, browser and e2e show no failure that the version before did not have.
+  Compare with the latest results from `main` instead of running the old version again.
+
+## Speed
+
+Speed is measured once, at the very end, when all planned work is built: one `--alone` run over the affected
+scenes by the session that combines, before the user tests it. The aim at 5120 pixels wide is at least 120
+frames per second in high power mode and 50 in low power mode. Fix a scene below it, or show the user what the
+speed buys and let them decide.
+
+- Use a 5120×2880 canvas with the frame limit off and the GPU otherwise idle. Playwright's `deviceScaleFactor`
+  leaves the field canvas at 2560×1440: start Chromium with
+  `--force-device-scale-factor=2 --window-size=2560,1440` and `viewport: null`, and log the field canvas's
+  width.
+- Note the power mode with every number (`pmset -g | grep powermode`; 1 is low power) and compare only numbers
+  taken in the same mode. Never change the mode yourself.
