@@ -118,8 +118,8 @@ const near = 12,
   burning = 3,
   /** What the read takes of the tally: a runaway and what stands of each building. The body held comes behind it. */
   readBytes = 4 * (1 + cityMost),
-  /** Where the tally keeps what is heard, behind the bodies and the word of the air, and how long that is. */
-  heardFrom = readBytes + 12 * cityBodies + 4,
+  /** Where the tally keeps what is heard, behind the bodies and the two words of the air, and how long that is. */
+  heardFrom = readBytes + 12 * cityBodies + 8,
   heardBytes = 4 * 2 * cityKinds.length * cityQuarters;
 /** Then a word of each building's sleep (`words_of` in fields/city.wgsl), and which groups of 64 pieces are worked on. */
 export const citySleepFrom = heardFrom + heardBytes;
@@ -520,7 +520,7 @@ export async function createCityAdapter(
       stirred: own(gpu.createBuffer({ size: stirred * dust[0] * dust[1], usage: 0x80 | 0x08 })),
       tally: own(gpu.createBuffer({ size: rockTopAt + rockTopBytes, usage: 0x80 | 0x08 | 0x04 })),
     },
-    staging = own(gpu.createBuffer({ size: readBytes + 32 + heardBytes, usage: 0x01 | 0x08 })),
+    staging = own(gpu.createBuffer({ size: readBytes + 36 + heardBytes, usage: 0x01 | 0x08 })),
     airParams = own(gpu.createBuffer({ size: 32 + 16 * burning, usage: 0x40 | 0x08 })),
     press = own(gpu.createBuffer({ size: 8 * dust[0] * dust[1], usage: 0x80 | 0x08 })),
     // The air and its next state, then where fallen pieces lie.
@@ -1124,7 +1124,7 @@ export async function createCityAdapter(
       if (check) {
         encoder.copyBufferToBuffer(uniforms.tally, 0, staging, 0, readBytes);
         encoder.copyBufferToBuffer(state.pieces, 32 * (state.block.count + active), staging, readBytes, 32);
-        encoder.copyBufferToBuffer(uniforms.tally, heardFrom, staging, readBytes + 32, heardBytes);
+        encoder.copyBufferToBuffer(uniforms.tally, heardFrom - 4, staging, readBytes + 32, 4 + heardBytes);
       }
       context.submit(encoder);
       if (check) {
@@ -1148,7 +1148,8 @@ export async function createCityAdapter(
             if (issued !== restarts) {
               return;
             }
-            heard = { at: shown, totals: new Uint32Array(read, readBytes + 32) };
+            heard = { at: shown, totals: new Uint32Array(read, readBytes + 36) };
+            wind.heed(new Float32Array(read, readBytes + 32, 1)[0], at);
             // What leans out of its place and swings back into it does not stand up again.
             const each = buildings.map(({ count }, b) => Math.min(standing.each[b] ?? 1, still[b] / count));
             standing = {

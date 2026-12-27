@@ -39,8 +39,9 @@ struct Touch { other: u32, slide: f32, roll: f32, glue: f32, }
 @group(0) @binding(7) var<storage, read_write> bins: array<atomic<u32>>;
 @group(0) @binding(8) var<storage, read_write> stirred: array<atomic<i32>>;
 // Whether a piece ran away, then the pieces of each building still in place, then what pushes and turns each body, then
-// how long the last slice of the air was, then what is heard: by quarters of the street and by kinds the joints that
-// broke and the energy that landed. Those two run on until Restart. Then how the houses sleep, and last how the top of the rock moves (city-rock.wgsl).
+// how long the last slice of the air was and what ran fastest in it, then what is heard: by quarters of the street and by
+// kinds the joints that broke and the energy that landed. Those two run on until Restart. Then how the houses sleep, and
+// last how the top of the rock moves (city-rock.wgsl).
 @group(0) @binding(9) var<storage, read_write> tally: array<atomic<u32>>;
 @group(0) @binding(10) var air: texture_2d<f32>; // city-air.wgsl
 
@@ -121,7 +122,8 @@ fn roused(p: Piece) -> bool {
   }
   if (city.ball.w == 0.0) { return false; }
   let at = place(p);
-  return pressed(at) > PRESSES || (COVER[kind(p)] < 1.0 && along_the_front(at) > PRESSES);
+  // Along the fronts it only breaks panes and thin walls, so it wakes where it may: the weakest panes hold 0.35 of that.
+  return pressed(at) > PRESSES || along_the_front(at) * (1.0 - COVER[kind(p)]) > 0.3 * ACROSS * PULL[kind(p)];
 }
 // Of the groups of 64 pieces those that are worked on in a slice, listed behind the words of the houses. `worked` counts them
 // for the dispatches: two groups of joints, then one of pieces, for each.

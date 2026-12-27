@@ -22,12 +22,12 @@ const burst = { radius: 1, density: 0.01, pressure: 60 };
 /** City slices from one look at the walls to the next. */
 const wallsEvery = 2;
 /**
- * Steps of the gas in a city slice while a charge bursts, for so many city seconds, and the fastest that the wind and the
- * sound along both axes together get after that, in m/s: then it takes no more steps than they need.
+ * Steps of the gas in a city slice at most, as a charge bursts. Once the GPU has told how fast the wind and the sound along
+ * both axes together run, it takes as many as that needs, with this much to spare: fewer than one where slices are short.
  */
 const burstSteps = 3,
-  burstSeconds = 0.25,
-  blown = 1250;
+  leastSteps = 0.5,
+  spare = 1.05;
 /** Seconds that fog takes to form and to vanish, as in Blast wave (runtime/field-air.ts). */
 const fogSeconds = 0.015;
 /** City seconds after which the air counts as at rest again. */
@@ -43,8 +43,10 @@ export const cityAirConstantsWgsl = [
   `const AIR_LEAVES = 0.08;`,
   `const AIR_FASTEST = 600.0;`,
   `const AIR_DENSITY = ${rest.density};`,
-  // The word behind the bodies' in the tally: how much of its time the gas's last step took.
+  // The words behind the bodies' in the tally: how much of its time the gas's last step took, and the fastest signal in it
+  // in m/s, 0 where that is slow enough for the longest step.
   `const AIR_PACE = ${1 + cityMost + 3 * cityBodies}u;`,
+  'const AIR_FASTEST_SEEN = AIR_PACE + 1u;',
 ].join('\n');
 
 const kernels = ['air_pace', 'air_step', 'air_cover', 'air_walls', 'air_charge', 'air_look'] as const;
@@ -166,8 +168,12 @@ export function createCityAir(
     until = -1,
     waiting: Readonly<{ x: number; y: number; strength: number }>[] = [],
     due = false,
-    calmSteps = 1,
+    /** A slice of the city in cells of the air per m/s. */
+    courant = 0,
+    /** Steps of the gas in a slice on average, and how much of the next one is due. */
     steps = 1,
+    owed = 0,
+    fastest: number | undefined,
     since = 0,
     holeUntil = 0,
     bound: Readonly<{ group: GPUBindGroup; count: number; split: 1 | 2; deep: number }>;
@@ -188,14 +194,20 @@ export function createCityAir(
       };
       const bytes = new ArrayBuffer(64);
       new Uint32Array(bytes).set(cells);
-      new Float32Array(bytes).set([slice / cell, rest.density, rest.pressure, 1], 4);
+      new Float32Array(bytes).set([slice / cell / leastSteps, rest.density, rest.pressure, 1], 4);
       gpu.queue.writeBuffer(gasParams, 0, bytes);
-      calmSteps = Math.ceil((slice * blown) / cell - 0.01);
+      courant = slice / cell;
     },
     /** For another start: no charge waits or blows any more. */
     forget() {
       waiting = [];
       until = -1;
+    },
+    /** The fastest signal in it, as read at `time`. */
+    heed(signal: number, time: number) {
+      if (time > since) {
+        fastest = signal;
+      }
     },
     /** Puts what the street and the picture see of it to rest. */
     still(encoder: GPUCommandEncoder) {
@@ -227,15 +239,19 @@ export function createCityAir(
         gpu.queue.writeBuffer(params, 0, bytes);
         until = time + airSeconds;
         since = time;
+        fastest = undefined;
         holeUntil = time + 0.03;
       } else if (time > holeUntil) {
         gpu.queue.writeBuffer(params, 24, new Float32Array([0]));
       }
-      steps = time - since < burstSeconds ? burstSteps : calmSteps;
+      steps =
+        fastest === undefined
+          ? burstSteps
+          : Math.max(leastSteps, Math.min(burstSteps, spare * courant * fastest));
       gpu.queue.writeBuffer(
         params,
         32,
-        new Float32Array([Math.min(1, (until - time) / 0.3), bound.deep, steps]),
+        new Float32Array([Math.min(1, (until - time) / 0.3), bound.deep, courant / steps]),
       );
     },
     /** Once a frame, for the drawing: `seconds` since the last one, in air this humid. */
@@ -261,7 +277,7 @@ export function createCityAir(
         go('air_charge', [gasGroups[now], showGroup]);
         due = false;
       }
-      for (let k = 0; k < steps; k++) {
+      for (owed += steps; owed >= 1; owed--) {
         go('air_pace', [gasGroups[now], showGroup], 1, 1);
         go('air_step', [gasGroups[now], showGroup]);
         now = 1 - now;

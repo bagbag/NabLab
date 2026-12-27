@@ -177,10 +177,13 @@ fn gd_sane(u: vec4f) -> bool {
 
 // Tells the next slice of a cell whose signals outrun the authored bound.
 fn gd_watch(u: vec4f) {
+  let told = gd_signals(u);
+  if (told > 0u) { atomicMax(&haste[0], told); }
+}
+// The bits of its signals where they outrun the bound, else 0.
+fn gd_signals(u: vec4f) -> u32 {
   let signals = (abs(u.y) + abs(u.z)) / u.x + 2.0 * gd_sound(u);
-  if (signals * gas.a.x > GD_COURANT) {
-    atomicMax(&haste[0], bitcast<u32>(signals));
-  }
+  return select(0u, bitcast<u32>(signals), signals * gas.a.x > GD_COURANT);
 }
 
 // How long the slice is that follows: dt/h as authored, or shorter while something outruns the bound. The gas then falls a
@@ -224,6 +227,12 @@ const GD_NEAR = 12u;
 var<workgroup> gd_near: array<vec4f, 144>;
 // Whether anything happens in the group: gas that is the same all over it stays as it is.
 var<workgroup> gd_busy: atomic<u32>;
+// The fastest signals in the group, so that not all its cells wait for the one word they are told in.
+var<workgroup> gd_fast: atomic<u32>;
+fn gd_tell() {
+  let told = atomicLoad(&gd_fast);
+  if (told > 0u) { atomicMax(&haste[0], told); }
+}
 
 // The same for the cell c at `near` in the group's cells.
 fn gd_next(c: vec2i, near: u32, d: vec2i, own: vec4f) -> vec4f {
@@ -371,8 +380,11 @@ fn gas_step(
   @builtin(local_invocation_index) local: u32,
 ) {
   gd_slice(id, group, local);
+  workgroupBarrier();
+  if (local == 0u) { gd_tell(); }
 }
 
+// Its caller tells the fastest signals behind a barrier (gd_tell).
 fn gd_slice(id: vec3u, group: vec3u, local: u32) {
   for (var k = local; k < GD_NEAR * GD_NEAR; k += 64u) {
     let c = 8 * vec2i(group.xy) + vec2i(vec2u(k % GD_NEAR, k / GD_NEAR)) - 2;
@@ -444,14 +456,14 @@ fn gd_slice(id: vec3u, group: vec3u, local: u32) {
       next.w -= gas.cooling * max(excess, 0.0) / (GD_GAMMA - 1.0);
     }
     if (gd_sane(next)) {
-      gd_watch(next);
+      atomicMax(&gd_fast, gd_signals(next));
       if (busy && gas.keeps > 0.5) {
         atomicMax(&haste[2u + index], bitcast<u32>(gd_pressure(next)));
       }
     } else if (gd_sane(own)) {
       // A shock born within the slice outran it. The cell waits, and the next slice is half as long.
       next = own;
-      atomicMax(&haste[0], bitcast<u32>(2.0 * GD_COURANT / pace));
+      atomicMax(&gd_fast, bitcast<u32>(2.0 * GD_COURANT / pace));
     } else {
       atomicOr(&status, 1u);
     }

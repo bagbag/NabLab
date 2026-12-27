@@ -8,7 +8,7 @@ struct Street {
   count: u32,
   fade: f32, // of the picture as the air comes to rest
   deep: f32, // how much soil the street lies on
-  steps: f32, // of the gas in a slice of the city
+  step: f32, // of the gas: dt/h as it wants it
   humidity: f32,
   settles: f32, // the share of the way to its balance that fog goes in this frame
 }
@@ -67,7 +67,6 @@ fn air_walls(@builtin(global_invocation_id) id: vec3u) {
 }
 
 fn air_put(index: u32, u: vec4f) {
-  gd_watch(u);
   for (var k = 0u; k < 4u; k++) { current[4u * index + k] = u[k]; }
 }
 
@@ -78,7 +77,9 @@ fn air_charge(@builtin(global_invocation_id) id: vec3u) {
   current[awake(id.xy / 8u)] = 2.0;
   if (street.fresh > 0.0) { air_put(index, gd_conserved(gas.a.y, vec2f(0.0), gas.a.z)); }
   if (!gd_is_wall(index) && distance(air_place(id), street.charge.xy) < street.charge.z) {
-    air_put(index, gd_conserved(street.density, vec2f(0.0), street.charge.w));
+    let burst = gd_conserved(street.density, vec2f(0.0), street.charge.w);
+    gd_watch(burst);
+    air_put(index, burst);
   }
 }
 
@@ -88,14 +89,15 @@ fn awake(group: vec2u) -> u32 { return 4u * gd_cells() + group.y * (gas.shape.no
 var<workgroup> wakes: bool;
 var<workgroup> stirs: atomic<u32>;
 
-// How long the next step is: its share of the city's slice, or shorter while something outruns that. The gas then falls a
+// How long the next step is: as asked, or shorter while something outruns that. The gas then falls a
 // moment behind the clock, and pushes for a shorter time.
 @compute @workgroup_size(1)
 fn air_pace() {
-  let own = gas.a.x / street.steps;
-  let step = min(own, GD_COURANT / max(bitcast<f32>(atomicExchange(&haste[0], 0u)), 1e-9));
+  let fastest = atomicExchange(&haste[0], 0u);
+  let step = min(street.step, GD_COURANT / max(bitcast<f32>(fastest), 1e-9));
   atomicStore(&haste[1], bitcast<u32>(step));
-  atomicStore(&tally[AIR_PACE], bitcast<u32>(step / own));
+  atomicStore(&tally[AIR_PACE], bitcast<u32>(step / street.step));
+  atomicStore(&tally[AIR_FASTEST_SEEN], fastest);
 }
 
 @compute @workgroup_size(8, 8)
@@ -118,6 +120,7 @@ fn air_step(
   if (air_spreads(id)) { atomicStore(&stirs, 1u); }
   workgroupBarrier();
   if (local == 0u) {
+    gd_tell();
     let slot = awake(group.xy);
     third[slot] = select(max(current[slot] - 1.0, 0.0), 2.0, atomicLoad(&stirs) == 1u);
   }
@@ -145,9 +148,9 @@ fn air_spreads(id: vec3u) -> bool {
   // slices. It takes in some air, at the same pressure and speed, until sound is no faster there than AIR_FASTEST.
   let thick = min(GD_GAMMA * gd_pressure(u) / (AIR_FASTEST * AIR_FASTEST), 0.4 * gas.a.y);
   if (u.x < thick) { u = gd_conserved(thick, u.yz / u.x, gd_pressure(u)); }
-  // Less than 10 Pa and 3 cm/s is as good as rest.
+  // Less than 200 Pa and 70 cm/s is as good as rest: less wakes no house either.
   let calm = gd_conserved(gas.a.y, vec2f(0.0), gas.a.z);
-  let moves = any(abs(u - calm) > 1e-4 * vec4f(calm.x, vec2f(340.0 * calm.x), calm.w));
+  let moves = any(abs(u - calm) > 2e-3 * vec4f(calm.x, vec2f(340.0 * calm.x), calm.w));
   if (!moves) { u = calm; }
   if (gd_valid(u)) {
     for (var k = 0u; k < 4u; k++) { third[b + k] = u[k]; }
