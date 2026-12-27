@@ -31,7 +31,7 @@ test('a bolt strikes the rod wherever it stands, and Restart clears it', async (
     grid: { ...defaultGridDefinition('growth'), size },
   };
   grid = await createGridAdapter(context, node, 0);
-  const target = context.device.createBuffer({ size: size * size * 6 * 4, usage: ['storage'] });
+  const target = context.device.createBuffer({ size: size * size * 6 * 4, usage: ['storage', 'copy_src'] });
   owned.push(target);
   // The cloud is the top four rows; a rod three cells wide stands on the ground, 40 cells tall.
   const stand = (rod: number) => {
@@ -80,6 +80,18 @@ test('a bolt strikes the rod wherever it stands, and Restart clears it', async (
     expect(grown).toBeGreaterThan(60);
     expect(Math.abs(strike!.x - rod)).toBeLessThanOrEqual(1);
     expect(strike!.y).toBeLessThan(floor);
+    // The first bolt after a Restart flashes twice.
+    const light = [0];
+    for (let k = 0; k < 30; k++) {
+      grid.advance(4 * grid.slice, target.gpu, 0);
+      const staging = context.device.createBuffer({ size: 4, usage: ['copy_dst', 'copy_src'] });
+      owned.push(staging);
+      const encoder = gpu.createCommandEncoder();
+      encoder.copyBufferToBuffer(target.gpu, 4 * (strike!.y * size + strike!.x), staging.gpu, 0, 4);
+      gpu.queue.submit([encoder.finish()]);
+      light.push(new Float32Array(await staging.read(4))[0]);
+    }
+    expect(light.filter((now, k) => k && now > light[k - 1] && !(light[k + 1] > now)).length).toBe(2);
     grid.restart(0);
     grid.advance(0, target.gpu, 0);
     expect(await read()).toEqual({ grown: 0, strike: undefined });

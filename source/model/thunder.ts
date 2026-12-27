@@ -30,6 +30,12 @@ const pulseSeconds = 0.6626 / (0.63 * soundSpeed * Math.sqrt(101325 / strokeEner
 const stretchFrom = 5.6 * Math.sqrt(strokeEnergy / 101325);
 const stretchRate = (1.71 * 0.03 * stretchFrom) / (soundSpeed * pulseSeconds);
 /**
+ * Where the pulses add up they are strong together, and what is loud overtakes what is quiet: near by this makes steep
+ * fronts, the crack. Seconds that a sound of one unit of `thunder` gains; one is about 6 kPa, as by the 3% above, which
+ * gives 0.03 after 120 m.
+ */
+const overtakes = 0.035;
+/**
  * Turbulent air: the speed of sound varies from parcel to parcel, by about 0.3% over 100 m on a windy day and 0.14% over
  * eddies of a metre. Both are from memory, not confirmed: the second after Daigle, Piercy and Embleton, J. Acoust. Soc.
  * Am. 74, 1505, 1983. It takes most of the roughness from the sound. Sound then arrives over many slightly bent ways
@@ -110,6 +116,36 @@ function transform(re: Float64Array, im: Float64Array, sign: 1 | -1): void {
         re[a] += x;
         im[a] += y;
       }
+    }
+  }
+}
+
+/**
+ * Lets each value run ahead by `gain` samples times itself. Where one overtakes another a front is left, by the solution
+ * of Burgers' equation without viscosity for its sum: the most of sum(s) − (t − s)² / 2 gain over all s (Hopf 1950).
+ */
+function steepen(values: Float32Array, gain: number): void {
+  const sums = new Float64Array(values.length + 1);
+  for (let i = 0; i < values.length; i++) {
+    sums[i + 1] = sums[i] + values[i];
+  }
+  const source = values.slice(),
+    reachOf = (from: number, to: number) =>
+      Math.ceil(gain * source.subarray(from, to).reduce((most, value) => Math.max(most, Math.abs(value)), 0)),
+    widest = reachOf(0, source.length);
+  let before = 0;
+  for (let from = 0; from <= values.length; from += block) {
+    const to = Math.min(values.length + 1, from + block),
+      reach = reachOf(Math.max(0, from - widest), to + widest);
+    for (let t = from; t < to; t++) {
+      let most = sums[t];
+      for (let s = Math.max(0, t - reach); s <= Math.min(values.length, t + reach); s++) {
+        most = Math.max(most, sums[s] - (t - s) ** 2 / (2 * gain));
+      }
+      if (t) {
+        values[t - 1] = most - before;
+      }
+      before = most;
     }
   }
 }
@@ -492,6 +528,7 @@ export function thunder(
       pulses(ear, both[k], thinness, detours[bin]);
     });
   }
+  both.forEach((ear) => steepen(ear, overtakes * rate));
   const frequencies = Float64Array.from({ length: block + 1 }, (_, k) => (k * rate) / size);
   const absorption = frequencies.map((frequency) => (-Math.LN10 / 20) * airLoss(frequency));
   const ears = [new Float32Array(total), new Float32Array(total)] as const;
@@ -580,7 +617,7 @@ function crooked(from: Point, to: Point, finest: number, random: () => number): 
   if (long <= finest) {
     return [{ from, to, long }];
   }
-  const kink = (axis: 0 | 1 | 2) => 0.5 * (from[axis] + to[axis]) + 0.35 * long * random();
+  const kink = (axis: 0 | 1 | 2) => 0.5 * (from[axis] + to[axis]) + 0.5 * long * random();
   const middle: Point = [kink(0), kink(1), kink(2)];
   return [...crooked(from, middle, finest, random), ...crooked(middle, to, finest, random)];
 }

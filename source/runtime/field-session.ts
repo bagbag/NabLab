@@ -3313,9 +3313,12 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     frames: ReadonlyMap<string, CompositionFrame>,
   ) => {
     const { mountains, listener } = valleyPlaces(grid, index, frames),
-      storm = grids.get(grid.id)?.storm;
+      { storm, published } = grids.get(grid.id) ?? {};
     storm?.look(mountains, listener);
-    return thunderPicture(grid, storm ?? { strikes: [], since: 0 }, listenerPlace(mountains, listener));
+    return {
+      ...thunderPicture(grid, storm ?? { strikes: [], since: 0 }, listenerPlace(mountains, listener)),
+      state: published,
+    };
   };
   let boomGauge: ReturnType<typeof createBoomGauge> | undefined;
   const blastSounds = createBlastListener(),

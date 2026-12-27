@@ -63,6 +63,8 @@ export type AirPicture = Readonly<{
   shows: AirShows;
   /** Up to 8, whose meaning is the picture's. */
   things: readonly Four[];
+  /** Which published state it shows, where the grid says so: with all else the same, the picture stays. */
+  state?: number;
 }>;
 
 const nothing: Four = [0, 0, 0, 0];

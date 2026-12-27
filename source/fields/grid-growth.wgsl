@@ -295,6 +295,16 @@ fn growth_strand(parent: f32, halfWidth: f32, light: f32) -> f32 {
   return parent + 16.0 * clamp(round(32.0 * halfWidth), 1.0, 31.0) + clamp(light, 0.0, 0.998);
 }
 
+// Seconds since the last stroke, and how strong it was. The struck path often flashes again, twice at most: that and
+// GROWTH_FLASH_FRAMES keep it at three flashes a second. Gentle motion takes one.
+fn growth_stroke(since: f32) -> vec2f {
+  let draw = fract((scalars[GROWTH_ROUND] + 1.0) * vec2f(0.61803, 0.75488));
+  let last = select(floor(3.0 * draw.x), 0.0, ps.b.z > 0.0);
+  let gap = 0.25 + 0.15 * draw.y;
+  let stroke = clamp(floor(since / gap), 0.0, last);
+  return vec2f(since - gap * stroke, select(1.0, 0.75, stroke > 0.0));
+}
+
 // A soft flicker somewhere inside the seed every GROWTH_FLICKER seconds, between the strikes.
 const GROWTH_FLICKER = 1.4;
 fn growth_flicker(id: vec2u, phi: f32) -> f32 {
@@ -320,11 +330,12 @@ fn growth_output(@builtin(global_invocation_id) id: vec3u) {
   let since = (tick - landed) / GROWTH_RATE;
   // All of it fades just before the next growth.
   let left = select(1.0, smoothstep(0.0, 0.5, (landed + ps.b.y - tick) / GROWTH_RATE), landed > 0.0);
-  // One flash: a quick rise, a slow fall and an afterglow. Gentle motion takes a slower and weaker one.
+  // A flash: a quick rise, a slow fall and an afterglow. Gentle motion takes a slower and weaker one.
   let gentle = ps.b.z > 0.0;
   let power = ps.b.x * select(1.0, 0.35, gentle);
   let rise = select(0.03, 0.2, gentle);
-  let flash = select(0.0, power * (1.0 - exp(-since / rise)) * exp(-since / 0.3), landed > 0.0);
+  let stroke = growth_stroke(since);
+  let flash = select(0.0, stroke.y * power * (1.0 - exp(-stroke.x / rise)) * exp(-stroke.x / 0.3), landed > 0.0);
 
   var light = 0.0;
   var age = 0.0;
@@ -336,7 +347,7 @@ fn growth_output(@builtin(global_invocation_id) id: vec3u) {
     if (landed == 0.0) {
       light = growth_strand(parent, 0.17, leader);
     } else if (scalars[3u * n + i] > 0.0) {
-      light = growth_strand(parent, 0.2 + 0.2 * flash, mix(0.35, 1.0, power) * exp(-max(since - 0.3, 0.0) / 1.1) * left);
+      light = growth_strand(parent, 0.2 + 0.2 * flash, mix(0.35, 1.0, power) * exp(-max(stroke.x - 0.3, 0.0) / 1.1) * left);
     } else {
       light = growth_strand(parent, 0.15, max(leader, 0.7 * power) * exp(-since / 0.35) * left);
     }

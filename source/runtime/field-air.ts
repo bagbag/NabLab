@@ -144,8 +144,9 @@ export async function createFieldAir(
   }>;
   let source: Readonly<{ outputs: GPUBuffer; group: GPUBindGroup }> | undefined,
     kept: Kept | undefined,
-    // The view the backdrop was drawn for.
-    drawn = '';
+    // The view the backdrop was drawn for, and what all the rest was.
+    drawn = '',
+    shown = '';
   return {
     prepare(encoder, common, picture, outputs, view) {
       const { x, y, things } = picture,
@@ -220,8 +221,13 @@ export async function createFieldAir(
           behind: before(next.backdrop),
           group: before(airDraw ? next.air : next.backdrop),
         };
-        drawn = '';
+        drawn = shown = '';
       }
+      const all = picture.state === undefined ? '' : JSON.stringify([view, picture]);
+      if (all && all === shown) {
+        return;
+      }
+      shown = all;
       const fill = (target: Texture, pipe: GPURenderPipeline, group: GPUBindGroup) => {
         const pass = encoder.beginRenderPass({
           colorAttachments: [{ view: target.gpu.createView(), loadOp: 'clear', storeOp: 'store' }],

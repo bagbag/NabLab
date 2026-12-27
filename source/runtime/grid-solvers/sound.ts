@@ -2,7 +2,7 @@ import soundWgsl from '../../fields/grid-sound.wgsl?raw';
 import { gridBandCells, type GridDefinition } from '../../model/grid-field';
 import { thunderMetres } from '../../model/thunder-scene';
 import type { GridSolverRecord } from '../grid-webgpu';
-import { strikeRoom } from '../storm-grid';
+import { heardSeconds, strikeRoom } from '../storm-grid';
 import { waveStabilityLimit } from './wave';
 
 export const soundSlice = ({ timeStep, size, params }: GridDefinition) =>
@@ -43,4 +43,5 @@ export const soundSolver: GridSolverRecord = {
   // The storm makes the items (storm-grid.ts).
   poke: () => [],
   pokeItems: strikeRoom,
+  rests: heardSeconds,
 };

@@ -10,7 +10,7 @@ export const shownStrikes = 4;
 export const leaderSeconds = 0.15;
 /** Strikes that may sound at once, and seconds after which the last of one has died away. */
 const heardStrikes = 8;
-const heardSeconds = 40;
+export const heardSeconds = 40;
 /** Bolts kept ready: a series of three to the ground takes nine. */
 const ready = 9;
 
@@ -114,7 +114,7 @@ export function withStorm(grid: GridAdapter): GridAdapter {
       flash = grid.since + leaderSeconds;
     sounds.set(bolts, of);
     strikes = [
-      ...strikes.filter((old) => flash - old.sound.at < heardSeconds).slice(1 - heardStrikes),
+      ...strikes.slice(1 - heardStrikes),
       {
         slot,
         sound: { at: flash, of },
@@ -187,6 +187,9 @@ export function withStorm(grid: GridAdapter): GridAdapter {
         const now = planned.filter((aim) => aim.start <= since);
         planned = planned.filter((aim) => aim.start > since);
         now.forEach(strikeNow);
+        if (strikes.some(({ sound }) => since - sound.at > heardSeconds)) {
+          strikes = strikes.filter(({ sound }) => since - sound.at <= heardSeconds);
+        }
         // One a frame, since each may fill the buffer.
         if (due.length && due[0].at <= since) {
           grid.poke([{ x: 0, y: 0, amplitude: 1, items: due.shift()!.items }], {

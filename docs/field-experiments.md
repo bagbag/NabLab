@@ -900,9 +900,10 @@ value. There is no registry, plugin or general framework.
   - Landing: when a tip reaches the ground, one pass walks the parents back to the seed and marks the struck
     path. After the Pause everything clears and the next growth draws other chances. Restart replays the same
     ones.
-  - Flashes: one per landing, at least 120 drawn frames apart at any scene speed. `prefers-reduced-motion`
-    makes them slower and a third as strong. Between them a soft glow swells somewhere inside the seed every
-    1.4 s; Flash scales both.
+  - Flashes: one to three per landing, the later ones on the struck path only, 0.25 to 0.4 s apart. Landings
+    are at least 120 drawn frames apart at any scene speed, so no second has more than three flashes.
+    `prefers-reduced-motion` takes one, slower and a third as strong. Between landings a soft glow swells
+    somewhere inside the seed every 1.4 s; Flash scales both.
   - Row `growth` (edges reflect): the Poisson row's roles without potentials to set, since the solve reads its
     planes by position. Side leaders 0 lets a single branch leave the seed.
   - Drawing: `strands` on the row publishes one word a node (the neighbour it joins, width and brightness),
@@ -1496,6 +1497,8 @@ value. There is no registry, plugin or general framework.
   - The whole bolt pushes at once with a pulse whose mean is 0. That hides most of the wake that sound has in
     a plane and not in space. Its waves are about 30 m long (11 Hz) on cells of 2 m. A branch pushes by its
     energy. Clouds lie inside the grid, so their fronts start along the whole channel too.
+  - Before the first strike and 40 s after the last one nothing is worked out: no slices, and new outputs and
+    pictures of the air only when something on it moves or the view changes (`rests` in the solver's row).
   - The land is taken at the flash, cliffs included, so a thing dragged during the thunder waits for the next.
     The cliffs are drawn into smooth slopes by `carve` (`model/thunder-scene.ts`), which the shader repeats: a
     slope under 45° would throw every front up into the sky.
@@ -1513,6 +1516,8 @@ value. There is no registry, plugin or general framework.
     size and strength are from memory, not confirmed. Ground, trees and houses around the listener spread it
     once more. Both use new chances for every 0.17 s: the same ones all along gave the thunder one colour, and
     so did pulses of one length, which sounded like a tin can.
+  - Near by the pulses are so strong together that loud parts overtake quiet ones. `steepen` lets them, which
+    leaves steep fronts: the crack above 1 kHz. Far away the sound is too weak for it.
   - `rolling` adds what the country beyond the picture sends back (`distantEchoes` in `model/outdoors.ts`).
   - `heardThunder` gives a strike one gain, which halves the differences between strikes in decibels. Without
     it a strike beside the house is about 80 dB louder than one behind a mountain. Within a strike nothing is

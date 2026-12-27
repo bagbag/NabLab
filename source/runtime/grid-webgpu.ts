@@ -153,6 +153,12 @@ export type GridSolverRecord = Readonly<{
    * Missing values give 0, or Heat's Held level. An unbound role gives 0.
    */
   medium: readonly string[];
+  /**
+   * Nothing moves in it before a poke. This many seconds after the last one, what little is left is cleared (the levels
+   * and the accumulator's first plane), and until the next it takes no slices and publishes again only what has changed
+   * around it.
+   */
+  rests?: number;
   /** An object the hand moves passes evenly over the way during the next slices instead of jumping to its end. */
   sweeps?: true;
   /** The output shows the medium itself, so a change to it is due while paused too. */
@@ -392,6 +398,18 @@ export type GridMedium = Readonly<{
   retainedHeat?: HeatMediumRetention;
 }>;
 
+/** Whether a medium pass would give the same again. */
+const sameMedium = (a: GridMedium | undefined, b: GridMedium | undefined) =>
+  a === b ||
+  (!!a &&
+    !!b &&
+    a.inputs === b.inputs &&
+    a.compiled === b.compiled &&
+    a.params.length === b.params.length &&
+    a.roles.every((role, k) => role === b.roles[k]) &&
+    a.params.every((word, k) => word === b.params[k]) &&
+    JSON.stringify(a.world) === JSON.stringify(b.world));
+
 export type GridAdapter = {
   readonly id: string;
   readonly definition: GridDefinition;
@@ -409,6 +427,8 @@ export type GridAdapter = {
   readonly crank: CrankState | undefined;
   /** Scene seconds since its Restart. */
   readonly since: number;
+  /** How often it has published, for one that does so only when something has changed. */
+  readonly published?: number;
   /** The strikes of a valley under thunderclouds. */
   readonly storm?: StormPicture;
   /** The charges that went off lately in a gas that has them. */
@@ -1447,8 +1467,12 @@ export async function createGridAdapter(
     latest = 0,
     // Slices since creation or Restart, which the lamp's phase counts.
     taken = 0,
-    // Where a Light grid's outputs last went; they change only with a slice, a poke or its settings.
+    // Where the outputs of a grid with a lamp or one that rests last went; they change only with a slice, a poke or its
+    // settings, and of the latter with what lies on it.
     published: Readonly<{ outputs: GPUBuffer; offset: number }> | undefined,
+    publishes = 0,
+    // Seconds until a grid that rests does.
+    awake = 0,
     clear = false,
     // The initial roles are applied at creation and Restart (after the medium pass), when the solver has them.
     initialize = solver.entries.init !== undefined,
@@ -2107,6 +2131,9 @@ export async function createGridAdapter(
     get crank() {
       return crank;
     },
+    get published() {
+      return publishes;
+    },
     get since() {
       return sinceRestart;
     },
@@ -2323,6 +2350,7 @@ export async function createGridAdapter(
       pending = [];
       dripping = 0;
       sinceRestart = 0;
+      awake = 0;
       lastBeat = { at: -Infinity, items: '' };
       flown = 0;
       uploaded = 'spent';
@@ -2357,7 +2385,17 @@ export async function createGridAdapter(
         pending.push(...beat.items);
       }
       sinceRestart += seconds;
-      owed = halted ? 0 : owed + free / slice;
+      const stirred = awake > 0;
+      awake = pending.length ? (solver.rests ?? 0) : Math.max(0, awake - free);
+      const rests = solver.rests !== undefined && !awake,
+        settles = rests && stirred;
+      if (rests && !settles && !clear && published?.outputs === outputs && published.offset === offset) {
+        if (sameMedium(lastInput, input)) {
+          return 0;
+        }
+        published = undefined;
+      }
+      owed = halted || rests ? 0 : owed + free / slice;
       if (solver.cruise && cruise !== undefined && !halted) {
         const before = cruise;
         cruise = solver.cruise.follow(before, current.grid, free) ?? before;
@@ -2457,6 +2495,11 @@ export async function createGridAdapter(
         [...levels, meanSquare].forEach((item) => encoder.clearBuffer(item.gpu));
         encoder.clearBuffer(status.gpu);
         clear = false;
+      }
+      if (settles) {
+        levels.forEach((item) => encoder.clearBuffer(item.gpu));
+        encoder.clearBuffer(meanSquare.gpu, 0, 4 * sized.nodes[0] * sized.nodes[1]);
+        published = undefined;
       }
       if (bodyOrders) {
         const words = new Float32Array(8);
@@ -2695,7 +2738,8 @@ export async function createGridAdapter(
         pass.setBindGroup(0, outputGroups[latest]);
         pass.setBindGroup(1, outputGroup!.group);
         pass.dispatchWorkgroups(groups[0], groups[1]);
-        published = solver.lamp ? { outputs, offset } : undefined;
+        published = solver.lamp || solver.rests !== undefined ? { outputs, offset } : undefined;
+        publishes++;
       }
       if (splinePipelines) {
         // The coefficient planes: along x from the nodes, then along y in place, which sees the first pass's writes.

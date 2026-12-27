@@ -111,3 +111,40 @@ test('a cliff echoes as a mirror would, on time, and the open sky keeps still', 
   // Seven seconds after the last front has left, a plane's own wake is all that stays.
   expect(most(open.subarray(-30)) / most(open)).toBeLessThan(0.01);
 });
+
+test('the air takes no slices before a strike and rests again long after it', async () => {
+  context = await createWebGpuContext();
+  const scene = thunderScene().grid,
+    node = { ...scene, grid: { ...scene.grid, size: 200, inputs: {} } };
+  grid = Object.getPrototypeOf(await createGridAdapter(context, node, 0)) as GridAdapter;
+  const [nx, ny] = grid.nodes,
+    target = context.device.createBuffer({ size: 7 * nx * ny * 4, usage: ['storage'] }),
+    start = grid.time,
+    run = (seconds: number) => {
+      for (let k = 0; k < 10 * seconds; k++) {
+        grid!.advance(0.1, target.gpu, 0);
+      }
+    };
+  run(2);
+  expect(grid.time).toBe(start);
+  expect(grid.published).toBe(1);
+  grid.poke([{ x: 0, y: 0, amplitude: 1, items: strikeItems(pole, 0, 'flashes') }], {
+    x: 0,
+    y: 0,
+    size: 1,
+    rotation: 0,
+  });
+  run(39);
+  expect(grid.time - start).toBeGreaterThan(38);
+  run(3);
+  const rested = grid.time,
+    kept = context.device.createBuffer({ size: 4 * nx * ny, usage: ['copy_dst', 'copy_src'] }),
+    encoder = context.device.gpu.createCommandEncoder();
+  run(2);
+  expect(grid.time).toBe(rested);
+  encoder.copyBufferToBuffer(grid.inspect().current, 0, kept.gpu, 0, 4 * nx * ny);
+  context.device.gpu.queue.submit([encoder.finish()]);
+  expect(new Float32Array(await kept.read(kept.gpu.size)).some(Boolean)).toBe(false);
+  kept.destroy();
+  target.destroy();
+});

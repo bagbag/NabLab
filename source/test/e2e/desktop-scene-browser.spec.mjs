@@ -199,7 +199,7 @@ test('the wide Scene Browser explains Look choices and keeps random selection vi
 });
 
 test('Bad scenes and variants leave the shelves but stay one search or button away', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize({ width: 1440, height: 1080 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
   const browse = page.getByRole('button', { name: 'All scenes', exact: true }).first();
