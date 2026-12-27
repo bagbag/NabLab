@@ -2,8 +2,9 @@ import { expect, test } from 'vite-plus/test';
 
 import type { FieldGroupDefinition } from '../model/field-document';
 import { mie } from '../model/mie';
-import { dropTable, mostShowers, rainRead, rainSizes, rainWaves } from '../model/rain';
+import { dropTable, mostShowers, rainRead, rainRows, rainSizes, rainWaves } from '../model/rain';
 import { addShower, rainScene } from '../model/rain-scene';
+import { melting, meltStep } from '../model/snow';
 
 test('small drops echo with the sixth power of their width, and larger ones leave that rule', () => {
   const table = dropTable(rainWaves[1]),
@@ -32,7 +33,7 @@ test('a weather service reads 10 mm an hour from an echo of 39 dBZ', () => {
 });
 
 test('a new shower takes the place of the oldest once the radar has all it takes', () => {
-  let group = rainScene().others[0] as FieldGroupDefinition;
+  let group = rainScene('weather-radar').others[0] as FieldGroupDefinition;
   for (let k = 0; k < mostShowers; k++) {
     let children = group.children;
     for (const edit of addShower(group, { x: 0.5, y: 0.5 }, `new-${k}`)) {
@@ -47,4 +48,18 @@ test('a new shower takes the place of the oldest once the radar has all it takes
   expect(group.children.map(({ id }) => id)).toEqual(
     Array.from({ length: mostShowers }, (_, k) => `new-${k}`),
   );
+});
+
+test('small flakes melt first, and what has molten is a drop', () => {
+  const [small, large] = [melting(1), melting(2.4)];
+  // Flakes of 10 mm melt to drops of 2.4 mm. In the wind tunnel of Mitra et al. (1990) they took some 450 m.
+  const gone = meltStep * large.indexOf(1);
+  expect(gone).toBeGreaterThan(400);
+  expect(gone).toBeLessThan(600);
+  expect(small.indexOf(1)).toBeLessThan(large.indexOf(1));
+  const table = dropTable(rainWaves[0]),
+    row = (which: number) => table.slice(3 * which * rainSizes, 3 * (which + 1) * rainSizes),
+    known = 3 * Math.floor(0.2 * rainSizes);
+  expect(table.every(Number.isFinite)).toBe(true);
+  expect(row(rainRows - 1).slice(0, known)).toEqual(row(0).slice(0, known));
 });

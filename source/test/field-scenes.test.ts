@@ -481,6 +481,7 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     'grid-radar-answer',
     'grid-radar-speed',
     'weather-radar',
+    'weather-snow',
     'grid-elastic-earthquake',
     'grid-elastic-earth',
     'grid-elastic-conversion',

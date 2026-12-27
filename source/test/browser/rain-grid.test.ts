@@ -22,7 +22,7 @@ type Cell = Readonly<{ ray: number; gate: number; left: number; rain: number; ha
 /** What the radar hears in one turn of its beam, with how much rain truly falls and how much of the wave is left. */
 async function hear(showers: readonly Shower[], params: Readonly<Record<string, number>> = {}) {
   const { device } = (context ??= await createWebGpuContext()),
-    { grid } = rainScene(),
+    { grid } = rainScene('weather-radar'),
     node = { ...grid, grid: { ...grid.grid, size: 32, params: { ...grid.grid.params, ...params } } },
     adapter = await createRainAdapter(context, node),
     outputs = device.createBuffer({ size: 4 * 32 * 32, usage: ['storage', 'copy_src'] }),
@@ -142,4 +142,38 @@ test('a ridge shines like rain and hides what falls behind it; dry air stays dar
     0.3 * mean(behind.map((cell) => cell.rain)),
   );
   expect(dry.filter((cell) => rainRead(cell.echo) > 0.2).length / dry.length).toBeLessThan(0.02);
+});
+
+/** The distance in km where it is highest, in steps of 2 km. */
+const peak = (of: readonly number[]) => 2 * of.indexOf(Math.max(...of)) + 1;
+
+test('melting snow draws a ring where the beam climbs through it, and nothing draws one below', async () => {
+  const everywhere = [shower(0, 0, 70)],
+    /** Decibels by which rain is read too strongly, east of the hills, by distance in steps of 2 km. */
+    excess = async (tilt: number) => {
+      const cells = await hear(everywhere, { amount: 4, tilt });
+      return Array.from({ length: 30 }, (_, step) => {
+        const own = cells.filter(
+          ({ ray, gate, rain: falls, left }) =>
+            ray > 60 && ray < 130 && Math.floor(gate / 8) === step && falls > 1 && left > 0.03,
+        );
+        return (
+          10 *
+          Math.log10(
+            mean(own.map(({ echo, left }) => echo / left ** 2)) /
+              mean(own.map(({ rain: falls }) => 200 * falls ** 1.6)),
+          )
+        );
+      });
+    },
+    [low, raised, steep] = [await excess(0.6), await excess(3), await excess(5)];
+  // Flakes shine most 120 to 200 m below 0 °C, which is 1.7 km up: the beam gets there at 28 and at 17 km.
+  expect(Math.abs(peak(raised) - 28)).toBeLessThanOrEqual(2);
+  expect(Math.abs(peak(steep) - 17)).toBeLessThanOrEqual(2);
+  // The sum on the CPU, over the height of the beam as well: 0.3, 9.2 and -0.7 (measured layers: about 9 over the rain below).
+  const [inside, ring, outside] = [mean(raised.slice(4, 8)), Math.max(...raised), mean(raised.slice(20, 28))];
+  expect(ring - inside).toBeGreaterThan(7.5);
+  expect(ring - inside).toBeLessThan(10.5);
+  expect(ring - outside).toBeGreaterThan(7.5);
+  expect(Math.max(...low.slice(4, 25)) - inside).toBeLessThan(1.5);
 });

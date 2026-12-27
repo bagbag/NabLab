@@ -6,7 +6,7 @@ struct Sky {
   air: vec4f,
   // Turns the beam has made, the first direction to listen in, how many, and the number of this turn.
   beam: vec4f,
-  // How many showers; seconds of a turn; 1 while the beam turns.
+  // How many showers; seconds of a turn; 1 while the beam turns; how far up it looks, in radians.
   count: vec4f,
   // Two each: middle, size (km) and mm an hour; then what its shape is made from.
   showers: array<vec4f, 24>,

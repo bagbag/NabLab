@@ -2877,7 +2877,10 @@
         }
       ],
       "setups": [],
-      "dials": [{ "label": "Time of a turn", "role": "@grid.params.turn" }],
+      "dials": [
+        { "label": "Time of a turn", "role": "@grid.params.turn" },
+        { "label": "Tilt of the beam", "role": "@grid.params.tilt" }
+      ],
       "compare": []
     },
     "sand": {

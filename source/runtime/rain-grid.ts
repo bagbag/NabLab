@@ -4,7 +4,16 @@ import sumWgsl from '../fields/rain-sum.wgsl?raw';
 import skyWgsl from '../fields/rain.wgsl?raw';
 import type { GridFieldObject } from '../model/field-document';
 import { gridLattice } from '../model/grid-field';
-import { dropTable, mostShowers, rainGates, rainKm, rainRays, rainWaves } from '../model/rain';
+import {
+  dropTable,
+  mostShowers,
+  rainGates,
+  rainKm,
+  rainRays,
+  rainRows,
+  rainSizes,
+  rainWaves,
+} from '../model/rain';
 import { nearDrops } from '../model/rain-close';
 import type { GridAdapter } from './grid-webgpu';
 import { createRainClose, type RainClosePicture } from './rain-close';
@@ -110,7 +119,7 @@ export async function createRainAdapter(context: WebGpuContext, node: GridFieldO
       gpu.createTexture({ size: [size, size], format: 'rgba16float', usage: 0x08 | 0x04 }),
     sky = gpu.createBuffer({ size: 4 * skyFloats, usage: 0x40 | 0x08 }),
     nodeWords = gpu.createBuffer({ size: 16, usage: 0x40 | 0x08 }),
-    table = storage(4 * 2 * 3 * 512),
+    table = storage(4 * 3 * rainRows * rainSizes),
     path = storage(16 * rainRays * rainGates),
     echo = storage(8 * rainRays * rainGates),
     land = sheet(landSize),
@@ -242,7 +251,7 @@ export async function createRainAdapter(context: WebGpuContext, node: GridFieldO
         words = new Float32Array(skyFloats);
       words.set([since, params.wide, params.hail, rainWaves[wave].mm]);
       words.set([turns, from % rainRays, due - from, Math.floor(from / rainRays)], 4);
-      words.set([count, params.turn, turning ? 1 : 0], 8);
+      words.set([count, params.turn, turning ? 1 : 0, (params.tilt * Math.PI) / 180], 8);
       showers.forEach(({ x, y, size, share, seed }, k) =>
         words.set(
           [(x - world.x) * km, (y - world.y) * km, size * km, share * params.amount, seed],

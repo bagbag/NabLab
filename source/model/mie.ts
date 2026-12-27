@@ -1,5 +1,5 @@
-type Complex = readonly [re: number, im: number];
-const plus = (a: Complex, b: Complex): Complex => [a[0] + b[0], a[1] + b[1]],
+export type Complex = readonly [re: number, im: number];
+export const plus = (a: Complex, b: Complex): Complex => [a[0] + b[0], a[1] + b[1]],
   minus = (a: Complex, b: Complex): Complex => [a[0] - b[0], a[1] - b[1]],
   times = (a: Complex, b: Complex): Complex => [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]],
   scaled = (a: Complex, by: number): Complex => [a[0] * by, a[1] * by],

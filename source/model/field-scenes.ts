@@ -6760,11 +6760,13 @@ function authoredFieldScene(id: FieldSceneId, seed: number): FieldScene {
       );
     }
     case 'weather-radar':
+    case 'weather-snow':
     case 'grid-radar':
     case 'grid-radar-stealth':
     case 'grid-radar-answer':
     case 'grid-radar-speed': {
-      const { grid, others, look, camera } = id === 'weather-radar' ? rainScene() : radarScene(id),
+      const { grid, others, look, camera } =
+          id === 'weather-radar' || id === 'weather-snow' ? rainScene(id) : radarScene(id),
         scene = sceneRecipe(
           id,
           seed,

@@ -1,5 +1,6 @@
 import type { CompositionFrame } from '../composition';
 import { dielectric, mie } from './mie';
+import { melting, meltSteps, wetFlake } from './snow';
 import { clearEdges, viewWorldToCss, type ViewTransform } from './view-transform';
 
 /** Kilometres that the weather radar sees in every direction, and those of a world unit. */
@@ -22,19 +23,35 @@ const ice = [1.78, 0.0024] as const;
 /** Widths in the table of drops, and the widest drop and hailstone in mm. */
 export const rainSizes = 512;
 export const widest = [10, 40] as const;
+/** Rows of the table: rain, hail, then drops while they are still snow, by how deep below 0 °C. */
+export const rainRows = 2 + meltSteps;
 /**
- * What drops and hailstones of every width do to a wave: three numbers each, their echo as an amplitude whose square is the
- * sixth power of the width in mm of a small drop that echoes as much, and the area in mm² they take out of the beam.
+ * What drops, hailstones and melting flakes of every width do to a wave: three numbers each, their echo as an amplitude
+ * whose square is the sixth power of the width in mm of a small drop that echoes as much, and the area in mm² they take out
+ * of the beam. A flake goes by the width of its drop, and counts as many times as there are more of it in the air.
  */
 export function dropTable({ mm, water }: (typeof rainWaves)[number]): Float32Array<ArrayBuffer> {
-  const table = new Float32Array(2 * 3 * rainSizes),
-    unit = mm ** 2 / Math.sqrt(Math.PI ** 5 * dielectric(water));
-  widest.forEach((most, kind) => {
-    for (let k = 0; k < rainSizes; k++) {
-      const { back, out } = mie((most * (k + 0.5)) / rainSizes, mm, kind ? ice : water);
-      table.set([unit * back[0], unit * back[1], out], 3 * (kind * rainSizes + k));
-    }
-  });
+  const table = new Float32Array(3 * rainRows * rainSizes),
+    unit = mm ** 2 / Math.sqrt(Math.PI ** 5 * dielectric(water)),
+    put = (row: number, k: number, { back, out }: ReturnType<typeof mie>, many = 1) =>
+      table.set(
+        [unit * Math.sqrt(many) * back[0], unit * Math.sqrt(many) * back[1], many * out],
+        3 * (row * rainSizes + k),
+      );
+  for (let k = 0; k < rainSizes; k++) {
+    const [drop, stone] = widest.map((most) => (most * (k + 0.5)) / rainSizes);
+    const whole = mie(drop, mm, water);
+    put(0, k, whole);
+    put(1, k, mie(stone, mm, ice));
+    melting(drop).forEach((wet, deep) => {
+      if (wet === 1) {
+        put(2 + deep, k, whole);
+        return;
+      }
+      const flake = wetFlake(drop, wet, water, ice);
+      put(2 + deep, k, mie(flake.width, mm, flake.index), flake.many);
+    });
+  }
   return table;
 }
 

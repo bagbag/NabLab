@@ -1,10 +1,11 @@
 // The echo of rain as the sum of the waves of single drops at the antenna (runtime/rain-grid.ts). A drop is not kept: it
 // comes out of a hash of its cell, a direction of the beam by a gate of 250 m, and stands for all of its size there. Its
 // wave has the phase of its true distance, which a few pulses later is another one since it moves. What each takes out of
-// the beam weakens all behind it. So flicker, hiding and what big drops do come out of the sum and are put in nowhere.
+// the beam weakens all behind it. So flicker, hiding, the ring of melting snow and what big drops do come out of the sum and are put in nowhere.
 
 @group(0) @binding(0) var<uniform> sky: Sky;
-// By kind (drop, hailstone) and width: echo re and im, and mm² taken out (`dropTable` in model/rain.ts).
+// By kind (drop, hailstone, then flakes by their depth below 0 °C) and width: echo re and im, and mm² taken out
+// (`dropTable` in model/rain.ts).
 @group(0) @binding(1) var<storage, read> table: array<f32>;
 // How high the beam's wave still is at a cell, how high the ground's echo there, mm of rain an hour and hail.
 @group(0) @binding(2) var<storage, read_write> path: array<vec4f>;
@@ -24,11 +25,14 @@ const WIDEST = vec2f(10.0, 40.0);
 const TAIL = 16.0;
 // The mean square of the shapes of beam and pulse over all places, so that even rain reads its own strength.
 const SHARE = 1.0645 * 0.75;
-// The beam's middle above the horizon and its half width, in radians.
-const UP = 0.0105;
+// The beam's half width up and down, in radians.
 const HALF = 0.0062;
 // Height of the antenna in metres over the ground it stands on.
 const TOWER = 40.0;
+// Where it is 0 °C, in metres over the antenna's ground, and the layers of melting snow below (model/snow.ts).
+const FREEZING = 1700.0;
+const MELT_STEP = 40.0;
+const MELT_STEPS = 28.0;
 
 fn land_at(p: vec2f) -> vec4f {
   return textureSampleLevel(land, smooth_, p / LAND + 0.5, 0.0);
@@ -76,7 +80,16 @@ fn drop(ray: i32, gate: i32, j: i32, fall: vec2f) -> Drop {
   if (width >= most || many <= 0.0) {
     return made;
   }
-  let word = 3u * (select(0u, u32(SIZES), stone) + u32(width / most * SIZES));
+  let bell = sqrt(-2.0 * log(1.0 - far));
+  // The beam has it at any height within its width, and it is what it is at that height: a drop, a melting flake or snow.
+  let metres = (f32(gate) + along) * GATE * 1000.0;
+  let high = TOWER + metres * (sky.count.w + metres / 1.7e7 + 0.5 * HALF * bell * sin(TAU * around));
+  let layer = max(0.0, (FREEZING - high) / MELT_STEP);
+  var row = select(0.0, 1.0, stone);
+  if (!stone && layer < MELT_STEPS) {
+    row = 2.0 + floor(layer);
+  }
+  let word = 3u * u32(row * SIZES + floor(width / most * SIZES));
   made.re = table[word];
   made.im = table[word + 1u];
   let count = many * exp(-x) * TAIL / steps / slope;
@@ -86,7 +99,7 @@ fn drop(ray: i32, gate: i32, j: i32, fall: vec2f) -> Drop {
   made.side = side;
   // A gate holds a whole number of half waves, so a cell starts at phase 0.
   made.turns = fract(along * 5e5 / sky.air.w);
-  let wind = 8.0 * sin((f32(ray) + 0.5) / f32(RAYS) * TAU) + 1.5 * sqrt(-2.0 * log(1.0 - far)) * cos(TAU * around);
+  let wind = 8.0 * sin((f32(ray) + 0.5) / f32(RAYS) * TAU) + 1.5 * bell * cos(TAU * around);
   made.step = 2000.0 * wind * PULSE_SECONDS / sky.air.w;
   return made;
 }
@@ -98,6 +111,7 @@ fn rain_path(@builtin(global_invocation_id) id: vec3u) {
   let turn = (f32(ray) + 0.5) / f32(RAYS) * TAU;
   let way = vec2f(sin(turn), -cos(turn));
   let antenna = land_at(vec2f(0.0)).x + TOWER;
+  let up = sky.count.w;
   var lost = 0.0;
   var ridge = -1.0;
   var before = antenna - TOWER;
@@ -115,12 +129,12 @@ fn rain_path(@builtin(global_invocation_id) id: vec3u) {
       let facing = clamp((ground.x - before) / (GATE * 1000.0) - slope, 0.0, 1.0);
       let rough = mix(0.01, 0.1, smoothstep(180.0, 380.0, ground.x)) * (1.0 - 0.98 * ground.z);
       let wave = sky.air.w * 1e-3;
-      let across = exp(-2.0 * (slope - UP) * (slope - UP) / (HALF * HALF));
+      let across = exp(-2.0 * (slope - up) * (slope - up) / (HALF * HALF));
       spot = rough * facing * across * wave * wave * wave * wave * 3.51e15 / (metres * TAU / f32(RAYS));
     }
     ridge = max(ridge, slope);
     before = ground.x;
-    let high = (ridge - UP) / HALF;
+    let high = (ridge - up) / HALF;
     let open = 0.5 - 0.5 * tanh(1.2 * high);
     let fall = textureSampleLevel(rain, smooth_, p / SKY + 0.5, 0.0).xy;
     path[ray * GATES + gate] = vec4f(exp(-lost) * open, exp(-lost) * sqrt(spot), fall);

@@ -55,6 +55,7 @@ fn rain_fall(@builtin(global_invocation_id) id: vec3u) {
   var rain = 0.0;
   var hail = 0.0;
   var cloud = 0.0;
+  var wide = 0.0;
   for (var k = 0u; k < u32(sky.count.x); k++) {
     let shower = sky.showers[2u * k];
     let seed = u32(sky.showers[2u * k + 1u].x);
@@ -67,6 +68,7 @@ fn rain_fall(@builtin(global_invocation_id) id: vec3u) {
     rain += shower.w * exp(-1.1 * far * far) * ragged;
     hail += exp(-5.0 * far) * min(1.0, shower.w / 25.0) * sky.air.z;
     cloud = max(cloud, exp(-0.62 * far) * (0.75 + 0.5 * ragged));
+    wide = max(wide, exp(-0.62 * far) * smoothstep(20.0, 50.0, shower.z));
   }
-  textureStore(sheet, id.xy, vec4f(select(0.0, rain, rain > 0.1), select(0.0, hail, hail > 0.02), cloud, 0.0));
+  textureStore(sheet, id.xy, vec4f(select(0.0, rain, rain > 0.1), select(0.0, hail, hail > 0.02), cloud, wide));
 }

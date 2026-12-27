@@ -1889,7 +1889,8 @@ value. There is no registry, plugin or general framework.
     ITU-R P.838-3 says. Nothing in the shader says hiding, glare or flicker.
   - The ground throws back `γ sin(grazing angle)` with γ from -20 dB on plains to -10 dB on wooded hills (the
     constant-gamma model, values as in table 3.1 of Salie's thesis on land clutter, University of Cape Town),
-    stands still, and blocks the beam, which looks 0.6 degrees up from a tower of 40 m.
+    stands still, and blocks the beam, which looks up from a tower of 40 m, by 0.6 degrees unless `tilt` says
+    more.
   - The map reads rain as weather services do, Z = 200 R^1.6, and corrects nothing. A real service filters out
     what stands still and adds back what rain took; both would take away what this scene shows.
   - A direction is heard as the beam passes it, so the map is as old as the beam's last visit. Pulses in the
@@ -1907,11 +1908,31 @@ value. There is no registry, plugin or general framework.
   - Showers are discs of a bound group (role `showers`): the hand drags them, a click adds one, and the oldest
     goes beyond 12. The group drifts, not each disc, so none can be thrown and one that hides another goes on
     hiding it. `rain_fall` paints them once a picture into a sheet that sum, picture and nodes read.
-  - Not in it: melting snow, wind (the phase from pulse to pulse is there but not read), rain that ends below
-    the beam, and waves that go from drop to drop.
-  - Scene in `model/rain-scene.ts`. Tests: `source/test/rain.test.ts`, `source/test/browser/rain-grid.test.ts`
-    (rain, hail, loss and ridge against the numbers above), `rain-close.test.ts` (one, two and many drops) and
-    `main-rain.test.ts` (click, beam, undo and link).
+  - <a id="weather-snow"></a>Snow (`model/snow.ts`): it is 0 °C 1.7 km above the antenna's ground, and each
+    drop of the sum is at its own height within the beam. Below 0 °C a flake melts by the heat that saturated
+    air, 0.6 °C warmer every 100 m, and the vapour settling on it bring to its flat ball. Its mass is 0.069
+    times its width squared (Wilson and Ballard 1999), it closes up evenly as it melts, and its fall goes over
+    from a flake's (Locatelli and Hobbs 1974) to a drop's as Mitra et al. measured in 1990; both as put into
+    formulas by Frick et al. (2013). It counts as many times as it falls more slowly than its drop. Flakes of
+    5 and 10 mm are gone after some 350 and 530 m, 40 to 100 m deeper than others work out from the same
+    measurements.
+  - For the wave a flake is a ball of ice, water and air mixed by Maxwell Garnett's rule. Which of them
+    surrounds the others is not known and decides much: water all through gives 12 dB over the rain below,
+    water only on the ice 5. The middle of the two is taken because it fits what was measured at 3 cm: about 9
+    dB, 100 to 200 m below 0 °C (Li et al. 2020, figure 4). It loses 0.12 dB there and back through the layer
+    at 1.6 mm an hour, Matrosov's fit (2008) says 0.08. So the strength of the ring leans on that choice; that
+    there is a ring, where it lies, how wide it is and that snow outside of it reads low come out by
+    themselves.
+  - The beam meets the layer at 28 km when it looks 3 degrees up and at 17 km at 5. At 0.6 it stays below, so
+    `weather-radar` shows none. Scene `weather-snow` has steady rain all around, since a shower would show
+    only a piece of the ring. Above 4 mm an hour nothing was measured there; in real downpours the air is
+    stirred and the ring often missing. Snow does not grow on its way down, and the window with single drops
+    shows drops at any tilt.
+  - Not in it: wind (the phase from pulse to pulse is there but not read), rain that ends below the beam, and
+    waves that go from drop to drop.
+  - Scenes in `model/rain-scene.ts`. Tests: `source/test/rain.test.ts`,
+    `source/test/browser/rain-grid.test.ts` (rain, hail, loss, ridge and ring against the numbers above),
+    `rain-close.test.ts` (one, two and many drops) and `main-rain.test.ts` (click, beam, undo and link).
 - <a id="thunder-valley"></a>**Thunder in the mountains.** The row `sound` (`runtime/grid-solvers/sound.ts`,
   `fields/grid-sound.wgsl`): sound over land in true time, 343 m in a second and 2 km a world unit.
   - The scheme is the wave row's 4-4 one, but rock is hard: no difference is taken over a cell's side to rock,

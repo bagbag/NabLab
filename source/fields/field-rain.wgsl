@@ -30,9 +30,8 @@ fn rain_vertex(@builtin(vertex_index) k: u32) -> @builtin(position) vec4f {
 }
 
 fn sky_at(p: vec2f) -> vec4f {
-  let on = p / SKY + 0.5;
-  let edge = smoothstep(vec2f(0.0), vec2f(0.03), on) * smoothstep(vec2f(0.0), vec2f(0.03), 1.0 - on);
-  return textureSampleLevel(rain, smooth_, on, 0.0) * edge.x * edge.y;
+  // What is worked out ends beyond the radar's reach, and round like it.
+  return textureSampleLevel(rain, smooth_, p / SKY + 0.5, 0.0) * smoothstep(0.5 * SKY, REACH + 1.0, length(p));
 }
 // 0 for none, 1 for a downpour, even in the logarithm as rain is felt.
 fn heavy(mm: f32) -> f32 {
@@ -102,9 +101,12 @@ fn weather(p: vec2f, dry: vec3f, pixel: f32) -> vec3f {
   let toward = heap(p + vec2f(-0.9, -0.44));
   let lit = clamp(0.3 + 0.75 * form + 1.1 * (form - toward), 0.0, 1.0);
   let gaps = rain_rough((p - vec2f(0.2, 0.05) * t) / 4.6, 46u);
-  let thick = smoothstep(0.06, 0.6, here.z) * smoothstep(0.3 + 0.17 * much, 0.55 + 0.17 * much, 0.72 * gaps + 0.28 * form);
-  let cloud = mix(vec3f(0.36, 0.42, 0.54), vec3f(1.0, 0.94, 0.86), lit);
-  return mix(colour, cloud, 0.93 * thick);
+  // Rain over a wide land falls from a thin grey sheet, which lets more of the land through than a tower does.
+  let sheet = here.w;
+  let open = 0.3 + 0.17 * much + 0.13 * sheet;
+  let thick = smoothstep(0.06, 0.6, here.z) * smoothstep(open, open + 0.25, 0.72 * gaps + 0.28 * form);
+  let cloud = mix(vec3f(0.36, 0.42, 0.54), vec3f(1.0, 0.94, 0.86) * (1.0 - 0.38 * sheet), lit * (1.0 - 0.3 * sheet));
+  return mix(colour, cloud, (0.93 - 0.2 * sheet) * thick);
 }
 
 // Pulses that run out along the beam, and what comes back of each on the way to the antenna.
