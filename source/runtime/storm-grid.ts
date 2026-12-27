@@ -1,7 +1,14 @@
 import type { BoltPiece } from '../model/bolt';
 import type { SceneSounding, ThunderRecipe } from '../model/scene-hearing';
 import { cloudFrom, cloudStrike, groundStrike, type Strike } from '../model/strike';
-import { thunderGround, thunderMetres, thunderPlaces, thunderX, type Mountain } from '../model/thunder-scene';
+import {
+  thunderGround,
+  thunderMetres,
+  thunderPlaces,
+  thunderX,
+  type Mountain,
+  type ThunderPlaces,
+} from '../model/thunder-scene';
 import type { GridAdapter } from './grid-webgpu';
 
 /** Strikes that the picture shows at once; one more takes the place of the oldest. */
@@ -24,8 +31,8 @@ export type RunningStrike = Readonly<{
 export type StormPicture = Readonly<{
   since: number;
   strikes: readonly RunningStrike[];
-  /** Where things stand now, for the strikes to come. */
-  look(mountains: readonly Mountain[], listener: number): void;
+  /** Where things stand now: the land for the strikes to come, the microphone for those that sound too. */
+  look(mountains: readonly Mountain[], listener: ThunderPlaces['listener']): void;
 }>;
 
 /** What a click or the storm asks for: its place and the bolts that go into it, so that it can come again. */
@@ -60,7 +67,7 @@ export function withStorm(grid: GridAdapter): GridAdapter {
     count = 0,
     next = 0,
     mountains: readonly Mountain[] = [],
-    listener = 0;
+    listener: ThunderPlaces['listener'] = [0, 0];
   /** By its bolts, the last sound of a strike, which holds until something has moved. */
   const sounds = new WeakMap<Aim['bolts'], ThunderRecipe>();
   const grow = () => {
@@ -103,10 +110,11 @@ export function withStorm(grid: GridAdapter): GridAdapter {
     last = aims;
     planned.push(...aims.map((aim) => ({ ...aim, start: grid.since + aim.after })));
   };
-  const strikeNow = ({ at, bolts, seed }: Aim) => {
-    const strike = inCloud(at)
+  const strikeNow = (aim: Aim) => {
+    const { at, bolts, seed } = aim,
+      strike = inCloud(at)
         ? cloudStrike(bolts, at, seed)
-        : groundStrike(bolts, at, mountains, listener, seed),
+        : groundStrike(bolts, at, mountains, listener[0], seed),
       places = thunderPlaces(strike, mountains, listener),
       before = sounds.get(bolts),
       of =
@@ -120,7 +128,7 @@ export function withStorm(grid: GridAdapter): GridAdapter {
       ...strikes.slice(1 - heardStrikes),
       {
         slot,
-        sound: { at: flash, of },
+        sound: { at: flash, of, same: aim },
         light: inCloud(at) ? at : [strike.pieces[0].from[0], 1560],
       },
     ];
@@ -145,9 +153,17 @@ export function withStorm(grid: GridAdapter): GridAdapter {
         return {
           since: grid.since,
           strikes,
-          look: (land, house) => {
+          look: (land, [x, y]) => {
             mountains = land;
-            listener = house;
+            if (x === listener[0] && y === listener[1]) {
+              return;
+            }
+            listener = [x, y];
+            strikes = strikes.map((strike) => {
+              const { sound } = strike,
+                places = { ...sound.of.places, listener };
+              return { ...strike, sound: { ...sound, of: { kind: 'thunder', places } } };
+            });
           },
         };
       },

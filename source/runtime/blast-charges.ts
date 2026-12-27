@@ -1,13 +1,17 @@
 import type { CompositionFrame } from '../composition';
+import { detourOf, overOutline } from '../model/crest';
+import { blastMicrophone } from '../model/gas-blast-scene';
 import { gasGamma } from '../model/grid-field';
+import { houseRoom } from '../model/microphone';
 import type { BlastRecipe, SceneSounding } from '../model/scene-hearing';
+import type { ViewPoint } from '../model/view-transform';
 import type { AirPicture } from './air-pictures';
 import type { GridAdapter } from './grid-webgpu';
 
 /** A charge that went off: when, in scene seconds since the Restart, and where in the world. */
 export type Charge = Readonly<{ at: number; x: number; y: number; radius: number }>;
 
-/** Scene seconds after a charge when it has passed the listener and died away. */
+/** Scene seconds after a charge when it has passed the microphone and died away. */
 const heardSeconds = 14;
 /** The house is 0.18 wide and stands for one of 10 m. */
 const metres = 55;
@@ -69,45 +73,74 @@ export function frontSeconds(way: number, radius: number, height: number, sound:
   return Math.max(0, way - ahead * Math.sqrt(way * radius)) / sound;
 }
 
-/** What someone at the house hears of the charges: each once, when its front gets there. */
+type Place = readonly [x: number, y: number];
+/** From a charge to a place, over the wall and the roof where they are in between; heights are over the ground. */
+function wayTo(from: Place, to: Place, { things: [wall, house], ground }: AirPicture) {
+  const [left, right] = from[0] < to[0] ? [from, to] : [to, from],
+    [wallX, wallY, wallHalf, wallTall] = wall,
+    [x, y, half, tall] = house,
+    eaves = ground - y + tall,
+    tops: readonly Place[] = [
+      ...(wallHalf ? [[wallX, ground - wallY + wallTall] as const] : []),
+      ...(half
+        ? ([
+            [x - half, eaves],
+            [x, eaves + half],
+            [x + half, eaves],
+          ] as const)
+        : []),
+    ],
+    thread = overOutline([
+      left,
+      ...tops.filter(([at]) => at > left[0] + 1e-6 && at < right[0] - 1e-6).toSorted(([a], [b]) => a - b),
+      right,
+    ]),
+    way = left === from ? thread : thread.toReversed(),
+    [first, ...rest] = way.slice(1).map(([u, v], k) => Math.hypot(u - way[k][0], v - way[k][1]));
+  return { first, rest: rest.reduce((sum, leg) => sum + leg, 0), detour: detourOf(thread) };
+}
+
+/** What the microphone hears of the charges: each once, when its front gets there. */
 export function createBlastListener() {
-  const heard = new WeakMap<Charge, SceneSounding<BlastRecipe>>();
+  const heard = new WeakMap<Charge, SceneSounding<BlastRecipe> & Readonly<{ from: ViewPoint }>>();
   return (
     charges: readonly Charge[],
-    { things, ground, pressure, density }: AirPicture,
+    air: AirPicture,
+    /** Where in the world the microphone hangs. */
+    from: ViewPoint = blastMicrophone,
   ): readonly SceneSounding[] =>
     charges.map((charge) => {
       const known = heard.get(charge);
-      if (known) {
+      if (known?.from.x === from.x && known.from.y === from.y) {
         return known;
       }
       const { x, y, radius } = charge,
-        [wall, house] = things,
-        // Without the house its place is still that of the listener.
-        [middle, high, half] = house[2] ? house : [1.13, ground - 0.056, 0],
-        aside = x - middle,
-        side = middle + half * Math.sign(aside),
-        // Over a wall in between the front has to bend, and runs on as sound.
-        top = wall[1] - wall[3],
-        share = (wall[0] - x) / (side - x),
-        behind = wall[2] > 0 && share > 0 && share < 1 && y + share * (high - y) > top,
-        [endX, endY] = behind ? [wall[0], top] : Math.abs(aside) > half ? [side, high] : [x, high],
-        rest = behind ? Math.hypot(side - endX, high - endY) : 0,
-        way = Math.hypot(endX - x, endY - y),
+        { things, ground, pressure, density } = air,
+        [middle, , half] = things[1],
+        // In the house one hears what comes to its nearer wall.
+        ears = houseRoom(from, things[1]) ? middle + half * Math.sign(x - middle) : from.x,
+        charged = [x, ground - y] as const,
+        { first, rest, detour } = wayTo(charged, [ears, ground - from.y], air),
+        start = wayTo(charged, [blastMicrophone.x, ground - blastMicrophone.y], air),
         speed = Math.sqrt((gasGamma * pressure) / density),
-        far = Math.max(4, metres * (way + rest)),
-        sound: SceneSounding<BlastRecipe> = {
-          at: charge.at + frontSeconds(way, radius, ground - y, speed) + rest / speed,
+        far = Math.max(4, metres * (first + rest)),
+        sound = {
+          at: charge.at + frontSeconds(first, radius, ground - y, speed) + rest / speed,
+          same: charge,
+          from,
           of: {
             kind: 'blast',
             // The picture is seen from the front, so its left is to the left, but half ahead.
             blast: {
               metres: far,
-              side: 0.6 * Math.max(-1, Math.min(1, (metres * aside) / far)),
+              side: 0.6 * Math.max(-1, Math.min(1, (1.2 * metres * (x - ears)) / far)),
               size: 1.3 * metres * radius,
+              // At the place it starts from it is as loud and clear as one always heard it there, also behind the wall.
+              nearer: Math.sqrt(Math.max(4, metres * (start.first + start.rest)) / far),
+              over: metres * Math.max(0, detour - start.detour),
             },
           },
-        };
+        } as const;
       heard.set(charge, sound);
       return sound;
     });

@@ -6,6 +6,7 @@
  * that the picture shows them hit, and shades what lies behind it. Left out: wind, the bending of sound by warm air, and
  * the mirror that smooth ground is.
  */
+import { detourOf, dullOver, overOutline } from './crest';
 import { distantEchoes } from './outdoors';
 import { airLoss, fft } from './sound-tools';
 import {
@@ -209,24 +210,8 @@ function survey(mountains: readonly Mountain[]) {
       to,
     ];
   };
-  /** The extra way over the crests between two places, or 0 where they see each other: a thread pulled tight. */
-  const detour = (a: Place, b: Place): number => {
-    const thread: Place[] = [];
-    for (const next of under(a, b)) {
-      for (let k = thread.length - 1; k > 0; k--) {
-        const [x, y] = thread[k - 1],
-          [u, v] = thread[k];
-        if ((v - y) * (next[0] - x) > (next[1] - y) * (u - x)) {
-          break;
-        }
-        thread.pop();
-      }
-      thread.push(next);
-    }
-    return thread.length > 2
-      ? thread.slice(1).reduce((sum, at, k) => sum + away(at, thread[k]), 0) - away(a, b)
-      : 0;
-  };
+  /** The extra way over the crests between two places, or 0 where they see each other. */
+  const detour = (a: Place, b: Place): number => detourOf(overOutline(under(a, b)));
   const sees = (a: Place, b: Place): boolean => {
     const slope = (b[1] - a[1]) / (b[0] - a[0] || 1e-9),
       low = Math.min(a[0], b[0]),
@@ -410,22 +395,8 @@ export function thunder(
   /** Gives each arrival its pulse, an N around it, and takes from high tones what a crest in the way does. */
   const pulses = (arrivals: Float64Array, into: Float32Array, thinness: number, detour: number) => {
     const seconds = pulseSeconds / 2 ** (thinness / 4);
-    /** Leaves low tones and keeps a share of those far above `corner` hertz. */
-    const shelf = (kept: number, corner: number) => {
-      const ease = 1 - Math.exp((-2 * Math.PI * corner) / rate);
-      let slow = 0;
-      for (let i = 0; i < total; i++) {
-        slow += ease * (arrivals[i] - slow);
-        arrivals[i] = kept * arrivals[i] + (1 - kept) * slow;
-      }
-    };
     if (detour) {
-      // Over a crest: 10 log₁₀(3 + 20 N) dB less, with N the extra way in half waves, at most about 30 (FHWA noise barrier
-      // handbook after Maekawa). Shelves in steps of a decade follow its slope.
-      const corner = (3 * soundSpeed) / (40 * detour);
-      shelf(0.577 * 0.316, corner);
-      shelf(0.316, 10 * corner);
-      shelf(0.56, 100 * corner);
+      dullOver(arrivals, detour, rate);
     }
     // Sums up to a moment, of the arrivals and of the arrivals times their moment, give a sloping line under any span.
     const sums = new Float64Array(total + 2),

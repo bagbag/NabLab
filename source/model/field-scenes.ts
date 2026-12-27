@@ -1403,7 +1403,7 @@ export const fieldScenePresets = [
     description:
       'A jet passes over a town. Faster than sound it drags two shocks along, from its nose and its tail, and whoever they sweep over hears a double bang. The picture flies along with it; it is 17 times slower than life, and the jet far lower and its bang far harder than a real one. Beside the jet the air thins and cools, and its water shows as a cloud; a flat jet thins it all the way down, so here the cloud reaches the ground.',
     tryThis:
-      'Slow the jet below the speed of sound: its last bang runs on ahead, then no more come. Drag the jet lower.',
+      'Slow the jet below the speed of sound: its last bang runs on ahead, then no more come. Drag the jet lower, or the microphone up from the ground.',
     play: {
       sliders: [
         {
@@ -1461,7 +1461,7 @@ export const fieldScenePresets = [
     description:
       'A charge goes off above the ground. Its shock front and the echo from the ground join into one stronger front, the Mach stem, and a wall takes the worst of it. Behind the front the air thins and cools, and in damp air a cloud shows there for a moment.',
     tryThis:
-      'Set it off, or click in the air for a charge there. Drag the wall or the house and see what it shelters.',
+      'Set it off, or click in the air for a charge there. Drag the wall or the house and see what it shelters, or the microphone and hear it from there, in the house too.',
     play: {
       events: [{ buttons: [{ label: 'Set it off', event: startEvent }] }],
       sliders: [
@@ -5553,16 +5553,16 @@ const pressureOf = (object: string) =>
 export function createGasDynamicsScene(id: GasDynamicsSceneId, seed = 17): FieldScene {
   validateSeed(seed);
   if (id === blastSceneId) {
-    const { grid, solids, look } = blastScene();
-    return sceneRecipe(id, seed, [grid, solids], null, pressureOf(grid.id), [], look);
+    const { grid, solids, microphone, look } = blastScene();
+    return sceneRecipe(id, seed, [grid, solids, microphone], null, pressureOf(grid.id), [], look);
   }
   if (id === districtSceneId) {
     const { grid, houses, gauges, look } = districtScene();
     return sceneRecipe(id, seed, [grid, houses, ...gauges], null, pressureOf(grid.id), [], look);
   }
   if (id === boomSceneId) {
-    const { grid, solids, look } = boomScene();
-    return sceneRecipe(id, seed, [grid, solids], null, pressureOf(grid.id), [], look);
+    const { grid, solids, microphone, look } = boomScene();
+    return sceneRecipe(id, seed, [grid, solids, microphone], null, pressureOf(grid.id), [], look);
   }
   if (id === bubbleSceneId) {
     const { grid, walls, rings, look } = bubbleScene();
@@ -6430,7 +6430,7 @@ export function createPoissonScene(
 /** A growth scene: the grid with its seed and ground as siblings under the scene root (`growth-scenes.ts`). */
 export function createGrowthScene(id: GrowthSceneId, seed = 17): FieldScene {
   validateSeed(seed);
-  const { grid, inputs, output, look, camera } = growthScene(id);
+  const { grid, inputs, others = [], output, look, camera } = growthScene(id);
   const object: FieldObjectDefinition = {
     ...scalarObjectDefaults(`${id}-grid`),
     name: 'Growth grid',
@@ -6446,7 +6446,7 @@ export function createGrowthScene(id: GrowthSceneId, seed = 17): FieldScene {
   const scene = sceneRecipe(
     id,
     seed,
-    [object, inputs.conductor.source, inputs.ground.source],
+    [object, inputs.conductor.source, inputs.ground.source, ...others],
     null,
     viewQuantities(
       { object: object.id, ...output },

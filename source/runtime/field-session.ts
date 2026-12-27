@@ -80,6 +80,7 @@ import {
   type WorkspaceView,
 } from '../model/field-workspace';
 import { createFireListener, fryingSounds } from '../model/fire-sound';
+import { boomMicrophone } from '../model/gas-boom-scene';
 import { createShockListener } from '../model/gas-bubble-scene';
 import { createTubeListener, tubeLayout, tubeListener } from '../model/gas-tube-scene';
 import {
@@ -102,7 +103,8 @@ import { squareLattice, type Lattice } from '../model/lattice';
 import type { LoopProbe } from '../model/loop-probe';
 import { prepareLoopProbe, type LoopProbePlan } from '../model/loop-probe-plan';
 import { brakeTrack } from '../model/magnet-scenes';
-import { beforePicture, placeInCity } from '../model/microphone';
+import { beforePicture, houseRoom, placeInCity } from '../model/microphone';
+import { microphonePlaced } from '../model/microphone-object';
 import { quakeGround, townForces, townNeighbour, townSurface, type TownFelt } from '../model/quake-ground';
 import { createShaking, createTownListener, rumbleSounds } from '../model/quake-sound';
 import { kindOf, typeOf } from '../model/quantity';
@@ -114,7 +116,6 @@ import { tiltedRelief } from '../model/scene-relief';
 import type { SpatialObjectBase } from '../model/spatial-document';
 import { sandSounds, surfSounds } from '../model/steady-sound';
 import { mirrorImages, mirrorPoint } from '../model/symmetry';
-import { listenerPlace } from '../model/thunder-scene';
 import { pitches, tone } from '../model/tone-sound';
 import type { ReliefMap } from '../model/view-tilt';
 import type { ViewPoint } from '../model/view-transform';
@@ -126,6 +127,7 @@ import {
   airThings,
   flightNose,
   houseGaugeWords,
+  boxOf,
   listenerWord,
   thunderPicture,
   valleyPlaces,
@@ -2974,7 +2976,6 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
                 flown: grids.get(gridObject.id)?.flown ?? 0,
                 speed: grids.get(gridObject.id)?.cruise ?? 0,
                 front: boomGauge?.front,
-                microphone: boomGauge?.microphone(grids.get(gridObject.id)?.flown ?? 0),
                 quick: grids.get(gridObject.id)?.quick,
               })),
         };
@@ -3440,15 +3441,15 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     }
   >();
   const valley = (
-    { index }: Pick<Scene, 'index'>,
+    { document, index }: Pick<Scene, 'document' | 'index'>,
     grid: GridFieldObject,
     frames: ReadonlyMap<string, CompositionFrame>,
   ) => {
-    const { mountains, listener } = valleyPlaces(grid, index, frames),
+    const { mountains, listener } = valleyPlaces(grid, document, index, frames),
       { storm, published } = grids.get(grid.id) ?? {};
     storm?.look(mountains, listener);
     return {
-      ...thunderPicture(grid, storm ?? { strikes: [], since: 0 }, listenerPlace(mountains, listener)),
+      ...thunderPicture(grid, storm ?? { strikes: [], since: 0 }, listener),
       state: published,
     };
   };
@@ -3503,6 +3504,9 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
   let twoBitReadout: OpticalTwoBitReadout | undefined;
   let forceSum: PlaneSum | undefined;
 
+  const framesOf = (current: Scene) =>
+    spatialWorldFrames(current.document.root, drawnSpatialState(current.state));
+
   /** What the tube, the splashing water or the storm sounds like, for those that are listened to here. */
   function hearGrid(current: Scene, grid: GridFieldObject): Omit<SceneHearing, 'now'> | undefined {
     const adapter = grids.get(grid.id);
@@ -3526,8 +3530,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     if (adapter.sand) {
       return { sounds: [], steady: sandSounds(adapter.sand.reading.stirred, params.grain) };
     }
-    const place = (id: string) =>
-      spatialWorldFrames(current.document.root, drawnSpatialState(current.state)).get(id);
+    const place = (id: string) => framesOf(current).get(id);
     const outputs = gridOutputs?.gpu,
       offset = outputs && gridOutputLayout(current.document).offsets.get(grid.id);
     const tap = grid.appearance === 'water-table' && current.index.get('tap');
@@ -3562,12 +3565,15 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     if (solver !== 'growth' || !current.index.has('storm-house')) {
       return undefined;
     }
+    const frames = framesOf(current),
+      microphone = microphonePlaced(current.document.root);
     return {
       sounds: (strikeEar ??= createStrikeEar(context!))(
         adapter,
-        () => place(grid.id)!,
-        () => place('house-walls')!.x,
+        () => framesOf(current).get(grid.id)!,
+        microphone,
       ),
+      room: microphone && houseRoom(microphone, boxOf(current.index.get('house-walls'), frames)),
     };
   }
 
@@ -3645,10 +3651,9 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     camera: ViewCamera,
   ): SceneHearing {
     const { since } = adapter,
-      { enabled, id } =
-        [...current.index.values()].find(({ appearance }) => appearance === 'microphone') ?? {},
-      frames = enabled && spatialWorldFrames(current.document.root, drawnSpatialState(current.state)),
-      place = frames ? placeInCity(frames.get(id!)!, frames.get(grid.id)!) : undefined,
+      frames = framesOf(current),
+      microphone = microphonePlaced(current.document.root),
+      place = microphone && placeInCity(microphone, frames.get(grid.id)!),
       room = (cityRoom ??= createCityRoom(context!))(adapter, city, place),
       [fault] = city.faults,
       moves = fault && city.time < fault.start + cityQuake.rings,
@@ -4094,6 +4099,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             exact,
           );
         }
+        const microphone =
+          air?.kind === 'blast' || air?.kind === 'boom' ? microphonePlaced(current.document.root) : undefined;
         const flying = grid && grids.get(grid.id),
           boom =
             presenting && air?.kind === 'boom' && gridOutputs && flying
@@ -4101,6 +4108,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
                   String(current.restarts),
                   current.state.time,
                   air,
+                  (microphone ?? boomMicrophone).y,
                   gridOutputs.gpu,
                   flying.flown,
                   flying.cruise ?? 0,
@@ -4185,7 +4193,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
                 air && {
                   hearing: {
                     now: grids.get(grid!.id)!.since,
-                    sounds: blastSounds(charges, air),
+                    sounds: blastSounds(charges, air, microphone),
+                    room: microphone && houseRoom(microphone, air.things[1]),
                   },
                 }),
               ...(storm && {

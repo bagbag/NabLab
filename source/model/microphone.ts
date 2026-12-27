@@ -4,8 +4,9 @@
  */
 import { manyEchoes } from './blast-sound';
 import { cityView, type CityKind } from './city-block';
-import type { FieldGroupDefinition } from './field-document';
+import type { FieldObjectDefinition } from './field-document';
 import { cityListener } from './rubble-sound';
+import { scalarObjectDefaults } from './scalar-document';
 import { draws, fft } from './sound-tools';
 
 /** In metres: to the right of the middle of the street, up from it, and before it. */
@@ -106,17 +107,31 @@ export const beforePicture = (x: number, grid: Frame, width: number): Microphone
   away: cityListener,
 });
 
-/** How far a drag moves a microphone in a city: not under the farthest place in front. */
-export function microphoneMove(
-  root: FieldGroupDefinition,
-  id: string,
-  move: Readonly<{ x: number; y: number }>,
-): Readonly<{ x: number; y: number }> {
-  const node = root.children.find((child) => child.id === id),
-    grid = root.children.find(({ appearance }) => appearance === 'city-block');
-  if (node?.appearance !== 'microphone' || !grid) {
-    return move;
-  }
-  const under = -strip - upAt(node.frame.y + move.y, grid.frame);
-  return { x: move.x, y: move.y - (Math.max(0, under) * grid.frame.size) / cityView.width };
+/** The lowest y of the world that a microphone in a city can be drawn at: the farthest place in front. */
+export const cityFloor = (grid: Frame): number =>
+  grid.y + ((strip + cityView.height / 2 - cityView.ground) * grid.size) / cityView.width;
+
+/** The microphone of a scene; what is heard at the place it starts from is what the scene sounded like without one. */
+export const microphoneAt = (x: number, y: number): FieldObjectDefinition => ({
+  ...scalarObjectDefaults('microphone'),
+  name: 'Microphone',
+  frame: { x, y, size: 0.022, rotation: 0 },
+  motion: { mode: 'still' },
+  kind: 'field',
+  gain: 1,
+  offset: 0,
+  producer: { kind: 'shape', shape: 'circle' },
+  appearance: 'microphone',
+});
+
+/** A room of a small house with walls of brick and its windows shut, a seventh of its front. */
+const cottage: Room = { glass: 0.15, panel: 0, wall: 0.85, open: 0, room: 1 };
+/** The room round a microphone at a place of the world, if it hangs in a house: the middle of its walls, half as wide and half as high. */
+export function houseRoom(
+  at: Readonly<{ x: number; y: number }>,
+  [x, y, half, tall]: readonly [x: number, y: number, half: number, tall: number],
+): Room | undefined {
+  const aside = half - Math.abs(at.x - x);
+  // Its roof is as steep as it is wide.
+  return aside > 1e-6 && at.y < y + tall && at.y > y - tall - aside ? cottage : undefined;
 }

@@ -40,9 +40,14 @@ export type SoundRecipe =
 
 /**
  * A sound of a scene. `at` is when it starts, in scene seconds since the Restart, and may lie ahead. Both it and `of` stay
- * the same objects from frame to frame; one `of` in two of them is worked out once.
+ * the same objects from frame to frame; one `of` in two of them is worked out once. A sound that is heard from another place
+ * while it runs gets another `of` and keeps `same`: it goes on as it was until that is worked out.
  */
-export type SceneSounding<Of extends SoundRecipe = SoundRecipe> = Readonly<{ at: number; of: Of }>;
+export type SceneSounding<Of extends SoundRecipe = SoundRecipe> = Readonly<{
+  at: number;
+  of: Of;
+  same?: object;
+}>;
 
 /** What a shown scene sounds like: any number of sounds, each on its own time, that add up. */
 export type SceneHearing = Readonly<{

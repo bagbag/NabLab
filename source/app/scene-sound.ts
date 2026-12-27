@@ -39,6 +39,11 @@ function loadSettings(): SoundSettings {
 /** What browsers let a page start its sound in; Safari only while it handles one. */
 const presses = ['pointerdown', 'click', 'keydown'] as const;
 
+/** Seconds in which all of a sound is worked out, the slowest beside others. */
+const wholeSeconds = 4;
+/** Milliseconds after which a dragged microphone stands still. */
+const standsStill = 120;
+
 /** Workers that sounds are worked out in, each one at a time. One is kept for the beginnings of new ones. */
 const mostWorkers = 3;
 
@@ -58,11 +63,17 @@ export function soundOutput(context: BaseAudioContext): GainNode {
 }
 
 /** A sound as far as it is worked out, first its beginning and then all of it. */
-type Made = Readonly<{ buffer: AudioBuffer; whole: boolean }>;
+type Made = Readonly<{
+  buffer: AudioBuffer;
+  whole: boolean;
+  /** Seconds of its beginning, if that came first. */ begins?: number;
+}>;
 /** A sound that runs beside its picture: where it is, in seconds from its start, at the context's time `at`. */
 type Voice = {
-  /** What is played, of something that goes on. */
+  /** What is played. */
   of?: unknown;
+  /** When it began, in the picture's time. */
+  began?: number;
   /** A tone has none. */
   buffer?: AudioBuffer;
   source: AudioBufferSourceNode | OscillatorNode;
@@ -79,7 +90,8 @@ type Voice = {
 const night = { kind: 'night' } as const;
 type Source = SoundRecipe | typeof night;
 /** What plays: a sound of the scene, the night, or a steady sound by its place in their list. */
-type Played = SceneSounding | typeof night | number;
+type Played = object | number;
+const played = (sounding: SceneSounding): Played => sounding.same ?? sounding;
 /** One of the many moments of a fall or a rush. */
 const ofMany = (of: SoundRecipe) =>
   of.kind === 'rubble' || of.kind === 'water' || (of.kind === 'glass' && 'torn' in of.of);
@@ -110,6 +122,11 @@ export class SceneSound {
   private readonly working = new Set<Source>();
   private readonly made = new WeakMap<Source, Made>();
   private readonly voices = new Map<Played, Voice>();
+  /** By what stays the same of it, a sound as it was last asked for; what is wanted now, and since when. */
+  private readonly held = new WeakMap<
+    object,
+    { sounding: SceneSounding; wanted: SoundRecipe; since: number }
+  >();
   private lastNow = 0;
   /** The context's time when `lastNow` was shown. */
   private lastAt = 0;
@@ -170,7 +187,8 @@ export class SceneSound {
       }
       return;
     }
-    const { now, sounds, steady = [], around, room } = heard;
+    const { now, steady = [], around, room } = heard,
+      sounds = heard.sounds.map((sounding) => this.latest(sounding, now));
     // Starting one takes as long as a first bang has.
     while (this.all.length < mostWorkers) {
       this.idle.push(this.hire());
@@ -212,6 +230,7 @@ export class SceneSound {
     } else {
       this.pace += (passed / seconds - this.pace) * (1 - Math.exp(-seconds / 0.3));
     }
+    const running = new Set(sounds.map(played));
     for (const sounding of this.voices.keys()) {
       if (
         sounding === night
@@ -219,25 +238,75 @@ export class SceneSound {
           : typeof sounding === 'number'
             ? // Another scene's tone, or one before a Restart, is no tone that glides to this one.
               sounding >= steady.length || (passed < 0 && 'hertz' in steady[sounding])
-            : !sounds.includes(sounding as SceneSounding)
+            : !running.has(sounding)
       ) {
         this.stop(sounding);
       }
     }
     for (const sounding of sounds) {
       // What is given to the context now is heard later by its latency.
-      this.play(sounding, sounding.of, now - sounding.at + outputLatency * this.pace);
+      this.play(played(sounding), sounding.of, now + outputLatency * this.pace, sounding.at);
     }
     steady.forEach((one, slot) => this.keep(slot, one));
     if (around) {
-      this.play(night, night);
+      this.play(night, night, 0);
     }
   }
 
-  /** Keeps a sound at `due` seconds from its start; one without runs at its own pace, over and over. */
-  private play(sounding: SceneSounding | typeof night, of: Source, due?: number) {
-    const buffer = this.made.get(of)?.buffer,
+  /** Whether at that time the beginning of a sound, which has no echoes, would end before the rest is worked out. */
+  private late({ at, of }: SceneSounding, now: number) {
+    return now - at > Math.max(0, (this.made.get(of)?.begins ?? Infinity) - wholeSeconds);
+  }
+  /** Whether a sound can take over at that time from what was played of it. */
+  private ready(sounding: SceneSounding, now: number) {
+    const made = this.made.get(sounding.of);
+    return !!made && (made.whole || !this.late(sounding, now));
+  }
+  /**
+   * A sound as the microphone hears it now. While that is dragged, one place after the other is worked out to its end, or
+   * none would ever be heard; where that takes long, only once it stands still.
+   */
+  private latest(sounding: SceneSounding, now: number): SceneSounding {
+    const { same, of } = sounding,
+      time = performance.now();
+    if (!same) {
+      return sounding;
+    }
+    const held = this.held.get(same);
+    if (held && held.sounding.of !== of) {
+      if (held.wanted !== of) {
+        held.wanted = of;
+        held.since = time;
+      }
+      if (
+        this.late(held.sounding, now)
+          ? this.working.has(held.sounding.of) || time - held.since < standsStill
+          : !this.ready(held.sounding, now)
+      ) {
+        return held.sounding;
+      }
+    }
+    this.held.set(same, { sounding, wanted: of, since: time });
+    return sounding;
+  }
+
+  /** Keeps a sound that began at `began` where it is at `now`; one without runs at its own pace, over and over. */
+  private play(sounding: Played, of: Source, now: number, began?: number) {
+    const before = this.voices.get(sounding),
       { currentTime } = this.context!;
+    let buffer = this.made.get(of)?.buffer;
+    if (
+      began !== undefined &&
+      before?.buffer &&
+      before.of !== of &&
+      currentTime < before.until &&
+      !this.ready({ at: began, of: of as SoundRecipe }, now)
+    ) {
+      // Heard from where the microphone was, until it is worked out from where it is.
+      ({ buffer, began } = before);
+      of = before.of as Source;
+    }
+    const due = began === undefined ? undefined : now - began;
     if (!buffer || (due !== undefined && (due < 0 || due > buffer.duration))) {
       this.stop(sounding);
       return;
@@ -271,7 +340,7 @@ export class SceneSound {
     gain.gain.setTargetAtTime(1, currentTime, loop ? 0.5 : voice ? 0.015 : from > 0.1 ? 0.1 : 0.005);
     gain.gain.setTargetAtTime(0, until, 0.02);
     source.start(0, from);
-    this.voices.set(sounding, { buffer, source, gain, at: currentTime, position: from, until });
+    this.voices.set(sounding, { of, began, buffer, source, gain, at: currentTime, position: from, until });
   }
 
   /** Keeps a steady sound running, as loud as it is now. */
@@ -342,7 +411,7 @@ export class SceneSound {
     worker.onmessage = ({ data: { ears, whole } }: MessageEvent<SoundAnswer>) => {
       const buffer = new AudioBuffer({ numberOfChannels: 2, length: ears[0].length, sampleRate: soundRate });
       ears.forEach((ear, k) => buffer.copyToChannel(ear, k));
-      this.made.set(of, { buffer, whole });
+      this.made.set(of, { buffer, whole, begins: whole ? this.made.get(of)?.begins : buffer.duration });
       this.working.delete(of);
       this.idle.push(worker);
     };

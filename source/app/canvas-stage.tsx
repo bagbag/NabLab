@@ -15,7 +15,7 @@ import {
 import { flybySystem, planFlyby } from '../model/flyby';
 import { loopVerticesValid, maxLoopVertices, type LoopProbe } from '../model/loop-probe';
 import { onMagnetTable } from '../model/magnet-scenes';
-import { microphoneMove } from '../model/microphone';
+import { microphoneMove, microphoneOf, microphonePlaced } from '../model/microphone-object';
 import { isQuakeOrigin } from '../model/quake-ground';
 import { typeOf } from '../model/quantity';
 import type { ProbePoint } from '../model/scalar-probes';
@@ -39,7 +39,7 @@ import { AirInstruments } from './air-instruments';
 import { BridgeInstrument, shownBridge } from './bridge-instrument';
 import { BuildingInstrument } from './building-instrument';
 import { ChainInstrument } from './chain-instrument';
-import { cityBlockGrid, CityInstrument, CityGrip, CityMicrophone } from './city-instrument';
+import { cityBlockGrid, CityInstrument, CityGrip } from './city-instrument';
 import { ContextPopover } from './context-popover';
 import { CursorReadout } from './cursor-readout';
 import { radioStrengthOutputs } from './emitter-skin';
@@ -83,6 +83,7 @@ import { SampleValueOverlay, type SampleValueLabel } from './sample-value-overla
 import { SandInstrument, shownSand } from './sand-instrument';
 import { planSceneCallouts, scenePresentationObjects } from './scene-callout-plan';
 import { hitDecorProp } from './scene-decor-paint';
+import { SceneMicrophone } from './scene-microphone';
 import { ScenePresentationOverlay } from './scene-presentation-overlay';
 import { SceneReading } from './scene-reading';
 import { grabSchlieren } from './schlieren-skin';
@@ -406,8 +407,23 @@ export function CanvasStage({
     typeof propPlacement === 'string'
       ? addTypes.find(([type]) => type === propPlacement)?.[1]
       : decorKinds.find(({ id }) => id === propPlacement?.prop)?.name;
+  const root = presented?.document.root,
+    microphone = root && microphoneOf(root),
+    placed = useMemo(() => root && microphonePlaced(root), [root]),
+    // Under a jet it has run on with the town.
+    ran = presented?.submitted.boom?.microphone,
+    heardAt = placed && (ran === undefined ? placed : { x: ran, y: placed.y });
   const spatial = presented && {
-    poses: presented.commit.poses,
+    poses:
+      microphone && heardAt
+        ? {
+            ...presented.commit.poses,
+            [microphone.id]: {
+              ...presented.commit.poses[microphone.id],
+              frame: { ...microphone.frame, ...heardAt },
+            },
+          }
+        : presented.commit.poses,
     update: presented.commit.generation.update,
     time: presented.commit.time,
   };
@@ -505,8 +521,6 @@ export function CanvasStage({
     ? undefined
     : windTunnelGrid(presentationObjects?.enabled.get(shownView.subject.object));
   const city = wipe ? undefined : cityBlockGrid(presentationObjects?.enabled.get(shownView.subject.object));
-  const microphone =
-    city && presented?.document.root.children.find(({ appearance }) => appearance === 'microphone');
   const bridge = wipe ? undefined : shownBridge(presentationObjects?.enabled.get(shownView.subject.object));
   const towers = wipe ? undefined : shownTowers(presentationObjects?.enabled.get(shownView.subject.object));
   const sand = wipe ? undefined : shownSand(presentationObjects?.enabled.get(shownView.subject.object));
@@ -911,7 +925,13 @@ export function CanvasStage({
                     view: burst.view,
                   },
                   burst.kind === 'move'
-                    ? { kind: 'move', worldDelta: pending }
+                    ? {
+                        kind: 'move',
+                        worldDelta:
+                          burst.targets.length === 1
+                            ? microphoneMove(accepted.document.root, burst.targets[0], pending)
+                            : pending,
+                      }
                     : { kind: 'rotate', angleDelta: pending.x },
                 ).operations;
           if (operations.length) {
@@ -2419,10 +2439,11 @@ export function CanvasStage({
           view={view}
         />
       )}
-      {view && city && microphone?.enabled && (
-        <CityMicrophone
-          microphone={microphone}
-          grid={city}
+      {view && microphone && heardAt && showSkins && (
+        <SceneMicrophone
+          at={heardAt}
+          size={microphone.frame.size}
+          city={city}
           indoors={(presented?.submitted.hearing?.room?.room ?? 0) > 0.5}
           view={view}
         />

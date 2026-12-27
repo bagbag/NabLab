@@ -91,3 +91,59 @@ test('two sounds of a scene run beside each other, each from its own start', asy
     vi.restoreAllMocks();
   }
 });
+
+test('a sound heard from another place goes on until it is worked out from there, then the other takes over', async () => {
+  const pieces = [
+      { from: [0, 200], to: [0, 188], energy: 1, born: 0, way: 0, after: 0, inside: false },
+    ] as const,
+    same = {},
+    sound = (listener: readonly [number, number]) =>
+      ({
+        at: 0,
+        same,
+        of: {
+          kind: 'thunder',
+          places: { soundSpeed: 343, strike: { pieces, strokes: [[0, 1]] }, mountains: [], listener },
+        },
+      }) as const;
+  localStorage.setItem('nablab:sound', '{"on":true,"volume":0}');
+  // Which sounds run, by when they were told to begin and end.
+  const running = new Set<AudioBufferSourceNode>(),
+    begun: number[] = [];
+  vi.spyOn(AudioBufferSourceNode.prototype, 'start').mockImplementation(function (
+    this: AudioBufferSourceNode,
+  ) {
+    running.add(this);
+    begun.push(this.buffer!.duration);
+  });
+  vi.spyOn(AudioBufferSourceNode.prototype, 'stop').mockImplementation(function (
+    this: AudioBufferSourceNode,
+  ) {
+    running.delete(this);
+  });
+  const player = new SceneSound();
+  await userEvent.click(document.body);
+  try {
+    const from = performance.now(),
+      show = async (one: ReturnType<typeof sound>) => {
+        await new Promise(requestAnimationFrame);
+        player.follow({ now: 1 + (performance.now() - from) / 1000, sounds: [one] }, 1);
+      },
+      near = sound([100, 6]),
+      whole = () => Math.max(0, ...begun) > 10;
+    await expect.poll(async () => (await show(near), whole()), { interval: 1, timeout: 8000 }).toBe(true);
+    const before = begun.length,
+      far = sound([400, 6]);
+    while (begun.length === before) {
+      await show(far);
+      expect(running.size).toBe(1);
+    }
+    expect(running.size).toBe(1);
+    // All of it, not a beginning that ends before its echoes come.
+    expect(begun.at(-1)).toBeGreaterThan(10);
+  } finally {
+    player.dispose();
+    localStorage.removeItem('nablab:sound');
+    vi.restoreAllMocks();
+  }
+});

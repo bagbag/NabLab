@@ -1,6 +1,6 @@
 // After field-air.wgsl: a jet over a town by day. The picture flies along with the jet, so the town runs past below.
-// things[0]: the jet's place in the world and its turn. things[1]: where its first shock stands on the ground, the
-// microphone, how far the town has run and how fast. things[2]: how humid the air is. The jet's shape for the air is that of model/gas-boom-scene.ts.
+// things[0]: the jet's place in the world and its turn. things[1]: where its first shock stands on the ground, nothing,
+// how far the town has run and how fast. things[2]: how humid the air is. The jet's shape for the air is that of model/gas-boom-scene.ts.
 const BOOM_LOT = 0.13; // from one house to the next
 
 fn boom_kind(lot: f32) -> vec3f {
@@ -131,13 +131,6 @@ fn boom_picture(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
     if (shadow) {
       colour = mix(colour, vec3f(0.004), air_cover(min(min(hull, fin), cabin), dot_));
     }
-  }
-  // The microphone on its pole.
-  let m = vec2f(world.x - air.things[1].y, air.ground - world.y);
-  if (abs(m.x) < 0.03 && m.y > -0.02 && m.y < 0.12) {
-    colour = mix(colour, vec3f(0.02), air_cover(air_box(m - vec2f(0.0, 0.035), vec2f(0.0018, 0.04)), dot_));
-    colour = mix(colour, vec3f(0.95, 0.3, 0.12), air_cover(length(m - vec2f(0.0, 0.085)) - 0.011, dot_));
-    colour = mix(colour, vec3f(0.35, 0.08, 0.03), air_cover(abs(m.y - 0.082) - 0.0012, dot_) * air_cover(length(m - vec2f(0.0, 0.085)) - 0.011, dot_));
   }
   return vec4f(max(colour, vec3f(0.0)), 1.0);
 }

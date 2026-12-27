@@ -9,6 +9,7 @@ import {
 } from '../composition';
 import { orbitalPosition, validateWanderRegion, type MotionActor } from '../field';
 import type { FieldEditOperation } from '../model/field-edits';
+import { microphoneOf } from '../model/microphone-object';
 import { quakeRest } from '../model/quake-ground';
 import type { ViewPoint } from '../model/view-transform';
 import type { SpatialEditPlanRequest, SpatialEditTarget } from './spatial-edit-plan';
@@ -250,7 +251,10 @@ export function materializeSpatialDrag(
       }
       fraction = Math.min(
         fraction,
-        fractionWithin(worldPathPoints(target, pose), intent.worldDelta, fieldEdgeLow, fieldEdgeHigh),
+        // The microphone goes as far as its air does (model/microphone-object.ts).
+        microphoneOf(request.document.root)?.id === target.id
+          ? 1
+          : fractionWithin(worldPathPoints(target, pose), intent.worldDelta, fieldEdgeLow, fieldEdgeHigh),
         motionFraction(target, intent.worldDelta, request.spatial),
       );
     }

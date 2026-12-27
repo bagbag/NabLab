@@ -936,9 +936,9 @@ value. There is no registry, plugin or general framework.
     planes by position. Side leaders 0 lets a single branch leave the seed.
   - Drawing: `strands` on the row publishes one word a node (the neighbour it joins, width and brightness),
     and `fp_strands` draws the lines from them per pixel, so they stay sharp on a coarse grid.
-  - The bolt thunders at the house (`runtime/strike-ear.ts`), with the sound of the mountains' scene and a
-    world unit taken as 1 km. Once a branch lands, the way it took is read back once. Side branches are left
-    out.
+  - The bolt thunders at the microphone before the house (`runtime/strike-ear.ts`), with the sound of the
+    mountains' scene and a world unit taken as 1 km. Once a branch lands, the way it took is read back once.
+    Side branches are left out.
   - Scenes (`growth-scenes.ts`): `grid-growth-lightning`, a cloud over a rod, a house and a tree, and
     `grid-growth-crystal`, frost from a seed inside a round ground that is not drawn.
   - Test: `source/test/browser/grid-growth.test.ts`.
@@ -1027,7 +1027,8 @@ value. There is no registry, plugin or general framework.
     lower than a real one and its bang far harder, and the shocks are drawn stronger than the eye would see
     them. `runtime/boom-gauge.ts` reads the pressure along the ground each frame: where the first shock stands
     (windows light up and birds fly off behind it) and what each passing microphone hears, whose chart stays
-    for 3 s. A jet that slows below the speed of sound sends its last shocks on ahead, as a real one does, and
+    for 3 s. Dragged, it only goes up or down: beside a jet that is held in the picture none would ever hear a
+    bang. A jet that slows below the speed of sound sends its last shocks on ahead, as a real one does, and
     the microphone says so. Each bang on its chart is heard when its shock passes the microphone
     (`model/boom-sound.ts`, worked out in the sound worker): the gauge forecasts it from the shocks along the
     ground, since a sound takes half a second to work out, and corrects the time until just before. The two
@@ -1057,10 +1058,11 @@ value. There is no registry, plugin or general framework.
     through red to smoke. The front and its echo from the ground join into a Mach stem, which is named beside
     its middle while it stands clear and in sight (`runtime/mach-stem.ts`). A chart follows the pressure at
     the house (`runtime/push-gauge.ts`). The Schlieren, Mach and Pressure buttons draw those outputs. Each
-    charge is heard at the house when its front gets there (`runtime/blast-charges.ts`, which foretells the
-    time from a fit to the running scene, since a sound takes a second to work out; its front alone comes in a
-    quarter of that). `model/blast-sound.ts` makes it and `model/surroundings.ts` what trees and hills throw
-    back. The wall delays it but does not yet dull it.
+    charge is heard at the microphone, which starts at the house, when its front gets there
+    (`runtime/blast-charges.ts`, which foretells the time from a fit to the running scene, since a sound takes
+    a second to work out; its front alone comes in a quarter of that). `model/blast-sound.ts` makes it and
+    `model/surroundings.ts` what trees and hills throw back. At the house the wall delays it but does not dull
+    it ([microphone](#microphone)).
   - Scene `grid-gas-district` (City from above, `model/district-scene.ts`): an invented district of twelve
     houses with a narrow street, a square and a town hall. Nothing goes off by itself: Set it off or a click
     does it, and a click first sets off only its own charge. The button starts the town over; the damage of
@@ -2180,16 +2182,17 @@ value. There is no registry, plugin or general framework.
     energy. Clouds lie inside the grid, so their fronts start along the whole channel too.
   - Before the first strike and 40 s after the last one nothing is worked out: no slices, and new outputs and
     pictures of the air only when something on it moves or the view changes (`rests` in the solver's row).
-  - The land is taken at the flash, cliffs included, so a thing dragged during the thunder waits for the next.
-    The cliffs are drawn into smooth slopes by `carve` (`model/thunder-scene.ts`), which the shader repeats: a
-    slope under 45° would throw every front up into the sky.
+  - The land is taken at the flash, cliffs included, so a mountain dragged during the thunder waits for the
+    next. The microphone does not. The cliffs are drawn into smooth slopes by `carve`
+    (`model/thunder-scene.ts`), which the shader repeats: a slope under 45° would throw every front up into
+    the sky.
   - `fields/field-thunder.wgsl` draws the change of pressure, compressed, so it shows fronts and not loudness.
     Where the sound within some 100 m has gone to and fro so often that it fills the air evenly, it fades: a
     few fronts have a far higher fourth power of the change than waves from everywhere. The part of the bolt
-    heard at this moment glows: its distance to the listener is the way sound has gone.
+    heard at this moment glows: its distance to the microphone is the way sound has gone.
   - `ThunderPlaces` holds bolt, mountains and listener in metres for the sound to read as well.
   - The sound is `thunder` (`model/thunder.ts`): an N-shaped pulse from every half metre of channel over every
-    way to the house, straight, off one 12 m patch of rock, and off two of them on different slopes. The
+    way to the microphone, straight, off one 12 m patch of rock, and off two of them on different slopes. The
     patches come from `landOutline`. Rock scatters 80% of the sound by the cosine; as the picture is flat, a
     mountain is taken as an endless ridge, whose whole echo comes in the picture's plane. That fixes the
     echoes' strength without a free number. Left out: echoes of thin branches, the ground's mirror, and wind.
@@ -2201,10 +2204,10 @@ value. There is no registry, plugin or general framework.
     leaves steep fronts: the crack above 1 kHz. Far away the sound is too weak for it.
   - `rolling` adds what the country beyond the picture sends back (`distantEchoes` in `model/outdoors.ts`).
   - `heardThunder` gives a strike one gain, which halves the differences between strikes in decibels. Without
-    it a strike beside the house is about 80 dB louder than one behind a mountain. Within a strike nothing is
-    evened out.
-  - Against 27 recordings, thunder beside the house fades too fast from 1 to 4 s, and its two ears differ too
-    much between 300 and 1000 Hz.
+    it a strike beside the microphone is about 80 dB louder than one behind a mountain. Within a strike
+    nothing is evened out.
+  - Against 27 recordings, thunder near by fades too fast from 1 to 4 s, and its two ears differ too much
+    between 300 and 1000 Hz.
   - `app/scene-sound.ts` owns the page's sound for every scene that reports a `hearing`
     (`model/scene-hearing.ts`): a list of sounds, each with its start in scene time and the recipe it is
     worked out from (`app/sound-worker.ts`), first its beginning and then all of it. It adds a quiet night
@@ -2212,6 +2215,20 @@ value. There is no registry, plugin or general framework.
     the limit of 0.8 at the end. The shown frame is the clock: a sound runs like a tape at the picture's own
     pace, so ½× sounds slower and an octave deeper, over 4× is silent, and it fades 0.3 s after the last new
     frame.
+  - <a id="microphone"></a>One microphone (`microphoneAt` in `model/microphone.ts`, drawn by
+    `app/scene-microphone.tsx`) can be dragged in the scenes that are heard from a place outdoors: both
+    thunders, Blast wave, Sonic boom and Falling city. `model/microphone-object.ts` says how far it goes in
+    each. Where it starts, a scene sounds as it did before there was one.
+    - Farther off a sound comes later, softer and duller by its own rule. Over a crest, a wall or a roof its
+      way gets longer and it loses high tones (`model/crest.ts`, for land and houses alike). Blast wave
+      started behind its wall with a sound as clear as without it; that stays, so only what is more in the way
+      than there dulls it, and before the wall it gets no clearer. Pushed over a house the microphone hangs in
+      a room (`houseRoom`), where all goes through walls and shut windows.
+    - A sound that runs while it is dragged goes on as it was until it is worked out from the new place, then
+      one takes over from the other in 15 ms (`same` in the hearing). In its first seconds the beginning
+      without echoes will do; later the whole of it is waited for, which takes a thunder some 2 to 3 s. One
+      whose front has passed the old place and not the new one is heard again as it passes there.
+    - Test: `source/test/browser/main-microphone.test.ts`.
   - The sounds of the bridge, the pane, the tank and the tube take the listener's place as a value in metres
     (`bridgeListener` and its like), so a microphone can be moved later. So do the groans and blows of the
     towers; their panes and rubble are the street's sounds, made for its fixed 115 m, and only what lands is

@@ -1,4 +1,4 @@
-import { boomSound } from '../model/gas-boom-scene';
+import { boomMicrophone, boomSound } from '../model/gas-boom-scene';
 import type { SceneSounding, SoundRecipe } from '../model/scene-hearing';
 import type { AirPicture } from './air-pictures';
 import { readWords } from './read-words';
@@ -7,12 +7,16 @@ import type { WebGpuContext } from './webgpu-context';
 /** What one microphone on the ground has heard: the pressure against the air at rest, scene seconds since it started. */
 export type BoomReading = Readonly<{
   heard: readonly Readonly<{ time: number; push: number }>[];
-  /** When its bangs came, the first two. */
+  /** When its bangs came, over the ground up to four. */
   bangs: readonly number[];
   /** Whether the jet is slower than sound now. */
   slow: boolean;
   /** Whether a shock on the ground has yet to reach the microphone: under a slow jet they run on ahead over it. */
   coming: boolean;
+  /** Whether it is over the ground, where echoes from there pass too. */
+  raised: boolean;
+  /** The world's x where it is. */
+  microphone: number;
   /** Scene seconds its chart covers. */
   covers: number;
   /** The bangs that it hears, from a moment before they come. */
@@ -35,18 +39,17 @@ const settled = 0.15;
 const rings = 6;
 /** How high the shock from the nose jumps on the ground, over the air's pressure. */
 const usual = 0.65;
-/** World heights over the ground at which it stands. */
-const height = 0.008;
 /** The world's length within which a shock on this grid has done its rise. */
 export const shockWidth = 0.05;
 
 /**
- * Where a pressure jumps up as in a shock and by how much, the first two places: it rises within `width` by a good part of all it does, where
+ * Where a pressure jumps up as in a shock and by how much, the first `most` places: it rises within `width` by a good part of all it does, where
  * a wave slower than sound swells.
  */
 export function jumps(
   points: readonly Readonly<{ at: number; push: number }>[],
   width: number,
+  most = 2,
 ): readonly Readonly<{ at: number; rise: number }>[] {
   const rise = points.map(({ at, push }, k) => {
       let j = k;
@@ -70,7 +73,7 @@ export function jumps(
       found[found.length - 1] = { at, rise: here };
     }
   });
-  return found.slice(0, 2);
+  return found.slice(0, most);
 }
 
 /** Follows the pressure along the ground under a jet, without holding up a frame for it. */
@@ -110,21 +113,21 @@ export function createBoomGauge(context: WebGpuContext) {
     get front() {
       return front;
     },
-    /** The world's x of the microphone. */
-    microphone(flown: number) {
-      return comesIn + flown - since;
-    },
-    /** `flown` is how far the jet has come since Restart, at `speed` now. */
+    /** `height` is the world's y of the microphone, `flown` how far the jet has come since Restart, at `speed` now. */
     async read(
       now: string,
       time: number,
-      { x, y, words, ground, pressure }: AirPicture,
+      { x, y, words, pressure }: AirPicture,
+      height: number,
       source: GPUBuffer,
       flown: number,
       speed: number,
       exact: boolean,
     ): Promise<BoomReading> {
-      const steady = Math.abs(speed - last) < 1e-6;
+      const steady = Math.abs(speed - last) < 1e-6,
+        raised = height < boomMicrophone.y - 1e-6,
+        // On the ground the two shocks and their echoes from it are one each; over it all four pass.
+        most = raised ? 4 : 2;
       last = speed;
       if (now !== run || time < taken) {
         run = now;
@@ -150,7 +153,7 @@ export function createBoomGauge(context: WebGpuContext) {
       }
       if (!pending && time - taken >= 0.012) {
         taken = time;
-        const line = Math.round(y[1] * (ground - height) + y[2]);
+        const line = Math.round(y[1] * height + y[2]);
         pending = readWords(context, source, [{ word: words[1] + line * x[3], count: x[3] }])
           .then((values) => {
             const world = (cell: number) => (cell - x[2]) / x[0],
@@ -166,6 +169,7 @@ export function createBoomGauge(context: WebGpuContext) {
             const shocks = jumps(
               row.filter(({ at }) => at > place && at < listens.to),
               shockWidth,
+              most,
             );
             coming = shocks.length > 0;
             // The town runs past at the jet's speed; a slow jet's last shocks leave it at the speed of sound.
@@ -216,12 +220,15 @@ export function createBoomGauge(context: WebGpuContext) {
       }
       return {
         heard,
+        raised,
+        microphone: comesIn + flown - since,
         covers,
         slow: speed < boomSound,
         coming,
         bangs: jumps(
           heard.map(({ time: at, push }) => ({ at, push })),
           shockWidth / Math.max(speed, 1e-3),
+          most,
         ).map(({ at }) => at),
         sounds,
       };

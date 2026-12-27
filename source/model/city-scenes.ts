@@ -2,7 +2,7 @@ import type { Look } from '../looks';
 import { cityView, streetWidth } from './city-block';
 import type { FieldObjectDefinition, GridFieldObject } from './field-document';
 import { defaultGridDefinition } from './grid-field';
-import { microphoneHome } from './microphone';
+import { microphoneAt, microphoneHome } from './microphone';
 import { scalarObjectDefaults } from './scalar-document';
 import type { ScenePlay } from './scene-play';
 
@@ -205,24 +205,7 @@ export function citySceneParts(id: CitySceneId): Readonly<{
   return {
     others:
       id === 'city-collapse'
-        ? [
-            {
-              ...scalarObjectDefaults('microphone'),
-              name: 'Microphone',
-              frame: {
-                x: 0.5,
-                y: 0.5 + (cityView.height / 2 - cityView.ground + microphoneHome) / cityView.width,
-                size: 0.022,
-                rotation: 0,
-              },
-              motion: { mode: 'still' },
-              kind: 'field',
-              gain: 1,
-              offset: 0,
-              producer: { kind: 'shape', shape: 'circle' },
-              appearance: 'microphone',
-            },
-          ]
+        ? [microphoneAt(0.5, 0.5 + (cityView.height / 2 - cityView.ground + microphoneHome) / cityView.width)]
         : [],
     grid: {
       ...scalarObjectDefaults(`${id}-grid`),

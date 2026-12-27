@@ -71,34 +71,3 @@
   white-space: nowrap;
   pointer-events: none;
 }
-
-.main-explorer .city-microphone {
-  position: absolute;
-  z-index: 2;
-  translate: -50% -50%;
-  pointer-events: none;
-}
-
-.main-explorer .city-microphone svg {
-  height: 100%;
-  fill: #fff;
-  stroke: #fff;
-  stroke-width: 2;
-  stroke-linecap: round;
-  filter: drop-shadow(0 0 3px rgb(0 0 0 / 70%));
-}
-
-.main-explorer .city-microphone path {
-  fill: none;
-}
-
-.main-explorer .city-microphone span {
-  position: absolute;
-  top: 50%;
-  left: calc(100% + 0.3rem);
-  translate: 0 -50%;
-  color: #fff;
-  font-size: 0.85rem;
-  text-shadow: 0 0 4px rgb(0 0 0 / 90%);
-  white-space: nowrap;
-}

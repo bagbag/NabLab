@@ -62,7 +62,6 @@ export const objectAppearances = [
   { id: 'storm-valley', name: 'Valley at night' },
   { id: 'radar-range', name: 'Radar range' },
   { id: 'mountain', name: 'Mountain' },
-  { id: 'listener', name: 'Listener' },
   { id: 'microphone', name: 'Microphone' },
   { id: 'boom-field', name: 'Town' },
   { id: 'boom-jet', name: 'Jet' },

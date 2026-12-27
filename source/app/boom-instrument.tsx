@@ -5,9 +5,9 @@ import './boom-instrument.css';
 
 const chart = { left: 42, right: 296, top: 24, bottom: 118 } as const;
 
-/** What the microphone on the ground hears as the jet passes: the bang from its nose, a fall, and the bang from its tail. */
+/** What the microphone hears as the jet passes: the bang from its nose, a fall, and the bang from its tail. */
 export function BoomInstrument({
-  reading: { heard, bangs, covers, slow, coming },
+  reading: { heard, bangs, covers, slow, coming, raised },
 }: {
   reading: BoomReading;
 }) {
@@ -25,17 +25,19 @@ export function BoomInstrument({
         ? coming
           ? 'The last bang, run on ahead'
           : 'That was the last bang'
-        : bangs.length > 1
-          ? `Bang, bang: ${milliseconds(bangs[1] - bangs[0]).toFixed(0)} ms apart`
-          : bangs.length
-            ? 'Bang!'
-            : over
-              ? 'No bang'
-              : 'Listening';
+        : bangs.length > 1 && raised
+          ? `${bangs.length} bangs`
+          : bangs.length > 1
+            ? `Bang, bang: ${milliseconds(bangs[1] - bangs[0]).toFixed(0)} ms apart`
+            : bangs.length
+              ? 'Bang!'
+              : over
+                ? 'No bang'
+                : 'Listening';
   return (
     <figure class='boom-gauge'>
       <figcaption>
-        <span>Microphone on the ground</span>
+        <span>At the microphone</span>
         <output data-bangs={bangs.length}>{said}</output>
       </figcaption>
       <small>{boomSlowdown.toFixed(0)} times slowed, and far harder than a real bang</small>
@@ -63,7 +65,7 @@ export function BoomInstrument({
         {bangs.map((time, k) => (
           <g key={k} class='bang'>
             <line x1={x(time)} x2={x(time)} y1={chart.top - 6} y2={chart.bottom} />
-            {!slow && (
+            {!slow && !raised && (
               <text x={x(time)} y={chart.top - 10} text-anchor='middle'>
                 {k ? 'tail' : 'nose'}
               </text>

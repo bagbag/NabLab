@@ -2,6 +2,7 @@ import type { Look } from '../looks';
 import type { FieldObjectDefinition } from './field-document';
 import type { FieldSelection } from './field-output';
 import type { GridDefinition, GridInput } from './grid-field';
+import { microphoneAt } from './microphone';
 import { box, circle, group, shape } from './poisson-scenes';
 import type { ScenePlay } from './scene-play';
 import type { ObjectAppearance } from './scene-presentation';
@@ -14,7 +15,7 @@ export const growthSceneCatalogue = [
     group: 'Growth',
     description: 'A bolt feels its way down from a storm cloud and strikes whatever reaches up to it.',
     tryThis:
-      'Let it strike, then drag the rod, the house or the tree under the cloud, or move the cloud, and strike again.',
+      'Let it strike, then drag the rod, the house or the tree under the cloud, or move the cloud, and strike again. Drag the microphone away, or into the house.',
     play: {
       events: [{ buttons: [{ label: 'Strike', event: 'strike' }] }],
       sliders: [
@@ -72,6 +73,7 @@ type GrowthMedium = Readonly<{ source: FieldObjectDefinition; input: GridInput }
 type GrowthScene = Readonly<{
   grid: Partial<GridDefinition> & Pick<GridDefinition, 'extent' | 'params'>;
   inputs: Readonly<Record<'conductor' | 'ground', GrowthMedium>>;
+  others?: readonly FieldObjectDefinition[];
   output: FieldSelection;
   look: Look;
   camera: Readonly<{ x: number; y: number; zoom: number }>;
@@ -97,9 +99,16 @@ const thing = (
   children: readonly FieldObjectDefinition[],
 ) => ({ ...group(id, name, children, 'union'), appearance });
 
+/** The ground of Lightning strike, and the lowest place of its microphone, on the grass before what stands there. */
+export const stormGround = 0.93,
+  stormFloor = stormGround + 0.015;
+const stormHouse = 0.1;
+/** Where it starts: before the door. */
+export const stormMicrophone = { x: stormHouse, y: stormFloor } as const;
+
 function lightning(): GrowthScene {
-  const floor = 0.93;
-  const house = { x: 0.1, half: 0.075, wall: 0.045 };
+  const floor = stormGround;
+  const house = { x: stormHouse, half: 0.075, wall: 0.045 };
   const tree = 0.98;
   // It covers the sky, as charge would crowd at an end, and hangs lowest in the middle, where bolts start.
   const cloud = Array.from({ length: 17 }, (_, k) => {
@@ -152,6 +161,7 @@ function lightning(): GrowthScene {
         ),
       ),
     },
+    others: [microphoneAt(stormMicrophone.x, stormMicrophone.y)],
     output: { output: 'value' },
     look: growthLook('storm', { line: 0, field: 0.9, threshold: 0.35, spread: 26, tint: '#b8b4ff' }),
     camera: { x: 0.5, y: 0.52, zoom: 0.98 },

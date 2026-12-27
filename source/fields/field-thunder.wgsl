@@ -1,8 +1,8 @@
 // After field-air.wgsl: a valley at night under a thundercloud. The fronts of the sound run over it, light up the slopes
-// they hit, and the part of the bolt that the listener hears at this moment glows again.
+// they hit, and the part of the bolt that the microphone hears at this moment glows again.
 // air.words.x is the first word of the solver's six planes for the picture (fields/grid-sound.wgsl).
 // things[0]: world units a second of sound, metres in a world unit, the width of the sound's pulse in cells, the seconds a
-// bolt grows. things[1]: the listener's ears at the last flash, then as they stand. things[2] to [5]: a strike each; its
+// bolt grows. things[1]: where the microphone hears. things[2] to [5]: a strike each; its
 // light's place in the world's x and above the ground, the seconds since its flash and how bright it is now.
 
 const THUNDER_STRIKES = 4u;
@@ -233,28 +233,11 @@ fn thunder_picture(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
   rock += THUNDER_FRONT * hit * exp(-max(state.z, 0.0) / 14.0) * 1.5;
   colour = mix(colour, rock, land);
 
-  // The house of the listener, whose lamp answers the sound at its door.
-  for (var k = 0; k < 2; k++) {
-    let ears = select(air.things[1].zw, air.things[1].xy, k == 0);
-    let moved = distance(air.things[1].xy, air.things[1].zw) > 0.004;
-    if (k == 0 && !moved) {
-      continue;
-    }
-    let ghost = select(1.0, 0.3, k == 0);
-    let door = air_smooth(airState, air_cell(air.things[1].xy)).y;
-    let loud = thunder_seen(max(door, 0.0)) * select(1.0, 0.0, k == 1 && moved);
-    let at_ = (world - ears) * vec2f(1.0, -1.0) + vec2f(0.0, 6.0 / metres);
-    let far = length(at_ - vec2f(0.0, 0.012));
-    if (far > 0.16) {
-      continue;
-    }
+  // The air round the microphone answers what it hears.
+  let far = distance(world, air.things[1].xy);
+  if (far < 0.16) {
+    let loud = thunder_seen(max(air_smooth(airState, air_cell(air.things[1].xy)).y, 0.0));
     colour += THUNDER_HEARD * loud * (0.5 * exp(-far * far / 0.0011) + 0.1 * exp(-far / 0.03));
-    let walls = air_cover(air_box(at_ - vec2f(0.0, 0.0095), vec2f(0.0155, 0.0095)), dot_);
-    let roof = air_cover(max((abs(at_.x) + 1.15 * (at_.y - 0.031)) * 0.656, 0.0175 - at_.y), dot_);
-    colour = mix(colour, vec3f(0.12, 0.105, 0.12) * (1.0 + 4.0 * flash) + THUNDER_HEARD * 0.25 * loud, ghost * walls);
-    colour = mix(colour, vec3f(0.075, 0.05, 0.055) * (1.0 + 4.0 * flash), ghost * roof);
-    let pane = air_cover(air_box(vec2f(abs(at_.x) - 0.0075, at_.y - 0.0105), vec2f(0.0032, 0.0036)), dot_);
-    colour = mix(colour, vec3f(0.75, 0.4, 0.12) + vec3f(3.0, 2.0, 0.9) * loud, ghost * pane);
   }
   return vec4f(max(colour, vec3f(0.0)), 1.0);
 }

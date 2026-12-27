@@ -1,12 +1,13 @@
 import type { CompositionFrame } from '../composition';
 import { layerOf, on, type Look } from '../looks';
-import type { FieldObjectDefinition, GridFieldObject } from '../model/field-document';
+import type { FieldDocument, FieldObjectDefinition, GridFieldObject } from '../model/field-document';
 import type { FieldRef } from '../model/field-output';
 import { tubeLayout, tubeSolution } from '../model/gas-tube-scene';
+import { microphoneOf } from '../model/microphone-object';
 import { antennaUp, vanAtta } from '../model/radar';
 import { vanAttaRow } from '../model/radar-scene';
 import type { ObjectAppearance } from '../model/scene-presentation';
-import { thunderMetres, thunderX, type Mountain } from '../model/thunder-scene';
+import { listenerPlace, thunderMetres, thunderX, type ThunderPlaces } from '../model/thunder-scene';
 import type { ViewPoint } from '../model/view-transform';
 import { flashOf, leaderSeconds, shownStrikes, type StormPicture } from './storm-grid';
 
@@ -83,6 +84,17 @@ function walls({ grid }: GridFieldObject, index: ReadonlyMap<string, FieldObject
 }
 
 /** The wall and the house, middle and half sizes of each box, zeros where there is none; then how humid the air is. */
+/** The middle of a box in the world and its half sizes. */
+export function boxOf(
+  shape: FieldObjectDefinition | undefined,
+  frames: ReadonlyMap<string, CompositionFrame>,
+): Four {
+  const frame = shape?.enabled && frames.get(shape.id);
+  return frame && shape.kind === 'field' && shape.producer.kind === 'shape' && shape.producer.shape === 'box'
+    ? [frame.x, frame.y, frame.size * shape.producer.aspect, frame.size]
+    : nothing;
+}
+
 function blastThings(
   grid: GridFieldObject,
   index: ReadonlyMap<string, FieldObjectDefinition>,
@@ -90,14 +102,8 @@ function blastThings(
 ): Pick<AirPicture, 'things' | 'ground'> {
   const box = (appearance: ObjectAppearance): Four => {
     const thing = walls(grid, index).find((node) => node.appearance === appearance),
-      shape = thing?.kind === 'group' ? thing.children[0] : thing,
-      frame = shape && frames.get(shape.id);
-    return frame &&
-      shape.kind === 'field' &&
-      shape.producer.kind === 'shape' &&
-      shape.producer.shape === 'box'
-      ? [frame.x, frame.y, frame.size * shape.producer.aspect, frame.size]
-      : nothing;
+      shape = thing?.kind === 'group' ? thing.children[0] : thing;
+    return boxOf(shape, frames);
   };
   const [, y, , half] = box('blast-field');
   return {
@@ -137,12 +143,12 @@ function tubeThings(grid: GridFieldObject, frame: CompositionFrame, time: number
 }
 
 const bodies: readonly ObjectAppearance[] = ['flight-bullet', 'flight-wedge', 'flight-ball'];
-/** The jet, then where the shock stands on the ground, the microphone and how far the town has run past and how fast; then how humid the air is. */
+/** The jet, then where the shock stands on the ground, how far the town has run past and how fast; then how humid the air is. */
 function boomThings(
   grid: GridFieldObject,
   index: ReadonlyMap<string, FieldObjectDefinition>,
   frames: ReadonlyMap<string, CompositionFrame>,
-  { flown, speed, front, microphone = 1e3 }: AirRun,
+  { flown, speed, front }: AirRun,
 ): Pick<AirPicture, 'things' | 'ground'> {
   const at = (appearance: ObjectAppearance) => {
       const node = walls(grid, index).find((item) => item.appearance === appearance);
@@ -153,7 +159,7 @@ function boomThings(
   return {
     things: [
       jet ? [jet.x, jet.y, jet.rotation, 1] : nothing,
-      [front ?? 1e3, microphone, flown, Math.max(speed, 1e-3)],
+      [front ?? 1e3, 0, flown, Math.max(speed, 1e-3)],
       [grid.grid.params.humidity, 0, 0, 0],
     ],
     ground: field ? field.y - field.size : 1e3,
@@ -203,13 +209,12 @@ function radarThings(
   ];
 }
 
-/** How a gas has run so far: scene seconds since Restart, how far it has gone and how fast, and a jet's shock and microphone on the ground. */
+/** How a gas has run so far: scene seconds since Restart, how far it has gone and how fast, and where a jet's shock is on the ground. */
 export type AirRun = Readonly<{
   time: number;
   flown: number;
   speed: number;
   front?: number;
-  microphone?: number;
   /** A radar's waves run too fast to follow. */
   quick?: boolean;
 }>;
@@ -263,11 +268,11 @@ export function airThings(
   }
 }
 
-/** What a valley's picture shows of its strikes; `listener` is in metres from the picture's middle. */
+/** What a valley's picture shows of its strikes; `listener` is the microphone, in the places' metres. */
 export function thunderPicture(
   { grid: { params, size }, frame }: GridFieldObject,
   { strikes, since }: Pick<StormPicture, 'strikes' | 'since'>,
-  listener: readonly [number, number],
+  listener: ThunderPlaces['listener'],
 ): Pick<AirPicture, 'things' | 'ground'> {
   const ground = frame.y + params.ground,
     ears = ([x, y]: readonly [number, number]) =>
@@ -276,7 +281,7 @@ export function thunderPicture(
     ground,
     things: [
       [params.speed, thunderMetres, params.dropWidth * size, leaderSeconds],
-      [...ears(strikes.at(-1)?.sound.of.places.listener ?? listener), ...ears(listener)],
+      [...ears(listener), 0, 0],
       ...Array.from({ length: shownStrikes }, (_, slot) => {
         const strike = strikes.findLast((one) => one.slot === slot);
         if (!strike) {
@@ -294,21 +299,18 @@ export function thunderPicture(
   };
 }
 
-/** Where a valley's mountains and its house stand, in metres right of the picture's middle. */
+/** Where a valley's mountains and the microphone in it stand. */
 export function valleyPlaces(
   grid: GridFieldObject,
+  { root }: FieldDocument,
   index: ReadonlyMap<string, FieldObjectDefinition>,
   frames: ReadonlyMap<string, CompositionFrame>,
-): Readonly<{ mountains: readonly Mountain[]; listener: number }> {
-  const listener = [...index.values()].find(({ appearance }) => appearance === 'listener'),
-    at = listener && frames.get(listener.id);
-  return {
-    mountains: walls(grid, index).flatMap(({ id, appearance }) => {
-      const place = appearance === 'mountain' ? frames.get(id) : undefined;
-      return place ? [{ x: thunderX(place.x), size: place.size }] : [];
-    }),
-    listener: at ? thunderX(at.x) : 1e4,
-  };
+): Pick<ThunderPlaces, 'mountains' | 'listener'> {
+  const mountains = walls(grid, index).flatMap(({ id, appearance }) => {
+    const place = appearance === 'mountain' ? frames.get(id) : undefined;
+    return place ? [{ x: thunderX(place.x), size: place.size }] : [];
+  });
+  return { mountains, listener: listenerPlace(mountains, microphoneOf(root)?.frame) };
 }
 
 /** The foremost point of the body in flight; the air comes from the left. */

@@ -1,7 +1,8 @@
 import type { Look } from '../looks';
-import type { FieldGroupDefinition, GridFieldObject } from './field-document';
+import type { FieldGroupDefinition, FieldObjectDefinition, GridFieldObject } from './field-document';
 import { gasShape, gasUnion } from './gas-parts';
 import { defaultGridDefinition, gasGamma } from './grid-field';
+import { microphoneAt } from './microphone';
 import { scalarObjectDefaults } from './scalar-document';
 
 export const boomSceneId = 'grid-gas-sonic-boom';
@@ -13,10 +14,22 @@ export const boomMach = [0.6, 2] as const;
 /** The jet is 0.17 long and stands for one of 17 m, so a second of the scene is this share of one in life. */
 export const boomSlowdown = 340 / (100 * boomSound);
 
+/** The world's y of the ground; world heights over it at which the microphone starts, and up to which it can be dragged. */
+export const boomGround = 0.84,
+  boomListens = { height: 0.008, highest: 0.34 } as const;
+
+/** Where it starts; it runs past with the town, so only its height is its own. */
+export const boomMicrophone = { x: 0.5, y: boomGround - boomListens.height } as const;
+
 /** A jet held in the wind that meets it in flight, low over the ground of a town that runs past below. */
-export function boomScene(): Readonly<{ grid: GridFieldObject; solids: FieldGroupDefinition; look: Look }> {
+export function boomScene(): Readonly<{
+  grid: GridFieldObject;
+  solids: FieldGroupDefinition;
+  microphone: FieldObjectDefinition;
+  look: Look;
+}> {
   const defaults = defaultGridDefinition('gas-dynamics'),
-    ground = 0.84,
+    ground = boomGround,
     pressure = boomSound ** 2 / gasGamma,
     // fields/field-boom.wgsl draws them.
     solids = gasUnion('solids', 'Jet and ground', { x: 0.5, y: 0.5 }, [
@@ -37,6 +50,7 @@ export function boomScene(): Readonly<{ grid: GridFieldObject; solids: FieldGrou
     ]);
   return {
     solids,
+    microphone: microphoneAt(boomMicrophone.x, boomMicrophone.y),
     grid: {
       ...scalarObjectDefaults(`${boomSceneId}-grid`),
       name: 'Air',

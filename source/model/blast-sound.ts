@@ -2,6 +2,7 @@
  * A blast in open country as two ears hear it: its front jumps up and falls back below the air's own pressure (Friedlander),
  * longer the farther it has run (Landau 1945), the hot cloud roars on, and the land around throws all of it on.
  */
+import { dullOver } from './crest';
 import { draws, fft, type Draws } from './sound-tools';
 import { groundEcho, heardAround, openAir, openLand, type Ears } from './surroundings';
 
@@ -12,6 +13,10 @@ export type Blast = Readonly<{
   side: number;
   /** Metres from it at which its front is about as strong as the air's own pressure. */
   size: number;
+  /** So many times as loud as `metres` says: half of the decibels between two places of one microphone. */
+  nearer?: number;
+  /** Metres by which something in between lengthens its way, and dulls it. */
+  over?: number;
   /** In a building its walls muffle it; from under the ground only a deep thump comes out. */
   within?: 'building' | 'ground';
   /** Where its strength on arrival is known, as it arrives and `heardLead` after the sound begins: that, over the usual, and the hertz above which houses in between keep it out. */
@@ -154,10 +159,13 @@ function push({ size, metres, within }: Blast, rate: number, seconds: number) {
 /** What a blast sends to someone, before anything throws it back: `seconds` of it. */
 export function blastWave(blast: Blast, rate: number, seconds: number): Float64Array {
   // Half of every difference in decibels, up to about the loudest one can bear.
-  const { size, metres, heard } = blast,
+  const { size, metres, nearer = 1, over, heard } = blast,
     peak = (100 * size) / metres,
-    gain = loudness * (heard?.loud ?? Math.sqrt(peak / (peak + 1))),
+    gain = loudness * nearer * (heard?.loud ?? Math.sqrt(peak / (peak + 1))),
     wave = push(blast, rate, seconds);
+  if (over) {
+    dullOver(wave, over, rate);
+  }
   return (heard?.below ? deep(wave, heard.below, rate) : wave).map((value) => gain * value);
 }
 

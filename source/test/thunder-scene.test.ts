@@ -40,9 +40,12 @@ test('a click in the clouds gets a flash that never comes down', () => {
   expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(1500);
 });
 
-test('the outline is the land, and the house stands on it', () => {
+test('the outline is the land, and the microphone hangs over it', () => {
   const land = landOutline(mountains);
-  expect(listenerPlace(mountains, 760)).toEqual([760, 6]);
+  expect(listenerPlace(mountains)).toEqual([760, 6]);
+  expect(listenerPlace(mountains, { x: 0.5, y: 0.6 })).toEqual([0, 600]);
+  // Not in the rock.
+  expect(listenerPlace(mountains, { x: 0.5 + 1560 / 2000, y: 0.8 })[1]).toBeGreaterThan(900);
   for (const [x, y] of land) {
     expect(y).toBe(landHeight(mountains, x));
     expect(rockDepth(mountains, x, y + 1.5)).toBeLessThanOrEqual(0);

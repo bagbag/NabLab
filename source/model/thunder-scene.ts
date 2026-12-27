@@ -1,6 +1,7 @@
 import type { Look } from '../looks';
 import type { FieldGroupDefinition, FieldObjectDefinition, GridFieldObject } from './field-document';
 import { defaultGridDefinition } from './grid-field';
+import { microphoneAt } from './microphone';
 import { scalarObjectDefaults } from './scalar-document';
 import type { ScenePlay } from './scene-play';
 import type { Strike } from './strike';
@@ -81,31 +82,37 @@ export type ThunderPlaces = Readonly<{
 export function thunderPlaces(
   strike: Strike,
   mountains: readonly Mountain[],
-  listener: number,
+  listener: ThunderPlaces['listener'],
 ): ThunderPlaces {
   return {
     soundSpeed: thunderSoundSpeed,
     strike,
     mountains,
-    listener: listenerPlace(mountains, listener),
+    listener,
   };
 }
-/** The ears in the house, from how far right it stands. */
-export const listenerPlace = (mountains: readonly Mountain[], x: number): readonly [x: number, y: number] => [
-  x,
-  landHeight(mountains, x) + listenerHeight,
-];
+/** Where the microphone hears from that is drawn at a place of the world: never in the rock. */
+export const listenerPlace = (
+  mountains: readonly Mountain[],
+  { x, y }: ViewPoint = valleyMicrophone,
+): ThunderPlaces['listener'] => {
+  // To a tenth of a metre.
+  const [right, up] = [thunderX(x), (thunderGround - y) * thunderMetres].map((v) => Math.round(10 * v) / 10);
+  return [right, Math.max(landHeight(mountains, right) + listenerHeight, up)];
+};
 
 /** The land's outline from left to right in the places' metres, cliffs and ledges included. */
 export const landOutline = (mountains: readonly Mountain[]): readonly (readonly [x: number, y: number])[] =>
   Array.from({ length: 1151 }, (_, k) => [4 * k - 2300, landHeight(mountains, 4 * k - 2300)]);
 
-/** The listener's ears above the land in the picture, where even the lowest cells of the grid are air. */
+/** Metres above the land that the microphone hangs at least, where even the lowest cells of the grid are air. */
 export const listenerHeight = 6;
 
 /** Between the world and metres of the places. */
 export const thunderX = (x: number) => (x - 0.5) * thunderMetres;
 const worldX = (metres: number) => 0.5 + metres / thunderMetres;
+/** Where in the world the microphone starts, on the flat ground. */
+const valleyMicrophone = { x: worldX(760), y: thunderGround - listenerHeight / thunderMetres } as const;
 
 function mountain(id: string, name: string, x: number, size: number): FieldGroupDefinition {
   return {
@@ -175,20 +182,7 @@ export function thunderScene(): Readonly<{
       ],
     };
   return {
-    others: [
-      land,
-      {
-        ...scalarObjectDefaults('listener'),
-        name: 'Listener',
-        frame: { x: worldX(760), y: thunderGround - 0.012, size: 0.024, rotation: 0 },
-        motion: { mode: 'still' },
-        kind: 'field',
-        gain: 1,
-        offset: 0,
-        producer: { kind: 'shape', shape: 'box', aspect: 1.6 },
-        appearance: 'listener',
-      },
-    ],
+    others: [land, microphoneAt(valleyMicrophone.x, valleyMicrophone.y)],
     grid: {
       ...scalarObjectDefaults(`${thunderSceneId}-grid`),
       name: 'Air',
@@ -219,9 +213,9 @@ export const thunderSceneCatalogue = [
     name: 'Thunder in the mountains',
     group: 'Gas dynamics grid',
     description:
-      'Click, and a bolt strikes there. Its thunder runs over the land in true time: 343 metres in a second. The bright lines are the fronts of the sound: where the pressure changes fastest, not how loud it is. The cells carry only waves longer than about 20 metres, too deep to hear. The part of the bolt that is heard at this moment glows again. What you hear is worked out from every branch and slope you see, with near and far brought closer together. A flash may strike twice or more within a second. Everything lies in one plane, the house is drawn far too large, and the bolt grows down much slower than a real one.',
+      'Click, and a bolt strikes there. Its thunder runs over the land in true time: 343 metres in a second. The bright lines are the fronts of the sound: where the pressure changes fastest, not how loud it is. The cells carry only waves longer than about 20 metres, too deep to hear. The part of the bolt that is heard at this moment glows again. What you hear is worked out from every branch and slope you see, with near and far brought closer together. A flash may strike twice or more within a second. Everything lies in one plane, the microphone is drawn far too large, and the bolt grows down much slower than a real one.',
     tryThis:
-      'Click the land, or up in the clouds for a flash between them. Then drag the house or a mountain and let the same strike come again.',
+      'Click the land, or up in the clouds for a flash between them. Then drag the microphone, behind a mountain too, and let the same strike come again.',
     play: {
       sliders: [
         {
@@ -248,16 +242,14 @@ const at = (root: FieldGroupDefinition, appearance: string): FieldObjectDefiniti
     node.appearance === appearance ? [node] : node.kind === 'group' ? at(node, appearance) : [],
   );
 
-/** How far a drag moves an object of the valley: mountains stay on the ground, and the listener on the land. */
-export function valleyMove(root: FieldGroupDefinition, id: string, move: ViewPoint): ViewPoint {
-  const [listener] = at(root, 'listener');
-  if (listener?.id === id) {
-    const mountains = at(root, 'mountain').flatMap(({ enabled, frame }) =>
-        enabled ? [{ x: thunderX(frame.x), size: frame.size }] : [],
-      ),
-      { x, y, size } = listener.frame,
-      up = landHeight(mountains, thunderX(x + move.x));
-    return { x: move.x, y: thunderGround - up / thunderMetres - size / 2 - y };
-  }
-  return at(root, 'mountain').some((node) => node.id === id) ? { x: move.x, y: 0 } : move;
+/** The lowest y of the world that a microphone can hang at over the valley's land. */
+export function valleyFloor(root: FieldGroupDefinition, x: number): number {
+  const mountains = at(root, 'mountain').flatMap(({ enabled, frame }) =>
+    enabled ? [{ x: thunderX(frame.x), size: frame.size }] : [],
+  );
+  return thunderGround - (landHeight(mountains, thunderX(x)) + listenerHeight) / thunderMetres;
 }
+
+/** How far a drag moves an object of the valley: mountains stay on the ground. */
+export const valleyMove = (root: FieldGroupDefinition, id: string, move: ViewPoint): ViewPoint =>
+  at(root, 'mountain').some((node) => node.id === id) ? { x: move.x, y: 0 } : move;

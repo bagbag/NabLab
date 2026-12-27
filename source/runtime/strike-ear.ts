@@ -1,33 +1,49 @@
 import type { CompositionFrame } from '../composition';
+import { stormGround, stormMicrophone } from '../model/growth-scenes';
 import type { SceneSounding, ThunderRecipe } from '../model/scene-hearing';
-import { nearest, type StrikePiece } from '../model/strike';
+import { nearest, type Strike, type StrikePiece } from '../model/strike';
 import { listenerHeight, thunderSoundSpeed } from '../model/thunder-scene';
+import type { ViewPoint } from '../model/view-transform';
 import type { GridAdapter } from './grid-webgpu';
 import { readWords } from './read-words';
 import type { WebGpuContext } from './webgpu-context';
 
 /** Metres a world unit stands for: a cloud at some 800 m. The things on the ground are drawn far larger. */
 const metres = 1000;
-/** Where the ground lies in the world, and slices of the growth a scene second. */
-const ground = 0.93,
-  growthRate = 120;
+/** Slices of the growth a scene second. */
+const growthRate = 120;
 /** Rows of the grid to a piece of the channel. */
 const rows = 4;
 const heardSeconds = 16;
 
-/** Listens to the bolts of the Lightning strike scene from its house: each thunders once, from the way it took. */
+/** The thunder of a strike at a place of the world. */
+function heardAt(strike: Strike, { x, y }: ViewPoint): ThunderRecipe {
+  const [foot] = strike.pieces.at(-1)!.to,
+    aside = metres * (x - 0.5) - foot;
+  return {
+    kind: 'thunder',
+    places: {
+      soundSpeed: thunderSoundSpeed,
+      strike,
+      mountains: [],
+      listener: [
+        // Struck itself, it would hear nothing any more.
+        foot + (aside < 0 ? -1 : 1) * Math.max(nearest, Math.abs(aside)),
+        Math.max(listenerHeight, metres * (stormGround - y)),
+      ],
+    },
+  };
+}
+
+/** Listens to the bolts of the Lightning strike scene at its microphone: each thunders once, from the way it took. */
 export function createStrikeEar(context: WebGpuContext) {
   let of: GridAdapter | undefined,
-    sounds: readonly SceneSounding[] = [],
+    sounds: readonly SceneSounding<ThunderRecipe>[] = [],
+    microphone: ViewPoint = stormMicrophone,
     known = '',
     asked = -Infinity,
     pending = false;
-  const look = async (
-    grid: GridAdapter,
-    frameOf: () => CompositionFrame,
-    house: () => number,
-    at: number,
-  ) => {
+  const look = async (grid: GridAdapter, frameOf: () => CompositionFrame, at: number) => {
     const { nodes, definition } = grid,
       [nx, ny] = nodes,
       { meanSquare } = grid.inspect(),
@@ -52,48 +68,41 @@ export function createStrikeEar(context: WebGpuContext) {
       if (count) {
         points.push([
           metres * (frame.x - 0.5 + ((sum / count + 0.5) / nx - 0.5) * definition.extent.width),
-          metres * Math.max(0, ground - frame.y - (from + rows / 2 - ny / 2) * cell),
+          metres * Math.max(0, stormGround - frame.y - (from + rows / 2 - ny / 2) * cell),
         ]);
       }
     }
     if (grid !== of || at > asked || points.length < 2) {
       return;
     }
-    const [foot] = points.at(-1)!,
-      aside = metres * (house() - 0.5) - foot,
-      // It strikes again down the same way as growth_stroke in the shader draws it.
+    const // It strikes again down the same way as growth_stroke in the shader draws it.
       [more, late] = [0.61803, 0.75488].map((share) => ((round + 1) * share) % 1),
       gentle = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
       again = gentle ? 0 : Math.floor(3 * more),
-      thunder: ThunderRecipe = {
-        kind: 'thunder',
-        places: {
-          soundSpeed: thunderSoundSpeed,
-          strike: {
-            pieces: points.slice(1).map((to, k): StrikePiece => ({
-              from: points[k],
-              to,
-              energy: 1,
-              born: 0,
-              way: 0,
-              after: 0,
-              inside: false,
-            })),
-            strokes: Array.from({ length: 1 + again }, (_, k) => [k * (0.25 + 0.15 * late), k ? 0.5 : 1]),
-          },
-          mountains: [],
-          // Struck itself, the house would hear nothing any more.
-          listener: [foot + (aside < 0 ? -1 : 1) * Math.max(nearest, Math.abs(aside)), listenerHeight],
-        },
+      thunder: Strike = {
+        pieces: points.slice(1).map((to, k): StrikePiece => ({
+          from: points[k],
+          to,
+          energy: 1,
+          born: 0,
+          way: 0,
+          after: 0,
+          inside: false,
+        })),
+        strokes: Array.from({ length: 1 + again }, (_, k) => [k * (0.25 + 0.15 * late), k ? 0.5 : 1]),
       };
     sounds = [
       ...sounds.filter((sound) => at - sound.at < heardSeconds),
-      { at: at - (tick - landed) / growthRate, of: thunder },
+      { at: at - (tick - landed) / growthRate, of: heardAt(thunder, microphone), same: points },
     ];
   };
-  /** `frame` is where the grid lies, and `house` how far right the house stands in the world. */
-  return (grid: GridAdapter, frame: () => CompositionFrame, house: () => number) => {
+  /** `frame` is where the grid lies, and `place` where in the world the microphone hangs. */
+  return (grid: GridAdapter, frame: () => CompositionFrame, place: ViewPoint = stormMicrophone) => {
     const { since } = grid;
+    if (place.x !== microphone.x || place.y !== microphone.y) {
+      microphone = place;
+      sounds = sounds.map((sound) => ({ ...sound, of: heardAt(sound.of.places.strike, place) }));
+    }
     if (grid !== of || since < asked) {
       of = grid;
       sounds = [];
@@ -103,7 +112,7 @@ export function createStrikeEar(context: WebGpuContext) {
     if (!pending && since > 0 && since - asked >= 0.05) {
       asked = since;
       pending = true;
-      look(grid, frame, house, since)
+      look(grid, frame, since)
         .catch(() => {
           // The bolt strikes without a sound.
         })
