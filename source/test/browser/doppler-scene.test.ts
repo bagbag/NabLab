@@ -74,6 +74,16 @@ test('ordinary Browse shows subsonic Doppler compression and stretching in the n
   expect(controller.acceptedView.workspace.playback).toMatchObject({ playing: true, speed: 1 });
 
   const playback = page.getByRole('region', { name: 'Playback' });
+  // The source slows down where it turns round, so pause while it passes at speed.
+  await expect
+    .poll(
+      () => {
+        const { velocity } = controller.committed.value!.poses['moving-emitter']!;
+        return Math.hypot(velocity.x, velocity.y);
+      },
+      { timeout: 20_000, interval: 16 },
+    )
+    .toBeGreaterThan(0.1);
   await playback.getByRole('button', { name: 'Pause', exact: true }).click();
   const targetTime = controller.committed.value!.time,
     stage = host!.querySelector<HTMLElement>('[aria-label="Field canvas"]');
