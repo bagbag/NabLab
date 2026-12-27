@@ -1,10 +1,10 @@
 import gasWgsl from '../fields/compressor-gas.wgsl?raw';
 import { compressorKinds, type CompressorKind } from '../model/heat-pump';
-import { gasPlaces, metalWgsl, near, pipes, placeAt, roomsOf, valveRoom } from './compressor-metal';
+import { gasPlaces, metalWgsl, near, placeAt, roomsOf, valveRoom, vessel } from './compressor-metal';
 import type { WebGpuContext } from './webgpu-context';
 
 /**
- * The gas from the four-way valve through the compressor and back through the valve's chamber: the graphics chip moves its
+ * The gas from the liquid separator through the compressor and the four-way valve's chamber: the graphics chip moves its
  * particles (fields/compressor-gas.wgsl). A particle keeps its place in the buffer on that way, and whose
  * parcels it carries is known only to the flow (heat-pump-flow.ts), which puts it in and takes it out.
  */
@@ -25,8 +25,8 @@ const words = 12,
   handed = 18,
   tallyWords = 20 + 2 * gasPlaces.all,
   span = 17,
-  /** What the pipes, the compressor and the valve reach to, from the compressor's middle. */
-  reaches = { left: -80, right: valveRoom.right + 2, top: valveRoom.ends - 2, bottom: pipes.turns + 70 },
+  /** What the separator, the compressor and the valve reach to, from the compressor's middle. */
+  reaches = { left: -80, right: valveRoom.right + 2, top: valveRoom.ends - 2, bottom: vessel.bottom },
   corner = [reaches.left - span, reaches.top - span],
   grid = [
     Math.ceil((reaches.right - corner[0]) / span) + 1,
@@ -62,6 +62,7 @@ const table = (name: string, values: readonly number[]) =>
     `const NEAR = ${neighbours}u;`,
     `const TOLD = ${most}u;`,
     `const PLACES = ${gasPlaces.all}u;`,
+    `const VESSEL = ${gasPlaces.separator}u;`,
     `const MOST_CARRIED = ${mostCarried}.0;`,
     `const SPAN = ${span}.0;`,
     `const CORNER = vec2f(${corner.join(', ')});`,
@@ -161,6 +162,8 @@ export type GasOrder = Readonly<{
   /** The middle of the four-way valve's cup, and units a second that it slides. */
   cup: number;
   slides: number;
+  /** Where the liquid in the separator stands. */
+  surface: number;
 }>;
 /** As the chip had it when it was read; `ago` are the seconds of gas since then. */
 export type GasNews = Readonly<{
@@ -178,7 +181,7 @@ export type CompressorGas = Awaited<ReturnType<typeof createCompressorGas>>;
 /** Seconds that gas which was laid evenly gets to find its places. */
 const settling = 2;
 const before = ({ turn, rate }: GasOrder, seconds: number) => (((turn - rate * seconds) % 1) + 1) % 1;
-/** Gas laid evenly in both pipes and the compressor, for `fill`. */
+/** Gas laid evenly in the separator, both pipes and the compressor, for `fill`. */
 export function evenGas(kind: CompressorKind, order: GasOrder): Omit<GasParticle, 'carries'>[] {
   const turn = before(order, settling),
     all: Omit<GasParticle, 'carries'>[] = [];
@@ -187,7 +190,7 @@ export function evenGas(kind: CompressorKind, order: GasOrder): Omit<GasParticle
       apart = 1 / Math.sqrt(dense);
     for (let y = reaches.top; y < reaches.bottom; y += apart) {
       for (let x = reaches.left; x < reaches.right; x += apart) {
-        const place = placeAt(kind, x, y, turn, order.cup);
+        const place = placeAt(kind, x, y, turn, order.cup, order.surface);
         if (place !== undefined && (place === gasPlaces.pressed) === hot && all.length < mostParticles) {
           all.push({ x, y, speed: 0, dense, place });
         }
@@ -202,7 +205,7 @@ export async function createCompressorGas(context: WebGpuContext) {
     set = await gasKernelsOf(context).kernels,
     // Usage numbers for the same reason: uniform 0x40, storage 0x80, to copy into 0x08, from 0x04, to read 0x01.
     storage = (size: number) => gpu.createBuffer({ size, usage: 0x80 | 0x08 | 0x04 }),
-    frame = gpu.createBuffer({ size: 80, usage: 0x40 | 0x08 }),
+    frame = gpu.createBuffer({ size: 96, usage: 0x40 | 0x08 }),
     particles = storage(bytes * mostParticles),
     machine = storage(112),
     tally = storage(4 * tallyWords),
@@ -246,7 +249,7 @@ export async function createCompressorGas(context: WebGpuContext) {
     const { rate } = order,
       firm = roomsOf(kind).stiff * Math.max(700, (950 * rate) / 0.75),
       steps = Math.max(1, Math.ceil((firm * Math.sqrt(thin) * seconds) / 0.66)),
-      data = new ArrayBuffer(80);
+      data = new ArrayBuffer(96);
     new Uint32Array(data).set([compressorKinds.indexOf(kind), mostParticles, +loops, order.marked]);
     new Float32Array(data, 16).set([
       order.turn,
@@ -265,6 +268,7 @@ export async function createCompressorGas(context: WebGpuContext) {
       order.discharge,
       order.cup,
       loops ? 0 : order.slides,
+      order.surface,
     ]);
     gpu.queue.writeBuffer(frame, 0, data);
     // The frame's own count of steps starts anew.
@@ -354,11 +358,18 @@ export async function createCompressorGas(context: WebGpuContext) {
         run({ ...order, turn: before(order, k / 30) }, 1 / 30, true);
       }
     },
-    /** One comes from the cold coil through the valve. */
-    enter(slot: number, x: number, along: number, { usual, streams }: GasOrder, carries: number) {
+    /** One comes from the cold coil into the separator. */
+    enter(slot: number, aside: number, along: number, { usual, streams }: GasOrder, carries: number) {
       const data = new ArrayBuffer(bytes);
       record(
-        { x, y: pipes.mouth + near + along, speed: streams, dense: usual, place: gasPlaces.suction, carries },
+        {
+          x: vessel.inlet + aside,
+          y: vessel.top + near + along,
+          speed: streams,
+          dense: usual,
+          place: gasPlaces.separator,
+          carries,
+        },
         data,
         0,
       );

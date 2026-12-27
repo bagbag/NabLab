@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vite-plus/test';
 
 import {
+  fillWarmCoil,
   heatPumpMachine,
   propaneAt,
+  propaneIn,
   readHeatPump,
   restingHeatPump,
   stepHeatPump,
@@ -15,11 +17,12 @@ const air = (temperature: number): CoilSide => ({ temperature, flow: 1, medium: 
 /** Air at 0 °C outside, a room at 22 °C. */
 const winter: HeatPumpInputs = { outdoor: air(0), indoor: air(22), heating: true, speed: 60 };
 function running(inputs = winter, seconds = 200) {
-  const pump = restingHeatPump(inputs.outdoor.temperature, inputs.indoor.temperature);
+  const pump = fillWarmCoil(
+    restingHeatPump(inputs.outdoor.temperature, inputs.indoor.temperature, inputs.charge),
+  );
   stepHeatPump(pump, inputs, seconds);
   return pump;
 }
-const filling = ({ indoor, outdoor }: ReturnType<typeof running>) => indoor.mass + outdoor.mass;
 
 /**
  * EN 14511 points of one R290 machine (Vaillant aroTHERM plus VWL 35/8.1 A, data sheet) and one R290 split (Mitsubishi
@@ -45,7 +48,7 @@ describe('heat pump', () => {
         gain > 0
           ? { temperature: inside, flow: heat / gain, medium: 'water' }
           : { temperature: inside, flow: 0.25, medium: 'air' };
-      const pump = restingHeatPump(outside, inside);
+      const pump = fillWarmCoil(restingHeatPump(outside, inside, undefined, undefined, heating));
       let speed = 50;
       const inputs = () => ({ outdoor: air(outside), indoor, heating, speed });
       for (let second = 0; second < 400; second++) {
@@ -77,14 +80,14 @@ describe('heat pump', () => {
       ...[...indoor.wall, ...outdoor.wall].map((wall) => (wall * metal) / cells),
     ];
     // Its heat without the work of its pressure: a bar times a cubic metre is 100 kJ.
-    const inPropane = ({ indoor, outdoor }: HeatPump) =>
+    const inPropane = ({ indoor, outdoor, separator }: HeatPump) =>
       [indoor, outdoor].reduce(
         (sum, { pressure, enthalpy }) =>
           enthalpy.reduce((all, each, k) => {
             const room = k === 0 ? pipes.compressor : k > cells ? pipes.valve : volume / cells;
             return all + room * (propaneAt(pressure, each).density * each - 100 * pressure);
           }, sum),
-        0,
+        separator.mass * separator.enthalpy - 100 * separator.pressure * heatPumpMachine.separator.volume,
       );
     const pump = restingHeatPump(0, 22);
     expect(pump.metal).toBe(0);
@@ -107,14 +110,15 @@ describe('heat pump', () => {
       expect(Math.abs(missing - sum(took)) / sum(took.map(Math.abs))).toBeLessThan(0.02);
       return took[0];
     };
-    expect(past(winter, 60)).toBeGreaterThan(15);
-    expect(pump.metal).toBeGreaterThan(40);
+    // The liquid that lay in the cold coil keeps the gas cool at first.
+    expect(past(winter, 60)).toBeGreaterThan(8);
+    expect(pump.metal).toBeGreaterThan(20);
     // The four-way valve turns it round and back while it runs.
     past({ ...winter, heating: false, outdoor: air(32), indoor: air(26) }, 40);
     expect(readHeatPump(pump, winter).heating).toBe(false);
     past(winter, 40);
     expect(readHeatPump(pump, winter).heating).toBe(true);
-    expect(past({ ...winter, speed: 0 }, 60)).toBeLessThan(-2);
+    expect(past({ ...winter, speed: 0 }, 60)).toBeLessThan(-1);
     // Another compressor is as cold as the air it comes from.
     stepHeatPump(pump, { ...winter, compressor: 'scroll' }, 0.02);
     expect(pump.metal).toBeLessThan(1);
@@ -131,11 +135,11 @@ describe('heat pump', () => {
 
   it('turns round while it runs and loses no propane', () => {
     const pump = running();
-    const before = filling(pump);
+    const before = propaneIn(pump);
     const summer = { ...winter, heating: false, outdoor: air(35), indoor: air(27) };
     stepHeatPump(pump, summer, 200);
     const now = readHeatPump(pump, summer);
-    expect(filling(pump)).toBeCloseTo(before, 6);
+    expect(propaneIn(pump)).toBeCloseTo(before, 6);
     expect(pump.outdoor.pressure).toBeGreaterThan(pump.indoor.pressure);
     expect(now.heatIn).toBeGreaterThan(2);
     expect(now.heatOut).toBeCloseTo(now.heatIn + now.power, 2);
@@ -143,7 +147,7 @@ describe('heat pump', () => {
 
   it('stands a cold start and being turned round again and again', () => {
     const pump = restingHeatPump(-20, 22);
-    const before = filling(pump);
+    const before = propaneIn(pump);
     for (let turn = 0; turn < 12; turn++) {
       stepHeatPump(pump, { ...winter, outdoor: air(-20), heating: turn % 2 === 0, speed: 120 }, 10);
       for (const { pressure, enthalpy } of [pump.indoor, pump.outdoor]) {
@@ -154,25 +158,51 @@ describe('heat pump', () => {
         expect(Math.max(...enthalpy)).toBeLessThan(1000);
       }
     }
-    expect(filling(pump)).toBeCloseTo(before, 6);
+    expect(propaneIn(pump)).toBeCloseTo(before, 6);
   });
 
-  it('draws liquid with the valve too far open and starves with it too far shut', () => {
+  it('gives less with the valve too far open or shut: liquid stays in the separator, or the coil starves', () => {
     const right = readHeatPump(running(), winter);
     const [open, shut] = [0.6, 0.03].map((valve) => {
       const inputs = { ...winter, valve };
       return readHeatPump(running(inputs), inputs);
     });
     expect(right.liquidDrawn).toBe(0);
-    expect(open.liquidDrawn).toBeGreaterThan(0.2);
+    expect(open.separator.level).toBeGreaterThan(0.3);
+    expect(open.liquidDrawn).toBeLessThan(heatPumpMachine.separator.hole);
     expect(shut.superheat).toBeGreaterThan(20);
     expect(shut.evaporator.pressure).toBeLessThan(right.evaporator.pressure / 2);
     expect(Math.max(open.heatOut, shut.heatOut)).toBeLessThan(right.heatOut);
   });
 
+  it.each([
+    ['the right filling: only what the small hole lets through', heatPumpMachine.charge, false],
+    ['too much: the separator is full and spills over', 0.7, true],
+  ])('switched over, the compressor draws liquid with %s', (_, charge, spills) => {
+    const pump = running({ ...winter, charge }, 150),
+      summer = { ...winter, charge, heating: false, outdoor: air(32), indoor: air(23) };
+    let [most, highest] = [0, 0];
+    for (let k = 0; k < 300; k++) {
+      stepHeatPump(pump, summer, 0.1);
+      const { liquidDrawn, separator } = readHeatPump(pump, summer);
+      most = Math.max(most, liquidDrawn);
+      highest = Math.max(highest, separator.level);
+    }
+    if (spills) {
+      expect(highest).toBeGreaterThan(heatPumpMachine.separator.opening);
+      expect(most).toBeGreaterThan(0.2);
+      return;
+    }
+    expect(highest).toBeGreaterThan(0.1);
+    expect(most).toBeLessThan(heatPumpMachine.separator.hole);
+    // What it caught gets back into the circuit.
+    stepHeatPump(pump, summer, 150);
+    expect(readHeatPump(pump, summer).separator.level).toBeLessThan(0.02);
+  });
+
   it('evens out its pressures when the compressor stops', () => {
     const pump = running();
-    stepHeatPump(pump, { ...winter, speed: 0 }, 600);
+    stepHeatPump(pump, { ...winter, speed: 0 }, 300);
     expect(pump.indoor.pressure / pump.outdoor.pressure).toBeLessThan(1.1);
   });
 });

@@ -14,7 +14,7 @@ import { atValve, coilsOf, cupAt, cutaway, heatColours, pressureColours } from '
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import { poolSize } from './coil-pool';
 import type { GasPicture } from './compressor-gas';
-import { gasPlaces } from './compressor-metal';
+import { gasPlaces, pipes } from './compressor-metal';
 import { composeSceneFormat } from './field-compose';
 import { gasPorts, grainFloats, levelColumns, liquidHeight, mostGrains, pipePieces } from './heat-pump-flow';
 import type { HeatPumpPicture } from './heat-pump-grid';
@@ -31,7 +31,8 @@ export type FieldHeatPump = HeatPumpPicture &
     byPressure: boolean;
   }>;
 
-const { coil, valve, compressor, fourWay, pipe, upper, lower, casing, water, fans, heat } = cutaway,
+const { coil, valve, compressor, fourWay, pipe, upper, lower, casing, water, fans, heat, separator } =
+    cutaway,
   { cells } = heatPumpMachine,
   /** Pieces of air on their way through each side. */
   airs = 420,
@@ -88,7 +89,10 @@ const constants = [
   // Half its width, its depth and its wall.
   `const CUP = ${vector(fourWay.cup.half, fourWay.cup.deep, fourWay.cup.wall)};`,
   `const BENDS = ${fourWay.bend}.0;`,
-  `const TURNS = ${fourWay.turns}.0;`,
+  // The liquid separator: its inside's left, right, top and bottom, and its wall; the bent pipe's open end and the middle of its bend.
+  `const VESSEL = ${vector(separator.left, separator.right, separator.top, separator.bottom)};`,
+  `const VESSEL_WALL = ${separator.wall}.0;`,
+  `const BENT = ${vector(separator.open, pipes.mouth + compressor.y, separator.turns)};`,
   // How long both coils' pipes to it are, and in how many fours of pieces their temperatures come.
   `const GAS_PIPES = ${vector(...gasPorts)};`,
   `const PIPED = ${pipePieces / 2}u;`,
@@ -107,7 +111,7 @@ const constants = [
   `const LEAN = ${wheel.lean};`,
   `const ROOM = ${vector(...wheel.housing)};`,
   `const LEAVES = ${wheel.outlet};`,
-  `const PIPE = ${vector(pipe.high, pipe.low, pipe.corner)};`,
+  `const PIPE = ${vector(pipe.high, pipe.low, pipe.corner, pipe.bent)};`,
   `const PLACES = ${gasPlaces.all}u;`,
   colours('HEAT', heatColours),
   // By its logarithm.
@@ -116,7 +120,7 @@ const constants = [
     pressureColours.map(([bar, ...rgb]) => [Math.log(bar), ...rgb] as const),
   ),
 ].join('\n');
-const headFloats = 44,
+const headFloats = 48,
   pipedAt = headFloats + 16 * cells;
 
 /** Built on first use. */
@@ -212,6 +216,10 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
         perUnit = nodes[0] / cutaway.width,
         start = viewWorldToCss(view, origin),
         { heating, discharge, valveFlow, liquidDrawn, heatIn, heatOut, power, electric } = state.reading,
+        // The little that comes through the separator's hole has boiled before it is seen in the compressor.
+        { hole } = heatPumpMachine.separator,
+        { level, stir, full } = flow.separator(),
+        spilled = full ? Math.max(0, liquidDrawn - hole) : 0,
         [above, below] = coilsOf(state.reading),
         // Down through the valve is more than 0.
         falls = valveFlow ? valveFlow > 0 === heating : heating,
@@ -236,7 +244,7 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
         state.valve,
         gas.suction,
         discharge.temperature,
-        liquidDrawn,
+        spilled,
         compressorKinds.indexOf(gas.kind),
         state.drop.x,
         state.drop.y,
@@ -262,6 +270,10 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
         state.reading.metal,
         +heating,
         cupAt(state.reading.slider),
+        0,
+        level,
+        filled({ density: spilled ? state.reading.suctionDensity : 0 }, state.reading.evaporator),
+        stir,
       ]);
       words.set(flow.piped, pipedAt);
       wet = state.indoors !== 'air';

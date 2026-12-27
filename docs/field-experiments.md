@@ -1701,14 +1701,28 @@ value. There is no registry, plugin or general framework.
     waits for the compressor, and the sentence says so. Just after it was switched off, what its coils still
     hold is enough to push it. Once it moves it goes to its end. It takes 0.7 s, a real one a tenth of that,
     so that one sees it. The coils swap roles in its middle; that a real valve joins all its pipes for that
-    moment is left out. Liquid left in the coil that was warm boils off, and some of it reaches the compressor
-    (up to half of what it draws, for some seconds). The pressures meet after about 2 s and have built up the
-    other way after 12 to 24 s; mass is kept and the energy adds up throughout
-    (`source/test/heat-pump.test.ts`).
+    moment is left out. Liquid left in the coil that was warm boils off or comes along with the gas, into the
+    separator. The pressures meet after about 2 s and have built up the other way after 12 to 24 s; mass is
+    kept, and the energy adds up within 2% (`source/test/heat-pump.test.ts`).
+  - Between the four-way valve and the compressor stands a **liquid separator** (`separator` in
+    `model/heat-pump.ts`), as gas can be squeezed and liquid cannot. It holds 0.75 l (chosen: more than twice
+    what comes after a switch) and is solved with the cold coil at one pressure, so mass and heat stay whole.
+    Liquid stays at its bottom and the compressor draws gas from its top through a bent pipe. A small hole low
+    in that takes back at most 7% liquid by mass, with the oil: after a switch it is empty in one to two
+    minutes, after a long rest or with too much propane in three to five. A real hole is to that end; its size
+    is chosen, and oil is not modelled. With the right filling the compressor gets no more than that after a
+    switch, a start after hours of standing or with the valve fully open (without the separator it was up to
+    half). With too much propane it fills to the pipe's end at 0.8 of its height after a switch, and up to two
+    thirds of what the compressor draws is liquid, for about ten seconds. With the valve fully open as well
+    that goes on. While nothing is drawn it takes no part.
+  - Liquid that comes with the gas is seen as drops in the pipes, faster than the gas. In the picture the
+    level rises only while drops fall in, about a second behind the model's, and what spills over is said and
+    shown once it stands at the pipe's end there. The small rest that comes through the hole is not drawn in
+    the compressor. The gas in the separator belongs to the chip's particles.
   - The valve is drawn cut open, with the gas in it on the graphics chip: it runs from under the valve down
-    and round to the compressor, up into the chamber, round the cup and out at the port that the cup leaves
-    open. Between a coil and the valve the parcels carry their own temperature, and the pipe is as warm as
-    what is in each of its 24 pieces, so a change is seen to run along it.
+    through the separator to the compressor, up into the chamber, round the cup and out at the port that the
+    cup leaves open. Between a coil and the valve the parcels carry their own temperature, and the pipe is as
+    warm as what is in each of its 24 pieces, so a change is seen to run along it.
   - The state is `model/heat-pump.ts`: each coil with its two pipes is one pressure and 16 pieces with an
     enthalpy, 14 of them with a metal temperature. The compressor's metal has one of its own: the squeezed gas
     warms it on its way out, and it gives heat on to the warm coil by gas that rises in the pipe, so no heat
@@ -1741,10 +1755,10 @@ value. There is no registry, plugin or general framework.
   - Plates, sentences, mistakes, the temperature curves and the pressure diagram (Show: Pressure) come from
     the calculated state (`model/heat-pump-scene.ts`), and the sentences hold as it runs: with the compressor
     off none says that something is squeezed. What goes wrong brings a label: more than 10% liquid in what the
-    compressor draws, gas more than 15 K above its boiling point, too little propane (gas reaches the valve)
-    or too much (more than 10 K subcooled), the compressor off, a stalled turbo wheel, more than 28 bar, gas
-    too hot, and a pump that cannot bring the outlet. The stream of heat is 11 units wide for a kW, in the
-    compressor's power as well.
+    compressor draws or in what leaves the cold coil (the separator is full, or catches it), gas more than 15
+    K above its boiling point, too little propane (gas reaches the valve) or too much (more than 10 K
+    subcooled), the compressor off, a stalled turbo wheel, more than 28 bar, gas too hot, and a pump that
+    cannot bring the outlet. The stream of heat is 11 units wide for a kW, in the compressor's power as well.
   - The propane is drawn as parcels of 0.05 g, 7200 at the usual filling (`runtime/heat-pump-flow.ts`). The
     model's pieces own mass and heat; a parcel goes with the flow of its phase there, and boils or turns
     liquid as often as its piece does, in the warm coil as a drop on the cold wall. They keep within a few
@@ -1795,8 +1809,8 @@ value. There is no registry, plugin or general framework.
     loop.
   - In the Pressure view propane is coloured by pressure (`pressureColours`), in the compressor by each
     particle's own: its density against both pipes', between their two pressures. A closed room follows the
-    model's curve: the rolling piston's within 7%, the piston's up to 13% and the scroll's up to 18% below it,
-    as they fill a little less.
+    model's curve: the rolling piston's within 7%, the piston's up to 18% and the scroll's up to 21% below it,
+    as they fill a little less through the narrow bent pipe.
   - How stiff the gas is drawn (`stiff`) decides how far its pressure runs over the warm coil's while it is
     pushed out: the drawn metal moves at up to half of the speed of sound in the drawn gas, a real one at a
     tenth. Too soft it went to 2.4 times in the rolling piston, and wider ports or a quicker flap did not

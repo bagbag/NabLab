@@ -3,6 +3,7 @@ import { afterEach, expect, test } from 'vite-plus/test';
 import { grooveDepth } from '../../model/compressor-rooms';
 import {
   compressorKinds,
+  fillWarmCoil,
   heatPumpMachine,
   readHeatPump,
   restingHeatPump,
@@ -12,7 +13,16 @@ import {
 } from '../../model/heat-pump';
 import { cutaway } from '../../model/heat-pump-scene';
 import { createCompressorGas, type CompressorGas } from '../../runtime/compressor-gas';
-import { cupIn, gasPlaces, near, pipes, placeAt, roomsOf, valveRoom } from '../../runtime/compressor-metal';
+import {
+  cupIn,
+  gasPlaces,
+  near,
+  pipes,
+  placeAt,
+  roomsOf,
+  surfaceIn,
+  valveRoom,
+} from '../../runtime/compressor-metal';
 import { createPumpFlow, slowed } from '../../runtime/heat-pump-flow';
 import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
 
@@ -73,7 +83,7 @@ test.each([
         speed: 60,
         compressor,
       },
-      pump = restingHeatPump(5, 22, undefined, undefined, heating),
+      pump = fillWarmCoil(restingHeatPump(5, 22, undefined, undefined, heating)),
       cup = cupIn(heating ? 0 : 1);
     stepHeatPump(pump, inputs, 200);
     let reading = readHeatPump(pump, inputs);
@@ -99,6 +109,7 @@ test.each([
       f = new Float32Array(bytes),
       u = new Uint32Array(bytes),
       turn = flow.turns() % 1,
+      surface = surfaceIn(flow.separator().level),
       all = Array.from({ length: f.length / 12 }, (_, i) => ({
         x: f[12 * i],
         y: f[12 * i + 1],
@@ -117,7 +128,8 @@ test.each([
         const away = (1.1 * near * (k % 16)) / 15,
           angle = k / 10;
         return (
-          placeAt(compressor, x + away * Math.cos(angle), y + away * Math.sin(angle), turn, cup) !== undefined
+          placeAt(compressor, x + away * Math.cos(angle), y + away * Math.sin(angle), turn, cup, surface) !==
+          undefined
         );
       });
     const pressed = all.filter(({ place }) => place < 100),
@@ -152,7 +164,7 @@ test.each([
         // Closed, and squeezed far enough to tell it from the gas that comes in.
         closed = flow
           .indicator()
-          .line.filter(([room, bar]) => room > (compressor === 'scroll' ? 0.7 : 0.5) && bar > 1.1 * low);
+          .line.filter(([room, bar]) => room > (compressor === 'scroll' ? 0.65 : 0.5) && bar > 1.1 * low);
       expect(closed.length).toBeGreaterThan(3);
       for (const [room, bar] of closed) {
         const off = bar / (low * room ** -power);

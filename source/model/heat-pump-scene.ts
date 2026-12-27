@@ -4,8 +4,10 @@ import { defaultGridDefinition } from './grid-field';
 import {
   boilingPoint,
   compressorKinds,
+  fillWarmCoil,
   heatPumpMachine,
   otherCompressors,
+  propaneIn,
   readHeatPump,
   restingHeatPump,
   stepHeatPump,
@@ -31,7 +33,7 @@ export const heatPumpSceneCatalogue = [
     name: 'How a heat pump works',
     group: 'Machines',
     description:
-      'Heat never goes from cold to warm by itself. A heat pump carries it there with propane, whose boiling point follows its pressure: at low pressure the cold air outside boils it, at high pressure the water for the house turns it liquid again. In summer it runs the other way round, as an air conditioner or a fridge does: a four-way valve over the compressor swaps the two pipes to the heat exchangers, so the water boils the propane and the hot air outside turns it liquid, while the compressor turns as before. The pressure of the squeezed gas pushes the valve’s slider, which a real machine does in a tenth of a second. All of it is calculated, for a machine of the size of a small house’s: the propane goes round as thousands of parcels of 0.05 g, which boil and turn liquid where heat passes. A valve in good order leaves the gas a few degrees above its boiling point, and the right filling leaves the liquid a few degrees below it: superheated and subcooled. Filling or emptying the machine takes about ten seconds here, a real one takes minutes. The metal is coloured by its own temperature: the compressor warms up in half a minute, as its metal holds a tenth of a real one’s heat. One channel of each heat exchanger is drawn, and much larger than it is: real ones are stacks of thin plates and long thin pipes. The liquid is drawn higher, in the cold coil up to 3.5 times its volume and pulled along at the calculated pace, the compressor with its pipes at least 80 times slower, and the marked parcel takes its time around it. The best possible COP is that of a perfect machine between the outside air and the water that leaves. The model agrees with real machines from −7 to 35 °C outside and with water up to 55 °C; beyond that it is a guess. Frost is left out: below about 5 °C outside a real one ices up and has to thaw itself now and then.',
+      'Heat never goes from cold to warm by itself. A heat pump carries it there with propane, whose boiling point follows its pressure: at low pressure the cold air outside boils it, at high pressure the water for the house turns it liquid again. In summer it runs the other way round, as an air conditioner or a fridge does: a four-way valve over the compressor swaps the two pipes to the heat exchangers, so the water boils the propane and the hot air outside turns it liquid, while the compressor turns as before. The pressure of the squeezed gas pushes the valve’s slider, which a real machine does in a tenth of a second. Liquid that then comes back with the gas stays in the separator before the compressor, which could not squeeze it. Only gas is drawn off at its top, and a small hole in the bent pipe brings a little liquid and the oil back. With too much propane it gets full, and liquid spills over. All of it is calculated, for a machine of the size of a small house’s: the propane goes round as thousands of parcels of 0.05 g, which boil and turn liquid where heat passes. A valve in good order leaves the gas a few degrees above its boiling point, and the right filling leaves the liquid a few degrees below it: superheated and subcooled. Filling or emptying the machine takes about ten seconds here, a real one takes minutes. The metal is coloured by its own temperature: the compressor warms up in half a minute, as its metal holds a tenth of a real one’s heat. One channel of each heat exchanger is drawn, and much larger than it is: real ones are stacks of thin plates and long thin pipes. The liquid is drawn higher, in the cold coil up to 3.5 times its volume and pulled along at the calculated pace, the compressor with its pipes at least 80 times slower, and the marked parcel takes its time around it. The best possible COP is that of a perfect machine between the outside air and the water that leaves. The model agrees with real machines from −7 to 35 °C outside and with water up to 55 °C; beyond that it is a guess. Frost is left out: below about 5 °C outside a real one ices up and has to thaw itself now and then.',
     tryThis: 'Switch to cooling and watch the valve over the compressor.',
     play: {
       choices: [
@@ -176,7 +178,7 @@ export const cutaway = {
   water: { half: 82, shell: 93, pipe: 15, y: 68, in: 460, out: 1334, pump: 368 },
   fans: [544, 874, 1204],
   /** Its middle and its foot. Its hose goes to the liquid's pipe at `port`. */
-  bottle: { x: 336, y: 392, half: 16, high: 92, port: 284 },
+  bottle: { x: 336, y: 384, half: 16, high: 84, port: 284 },
   valve: { x: 274, y: 480, scale: 0.7 },
   /**
    * Its own measures are in units of its own, `scale` of the machine's. Its pipes run at `pipe`, through the ends of
@@ -187,7 +189,7 @@ export const cutaway = {
    * The four-way valve over it, by the inside of its chamber. The compressor's pipe comes in from below. In the roof are
    * the pipes to the upper coil, back to the compressor and to the lower coil, and under two of them hangs the slider, a
    * cup that joins them. The two on the right come up behind the chamber and bend over into it at `bend`. The middle one
-   * goes round below the compressor and leaves room there for a vessel that catches liquid.
+   * goes down into the liquid separator.
    */
   fourWay: {
     left: 1504,
@@ -201,13 +203,19 @@ export const cutaway = {
     port: 20,
     cup: { half: 67, deep: 44, wall: 8 },
     bend: 236,
-    turns: 618,
   },
   /**
-   * Half widths inside: of the pipes of liquid and squeezed gas, and of the wider ones for what boils at low pressure. Both
-   * between the four-way valve and the coils are wide, as each has cold gas while the other has hot.
+   * The vessel below the compressor that catches liquid, by its inside. The gas comes in through its roof. The bent pipe
+   * to the compressor stands in it with its open end up, at `open`: down there, round at `turns` and up again. The model
+   * says at which height that end is.
    */
-  pipe: { high: 18, low: 24, corner: 46 },
+  separator: { left: 1510, right: 1647, top: 592, bottom: 696, wall: 7, open: 1574, turns: 653 },
+  /**
+   * Half widths inside: of the pipes of liquid and squeezed gas, and of the wider ones for what boils at low pressure. Both
+   * between the four-way valve and the coils are wide, as each has cold gas while the other has hot. The `bent` one
+   * in the separator has less room.
+   */
+  pipe: { high: 18, low: 24, bent: 16, corner: 46 },
   /** Where the heat goes up into the compressor and out of it, and how wide a kW of it is. */
   heat: { x: 1470, corner: 74, wide: 11 },
 } as const;
@@ -262,17 +270,18 @@ export function runCircuit(circuit: Circuit, params: CircuitParams, seconds: num
 /** The machine as it stands after minutes with these settings. */
 export function settledCircuit(params: CircuitParams): Circuit {
   const inside = kindOf(params) === 'air' ? params.room : params.waterIn,
+    pump = restingHeatPump(
+      params.outside,
+      inside,
+      params.filling,
+      compressorKinds[params.compressor],
+      !params.cools,
+    ),
     circuit = {
-      pump: restingHeatPump(
-        params.outside,
-        inside,
-        params.filling,
-        compressorKinds[params.compressor],
-        !params.cools,
-      ),
+      pump: params.speed > 0 ? fillWarmCoil(pump) : pump,
       litres: params.pump ? 15 : params.flow,
     };
-  runCircuit(circuit, params, 200);
+  runCircuit(circuit, params, 150);
   return circuit;
 }
 
@@ -340,8 +349,11 @@ export type PumpIndicator = Readonly<{ line: readonly IndicatorPoint[]; now: rea
 export const pumpParts = ['valve', 'evaporator', 'compressor', 'condenser'] as const;
 /** The four parts in the order a drop passes them, from the valve on. */
 export type PumpPart = (typeof pumpParts)[number];
+/** What can be pointed at, and have a number and a sentence of its own. */
+export type PumpPlace = PumpPart | 'separator' | 'pump';
 export type PumpMistake =
   | 'liquid'
+  | 'caught'
   | 'little'
   | 'starved'
   | 'much'
@@ -359,6 +371,8 @@ export type PumpState = Readonly<{
   speed: number;
   valve: number;
   litres: number;
+  /** The share of the liquid separator that liquid fills in the picture, where it needs a moment to get there. */
+  caught: number;
   /** kg of propane in the machine, and as asked for. */
   propane: number;
   filling: number;
@@ -413,7 +427,7 @@ export const turnTexts: Readonly<Record<PumpTurn, string>> = {
 /** What went wrong, if anything did. One that shows already stays a little longer, so that it does not flicker. */
 export function pumpMistake(
   reading: HeatPumpReading,
-  { pump: { speed, indoor, outdoor }, litres }: Circuit,
+  { pump, litres }: Circuit,
   params: CircuitParams,
   before: PumpMistake | undefined,
 ): PumpMistake | undefined {
@@ -429,33 +443,36 @@ export function pumpMistake(
   ) {
     return 'stalled';
   }
-  const propane = indoor.mass + outdoor.mass,
-    slowed = speed < params.speed - 2,
+  const propane = propaneIn(pump),
+    slowed = pump.speed < params.speed - 2,
     // How much further than asked the water is warmed or cooled.
     amiss =
       params.pump && kindOf(params) !== 'air'
         ? (reading.leaving.indoor - params.waterOut) * (params.cools ? -1 : 1)
         : 0;
-  return past('liquid', reading.liquidDrawn, 0.1, 0.04)
+  return past('liquid', reading.liquidDrawn, 0.1, 0.075)
     ? 'liquid'
-    : propane < 0.3 && past('little', reading.condenser.pipes.valve.vapour, 0.03, 0.01)
-      ? 'little'
-      : past('starved', reading.superheat, 15, 11)
-        ? 'starved'
-        : propane > 0.45 && past('much', reading.subcooling, 10, 8)
-          ? 'much'
-          : past('limit', reading.condenser.pressure, 28, 27.5)
-            ? 'limit'
-            : slowed && past('hot', reading.squeezed, 131, 129)
-              ? 'hot'
-              : litres < pumpRange[0] + 0.1 && past('slowest', -amiss, 0.6, 0.4)
-                ? 'slowest'
-                : litres > pumpRange[1] - 0.3 && past('fastest', amiss, 0.6, 0.4)
-                  ? 'fastest'
-                  : undefined;
+    : past('caught', 1 - reading.evaporator.pipes.compressor.vapour, 0.1, 0.03)
+      ? 'caught'
+      : propane < 0.3 && past('little', reading.condenser.pipes.valve.vapour, 0.03, 0.01)
+        ? 'little'
+        : past('starved', reading.superheat, 15, 11)
+          ? 'starved'
+          : propane > 0.45 && past('much', reading.subcooling, 10, 8)
+            ? 'much'
+            : past('limit', reading.condenser.pressure, 28, 27.5)
+              ? 'limit'
+              : slowed && past('hot', reading.squeezed, 131, 129)
+                ? 'hot'
+                : litres < pumpRange[0] + 0.1 && past('slowest', -amiss, 0.6, 0.4)
+                  ? 'slowest'
+                  : litres > pumpRange[1] - 0.3 && past('fastest', amiss, 0.6, 0.4)
+                    ? 'fastest'
+                    : undefined;
 }
-export const mistakeTexts: Readonly<Record<PumpMistake, readonly [part: PumpPart | 'pump', text: string]>> = {
-  liquid: ['compressor', 'Liquid in the compressor: it cannot be squeezed.'],
+export const mistakeTexts: Readonly<Record<PumpMistake, readonly [part: PumpPlace, text: string]>> = {
+  liquid: ['compressor', 'The separator is full: liquid gets into the compressor, which cannot squeeze it.'],
+  caught: ['separator', 'Liquid comes back with the gas: the separator catches it before the compressor.'],
   little: ['valve', 'Too little propane: gas bubbles reach the valve, and the cold coil runs short.'],
   starved: [
     'evaporator',
@@ -480,14 +497,17 @@ export const degrees = (celsius: number) => minus(`${Math.round(celsius) || 0}\u
 
 /** What passes the warm coil and the cold one, and its °C as it comes. */
 export function passes({ reading: { heating }, outside, inside, indoors }: PumpState) {
-  const outdoors = { what: 'Air', celsius: outside },
-    house = { what: indoors === 'air' ? 'Air' : 'Water', celsius: inside };
+  const outdoors = { what: 'Air', where: 'the air outside', celsius: outside },
+    house =
+      indoors === 'air'
+        ? { what: 'Air', where: 'the room', celsius: inside }
+        : { what: 'Water', where: 'the water', celsius: inside };
   return heating ? { warm: house, cold: outdoors } : { warm: outdoors, cold: house };
 }
 
 /** What happens to the propane in a part, true as the machine runs now. */
-export function partSentence(part: PumpPart, state: PumpState): string {
-  const { reading, speed } = state,
+export function partSentence(part: PumpPlace, state: PumpState): string {
+  const { reading, speed, caught } = state,
     { condenser, evaporator } = reading,
     { warm, cold } = passes(state),
     at = ({ what, celsius }: typeof warm) => `${what} at ${degrees(celsius)}`,
@@ -504,17 +524,27 @@ export function partSentence(part: PumpPart, state: PumpState): string {
     case 'compressor':
       return speed < 1
         ? 'It stands still: nothing is squeezed.'
-        : `${reading.compressor === 'turbo' ? 'Thrown outward' : 'Squeezed'}: now it boils at ${degrees(condenser.boiling)}.`;
+        : `${reading.compressor === 'turbo' ? 'Thrown outward' : 'Squeezed'}: ${
+            condenser.boiling > warm.celsius + 0.5
+              ? `it turns liquid already at ${degrees(condenser.boiling)}, warmer than ${warm.where}.`
+              : `its boiling point climbs, to ${degrees(condenser.boiling)} now.`
+          }`;
     case 'condenser':
       return condenser.boiling > warm.celsius + 0.5 && reading.heatOut > 0.05
         ? `${at(warm)} is cold enough to turn it liquid: it gives the heat off.`
         : `It boils at ${degrees(condenser.boiling)}: ${lower(at(warm))} does not turn it liquid.`;
+    case 'separator':
+      return caught > 0.005
+        ? 'Liquid stays at the bottom: only gas goes on, and a little liquid with the oil through a small hole.'
+        : 'Liquid that comes with the gas would stay here: the compressor cannot squeeze it.';
+    case 'pump':
+      return 'More water changes its temperature less, less water more: the heat is nearly the same.';
   }
 }
 
 /** A number of the machine beside it, with a line to its place. */
 export type PumpPlate = Readonly<{
-  part: PumpPart | 'pump';
+  part: PumpPlace;
   value: string;
   what: string;
   /** Its near upper corner: it lies to the left of `x` on the left side, to the right on the right one, or about it. */
@@ -525,7 +555,7 @@ export type PumpPlate = Readonly<{
   to: readonly [number, number];
 }>;
 export function pumpPlates(state: PumpState): readonly PumpPlate[] {
-  const { reading, speed, valve, litres, outside, inside, indoors } = state,
+  const { reading, speed, valve, litres, caught, outside, inside, indoors } = state,
     { heating, discharge, leaving } = reading,
     [above, below] = coilsOf(reading),
     [aboveIs, belowIs] = heating
@@ -533,7 +563,7 @@ export function pumpPlates(state: PumpState): readonly PumpPlate[] {
       : (['evaporator', 'condenser'] as const),
     turnsLiquid = 'turns liquid',
     boils = 'boils',
-    { water, coil, casing, fourWay } = cutaway,
+    { water, coil, casing, fourWay, separator } = cutaway,
     left = casing.left - 10,
     right = casing.right + 10,
     air = indoors === 'air';
@@ -614,9 +644,19 @@ export function pumpPlates(state: PumpState): readonly PumpPlate[] {
       'compressor',
       'right',
       right,
-      600,
-      cutaway.compressor.x + 62,
-      548,
+      616,
+      cutaway.compressor.x + 84,
+      512,
+    ),
+    plate(
+      'separator',
+      caught > 0.005 ? `${Math.round(100 * caught)} % liquid` : 'no liquid',
+      'separator',
+      'right',
+      right,
+      712,
+      separator.right - 14,
+      separator.bottom - 40,
     ),
     // Beside the machine: under the coil it would cover a fan.
     plate(

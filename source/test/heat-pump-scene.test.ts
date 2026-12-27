@@ -3,7 +3,7 @@ import { expect, test, vi } from 'vite-plus/test';
 import { sceneGrids, type GridFieldObject } from '../model/field-document';
 import { applyFieldEdits } from '../model/field-edits';
 import { createFieldScene } from '../model/field-scenes';
-import { readHeatPump } from '../model/heat-pump';
+import { propaneIn, readHeatPump } from '../model/heat-pump';
 import {
   circuitInputs,
   coilCurve,
@@ -57,11 +57,20 @@ async function run(params: Params = {}) {
   };
 }
 
+const settled = new Map<string, ReturnType<typeof settledCircuit>>();
+/** Minutes with the same settings are worked out once. */
+function standing(params: ReturnType<typeof changed>) {
+  const key = JSON.stringify(params);
+  if (!settled.has(key)) {
+    settled.set(key, settledCircuit(params));
+  }
+  return structuredClone(settled.get(key)!);
+}
 /** The machine after minutes with these settings, without its picture, which takes most of the time. */
 function bench(params: Params = {}) {
   let all = changed(params),
     wrong: ReturnType<typeof pumpMistake>;
-  const circuit = settledCircuit(all),
+  const circuit = standing(all),
     reading = () => readHeatPump(circuit.pump, circuitInputs(all, circuit.litres));
   const look = () => (wrong = pumpMistake(reading(), circuit, all, wrong));
   look();
@@ -69,7 +78,7 @@ function bench(params: Params = {}) {
     circuit,
     reading,
     wrong: () => wrong,
-    propane: () => circuit.pump.indoor.mass + circuit.pump.outdoor.mass,
+    propane: () => propaneIn(circuit.pump),
     set: (next: Params) => void (all = changed(next)),
     seconds: (count: number) => {
       for (let k = 0; k < 2 * count; k++) {
@@ -171,8 +180,12 @@ test('each way to run it wrong brings its label, and setting it right takes the 
   expect(shown()).toBeUndefined();
   machine.set({ auto: 0, valve: 1 });
   machine.seconds(15);
+  expect(shown()).toBe('caught');
+  // With so much propane the separator gets full.
+  machine.set({ auto: 0, valve: 1, filling: 0.7 });
+  machine.seconds(40);
   expect(shown()).toBe('liquid');
-  expect(mistakeTexts[shown()!][1]).toContain('Liquid in the compressor');
+  expect(mistakeTexts[shown()!][0]).toBe('compressor');
   machine.set({ auto: 0, valve: 0.03 });
   machine.seconds(40);
   expect(shown()).toBe('starved');
@@ -189,7 +202,8 @@ test('each way to run it wrong brings its label, and setting it right takes the 
   machine.seconds(240);
   expect(shown()).toBe('even');
   machine.set({ indoors: 2, room: 60, outside: 20, speed: 90 });
-  machine.seconds(60);
+  // What the separator caught at the start is missing in the coils at first.
+  machine.seconds(120);
   expect(shown()).toBe('limit');
   machine.set({});
   machine.seconds(90);
@@ -207,9 +221,9 @@ test('the right filling is best, and more of it subcools more', () => {
   expect(much.reading().condenser.pressure).toBeGreaterThan(right.reading().condenser.pressure + 3);
 });
 
-test('the valve holds the superheat that is asked for, which costs heat, and without any liquid gets through', () => {
+test('the valve holds the superheat that is asked for, which costs heat, and without any liquid comes along', () => {
   const [none, usual, more, most] = [0, 5, 10, 20].map((superheat) => bench({ superheat }));
-  expect(none.wrong()).toBe('liquid');
+  expect(none.wrong()).toBe('caught');
   expect(most.wrong()).toBe('starved');
   expect(more.reading().superheat).toBeCloseTo(10, 0);
   expect(usual.reading().efficiency).toBeGreaterThan(more.reading().efficiency);
@@ -285,7 +299,7 @@ test('the switch to cooling brings the summer, and back the winter, whatever it 
 
 test('switched to cooling it says what happens, and then takes the heat out of the water', () => {
   let all = changed({});
-  const circuit = settledCircuit(all),
+  const circuit = standing(all),
     reading = () => readHeatPump(circuit.pump, circuitInputs(all, circuit.litres)),
     told: (string | undefined)[] = [];
   let turn: ReturnType<typeof pumpTurn>;
@@ -311,7 +325,7 @@ test('switched to cooling it says what happens, and then takes the heat out of t
   expect(balance.efficiency).toBeLessThan(balance.best(32)!);
   // Switched off, there is nothing to push the slider until the compressor runs again.
   all = changed({ ...summer, speed: 0 });
-  seconds(240);
+  seconds(110);
   all = changed({ speed: 0 });
   told.length = 0;
   seconds(20);
@@ -334,7 +348,7 @@ test.each([
   ['just after it was switched off', 5, { ...summer, speed: 0 }],
 ])('it does not go on saying that it was switched: %s', (_, off, next) => {
   const all = changed(next),
-    circuit = settledCircuit(changed({})),
+    circuit = standing(changed({})),
     reading = () => readHeatPump(circuit.pump, circuitInputs(all, circuit.litres));
   let turn: ReturnType<typeof pumpTurn>,
     turned = false;
@@ -395,7 +409,7 @@ test('the marked drop goes round through all four parts, and stops with the mach
   parts.forEach((part, k) => expect(part).toBe(order[(first + k) % 4]));
   machine.set({ speed: 0 });
   for (let k = 0; k < 18 && machine.state().mistake !== 'even'; k++) {
-    machine.seconds(5, 5);
+    machine.seconds(5, 2);
   }
   expect(machine.state().mistake).toBe('even');
   const { x, y } = machine.state().drop;

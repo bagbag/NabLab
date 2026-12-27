@@ -22,7 +22,7 @@ import {
   turnTexts,
   type CurvePoint,
   type IndicatorPoint,
-  type PumpPart,
+  type PumpPlace,
   type PumpPlate,
   type PumpState,
 } from '../model/heat-pump-scene';
@@ -37,7 +37,8 @@ export const shownCircuit = (object: FieldObjectDefinition | undefined): GridFie
     ? object
     : undefined;
 
-const { coil, upper, lower, valve, compressor, fourWay, water, casing, bottle, width, height } = cutaway,
+const { coil, upper, lower, valve, compressor, fourWay, separator, water, casing, bottle, width, height } =
+    cutaway,
   // A full bottle holds a little more than fits into the machine.
   { mostCharge } = heatPumpMachine,
   bottleHolds = mostCharge + 0.05,
@@ -349,7 +350,7 @@ export function HeatPumpInstrument({
 }) {
   const owner = useRef({}).current;
   useEffect(() => () => controller.endPropertyGesture(owner), [controller, owner]);
-  const pointed = useSignal<PumpPart | 'pump' | 'bottle' | undefined>(undefined),
+  const pointed = useSignal<PumpPlace | 'bottle' | undefined>(undefined),
     held = useRef<{ y: number; from: number } | undefined>(undefined);
   const { reading, speed, turn, mistake, drop, indoors, propane, filling } = state,
     { params } = grid.grid,
@@ -381,7 +382,7 @@ export function HeatPumpInstrument({
   });
   /** Up is more. `now` is where the drag starts and `change` takes how far it went, in the machine's units. */
   const grip = (
-    what: PumpPart | 'pump' | 'bottle',
+    what: PumpPlace | 'bottle',
     label: string,
     now: number,
     change: (from: number, up: number) => void,
@@ -415,8 +416,8 @@ export function HeatPumpInstrument({
       controller.endPropertyGesture(owner);
     },
   });
-  const lit = (what: PumpPart | 'pump' | 'bottle') => part === what || undefined;
-  const point = (what: PumpPart) => ({
+  const lit = (what: PumpPlace | 'bottle') => part === what || undefined;
+  const point = (what: PumpPlace) => ({
     'data-lit': lit(what),
     onPointerEnter: () => (pointed.value = what),
     onPointerLeave: () => (pointed.value = undefined),
@@ -528,6 +529,16 @@ export function HeatPumpInstrument({
           height={fourWay.bottom - fourWay.top + 28}
           rx={12}
         />
+        <rect
+          data-hand={hand || undefined}
+          {...point('separator')}
+          data-lit={lit('separator') || wrong?.[0] === 'separator' || undefined}
+          x={separator.left - 12}
+          y={separator.top - 12}
+          width={separator.right - separator.left + 24}
+          height={separator.bottom - separator.top + 24}
+          rx={16}
+        />
         <path class='pump-arc' d={arc.whole} />
         <g class='pump-bottle' data-lit={lit('bottle')} data-flows={flows}>
           <path
@@ -594,7 +605,7 @@ export function HeatPumpInstrument({
           {of === 'pump' && itself('pump', 'Pump sets itself')}
         </Plate>
       ))}
-      <p class='pump-electricity' style={{ '--x': casing.right + 10, '--y': 412 }}>
+      <p class='pump-electricity' style={{ '--x': casing.right + 10, '--y': 496 }}>
         <output data-pump-electric>{kilowatts(electric)}</output>
         <span>
           electricity
@@ -714,8 +725,8 @@ export function HeatPumpInstrument({
         <Curve state={state} above={!lowerFirst} y={410} high={176} />
       ) : (
         <>
-          <Curve state={state} above y={394} high={100} />
-          <Curve state={state} above={false} y={496} high={92} />
+          <Curve state={state} above y={402} high={96} />
+          <Curve state={state} above={false} y={498} high={92} />
         </>
       )}
       <p
@@ -727,13 +738,11 @@ export function HeatPumpInstrument({
           ? turnTexts[turn]
           : wrong
             ? wrong[1]
-            : part === 'pump'
-              ? pumpSentence
-              : part === 'bottle' || flows
-                ? flows
-                  ? `Propane goes ${flows} through the bottle’s hose.`
-                  : 'The right filling leaves the liquid a little colder than its boiling point.'
-                : partSentence(part, state)}
+            : part === 'bottle' || (flows && part !== 'pump')
+              ? flows
+                ? `Propane goes ${flows} through the bottle’s hose.`
+                : 'The right filling leaves the liquid a little colder than its boiling point.'
+              : partSentence(part, state)}
       </p>
       <p class='pump-note' style={{ '--x': middleX, '--y': casing.ground + 28 }}>
         One channel drawn large: a real heat exchanger is a stack of thin {wet ? 'plates' : 'pipes and fins'}.
@@ -825,4 +834,3 @@ export function HeatPumpInstrument({
     </div>
   );
 }
-const pumpSentence = 'More water changes its temperature less, less water more: the heat is nearly the same.';

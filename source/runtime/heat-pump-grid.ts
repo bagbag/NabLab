@@ -1,6 +1,6 @@
 import type { GridFieldObject } from '../model/field-document';
 import { gridLattice } from '../model/grid-field';
-import { readHeatPump } from '../model/heat-pump';
+import { propaneIn, readHeatPump } from '../model/heat-pump';
 import {
   atValve,
   circuitInputs,
@@ -43,7 +43,7 @@ function runningCircuit(params: GridFieldObject['grid']['params']): Circuit {
 }
 
 /**
- * A heat pump as a grid: a few dozen numbers, which the CPU moves in a fraction of a frame, and the gas in its
+ * A heat pump as a grid: a few dozen numbers, which the CPU moves in a fraction of a frame, and the gas in its separator,
  * compressor and four-way valve and the liquid in its cold coil, which the graphics chip moves. The grid's nodes publish the temperature in °C of what the picture shows
  * there: propane, or the air around it.
  */
@@ -89,14 +89,16 @@ export async function createHeatPumpAdapter(
       speed: pump.speed,
       valve: pump.valve,
       litres,
-      propane: pump.indoor.mass + pump.outdoor.mass,
+      caught: flow.separator().level,
+      propane: propaneIn(pump),
       filling: current.grid.params.filling,
       indoors: indoorKinds[current.grid.params.indoors],
       cools: !inputs.heating,
       outside: inputs.outdoor.temperature,
       inside: inputs.indoor.temperature,
       turn,
-      mistake,
+      // It is not full before one sees it.
+      mistake: mistake === 'liquid' && !flow.separator().full ? 'caught' : mistake,
       drop: flow.drop(),
       indicator: flow.indicator(),
     };
@@ -122,12 +124,12 @@ export async function createHeatPumpAdapter(
   /**
    * Which reading each node shows: 0 the room's air or the water on its way in, 1 the air outside, from 2 on the propane in
    * the coils and pipes, the upper coil's first, then the water beside it and on its way out, then the four-way valve's
-   * chamber with the pipe up to it, the pipe back to the compressor, and last the compressor's metal.
+   * chamber with the pipe up to it, the separator with its pipes, and last the compressor's metal.
    */
   let map: Readonly<{ key: string; which: Uint8Array; values: Float32Array<ArrayBuffer> }> | undefined;
   const publish = () => {
     const [nx, ny] = nodes(),
-      { coil, upper, lower, width, height, valve, compressor, fourWay, pipe, water } = cutaway,
+      { coil, upper, lower, width, height, valve, compressor, fourWay, pipe, separator, water } = cutaway,
       { evaporator, discharge, leaving } = state.reading,
       both = coilsOf(state.reading),
       pieces = both[0].cells.length,
@@ -169,11 +171,10 @@ export async function createHeatPumpAdapter(
                 return 5 + 2 * pieces;
               }
               if (
-                y > fourWay.bottom &&
-                y < fourWay.turns + 60 &&
-                (along(fourWay.back) || along(fourWay.upper))
+                (x > separator.left && x < separator.right && y > separator.top && y < separator.bottom) ||
+                (y > fourWay.bottom && y < separator.top && (along(fourWay.back) || along(fourWay.upper)))
               ) {
-                return last + (along(fourWay.back) || y > compressor.y ? 2 : 1);
+                return last + (along(fourWay.upper) && y < compressor.y ? 1 : 2);
               }
               if (!wet || !above) {
                 return above ? 0 : 1;

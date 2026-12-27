@@ -2,6 +2,7 @@ import { expect, test } from 'vite-plus/test';
 
 import {
   compressorKinds,
+  fillWarmCoil,
   readHeatPump,
   restingHeatPump,
   stepHeatPump,
@@ -10,7 +11,7 @@ import {
 } from '../model/heat-pump';
 
 const air = (temperature: number) => ({ temperature, flow: 1, medium: 'air' }) as const;
-function settled(compressor: CompressorKind, cold: number, warm: number, seconds = 250) {
+function settled(compressor: CompressorKind, cold: number, warm: number) {
   const inputs: HeatPumpInputs = {
     compressor,
     outdoor: air(cold),
@@ -18,8 +19,8 @@ function settled(compressor: CompressorKind, cold: number, warm: number, seconds
     heating: true,
     speed: 60,
   };
-  const pump = restingHeatPump(cold, warm);
-  stepHeatPump(pump, inputs, seconds);
+  const pump = fillWarmCoil(restingHeatPump(cold, warm));
+  stepHeatPump(pump, inputs, 150);
   return { pump, inputs, reading: readHeatPump(pump, inputs) };
 }
 test.each(compressorKinds)(

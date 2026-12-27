@@ -1,6 +1,7 @@
 import { expect, test } from 'vite-plus/test';
 
 import {
+  fillWarmCoil,
   heatPumpMachine,
   readHeatPump,
   restingHeatPump,
@@ -17,8 +18,8 @@ const summer: HeatPumpInputs = { ...usual, heating: false, outdoor: air(32), ind
 /** Switched off, as warm on one side as on the other. */
 const off: HeatPumpInputs = { ...usual, speed: 0, outdoor: air(22), valve: 0.3 };
 const sum = (values: Iterable<number>) => Array.from(values).reduce((all, value) => all + value, 0);
-const running = restingHeatPump(5, 22);
-stepHeatPump(running, usual, 200);
+const running = fillWarmCoil(restingHeatPump(5, 22));
+stepHeatPump(running, usual, 150);
 const resting = structuredClone(running);
 stepHeatPump(resting, off, 600);
 /** The machine after minutes of running, or of rest, and the picture's parcels with it. */
