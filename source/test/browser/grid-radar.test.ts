@@ -4,6 +4,7 @@
 // comes or goes is right within a tenth, and sixteen pulses bring an echo back that noise has drowned.
 import { afterEach, expect, test } from 'vite-plus/test';
 
+import type { CompositionFrame } from '../../composition';
 import {
   antennaBack,
   antennaUp,
@@ -13,9 +14,9 @@ import {
   radarPulse,
   sweepAims,
 } from '../../model/radar';
-import { radarScene } from '../../model/radar-scene';
+import { radarScene, type RadarSceneId } from '../../model/radar-scene';
 import { middle } from '../../runtime/grid-solvers/radar';
-import { createGridAdapter, type GridAdapter } from '../../runtime/grid-webgpu';
+import { createGridAdapter, type GridAdapter, type GridMedium } from '../../runtime/grid-webgpu';
 import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
 
 let context: WebGpuContext | undefined, grid: GridAdapter | undefined;
@@ -46,17 +47,25 @@ const angle = (long: number) => (x: number, y: number) =>
     box(x, y, (long - thick) / 2, -thick / 2, (long + thick) / 2, thick / 2),
     box(x, y, -thick / 2, (long - thick) / 2, thick / 2, (long + thick) / 2),
   );
-/** The scene's own plate, which turns about its middle. */
-const scenePlate = (turn: number): Metal => {
-  const { grid: air, others } = radarScene('grid-radar'),
+/** A box out of a radar scene. */
+const sceneBox = (scene: RadarSceneId, name: string) => {
+  const { grid: air, others } = radarScene(scene),
     [metal] = others,
-    plate = metal.kind === 'group' ? metal.children.find(({ id }) => id === 'plate') : undefined;
+    plate = metal.kind === 'group' ? metal.children.find(({ id }) => id === name) : undefined;
   if (plate?.kind !== 'field' || plate.producer.kind !== 'shape' || plate.producer.shape !== 'box') {
-    throw Error('The radar scene has no plate');
+    throw Error(`The scene ${scene} has no box ${name}`);
   }
-  const wave = air.grid.params.wavelength,
+  return { frame: plate.frame, aspect: plate.producer.aspect, wave: air.grid.params.wavelength };
+};
+/** The scene's own plate, which turns about its middle. */
+const scenePlate = (
+  turn: number,
+  [scene, id]: readonly [RadarSceneId, string] = ['grid-radar', 'plate'],
+): Metal => {
+  const plate = sceneBox(scene, id),
+    { wave } = plate,
     half = plate.frame.size / wave,
-    long = half * plate.producer.aspect;
+    long = half * plate.aspect;
   return at((plate.frame.x - 0.5) / wave, (1 - plate.frame.y) / wave - antennaUp, turn, (x, y) => {
     return box(x, y, 0, 0, long, half);
   });
@@ -65,7 +74,8 @@ const ball: Metal = (x, y) => round(x, y, 0, 3, 3);
 /** Two plates of 4 waves at a right angle, open towards the antenna. */
 const corner = at(0, 0, -135, angle(4));
 
-async function radar() {
+/** `row` is the bar behind a Van Atta row. */
+async function radar(row?: CompositionFrame) {
   context = await createWebGpuContext();
   const { grid: scene } = radarScene('grid-radar'),
     node = { ...scene, grid: { ...scene.grid, inputs: {} } };
@@ -77,7 +87,14 @@ async function radar() {
   grid.advance(0, target.gpu, 0);
   const behind: Metal = (x, y) => box(x, y, 0, -antennaBack - thick / 2, plateHalf, thick / 2),
     [middleX, middleY] = middle(definition, band),
-    walls = new Float32Array(nx * ny);
+    walls = new Float32Array(nx * ny),
+    medium: GridMedium | undefined = row && {
+      roles: [undefined, undefined, undefined],
+      params: new Uint32Array(),
+      inputs: undefined,
+      world: node.frame,
+      row,
+    };
   /** Puts metal into the air, or only into the part of it within `reach` waves of straight ahead. */
   const place = (metal: Metal, reach = Infinity) => {
     for (let i = 0; i < nx; i++) {
@@ -114,7 +131,7 @@ async function radar() {
       if (speed) {
         place((x, y) => metal(x, y + speed * k * step), 5);
       }
-      radar.advance(step, target.gpu, 0);
+      radar.advance(step, target.gpu, 0, medium);
       await context!.device.gpu.queue.onSubmittedWorkDone();
     }
     expect(radar.halted).toBe(false);
@@ -125,6 +142,26 @@ async function radar() {
     /** What a pulse in this direction brings back. */
     send: async (metal: Metal, aim = 0, more: Readonly<Record<string, number>> = {}, speed = 0) =>
       (await run('pulse', metal, { aim, ...more }, () => !!grid!.radar?.done, speed)).trace,
+    /** The strongest wave in the air after so many seconds more. */
+    after: async (seconds: number) => {
+      for (let left = seconds; left > 1e-9; left -= 0.05) {
+        grid!.advance(0.05, target.gpu, 0, medium);
+      }
+      const { gpu } = context!.device,
+        { current } = grid!.inspect(),
+        // GPUBufferUsage MAP_READ | COPY_DST, as numbers: the globals are not in this build's types.
+        staging = gpu.createBuffer({ size: current.size, usage: 0x01 | 0x08 }),
+        encoder = gpu.createCommandEncoder();
+      encoder.copyBufferToBuffer(current, 0, staging, 0, current.size);
+      gpu.queue.submit([encoder.finish()]);
+      await staging.mapAsync(0x01);
+      const strongest = new Float32Array(staging.getMappedRange()).reduce(
+        (most, value) => Math.max(most, Math.abs(value)),
+        0,
+      );
+      staging.destroy();
+      return strongest;
+    },
     /** The beams of one sweep. */
     sweep: async (metal: Metal) =>
       (await run('sweep', metal, {}, () => grid!.radar?.beams.length === sweepAims.length)).beams,
@@ -235,4 +272,15 @@ test('noise drowns an echo, and pulses added up bring it back', async () => {
   expect(found.floor).toBeLessThan(lost.floor - 8);
   expect(Math.abs(found.echo!.distance - quiet.distance)).toBeLessThan(0.5);
   expect(Math.abs(found.echo!.level - quiet.level)).toBeLessThan(2);
+});
+
+test('the waves of a pulse fade between a Van Atta row and its bar', async () => {
+  const { frame } = sceneBox('grid-radar-answer', 'answer'),
+    { send, after } = await radar({ ...frame, rotation: 0 }),
+    { echo } = await send(scenePlate(0, ['grid-radar-answer', 'answer'])),
+    heard = await after(0);
+  // Behind its cables, it answers where the bar alone would not.
+  expect(echo!.distance - 40 - antennaBack).toBeGreaterThan(2);
+  expect(heard).toBeGreaterThan(0);
+  expect(await after(8)).toBeLessThan(heard / 10);
 });

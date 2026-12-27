@@ -253,7 +253,7 @@ export const radarSceneCatalogue = [
     name: 'Radar: Van Atta',
     group: 'Wave grid',
     description:
-      'A row of antennas that sends every wave back to where it came from, a Van Atta array. The arcs are cables: each antenna is wired to the one that mirrors it, all with equally long cables. A slanted wave reaches one end of the row first and the other end last. What the first end took in leaves at the other end, so the answer leaves the row slanted the other way round, which is back to the sender. The bare plate on the left throws the waves aside as soon as it is turned. The answer comes 3 waves late, because it has to run through 6 waves of cable.',
+      'A row of antennas that sends every wave back to where it came from, a Van Atta array. The arcs are cables: each antenna is wired to the one that mirrors it, all with equally long cables. A slanted wave reaches one end of the row first and the other end last. What the first end took in leaves at the other end, so the answer leaves the row slanted the other way round, which is back to the sender. The bare plate on the left throws the waves aside as soon as it is turned. The farther you turn the row, the narrower each antenna looks and the weaker it answers: a little at 20°, about a quarter of the power is left at 45°. The answer comes 3 waves late, because it has to run through 6 waves of cable.',
     tryThis: 'Send a pulse: a strong echo comes straight back. Turn the antennas, and it still does.',
     play: {
       ...card,

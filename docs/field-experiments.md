@@ -1974,8 +1974,12 @@ value. There is no registry, plugin or general framework.
     away, as on a real radar.
   - Scene `grid-radar-answer`: a Van Atta row of 12 antennas (role `row`, the bar of metal behind them). Each
     is a piece of a sheet that takes in all of a wave, and what it takes in leaves at the antenna that mirrors
-    it after 6 waves of cable (`radar_listen`), with no power gained or lost. Nothing in it knows where the
-    radar is. Turned by up to 45 degrees it loses about 3.5 dB, the bare plate over 20 dB at 25 degrees. The
+    it after 6 waves of cable (`radar_listen`), with no power gained. For that the sheet's push has to go with
+    the wave's speed at the same moment (`wave_edge`): with the speed of the slice before, waves between the
+    row and its bar grew a million times within 10 s of a pulse. Nothing in it knows where the radar is.
+    Turned by 20, 30 and 45 degrees it loses 1.4, 2.9 and 6.5 dB, at 60 degrees 12, since each antenna is half
+    a wave wide and looks narrower from the side; the bare plate loses over 20 dB at 25 degrees. Waves added
+    up without a grid (`answerLoss` in `source/test/browser/main-radar.test.ts`) give 1.1, 2.5 and 6.1 dB. The
     cable makes it seem 3 waves farther.
   - Scene `grid-radar-speed`: a ball that comes and goes, and one that stands. The pulse is 12 waves long,
     since a short one has no clear tone (`shortestTone`). The radar holds the echo against pulses that sound a

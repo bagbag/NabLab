@@ -4,7 +4,7 @@
 //   from RADAR_ROW each emitter's cell and its delay in periods,
 //   from RADAR_VAN_ATTA the middle of a Van Atta row in cells, its direction, its antennas (0 without one), the cells
 //   between them, the slices a cable holds, and the slices it has run,
-//   from RADAR_PUSH what each of its antennas does to the wave in the next slice,
+//   from RADAR_PUSH what comes out of each of its antennas' cables in the next slice,
 //   from RADAR_CABLE what is on its way in each cable, 512 slices of room each,
 //   from RADAR_HEARD each emitter's voltages, all of one after the other.
 // wave.own: periods in a slice, what a unit of drive adds, and where the row's middle is in cells.
@@ -32,23 +32,24 @@ fn van_atta_share(p: vec2f, k: f32) -> f32 {
   return along * max(1.0 - abs(d.y * on.x - d.x * on.y), 0.0);
 }
 
-fn van_atta_drive(p: vec2f) -> f32 {
+// How much of a node belongs to the row, and what comes out of its antennas' cables there.
+fn van_atta_at(p: vec2f) -> vec2f {
   let count = meanSquare[RADAR_VAN_ATTA + 4u];
   let d = p - vec2f(meanSquare[RADAR_VAN_ATTA], meanSquare[RADAR_VAN_ATTA + 1u]);
   let on = vec2f(meanSquare[RADAR_VAN_ATTA + 2u], meanSquare[RADAR_VAN_ATTA + 3u]);
   if (count == 0.0 || abs(d.y * on.x - d.x * on.y) >= 1.0) {
-    return 0.0;
+    return vec2f(0.0);
   }
   let at = floor(dot(d, on) / meanSquare[RADAR_VAN_ATTA + 5u] + 0.5 * count);
-  var push = 0.0;
+  var row = vec2f(0.0);
   for (var k = max(at - 1.0, 0.0); k <= min(at + 1.0, count - 1.0); k += 1.0) {
-    push += van_atta_share(p, k) * meanSquare[RADAR_PUSH + u32(k)];
+    row += van_atta_share(p, k) * vec2f(1.0, meanSquare[RADAR_PUSH + u32(k)]);
   }
-  return push * sqrt(wave.courant2);
+  return row;
 }
 
 fn wave_drive(p: vec2i) -> f32 {
-  return van_atta_drive(vec2f(p)) + radar_drive(p);
+  return 2.0 * van_atta_at(vec2f(p)).y * sqrt(wave.courant2) + radar_drive(p);
 }
 
 fn radar_drive(p: vec2i) -> f32 {
@@ -89,7 +90,7 @@ fn radar_sheet(p: vec2i) -> f32 {
 // each, and its echo with it.
 fn wave_edge(p: vec2i, index: u32, next: f32, walls: vec4f) -> f32 {
   // How fast the wave moves is taken over both slices too, so that a sheet on a single line of nodes is stable.
-  let sheet = 0.5 * radar_sheet(p);
+  let sheet = 0.5 * (radar_sheet(p) + van_atta_at(vec2f(p)).x * sqrt(wave.courant2));
   if (all(walls == vec4f(0.0))) {
     return (next + sheet * previous[index]) / (1.0 + sheet);
   }
@@ -127,11 +128,14 @@ fn radar_listen(@builtin(local_invocation_index) e: u32) {
   }
   // A Van Atta antenna is a sheet that resists as much as the air, so it takes in all of a wave. What it takes in runs
   // down its cable, and what comes out of the cable drives it: then its force is twice that, less how fast the wave
-  // moves there, and what goes into the cable is how fast the wave moves less what came out. No power is gained or lost.
+  // moves there, and what goes into the cable is how fast the wave moves less what came out. No power is gained, for the
+  // mean over the antenna squared is never more than the mean of the squares, if the speed is that of the same moment as
+  // the force (`wave_edge`). Taken from the slice before, it lets a wave between the row and its bar grow without end.
   let count = u32(meanSquare[RADAR_VAN_ATTA + 4u]);
   let cable = max(min(u32(meanSquare[RADAR_VAN_ATTA + 6u]), 512u), 1u);
   let now = u32(meanSquare[RADAR_VAN_ATTA + 7u]) % cable;
   var came = 0.0;
+  var next = 0.0;
   var speed = 0.0;
   if (e < count) {
     let on = vec2f(meanSquare[RADAR_VAN_ATTA + 2u], meanSquare[RADAR_VAN_ATTA + 3u]);
@@ -144,16 +148,17 @@ fn radar_listen(@builtin(local_invocation_index) e: u32) {
       let index = grid_index(wave.shape, p);
       let share = select(van_atta_share(vec2f(p), f32(e)), 0.0, grid_wall(index));
       all += share;
-      speed += share * (third[index] - current[index]);
+      speed += share * 0.5 * (third[index] - previous[index]);
     }
     speed /= all;
     came = meanSquare[RADAR_CABLE + 512u * (count - 1u - e) + now];
+    next = meanSquare[RADAR_CABLE + 512u * (count - 1u - e) + (now + 1u) % cable];
   }
   storageBarrier();
   workgroupBarrier();
   if (e < count) {
     meanSquare[RADAR_CABLE + 512u * e + now] = speed - came;
-    meanSquare[RADAR_PUSH + e] = 2.0 * came - speed;
+    meanSquare[RADAR_PUSH + e] = next;
   }
   if (e == 0u) {
     meanSquare[0] += 1.0;
