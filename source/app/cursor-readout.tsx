@@ -6,6 +6,7 @@ import { outputSliceCaption } from '../model/complex-field';
 import { fieldRefKey, readsPhase, type FieldRef } from '../model/field-output';
 import { activeView, drawnNumericReadings, policyOf } from '../model/field-workspace';
 import { typeOf } from '../model/quantity';
+import { onSheet } from '../model/view-tilt';
 import { viewCssToWorld, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import { phaselessFieldSessionOutputFor } from '../runtime/field-session';
 import { formatSampleUnit, formatSampleValue } from '../visuals';
@@ -72,6 +73,11 @@ export function CursorReadout({
         x: (css.x * view.raster.cssWidth) / bounds.width,
         y: (css.y * view.raster.cssHeight) / bounds.height,
       });
+    if (view.tilt && !onSheet(view, world)) {
+      // Beside the tilted picture there is nothing to read.
+      controller.stopWatchingCursor(surface);
+      return;
+    }
     controller.watchCursor({ view: surface, position: [world.x, world.y] });
   };
   useEffect(() => {

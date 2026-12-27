@@ -1,9 +1,9 @@
-import type { ViewPoint, ViewRaster, ViewTransform } from './view-transform';
+import { viewWorldToCss, type ViewPoint, type ViewRaster, type ViewTransform } from './view-transform';
 
 /** How the picture lies in the tilted view, kept with the camera. Angles are radians; `height` multiplies the scene's own. */
 export type ViewTilt = Readonly<{ turn: number; pitch: number; height: number }>;
 /** The picture as it lies once tilted: turned a little, so that it reads as a surface at once. */
-export const openingTilt: ViewTilt = Object.freeze({ turn: -0.42, pitch: 0.86, height: 1 });
+export const openingTilt: ViewTilt = Object.freeze({ turn: -0.14, pitch: 0.8, height: 1 });
 /** At the steepest the surface is still seen from above. */
 export const tiltPitchLimit = 1.2;
 export const tiltHeightRange = Object.freeze({ min: 0, max: 1.5 });
@@ -16,8 +16,12 @@ export type SceneRelief = Readonly<{
   limit: number;
   /** How strongly slopes are lit, over the light the picture already has. */
   light: number;
+  /** The calm color around the surface, a dark shade of the scene's own. */
+  around: string;
   /** World units between the lines that show the shape of a dark surface. */
   lines?: number;
+  /** The value a wave swings about: a mark over a hollow stands at its level. */
+  rest?: number;
 }>;
 
 /** The heights of a drawn frame, read back from the GPU: raw values on a grid of `cell` CSS pixels over the flat view. */
@@ -48,15 +52,16 @@ export type TiltedSurface = Readonly<{
   level?: number;
 }>;
 
-/** The corners of a tilted picture may reach this much past the window. */
-const overhang = 1.12;
+/** The corners of a tilted picture may reach this much past the window, so that a sheet turned a little fills its width. */
+const overhang = 1.18;
 
 export function tiltFit(
   { raster, center }: Pick<ViewTransform, 'raster' | 'center'>,
   tilt: ViewTilt,
 ): number {
   const [cos, sin, flat] = [Math.cos(tilt.turn), Math.sin(tilt.turn), Math.cos(tilt.pitch)];
-  let reach = overhang;
+  // Flat it is drawn at its own size; it comes nearer while it tips.
+  let reach = overhang + (1 - overhang) * Math.min(1, 1.5 * Math.sin(tilt.pitch));
   for (const x of [-center.x, raster.cssWidth - center.x]) {
     for (const y of [-center.y, raster.cssHeight - center.y]) {
       const across = x * cos - y * sin,
@@ -97,6 +102,8 @@ export function levelView(view: ViewTransform, css: ViewPoint): ViewTransform {
   return tilt ? { ...view, tilt: { ...tilt, level: surfaceUnder(view, tilt, css).height } } : view;
 }
 
+const heightOf = ({ scale, limit }: SceneRelief, value: number) => limit * Math.tanh((value * scale) / limit);
+
 /** The surface's height over the picture's plane at a world point, in world units. */
 export function reliefHeight(map: ReliefMap | undefined, world: ViewPoint): number {
   if (!map) {
@@ -108,7 +115,7 @@ export function reliefHeight(map: ReliefMap | undefined, world: ViewPoint): numb
     y = place(view.center.y + (world.y - view.camera.y) * view.pixelsPerWorld, ny - 1),
     i = Math.min(nx - 2, Math.floor(x)),
     j = Math.min(ny - 2, Math.floor(y)),
-    height = (k: number) => relief.limit * Math.tanh((values[k] * relief.scale) / relief.limit),
+    height = (k: number) => heightOf(relief, values[k]),
     row = (k: number) => height(k) + (height(k + 1) - height(k)) * (x - i),
     top = row(j * stride + i);
   return top + (row((j + 1) * stride + i) - top) * (y - j);
@@ -122,6 +129,20 @@ export function tiltedCss(view: ViewTransform, tilt: TiltedSurface, world: ViewP
     x: view.center.x + x * tilt.turn.cos - y * tilt.turn.sin,
     y: view.center.y + (x * tilt.turn.sin + y * tilt.turn.cos) * tilt.pitch.cos - height * tilt.pitch.sin,
   };
+}
+
+/** Where a mark at a world point is drawn: on the surface, but in the middle of the opening over a wave's hollow. */
+export function surfaceMark(view: ViewTransform, world: ViewPoint): ViewPoint {
+  const { tilt } = view,
+    map = tilt?.map?.();
+  if (!tilt || map?.relief.rest === undefined) {
+    return viewWorldToCss(view, world);
+  }
+  return tiltedCss(
+    view,
+    { ...tilt, level: Math.max(heightOf(map.relief, map.relief.rest), reliefHeight(map, world)) },
+    world,
+  );
 }
 
 /** Steps the ray through a pixel is followed in before the crossing is narrowed down. */
@@ -172,6 +193,14 @@ function surfaceUnder(
 
 export const tiltedWorld = (view: ViewTransform, tilt: TiltedSurface, css: ViewPoint): ViewPoint =>
   surfaceUnder(view, tilt, css).world;
+
+/** Whether a world point is in the picture, rather than beside the sheet it is laid on. */
+export function onSheet({ camera, center, raster, tilt, pixelsPerWorld }: ViewTransform, world: ViewPoint) {
+  const scale = tilt?.flat ?? pixelsPerWorld,
+    x = center.x + (world.x - camera.x) * scale,
+    y = center.y + (world.y - camera.y) * scale;
+  return x >= 0 && y >= 0 && x <= raster.cssWidth && y <= raster.cssHeight;
+}
 
 /** A line of the world as it lies on the tilted surface, `at` its share from 0 to 1; a flat view draws its own shapes. */
 export function surfaceLine(

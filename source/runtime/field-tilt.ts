@@ -1,5 +1,6 @@
 import { createSampler, type Buffer, type Texture } from 'vgpu/core';
 
+import { sourceSrgbToLinear } from '../colors';
 import tiltWgsl from '../fields/field-tilt.wgsl?raw';
 import { reliefGrid, tiltFit, type ReliefMap, type SceneRelief } from '../model/view-tilt';
 import type { ViewTransform } from '../model/view-transform';
@@ -8,8 +9,11 @@ import type { WebGpuContext } from './webgpu-context';
 
 export const reliefFormat = 'r32float' satisfies GPUTextureFormat;
 const depthFormat = 'depth24plus' satisfies GPUTextureFormat;
-/** Around the block: darker than the background of any scene, in linear color. */
-const background = [0.0022, 0.0034, 0.0066] as const;
+/** Samples a pixel, which smooth the outlines of the block and of its waves. */
+const samples = 4;
+/** Memory only while the pass runs, where the browser offers it: nothing reads these afterwards. */
+const usages = (globalThis as { GPUTextureUsage?: { TRANSIENT_ATTACHMENT?: number } }).GPUTextureUsage;
+const passing = usages?.TRANSIENT_ATTACHMENT ?? 0;
 /** World units the block reaches down from the picture's plane. */
 const blockDepth = 0.05;
 
@@ -35,6 +39,7 @@ export async function createFieldTilt(shared: WebGpuContext) {
     fragment: { module, entryPoint: 'tilt_fragment', targets: [{ format: composeSceneFormat }] },
     primitive: { topology: 'triangle-strip', cullMode: 'none' },
     depthStencil: { format: depthFormat, depthWriteEnabled: true, depthCompare: 'less' },
+    multisample: { count: samples },
   });
   const smoothly = createSampler(shared.device, { magFilter: 'linear', minFilter: 'linear' });
   const uniform = shared.device.createBuffer({ size: 96, usage: ['uniform', 'copy_dst'] });
@@ -62,6 +67,29 @@ export async function createFieldTilt(shared: WebGpuContext) {
     const view = texture.gpu.createView();
     textures.set(name, { texture, view });
     return view;
+  };
+  let drawn: Readonly<{ width: number; height: number; textures: readonly GPUTexture[] }> | undefined;
+  /** What the surface is drawn into before its samples are averaged: its color and depth. */
+  const sampled = (width: number, height: number) => {
+    if (drawn?.width !== width || drawn.height !== height) {
+      const old = drawn?.textures;
+      if (old) {
+        shared.deferCleanup(() => old.forEach((texture) => texture.destroy()));
+      }
+      drawn = {
+        width,
+        height,
+        textures: ([composeSceneFormat, depthFormat] as const).map((format) =>
+          gpu.createTexture({
+            size: [width, height],
+            format,
+            sampleCount: samples,
+            usage: 16 | passing,
+          }),
+        ),
+      };
+    }
+    return drawn.textures.map((texture) => texture.createView());
   };
   let latest: ReliefMap | undefined,
     version = 0,
@@ -137,7 +165,9 @@ export async function createFieldTilt(shared: WebGpuContext) {
     ) {
       const { raster, center, camera, pixelsPerWorld: scale } = view,
         tilt = camera.tilt!,
-        { cell, nx, ny } = reliefGrid(raster);
+        { cell, nx, ny } = reliefGrid(raster),
+        background = [1, 3, 5].map((at) => sourceSrgbToLinear(parseInt(relief.around.slice(at, at + 2), 16))),
+        [color, depth] = sampled(raster.width, raster.height);
       // Zooming in halves the lines' spacing now and then, so there are always about as many.
       const lines = relief.lines ? (relief.lines / 2 ** Math.round(Math.log2(camera.zoom))) * scale : 0;
       gpu.queue.writeBuffer(
@@ -171,14 +201,15 @@ export async function createFieldTilt(shared: WebGpuContext) {
       const pass = encoder.beginRenderPass({
         colorAttachments: [
           {
-            view: frame,
+            view: color,
+            resolveTarget: frame,
             loadOp: 'clear',
-            storeOp: 'store',
+            storeOp: 'discard',
             clearValue: [background[0], background[1], background[2], 0],
           },
         ],
         depthStencilAttachment: {
-          view: target('depth', raster.width, raster.height, depthFormat, []),
+          view: depth,
           depthClearValue: 1,
           depthLoadOp: 'clear',
           depthStoreOp: 'discard',
@@ -204,6 +235,7 @@ export async function createFieldTilt(shared: WebGpuContext) {
     dispose() {
       uniform.destroy();
       textures.forEach(({ texture }) => texture.destroy());
+      drawn?.textures.forEach((texture) => texture.destroy());
     },
   };
 }

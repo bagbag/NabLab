@@ -13,7 +13,7 @@ import { gridCellAxes, gridLattice, quantumPacketCell, quantumScreenCell } from 
 import { quakeGrid, type TownFelt } from '../model/quake-ground';
 import type { ShapeProducer } from '../model/scalar-document';
 import { mirrorImages, mirrorPoint } from '../model/symmetry';
-import { surfaceLine } from '../model/view-tilt';
+import { surfaceLine, surfaceMark } from '../model/view-tilt';
 import { viewCssToWorld, viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import { crystalCount } from '../runtime/grid-solvers/crystal';
 import type { GridPoke } from '../runtime/grid-webgpu';
@@ -430,7 +430,7 @@ export function planSourceMarkers(
         const formula = sourceFormula(node);
         const marker: SourceMarker = {
           id: node.id,
-          ...viewWorldToCss(view, { x: frame.x, y: frame.y }),
+          ...surfaceMark(view, frame),
           color: sourceColorHex(node),
           selected: covered,
           ...(faint ? { faint } : {}),
@@ -939,7 +939,7 @@ export function grabAt(
 ): Grab | undefined {
   const frames = spatialWorldFrames(document.root, state);
   const world = viewCssToWorld(view, cssPoint);
-  const centre = (id: string) => viewWorldToCss(view, frames.get(id)!);
+  const centre = (id: string) => surfaceMark(view, frames.get(id)!);
   const fromCentre = (id: string) => {
     const { x, y } = centre(id);
     return Math.hypot(cssPoint.x - x, cssPoint.y - y);

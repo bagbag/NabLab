@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { levelView, reliefGrid, tiltedView, type ReliefMap } from '../model/view-tilt';
+import { levelView, onSheet, reliefGrid, surfaceMark, tiltedView, type ReliefMap } from '../model/view-tilt';
 import { createViewTransform, viewCssToWorld, viewWorldToCss } from '../model/view-transform';
 
 const raster = { cssWidth: 1200, cssHeight: 800, width: 2400, height: 1600 };
@@ -25,7 +25,7 @@ function hills(): ReliefMap {
     cell,
     view: flat,
     version: 1,
-    relief: { scale: 0.05, limit: 0.1, light: 0 },
+    relief: { scale: 0.05, limit: 0.1, light: 0, around: '#101820', rest: 0 },
   };
 }
 
@@ -64,6 +64,20 @@ describe('the tilted view', () => {
     const key = JSON.stringify(tilted);
     expect(key.length).toBeLessThan(2000);
     expect(JSON.stringify(tiltedView(flat, { ...hills(), version: 2 }))).not.toBe(key);
+  });
+
+  it('puts a mark over a hollow at its rim and one on a hill on top', () => {
+    const hollow = { x: Math.PI / 18, y: Math.PI / 8 },
+      hill = { x: Math.PI / 18, y: Math.PI / 4 },
+      level = { ...tilted, tilt: { ...tilted.tilt!, level: 0 } };
+    expect(viewWorldToCss(tilted, hollow).y).toBeGreaterThan(viewWorldToCss(level, hollow).y);
+    expect(surfaceMark(tilted, hollow).y).toBeCloseTo(viewWorldToCss(level, hollow).y);
+    expect(surfaceMark(tilted, hill)).toEqual(viewWorldToCss(tilted, hill));
+  });
+
+  it('tells the picture from what lies beside it', () => {
+    expect(onSheet(tilted, { x: camera.x, y: camera.y })).toBe(true);
+    expect(onSheet(tilted, viewCssToWorld(tilted, { x: 600, y: 5 }))).toBe(false);
   });
 
   it('is the flat view while it lies flat', () => {

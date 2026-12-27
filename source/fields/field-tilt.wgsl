@@ -15,11 +15,14 @@ struct Tilt {
 
 struct TiltVertex {
   @builtin(position) position: vec4<f32>,
-  @location(0) flat_: vec2<f32>,
+  // Taken inside the triangle: at an edge-on slope the pixel's middle can lie far off it.
+  @location(0) @interpolate(perspective, centroid) flat_: vec2<f32>,
   // The slope of the surface, per pixel of the flat view.
-  @location(1) slope: vec2<f32>,
+  @location(1) @interpolate(perspective, centroid) slope: vec2<f32>,
   // 0 on the surface, 1 at the foot of the block's side.
   @location(2) down: f32,
+  // The same point at the pixel's middle, whose change from pixel to pixel is even.
+  @location(3) even: vec2<f32>,
 }
 
 fn tilt_height(node: vec2<i32>) -> f32 {
@@ -44,7 +47,7 @@ fn tilt_height(node: vec2<i32>) -> f32 {
   let seen=tilt.place.xy+tilt.place.z*vec2<f32>(turned.x,turned.y*tilt.turn.z-height*tilt.turn.w);
   let near=(turned.y*tilt.turn.w+height*tilt.turn.z)/tilt.place.w;
   let clip=seen/tilt.size.xy*vec2<f32>(2.0,-2.0)+vec2<f32>(-1.0,1.0);
-  return TiltVertex(vec4<f32>(clip,0.5-0.5*near,1.0),at,slope,f32(side));
+  return TiltVertex(vec4<f32>(clip,0.5-0.5*near,1.0),at,slope,f32(side),at);
 }
 
 @fragment fn tilt_fragment(in: TiltVertex) -> @location(0) vec4<f32> {
@@ -53,7 +56,7 @@ fn tilt_height(node: vec2<i32>) -> f32 {
   var line=0.0;
   if(spacing>0.0) {
     let at=(in.flat_-tilt.world.xy)/spacing;
-    let width=max(fwidth(at),vec2<f32>(1e-6));
+    let width=max(fwidth(in.even/spacing),vec2<f32>(1e-6));
     let near=abs(fract(at+0.5)-0.5)/width;
     line=max(1.0-smoothstep(0.35,1.1,near.x),1.0-smoothstep(0.35,1.1,near.y));
   }
@@ -64,7 +67,9 @@ fn tilt_height(node: vec2<i32>) -> f32 {
   let slope=vec2<f32>(in.slope.x*tilt.turn.x-in.slope.y*tilt.turn.y,in.slope.x*tilt.turn.y+in.slope.y*tilt.turn.x);
   let normal=normalize(vec3<f32>(-slope,1.0));
   let sun=normalize(vec3<f32>(-0.6,-0.45,0.8));
-  let facing=dot(normal,sun)/sun.z-1.0;
+  // Slivers seen edge-on along a crest keep the picture's color, or they would show as a row of dots.
+  let seen=smoothstep(0.0,0.3,dot(normal,vec3<f32>(0.0,tilt.turn.w,tilt.turn.z)));
+  let facing=seen*(dot(normal,sun)/sun.z-1.0);
   let lit=clamp(1.0+tilt.height.z*facing,0.3,1.7);
   let color=picture_.rgb*lit+vec3<f32>(0.03,0.052,0.08)*line*clamp(1.0+1.4*facing,0.35,2.0);
   return vec4<f32>(color,picture_.a);

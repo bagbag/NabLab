@@ -1223,7 +1223,7 @@
         {
           "id": "sea",
           "label": "Sea",
-          "hint": "The water as you would see it from above.",
+          "hint": "The water as you would see it.",
           "default": true,
           "look": {
             "layers": [

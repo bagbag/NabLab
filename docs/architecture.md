@@ -73,8 +73,10 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
   encoding. The camera has no perspective, so `model/view-tilt.ts` maps both ways with the same map read back:
   `viewWorldToCss` puts markers and paths on the surface, `viewCssToWorld` finds the first point the pointer's
   ray meets. The map read back is a frame or so old while the scene plays, exact when it is paused. A drag
-  moves on the level it was pressed at (`levelView`), so passing a rock does not throw what is held. X-ray
-  marks and arrows are drawn after encoding, flat on the window, so a tilted view leaves them out.
+  moves on the level it was pressed at (`levelView`), so passing a rock does not throw what is held. In wave
+  scenes a mark over a hollow stands at the level of rest, in the middle of its opening (`surfaceMark`). Four
+  samples a pixel smooth the outlines; where the browser offers it their memory exists only during the pass.
+  X-ray marks and arrows are drawn after encoding, flat on the window, so a tilted view leaves them out.
 - <a id="view"></a>**Zoom 1.** Scales the scene from the window's shorter side with extra field at the sides
   and no visible box (fx-re4.3). Zoom runs 0.25 to 32; zooming out stays, since panning reaches the same areas
   and removing it would save little (fx-rba). The controls float over the stage, and the scene stays clear of
