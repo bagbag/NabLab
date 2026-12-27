@@ -94,8 +94,7 @@ fn sound_step(@builtin(global_invocation_id) id: vec3u) {
     return;
   }
   let p = vec2i(id.xy);
-  let nx = sound.shape.nodes.x;
-  let index = id.y * nx + id.x;
+  let index = id.y * sound.shape.nodes.x + id.x;
   let count = sound_count();
   let depth = kept[count + index];
   if (depth > 0.0) {
@@ -106,11 +105,7 @@ fn sound_step(@builtin(global_invocation_id) id: vec3u) {
   let nu2 = sound.courant2;
   var push: f32;
   if (depth < -3.0 * sound.metres - SOUND_ROUGH && all(p > vec2i(1)) && all(p < vec2i(sound.shape.nodes) - 2)) {
-    let s1 = current[index + 1u] + current[index - 1u] + current[index + nx] + current[index - nx];
-    let s2 = current[index + 2u] + current[index - 2u] + current[index + 2u * nx] + current[index - 2u * nx];
-    let sd = current[index + nx + 1u] + current[index + nx - 1u] + current[index - nx + 1u] + current[index - nx - 1u];
-    push = nu2 * (s1 - 4.0 * u - (s2 - 4.0 * s1 + 12.0 * u) / 12.0) +
-      nu2 * nu2 / 12.0 * (s2 + 2.0 * sd - 8.0 * s1 + 20.0 * u);
+    push = grid_plain_push(sound.shape, index, nu2);
   } else {
     let across = sound_axis(p, vec2i(1, 0));
     let down = sound_axis(p, vec2i(0, 1));

@@ -8,6 +8,19 @@ struct GridShape {
   band: u32, // open-band cells beyond each side of the extent; 0 unless the edges are open
 }
 
+// What a slice adds to a wave in plain air (n = 1, no wall or end within 2 nodes), at ν² = `courant2`: the 4-4 scheme of
+// grid-wave.wgsl, ν² L4 u + (ν⁴/12) L2 L2 u, summed over its 13 nodes.
+fn grid_plain_push(shape: GridShape, index: u32, courant2: f32) -> f32 {
+  let nx = shape.nodes.x;
+  let u = grid_value(index);
+  let s1 = grid_value(index + 1u) + grid_value(index - 1u) + grid_value(index + nx) + grid_value(index - nx);
+  let s2 = grid_value(index + 2u) + grid_value(index - 2u) + grid_value(index + 2u * nx) + grid_value(index - 2u * nx);
+  let sd = grid_value(index + nx + 1u) + grid_value(index + nx - 1u) + grid_value(index - nx + 1u) +
+    grid_value(index - nx - 1u);
+  return courant2 * (s1 - 4.0 * u - (s2 - 4.0 * s1 + 12.0 * u) / 12.0) +
+    courant2 * courant2 / 12.0 * (s2 + 2.0 * sd - 8.0 * s1 + 20.0 * u);
+}
+
 // How deep node p lies in the open band, 0 inside the extent to 1 at the outer end nodes. Graded damping rises with
 // its square (fields/grid-wave.wgsl).
 fn grid_band_depth(shape: GridShape, p: vec2i) -> f32 {

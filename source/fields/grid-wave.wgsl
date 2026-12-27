@@ -46,7 +46,7 @@ struct GridSlice {
 @group(0) @binding(3) var<uniform> pokes: GridPokes;
 // The medium pass's mapped inputs, one plane per role (runtime/grid-solvers/wave.ts), each 0 where its role is
 // unbound: the walls input minus its level (a wall node where positive), the index input s ≥ 0 (index n = 1 + s) and
-// the loss rate γ.
+// the loss rate γ. After them 1 where the node is in plain air (grid-wave-plain.wgsl), for the short way.
 @group(0) @binding(4) var<storage, read> medium: array<f32>;
 @group(0) @binding(5) var<storage, read_write> third: array<f32>;
 // What `wave_keep` keeps.
@@ -80,43 +80,52 @@ fn wave_step(@builtin(global_invocation_id) id: vec3u) {
   }
   let p = vec2i(id.xy);
   let index = id.y * wave.shape.nodes.x + id.x;
-  if (grid_wall(index)) {
+  let count = wave.shape.nodes.x * wave.shape.nodes.y;
+  let plain = medium[3u * count + index] > 0.0;
+  if (!plain && grid_wall(index)) {
     third[index] = 0.0;
     wave_keep(index, 0.0, 0.0);
     return;
   }
-  let count = wave.shape.nodes.x * wave.shape.nodes.y;
   let u = current[index];
-  let n = 1.0 + medium[count + index];
-  let depth = grid_band_depth(wave.shape, p);
-  let keep = exp(-(medium[2u * count + index] + wave.bandRate * depth * depth) * wave.slice);
-  // The 13 nodes are loaded once. Walls follow grid_taps (grid-common.wgsl): a wall node reads 0, and behind one at
-  // distance 1 the distance-2 tap reads −u (odd image); L2 at a wall node is 0, so the correction also stays blocked.
-  let e = wave_tap(p + vec2i(1, 0));
-  let w = wave_tap(p - vec2i(1, 0));
-  let nn = wave_tap(p + vec2i(0, 1));
-  let s = wave_tap(p - vec2i(0, 1));
-  let ee = wave_tap(p + vec2i(2, 0)).x;
-  let ww = wave_tap(p - vec2i(2, 0)).x;
-  let nnn = wave_tap(p + vec2i(0, 2)).x;
-  let ss = wave_tap(p - vec2i(0, 2)).x;
-  let ne = wave_tap(p + vec2i(1, 1)).x;
-  let nw = wave_tap(p + vec2i(-1, 1)).x;
-  let se = wave_tap(p + vec2i(1, -1)).x;
-  let sw = wave_tap(p + vec2i(-1, -1)).x;
-  let far = select(ee, -u, e.y > 0.0) + select(ww, -u, w.y > 0.0) + select(nnn, -u, nn.y > 0.0) +
-    select(ss, -u, s.y > 0.0);
-  let l4 = (16.0 * (e.x + w.x + nn.x + s.x) - far - 60.0 * u) / 12.0;
-  // c² L2 u at the four neighbours (0 at a wall) and the centre, then L2 of it: the (ν⁴/12) c² L2(c² L2 u) term.
-  let le = select((ee + u + ne + se - 4.0 * e.x) * e.z, 0.0, e.y > 0.0);
-  let lw = select((ww + u + nw + sw - 4.0 * w.x) * w.z, 0.0, w.y > 0.0);
-  let ln = select((nnn + u + ne + nw - 4.0 * nn.x) * nn.z, 0.0, nn.y > 0.0);
-  let ls = select((ss + u + se + sw - 4.0 * s.x) * s.z, 0.0, s.y > 0.0);
-  let lc = (e.x + w.x + nn.x + s.x - 4.0 * u) / (n * n);
-  let correction = wave.courant2 * wave.courant2 / 12.0 * (le + lw + ln + ls - 4.0 * lc) / (n * n);
-  let free = u + keep * (u - previous[index]) +
-    sqrt(keep) * (wave.courant2 / (n * n) * l4 + correction + wave_drive(p));
-  let next = wave_edge(p, index, free, vec4f(e.y, w.y, nn.y, s.y));
+  var keep = 1.0;
+  var push: f32;
+  var walls = vec4f(0.0);
+  if (plain) {
+    push = grid_plain_push(wave.shape, index, wave.courant2);
+  } else {
+    let n = 1.0 + medium[count + index];
+    let depth = grid_band_depth(wave.shape, p);
+    keep = exp(-(medium[2u * count + index] + wave.bandRate * depth * depth) * wave.slice);
+    // The 13 nodes are loaded once. Walls follow grid_taps (grid-common.wgsl): a wall node reads 0, and behind one at
+    // distance 1 the distance-2 tap reads −u (odd image); L2 at a wall node is 0, so the correction also stays blocked.
+    let e = wave_tap(p + vec2i(1, 0));
+    let w = wave_tap(p - vec2i(1, 0));
+    let nn = wave_tap(p + vec2i(0, 1));
+    let s = wave_tap(p - vec2i(0, 1));
+    let ee = wave_tap(p + vec2i(2, 0)).x;
+    let ww = wave_tap(p - vec2i(2, 0)).x;
+    let nnn = wave_tap(p + vec2i(0, 2)).x;
+    let ss = wave_tap(p - vec2i(0, 2)).x;
+    let ne = wave_tap(p + vec2i(1, 1)).x;
+    let nw = wave_tap(p + vec2i(-1, 1)).x;
+    let se = wave_tap(p + vec2i(1, -1)).x;
+    let sw = wave_tap(p + vec2i(-1, -1)).x;
+    let far = select(ee, -u, e.y > 0.0) + select(ww, -u, w.y > 0.0) + select(nnn, -u, nn.y > 0.0) +
+      select(ss, -u, s.y > 0.0);
+    let l4 = (16.0 * (e.x + w.x + nn.x + s.x) - far - 60.0 * u) / 12.0;
+    // c² L2 u at the four neighbours (0 at a wall) and the centre, then L2 of it: the (ν⁴/12) c² L2(c² L2 u) term.
+    let le = select((ee + u + ne + se - 4.0 * e.x) * e.z, 0.0, e.y > 0.0);
+    let lw = select((ww + u + nw + sw - 4.0 * w.x) * w.z, 0.0, w.y > 0.0);
+    let ln = select((nnn + u + ne + nw - 4.0 * nn.x) * nn.z, 0.0, nn.y > 0.0);
+    let ls = select((ss + u + se + sw - 4.0 * s.x) * s.z, 0.0, s.y > 0.0);
+    let lc = (e.x + w.x + nn.x + s.x - 4.0 * u) / (n * n);
+    let correction = wave.courant2 * wave.courant2 / 12.0 * (le + lw + ln + ls - 4.0 * lc) / (n * n);
+    push = wave.courant2 / (n * n) * l4 + correction;
+    walls = vec4f(e.y, w.y, nn.y, s.y);
+  }
+  let free = u + keep * (u - previous[index]) + sqrt(keep) * (push + wave_drive(p));
+  let next = wave_edge(p, index, free, walls);
   third[index] = next;
   wave_keep(index, next, u);
   if (grid_runaway(next)) {

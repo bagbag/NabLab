@@ -45,6 +45,26 @@ Wi-Fi, wave patterns, water, and quantum and gravity.
   equation would pay; sub-wavelength scenes are reached by scale.
 - **Stencil (fx-pm6g).** Wave and quantum grids use a 4th-order Laplacian: about 6 cells per wavelength match
   16 with the 2nd-order one.
+- **Plain air (t00cw).** The wave and radar step skips what most nodes never need. A node goes the short way
+  when none of the 13 nodes it reads is a wall, it and its four neighbours have index 1, and it has no loss
+  and lies inside the extent: 15 reads instead of about 34 and no damping to work out, by the same formula, so
+  the waves stay the same to about 1e-5 of the strongest one (`grid-wave-plain.test.ts`). 90% of the radar's
+  nodes go it. `grid-wave-plain.wgsl` marks these nodes again with every medium pass, so before the first
+  slice of every frame that has one; nothing tracks what changed.
+  - **To measure its gain** (AGENTS.md, Speed): `grid-radar` during a sweep first (3.1 slices a frame at 120 a
+    second, most of all), then `wifi-router` and `caustics-pool` (1.7), and `grid-glass-lens` (1.5) for glass.
+    The slices are the pass `grid.steps`; the marks cost time too, so compare whole frames. For the old way,
+    replace `medium[3u * count + index] > 0.0` in `grid-wave.wgsl` with `false` and rebuild; the marks then
+    still run.
+  - **Tried and left: resting tiles.** Skipping tiles of 8 × 8 nodes in which no wave runs saves little,
+    because in a plane a pulse leaves a weak wake everywhere it has been. With an error of 1/1000 of the pulse
+    at most (−72 dB at the antenna), 42% of the radar's tiles run on average over a pulse and 75% at the worst
+    moment, which sets the frame rate; at 1/10,000 it is 62% and 99%. The Wi-Fi router fills its flat within 4
+    s, thunder needs 78%. An area twice as wide and high would need 19% and 39%, so it is worth another look
+    for a much larger radar.
+  - **Tried and left: several slices in one pass.** Two save about 40% of the memory traffic for 28% more
+    arithmetic, four do not fit into a workgroup's 16 KB, and memory is not what limits these grids. The radar
+    also has to listen after every slice.
 - **Families.** All on the shared stepped grid:
   - Wave equation with speed and loss (2D Maxwell, one polarization, for wifi rooms). Design target (fx-gi0xk,
     confirmed fx-8sein 2026-11-24): one divergence-form step a·u_tt = ∇·(b∇u) with three mappings, TM (today:

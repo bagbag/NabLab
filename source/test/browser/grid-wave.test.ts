@@ -1196,10 +1196,10 @@ test('an update that fails after creating a grid disposes it, and the running gr
         showPond,
       ),
     ).rejects.toThrow(/more than the device holds/);
-    // The lake's three state levels and mean square, 512² floats each, and its three-plane medium went back to the
-    // device.
+    // The lake's three state levels and mean square, 512² floats each, and its medium of three roles and their mark went
+    // back to the device.
     await vi.waitFor(() => expect(destroyed.filter((size) => size === 512 * 512 * 4).length).toBe(4));
-    expect(destroyed.filter((size) => size === 3 * 512 * 512 * 4).length).toBe(1);
+    expect(destroyed.filter((size) => size === 4 * 512 * 512 * 4).length).toBe(1);
     const before = await probe();
     await track(session.advance(0.1));
     expect(await probe()).not.toEqual(before);

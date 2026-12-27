@@ -164,6 +164,12 @@ export type GridSolverRecord = Readonly<{
    */
   medium: readonly string[];
   /**
+   * What the step wants to know of a node's surroundings in the medium, worked out with every medium pass rather than in
+   * every slice: a kernel composed after `fields/grid-common.wgsl` with the grid's shape (binding 0) and the medium
+   * (binding 1), which it gives one more plane, after the roles'. New planes are zero.
+   */
+  mediumMark?: Readonly<{ wgsl: string; entry: string }>;
+  /**
    * Nothing moves in it before a poke. This many seconds after the last one, what little is left is cleared (the levels
    * and the accumulator's first plane), and until the next it takes no slices and publishes again only what has changed
    * around it.
@@ -550,7 +556,7 @@ export type GridAdapter = {
   advance(seconds: number, outputs: GPUBuffer, offset: number, medium?: GridMedium): number;
   /**
    * Borrowed until the next `advance`: the latest state, the one before it and the one before that, the mean-square
-   * accumulator, and the medium with one plane of `mediumStride` bytes per medium role. A role's plane is cleared when
+   * accumulator, and the medium with one plane of `mediumStride` bytes per medium role, then the mark's. A role's plane is cleared when
    * its binding goes away, so a write to an unbound role's plane stays until one binds it.
    */
   inspect(): Readonly<{
@@ -1094,6 +1100,21 @@ async function buildSolverSet(context: WebGpuContext, solverId: NodeSolver) {
       bind.storage(3, 'compute', { minBindingSize: 4 }),
     ],
   });
+  const markLayout = createBindGroupLayout(context.device, {
+    entries: [
+      bind.uniform(0, 'compute', { minBindingSize: shapeBytes }),
+      bind.storage(1, 'compute', { minBindingSize: 4 }),
+    ],
+  });
+  const markPipeline =
+    solver.mediumMark &&
+    (await gpu.createComputePipelineAsync({
+      layout: gpu.createPipelineLayout({ bindGroupLayouts: [markLayout] }),
+      compute: {
+        module: context.device.createShader(`${gridCommonWgsl}\n${solver.mediumMark.wgsl}`).gpu,
+        entryPoint: solver.mediumMark.entry,
+      },
+    }));
   const skipLayout = createBindGroupLayout(context.device, { entries: [] });
   const fftLayout = solver.fft
     ? createBindGroupLayout(context.device, {
@@ -1182,6 +1203,8 @@ async function buildSolverSet(context: WebGpuContext, solverId: NodeSolver) {
     outputLayout,
     mediumLayout,
     mediumPipelineLayout,
+    markLayout,
+    markPipeline,
     pokePipeline,
     outputPipeline,
     resamplePipeline,
@@ -1301,6 +1324,8 @@ export async function createGridAdapter(
     outputLayout,
     mediumLayout,
     mediumPipelineLayout,
+    markLayout,
+    markPipeline,
     pokePipeline,
     outputPipeline,
     resamplePipeline,
@@ -1421,7 +1446,11 @@ export async function createGridAdapter(
         : undefined,
       levels: [0, 1, 2].map(() => buffer(count * 4 * solver.components, ['storage', 'copy_dst', 'copy_src'])),
       meanSquare: buffer(count * 4 * (solver.planes ?? 1), ['storage', 'copy_dst', 'copy_src']),
-      medium: buffer(Math.max(1, roles.length) * count * 4, ['storage', 'copy_dst', 'copy_src']),
+      medium: buffer(Math.max(1, roles.length + (solver.mediumMark ? 1 : 0)) * count * 4, [
+        'storage',
+        'copy_dst',
+        'copy_src',
+      ]),
     };
   };
   const allocate = (
@@ -1449,6 +1478,7 @@ export async function createGridAdapter(
       stepGroups: [] as GPUBindGroup[],
       outputGroups: [] as GPUBindGroup[],
       zeroMedium: roles.map(() => true),
+      markGroup: undefined as GPUBindGroup | undefined,
     };
   };
   const bindSteps = (target: ReturnType<typeof allocate>) => {
@@ -1467,6 +1497,15 @@ export async function createGridAdapter(
         ],
       });
     });
+    target.markGroup =
+      solver.mediumMark &&
+      gpu.createBindGroup({
+        layout: markLayout,
+        entries: [
+          { binding: 0, resource: { buffer: params.gpu } },
+          { binding: 1, resource: { buffer: target.medium.gpu } },
+        ],
+      });
     target.stepGroups = [0, 1, 2].map((k) => {
       const [now, before, third] = target.rotation(k);
       return gpu.createBindGroup({
@@ -1817,6 +1856,16 @@ export async function createGridAdapter(
     }
     return steps;
   };
+  // With every medium pass, also one that has nothing to write: whatever changed the planes, the mark follows.
+  const markMedium = (encoder: GPUCommandEncoder) => {
+    if (markPipeline) {
+      const pass = encoder.beginComputePass();
+      pass.setPipeline(markPipeline);
+      pass.setBindGroup(0, sized.markGroup!);
+      pass.dispatchWorkgroups(sized.groups[0], sized.groups[1]);
+      pass.end();
+    }
+  };
   const runMedium = (
     encoder: GPUCommandEncoder,
     input: GridMedium | undefined,
@@ -1837,6 +1886,7 @@ export async function createGridAdapter(
       }
     });
     if (!input || bound.every((library) => library === undefined)) {
+      markMedium(encoder);
       return;
     }
     const bytes = Math.max(4, input.params.byteLength);
@@ -1899,6 +1949,7 @@ export async function createGridAdapter(
       zeroMedium[k] = false;
     });
     pass.end();
+    markMedium(encoder);
   };
   // The emitters' records for slices from grid time `t0` on, and the lock-in reference's clock at grid time `now`,
   // the latest level's after them.

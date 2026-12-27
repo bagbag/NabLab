@@ -62,6 +62,7 @@ export const radarSolver: GridSolverRecord = {
     ]);
   },
   medium: [waveSolver.medium[0], waveSolver.medium[1], 'm.x * max(v + m.y, 0.0)'],
+  mediumMark: waveSolver.mediumMark,
   showsMedium: true,
   entries: { step: 'wave_step', poke: 'radar_poke', output: 'radar_output', extra: ['radar_listen'] },
   sequence: () => ['wave_step', 'radar_listen'],
