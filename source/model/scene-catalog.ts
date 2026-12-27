@@ -27,6 +27,7 @@ export const featuredSceneIds: readonly string[] = [
   'chain-reaction',
   'gravity-two-galaxies',
   'grid-fluid-room',
+  'house-airing',
   'bridge-trucks',
   'grid-crystal-freeze',
 ];
