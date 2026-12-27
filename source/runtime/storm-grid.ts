@@ -1,5 +1,5 @@
 import type { BoltPiece } from '../model/bolt';
-import type { SceneSounding, SoundRecipe } from '../model/scene-hearing';
+import type { SceneSounding, ThunderRecipe } from '../model/scene-hearing';
 import { cloudFrom, cloudStrike, groundStrike, type Strike } from '../model/strike';
 import { thunderGround, thunderMetres, thunderPlaces, thunderX, type Mountain } from '../model/thunder-scene';
 import type { GridAdapter } from './grid-webgpu';
@@ -17,7 +17,7 @@ const ready = 9;
 /** A strike as it runs; its sound starts at its flash. */
 export type RunningStrike = Readonly<{
   slot: number;
-  sound: SceneSounding;
+  sound: SceneSounding<ThunderRecipe>;
   /** Where its light sits: metres right of the picture's middle and above the ground. */
   light: readonly [x: number, y: number];
 }>;
@@ -62,7 +62,7 @@ export function withStorm(grid: GridAdapter): GridAdapter {
     mountains: readonly Mountain[] = [],
     listener = 0;
   /** By its bolts, the last sound of a strike, which holds until something has moved. */
-  const sounds = new WeakMap<Aim['bolts'], SoundRecipe>();
+  const sounds = new WeakMap<Aim['bolts'], ThunderRecipe>();
   const grow = () => {
     if (!worker) {
       worker = new Worker(new URL('./bolt-worker.ts', import.meta.url), { type: 'module' });

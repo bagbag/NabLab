@@ -1,3 +1,4 @@
+import { boomSound } from '../model/boom-sound';
 import { quietNight } from '../model/outdoors';
 import { heardThunder, rolling, soundRate, thunder } from '../model/thunder';
 import type { SoundAnswer, SoundJob } from './scene-sound';
@@ -10,6 +11,8 @@ function answer(ears: SoundAnswer['ears'], whole: boolean) {
 self.onmessage = ({ data: { of, soon } }: MessageEvent<SoundJob>) => {
   if (of.kind === 'night') {
     answer(quietNight(soundRate), true);
+  } else if (of.kind === 'boom') {
+    answer(boomSound(of.boom, soundRate), true);
   } else {
     // A strike close by is heard within a third of a second, its echoes later.
     const heard = thunder(of.places, soundRate, soon);

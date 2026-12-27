@@ -1,4 +1,5 @@
 import { boomSound } from '../model/gas-boom-scene';
+import type { SceneSounding, SoundRecipe } from '../model/scene-hearing';
 import type { AirPicture } from './air-pictures';
 import { readWords } from './read-words';
 import type { WebGpuContext } from './webgpu-context';
@@ -14,6 +15,8 @@ export type BoomReading = Readonly<{
   coming: boolean;
   /** Scene seconds its chart covers. */
   covers: number;
+  /** The bangs that it hears, from a moment before they come. */
+  sounds: readonly SceneSounding[];
 }>;
 
 /** The world's x at which a microphone comes in, to run past with the town. */
@@ -22,16 +25,29 @@ const comesIn = -0.35;
 const stays = 3;
 /** Where in the world a microphone listens. */
 const listens = { from: -0.1, to: 1.25 } as const;
+/** Scene seconds ahead of a bang at which its sound is asked for, enough to work it out. */
+const ahead = 2;
+/** Scene seconds within which two forecasts mean one bang; its shock may still be on the move. */
+const same = 0.4;
+/** Scene seconds ahead of a bang from which on its time stands. */
+const settled = 0.15;
+/** Scene seconds after which a bang's echoes are over. */
+const rings = 6;
+/** How high the shock from the nose jumps on the ground, over the air's pressure. */
+const usual = 0.65;
 /** World heights over the ground at which it stands. */
 const height = 0.008;
 /** The world's length within which a shock on this grid has done its rise. */
 export const shockWidth = 0.05;
 
 /**
- * Where a pressure jumps up as in a shock, the first two places: it rises within `width` by a good part of all it does, where
+ * Where a pressure jumps up as in a shock and by how much, the first two places: it rises within `width` by a good part of all it does, where
  * a wave slower than sound swells.
  */
-export function jumps(points: readonly Readonly<{ at: number; push: number }>[], width: number): number[] {
+export function jumps(
+  points: readonly Readonly<{ at: number; push: number }>[],
+  width: number,
+): readonly Readonly<{ at: number; rise: number }>[] {
   const rise = points.map(({ at, push }, k) => {
       let j = k;
       while (j > 0 && at - points[j - 1].at <= width) {
@@ -54,7 +70,7 @@ export function jumps(points: readonly Readonly<{ at: number; push: number }>[],
       found[found.length - 1] = { at, rise: here };
     }
   });
-  return found.slice(0, 2).map(({ at }) => at);
+  return found.slice(0, 2);
 }
 
 /** Follows the pressure along the ground under a jet, without holding up a frame for it. */
@@ -73,7 +89,22 @@ export function createBoomGauge(context: WebGpuContext) {
     quiet = false,
     coming = true,
     taken = -Infinity,
+    sounds: readonly SceneSounding[] = [],
     pending: Promise<void> | undefined;
+  // Bangs alike to the ear are one sound, worked out once.
+  const recipes = new Map<string, SoundRecipe>();
+  const recipe = (mach: number, rise: number) => {
+    const boom = {
+        // The jet flies to the left, so what it sent down comes from the right.
+        across: Number((1 / Math.sqrt(Math.max(1.05, mach) ** 2 - 1)).toFixed(1)),
+        // Half of every difference in decibels.
+        loud: Number(Math.min(1.2, Math.sqrt(rise / usual)).toFixed(1)),
+      },
+      key = JSON.stringify(boom),
+      of = recipes.get(key) ?? ({ kind: 'boom', boom } as const);
+    recipes.set(key, of);
+    return of;
+  };
   return {
     /** The world's x where the first shock stands on the ground. */
     get front() {
@@ -103,6 +134,7 @@ export function createBoomGauge(context: WebGpuContext) {
         recorded = speed;
         full = undefined;
         heard = [];
+        sounds = [];
       } else if (
         // The next one comes after a while, under a slow jet once its last shocks have run off, or for a jet that has another speed now.
         (full !== undefined && time - full > stays && (speed >= boomSound || quiet)) ||
@@ -129,13 +161,33 @@ export function createBoomGauge(context: WebGpuContext) {
               shockWidth,
             ).length;
             // It creeps to a new place, so the town does not jump with it.
-            front = jump === undefined || front === undefined ? jump : front + 0.2 * (jump - front);
+            front = jump && (front === undefined ? jump.at : front + 0.2 * (jump.at - front));
             const place = comesIn + flown - since;
-            coming =
-              jumps(
-                row.filter(({ at }) => at > place && at < listens.to),
-                shockWidth,
-              ).length > 0;
+            const shocks = jumps(
+              row.filter(({ at }) => at > place && at < listens.to),
+              shockWidth,
+            );
+            coming = shocks.length > 0;
+            // The town runs past at the jet's speed; a slow jet's last shocks leave it at the speed of sound.
+            const meets = Math.max(speed, boomSound),
+              due = steady ? shocks.map(({ at, rise }) => ({ at: time + (at - place) / meets, rise })) : [],
+              known = sounds.flatMap((sound) => {
+                // One about to sound stays the same object, or it would start over.
+                if (sound.at < time + settled) {
+                  return sound.at > time - rings ? [sound] : [];
+                }
+                // One still to come follows its shock, and goes with it.
+                const shock = due.find(({ at }) => Math.abs(at - sound.at) < same);
+                return shock ? [{ ...sound, at: shock.at }] : [];
+              });
+            sounds = [
+              ...known,
+              ...due
+                .filter(
+                  ({ at }) => at < time + ahead && !known.some((sound) => Math.abs(at - sound.at) < same),
+                )
+                .map(({ at, rise }) => ({ at, of: recipe(speed / boomSound, rise) })),
+            ];
             if (place > listens.to) {
               full ??= time;
             }
@@ -170,7 +222,8 @@ export function createBoomGauge(context: WebGpuContext) {
         bangs: jumps(
           heard.map(({ time: at, push }) => ({ at, push })),
           shockWidth / Math.max(speed, 1e-3),
-        ),
+        ).map(({ at }) => at),
+        sounds,
       };
     },
   };

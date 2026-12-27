@@ -91,9 +91,9 @@ test.each([1.3, 1.8])(
     const { row } = await boom(mach, 11),
       [high] = jumps(await row(0.62), shockWidth),
       [low] = jumps(await row(0.72), shockWidth),
-      angle = Math.atan(0.1 / (low - high)) * degrees,
+      angle = Math.atan(0.1 / (low.at - high.at)) * degrees,
       // The pressure right behind it.
-      peak = Math.max(...(await row(0.67)).filter(({ at }) => at < low + 0.05).map(({ push }) => push)),
+      peak = Math.max(...(await row(0.67)).filter(({ at }) => at < low.at + 0.05).map(({ push }) => push)),
       shockAngle = Math.asin(Math.sqrt(1 + ((peak - 1) * 2.4) / 2.8) / mach) * degrees;
     // The faintest shock stands at the Mach angle, asin(1/M); one of some strength is steeper, by the shock relation.
     expect(peak).toBeGreaterThan(1.03);

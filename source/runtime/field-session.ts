@@ -3732,7 +3732,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               ...(sides && { sides }),
               ...(crank && { crankTurns: crank.turns }),
               ...(push && { push }),
-              ...(boom && { boom }),
+              ...(boom && { boom, hearing: { now: current.state.time, sounds: boom.sounds } }),
               ...(stem && { stem }),
               ...(heard && { thunder: heard }),
               ...(storm && {

@@ -982,7 +982,11 @@ value. There is no registry, plugin or general framework.
     them. `runtime/boom-gauge.ts` reads the pressure along the ground each frame: where the first shock stands
     (windows light up and birds fly off behind it) and what each passing microphone hears, whose chart stays
     for 3 s. A jet that slows below the speed of sound sends its last shocks on ahead, as a real one does, and
-    the microphone says so. Its `heard` and `bangs` are open to a sound that plays them.
+    the microphone says so. Each bang on its chart is heard when its shock passes the microphone
+    (`model/boom-sound.ts`, worked out in the sound worker): the gauge forecasts it from the shocks along the
+    ground, since a sound takes half a second to work out, and corrects the time until just before. The two
+    bangs lie 1.5 s apart at Mach 1.6, as in the picture and not as in life (0.09 s); each has its natural tone.
+    It is made as of a jet 7 km up, because the picture's, 48 m up, would hurt.
   - Scene `grid-gas-shock-bubble` (Shock and bubble, `gas-bubble-scene.ts`): a shock down a tube over three
     bubbles, again every 7 s and soon after a changed slider. A moved ring blows a bubble as large as it at
     once. The solver knows one gas, so a bubble is hot or cold air at the pressure around it, 0.14 to 5 times
