@@ -78,15 +78,13 @@ fn ground_speed() -> f32 { return bitcast<f32>(slice.y); }
 /** How fast the top of the rock under the soil moves at x, aside and up, then how far off it is. */
 fn rock_at(x: f32) -> vec4f {
   if (city.gas.w == 0.0) { return vec4f(0.0); }
-  let at = clamp((x - ROCK_LEFT) / ROCK_CELL - 0.5, 0.0, f32(ROCK_COLUMNS) - 1.001);
-  let k = ROCK_TOP + 4u * u32(at);
-  var low: vec4f;
-  var high: vec4f;
-  for (var c = 0u; c < 4u; c++) {
-    low[c] = bitcast<f32>(atomicLoad(&tally[k + c]));
-    high[c] = bitcast<f32>(atomicLoad(&tally[k + 4u + c]));
-  }
-  return mix(low, high, fract(at));
+  let at = clamp((x - ROCK_LEFT) / ROCK_SAMPLE - 0.5, 0.0, f32(ROCK_SAMPLES) - 1.001);
+  let k = ROCK_TOP + 2u * u32(at);
+  let far = k + 2u * ROCK_SAMPLES;
+  return mix(rock_words(k, far), rock_words(k + 2u, far + 2u), fract(at));
+}
+fn rock_words(speed: u32, way: u32) -> vec4f {
+  return bitcast<vec4f>(vec4u(atomicLoad(&tally[speed]), atomicLoad(&tally[speed + 1u]), atomicLoad(&tally[way]), atomicLoad(&tally[way + 1u])));
 }
 fn stiff(i: u32, p: Piece) -> f32 { return STIFF[kind(p)] * select(1.0, fixtures[i].tough.y, soil(p)); }
 fn bond_alive(i: i32, side: u32) -> bool { return i >= 0 && bonds[2u * u32(max(i, 0)) + side].alive > 0.0; }
@@ -655,8 +653,7 @@ fn city_stir(@builtin(global_invocation_id) id: vec3u) {
     return;
   }
   let own = fixtures[id.x];
-  // On soil a house still stands while it goes along with the rock.
-  let stands = all(abs(at - own.home - rock_at(own.home.x).zw) < vec2f(2.0, 1.0));
+  let stands = all(abs(at - own.home) < vec2f(2.0, 1.0));
   if (stands && !soil(p)) { atomicAdd(&tally[1u + u32(own.cell.z)], 1u); }
   let r = radius(p);
   let share = min(1.0, 4.0 * r * r / (STIR_CELL * STIR_CELL)) * 1024.0;

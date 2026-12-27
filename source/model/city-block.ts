@@ -181,7 +181,7 @@ export const groundShift = (time: number, swing: number) =>
 
 /**
  * An earthquake in the rock under the soil: waves of the elastic grid (fields/city-rock.wgsl), on cells of a metre from
- * `left` on, with a band round them that swallows what runs out. Rock carries them about twenty times faster in truth.
+ * `left` on, with a band round them that swallows what runs out. Rock carries them some twenty times faster in truth.
  */
 export const cityQuake = {
   cell: 1,
@@ -189,31 +189,51 @@ export const cityQuake = {
   columns: 220,
   rows: 90,
   band: 50,
-  /** So many can go on at once. */
-  faults: 3,
-  /** Metres a second: how fast a squeeze runs, and a shear. */
-  squeeze: 280,
-  shear: 160,
-  /** The fault: metres that slip, its angle to the ground in degrees, and the slip at strength 1. */
-  wide: 3,
-  dip: 35,
-  size: 0.5,
-  /** Metres along the street where the button sets it off, unless one still shakes, which slips again. */
+  /** So many keep the edge they left in the rock until Replay. */
+  faults: 8,
+  /** Sound rock: metres a second that a squeeze runs, and a shear. */
+  squeeze: 350,
+  shear: 200,
+  /** Over it the metres of weathered rock, how fast waves run there, and its weight over the other's: waves ring in it. */
+  weathered: { deep: 14, squeeze: 87.5, shear: 50, weight: 0.5 },
+  /** The fault's angle to the ground in degrees, the metres it reaches down, and its slip at strength 1. */
+  dip: 60,
+  long: 80,
+  size: 0.25,
+  /** Metres along the street where the button sets it off, unless one slipped before, which slips again. */
   first: 4,
-  /** Its patches: seconds after the first, and how far each slips, which takes `slips` seconds. */
-  breaks: [
-    [0, 1],
-    [0.55, 0.6],
-    [1.2, 0.9],
-    [1.7, 0.5],
-    [2.5, 0.8],
-    [3.2, 0.4],
-  ],
-  slips: 1.1,
-  /** Seconds after which all is still again and the rock back in its place. */
-  rings: 16,
+  /** It breaks in so many patches over so many seconds, each this far to either side and for so long. */
+  patches: 32,
+  lasts: 8,
+  reach: 4,
+  slips: 0.15,
+  /** The top so many metres break once, more slowly and so many times as far, and leave an edge. */
+  top: { reach: 10, slips: 0.6, more: 1.4 },
+  /** Metres a second that the break runs along the fault. */
+  runs: 40,
+  /** Seconds in which rock away from that edge goes back to its place. */
+  settles: 3,
+  /** Seconds after which all is still again. */
+  rings: 18,
 } as const;
-/** Whether a click sets off an earthquake in the rock, anywhere under or beside the street. */
+/**
+ * The patches of a fault: seconds after the first, metres down along it (below 0 where it starts), how far they reach and
+ * how far they slip over `size`. The top comes first. Places and slips are uneven, but the same each time.
+ */
+export const faultPatches = (() => {
+  const { patches, lasts, long, reach, top } = cityQuake,
+    uneven = (k: number, step: number) => (k * step) % 1;
+  return [
+    [0, 0, top.reach, top.more],
+    ...Array.from({ length: patches }, (_, k) => [
+      k && (lasts * k) / patches + 0.15 * (uneven(k, 0.7548777) - 0.5),
+      k ? reach + 2 + (long - reach - 2) * uneven(k + 0.1618, 0.618034) : -1,
+      reach,
+      0.5 + uneven(k, 0.5698403),
+    ]),
+  ] as const;
+})();
+/** Whether a click in the ground sets off an earthquake in the rock, anywhere under or beside the street. */
 export const cityShakesSoil = ({ ground, tool }: Readonly<Record<string, number>>) =>
   ground > 0 && tool === 3;
 /** Metres under the street: a fault slips no higher, as soil only slides. */
@@ -1218,7 +1238,7 @@ const quakeHouses: readonly Plan[] = [
   ),
 ];
 /** Where the soil's held edges are. */
-export const soilEdges = { left: -10, right: 88 } as const;
+export const soilEdges = { left: -18, right: 88 } as const;
 const plansOnSoil = (street: number) => (street ? quakeHouses : soilHouses);
 /** On soil there are two streets: 0 to dig under, any other for an earthquake. */
 export const soilStreet = (split: number, soil: Soil, street = 0) =>

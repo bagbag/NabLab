@@ -122,7 +122,7 @@ export const citySceneCatalogue = [
     name: 'Earthquake under the street',
     group: 'Buildings',
     description:
-      'A fault slips in the rock, and its waves run up through ten metres of soil into five invented houses: blue squeezes the rock, orange shears it. Rock, soil and houses are all computed. The waves are about twenty times slower than real ones, so that you can see which house they reach first, and time is slowed as well.',
+      'A fault breaks through the rock along a line and leaves a step in it. Its waves run up through ten metres of soil into five invented houses: blue squeezes the rock, orange shears it. Rock, soil and houses are all computed. The waves are some twenty times slower than real ones, so that you can see which house they reach first, and time is slowed as well.',
     tryThis: 'Click in the ground: an earthquake starts there.',
     play: {
       choices: [
@@ -139,7 +139,7 @@ export const citySceneCatalogue = [
         {
           label: 'Strength',
           role: '@grid.params.strength',
-          range: [0.25, 2.5],
+          range: [0.25, 4],
           scale: 'log',
           ends: ['weak', 'strong'],
         },
@@ -156,7 +156,7 @@ export type CitySceneId = (typeof citySceneCatalogue)[number]['id'];
 const settings: Readonly<Record<CitySceneId, Readonly<Record<string, number>>>> = {
   'city-collapse': {},
   'city-ground': { ground: 2, strength: 2.7 },
-  'city-quake': { ground: 3, tool: 3, street: 1, strength: 1.4, pace: 0.3 },
+  'city-quake': { ground: 3, tool: 3, street: 1, strength: 2.6, pace: 0.5 },
 };
 
 /** The street, and the Look that leaves the picture to it. */

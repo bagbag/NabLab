@@ -4,7 +4,7 @@ import cityWgsl from '../fields/field-city.wgsl?raw';
 import fogWgsl from '../fields/fog.wgsl?raw';
 import fringesWgsl from '../fields/fringes.wgsl?raw';
 import { skinViews, type SkinView } from '../looks';
-import { cityBodies, cityView, soilEdges } from '../model/city-block';
+import { cityBodies, cityQuake, cityView, soilEdges } from '../model/city-block';
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import { fieldPalette } from '../palettes';
 import { cityAirConstantsWgsl } from './city-air';
@@ -24,6 +24,8 @@ export type FieldCity = CityPicture &
     shown: SkinView | undefined;
   }>;
 
+/** `View` in fields/field-city.wgsl. */
+const viewBytes = 128 + 16 * cityQuake.faults;
 /** The bars of fields/field-city-crane.wgsl, as [first, how many]: what stands behind the pieces and what is before them. */
 const bars = {
   ball: { behind: [0, 46], before: [46, 49] },
@@ -91,7 +93,7 @@ export async function createFieldCity(shared: WebGpuContext) {
     pipeline('dust', 'triangle-strip', 'dust', { color: over, alpha: over }),
     pipeline('crane', 'triangle-strip', 'crane', { color: over, alpha: over }),
   ]);
-  const params = gpu.createBuffer({ size: 144, usage: 0x40 | 0x08 }),
+  const params = gpu.createBuffer({ size: viewBytes, usage: 0x40 | 0x08 }),
     sampler = gpu.createSampler({ magFilter: 'linear', minFilter: 'linear' });
   let bound: Readonly<{ pieces: GPUBuffer; group: GPUBindGroup }> | undefined,
     count = 0,
@@ -110,7 +112,7 @@ export async function createFieldCity(shared: WebGpuContext) {
         ground = city.nodes[1] - 0.5 - cityView.ground * perMetre,
         first = viewWorldToCss(view, city.origin),
         { column, row } = city;
-      const values = new Float32Array(36);
+      const values = new Float32Array(viewBytes / 4);
       values.set([
         scale * perMetre * column.x,
         scale * perMetre * column.y,
@@ -139,11 +141,9 @@ export async function createFieldCity(shared: WebGpuContext) {
         ],
         24,
       );
-      // Where the last fault slipped, and how long ago.
-      const [fault] = city.faults;
-      if (fault) {
-        values.set([fault.x, fault.y, fault.strength, city.time - fault.start], 32);
-      }
+      city.faults.forEach(({ x, y, strength, start }, k) =>
+        values.set([x, y, strength, city.time - start], 32 + 4 * k),
+      );
       gpu.queue.writeBuffer(params, 0, values);
       count = city.count;
       moves = city.shown === 'movement';

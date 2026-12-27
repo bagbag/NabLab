@@ -1346,20 +1346,31 @@ value. There is no registry, plugin or general framework.
     same kind of soil, and `tool` 3 lets a click, or the button, slip a fault in the rock below
     (`runtime/city-rock.ts`, `fields/city-rock.wgsl`). The rock is the elastic grid of Earthquake town
     (`fields/grid-elastic.wgsl`) on cells of 1 m: 220 by 90 m with a free top and a border that swallows the
-    waves. Six patches of a 3 m fault slip over 3.2 s. The rock's top hands its speed and its height to the
-    soil on it and to the soil's held edges, and from there on only pieces push pieces. It goes one way: the
-    rock does not feel the street. It steps once in about eleven slices of the city, rests until a fault slips
-    and is laid to rest 16 s after. Squeezes run at 280 m/s and shears at 160 m/s, about twenty times slower
-    than in real rock, so the way from house to house can be seen; the way the ground moves is larger than in
-    a real earthquake for the same reason.
+    waves. A fault is a line at 60° from the click up to the rock's top. Its top 10 m break once and leave a
+    step of about 0.75 m; below, 32 patches slip for 0.15 s each over 8 s and send out most of the shaking.
+    The upper 14 m are weathered rock, four times as slow and half as heavy, and ring at about 1 Hz, as a real
+    layer does. The rock's top hands its speed and its way to the soil on it and to the soil's held edges, and
+    from there on only pieces push pieces. It goes one way: the rock does not feel the street. It steps once
+    in about eleven slices of the city, rests until a fault slips and is laid to rest 18 s after, where it is;
+    Replay puts it back. Squeezes run at 350 m/s and shears at 200 m/s in the sound rock, some twenty times
+    slower than in real rock, so the way from house to house can be seen; the way the ground moves is larger
+    than in a real earthquake for the same reason.
+  - The step at the fault stays. The broad, low bulge that slip deep down leaves over the whole street is not
+    kept: it fades in 3 s, which is an approximation. Near a fault the soil and the picture read the rock from
+    2 m on their own side of it, as the grid of 1 m smears the edge.
+  - A single patch 3 m wide close under the soil, slipping 2 m, shook the houses as hard, but by a bowl metres
+    deep that opened under them and closed again, like rubber. With the ringing layer the rock more than 6 m
+    from the fault's line moves by 0.35 m at most at the starting strength and is back within 0.05 m after 20
+    s, and the houses fall by the shaking. They fall as the patches keep time with the layer's ringing: the
+    same 32 in 6 s instead of 8 s left most of the houses standing.
   - Pieces of soil alone did not carry the wave: over still rock, even with stiffer soil and less loss, the
-    farthest foundation moved at 5 to 14% of the speed of the nearest. With the rock it is about 40%. The wave
-    reaches the houses in the order of their distance, except where two are about as far: a fault at 14 or 72
-    m moved the frame 0.04 s before a house a little nearer. Soft soil mostly makes foundations 1.2 to 1.8
-    times as fast as stiff soil, but hardly faster right over the fault. In 12 earthquakes on each, at places
-    not used for tuning, more joints broke on soft ground (743 to 678, summed in per cent of each house) and
-    more pieces fell (1123 to 903). That is a tendency: single runs go either way, and the slim tower breaks
-    more on stiff ground.
+    farthest foundation moved at 5 to 14% of the speed of the nearest. With the rock it is about half or more,
+    and in eight earthquakes at strength 1.6 it reached the houses in the order of their distance from where
+    the fault comes out. Soft ground does not shake every house harder: at that strength, over 3 s and in
+    eight pairs of runs, the two farthest foundations moved 1.07 to 1.26 times as fast on soft soil as on
+    stiff, the office block 0.73 times and the others about alike. At the starting strength about as much
+    falls on either: in five earthquakes on each, 1870 on soft ground to 1960 on stiff after 14 s, summed in
+    per cent of each house. The brick house stands better on soft ground.
   - A charge in the ground is 300 light pieces of hot gas in a hole of 0.9 m, at 60 m/s. They bounce off all
     but each other, push what they hit and leak out through cracks. A pressure pulse as in the air left two
     craters with a mound between them. Its fire is drawn on that gas and does not reach the air's; the pulse
@@ -1400,8 +1411,9 @@ value. There is no registry, plugin or general framework.
     charge off what is behind it; houses stand still on the soil; dug away under one side, the soil comes to
     rest and that house goes down; a charge 3 m down digs deeper than one at 1 m or 7.5 m; without soil, a
     click under the street sets the charge off on it; an earthquake under the street reaches one house after
-    the other and shakes every foundation harder on soft ground than on firm; the weakest leaves the street
-    standing, the strongest does not).
+    the other, on soft ground and on firm; the weakest leaves the street standing, the strongest does not; a
+    fault leaves a step along its line and the rock beside it keeps its place; what fell never counts as
+    standing again).
 - <a id="bridge"></a>**Bridge and trucks (rsdav).** The row `bridge` (`runtime/bridge-grid.ts`, picture in
   `runtime/field-bridge.ts` and `fields/field-bridge.wgsl`) breaks a bridge the user draws. Its state is
   beams, not nodes, so it has an adapter of its own; the grid only carries how hard each beam works.

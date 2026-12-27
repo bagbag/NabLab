@@ -76,7 +76,7 @@ export type CityPicture = Readonly<{
   charges: readonly CityCharge[];
   /** The last one in the ground. */
   buried: CityCharge | undefined;
-  /** The last faults that slipped under the street, the newest first, and how the rock moves (`look` in fields/city-rock.wgsl). */
+  /** The faults that slipped under the street since the Restart, the newest first, and how the rock moves (`look` in fields/city-rock.wgsl). */
   faults: readonly CityFault[];
   rock: GPUTexture;
   buildings: CityBlock['buildings'];
@@ -764,7 +764,9 @@ export async function createCityAdapter(
           knocks.push([from.x, from.y, at.x, at.y]);
           lastKnock = { ...at, at: now };
         } else if (shakesSoil()) {
-          slip(at);
+          if (at.y < state.block.ground && !onHouse(at)) {
+            slip(at);
+          }
         } else {
           if (state.block.ground && at.y < state.block.ground) {
             const strength = buriedCharge * current.grid.params.strength;
@@ -778,6 +780,13 @@ export async function createCityAdapter(
     };
   };
   const shakesSoil = () => cityShakesSoil(current.grid.params);
+  /** Whether a place is a house's, its cellar too: some of the house lies under it. */
+  const onHouse = (at: Readonly<{ x: number; y: number }>) => {
+    const { x, y, kind, side } = state.block;
+    return kind.some(
+      (own, i) => cityKinds[own] !== 'soil' && Math.abs(x[i] - at.x) <= side && y[i] - side < at.y,
+    );
+  };
   /** A fault slips in the rock under a place. */
   const slip = ({ x, y }: Readonly<{ x: number; y: number }>) => {
     if (state.settled && !rewinding) {
@@ -1028,7 +1037,7 @@ export async function createCityAdapter(
         blew = false;
       }
       if (rocked && !rock.moves(time)) {
-        rock.still(encoder);
+        rock.rest(encoder);
         rocked = false;
       }
       const check = !reading && !halted;
@@ -1060,10 +1069,12 @@ export async function createCityAdapter(
               return;
             }
             heard = { at: shown, totals: new Uint32Array(read, readBytes + 32) };
+            // What leans out of its place and swings back into it does not stand up again.
+            const each = buildings.map(({ count }, b) => Math.min(standing.each[b] ?? 1, still[b] / count));
             standing = {
-              each: buildings.map(({ count }, b) => still[b] / count),
+              each,
               all:
-                still.reduce((sum, own) => sum + own, 0) /
+                each.reduce((sum, own, b) => sum + own * buildings[b].count, 0) /
                 buildings.reduce((sum, { count }) => sum + count, 0),
             };
             if (body === active && !flying) {

@@ -2,32 +2,50 @@ import cityRockWgsl from '../fields/city-rock.wgsl?raw';
 import gridCommonWgsl from '../fields/grid-common.wgsl?raw';
 import elasticWgsl from '../fields/grid-elastic.wgsl?raw';
 import groundWgsl from '../fields/quake-ground.wgsl?raw';
-import { cityQuake } from '../model/city-block';
+import { cityQuake, faultPatches } from '../model/city-block';
 import { elasticStabilityLimit } from './grid-solvers/elastic';
 import type { WebGpuContext } from './webgpu-context';
 
 /** Where a fault slips under the street, in metres, how strongly, and when on the city's clock. */
 export type CityFault = Readonly<{ x: number; y: number; strength: number; start: number }>;
 
-const { cell, left, columns, rows, band, faults: most } = cityQuake,
-  nodes = [columns + 2 * band, rows + 2 * band] as const;
+const { cell, left, columns, rows, band, faults: most, weathered } = cityQuake,
+  nodes = [columns + 2 * band, rows + 2 * band] as const,
+  /** Metres between the places where the soil and the picture read the rock: finer than its cells, for a sharp edge at a fault. */
+  sample = 0.25,
+  samples = [(columns * cell) / sample, (rows * cell) / sample] as const,
+  lasts = Math.max(...faultPatches.map(([after]) => after)) + cityQuake.slips,
+  number = (value: number) => value.toFixed(4);
 /** Where the tally keeps how the rock's top moves, and how long that is. */
-export const rockTopBytes = 16 * columns;
+export const rockTopBytes = 16 * samples[0];
 export const cityRockConstantsWgsl = (topWord: number) =>
   [
     `const QUAKES = ${most}u;`,
-    `const ROCK_CELL = ${cell.toFixed(2)};`,
-    `const ROCK_LEFT = ${left}.0;`,
+    `const ROCK_CELL = ${number(cell)};`,
+    `const ROCK_LEFT = ${number(left)};`,
     `const ROCK_COLUMNS = ${columns}u;`,
     `const ROCK_ROWS = ${rows}u;`,
+    `const ROCK_SAMPLE = ${number(sample)};`,
+    `const ROCK_SAMPLES = ${samples[0]}u;`,
     `const ROCK_TOP = ${topWord}u;`,
-    `const ROCK_SLIPS = ${cityQuake.slips};`,
-    `const ROCK_LASTS = ${(cityQuake.breaks.at(-1)![0] + cityQuake.slips).toFixed(2)};`,
-    `const BREAKS = ${cityQuake.breaks.length}u;`,
-    `const ROCK_BREAKS = array<vec2f, ${cityQuake.breaks.length}>(${cityQuake.breaks.map(([after, share]) => `vec2f(${after.toFixed(2)}, ${share.toFixed(2)})`).join(', ')});`,
+    `const ROCK_DIP = ${number((cityQuake.dip * Math.PI) / 180)};`,
+    `const RUPTURE = ${number(cityQuake.runs)};`,
+    `const ROCK_PATCH_LASTS = ${number(cityQuake.slips)};`,
+    `const ROCK_TOP_LASTS = ${number(cityQuake.top.slips)};`,
+    `const ROCK_SETTLES = ${number(cityQuake.settles)};`,
+    `const ROCK_LASTS = ${number(lasts)};`,
+    `const BREAKS = ${faultPatches.length}u;`,
+    `const ROCK_BREAKS = array<vec4f, ${faultPatches.length}>(${faultPatches.map((own) => `vec4f(${own.map(number).join(', ')})`).join(', ')});`,
   ].join('\n');
 
-const kernels = ['elastic_velocity', 'elastic_stress', 'rock_slip', 'rock_top', 'rock_look'] as const;
+const kernels = [
+  'elastic_velocity',
+  'elastic_stress',
+  'rock_slip',
+  'rock_way',
+  'rock_top',
+  'rock_look',
+] as const;
 type Kernel = (typeof kernels)[number];
 
 export async function createCityRockKernels(context: WebGpuContext, constants: string) {
@@ -78,12 +96,22 @@ export function createCityRock(gpu: GPUDevice, set: CityRockKernels, tally: GPUB
     params = buffer(96, 0x40 | 0x08),
     slips = buffer(16 * most, 0x40 | 0x08),
     levels = [0, 1].map(() => buffer(20 * count)),
-    // Nothing is set there: the rock is alike everywhere.
+    // P speed, S speed and weight, each plus one, where the rock is weathered.
     medium = buffer(12 * count),
     motion = buffer(16 * count),
     status = buffer(4),
-    look = gpu.createTexture({ size: [columns, rows], format: 'rgba16float', usage: 0x04 | 0x08 | 0x10 });
+    look = gpu.createTexture({ size: [...samples], format: 'rgba16float', usage: 0x04 | 0x08 | 0x10 });
   owned.push(look);
+  gpu.queue.writeBuffer(
+    medium,
+    0,
+    Float32Array.from({ length: 3 * count }, (_, i) => {
+      const row = Math.floor((i % count) / nodes[0]) - band;
+      return (row + 0.5) * cell < weathered.deep
+        ? 1 + [weathered.squeeze, weathered.shear, weathered.weight][Math.floor(i / count)]
+        : 0;
+    }),
+  );
   const view = look.createView(),
     groups = levels.map((level, k) =>
       gpu.createBindGroup({
@@ -109,6 +137,16 @@ export function createCityRock(gpu: GPUDevice, set: CityRockKernels, tally: GPUB
     step = 1,
     until = -1,
     faults: readonly (CityFault & { from: number })[] = [];
+  const show = (pass: GPUComputePassEncoder) => {
+      pass.setPipeline(set.pipelines.rock_look);
+      pass.setBindGroup(0, groups[now]);
+      pass.setBindGroup(1, street);
+      pass.dispatchWorkgroups(Math.ceil(samples[0] / 8), Math.ceil(samples[1] / 8));
+    },
+    calm = (encoder: GPUCommandEncoder) => {
+      levels.forEach((level) => encoder.clearBuffer(level));
+      encoder.clearBuffer(tally, topAt, rockTopBytes / 2);
+    };
   return {
     look,
     /** Whether it still moves. */
@@ -131,14 +169,8 @@ export function createCityRock(gpu: GPUDevice, set: CityRockKernels, tally: GPUB
           cityQuake.squeeze,
           cityQuake.shear,
           1,
-          0,
-          0,
-          0,
-          0,
-          cityQuake.wide / cell,
-          (cityQuake.dip * Math.PI) / 180,
-          0,
-          0,
+          // No quake of its own.
+          ...Array<number>(8).fill(0),
           -1,
         ],
         4,
@@ -152,10 +184,19 @@ export function createCityRock(gpu: GPUDevice, set: CityRockKernels, tally: GPUB
       faults.forEach(({ x, y, strength, from }, k) => f.set([x, -y, strength * cityQuake.size, from], 4 * k));
       gpu.queue.writeBuffer(slips, 0, f);
     },
-    /** Lays it to rest. */
+    /** Lays it to rest where it is now. */
+    rest(encoder: GPUCommandEncoder) {
+      calm(encoder);
+      const pass = encoder.beginComputePass();
+      show(pass);
+      pass.end();
+      until = -1;
+    },
+    /** Puts it back in its place. */
     still(encoder: GPUCommandEncoder) {
-      [...levels, motion].forEach((item) => encoder.clearBuffer(item));
-      encoder.clearBuffer(tally, topAt, rockTopBytes);
+      calm(encoder);
+      encoder.clearBuffer(motion);
+      encoder.clearBuffer(tally, topAt + rockTopBytes / 2, rockTopBytes / 2);
       steps = 0;
       until = -1;
       faults = [];
@@ -173,20 +214,16 @@ export function createCityRock(gpu: GPUDevice, set: CityRockKernels, tally: GPUB
       };
       go('elastic_velocity');
       go('elastic_stress');
-      if (faults.some(({ from }) => (steps - from) * step < cityQuake.breaks.at(-1)![0] + cityQuake.slips)) {
+      if (faults.some(({ from }) => (steps - from) * step < lasts)) {
         go('rock_slip');
       }
-      go('rock_top', Math.ceil(columns / 64), 1);
+      go('rock_way');
+      go('rock_top', Math.ceil(samples[0] / 64), 1);
       now = 1 - now;
       steps++;
     },
     /** Once a frame, for the drawing. */
-    show(pass: GPUComputePassEncoder) {
-      pass.setPipeline(set.pipelines.rock_look);
-      pass.setBindGroup(0, groups[now]);
-      pass.setBindGroup(1, street);
-      pass.dispatchWorkgroups(Math.ceil(columns / 8), Math.ceil(rows / 8));
-    },
+    show,
     dispose: () => owned.forEach((made) => made.destroy()),
   };
 }

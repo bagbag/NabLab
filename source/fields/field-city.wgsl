@@ -6,7 +6,7 @@ struct View {
   pulses: array<vec4f, CHARGES>, // x, y, strength, start of the last charges, the newest first
   gas: vec4f, // the first piece of a buried charge's gas and its start, then where the soil's grains end on the left and right
   look: vec4f, // which view (fields/field-city-views.wgsl), how fast the ground moves aside, 1 with hills behind the street, and where the sling stands
-  fault: vec4f, // where the last one slipped in the rock, how strongly (0 without one) and how many seconds ago
+  faults: array<vec4f, QUAKES>, // where each slipped first in the rock, how strongly (0 without one) and how many seconds ago, the newest first
 }
 struct Piece { off: vec2f, vel: vec2f, angle: f32, spin: f32, metre: i32, info: u32, }
 struct Bond { stretch: f32, bend: f32, worn: f32, alive: f32, }
@@ -118,18 +118,30 @@ const SQUEEZED = vec3f(0.28, 0.62, 1.0);
 const SHEARED = vec3f(1.0, 0.52, 0.14);
 /** How the rock moves at a place, as `look` in city-rock.wgsl has it. */
 fn rock_seen(world: vec2f) -> vec4f {
-  if (view.fault.z == 0.0) { return vec4f(0.0); }
+  if (view.faults[0].z == 0.0) { return vec4f(0.0); }
   return textureSampleLevel(rock, smooth_clamp, vec2f(world.x - ROCK_LEFT, -world.y) / ROCK_CELL / vec2f(f32(ROCK_COLUMNS), f32(ROCK_ROWS)), 0.0);
 }
 /** Rock with the waves in it: blue where it is squeezed or stretched, orange where it is sheared, and the fault itself. */
 fn waving(c: vec3f, world: vec2f, seen: vec4f) -> vec3f {
-  if (view.fault.z == 0.0) { return c; }
+  if (view.faults[0].z == 0.0) { return c; }
   let share = 0.9 * abs(seen.xy) / (abs(seen.xy) + 2.0);
   let tint = (SQUEEZED * share.x + SHEARED * share.y) / max(share.x + share.y, 1e-4);
-  let away = world - view.fault.xy;
-  let slips = smoothstep(ROCK_LASTS + 0.6, ROCK_LASTS - 0.4, view.fault.w);
-  return mix(c, tint * (0.12 + 2.2 * c), 1.0 - (1.0 - share.x) * (1.0 - share.y))
-    + slips * (1.1 * exp(-dot(away, away) / 0.35) + 0.4 * exp(-dot(away, away) / 6.0)) * vec3f(1.0, 0.85, 0.6);
+  var drawn = mix(c, tint * (0.12 + 2.2 * c), 1.0 - (1.0 - share.x) * (1.0 - share.y));
+  for (var k = 0u; k < QUAKES; k++) {
+    let fault = view.faults[k];
+    if (fault.z == 0.0) { continue; }
+    let gap = world - fault.xy;
+    let along = dot(gap, vec2f(cos(ROCK_DIP), sin(ROCK_DIP)));
+    let off = abs(dot(gap, vec2f(sin(ROCK_DIP), -cos(ROCK_DIP))) + 0.12 * (noise(vec2f(along * 0.9, 5.0)) - 0.5));
+    // The rock is broken as far as the break has run, and glows where it runs.
+    let run = RUPTURE * fault.w - abs(along);
+    let broken = smoothstep(0.0, 1.0, run);
+    drawn = mix(drawn, vec3f(0.02, 0.018, 0.02), 0.85 * broken * smoothstep(0.16, 0.05, off));
+    let hot = broken * exp(-run / 5.0) + smoothstep(0.6, 0.0, fault.w) * exp(-dot(gap, gap) / 0.5);
+    let grinds = 0.35 * broken * smoothstep(ROCK_LASTS + 0.6, ROCK_LASTS - 0.4, fault.w);
+    drawn += (hot * exp(-off * off / 0.06) + (0.4 * hot + grinds) * exp(-off * off / 0.8)) * vec3f(1.0, 0.8, 0.5);
+  }
+  return drawn;
 }
 /** How brightly soil shows that moves this fast, in m/s. */
 fn bright(speed: f32) -> f32 { let share = max(speed - 0.02, 0.0); return 0.6 * share / (share + 0.6); }
@@ -283,7 +295,7 @@ fn torn(kind: u32, other: i32) -> bool { return other >= 0 && (kind == 2u || (ki
   } else if (kind == SOIL) {
     // How brightly it shows in an earthquake that it moves, fading towards the soil outside, which is only drawn.
     let inside = smoothstep(0.0, 8.0, min(own.home.x - view.gas.z, view.gas.w - own.home.x));
-    let moves = select(0.0, inside * bright(out.speed), view.fault.z > 0.0);
+    let moves = select(0.0, inside * bright(out.speed), view.faults[0].z > 0.0);
     out.pane = vec4f(half, smoothstep(0.15, 0.5, distance(mid, own.home)), 0.0, moves);
   }
   // Which sides are open now though they were joined.
