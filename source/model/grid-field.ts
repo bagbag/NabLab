@@ -792,8 +792,8 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       // The slice assumes no signal outruns this multiple of the fastest the authored states allow; a flow that does
       // runs away and halts the grid.
       { key: 'margin', label: 'Speed margin', min: 1, max: 8, initial: 2 },
-      // A drop sets off a charge: a disc of hot gas at rest (0: a drop does nothing). The first goes off by
-      // itself a moment after a Restart, `burstX` right of the middle and `burstY` below it.
+      // A drop sets off a charge: a disc of hot gas at rest (0: a drop does nothing). The first goes off
+      // as the grid's time starts, unless a drop starts it, `burstX` right of the middle and `burstY` below it.
       { key: 'burstPressure', label: 'Charge pressure', min: 0, max: 1e4, initial: 0 },
       { key: 'burstDensity', label: 'Charge density', min: 1e-3, max: 1e3, initial: 1 },
       { key: 'burstRadius', label: 'Charge radius', min: 0.005, max: 0.2, initial: 0.04 },

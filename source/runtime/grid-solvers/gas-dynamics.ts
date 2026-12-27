@@ -48,9 +48,6 @@ const shockEvery = 7;
 /** Where a shock starts, in world units from the left edge: far enough behind for the air to push on for a while. */
 const shockFrom = 0.5;
 
-/** Scene seconds from a Restart to the charge that goes off by itself. */
-export const firstCharge = 0.4;
-
 export const gasDynamicsSolver: GridSolverRecord = {
   wgsl: gasDynamicsWgsl,
   // The conserved state (ρ, ρu, ρv, E) per node.
@@ -114,7 +111,7 @@ export const gasDynamicsSolver: GridSolverRecord = {
         }
       : undefined,
   drops: ({ params }, from, to) =>
-    params.burstPressure > params.pressure && from <= firstCharge && firstCharge < to
+    params.burstPressure > params.pressure && from === 0 && to > 0
       ? [{ x: params.burstX, y: params.burstY, amplitude: 1 }]
       : [],
 };

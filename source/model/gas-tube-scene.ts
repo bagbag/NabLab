@@ -47,7 +47,7 @@ export function tubeScene(): Readonly<{ grid: GridFieldObject; left: FieldObject
         size: 800,
         extent: { width: 1, height: 2 * tubeLayout.half },
         edges: 'reflect',
-        params: { ...defaults.params, density: 0.125, pressure: 0.001, hold: 0.7 },
+        params: { ...defaults.params, density: 0.125, pressure: 0.001, hold: 0.1 },
         inputs: {
           density: { object: left.id, mapping: { level: 0, value: 1 } },
           pressure: { object: left.id, mapping: { level: 0, value: 0.01 } },

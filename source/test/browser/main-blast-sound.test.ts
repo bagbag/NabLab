@@ -13,7 +13,7 @@ afterEach(() => {
 });
 
 test(
-  'a charge is heard when its front reaches the house, and a click sets off another',
+  'nothing goes off by itself; a charge is heard when its front reaches the house, and a click sets off another',
   {
     timeout: 60_000,
   },
@@ -23,6 +23,24 @@ test(
     const { controller } = mounted;
     await controller.ready;
     await applied(controller);
+    const clock = () => controller.committed.value?.time ?? 0,
+      sounds = () => controller.hearing?.sounds.length,
+      click = () => {
+        const [surface] = controller.presentedScenes.peek().keys();
+        return controller.dropRipple(surface, [0.6, 0.5]);
+      };
+    await expect.poll(clock, { timeout: 10_000 }).toBeGreaterThan(1);
+    expect(sounds()).toBe(0);
+    // A click is a start too, and sets off only its own charge.
+    expect(click()).toBe(true);
+    await expect.poll(sounds).toBe(1);
+    await expect.poll(clock, { timeout: 10_000 }).toBeGreaterThan(2);
+    expect(sounds()).toBe(1);
+    controller.handle({ kind: 'restart-time' });
+    await expect.poll(sounds).toBe(0);
+    host
+      .querySelectorAll('button')
+      .forEach((button) => button.textContent === 'Set it off' && button.click());
     let reached: readonly [after: number, by: number] | undefined;
     while (reached === undefined) {
       await new Promise(requestAnimationFrame);
@@ -35,10 +53,9 @@ test(
     // A busy GPU gives the gauge few readings.
     expect(first.at).toBeGreaterThan(reached[0] - 0.15);
     expect(first.at).toBeLessThan(reached[1] + 0.15);
-    const before = controller.hearing!.now,
-      [surface] = controller.presentedScenes.peek().keys();
-    expect(controller.dropRipple(surface, [0.6, 0.5])).toBe(true);
-    await expect.poll(() => controller.hearing?.sounds.length).toBe(2);
+    const before = controller.hearing!.now;
+    expect(click()).toBe(true);
+    await expect.poll(sounds).toBe(2);
     const [same, second] = controller.hearing!.sounds;
     expect(same).toBe(first);
     // From nearer by.

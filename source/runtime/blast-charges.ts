@@ -2,7 +2,6 @@ import type { CompositionFrame } from '../composition';
 import { gasGamma } from '../model/grid-field';
 import type { BlastRecipe, SceneSounding } from '../model/scene-hearing';
 import type { AirPicture } from './air-pictures';
-import { firstCharge } from './grid-solvers/gas-dynamics';
 import type { GridAdapter } from './grid-webgpu';
 
 /** A charge that went off: when, in scene seconds since the Restart, and where in the world. */
@@ -17,7 +16,7 @@ const metres = 55;
 export function withCharges(grid: GridAdapter, frame: CompositionFrame): GridAdapter {
   let charges: readonly Charge[] = [],
     wanted: { x: number; y: number }[] = [],
-    // The scene's own goes off unless a click comes first.
+    // The scene's own goes off as its time starts, unless a click starts it.
     own = true;
   const preparePokes: GridAdapter['preparePokes'] = (pokes, ...rest) => {
     const commit = grid.preparePokes(pokes, ...rest);
@@ -47,8 +46,8 @@ export function withCharges(grid: GridAdapter, frame: CompositionFrame): GridAda
         const { since, definition } = grid,
           { burstRadius: radius, burstX, burstY } = definition.params,
           more: Charge[] = wanted.map(({ x, y }) => ({ at: since, x, y, radius }));
-        if (own && since <= firstCharge && firstCharge < since + seconds) {
-          more.push({ at: firstCharge, x: frame.x + burstX, y: frame.y + burstY, radius });
+        if (own && since === 0 && seconds > 0) {
+          more.push({ at: 0, x: frame.x + burstX, y: frame.y + burstY, radius });
         }
         wanted = [];
         if (more.length) {

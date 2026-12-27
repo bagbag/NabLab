@@ -247,7 +247,8 @@ async function sodSamples(
   const session = new FieldSession(canvas, {});
   sessions.push(session);
   await session.ready;
-  let commit: FieldSessionCommit = await session.replace(document, workspace);
+  await session.replace(document, workspace);
+  let commit: FieldSessionCommit = await session.restartTime('start');
   // The diaphragm holds at first.
   const { grid } = document.root.children[0] as GridFieldObject;
   for (const seconds of [grid.params.hold, 0.5, 0.5]) {

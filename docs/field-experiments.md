@@ -978,10 +978,10 @@ value. There is no registry, plugin or general framework.
     is written over them by `app/air-instruments.tsx`. Schlieren shows them as a knife-edge camera does: the
     density's slope along one direction as light and dark grey.
   - Scene `grid-gas-dynamics-sod` (Shock tube, `gas-tube-scene.ts`): a glass tube with a copper diaphragm that
-    holds for 0.7 s and bursts, four gauges and a screen with the pressure and the density along the tube over
-    the exact solution (`model/riemann.ts`), until the first wave reaches an end. The tube is 1 by 0.124 on
-    800 cells. Left ρ 1, p 0.01, right ρ 0.125, p 0.001: a hundredth of Sod's pressures, so every wave runs a
-    tenth as fast and the picture at t seconds after the burst is Sod's at t/10.
+    bursts at the press of a button, four gauges and a screen with the pressure and the density along the tube
+    over the exact solution (`model/riemann.ts`), until the first wave reaches an end. The tube is 1 by 0.124
+    on 800 cells. Left ρ 1, p 0.01, right ρ 0.125, p 0.001: a hundredth of Sod's pressures, so every wave runs
+    a tenth as fast and the picture at t seconds after the burst is Sod's at t/10.
   - Scene `grid-gas-bullet` (Faster than sound, `gas-bullet-scene.ts`): a bullet, a wedge or a ball in the
     wind it meets in flight, from 0.4 to 3 times the speed of sound, on a schlieren picture. Above Mach 1 the
     lines from its nose stand at the Mach angle asin(1/M); the bow wave is steeper near the body and falls in
@@ -1011,6 +1011,7 @@ value. There is no registry, plugin or general framework.
   - Sizes (cells per world unit): Sonic boom 480, Blast wave 560, Shock and bubble 580, Faster than sound 680.
     Twice the size costs eight times as much. At 672 the blast and the bubbles can fall below 50 frames a
     second at 5120 pixels wide in low power mode; a finer boom looks the same but for thinner lines.
+    <<<<<<< ours
   - Scene `grid-gas-blast-wave` (Blast wave): open country at dusk with a brick wall and a house. The Hand
     sets a charge off where it clicks and drags the wall and the house. `fields/field-blast.wgsl` draws the
     air as the eye would see it: the density's slope bends and shades the landscape behind, dense air is misty
@@ -1021,18 +1022,32 @@ value. There is no registry, plugin or general framework.
     gets there (`runtime/blast-charges.ts`, which foretells the time from a fit to the running scene, since a
     sound takes a second to work out; its front alone comes in a quarter of that). `model/blast-sound.ts`
     makes it and `model/surroundings.ts` what trees and hills throw back. The wall delays it but does not yet
-    dull it.
-  - Tests: `gas-blast-wave.test.ts`: the Mach stem, the front's radius against the point explosion solution,
-    and charges set off through each other. `source/test/browser/grid-gas-dynamics.test.ts`: Sod at 400 cells
-    against the exact Riemann solution (normalized L1 error, sum |ρ − ρ_exact| over sum ρ_exact at t = 0.2),
-    conservation of mass and energy, a pressure-ratio-1000 blast that stays positive and conserves, a gas at
-    rest around a wall block, and the scene's plateaus at Sod time 0.1 read through the density and, by a
-    probe on a view bound to each named output, the Pressure star plateau, the Mach plateaus and the schlieren
-    at the shock. `main-gas-dynamics-outputs.test.ts`: the tube's gauges and wave names, and that Pressure,
-    Mach and Schlieren each draw. `gas-bullet.test.ts`: a wedge's bow wave at Mach 2 against the oblique shock
-    relation. `gas-shocks.test.ts`: the jet's shock angle against its strength, an open sky that throws
-    nothing back, no bang below Mach 1, and the speed at which a shock sets off a helium bubble against Haas
-    and Sturtevant's measurement (J. Fluid Mech. 181, 1987; table in Quirk and Karni, NASA CR-194978).
+    dull it. =======
+  - Scene `grid-gas-blast-wave` (Blast wave): open country at dusk with a brick wall and a house. The button
+    Set it off sets off the first charge, or the Hand, which sets one off where it clicks and drags the wall
+    and the house. `fields/field-blast.wgsl` draws the air as the eye would see it: the density's slope bends
+    and shades the landscape behind, dense air is misty and hot gas glows by its temperature, from white
+    through red to smoke. The front and its echo from the ground join into a Mach stem, which is named at its
+    foot while it stands clear (`runtime/mach-stem.ts`). A chart follows the pressure at the house
+    (`runtime/push-gauge.ts`). The Schlieren, Mach and Pressure buttons draw those outputs. Each charge is
+    heard at the house when its front gets there (`runtime/blast-charges.ts`, which foretells the time from a
+    fit to the running scene, since a sound takes a second to work out; its front alone comes in a quarter of
+    that). `model/blast-sound.ts` makes it and `model/surroundings.ts` what trees and hills throw back. The
+    wall delays it but does not yet dull it.
+
+> > > > > > > theirs
+
+- Tests: `gas-blast-wave.test.ts`: the Mach stem, the front's radius against the point explosion solution, and
+  charges set off through each other. `source/test/browser/grid-gas-dynamics.test.ts`: Sod at 400 cells
+  against the exact Riemann solution (normalized L1 error, sum |ρ − ρ_exact| over sum ρ_exact at t = 0.2),
+  conservation of mass and energy, a pressure-ratio-1000 blast that stays positive and conserves, a gas at
+  rest around a wall block, and the scene's plateaus at Sod time 0.1 read through the density and, by a probe
+  on a view bound to each named output, the Pressure star plateau, the Mach plateaus and the schlieren at the
+  shock. `main-gas-dynamics-outputs.test.ts`: the tube's gauges and wave names, and that Pressure, Mach and
+  Schlieren each draw. `gas-bullet.test.ts`: a wedge's bow wave at Mach 2 against the oblique shock relation.
+  `gas-shocks.test.ts`: the jet's shock angle against its strength, an open sky that throws nothing back, no
+  bang below Mach 1, and the speed at which a shock sets off a helium bubble against Haas and Sturtevant's
+  measurement (J. Fluid Mech. 181, 1987; table in Quirk and Karni, NASA CR-194978).
 - <a id="lbm"></a>**Lattice Boltzmann (fx-c2uwn, ruling fx-y00p6).** The row `lbm`
   (`runtime/grid-solvers/lbm.ts`, `fields/grid-lbm.wgsl`): D2Q9 flow past drawn obstacles, for a wing that
   stalls and a cylinder that sheds a vortex street where Stable Fluids is too diffusive.

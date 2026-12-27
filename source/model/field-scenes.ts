@@ -1286,6 +1286,7 @@ export const fieldScenePresets = [
       'A diaphragm bursts and dense gas rushes into thin gas. The shock ahead squeezes and heats the gas, the fan behind thins and cools it, and the curves follow the exact solution.',
     tryThis: 'Burst the diaphragm. Raise the pressure on the left and watch the shock run faster.',
     play: {
+      events: [{ buttons: [{ label: 'Burst the diaphragm', event: startEvent }] }],
       sliders: [
         {
           label: 'Left pressure',
@@ -1306,7 +1307,6 @@ export const fieldScenePresets = [
           replay: true,
         },
       ],
-      again: 'Burst the diaphragm',
     },
   },
   {
@@ -1404,8 +1404,9 @@ export const fieldScenePresets = [
     description:
       'A charge goes off above the ground. Its shock front and the echo from the ground join into one stronger front, the Mach stem, and a wall takes the worst of it. Behind the front the air thins and cools, and in damp air a cloud shows there for a moment.',
     tryThis:
-      'Click in the air to set off a charge there. Drag the wall or the house and see what it shelters.',
+      'Set it off, or click in the air for a charge there. Drag the wall or the house and see what it shelters.',
     play: {
+      events: [{ buttons: [{ label: 'Set it off', event: startEvent }] }],
       sliders: [
         {
           label: 'Charge',
@@ -1426,7 +1427,6 @@ export const fieldScenePresets = [
         { label: 'Wall', of: 'shelter-wall' },
         { label: 'House', of: 'house' },
       ],
-      again: 'First charge again',
     },
   },
   {

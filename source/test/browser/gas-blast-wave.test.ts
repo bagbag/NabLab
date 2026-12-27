@@ -25,8 +25,6 @@ async function pressures(grid: GridFieldObject, seconds: number) {
   const [nx, ny] = air.nodes,
     cells = nx * ny,
     outputs = context.device.createBuffer({ size: 24 * cells, usage: ['storage', 'copy_src'] });
-  // The first charge goes off at the start of the frame that reaches 0.4 s, so a frame starts right there.
-  air.advance(0.4, outputs.gpu, 0);
   for (let time = 0; time < seconds - 1e-9; time += seconds / 40) {
     air.advance(seconds / 40, outputs.gpu, 0);
   }
@@ -124,6 +122,7 @@ test('ten quick clicks with the largest charge, in the air and in the corner of 
       ]).document,
       workspace,
     );
+    await session.restartTime('start');
     // From after the scene's own charge, about seven clicks a second, at the frames of a screen.
     for (let frame = 0; frame < 150; frame++) {
       if (frame >= 36 && frame < 126 && frame % 9 === 0) {

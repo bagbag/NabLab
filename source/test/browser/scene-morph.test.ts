@@ -206,7 +206,7 @@ test('a grid starts from its own things, not from where the scene before had its
     await expect.poll(shown, { timeout: 5000, interval: 10 }).toBe(false);
     watch.stop();
   }
-  // The two gauges far to the left of the diaphragm keep reading ten times the air until long after it burst.
+  // The two gauges left of the diaphragm read ten times the air until it bursts, which waits for the button.
   const seconds = () => Number(host!.querySelector('.explorer-clock')!.textContent!.match(/t ([\d.]+)/)?.[1]);
   await expect.poll(seconds, { timeout: 5000 }).toBeGreaterThan(1.4);
   expect([...host!.querySelectorAll('[data-gauge]')].slice(0, 2).map((dial) => dial.textContent)).toEqual([
