@@ -44,6 +44,7 @@ export const objectAppearances = [
   { id: 'city-block', name: 'City block' },
   { id: 'bridge', name: 'Bridge' },
   { id: 'glass-pane', name: 'Glass pane' },
+  { id: 'building', name: 'Building' },
   { id: 'cooling-circuit', name: 'Cooling circuit' },
   { id: 'towers', name: 'Towers' },
   { id: 'sand', name: 'Sand' },

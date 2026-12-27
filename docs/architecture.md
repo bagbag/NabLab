@@ -78,6 +78,10 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
   scenes a mark over a hollow stands at the level of rest, in the middle of its opening (`surfaceMark`). Four
   samples a pixel smooth the outlines; where the browser offers it their memory exists only during the pass.
   X-ray marks and arrows are drawn after encoding, flat on the window, so a tilted view leaves them out.
+- **Scenes in the round.** With `camera.tilt.round` (`sceneRounds` in `model/scene-relief.ts`) the scene is
+  drawn in three dimensions by its own pass and only takes turn and pitch from the tilt: no relief, no heights
+  read back, the same size from every side, turning about a point `round` over the camera's place. A click
+  carries the way to the eye (`eye` of a poke), and the simulation finds what its ray meets.
 - **Electron clouds.** In the orbital scenes `camera.tilt.cloud` replaces the relief. The skin is the surface
   of equal density that holds the chosen share of the electron: `model/orbital-cloud.ts` weighs sample points
   of the sum of states and takes the level from them, every frame, since a sum changes shape.

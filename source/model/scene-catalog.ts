@@ -5,6 +5,7 @@ export const openingSceneId = 'droplets';
 
 /** The best scenes, which the scene browser shows first, in this order. They keep their place on their own shelf. */
 export const featuredSceneIds: readonly string[] = [
+  'building-fall',
   'city-collapse',
   'thunder-valley',
   'grid-gas-blast-wave',

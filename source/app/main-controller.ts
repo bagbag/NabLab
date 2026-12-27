@@ -158,7 +158,7 @@ import { copySceneCallout, decorKinds, type DecorKind } from '../model/scene-pre
 import { needsFlat, sceneTilt } from '../model/scene-relief';
 import type { FieldSymmetry } from '../model/symmetry';
 import { setMoon, tidalSystem } from '../model/tide';
-import { tiltedView, tiltPitchLimit, type TiltedCloud, type ViewTilt } from '../model/view-tilt';
+import { tiltEye, tiltedView, tiltPitchLimit, type TiltedCloud, type ViewTilt } from '../model/view-tilt';
 import {
   createViewTransform,
   measuredViewRaster,
@@ -1628,6 +1628,7 @@ export class MainController {
           height: next.height,
           // A hand on it ends its opening.
           ...(next.cloud && { cloud: openCloud(next.cloud) }),
+          ...(next.round !== undefined && { round: next.round }),
         },
       },
     });
@@ -2285,7 +2286,7 @@ export class MainController {
     }
     return this.rippleTarget(surface)
       ? null
-      : 'Choose an enabled, directly shown Wave value, Water Surface/Depth, Composition, Crystal atoms, City block, Glass pane, or stormy valley.';
+      : 'Choose an enabled, directly shown Wave value, Water Surface/Depth, Composition, Crystal atoms, City block, Building, Glass pane, or stormy valley.';
   }
   /**
    * The views a runtime ripple can land in now, for the tool strip. An edit still waiting for its frame counts as
@@ -2310,6 +2311,7 @@ export class MainController {
     ) {
       return false;
     }
+    const { tilt } = accepted.workspace.camera;
     this.commands.push({
       kind: 'grid-poke',
       surface,
@@ -2318,6 +2320,7 @@ export class MainController {
       output: target.output,
       grid: target.node.id,
       point,
+      ...(tilt && { eye: tiltEye(tilt) }),
     });
     return true;
   }
@@ -2349,6 +2352,7 @@ export class MainController {
       grid.solver === 'chain' ||
       grid.solver === 'city' ||
       grid.solver === 'glass' ||
+      grid.solver === 'building' ||
       grid.solver === 'sound' ||
       grid.solver === 'radar' ||
       grid.solver === 'rain' ||
@@ -2482,7 +2486,7 @@ export class MainController {
     return { node, output: shown.output };
   }
   /**
-   * A fault slips deeper in the rock than its grid shows, and in a whole city, which is small in the picture, a click under
+   * A fault slips deeper in the rock than its grid shows, the ground behind a house in the round is far off, and in a whole city, which is small in the picture, a click under
    * the street sets a charge off on it.
    */
   private takesPoke(
@@ -2492,6 +2496,7 @@ export class MainController {
     point: ProbePoint,
   ): boolean {
     return (
+      node.grid.solver === 'building' ||
       (node.grid.solver === 'city' && (cityShakesSoil(node.grid.params) || wholeCity(node.grid.params))) ||
       this.pointFitsGrid(document, node, commit, point)
     );
@@ -4868,7 +4873,7 @@ export class MainController {
               ? Math.min(0.04, target.node.grid.params.depthMargin)
               : 1;
           const result = await this.session.gridInput(target.node.id, {
-            pokes: [{ x: poke.point[0], y: poke.point[1], amplitude }],
+            pokes: [{ x: poke.point[0], y: poke.point[1], amplitude, ...(poke.eye && { eye: poke.eye }) }],
           });
           this.assertExecutionOpen();
           this.accept(result, accepted.document, accepted.workspace, revision);

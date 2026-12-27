@@ -87,6 +87,25 @@ test('a click in the tilted view lands on the surface under it, and a double cli
   expect(controller.error.value).toBe('');
 }, 60_000);
 
+test('two quick clicks on the falling building are charges and leave it in the round', async () => {
+  await page.viewport(1280, 900);
+  host = document.createElement('div');
+  host.style.width = '100%';
+  document.body.append(host);
+  mounted = mountMainExplorer(host, initialMainRecipe('building-fall'));
+  const { controller } = mounted;
+  await controller.ready;
+  await applied(controller);
+  const standing = () => controller.presentedScene(0)?.submitted.buildingStanding;
+  await expect.poll(standing).toBe(1);
+  await userEvent.dblClick(host.querySelector<HTMLElement>('[aria-label^="Field canvas"]')!, {
+    position: { x: 640, y: 560 },
+  });
+  await expect.poll(standing, { timeout: 20_000 }).toBeLessThan(0.5);
+  expect(controller.workspace.value.camera.tilt?.round).toBeGreaterThan(0);
+  expect(controller.error.value).toBe('');
+}, 60_000);
+
 test('an orbital scene opens in the round, goes to the flat cut and back, and its link keeps the side it is seen from', async () => {
   await page.viewport(1280, 900);
   const initial = initialMainRecipe('orbital-beat');

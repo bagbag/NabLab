@@ -1124,6 +1124,8 @@ function MainExplorer({
     (kind) => !cloud && on(layerOf(overviewView.look, kind)),
   );
   const district = overviewObject?.kind === 'grid' && overviewObject.appearance === 'district';
+  // A height that is computed, or the scene's own, is not exaggerated.
+  const ownHeights = district || tilt?.round;
   const districtShown =
     district &&
     airShown(
@@ -1141,7 +1143,7 @@ function MainExplorer({
       {tilt && (!cloud || cloudMissing) && (
         <small>
           {cloudMissing ??
-            `${district ? '' : 'Heights are exaggerated. '}Turn the picture with the right mouse button or two fingers.`}
+            `${ownHeights ? '' : 'Heights are exaggerated. '}Turn the picture with the right mouse button or two fingers.`}
           {flatOnly.length > 0 &&
             ` ${flatOnly.map((kind) => layerNames[kind]).join(' and ')} ${flatOnly.length > 1 || flatOnly[0] === 'arrows' ? 'show' : 'shows'} only in the flat view.`}
         </small>
@@ -1458,7 +1460,7 @@ function MainExplorer({
       content: (
         <>
           {sceneSetup}
-          {tilt && (
+          {tilt && !tilt.round && (
             <section class='main-controls mc-group' aria-label='Tilted view'>
               <div class='explorer-scene-setup'>
                 {cloud ? (
@@ -1985,7 +1987,7 @@ function MainExplorer({
                 tilt
                   ? 'Back to flat (or double-click an empty spot)'
                   : (cloudMissing ??
-                    `See ${openingTilt.cloud ? 'the electron cloud in the round' : 'the picture as a relief'}. Turn it with the right mouse button.`)
+                    `See ${openingTilt.cloud ? 'the electron cloud in the round' : openingTilt.round ? 'the scene in the round' : 'the picture as a relief'}. Turn it with the right mouse button.`)
               }
               onClick={() => controller.setTilted(!workspace.camera.tilt)}
             >

@@ -2944,6 +2944,35 @@
       "dials": [],
       "compare": []
     },
+    "building": {
+      "label": "Building",
+      "matches": ["grid:building"],
+      "fallback": "scalar",
+      "views": [
+        {
+          "id": "house",
+          "label": "House",
+          "default": true,
+          "hint": "The house on its street at dusk.",
+          "look": { "layers": [], "frame": { "readout": false } }
+        },
+        {
+          "id": "forces",
+          "label": "Forces",
+          "hint": "The load in each piece: more colour rounds, more load.",
+          "look": { "layers": [], "frame": { "skinView": "forces", "readout": false } }
+        },
+        {
+          "id": "movement",
+          "label": "Movement",
+          "hint": "Small moves 20 times larger: orange out, blue back.",
+          "look": { "layers": [], "frame": { "skinView": "movement", "readout": false } }
+        }
+      ],
+      "setups": [],
+      "dials": [],
+      "compare": []
+    },
     "heat-pump": {
       "label": "Cooling circuit",
       "matches": ["grid:heat-pump"],

@@ -48,12 +48,18 @@ const sceneClouds: Readonly<Record<string, number | undefined>> = {
   'orbital-antibonding': 0.62,
 };
 
-/** How the open scene lies once tilted: a cloud, a relief, or nothing where it has no tilted view. */
+/** The scenes that stand in the round by themselves, as they open. */
+const sceneRounds: Readonly<Record<string, ViewTilt | undefined>> = {
+  'building-fall': { turn: 0.55, pitch: 1.05, height: 1, round: 0.105 },
+};
+
+/** How the open scene lies once tilted: in the round, a cloud, a relief, or nothing where it has no tilted view. */
 export function sceneTilt({ viewState }: Pick<MainWorkspace, 'viewState'>): ViewTilt | undefined {
   const { provenance } = viewState,
+    round = provenance.kind === 'preset' ? sceneRounds[provenance.id] : undefined,
     reach = provenance.kind === 'preset' ? sceneClouds[provenance.id] : undefined,
     { share, ...view } = openingCloudTilt;
-  return reach ? { ...view, cloud: { reach, share } } : sceneRelief({ viewState }) && openingTilt;
+  return round ?? (reach ? { ...view, cloud: { reach, share } } : sceneRelief({ viewState }) && openingTilt);
 }
 /** Tools that work on the flat picture alone: their handles and brush lie flat on the window, and nothing is read inside a cloud. */
 export const needsFlat = ({ camera: { tilt } }: Pick<MainWorkspace, 'camera'>, tool: MainWorkspace['tool']) =>

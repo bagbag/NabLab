@@ -24,6 +24,7 @@ import {
 } from '../model/grid-field';
 import { withCharges, type Charge } from './blast-charges';
 import { createBridgeAdapter, type BridgePicture } from './bridge-grid';
+import { buildingKernelsOf, createBuildingAdapter, type BuildingPicture } from './building-grid';
 import { createChainReaction, type ChainReaction, type ChainSettings } from './chain-reaction';
 import { cityKernelsOf, createCityAdapter, type CityPicture } from './city-grid';
 import { poolKernelsOf } from './coil-pool';
@@ -271,9 +272,12 @@ export type CrankState = Readonly<{
 /**
  * Every row but those with an adapter of their own (runtime/city-grid.ts, bridge-grid.ts, heat-pump-grid.ts,
  * towers-grid.ts, sand-grid.ts,
- * glass-grid.ts, rain-grid.ts).
+ * glass-grid.ts, building-grid.ts, rain-grid.ts).
  */
-type NodeSolver = Exclude<GridSolver, 'city' | 'bridge' | 'heat-pump' | 'towers' | 'sand' | 'glass' | 'rain'>;
+type NodeSolver = Exclude<
+  GridSolver,
+  'city' | 'bridge' | 'heat-pump' | 'towers' | 'sand' | 'glass' | 'building' | 'rain'
+>;
 function solverOf(solver: NodeSolver): GridSolverRecord {
   switch (solver) {
     case 'wave':
@@ -355,6 +359,8 @@ export type GridPoke = Readonly<{
   y: number;
   amplitude: number;
   velocity?: Readonly<{ x: number; y: number }>;
+  /** In a tilted picture the way to the eye, of length 1: across, down the flat picture and up from it. */
+  eye?: readonly [number, number, number];
   /** The hand on the thing a grid lets it hold: true takes it here, false lets go. */
   holds?: boolean;
   /** What the solver's `poke` would give, where the caller has made it. */
@@ -467,6 +473,8 @@ export type GridAdapter = {
   readonly bridge?: BridgePicture;
   /** What draws a pane of glass. */
   readonly glass?: GlassPicture;
+  /** What draws a house that falls in three dimensions, and how much of it stands. */
+  readonly building?: BuildingPicture;
   /** What draws a cooling circuit, and its readings. */
   readonly heatPump?: HeatPumpPicture;
   /** What draws the shaken towers, and how they fare. */
@@ -829,6 +837,7 @@ export function checkGridLimits(
     kind === 'towers' ||
     kind === 'sand' ||
     kind === 'glass' ||
+    kind === 'building' ||
     kind === 'rain'
   ) {
     return;
@@ -1209,9 +1218,11 @@ export function gridSolverReady(context: WebGpuContext, solver: GridSolver): boo
           ? sandKernelsOf(context).ready
           : solver === 'glass'
             ? glassKernelsOf(context).ready
-            : solver === 'rain'
-              ? rainKernelsOf(context).ready
-              : solverSetsOf(context).ready(solver))
+            : solver === 'building'
+              ? buildingKernelsOf(context).ready
+              : solver === 'rain'
+                ? rainKernelsOf(context).ready
+                : solverSetsOf(context).ready(solver))
   );
 }
 /** Compiles a solver's pipelines ahead of the update that creates the first grid of it; rejects if the driver refuses one. */
@@ -1227,9 +1238,11 @@ export async function compileGridSolver(context: WebGpuContext, solver: GridSolv
         ? sandKernelsOf(context).kernels
         : solver === 'glass'
           ? glassKernelsOf(context).kernels
-          : solver === 'rain'
-            ? rainKernelsOf(context).kernels
-            : solverSetsOf(context).get(solver));
+          : solver === 'building'
+            ? buildingKernelsOf(context).kernels
+            : solver === 'rain'
+              ? rainKernelsOf(context).kernels
+              : solverSetsOf(context).get(solver));
 }
 
 /**
@@ -1253,6 +1266,9 @@ export async function createGridAdapter(
   }
   if (node.grid.solver === 'glass') {
     return createGlassAdapter(context, node);
+  }
+  if (node.grid.solver === 'building') {
+    return createBuildingAdapter(context, node);
   }
   if (node.grid.solver === 'heat-pump') {
     return createHeatPumpAdapter(context, node);

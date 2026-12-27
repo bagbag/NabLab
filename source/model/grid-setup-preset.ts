@@ -34,6 +34,7 @@ const families = {
   city: 'city',
   bridge: 'bridge',
   glass: 'glass',
+  building: 'building',
   'heat-pump': 'heat-pump',
   towers: 'towers',
   house: 'house',

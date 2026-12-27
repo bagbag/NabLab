@@ -1058,9 +1058,10 @@ value. There is no registry, plugin or general framework.
       house that is dragged shows the damage of where it stands now. A wall that faces the charge feels the
       reflected pressure, about twice that of the passing wave, so walls alone do not compare places.
     - The way over the roofs is missing, as the card says. A wave that spreads in two dimensions also weakens
-      more slowly than a real one: over open ground from +38 % at 11 m to +19 % at 22 m, where Sadovsky's
-      formula for a charge with the same +19 % at 22 m (some 26 kg of TNT) has about +60 % at 11 m. So the
-      damage reaches farther here than it would around such a charge.
+      more slowly than a real one: over open ground from +38 % at 11 m to +19 % at 22 m, where a round blast
+      with the same +19 % at 22 m has about +61 % at 11 m (Brode 1955, see
+      [Falling building](#building-fall)). So the damage reaches farther here than it would around such a
+      charge.
     - Tilt gives the picture its own heights, roofs, trees and rubble, and stands walls with windows on them
       (`stand` in `runtime/field-air.ts`). Each gauge stands on a pole there, faint where a house hides it
       (`surfacePole` in `model/view-tilt.ts`).
@@ -1569,6 +1570,50 @@ value. There is no registry, plugin or general framework.
     walls carry the weight within 1 %; the load on a silo's floor levels off with filling, but not without
     friction; the slope follows friction; the silo stays shut, blocks when narrow, lets go at a tap and runs
     when wide; pouring and Refill).
+- <a id="building-fall"></a>**Falling building.** The row `building` (`runtime/building-grid.ts`, solver in
+  `fields/building.wgsl`, picture in `runtime/field-building.ts` and `fields/field-building.wgsl`) is a block
+  of flats in three dimensions that a click blows up. Nothing happens before the first charge.
+  - The house (`model/building.ts`) is invented: 13 x 9 m, seven storeys, 2,282 boxes of concrete, brick and
+    glass and 4,232 joints. A joint pulls, presses, shears, bends and twists, and breaks beyond what its
+    material bears; loose boxes push and rub on each other and on the ground. The step is 0.5 ms. The house
+    settles under its weight once, and Replay goes back to that.
+  - **Set, not found:** the joints are about 40 times softer than real concrete, so the house bends some six
+    times as far and swings once in 1.5 s; stiffer ones need shorter steps. Pieces with all their joints lose
+    sway at 0.25/s, 3 to 5 % of what would stop a swing at once, as in real buildings. Loose pieces do not.
+  - **Charge.** It bursts a metre behind what the click meets. Pressure over distance, its decay and how long
+    it lasts follow Brode, Numerical Solutions of Spherical Blast Waves, J. Appl. Phys. 26, 766 (1955): eqs.
+    16 and 17 for the peak, his curves for duration and impulse fitted within about 10 % (the impulse is some
+    25 % low beside the charge). A face that looks at the charge feels the reflected pressure, which is exact
+    for a shock in air: `2p(7+4p)/(7+p)`, with p in the air's own. Everything scales with one length, so sizes
+    are only relative. The front gets to a place as if it had been as fast all the way as it is there, so near
+    the charge it is a little late.
+  - **Shelter is an estimate without a source:** each piece on the straight line between charge and face lets
+    30 % of the pressure through (`SHELTERED`). Waves do not bounce, bend round corners or fill rooms, and the
+    pull after the pressure is missing. So a closed room is hit less hard than a real one.
+  - A pane bursts at a tenth of the air's pressure, more or less by chance, or when a joint of it breaks. Its
+    24 shards then fly by a formula with the air's drag: they go through floors and press on nothing.
+  - At the starting size, charges at the ground floor of the front and the right side bring all of it down;
+    one on the roof leaves about 60 % where it was, one in the street 10 m off breaks windows and some brick.
+    The smallest breaks little more than windows. Still standing counts concrete and brick within a metre of
+    where they were built.
+  - **Accepted misses:** the house trembles at 1.4 mm/s before the first charge, not below 1. After 20 s the
+    heap lies nearly still, but single pieces can roll on at up to 0.3 m/s even at 30 s. In about half of the
+    falls one pair of pieces stays stuck in each other, up to half a metre deep. A fall differs in detail from
+    the last one with the same charge. Single pieces fly over 100 m, as nothing but the ground stops them:
+    street, trees and neighbours are only scenery, which rubble goes through.
+  - **Drawn, not computed:** the flash and ball of the charge, and dust. Dust rises where a joint of concrete
+    or brick breaks and where a piece lands hard, never on a timer, but how it spreads is a formula. So are
+    the rough broken edges, the street, its cars and the evening light.
+  - Forces colours each piece by the pull and pressure in its joints and contacts, in the colours of the city
+    block (`fields/fringes.wgsl`): more colour rounds, more load. Walls that carry little are see-through, so
+    that the columns show. Movement shows shifts of standing parts 20 times larger.
+  - For sound, `building.heard` counts broken joints and the energy that landed, by material, with the scene's
+    time. The scene is silent so far. A wrecking ball is left out: it would need a body of its own in the
+    solver and a handle to swing it.
+  - Once all is slower than 3 cm/s and 20 s have passed, nothing is worked out until the next charge.
+  - Scene (`model/building-scene.ts`): `building-fall`. Tests: `source/test/browser/building-grid.test.ts`
+    (stands still, sways and calms; falls without energy from nowhere, lies nearly still after 20 s, not in
+    the ground; Replay; small charges add up) and `source/test/building.test.ts`.
 - <a id="glass-tension"></a>**Glass under tension.** The row `glass` (`runtime/glass-grid.ts`, solver in
   `fields/glass.wgsl`, picture in `runtime/field-glass.ts` and `fields/field-glass.wgsl`) breaks a toughened
   or a plain pane of 80 x 50 mm with a hammer. Everything waits for the first blow.

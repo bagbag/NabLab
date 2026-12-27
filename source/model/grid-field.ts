@@ -56,6 +56,7 @@ export const gridSolvers = [
   'towers',
   'sand',
   'glass',
+  'building',
   'rain',
 ] as const;
 export type GridSolver = (typeof gridSolvers)[number];
@@ -1499,6 +1500,19 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     ],
     roles: [],
     outputs: [{ selection: { output: 'value' }, label: 'Load on the beams', units: 'dimensionless' }],
+    edges: ['open'],
+  },
+  building: {
+    label: 'Building',
+    // The step is fixed (runtime/building-grid.ts): the time step does not apply.
+    timeStep: { key: 'timeStep', label: 'Time step', min: 1, max: 1, initial: 1 },
+    params: [
+      { key: 'strength', label: 'Size of the charge', min: 0.35, max: 1.4, initial: 1 },
+      // The house's seconds per scene second.
+      { key: 'pace', label: 'Speed of time', min: 0.05, max: 1, initial: 0.6 },
+    ],
+    roles: [],
+    outputs: [{ selection: { output: 'value' }, label: 'Height in m', units: 'dimensionless' }],
     edges: ['open'],
   },
   glass: {

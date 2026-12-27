@@ -50,6 +50,7 @@ import type { AirKind, AirPicture } from './air-pictures';
 import { createFieldAir, type FieldAir } from './field-air';
 import { createFieldAtoms, type DrawFieldAtoms, type FieldAtoms } from './field-atoms';
 import { createFieldBridge, type FieldBridge } from './field-bridge';
+import { createFieldBuilding, type FieldBuilding } from './field-building';
 import { createFieldCaustics, type FieldCaustics, type PoolFloor } from './field-caustics';
 import { createFieldChain, type FieldChain } from './field-chain';
 import { createFieldCity, type FieldCity } from './field-city';
@@ -161,6 +162,8 @@ export type FieldViewRequest = Readonly<{
   city?: FieldCity;
   /** A bridge in its valley, drawn over the whole view. */
   bridge?: FieldBridge;
+  /** A house that falls, drawn over the whole view in the round. */
+  building?: FieldBuilding;
   /** A pane of glass and what lies under it, drawn over the whole view. */
   glass?: FieldGlass;
   heatPump?: FieldHeatPump;
@@ -1415,6 +1418,7 @@ export async function createFieldWebGpuView(
     cityArt?.dispose();
     bridgeArt?.dispose();
     glassArt?.dispose();
+    buildingArt?.dispose();
     heatPumpArt?.dispose();
     towersArt?.dispose();
     sandArt?.dispose();
@@ -1541,6 +1545,7 @@ export async function createFieldWebGpuView(
   // Built by the first frame that draws a bowl.
   let cityArt: Awaited<ReturnType<typeof createFieldCity>> | undefined;
   let bridgeArt: Awaited<ReturnType<typeof createFieldBridge>> | undefined;
+  let buildingArt: Awaited<ReturnType<typeof createFieldBuilding>> | undefined;
   let glassArt: Awaited<ReturnType<typeof createFieldGlass>> | undefined;
   let towersArt: Awaited<ReturnType<typeof createFieldTowers>> | undefined;
   let heatPumpArt: Awaited<ReturnType<typeof createFieldHeatPump>> | undefined;
@@ -1838,6 +1843,10 @@ export async function createFieldWebGpuView(
         }
         if (request.glass && !glassArt) {
           glassArt = await createFieldGlass(shared);
+          counters.compileCount++;
+        }
+        if (request.building && !buildingArt) {
+          buildingArt = await createFieldBuilding(shared);
           counters.compileCount++;
         }
         if (request.towers && !towersArt) {
@@ -2263,6 +2272,13 @@ export async function createFieldWebGpuView(
         if (request.glass) {
           glassArt!.prepare(request.glass, createViewTransform(request.camera, request.raster));
         }
+        if (request.building) {
+          buildingArt!.prepare(
+            encoder,
+            request.building,
+            createViewTransform(request.camera, request.raster),
+          );
+        }
         if (request.towers) {
           towersArt!.prepare(request.towers, createViewTransform(request.camera, request.raster));
         }
@@ -2332,8 +2348,18 @@ export async function createFieldWebGpuView(
           : request.cloud
             ? cloudArt!.flat(prepared.transform)
             : compose!.scene(width, height);
+        if (request.building) {
+          // It needs a depth, so it has a pass of its own, and what else there is goes over it.
+          buildingArt!.draw(
+            encoder,
+            scene,
+            width,
+            height,
+            shared.profiling.timestampWrites(encoder, `view.building.${surface}`),
+          );
+        }
         const art = encoder.beginRenderPass({
-          colorAttachments: [{ view: scene, loadOp: 'clear', storeOp: 'store' }],
+          colorAttachments: [{ view: scene, loadOp: request.building ? 'load' : 'clear', storeOp: 'store' }],
           timestampWrites: shared.profiling.timestampWrites(encoder, `view.render.${surface}`),
         });
         const drawArt = (pipeline: GPURenderPipeline) => {
@@ -2363,7 +2389,7 @@ export async function createFieldWebGpuView(
           filingsArt!.draw(art);
         } else if (request.chain) {
           chainArt!.draw(art);
-        } else {
+        } else if (!request.building) {
           if (!paintsView(request)) {
             drawArt(analyticPipeline);
           }
@@ -2459,7 +2485,8 @@ export async function createFieldWebGpuView(
           prepared.look.overlays.points ||
           prepared.look.overlays.criticalPoints === true ||
           prepared.look.overlays.phaseSingularities === true;
-        const overlays = !relief && !request.cloud && (lattice || prepared.gradient || drawFlowArrows);
+        const overlays =
+          !relief && !request.cloud && !request.building && (lattice || prepared.gradient || drawFlowArrows);
         if (overlays) {
           const pass = encoder.beginRenderPass({
             colorAttachments: [{ view: renderTarget.createView(), loadOp: 'load', storeOp: 'store' }],

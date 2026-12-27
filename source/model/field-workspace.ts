@@ -1378,12 +1378,12 @@ export function validateMainWorkspace(workspace: MainWorkspace): void {
   between(workspace.camera.zoom, viewZoomRange.min, viewZoomRange.max);
   optional(workspace.camera.tilt, (tilt) => {
     requireRecord(tilt);
-    only(tilt, ['turn', 'pitch', 'height', 'cloud']);
+    only(tilt, ['turn', 'pitch', 'height', 'cloud', 'round']);
     between(tilt.turn, -Math.PI, Math.PI);
     between(tilt.pitch, 0, tiltPitchLimit);
     between(tilt.height, tiltHeightRange.min, tiltHeightRange.max);
     const own = sceneTilt(workspace);
-    if (!own || !own.cloud !== !tilt.cloud) {
+    if (!own || !own.cloud !== !tilt.cloud || own.round !== tilt.round) {
       throw Error('This scene has no such tilted view');
     }
     optional(tilt.cloud, (cloud) => {

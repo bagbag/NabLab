@@ -89,8 +89,8 @@ const room = 0.004,
  */
 export function tubeBang(over: number, [x, y, away]: Point): SceneSounding['of'] {
   const joules = (over * air * room) / (gasGamma - 1),
-    // Kinney and Graham 1985: a front is as strong as the air's pressure at 1.1 m for a kilogram of TNT.
-    size = 1.1 * (joules / 4.2e6) ** (1 / 3),
+    // Blasts of any energy are alike at distances as its cube root. The factor is chosen: Brode 1955 gives about twice it.
+    size = 0.00682 * Math.cbrt(joules),
     metres = Math.hypot(x, y, away);
   return { kind: 'tube', blast: { metres, side: -x / metres, size } };
 }

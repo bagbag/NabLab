@@ -1,0 +1,385 @@
+import buildingWgsl from '../fields/field-building.wgsl?raw';
+import fringesWgsl from '../fields/fringes.wgsl?raw';
+import { skinViews, type SkinView } from '../looks';
+import { buildingLinks, buildingStoreys, buildingView, paneShards } from '../model/building';
+import { streetKinds, streets, streetThings } from '../model/building-street';
+import { tiltedView } from '../model/view-tilt';
+import type { ViewPoint, ViewTransform } from '../model/view-transform';
+import type { BuildingPicture } from './building-grid';
+import { composeSceneFormat } from './field-compose';
+import type { WebGpuContext } from './webgpu-context';
+
+/** The house to draw: its grid's first node in the world and the steps to the next one along x and y. */
+export type FieldBuilding = BuildingPicture &
+  Readonly<{
+    origin: ViewPoint;
+    column: ViewPoint;
+    row: ViewPoint;
+    nodes: readonly [number, number];
+    /** The view that is on, if not the house in its own colours. */
+    shown: SkinView | undefined;
+  }>;
+
+type Vector = readonly [number, number, number];
+const cross = (a: Vector, b: Vector): Vector => [
+    a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2],
+    a[0] * b[1] - a[1] * b[0],
+  ],
+  unit = (v: Vector): Vector => {
+    const long = Math.hypot(...v);
+    return [v[0] / long, v[1] / long, v[2] / long];
+  },
+  /** A matrix by its columns from three rows. */
+  matrix = (...rows: readonly (readonly [number, number, number, number])[]) =>
+    [0, 1, 2, 3].flatMap((column) => [...rows.map((row) => row[column]), column === 3 ? 1 : 0]);
+
+/** Quads along the side of a face that a broken joint made ragged. */
+const sheet = 5,
+  skyLights = 16,
+  lights = skyLights + 1,
+  shadeSize = 2048,
+  /** How much of the sky's light is worked out anew in each frame while things move: a slow change nobody sees. */
+  skyEachFrame = 4,
+  sun = unit([-0.78, 0.34, 0.5]),
+  sky: readonly Vector[] = Array.from({ length: skyLights }, (_, k) => {
+    const up = Math.sqrt((k + 0.5) / skyLights),
+      angle = 2.399963 * k,
+      out = Math.sqrt(1 - up * up);
+    return [out * Math.cos(angle), out * Math.sin(angle), up];
+  }),
+  ways = [sun, ...sky],
+  /** What the light along `way` sees: metres to -1 to 1, the nearest at the smallest depth. */
+  lightMatrix = (way: Vector) => {
+    const across = unit(cross([0.13, 0.97, 0.21], way)),
+      up = cross(way, across),
+      reach = 1 / 46,
+      row = (v: Vector, scale: number, add: number) =>
+        [v[0] * scale, v[1] * scale, v[2] * scale, add - 5 * scale * v[2]] as const;
+    return matrix(row(across, reach, 0), row(up, reach, 0), row(way, -1 / 220, 0.5));
+  },
+  viewFloats = 16 + 12 + 20 * lights,
+  drawnVertices = (grid: number) => 36 * grid * grid;
+
+/** Where metres of the house are in a view's picture, from -1 to 1, and the way to the eye. */
+export function buildingEye(
+  flat: ViewTransform,
+  { origin, column, row, nodes }: Pick<FieldBuilding, 'origin' | 'column' | 'row' | 'nodes'>,
+) {
+  const view = tiltedView(flat),
+    { turn, pitch } = view.tilt ?? { turn: { cos: 1, sin: 0 }, pitch: { cos: 1, sin: 0 } },
+    perMetre = nodes[0] / buildingView.width,
+    long = perMetre * Math.hypot(column.x, column.y),
+    [midX, midY] = nodes.map((n) => (n - 1) / 2),
+    from = {
+      x: origin.x + midX * column.x + midY * row.x - view.camera.x,
+      y: origin.y + midX * column.y + midY * row.y - view.camera.y,
+    },
+    { cssWidth, cssHeight } = view.raster,
+    /** What of a metre along x, y and z, and of the middle, goes along a way in the world. */
+    along = (x: number, y: number, up: number) =>
+      [
+        perMetre * (column.x * x + column.y * y),
+        perMetre * (row.x * x + row.y * y),
+        long * up,
+        from.x * x + from.y * y,
+      ] as const,
+    scaled = (v: readonly [number, number, number, number], by: number, add: number) =>
+      [v[0] * by, v[1] * by, v[2] * by, v[3] * by + add] as const,
+    across = along(turn.cos, -turn.sin, 0),
+    down = along(turn.sin * pitch.cos, turn.cos * pitch.cos, -pitch.sin),
+    toward = along(turn.sin * pitch.sin, turn.cos * pitch.sin, pitch.cos),
+    wide = (2 * view.pixelsPerWorld) / cssWidth,
+    high = (2 * view.pixelsPerWorld) / cssHeight;
+  return {
+    matrix: matrix(
+      scaled(across, wide, (2 * view.center.x) / cssWidth - 1),
+      scaled(down, -high, 1 - (2 * view.center.y) / cssHeight),
+      // The nearest has the smallest depth; 400 m deep holds all of it at any slant.
+      scaled(toward, -1 / (400 * long), 0.5),
+    ),
+    toward: unit([toward[0], toward[1], toward[2]]),
+    metre: high * long,
+  };
+}
+
+/** Draws the house and its street into a depth of its own; built on first use. */
+export async function createFieldBuilding(shared: WebGpuContext) {
+  const { gpu } = shared.device,
+    things = streetThings(),
+    lamps = things.filter(({ kind }) => kind === 'lamp'),
+    { gpu: module } = shared.device.createShader(
+      [
+        `const LINKS = ${buildingLinks}u;`,
+        `const SHEET = ${sheet}u;`,
+        `const STOREYS = ${buildingStoreys}.0;`,
+        `const PANE_SHARDS = ${paneShards}u;`,
+        ...streetKinds.map((kind, k) => `const ${kind.toUpperCase()} = ${k}.0;`),
+        ...Object.entries(streets).map(
+          ([name, ends]) => `const ${name.toUpperCase()} = vec2f(${ends.map((x) => x.toFixed(2)).join()});`,
+        ),
+        `const LAMPS_LIT = ${lamps.length}u;`,
+        `const LAMPS = array<vec2f, ${lamps.length}>(${lamps
+          .map(({ at: [x, y] }) => `vec2f(${x.toFixed(2)}, ${y.toFixed(2)})`)
+          .join()});`,
+        buildingWgsl,
+        fringesWgsl,
+      ].join('\n'),
+    ),
+    // GPUShaderStage, GPUBufferUsage and GPUTextureUsage values as numbers: the globals are not in this build's types.
+    entry = (
+      binding: number,
+      visibility: number,
+      buffer: GPUBufferBindingLayout,
+    ): GPUBindGroupLayoutEntry => ({ binding, visibility, buffer }),
+    readable = { type: 'read-only-storage' } as const,
+    sceneLayout = gpu.createBindGroupLayout({
+      entries: [
+        entry(0, 3, { type: 'uniform' }),
+        ...[1, 2, 8].map((k) => entry(k, 3, readable)),
+        ...[3, 4, 5, 6].map((k) => entry(k, 1, readable)),
+        entry(7, 3, { type: 'uniform' }),
+        entry(9, 1, { type: 'uniform', hasDynamicOffset: true, minBindingSize: 16 }),
+      ],
+    }),
+    shadeLayout = gpu.createBindGroupLayout({
+      entries: [
+        { binding: 0, visibility: 3, texture: { sampleType: 'depth', viewDimension: '2d-array' } },
+        { binding: 1, visibility: 3, sampler: { type: 'comparison' } },
+      ],
+    }),
+    bearLayout = gpu.createBindGroupLayout({
+      entries: [...[1, 3, 10, 11].map((k) => entry(k, 4, readable)), entry(12, 4, { type: 'storage' })],
+    }),
+    over = { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } as const,
+    lit = gpu.createPipelineLayout({ bindGroupLayouts: [sceneLayout, shadeLayout] }),
+    pipeline = (vertex: string, fragment: string, solid = true) =>
+      gpu.createRenderPipelineAsync({
+        layout: lit,
+        vertex: { module, entryPoint: vertex },
+        fragment: {
+          module,
+          entryPoint: fragment,
+          targets: [{ format: composeSceneFormat, ...(!solid && { blend: { color: over, alpha: over } }) }],
+        },
+        depthStencil: { format: 'depth24plus', depthWriteEnabled: solid, depthCompare: 'less' },
+        multisample: { count: 4 },
+      }),
+    shade = (vertex: string) =>
+      gpu.createRenderPipelineAsync({
+        layout: gpu.createPipelineLayout({ bindGroupLayouts: [sceneLayout] }),
+        vertex: { module, entryPoint: vertex },
+        depthStencil: { format: 'depth32float', depthWriteEnabled: true, depthCompare: 'less' },
+      }),
+    [ground, thing, whole, broken, shard, dust, pieceShade, thingShade, bear] = await Promise.all([
+      pipeline('ground_vertex', 'ground_fragment'),
+      pipeline('thing_vertex', 'thing_fragment'),
+      pipeline('whole_vertex', 'piece_fragment'),
+      pipeline('broken_vertex', 'piece_fragment'),
+      pipeline('shard_vertex', 'shard_fragment'),
+      pipeline('dust_vertex', 'dust_fragment', false),
+      shade('piece_shade'),
+      shade('thing_shade'),
+      gpu.createComputePipelineAsync({
+        layout: gpu.createPipelineLayout({ bindGroupLayouts: [bearLayout] }),
+        compute: { module, entryPoint: 'bear' },
+      }),
+    ]),
+    owned: (GPUBuffer | GPUTexture)[] = [],
+    own = <T extends GPUBuffer | GPUTexture>(item: T) => {
+      owned.push(item);
+      return item;
+    },
+    uniform = own(gpu.createBuffer({ size: 4 * viewFloats, usage: 0x40 | 0x08 })),
+    which = own(gpu.createBuffer({ size: 256 * lights, usage: 0x40 | 0x08 })),
+    street = own(gpu.createBuffer({ size: 32 * things.length, usage: 0x80 | 0x08 })),
+    shades = own(
+      gpu.createTexture({
+        size: [shadeSize, shadeSize, lights],
+        format: 'depth32float',
+        usage: 0x10 | 0x04,
+      }),
+    ),
+    layers = Array.from({ length: lights }, (_, layer) =>
+      shades.createView({ dimension: '2d', baseArrayLayer: layer, arrayLayerCount: 1 }),
+    ),
+    shadeGroup = gpu.createBindGroup({
+      layout: shadeLayout,
+      entries: [
+        { binding: 0, resource: shades.createView({ dimension: '2d-array' }) },
+        {
+          binding: 1,
+          resource: gpu.createSampler({ compare: 'less', magFilter: 'linear', minFilter: 'linear' }),
+        },
+      ],
+    }),
+    lightNumbers = [...ways.flatMap(lightMatrix), ...ways.flatMap((way) => [...way, 0])];
+  shared.assertAlive();
+  ways.forEach((_, k) => gpu.queue.writeBuffer(which, 256 * k, new Uint32Array([k])));
+  gpu.queue.writeBuffer(
+    street,
+    0,
+    new Float32Array(
+      things.flatMap(({ kind, at, half, seed }) => [...at, streetKinds.indexOf(kind), ...half, seed]),
+    ),
+  );
+  let bound:
+      | Readonly<{ pieces: GPUBuffer; loads: GPUBuffer; scene: GPUBindGroup; bears: GPUBindGroup }>
+      | undefined,
+    targets: Readonly<{ width: number; height: number; colour: GPUTexture; depth: GPUTexture }> | undefined,
+    drawn: FieldBuilding | undefined,
+    shaded = -1,
+    turn = 0,
+    stale = 0;
+  const bind = ({ pieces, built, bonds, sums, rest, charge, pushes, links, count }: BuildingPicture) => {
+    const loads = gpu.createBuffer({ size: 96 * count, usage: 0x80 }),
+      group = (layout: GPUBindGroupLayout, items: Readonly<Record<number, GPUBuffer>>, dynamic?: GPUBuffer) =>
+        gpu.createBindGroup({
+          layout,
+          entries: [
+            ...Object.entries(items).map(([binding, buffer]) => ({
+              binding: Number(binding),
+              resource: { buffer },
+            })),
+            ...(dynamic ? [{ binding: 9, resource: { buffer: dynamic, size: 16 } }] : []),
+          ],
+        });
+    return {
+      pieces,
+      loads,
+      scene: group(
+        sceneLayout,
+        { 0: uniform, 1: pieces, 2: built, 3: bonds, 4: sums, 5: rest, 6: loads, 7: charge, 8: street },
+        which,
+      ),
+      bears: group(bearLayout, { 1: pieces, 3: bonds, 10: pushes, 11: links, 12: loads }),
+    };
+  };
+  return {
+    /** Writes what `draw` reads, and lets the light fall anew where something moved. */
+    prepare(encoder: GPUCommandEncoder, building: FieldBuilding, view: ViewTransform) {
+      const { matrix: eye, toward, metre } = buildingEye(view, building),
+        { cssWidth, cssHeight } = view.raster,
+        { count, joints, panes, time, shown, moved } = building;
+      drawn = building;
+      gpu.queue.writeBuffer(
+        uniform,
+        0,
+        new Float32Array([
+          ...eye,
+          ...toward,
+          metre,
+          ...sun,
+          cssHeight / cssWidth,
+          time,
+          shown ? skinViews.indexOf(shown) + 1 : 0,
+          joints,
+          panes,
+          ...lightNumbers,
+        ]),
+      );
+      if (bound?.pieces !== building.pieces) {
+        const old = bound?.loads;
+        shared.deferCleanup(() => old?.destroy());
+        bound = bind(building);
+        shaded = -1;
+      }
+      if (shown === 'forces') {
+        const pass = encoder.beginComputePass();
+        pass.setPipeline(bear);
+        pass.setBindGroup(0, bound.bears);
+        pass.dispatchWorkgroups(Math.ceil(count / 64));
+        pass.end();
+      }
+      if (shaded !== moved) {
+        // Every part of the sky has to see how things stand now, one after the other.
+        stale = skyLights;
+      }
+      const fresh = shaded < 0,
+        layersNow = [
+          ...(shaded !== moved ? [0] : []),
+          ...Array.from(
+            { length: fresh ? skyLights : Math.min(stale, skyEachFrame) },
+            (_, k) => 1 + ((turn + k) % skyLights),
+          ),
+        ];
+      stale = fresh ? 0 : Math.max(0, stale - skyEachFrame);
+      turn += skyEachFrame;
+      shaded = moved;
+      for (const layer of layersNow) {
+        const pass = encoder.beginRenderPass({
+          colorAttachments: [],
+          depthStencilAttachment: {
+            view: layers[layer],
+            depthLoadOp: 'clear',
+            depthClearValue: 1,
+            depthStoreOp: 'store',
+          },
+        });
+        pass.setBindGroup(0, bound.scene, [256 * layer]);
+        pass.setPipeline(pieceShade);
+        pass.draw(drawnVertices(1), count);
+        pass.setPipeline(thingShade);
+        pass.draw(drawnVertices(8), things.length);
+        pass.end();
+      }
+    },
+    draw(
+      encoder: GPUCommandEncoder,
+      target: GPUTextureView,
+      width: number,
+      height: number,
+      timestampWrites?: GPURenderPassTimestampWrites,
+    ) {
+      if (targets?.width !== width || targets.height !== height) {
+        const old = targets;
+        shared.deferCleanup(() => {
+          old?.colour.destroy();
+          old?.depth.destroy();
+        });
+        const made = (format: GPUTextureFormat) =>
+          gpu.createTexture({ size: [width, height], format, usage: 0x10, sampleCount: 4 });
+        targets = { width, height, colour: made(composeSceneFormat), depth: made('depth24plus') };
+      }
+      const { count, joints, panes } = drawn!,
+        pass = encoder.beginRenderPass({
+          colorAttachments: [
+            {
+              view: targets.colour.createView(),
+              resolveTarget: target,
+              loadOp: 'clear',
+              storeOp: 'discard',
+            },
+          ],
+          depthStencilAttachment: {
+            view: targets.depth.createView(),
+            depthLoadOp: 'clear',
+            depthClearValue: 1,
+            depthStoreOp: 'discard',
+          },
+          timestampWrites,
+        });
+      pass.setBindGroup(0, bound!.scene, [0]);
+      pass.setBindGroup(1, shadeGroup);
+      for (const [item, vertices, instances] of [
+        [whole, drawnVertices(1), count],
+        [broken, drawnVertices(sheet), count],
+        [thing, drawnVertices(8), things.length],
+        [ground, 6 * 96 * 96, 1],
+        [shard, 3, paneShards * (count - panes)],
+        // A puff for each joint and each piece, then the ball of a charge.
+        [dust, 6, joints + count + 40],
+      ] as const) {
+        pass.setPipeline(item);
+        pass.draw(vertices, instances);
+      }
+      pass.end();
+    },
+    dispose() {
+      owned.forEach((item) => item.destroy());
+      bound?.loads.destroy();
+      targets?.colour.destroy();
+      targets?.depth.destroy();
+    },
+  };
+}

@@ -110,14 +110,14 @@ drop** to arm it.
 The mouse wheel and pinch zoom at the pointer in every tool. In Edit, Alt-drag changes a selected scalar's
 Strength and the handles change its size and angle. On a magnet table the Hand also shows the handle that
 turns the piece moved last, and Add offers a Bar magnet. In the falling city a Hand click sets off a charge
-and a swipe knocks out what it crosses; in the big city a swipe moves the view instead. In Bridge and trucks
-it draws a beam from point to point and a click takes one away; Drive then sends a truck across, heavier after
-each that makes it. In How a heat pump works it turns the valve and the compressor up and down. In Lightning
-in the sand it pushes into the sand, pulls the plate and the wall, or pours. In Save the tower it pulls a
-tower, its bearings or its weight aside and lets go. In Glass under tension a click is a hammer blow. Focus an
-Edit canvas to nudge the selection with the arrow keys or rotate an eligible single selected object or group
-with [ and ]. When canvas rotation applies, [ rotates instead of closing the panel. Each burst is one Undo
-step.
+and a swipe knocks out what it crosses; in the big city a swipe moves the view instead. In Falling building a
+click on the house or the ground is a charge. In Bridge and trucks it draws a beam from point to point and a
+click takes one away; Drive then sends a truck across, heavier after each that makes it. In How a heat pump
+works it turns the valve and the compressor up and down. In Lightning in the sand it pushes into the sand,
+pulls the plate and the wall, or pours. In Save the tower it pulls a tower, its bearings or its weight aside
+and lets go. In Glass under tension a click is a hammer blow. Focus an Edit canvas to nudge the selection with
+the arrow keys or rotate an eligible single selected object or group with [ and ]. When canvas rotation
+applies, [ rotates instead of closing the panel. Each burst is one Undo step.
 
 Use **All scenes** or press **O** to browse and search the scene catalogue by picture, and open a scene, slot,
 recipe file or recipe link.
@@ -259,10 +259,10 @@ n+1 samples, and its nodes coincide with density n. A Paint field's grid size ru
 With Hand, drag a thing you see (a cylinder, planet, lamp or wall) to move it, and drag empty space to pan. In
 simulated air and in the oil and water scenes a drag stirs instead. A ring and a grab cursor show what a drag
 would take. Each move is one Undo step and leaves the selection as it was. A click selects the thing under it,
-and a click on empty space clears the selection. In Blast wave and City from above a click also sets off a
-charge, and in Chain reaction it starts a neutron. Shift-drag and the middle button pan over objects, air and
-liquids too, and on a touch screen two fingers move and zoom the view. Moving a seed, or a wall in a quantum
-scene, starts that simulation again so the move shows.
+and a click on empty space clears the selection. In Blast wave, City from above and Falling building a click
+also sets off a charge, and in Chain reaction it starts a neutron. Shift-drag and the middle button pan over
+objects, air and liquids too, and on a touch screen two fingers move and zoom the view. Moving a seed, or a
+wall in a quantum scene, starts that simulation again so the move shows.
 
 **Tilt** in the toolbar lays the picture on a surface you look at from an angle. Scenes that show a height or
 a potential offer it: water, waves, gravity, the wave packet at a double slit and in a stadium, and the town
@@ -272,6 +272,9 @@ with a moon or a small body). Hand, Probe, Line, Loop, Inspect and Drop work whe
 surface. Edit handles, Paint, Arrows and the Analysis marks need the flat view. Heights are exaggerated by a
 fixed amount for each scene (the town's are not); **Tilted height** in Physics changes it. Links and reloads
 keep the tilt.
+
+Falling building opens tilted, since it is computed in three dimensions: turn and tip it all the way round.
+What stands between you and the house turns faint. The flat view shows it from straight above.
 
 In the orbital scenes **Tilt** shows the atom's electron cloud in the round. Its skin holds a share of the
 electron, 80 % to begin with: you would find the electron inside it 8 times out of 10. **Electron inside the

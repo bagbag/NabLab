@@ -19,6 +19,7 @@ import {
 import { createScene } from '../scenes';
 import { airScale } from './air';
 import { bridgeSceneCatalogue, bridgeSceneParts, type BridgeSceneId } from './bridge-scenes';
+import { buildingSceneCatalogue, buildingSceneParts, type BuildingSceneId } from './building-scene';
 import { citySceneCatalogue, citySceneParts, type CitySceneId } from './city-scenes';
 import { identityOrbitalOrientation, defaultOrbitalSlice } from './complex-field';
 import type { Axes3, ComplexProducer, EmitterProducer, Vec3 } from './complex-field';
@@ -1533,6 +1534,7 @@ export const fieldScenePresets = [
   ...citySceneCatalogue,
   ...bridgeSceneCatalogue,
   ...towerSceneCatalogue,
+  ...buildingSceneCatalogue,
   ...glassSceneCatalogue,
   ...heatPumpSceneCatalogue,
   ...sandSceneCatalogue,
@@ -2083,7 +2085,7 @@ export function createFlowCylinderScene(seed = 17): FieldScene {
   );
 }
 
-/** An electron cloud opens in the round, where its shape shows; Tilt goes to the flat slice. */
+/** An electron cloud and a house open in the round, where their shape shows; Tilt goes to the flat picture. */
 const inTheRound = (scene: FieldScene): FieldScene => ({
   ...scene,
   workspace: {
@@ -2408,6 +2410,7 @@ type WaveSceneId = Exclude<
   | BridgeSceneId
   | TowerSceneId
   | GlassSceneId
+  | BuildingSceneId
   | HeatPumpSceneId
   | SandSceneId
   | MagnetSceneId
@@ -6484,7 +6487,14 @@ function createVesselScene(id: VesselSceneId, seed: number): FieldScene {
 
 /** A block of buildings, a bridge, a pane, a machine or sand (model/city-scenes.ts, bridge-scenes.ts, glass-scene.ts …), which draws itself. */
 function createBuiltScene(
-  id: CitySceneId | BridgeSceneId | TowerSceneId | HeatPumpSceneId | SandSceneId | GlassSceneId,
+  id:
+    | CitySceneId
+    | BridgeSceneId
+    | TowerSceneId
+    | HeatPumpSceneId
+    | SandSceneId
+    | GlassSceneId
+    | BuildingSceneId,
   seed: number,
 ): FieldScene {
   validateSeed(seed);
@@ -6499,7 +6509,9 @@ function createBuiltScene(
             ? sandSceneParts(id)
             : id === 'glass-tension'
               ? glassSceneParts(id)
-              : citySceneParts(id);
+              : id === 'building-fall'
+                ? buildingSceneParts(id)
+                : citySceneParts(id);
   const { grid, look } = parts;
   const scene = sceneRecipe(
     id,
@@ -6521,8 +6533,10 @@ function createBuiltScene(
     'city-quake': { x: 0.49, y: 0.59, zoom: 1.65 },
     'sand-chains': { x: 0.5, y: 0.5, zoom: 1.5 },
     'glass-tension': { x: 0.5, y: 0.5, zoom: 2.15 },
+    'building-fall': { x: 0.5, y: 0.5, zoom: 3.3 },
   }[id];
-  return { ...scene, workspace: { ...scene.workspace, camera } };
+  const placed = { ...scene, workspace: { ...scene.workspace, camera } };
+  return id === 'building-fall' ? inTheRound(placed) : placed;
 }
 
 /** A magnet table (model/magnet-scenes.ts), which draws itself. */
@@ -6791,6 +6805,7 @@ function authoredFieldScene(id: FieldSceneId, seed: number): FieldScene {
     case 'bridge-trucks':
     case 'save-the-tower':
     case 'glass-tension':
+    case 'building-fall':
     case 'fridge-cycle':
     case 'sand-chains':
       return createBuiltScene(id, seed);

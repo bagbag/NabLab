@@ -37,6 +37,7 @@ import { airKind } from '../runtime/air-pictures';
 import { spatialWorldFrames } from '../runtime/spatial-state';
 import { AirInstruments } from './air-instruments';
 import { BridgeInstrument, shownBridge } from './bridge-instrument';
+import { BuildingInstrument } from './building-instrument';
 import { ChainInstrument } from './chain-instrument';
 import { cityBlockGrid, CityInstrument, CityGrip, CityMicrophone } from './city-instrument';
 import { ContextPopover } from './context-popover';
@@ -513,6 +514,7 @@ export function CanvasStage({
   const shownNode = wipe ? undefined : presentationObjects?.enabled.get(shownView.subject.object),
     valley = shownNode?.kind === 'grid' && shownNode.grid.solver === 'sound',
     glass = shownNode?.kind === 'grid' && shownNode.grid.solver === 'glass',
+    building = shownNode?.kind === 'grid' && shownNode.grid.solver === 'building',
     rain = shownNode?.kind === 'grid' && shownNode.grid.solver === 'rain' ? shownNode : undefined,
     air =
       shownNode?.kind === 'grid' && (airKind(shownNode.appearance) || shownNode.grid.solver === 'gas')
@@ -2195,8 +2197,9 @@ export function CanvasStage({
           }
         } else if (active.kind === 'pan' && active.click) {
           const world = viewCssToWorld(active.view, active.css);
-          if ((city || valley || glass) && controller.dropByClick(surface, [world.x, world.y])) {
+          if ((city || valley || glass || building) && controller.dropByClick(surface, [world.x, world.y])) {
             // A click among the buildings sets off a charge, one in the valley a strike, one on glass a blow.
+            clickDropped.current = true;
           } else if (active.click.id) {
             controller.selectObject(active.click.id);
           } else {
@@ -2340,6 +2343,12 @@ export function CanvasStage({
           standing={presented.submitted.cityStanding}
           street={city.grid.params.street}
           ground={city.grid.params.ground}
+          shown={presentedLook?.frame?.skinView}
+        />
+      )}
+      {view && presented?.submitted.buildingStanding !== undefined && (
+        <BuildingInstrument
+          standing={presented.submitted.buildingStanding}
           shown={presentedLook?.frame?.skinView}
         />
       )}

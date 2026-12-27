@@ -1,7 +1,17 @@
 import { viewWorldToCss, type ViewPoint, type ViewRaster, type ViewTransform } from './view-transform';
 
 /** How the picture lies in the tilted view, kept with the camera. Angles are radians; `height` multiplies the scene's own. */
-export type ViewTilt = Readonly<{ turn: number; pitch: number; height: number; cloud?: TiltedCloud }>;
+export type ViewTilt = Readonly<{
+  turn: number;
+  pitch: number;
+  height: number;
+  cloud?: TiltedCloud;
+  /**
+   * The scene stands in the round by itself: `height` means nothing, it is as large from every side, and it turns about
+   * a point this many world units over the camera's place.
+   */
+  round?: number;
+}>;
 /** An atom's electron cloud, which a tilted orbital scene shows in the round instead of a relief. */
 export type TiltedCloud = Readonly<{
   /** World units from the middle that the view shows at zoom 1, the scene's own (`scene-relief.ts`). */
@@ -90,6 +100,9 @@ export function tiltFit(
       short = Math.min(raster.cssWidth, raster.cssHeight);
     return ((cloudRoom * short * camera.zoom) / (reach * pixelsPerWorld)) ** opened;
   }
+  if (tilt.round !== undefined) {
+    return 1;
+  }
   const [cos, sin, flat] = [Math.cos(tilt.turn), Math.sin(tilt.turn), Math.cos(tilt.pitch)];
   // Flat it is drawn at its own size; it comes nearer while it tips.
   let reach = overhang + (1 - overhang) * Math.min(1, 1.5 * Math.sin(tilt.pitch));
@@ -136,6 +149,10 @@ export function cloudCut(axis: readonly [number, number, number]) {
   return [side(Math.PI / 4 - 0.35), side(-Math.PI / 4 - 0.35)] as const;
 }
 
+/** From the flat picture's plane to the eye: across, down the picture and up from it, of length 1. */
+export const tiltEye = ({ turn, pitch }: ViewTilt) =>
+  [Math.sin(turn) * Math.sin(pitch), Math.cos(turn) * Math.sin(pitch), Math.cos(pitch)] as const;
+
 /** Lays a flat view on the surface its camera's tilt asks for; without a tilt it stays as it is. */
 export function tiltedView(view: ViewTransform, map?: ReliefMap): ViewTransform {
   const { tilt } = view.camera;
@@ -146,6 +163,12 @@ export function tiltedView(view: ViewTransform, map?: ReliefMap): ViewTransform 
   return {
     ...view,
     pixelsPerWorld: view.pixelsPerWorld * fit,
+    ...(tilt.round && {
+      center: {
+        x: view.center.x,
+        y: view.center.y + tilt.round * view.pixelsPerWorld * Math.sin(tilt.pitch),
+      },
+    }),
     tilt: {
       turn: { cos: Math.cos(tilt.turn), sin: Math.sin(tilt.turn) },
       pitch: { cos: Math.cos(tilt.pitch), sin: Math.sin(tilt.pitch) },

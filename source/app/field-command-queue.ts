@@ -39,6 +39,8 @@ export type PendingGridPoke = {
   output: FieldRef;
   grid: string;
   point: ProbePoint;
+  /** The way to the eye of a tilted picture (`tiltEye`). */
+  eye?: readonly [number, number, number];
 };
 export type PendingEdit = {
   kind: 'edit';
