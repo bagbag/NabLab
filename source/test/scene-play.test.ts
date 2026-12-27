@@ -36,11 +36,27 @@ test('every authored slider and switch works in its scene, at both ends of its t
       continue;
     }
     const { document, view } = open(id);
+    // As it opens, and with each version of it that a choice of values brings: some have sliders of their own.
+    const versions = [
+      document,
+      ...(play.choices ?? []).flatMap((item) =>
+        item.role === undefined
+          ? []
+          : item.options.map(({ value }) =>
+              apply(document, resolveChoice(item, document, view)!.pick(String(value))),
+            ),
+      ),
+    ];
     expect(play.sliders.length + (play.choices?.length ?? 0), id).toBeGreaterThanOrEqual(1);
-    expect(play.sliders.length, id).toBeLessThanOrEqual(4);
+    for (const version of versions) {
+      const shown = play.sliders.filter((slider) => resolveSlider(slider, version, view));
+      expect(shown.length, id).toBeLessThanOrEqual(4);
+    }
     for (const slider of play.sliders) {
       const name = `${id}: ${slider.label}`;
-      const resolved = resolveSlider(slider, document, view);
+      const own = versions.find((version) => resolveSlider(slider, version, view));
+      expect(own, name).toBeDefined();
+      const resolved = resolveSlider(slider, own!, view);
       expect(resolved, name).toBeDefined();
       expect(!!slider.unit !== !!slider.ends, `${name} shows a unit or two end words`).toBe(true);
       const [low, high] = slider.range ?? [resolved!.min, resolved!.max];
@@ -51,7 +67,7 @@ test('every authored slider and switch works in its scene, at both ends of its t
         expect(value, name).toBeLessThanOrEqual(resolved!.max);
         const change = resolved!.change(value);
         if ('operations' in change) {
-          const next = resolveSlider(slider, apply(document, change), view);
+          const next = resolveSlider(slider, apply(own!, change), view);
           expect(next?.value, name).toBeCloseTo(value);
         }
       }

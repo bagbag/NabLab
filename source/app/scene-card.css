@@ -21,6 +21,35 @@
   font-size: 1.02rem;
 }
 
+/* Which kind of thing the slider sets: beside its name, or below it in a narrow card. */
+.scene-card-slider:has(.scene-card-kinds) {
+  container-type: inline-size;
+  position: relative;
+}
+
+/* Its name is for screen readers only: the slider's stands before it. */
+.main-controls.scene-card .scene-card-kinds .explorer-scene-shows > .mc-control {
+  display: block;
+  margin: 0;
+  font-size: 0;
+}
+
+.main-controls .scene-card-kinds .mc-preview-choice {
+  width: auto;
+  min-height: 0;
+  margin-top: 0.3rem;
+  padding: 0.1rem 0.5rem;
+  font-size: 0.92rem;
+}
+
+@container (min-width: 15.5rem) {
+  .scene-card-kinds {
+    position: absolute;
+    top: -0.35rem;
+    left: 6.3rem;
+  }
+}
+
 .scene-card-choice {
   display: grid;
   gap: 0.5rem;

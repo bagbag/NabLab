@@ -2,8 +2,8 @@
 .main-explorer .pump {
   position: absolute;
   z-index: 2;
-  width: calc(1600 * var(--u));
-  height: calc(1000 * var(--u));
+  width: calc(var(--wide) * var(--u));
+  height: calc(var(--high) * var(--u));
   color: #fff;
   font-size: max(12px, calc(17 * var(--u)));
   font-variant-numeric: tabular-nums;
@@ -31,7 +31,7 @@
 }
 
 .main-explorer .pump-marks [data-lit] {
-  stroke: rgb(255 236 190 / 75%);
+  stroke: rgb(255 236 190 / 45%);
 }
 
 .main-explorer .pump-marks [data-hand] {
@@ -54,22 +54,16 @@
   stroke: rgb(12 20 27 / 80%);
 }
 
-.main-explorer .pump-side {
-  left: calc(260 * var(--u));
-  width: calc(1050 * var(--u));
-  font-size: max(13px, calc(19 * var(--u)));
-  font-weight: 600;
-  text-align: center;
+.main-explorer .pump-lead path {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 1.8;
+  filter: drop-shadow(0 0 2px rgb(16 28 36 / 90%));
 }
 
-.main-explorer .pump-side[data-side='warm'] {
-  top: calc(-4 * var(--u));
-  color: #ffc795;
-}
-
-.main-explorer .pump-side[data-side='cold'] {
-  bottom: calc(-4 * var(--u));
-  color: #a5d3ff;
+.main-explorer .pump-marks .pump-lead circle {
+  fill: #fff;
+  stroke: none;
 }
 
 .main-explorer .pump-plate {
@@ -77,102 +71,197 @@
   left: calc(var(--x) * var(--u));
   top: calc(var(--y) * var(--u));
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: calc(2 * var(--u)) calc(8 * var(--u));
   box-sizing: border-box;
-  width: calc(222 * var(--u));
-  padding: calc(5 * var(--u)) calc(9 * var(--u));
-  border: max(1px, calc(1.5 * var(--u))) solid rgb(214 229 238 / 14%);
-  border-radius: calc(12 * var(--u));
-  background: rgb(14 23 31 / 86%);
-  text-align: center;
+  padding: calc(5 * var(--u)) calc(10 * var(--u));
+  border: max(1px, calc(1.5 * var(--u))) solid rgb(214 229 238 / 18%);
+  border-radius: calc(9 * var(--u));
+  background: rgb(18 31 40 / 93%);
+  line-height: 1.2;
   white-space: nowrap;
   transition: border-color 0.25s;
 }
 
+.main-explorer .pump-plate[data-side='left'] {
+  translate: -100% 0;
+}
+
+.main-explorer .pump-plate[data-side='middle'] {
+  translate: -50% 0;
+}
+
 .main-explorer .pump-plate[data-lit] {
-  border-color: rgb(255 236 190 / 85%);
+  border-color: rgb(255 236 190 / 80%);
 }
 
-.main-explorer .pump-plate small {
-  color: #b3c4cd;
-  font-size: max(11px, calc(14 * var(--u)));
-  line-height: 1;
-}
-
-.main-explorer .pump-plate output {
-  border-radius: calc(7 * var(--u));
-  color: #0d161d;
-  font-size: max(14px, calc(23 * var(--u)));
-  font-weight: 700;
-}
-
-.main-explorer .pump-plate span {
-  grid-column: 1 / -1;
-  color: #dbe6ed;
-  font-size: max(11px, calc(15 * var(--u)));
-}
-
-.main-explorer .pump-sentence {
-  display: flex;
-  gap: calc(10 * var(--u));
-  align-items: flex-start;
-  font-size: max(13px, calc(20 * var(--u)));
-  font-weight: 600;
-  text-shadow: 0 1px 4px rgb(5 10 15 / 80%);
-}
-
-.main-explorer .pump-sentence b {
-  flex: none;
-  width: 1.45em;
-  border-radius: 50%;
-  background: rgb(150 170 184 / 28%);
-  color: #cfdbe3;
-  font-size: 0.85em;
-  line-height: 1.45em;
-  text-align: center;
-  text-shadow: none;
-}
-
-.main-explorer .pump-sentence[data-shown] b {
-  background: #fff;
-  color: #14202a;
-}
-
-.main-explorer .pump-sentence[data-wrong] {
+.main-explorer .pump-plate[data-wrong] {
+  border-color: #ffb938;
   color: #ffd98a;
 }
 
-.main-explorer .pump-sentence[data-wrong] b {
-  background: #ffb938;
+.main-explorer .pump-plate output {
+  font-size: max(15px, calc(22 * var(--u)));
+  font-weight: 650;
 }
 
-.main-explorer .pump-sentence:is([data-part='valve'], [data-part='compressor']) {
-  top: calc(446 * var(--u));
-  width: calc(222 * var(--u));
+.main-explorer .pump-plate span,
+.main-explorer .pump-electricity span {
+  color: #b9c8d0;
+  font-size: max(12px, calc(15 * var(--u)));
 }
 
-.main-explorer .pump-sentence[data-part='valve'] {
-  left: calc(262 * var(--u));
+.main-explorer .pump-plate button {
+  justify-self: start;
+  margin-top: calc(3 * var(--u));
+  padding: 0 0.55em;
+  border: 1px solid rgb(185 200 208 / 45%);
+  border-radius: 1em;
+  background: none;
+  color: #b9c8d0;
+  font: inherit;
+  font-size: max(11px, calc(13 * var(--u)));
+  pointer-events: auto;
 }
 
-.main-explorer .pump-sentence[data-part='compressor'] {
-  left: calc(1040 * var(--u));
-  width: calc(206 * var(--u));
+.main-explorer .pump-plate button[aria-pressed='true'] {
+  border-color: #8fd8c0;
+  background: #8fd8c0;
+  color: #10201b;
 }
 
-.main-explorer .pump-sentence:is([data-part='evaporator'], [data-part='condenser']) {
-  left: calc(260 * var(--u));
-  justify-content: center;
-  width: calc(1050 * var(--u));
+.main-explorer .pump :is(.pump-electricity, .pump-heat, .pump-cop, .pump-sentence, .pump-note) {
+  left: calc(var(--x) * var(--u));
+  top: calc(var(--y) * var(--u));
+  text-shadow:
+    0 0 4px rgb(12 22 29 / 90%),
+    0 1px 2px rgb(12 22 29 / 90%);
+  white-space: nowrap;
 }
 
-.main-explorer .pump-sentence[data-part='condenser'] {
-  top: calc(22 * var(--u));
+.main-explorer .pump-electricity {
+  display: grid;
+  color: #ffe67a;
 }
 
-.main-explorer .pump-sentence[data-part='evaporator'] {
-  bottom: calc(22 * var(--u));
+.main-explorer .pump-electricity output {
+  font-size: max(15px, calc(22 * var(--u)));
+  font-weight: 650;
+}
+
+.main-explorer .pump-electricity span {
+  margin-top: calc(48 * var(--u));
+  color: #ffe67a;
+}
+
+.main-explorer .pump-electricity small {
+  display: block;
+  width: min-content;
+  min-width: calc(130 * var(--u));
+  font-size: max(12px, calc(13 * var(--u)));
+  white-space: normal;
+}
+
+.main-explorer .pump-heat {
+  color: #ffc2de;
+  font-size: max(12px, calc(17 * var(--u)));
+  font-weight: 600;
+  translate: -100% 0;
+}
+
+.main-explorer .pump-heat output {
+  color: #fff;
+  font-size: max(15px, calc(22 * var(--u)));
+}
+
+.main-explorer .pump-cop {
+  display: flex;
+  gap: calc(16 * var(--u));
+  align-items: center;
+}
+
+.main-explorer .pump-cop > output {
+  font-size: max(34px, calc(58 * var(--u)));
+  font-weight: 700;
+  line-height: 1;
+}
+
+.main-explorer .pump-cop[data-settling] > output {
+  opacity: 0.35;
+}
+
+.main-explorer .pump-cop span {
+  display: grid;
+}
+
+.main-explorer .pump-cop b {
+  font-size: max(13px, calc(18 * var(--u)));
+  font-weight: 600;
+}
+
+.main-explorer .pump-cop small {
+  color: #b9c8d0;
+  font-size: max(12px, calc(15 * var(--u)));
+}
+
+.main-explorer .pump-sentence {
+  font-size: max(13px, calc(19 * var(--u)));
+  font-weight: 600;
+  translate: -50% 0;
+}
+
+.main-explorer .pump-sentence[data-wrong] {
+  color: #ffcf6b;
+}
+
+.main-explorer .pump-note {
+  color: #b9c8d0;
+  font-size: max(11px, calc(14 * var(--u)));
+  translate: -50% 0;
+}
+
+.main-explorer .pump-curve {
+  position: absolute;
+  left: calc(var(--x) * var(--u));
+  top: calc(var(--y) * var(--u));
+  width: calc(var(--w) * var(--u));
+  height: calc(var(--h) * var(--u));
+  overflow: visible;
+}
+
+.main-explorer .pump-curve polygon {
+  fill: rgb(255 130 190 / 13%);
+}
+
+.main-explorer .pump-curve polyline {
+  fill: none;
+  stroke-width: 4.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.main-explorer .pump-curve .pump-passing {
+  stroke-dasharray: 10 8;
+}
+
+.main-explorer .pump-curve line {
+  stroke: #fff;
+  stroke-width: 2;
+}
+
+.main-explorer .pump-curve text {
+  fill: #fff;
+  font-size: 16px;
+  font-weight: 550;
+  paint-order: stroke;
+  stroke: rgb(16 28 36 / 80%);
+  stroke-width: 4px;
+}
+
+.main-explorer .pump[data-small] .pump-curve text {
+  font-size: 22px;
+}
+
+.main-explorer .pump-curve text.pump-end {
+  fill: #b9c8d0;
 }
 
 .main-explorer .pump-diagram {
@@ -261,51 +350,6 @@
   fill: #fff;
   stroke: rgb(255 236 190 / 45%);
   stroke-width: 8;
-}
-
-.main-explorer .pump-name {
-  left: calc(var(--x) * var(--u));
-  top: calc(var(--y) * var(--u));
-  color: #b3c4cd;
-  text-align: center;
-  white-space: nowrap;
-  translate: -50% 0;
-}
-
-.main-explorer .pump-name output {
-  display: block;
-  color: #fff;
-  font-weight: 600;
-}
-
-.main-explorer .pump-balance {
-  position: absolute;
-  left: calc(1372 * var(--u));
-  top: calc(838 * var(--u));
-  display: grid;
-  gap: calc(9 * var(--u));
-  box-sizing: border-box;
-  width: calc(222 * var(--u));
-  padding: calc(12 * var(--u)) calc(14 * var(--u));
-  border-radius: calc(12 * var(--u));
-  background: rgb(14 23 31 / 86%);
-}
-
-.main-explorer .pump-balance div {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  color: #b3c4cd;
-}
-
-.main-explorer .pump-balance output {
-  color: #fff;
-  font-weight: 600;
-}
-
-.main-explorer .pump-balance i {
-  grid-column: 1 / -1;
-  height: calc(6 * var(--u));
-  border-radius: calc(3 * var(--u));
 }
 
 .main-explorer .pump-grip {

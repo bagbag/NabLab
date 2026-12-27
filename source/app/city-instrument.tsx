@@ -16,7 +16,7 @@ export const cityBlockGrid = (object: FieldObjectDefinition | undefined): GridFi
     : undefined;
 
 /** What the colours of a view say, from one end of its bar to the other. */
-const legends: Readonly<Record<SkinView, readonly [name: string, from: string, to: string]>> = {
+const legends: Readonly<Partial<Record<SkinView, readonly [name: string, from: string, to: string]>>> = {
   forces: ['Load', 'none', 'high'],
   movement: ['Movement ×20', 'back', 'out'],
   heat: ['Warmth', 'cool', 'fire'],
@@ -35,6 +35,7 @@ export function CityInstrument({
   ground: number;
   shown: SkinView | undefined;
 }) {
+  const legend = shown && legends[shown];
   const { each, all } = standing,
     outlines = cityOutlines(street, ground),
     high = Math.max(...outlines.map(({ height }) => height));
@@ -53,12 +54,12 @@ export function CityInstrument({
       </svg>
       <span>Still standing</span>
       <output data-city-standing>{Math.round(100 * all)} %</output>
-      {shown && (
+      {legend && (
         <div class='city-legend' data-shown={shown}>
-          <strong>{legends[shown][0]}</strong>
-          <span>{legends[shown][1]}</span>
+          <strong>{legend[0]}</strong>
+          <span>{legend[1]}</span>
           <i />
-          <span>{legends[shown][2]}</span>
+          <span>{legend[2]}</span>
         </div>
       )}
     </div>

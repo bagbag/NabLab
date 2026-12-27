@@ -5,8 +5,9 @@ import { cutaway } from './heat-pump-scene';
  * What moves in a compressor and where its gas is, by its turn from the start on: the picture's metal
  * (fields/field-heat-pump.wgsl) and the specks of gas in it (runtime/heat-pump-flow.ts) both follow from here. The
  * model gives the gas at the inlet and at the outlet; between them it is as dense as the room it is in makes it.
+ * Lengths are the compressor's own, from its middle; `spot` puts them into the machine.
  */
-const { x, y, chamber, piston } = cutaway.compressor;
+const { x, y, scale, chamber, piston } = cutaway.compressor;
 const full = 2 * Math.PI;
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
 
@@ -32,6 +33,12 @@ export function roomGas({ evaporator, condenser, discharge, suctionDensity, comp
   };
 }
 export type Spot = Readonly<{ x: number; y: number; squeezed: number }>;
+/** A place in the machine, for one given from the compressor's middle in its own measure. */
+export const spot = (right: number, down: number, squeezed: number): Spot => ({
+  x: x + scale * right,
+  y: y + scale * down,
+  squeezed,
+});
 /** Of the way from the low pressure to the high one, on a logarithmic scale, for gas so much denser than at the inlet. */
 const way = ({ tight }: RoomGas, dense: number) =>
   clamp(Math.log(Math.max(1, dense)) / Math.log(tight), 0, 1);
@@ -66,11 +73,7 @@ function rolling(part: number, across: number, turn: number, ahead: boolean, gas
     eccentric = chamber - piston,
     inner = eccentric * Math.cos(away) + Math.sqrt(piston ** 2 - (eccentric * Math.sin(away)) ** 2),
     out = inner + (0.12 + 0.76 * across) * (chamber - inner);
-  return {
-    x: x + out * Math.cos(angle),
-    y: y + out * Math.sin(angle),
-    squeezed: ahead ? way(gas, dense) : 0,
-  };
+  return spot(out * Math.cos(angle), out * Math.sin(angle), ahead ? way(gas, dense) : 0);
 }
 
 /** The piston's crown at a turn, from the housing's middle; it is nearest to the head at 0. */
@@ -120,11 +123,7 @@ function pistonGas(part: number, across: number, turn: number, gas: RoomGas): Sp
     spreadY = (2 * across - 1) * (half - 4),
     from = head - 3 + (spreadX - head + 3) * fresh,
     height = 24 + (spreadY - 24) * fresh;
-  return {
-    x: x + from + (head - 3 - from) * leaving,
-    y: y + height + (-24 - height) * leaving,
-    squeezed: way(gas, dense),
-  };
+  return spot(from + (head - 3 - from) * leaving, height + (-24 - height) * leaving, way(gas, dense));
 }
 
 /** The angle that the circling spiral has come to: its rooms move inwards. */
@@ -159,11 +158,11 @@ function scrollGas(
   ) {
     return;
   }
-  return {
-    x: x + base * (cos + at * sin) + out * sin,
-    y: y + base * (sin - at * cos) - out * cos,
-    squeezed: way(gas, pocketDensity(middle)),
-  };
+  return spot(
+    base * (cos + at * sin) + out * sin,
+    base * (sin - at * cos) - out * cos,
+    way(gas, pocketDensity(middle)),
+  );
 }
 /** The middle of a side's pocket, `inward` pockets from the outermost whole one. */
 const pocketAt = (turns: number, outside: boolean, inward: number) => {

@@ -3,9 +3,22 @@ import { expect, test } from 'vite-plus/test';
 import { sceneGrids, type GridFieldObject } from '../model/field-document';
 import { applyFieldEdits } from '../model/field-edits';
 import { createFieldScene } from '../model/field-scenes';
-import { heatPumpMachine, readHeatPump, restingHeatPump, stepHeatPump } from '../model/heat-pump';
-import { heatPumpSceneCatalogue, mistakeTexts, pumpBalance, pumpPlates } from '../model/heat-pump-scene';
-import { resolveSlider, resolveSwitch } from '../model/scene-controls';
+import { readHeatPump } from '../model/heat-pump';
+import {
+  circuitInputs,
+  coilCurve,
+  cutaway,
+  degrees,
+  heatPumpSceneCatalogue,
+  mistakeTexts,
+  pumpBalance,
+  pumpMistake,
+  pumpPlates,
+  settledCircuit,
+  type CurvePoint,
+  type PumpState,
+} from '../model/heat-pump-scene';
+import { resolveChoice, resolveSlider, setsItself, type SceneControlChange } from '../model/scene-controls';
 import { createHeatPumpAdapter } from '../runtime/heat-pump-grid';
 import type { WebGpuContext } from '../runtime/webgpu-context';
 
@@ -36,41 +49,87 @@ function run() {
   };
 }
 
-test('the plates, the balance and the picture show what the model calculates', () => {
-  const inputs = {
-      outdoor: { temperature: 5, flow: 1, medium: 'air' },
-      indoor: { temperature: 22, flow: 1, medium: 'air' },
-      heating: true,
-      speed: 60,
-    } as const,
-    pump = restingHeatPump(5, 22);
-  stepHeatPump(pump, inputs, 220);
-  const own = readHeatPump(pump, inputs),
-    last = heatPumpMachine.cells - 1,
-    machine = run();
-  machine.seconds(5);
-  const plates = pumpPlates(machine.state());
-  expect(plates).toHaveLength(5);
-  for (const [k, is, boils, bar] of [
-    [0, own.evaporator.cells[last].temperature, own.evaporator.boiling, own.evaporator.pressure],
-    [1, own.evaporator.cells[0].temperature, own.evaporator.boiling, own.evaporator.pressure],
-    [2, own.discharge.temperature, own.condenser.boiling, own.condenser.pressure],
-    [4, own.condenser.cells[last].temperature, own.condenser.boiling, own.condenser.pressure],
-  ] as const) {
-    expect(plates[k].is).toBeCloseTo(is, 0);
-    expect(plates[k].boils).toBeCloseTo(boils, 0);
-    expect(plates[k].what).toContain(`${bar.toFixed(1)} bar`);
-  }
-  const { into, drive, out } = pumpBalance(machine.state().reading);
-  expect(into).toBeCloseTo(own.heatIn, 0);
-  expect(out).toBeCloseTo(into + drive, 6);
-  // The Probe reads the propane in the coils and the air beside them.
-  const { nodes } = machine.adapter,
+const water = { heats: 0, waterIn: 30, waterOut: 35 };
+const changed = (params: Readonly<Record<string, number>>) => ({ ...opened.grid.params, ...params });
+const plate = (state: PumpState, what: string) =>
+  pumpPlates(state).find((each) => each.what === what || each.value.startsWith(what))!.value;
+
+test('it opens as it runs, and what it takes in and what drives it is what it gives off', () => {
+  const { state, adapter, written } = run(),
+    balance = pumpBalance(state().reading);
+  expect(balance.settled).toBe(true);
+  expect(balance.out).toBeCloseTo(balance.into + balance.drive, 6);
+  expect(balance.efficiency).toBeCloseTo(4.5, 1);
+  expect(plate(state(), 'water out')).toBe(degrees(35));
+  expect(state().litres).toBeGreaterThan(12);
+  expect(state().litres).toBeLessThan(17);
+  // The Probe reads the propane in the coils, and the water or the air beside them.
+  adapter.advance(1 / 20, {} as GPUBuffer, 0);
+  const { nodes } = adapter,
+    { width, height, warm, cold, coil, water } = cutaway,
     at = (x: number, y: number) =>
-      machine.written()[Math.floor((y / 1000) * nodes[1]) * nodes[0] + Math.floor((x / 1600) * nodes[0])];
-  expect(at(300, 765)).toBeCloseTo(own.evaporator.boiling, 0);
-  expect(at(800, 60)).toBe(22);
-  expect(at(800, 950)).toBe(5);
+      written()[Math.floor((y / height) * nodes[1]) * nodes[0] + Math.floor((x / width) * nodes[0])];
+  expect(at(coil.left + 100, cold)).toBeCloseTo(state().reading.evaporator.boiling, 0);
+  expect(at(150, water.y)).toBe(30);
+  expect(at(1650, water.y)).toBeCloseTo(35, 0);
+  const beside = at(800, warm - 65);
+  expect(beside).toBeGreaterThan(31);
+  expect(beside).toBeLessThan(34);
+  expect(at(800, 960)).toBe(7);
+});
+
+test('the pump finds the flow for the water that is asked for, or says that it cannot', () => {
+  const circuit = (params: Readonly<Record<string, number>>) => {
+    const all = changed(params),
+      settled = settledCircuit(all),
+      reading = readHeatPump(settled.pump, circuitInputs(all, settled.litres));
+    return { litres: settled.litres, reading, wrong: pumpMistake(reading, settled, all, undefined) };
+  };
+  const [floor, radiator] = [water, { heats: 1, waterIn: 47, waterOut: 55 }].map(circuit);
+  expect(floor.reading.leaving.indoor).toBeCloseTo(35, 0);
+  expect(radiator.reading.leaving.indoor).toBeCloseTo(55, 0);
+  expect(radiator.reading.efficiency).toBeLessThan(0.75 * floor.reading.efficiency);
+  // From one end of what it can do to the other.
+  expect(circuit({ waterIn: 20, waterOut: 60 }).wrong).toBe('slowest');
+  expect(circuit({ waterIn: 30, waterOut: 31 }).wrong).toBe('fastest');
+  const [little, much] = [5, 30].map((flow) => circuit({ pump: 0, flow }));
+  expect(little.reading.leaving.indoor).toBeGreaterThan(much.reading.leaving.indoor + 8);
+  expect(little.wrong).toBeUndefined();
+});
+
+test('while it changes it says what it keeps, and its efficiency waits', () => {
+  const machine = run();
+  machine.set({ heats: 1, waterIn: 47, waterOut: 55 });
+  machine.seconds(4);
+  const soon = pumpBalance(machine.state().reading);
+  expect(soon.settled).toBe(false);
+  expect(soon.keeps).toBeGreaterThan(1);
+  machine.seconds(50);
+  expect(pumpBalance(machine.state().reading).settled).toBe(true);
+});
+
+test.each([
+  ['warm', 0],
+  ['cold', 0],
+  ['warm', 2],
+] as const)('the propane is never on the wrong side of what passes it: %s side, heats %i', (which, heats) => {
+  const machine = run();
+  machine.set({ heats });
+  machine.seconds(60);
+  const { propane, passing, wet, dry } = coilCurve(machine.state(), which === 'warm'),
+    at = (points: readonly CurvePoint[], share: number) => {
+      const k = Math.max(
+          1,
+          points.findIndex(([place]) => place >= share),
+        ),
+        [a, b] = [points[k - 1], points[k]];
+      return a[1] + ((share - a[0]) / (b[0] - a[0] || 1)) * (b[1] - a[1]);
+    };
+  for (let share = 0.1; share < 0.95; share += 0.05) {
+    const over = at(propane, share) - at(passing, share);
+    expect(which === 'warm' ? over : -over).toBeGreaterThan(0);
+  }
+  expect(wet).toBeLessThan(dry);
 });
 
 test('each way to run it wrong brings its label, and setting it right takes the label away', () => {
@@ -88,27 +147,71 @@ test('each way to run it wrong brings its label, and setting it right takes the 
   machine.set({ auto: 1 });
   machine.seconds(90);
   expect(shown()).toBeUndefined();
+  machine.set({ waterIn: 47, waterOut: 55, cold: -15, speed: 90 });
+  machine.seconds(90);
+  expect(shown()).toBe('hot');
+  expect(machine.state().speed).toBeLessThan(85);
   machine.set({ speed: 0 });
-  machine.seconds(8);
+  machine.seconds(15);
   expect(shown()).toBe('off');
-  machine.seconds(80);
+  machine.seconds(240);
   expect(shown()).toBe('even');
-  machine.set({ warm: 60, cold: 20, speed: 90 });
+  machine.set({ heats: 2, warm: 60, cold: 20, speed: 90 });
   machine.seconds(60);
   expect(shown()).toBe('limit');
+  machine.set({});
+  machine.seconds(90);
+  expect(shown()).toBeUndefined();
 }, 30_000);
 
-test('a hand on the valve on the card ends that it sets itself, and one Undo gives that back', () => {
-  const view = scene.workspace.viewState.views[0],
-    [, valve] = heatPumpSceneCatalogue[0].play.sliders,
-    [itself] = heatPumpSceneCatalogue[0].play.switches,
-    change = resolveSlider(valve, scene.document, view)!.change(0.6);
-  expect(resolveSwitch(itself, scene.document, view)!.on).toBe(true);
-  const edited = applyFieldEdits(scene.document, 'operations' in change ? change.operations : []);
-  expect(circuit(edited.document).grid.params).toMatchObject({ valve: 0.6, auto: 0 });
-  expect(resolveSwitch(itself, edited.document, view)!.on).toBe(false);
-  const undone = applyFieldEdits(edited.document, edited.inverse).document;
-  expect(circuit(undone).grid.params).toEqual(opened.grid.params);
+const view = scene.workspace.viewState.views[0],
+  { choices, sliders } = heatPumpSceneCatalogue[0].play;
+const after = (from: typeof scene.document, change: SceneControlChange) =>
+  applyFieldEdits(from, 'operations' in change ? change.operations : []);
+const slider = (from: typeof scene.document, label: string) =>
+  resolveSlider(
+    sliders.find((each) => each.label === label)!,
+    from,
+    view,
+  );
+
+test('what it heats brings its water, there and back, and one Undo takes that back', () => {
+  const pick = (from: typeof scene.document, value: number) =>
+      after(from, resolveChoice(choices[0], from, view)!.pick(String(value))),
+    radiator = pick(scene.document, 1);
+  expect(circuit(radiator.document).grid.params).toMatchObject({ heats: 1, waterIn: 47, waterOut: 55 });
+  expect(circuit(pick(radiator.document, 0).document).grid.params).toMatchObject(water);
+  expect(circuit(applyFieldEdits(radiator.document, radiator.inverse).document).grid.params).toEqual(
+    opened.grid.params,
+  );
+  // The card has the room's air only where that is heated.
+  expect(slider(radiator.document, 'Room air')).toBeUndefined();
+  const air = pick(radiator.document, 2).document;
+  expect(slider(air, 'Room air')).toBeDefined();
+  expect(slider(air, 'Water in')).toBeUndefined();
+});
+
+test('water comes out warmer than it goes in, from whichever side it is set', () => {
+  const params = (from: ReturnType<typeof after>) => circuit(from.document).grid.params;
+  expect(params(after(scene.document, slider(scene.document, 'Water in')!.change(50)))).toMatchObject({
+    waterIn: 50,
+    waterOut: 51,
+  });
+  const cooler = after(scene.document, slider(scene.document, 'Water out')!.change(24));
+  expect(params(cooler)).toMatchObject({ waterIn: 23, waterOut: 24 });
+  expect(circuit(applyFieldEdits(cooler.document, cooler.inverse).document).grid.params).toEqual(
+    opened.grid.params,
+  );
+});
+
+test('asking for an outlet gives the pump back to itself after a hand was on it', () => {
+  const byHand = applyFieldEdits(scene.document, [setsItself(opened.id, 'pump', false)]).document,
+    outlet = slider(byHand, 'Water out')!;
+  expect(outlet.itself).toBeDefined();
+  expect(circuit(after(byHand, outlet.change(40)).document).grid.params).toMatchObject({
+    pump: 1,
+    waterOut: 40,
+  });
 });
 
 test('the marked drop goes round through all four parts, and stops with the machine', () => {
@@ -131,4 +234,4 @@ test('the marked drop goes round through all four parts, and stops with the mach
   const { x, y } = machine.state().drop;
   machine.seconds(2);
   expect(Math.hypot(machine.state().drop.x - x, machine.state().drop.y - y)).toBeLessThan(2);
-});
+}, 30_000);

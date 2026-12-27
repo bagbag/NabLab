@@ -316,6 +316,8 @@ function CardSlider({
   const [low, high] = slider.range ?? [min, max];
   const scale = slider.scale === 'log' ? Math.log : (at: number) => at;
   const key = `scene-card:${slider.role}:${String(slider.of)}`;
+  const { kinds } = slider,
+    kind = kinds && resolveChoice(kinds, card.document, view);
   return (
     <div
       class='scene-card-slider'
@@ -346,6 +348,22 @@ function CardSlider({
           }
         }}
       />
+      {kinds && kind && (
+        <div class='scene-card-kinds'>
+          <PresetChoices
+            label={kinds.label}
+            list
+            choices={kinds.options.map(({ label, value }) => ({ label, value: String(value) }))}
+            active={kind.picked}
+            disabled={disabled}
+            pick={(of) => {
+              card.begin(`scene-card:${kinds.label}`, kinds.label);
+              change(kind.pick(of));
+              card.end();
+            }}
+          />
+        </div>
+      )}
       {slider.ends && (
         <div class='scene-card-ends' aria-hidden='true'>
           <span>{slider.ends[0]}</span>

@@ -8,14 +8,18 @@ struct View {
   kind: f32, circled: f32, tight: f32, crown: f32, // which compressor: rolling, piston, scroll, turbo; the angle its scroll has come to; how much denser the gas leaves; the piston's crown
   flaps: vec2f, apart: vec2f, // the inlet's and the outlet's, 0 shut to 1 open
   fill: vec4f, // how much of the pipes is liquid: from the compressor, to the valve, from the valve, to the compressor
+  kilowatts: vec4f, // of heat: from the cold side, of the compressor, to the warm side; and the electricity
+  run: vec4f, // units that the water, the air and the heat have come, and turns of the water pump
+  water: f32, fans: f32, spare: vec2f, // 1 where the warm side heats water; turns of the fans
   cells: array<vec4f, CELLS>, // °C, vapour, kW from the air, °C of the metal; the warm coil first
-  rise: array<vec4f, RISES>, // how far the heat of each cell has come, 0 to 1
+  passed: array<vec4f, CELLS>, // °C of the water or air that has passed each cell, and the kW of all cells on its left
 }
 struct Grain { at: vec2f, way: vec2f, size: f32, kind: f32, celsius: f32, seen: f32, }
 @group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(1) var<storage, read> grains: array<Grain>;
 @group(0) @binding(2) var<storage, read> levels: array<f32>; // the liquid over each coil's floor, by column
 
+const ROUND = 6.2831853;
 fn light_of(c: vec3f) -> vec3f { return pow(max(c, vec3f(0.0)), vec3f(2.2)); }
 fn over(c: vec3f, a: f32) -> vec4f { return vec4f(light_of(c) * a, a); }
 fn square(x: f32) -> f32 { return x * x; }
@@ -34,10 +38,12 @@ fn placed(at: vec2f) -> vec4f {
   let pixel = view.origin + at.x * view.across + at.y * view.down;
   return vec4f(pixel / view.raster * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0);
 }
+/** Units of the machine in one of what is drawn: the valve and the compressor have their own. */
+var<private> measure: f32 = 1.0;
 /** Units a pixel is wide. */
 fn pixel() -> f32 { return 1.0 / length(view.across); }
 /** How much of a pixel lies inside, for a distance to the edge. */
-fn within(d: f32) -> f32 { return clamp(0.5 - d / pixel(), 0.0, 1.0); }
+fn within(d: f32) -> f32 { return clamp(0.5 - d * measure / pixel(), 0.0, 1.0); }
 fn box(p: vec2f, half: vec2f, r: f32) -> f32 {
   let q = abs(p) - half + r;
   return length(max(q, vec2f(0.0))) + min(max(q.x, q.y), 0.0) - r;
@@ -59,8 +65,9 @@ fn metal(base: vec3f, d: f32, n: vec2f, wide: f32, p: vec2f) -> vec3f {
   let brushed = 0.94 + 0.12 * noise(p * vec2f(0.05, 1.3));
   return base * brushed * (1.0 + 0.75 * rim * lit) + 0.20 * pow(max(rim * lit, 0.0), 3.0);
 }
-const STEEL = vec3f(0.27, 0.315, 0.355);
+const STEEL = vec3f(0.35, 0.40, 0.44);
 const DARK = vec3f(0.155, 0.185, 0.215);
+const COPPER = vec3f(0.60, 0.335, 0.215);
 fn bolt(p: vec2f, r: f32, under: vec3f) -> vec3f {
   let d = length(p) - r;
   let n = p / max(length(p), 0.001);
@@ -73,7 +80,21 @@ fn coil_state(x: f32, coil: i32) -> vec4f {
   let at = clamp((COIL.y - x) / (COIL.y - COIL.x) * PIECES - 0.5, 0.0, PIECES - 1.0);
   let k = min(i32(at), i32(PIECES) - 2);
   let first = k + coil * i32(PIECES);
-  return mix(view.cells[first], view.cells[first + 1], at - f32(k));
+  var state = mix(view.cells[first], view.cells[first + 1], at - f32(k));
+  // Towards its ends it comes to what is in the pipes.
+  let ends = select(vec2f(view.flash, view.suction), vec2f(view.supply, view.discharge), coil == 0);
+  let half = 0.5 * (COIL.y - COIL.x) / PIECES;
+  state.x = mix(ends.x, state.x, clamp((x - COIL.x) / half, 0.0, 1.0));
+  state.x = mix(ends.y, state.x, clamp((COIL.y - x) / half, 0.0, 1.0));
+  return state;
+}
+/** What has passed the coil here: its °C, and the kW that all the cells on the left have taken in. */
+fn passed_at(x: f32, coil: i32) -> vec2f {
+  let at = clamp((COIL.y - x) / (COIL.y - COIL.x) * PIECES, 0.0, PIECES);
+  let k = min(i32(at), i32(PIECES) - 1);
+  let here = view.passed[k + coil * i32(PIECES)];
+  // A cell's right edge has what passed it; its left one what came to it.
+  return mix(here.xy, here.zw, at - f32(k));
 }
 fn level_at(x: f32, coil: i32) -> f32 {
   let at = clamp((x - COIL.x) / (COIL.y - COIL.x) * f32(COLUMNS) - 0.5, 0.0, f32(COLUMNS) - 1.0);
@@ -83,7 +104,7 @@ fn level_at(x: f32, coil: i32) -> f32 {
 }
 /** How far out of the pipes' middle line on one side of the loop. */
 fn loop_edge(p: vec2f, left: bool) -> f32 {
-  return box(p - vec2f(select(PORT - 400.0, VALVE.x + 400.0, left), 500.0), vec2f(400.0, COLD - 500.0), PIPE.z);
+  return box(p - vec2f(select(PORT - 400.0, VALVE.x + 400.0, left), MIDDLE), vec2f(400.0, COLD - MIDDLE), PIPE.z);
 }
 
 struct Sheet { @builtin(position) at: vec4f, @location(0) p: vec2f, }
@@ -94,23 +115,19 @@ struct Sheet { @builtin(position) at: vec4f, @location(0) p: vec2f, }
   return Sheet(vec4f(uv * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0),
     vec2f(away.x * view.down.y - away.y * view.down.x, away.y * view.across.x - away.x * view.across.y) / area);
 }
-/** A dark wall, a little warm above and cold below. */
+/** The room: a wall with light from the upper left, the floor, and the shadow of the machine on it. */
 @fragment fn sheet_fragment(s: Sheet) -> @location(0) vec4f {
   let p = s.p;
-  let away = (p - vec2f(800.0, 500.0)) / vec2f(1500.0, 950.0);
-  var c = mix(vec3f(0.115, 0.14, 0.175), vec3f(0.045, 0.06, 0.085), smoothstep(0.1, 1.0, length(away)));
-  let side = vec2f((p.x - 785.0) / 900.0, 0.0);
-  let warm = exp(-dot(side, side) * 2.0 - square((p.y - 110.0) / 190.0));
-  let cold = exp(-dot(side, side) * 2.0 - square((p.y - 890.0) / 190.0));
-  c += warm * vec3f(0.13, 0.055, 0.01) + cold * vec3f(0.0, 0.045, 0.115);
+  let low = p.y - GROUND;
+  var c = mix(vec3f(0.086, 0.141, 0.180), vec3f(0.160, 0.250, 0.310), smoothstep(-200.0, GROUND, p.y));
+  c += vec3f(0.095, 0.115, 0.120) * exp(-square(length((p - vec2f(560.0, 260.0)) / vec2f(900.0, 560.0))));
+  if (low > 0.0) {
+    c = mix(vec3f(0.235, 0.300, 0.340), vec3f(0.090, 0.140, 0.170), smoothstep(0.0, 260.0, low));
+    let q = (p - vec2f(0.5 * (CASE.x + CASE.y) + 20.0, GROUND + 10.0)) / vec2f(0.5 * (CASE.y - CASE.x) + 60.0, 26.0);
+    c *= 1.0 - 0.72 * exp(-dot(q, q) * dot(q, q));
+  }
+  c *= 1.0 - 0.35 * exp(-square(low / 5.0));
   c += (hash(s.at.xy) - 0.5) * 0.012;
-  // The shadow the machine throws on it.
-  let q = p - vec2f(8.0, 20.0);
-  let coils = min(box(q - vec2f(785.0, WARM), vec2f(556.0, 104.0), 20.0), box(q - vec2f(785.0, COLD), vec2f(556.0, 104.0), 20.0));
-  let round = min(length(q - COMPRESSOR) - 134.0, box(q - VALVE, vec2f(64.0, 64.0), 14.0));
-  let tubes = min(abs(box(q - vec2f(VALVE.x + 400.0, 500.0), vec2f(400.0, COLD - 500.0), 46.0)) - 28.0 + 1000.0 * step(COIL.x, q.x),
-    abs(box(q - vec2f(PORT - 400.0, 500.0), vec2f(400.0, COLD - 500.0), 46.0)) - 28.0 + 1000.0 * step(q.x, COIL.y));
-  c *= 1.0 - 0.5 * smoothstep(26.0, -22.0, min(min(coils, round), tubes));
   return vec4f(light_of(c), 1.0);
 }
 
@@ -121,31 +138,325 @@ fn quad(k: u32, low: vec2f, high: vec2f, which: u32) -> Part {
   return Part(placed(p), p, which);
 }
 
+const LIGHT = vec2f(-0.45, -0.89);
+/** Bright sheet metal, the light on it falling off to the lower right. */
+fn enamel(p: vec2f) -> vec3f {
+  let far = clamp(dot(p - vec2f(CASE.x, CASE.z), vec2f(0.0006, 0.0006)), 0.0, 1.0);
+  return mix(vec3f(1.25, 1.31, 1.34), vec3f(0.66, 0.74, 0.79), far);
+}
+/** How far the shadow of a thing reaches here, `d` being the distance to it, moved to where its shadow falls. */
+fn shade(d: f32) -> f32 { return 1.0 - 0.5 * smoothstep(20.0, -14.0, d); }
+@vertex fn casing_vertex(@builtin(vertex_index) k: u32) -> Part {
+  return quad(k, vec2f(CASE.x - 2.0, CASE.z - 2.0), vec2f(CASE.y + 2.0, GROUND + 4.0), 0u);
+}
+/** The casing, cut open: its shell, the back wall with its slits, the shelf that parts warm and cold, its feet. */
+@fragment fn casing_fragment(s: Part) -> @location(0) vec4f {
+  let middle = vec2f(0.5 * (CASE.x + CASE.y), 0.5 * (CASE.z + CASE.w));
+  let half = vec2f(0.5 * (CASE.y - CASE.x), 0.5 * (CASE.w - CASE.z));
+  let p = s.p - middle;
+  let outer = box(p, half, 26.0);
+  if (outer > 0.5) {
+    // Its feet.
+    let q = vec2f(abs(p.x) - half.x + 150.0, s.p.y);
+    let leg = max(abs(q.x) - 32.0, CASE.w - q.y - 4.0);
+    let sole = box(q - vec2f(0.0, GROUND - 7.0), vec2f(41.0, 8.0), 4.0);
+    var c = mix(vec3f(0.50, 0.56, 0.60), vec3f(0.20, 0.25, 0.29), smoothstep(-32.0, 32.0, q.x)) * (0.45 + 0.55 * smoothstep(CASE.w, CASE.w + 26.0, s.p.y));
+    c = mix(c, vec3f(0.055, 0.080, 0.100), within(sole));
+    return over(c, max(within(max(leg, s.p.y - GROUND + 8.0)), within(sole)));
+  }
+  let inner = box(p, half - SHELL, 14.0);
+  // The back wall, warm above the shelf and cold below it.
+  let down = smoothstep(CASE.z, CASE.w, s.p.y);
+  let below = smoothstep(SHELF - 1.0, SHELF + 1.0, s.p.y);
+  var c = mix(vec3f(0.250, 0.345, 0.405), vec3f(0.150, 0.225, 0.270), clamp(down * 0.8 + 0.25 * (p.x / half.x), 0.0, 1.0));
+  c = mix(c, vec3f(0.135, 0.255, 0.355), 0.75 * below);
+  // Slits that the air comes in through.
+  let row = select(s.p.y - 311.0, s.p.y - 619.0, below > 0.5);
+  if (abs(row) < 14.0 && s.p.x > COIL.x + 12.0 && s.p.x < COIL.y - 12.0 && (below > 0.5 || view.water < 0.5)) {
+    let slit = vec2f((fract((s.p.x - COIL.x) / 50.0) - 0.5) * 50.0, abs(row) - 6.5);
+    let d = box(slit, vec2f(20.0, 3.5), 3.0);
+    c = mix(c, vec3f(0.045, 0.090, 0.120), within(d));
+    c += 0.16 * within(abs(slit.y * sign(row) - 4.6) - 0.7) * step(abs(slit.x), 18.0);
+  }
+  // Shadows of what stands before it, down to the right.
+  let q = s.p - vec2f(9.0, 15.0);
+  let across = vec2f(0.5 * (COIL.x + COIL.y), 0.5 * (COIL.y - COIL.x) + 20.0);
+  let upper = box(q - vec2f(across.x, WARM), vec2f(across.y, select(HALF + WALL + FIN, WATER.y, view.water > 0.5)), 12.0);
+  let lower = box(q - vec2f(across.x, COLD), vec2f(across.y, HALF + WALL + FIN), 6.0);
+  let round = min(length(q - COMPRESSOR) - HOUSING * COMPRESSOR_SCALE, box(q - VALVE, vec2f(40.0, 40.0), 8.0));
+  let tubes = min(abs(loop_edge(q, true)) - 30.0 + 1000.0 * step(COIL.x, q.x), abs(loop_edge(q, false)) - 30.0 + 1000.0 * step(q.x, COIL.y));
+  c *= shade(min(min(min(upper, lower), round), tubes));
+  c *= 0.62 + 0.38 * smoothstep(0.0, 26.0, -inner - 10.0 * dot(normalize(p + 0.01), LIGHT));
+  // The shelf.
+  let shelf = abs(s.p.y - SHELF) - 6.0;
+  c = mix(c, c * 0.55, smoothstep(20.0, 0.0, s.p.y - SHELF - 6.0) * step(SHELF, s.p.y));
+  c = mix(c, mix(vec3f(0.80, 0.85, 0.87), vec3f(0.27, 0.33, 0.37), smoothstep(-6.0, 5.0, s.p.y - SHELF)), within(shelf));
+  // Openings of the fans, through the shell.
+  let up = s.p.y < SHELF;
+  let edge = select(s.p.y - CASE.w, CASE.z - s.p.y, up);
+  var hole = 1000.0;
+  if (edge > -52.0 && (!up || view.water < 0.5)) {
+    for (var k = 0; k < 3; k++) { hole = min(hole, abs(s.p.x - FANS[k]) - 146.0); }
+  }
+  let shell = enamel(s.p) * (1.0 - 0.25 * smoothstep(-5.0, 0.0, inner)) + 0.10 * within(abs(outer + 2.0) - 1.0);
+  c = mix(shell, c, within(inner));
+  c = mix(c, vec3f(0.050, 0.095, 0.125), within(max(hole, -edge - 50.0)));
+  return over(c, within(outer));
+}
+
+struct Stream { @builtin(position) at: vec4f, @location(0) p: vec2f, @location(1) @interpolate(flat) which: u32, }
+@vertex fn heat_vertex(@builtin(vertex_index) k: u32, @builtin(instance_index) i: u32) -> Stream {
+  let deep = 26.0;
+  var low = vec2f(COIL.x - 20.0, WARM + 60.0);
+  var high = vec2f(HEAT_LANE.x + 70.0, COMPRESSOR.y - 60.0);
+  if (i == 0u) { low = vec2f(COIL.x - 20.0, COMPRESSOR.y + 60.0); high = vec2f(HEAT_LANE.x + 70.0, COLD - HALF + deep); }
+  if (i == 2u) { low = vec2f(PIPES.y - 60.0, PIPES.z - 90.0); high = vec2f(OUTLET + 40.0, PIPES.z + 90.0); }
+  if (i == 3u) { low = vec2f(COMPRESSOR.x, COMPRESSOR.y - 40.0); high = vec2f(OUTLET + 20.0, COMPRESSOR.y + 40.0); }
+  let part = quad(k, low, high, i);
+  return Stream(part.at, part.p, i);
+}
+/** The distance to a stream's middle line and how far along it: level at `y` up to the bend, then up or down at the compressor. */
+fn lane(p: vec2f, y: f32, up: f32) -> vec2f {
+  let r = HEAT_LANE.y;
+  let turn = vec2f(HEAT_LANE.x - r, y - up * r);
+  let q = p - turn;
+  if (q.x < 0.0) { return vec2f(up * q.y - r, q.x); }
+  if (up * q.y < 0.0) { return vec2f(q.x - r, 1.5708 * r - up * q.y); }
+  return vec2f(length(q) - r, r * atan2(q.x, up * q.y));
+}
+const HOT = vec3f(1.0, 0.36, 0.72);
+const CURRENT = vec3f(1.0, 0.84, 0.16);
+/**
+ * Heat, which is no stuff: light with soft edges, as wide as it is much. It gathers in the cold side's fins, takes up
+ * what the electricity adds in the compressor, and goes into the water or the air above.
+ */
+@fragment fn heat_fragment(s: Stream) -> @location(0) vec4f {
+  let into = max(view.kilowatts.x, 0.0) * HEAT_LANE.z;
+  let drive = max(view.kilowatts.y, 0.0) * HEAT_LANE.z;
+  let out = max(view.kilowatts.z, 0.0) * HEAT_LANE.z;
+  var off = 0.0; // across, 0 in the middle to 1 at the edge
+  var wide = 0.0;
+  var along = 0.0;
+  var there = 1.0;
+  var yellow = 0.0;
+  if (s.which == 0u) {
+    let base = COLD - HALF - WALL + 4.0;
+    let gathered = clamp(passed_at(min(s.p.x, COIL.y), 1).y, 0.0, 40.0) * HEAT_LANE.z;
+    wide = select(into, min(gathered, into), s.p.x < COIL.y);
+    let at = lane(s.p, base - 0.5 * into, 1.0);
+    // In the fins it lies on the pipe's wall.
+    let d = select(at.x, base - 0.5 * wide - s.p.y, s.p.x < COIL.y);
+    off = abs(d) / max(0.5 * wide, 0.5);
+    along = s.p.x + max(at.y, 0.0);
+    there = smoothstep(COMPRESSOR.y + 76.0, COMPRESSOR.y + 100.0, s.p.y);
+  } else if (s.which == 1u) {
+    let top = WARM + select(HALF + WALL + FIN, WATER.y, view.water > 0.5) - 6.0;
+    let left_in = clamp(passed_at(min(s.p.x, COIL.y), 0).y, -40.0, 0.0) * -HEAT_LANE.z;
+    wide = select(out, clamp(left_in, 0.0, max(out, into + drive)), s.p.x < COIL.y);
+    let at = lane(s.p, top + 0.5 * out, -1.0);
+    // Downwards from its middle.
+    let d = select(-at.x, s.p.y - top - 0.5 * wide, s.p.x < COIL.y);
+    off = abs(d) / max(0.5 * wide, 0.5);
+    along = s.p.x - max(at.y, 0.0);
+    there = smoothstep(COMPRESSOR.y - 76.0, COMPRESSOR.y - 100.0, s.p.y);
+    // What came as electricity runs along the outer side and turns to heat like the rest.
+    let share = drive / max(into + drive, 0.1);
+    yellow = smoothstep(share + 0.10, share - 0.10, 0.5 + d / max(wide, 1.0)) * smoothstep(COIL.y - 520.0, COIL.y + 20.0, s.p.x);
+  } else if (s.which == 2u) {
+    if (view.water < 0.5) { discard; }
+    // Round the pipe, half of it on each side.
+    wide = out;
+    off = max(abs(s.p.y - PIPES.z) - PIPES.w - 7.0, 0.0) / max(0.5 * out, 0.5);
+    along = s.p.x;
+    there = smoothstep(PIPES.y + 20.0, PIPES.y + 150.0, s.p.x) * smoothstep(OUTLET + 24.0, OUTLET - 240.0, s.p.x) * step(PIPES.w, abs(s.p.y - PIPES.z)) * 0.8;
+  } else {
+    wide = max(view.kilowatts.w, 0.0) * HEAT_LANE.z;
+    off = abs(s.p.y - COMPRESSOR.y) / max(0.5 * wide, 0.5);
+    let beat = 0.5 + 0.5 * cos((s.p.x + 2.0 * view.run.z) * 0.12);
+    let line = smoothstep(1.0 + pixel() / max(wide, 1.0), 1.0 - pixel() / max(wide, 1.0), off);
+    let glow = exp(-square((abs(s.p.y - COMPRESSOR.y) - 0.5 * wide) / 9.0)) * 0.35;
+    let ends = smoothstep(OUTLET + 18.0, OUTLET - 20.0, s.p.x) * step(0.3, wide);
+    return over(mix(CURRENT, vec3f(1.0), 0.35 * beat), max(line * (0.72 + 0.28 * beat), glow) * ends);
+  }
+  if (wide < 0.4) { discard; }
+  // Slow swells of light, no streaks: what comes is always the same.
+  let swell = noise(vec2f((along - view.run.z) * 0.013, s.p.y * 0.012)) * 0.6 + 0.4 * noise(vec2f((along - 1.4 * view.run.z) * 0.031, 7.0));
+  let body = select(exp(-1.1 * square(square(off))), exp(-2.4 * off * off), s.which == 2u);
+  let core = exp(-3.2 * off * off);
+  let hue = mix(HOT, CURRENT, yellow);
+  let c = mix(hue, vec3f(1.0, 0.93, 0.95), 0.42 * core * (0.55 + 0.6 * swell));
+  return over(c, there * body * (0.40 + 0.38 * swell + 0.25 * yellow) * smoothstep(0.4, 5.0, wide));
+}
+
+/** Air: short pieces of its way, each as cold as it is there. */
+struct Breath { @builtin(position) at: vec4f, @location(0) q: vec2f, @location(1) @interpolate(flat) hue: vec3f, @location(2) @interpolate(flat) seen: f32, }
+/** The way through the cold side: in at the slits, between the fins, through a fan, and out along the ground. */
+fn air_way(from_x: f32, far: f32, y: f32) -> vec2f {
+  var fan = FANS[0];
+  for (var k = 1; k < 3; k++) { if (abs(FANS[k] - from_x) < abs(fan - from_x)) { fan = FANS[k]; } }
+  let narrow = fan + (from_x - fan) * 0.78;
+  let x = mix(from_x, narrow, smoothstep(828.0, 880.0, y));
+  let spread = clamp((y - CASE.w + 4.0) / 42.0, 0.0, 1.0);
+  return vec2f(x + far * spread * spread, min(y, GROUND - 6.0));
+}
+@vertex fn air_vertex(@builtin(vertex_index) k: u32, @builtin(instance_index) i: u32) -> Breath {
+  let upper = i >= AIRS;
+  let n = f32(i % AIRS);
+  let a = hash(vec2f(n, 3.1)); let b = hash(vec2f(n, 7.7)); let c = hash(vec2f(n, 13.3));
+  let begin = 610.0; let end = GROUND + 6.0;
+  let long = 18.0 + 26.0 * c;
+  let y = begin + fract(b + view.run.y / (end - begin) * (0.85 + 0.3 * c)) * (end - begin);
+  let from_x = mix(COIL.x + 14.0, COIL.y - 14.0, a);
+  let far = select(1.0, -1.0, from_x < 0.5 * (COIL.x + COIL.y)) * (120.0 + 480.0 * hash(vec2f(n, 21.0)));
+  var head = air_way(from_x, far, y);
+  var tail = air_way(from_x, far, max(begin, y - long * select(1.0, 0.45, y > CASE.w)));
+  let through = clamp((y - 665.0) / 150.0, 0.0, 1.0);
+  var celsius = mix(view.spare.x, passed_at(from_x, 1).x, through);
+  if (upper) {
+    // The same way upside down, past the warm side.
+    let flip = 620.0 + 310.0;
+    head = vec2f(head.x, flip - head.y); tail = vec2f(tail.x, flip - tail.y);
+    celsius = mix(view.spare.y, passed_at(from_x, 0).x, through);
+  }
+  let d = head - tail;
+  let size = max(length(d), 0.01);
+  let way = d / size;
+  let q = corner(k);
+  let wide = 3.6;
+  let at = tail + way * q.x * size + vec2f(-way.y, way.x) * (q.y - 0.5) * wide;
+  let seen = smoothstep(begin, begin + 40.0, y) * smoothstep(end, end - 26.0, y) * 0.85 * select(1.0, 1.0 - view.water, upper);
+  var out = Breath(placed(at), vec2f(q.x, q.y - 0.5), mix(heat_colour(celsius) * 1.25, vec3f(1.2), 0.28), seen);
+  if (seen <= 0.0) { out.at = vec4f(2.0, 2.0, 0.0, 1.0); }
+  return out;
+}
+@fragment fn air_fragment(s: Breath) -> @location(0) vec4f {
+  return over(s.hue, s.seen * s.q.x * s.q.x * (1.0 - 1.4 * abs(s.q.y)));
+}
+
+@vertex fn fan_vertex(@builtin(vertex_index) k: u32, @builtin(instance_index) i: u32) -> Part {
+  let upper = i > 2u;
+  if (upper && view.water > 0.5) { return Part(vec4f(2.0, 2.0, 0.0, 1.0), vec2f(0.0), 0u); }
+  let at = vec2f(FANS[i % 3u], select(CASE.w - 27.0, CASE.z + 27.0, upper));
+  var part = quad(k, at - vec2f(152.0, 29.0), at + vec2f(152.0, 29.0), i);
+  part.p -= at;
+  return part;
+}
+/** A fan seen from its side: two blades that turn, their hub and their ring. */
+@fragment fn fan_fragment(s: Part) -> @location(0) vec4f {
+  let p = s.p;
+  let turn = ROUND * view.fans + f32(s.which);
+  var c = vec3f(0.0);
+  var a = 0.0;
+  for (var k = 0; k < 3; k++) {
+    let angle = turn + f32(k) * ROUND / 3.0;
+    let reach = 128.0 * cos(angle);
+    let front = sin(angle) > 0.0;
+    let t = p.x / select(min(reach, -1.0), max(reach, 1.0), reach > 0.0);
+    let thick = 3.0 + 5.0 * abs(sin(angle)) * smoothstep(0.0, 0.5, t);
+    let blade = max(abs(p.y + 5.0 * t * sin(angle)) - thick, max(t - 1.0, -t) * abs(reach));
+    let lit = select(0.55, 1.15, front) * (0.75 + 0.35 * smoothstep(thick, -thick, p.y));
+    c = mix(c, vec3f(0.86, 0.91, 0.94) * lit, within(blade));
+    a = max(a, within(blade));
+  }
+  let hub = box(p, vec2f(19.0, 16.0), 6.0);
+  c = mix(c, metal(vec3f(0.44, 0.50, 0.54), hub, vec2f(sign(p.x), 0.0), 16.0, p), within(hub));
+  a = max(a, within(hub));
+  let ring = box(vec2f(abs(p.x) - 146.0, p.y), vec2f(4.5, 28.0), 2.0);
+  c = mix(c, vec3f(0.47, 0.54, 0.58) * select(0.65, 1.1, p.x < 0.0), within(ring));
+  a = max(a, within(ring));
+  return over(c, a);
+}
+
+fn water_of(celsius: f32) -> vec3f { return heat_colour(celsius) * 0.94; }
+/** Streaks that run with the water. */
+fn water_light(along: f32, across: f32, seed: f32) -> f32 {
+  let row = floor(across / 4.5);
+  let r = hash(vec2f(row, seed));
+  let long = 90.0 + 120.0 * r;
+  let at = (along - view.run.x * (0.8 + 0.4 * hash(vec2f(row, seed + 5.0)))) / long + 7.0 * r;
+  let some = step(0.45, hash(vec2f(floor(at), row + seed)));
+  let t = fract(at);
+  let y = (fract(across / 4.5) - 0.5) * 4.5;
+  return some * smoothstep(0.35, 0.8, t) * smoothstep(1.0, 0.94, t) * exp(-square(y / 0.9));
+}
+@vertex fn water_vertex(@builtin(vertex_index) k: u32, @builtin(instance_index) i: u32) -> Part {
+  if (view.water < 0.5) { return Part(vec4f(2.0, 2.0, 0.0, 1.0), vec2f(0.0), 0u); }
+  let high = vec2f(select(OUTLET, PIPES.x + 26.0, i == 0u), WARM - WATER.x + 8.0);
+  return quad(k, vec2f(select(PIPES.y - 26.0, 20.0, i == 0u), PIPES.z - 44.0), high, i);
+}
+/** The water's two pipes, cut open, and the pump in the first. */
+@fragment fn water_fragment(s: Part) -> @location(0) vec4f {
+  let first = s.which == 0u;
+  let bend = 26.0;
+  let x = select(PIPES.y, PIPES.x, first);
+  // Level to the bend, then up or down between the pipe and the shell.
+  let side = select(1.0, -1.0, first);
+  let q = vec2f((s.p.x - x) * side - bend, bend - (s.p.y - PIPES.z));
+  var d = 0.0; var along = 0.0; var n = vec2f(0.0, -1.0);
+  if (q.x > 0.0) { d = q.y - bend; along = q.x; n = vec2f(0.0, -1.0); }
+  else if (q.y < 0.0) { d = -q.x - bend; along = q.y - 1.5708 * bend; n = vec2f(-side, 0.0); }
+  else { d = length(q) - bend; along = -bend * atan2(-q.x, q.y); n = vec2f(q.x * side, -q.y) / max(length(q), 0.1); }
+  let celsius = select(view.passed[0].x, view.passed[i32(PIECES) - 1].z, first);
+  let outer = abs(d) - PIPES.w - 7.0;
+  var c = metal(vec3f(0.42, 0.48, 0.52), outer, n * sign(d), 6.0, s.p.yx);
+  let t = d / PIPES.w;
+  var stuff = water_of(celsius) * (1.0 - 0.38 * t * t * t * t) + 0.12 * exp(-square((t * dot(n, LIGHT) - 0.5) / 0.2));
+  stuff += 0.55 * water_light(along * side, d + 40.0, 3.0);
+  let inside = within(abs(d) - PIPES.w);
+  c = mix(c, stuff, inside);
+  c *= 1.0 - 0.45 * within(abs(abs(d) - PIPES.w) - 0.9);
+  var a = within(outer);
+  if (first) {
+    let p = s.p - vec2f(PUMP, PIPES.z);
+    let r = length(p);
+    let body = r - 37.0;
+    if (body < 1.0) {
+      c = mix(c, metal(vec3f(0.52, 0.58, 0.62), body, p / max(r, 0.1), 9.0, p * 3.0), within(body));
+      let room = r - 28.0;
+      var wheel = water_of(celsius) * (0.62 + 0.25 * r / 28.0);
+      let angle = atan2(p.y, p.x) - ROUND * view.run.w - 1.1 * log(max(r, 3.0) / 8.0);
+      let step_of = ROUND / 6.0;
+      let blade = abs((fract(angle / step_of) - 0.5) * step_of * r) - 2.4;
+      wheel = mix(wheel, vec3f(0.92, 0.95, 0.96), within(max(blade, r - 25.0)));
+      wheel = mix(wheel, metal(vec3f(0.60, 0.65, 0.69), r - 8.0, p / max(r, 0.1), 5.0, p * 4.0), within(r - 8.0));
+      c = mix(c, wheel, within(room));
+      c *= 1.0 - 0.45 * within(abs(room) - 0.9);
+      a = max(a, within(body));
+    }
+  }
+  return over(c, a);
+}
+
 @vertex fn pipe_vertex(@builtin(vertex_index) k: u32, @builtin(instance_index) i: u32) -> Part {
   return quad(k, vec2f(select(COIL.y - 4.0, VALVE.x - 50.0, i == 0u), WARM - 50.0), vec2f(select(PORT + 50.0, COIL.x + 4.0, i == 0u), COLD + 50.0), i);
 }
 @fragment fn pipe_fragment(s: Part) -> @location(0) vec4f {
   let left = s.which == 0u;
-  let middle = vec2f(select(PORT - 400.0, VALVE.x + 400.0, left), 500.0);
-  let round = vec2f(400.0, COLD - 500.0);
+  let middle = vec2f(select(PORT - 400.0, VALVE.x + 400.0, left), MIDDLE);
+  let round = vec2f(400.0, COLD - MIDDLE);
   let q = s.p - middle;
   let d = box(q, round, PIPE.z);
   // Which way out of the bend is, for its light.
   let e = 0.5;
   let n = normalize(vec2f(box(q + vec2f(e, 0.0), round, PIPE.z) - d, box(q + vec2f(0.0, e), round, PIPE.z) - d) + 1e-5);
-  let upper = s.p.y < 500.0;
+  let upper = s.p.y < VALVE.y;
   let half = select(PIPE.y, PIPE.x, upper);
   let away = abs(d);
-  let collar = min(abs(s.p.y - 345.0), abs(s.p.y - 655.0)) - 11.0;
-  let outer = half + 10.0 + select(0.0, 6.0, collar < 0.0);
+  let outer = half + 8.0;
   let cover = within(away - outer);
-  var c = metal(STEEL, away - outer, n * sign(d), 9.0, s.p.yx);
-  if (collar < 0.0) { c = c * 1.15 - 0.10 * within(abs(collar + 11.0) - 1.0); }
+  var c = metal(COPPER, away - outer, n * sign(d), 7.0, s.p.yx);
   // Inside: what streams there.
   let inside = within(away - half);
   let celsius = select(select(view.suction, view.discharge, upper), select(view.flash, view.supply, upper), left);
   let fill = select(select(view.fill.w, view.fill.x, upper), select(view.fill.z, view.fill.y, upper), left);
   var stuff = mix(gas_of(celsius), liquid_of(celsius), fill);
+  if (left && !upper) {
+    // The liquid's surface in the coil runs on into the pipe that feeds it.
+    let level = s.p.y - (COLD + HALF - level_at(COIL.x, 1));
+    let near = smoothstep(VALVE.x + 20.0, COIL.x - 8.0, s.p.x);
+    stuff = mix(stuff, mix(gas_of(celsius), liquid_of(celsius), within(-level)), near);
+    stuff = mix(stuff, vec3f(0.85, 0.95, 1.0), 0.6 * near * within(abs(level) - 1.2));
+  }
   let t = d / half;
   stuff *= 1.0 - 0.55 * t * t * t * t;
   stuff += 0.16 * exp(-square((dot(n, vec2f(-0.6, -0.8)) * t - 0.55) / 0.16));
@@ -156,42 +467,70 @@ fn quad(k: u32, low: vec2f, high: vec2f, which: u32) -> Part {
 
 @vertex fn coil_vertex(@builtin(vertex_index) k: u32, @builtin(instance_index) i: u32) -> Part {
   let y = select(COLD, WARM, i == 0u);
-  return quad(k, vec2f(COIL.x - 34.0, y - 116.0), vec2f(COIL.y + 34.0, y + 116.0), i);
+  return quad(k, vec2f(COIL.x - 30.0, y - 100.0), vec2f(COIL.y + 30.0, y + 100.0), i);
 }
-@fragment fn coil_fragment(s: Part) -> @location(0) vec4f {
+/** Fins, which carry the heat between the air and the pipe. */
+@fragment fn fin_fragment(s: Part) -> @location(0) vec4f {
   let cold = s.which == 1u;
+  if (!cold && view.water > 0.5) { discard; }
   let p = s.p - vec2f(0.5 * (COIL.x + COIL.y), select(WARM, COLD, cold));
+  if (abs(p.y) < HALF) { discard; }
   let state = coil_state(s.p.x, i32(s.which));
   let long = 0.5 * (COIL.y - COIL.x);
   var c = vec3f(0.0);
   var a = 0.0;
-  // Fins, which carry the heat between the air and the pipe.
-  let spacing = 21.0;
+  let spacing = 14.0;
   let f = (fract(p.x / spacing) - 0.5) * spacing;
-  let fin = box(vec2f(f, abs(p.y) - HALF - WALL - 0.5 * FIN + 6.0), vec2f(4.0, 0.5 * FIN + 6.0), 2.0);
-  if (abs(p.x) < long - 17.0) {
+  let fin = box(vec2f(f, abs(p.y) - HALF - WALL - 0.5 * FIN + 6.0), vec2f(2.6, 0.5 * FIN + 6.0), 1.0);
+  if (abs(p.x) < long - 6.0) {
     a = within(fin);
-    c = STEEL * (0.62 + 0.55 * smoothstep(4.0, -4.0, f));
+    c = vec3f(0.60, 0.67, 0.71) * (0.62 + 0.55 * smoothstep(2.6, -2.6, f));
     let warmth = clamp(abs(state.z) * 5.0, 0.0, 1.0);
-    c = mix(c, heat_colour(state.w) * (0.55 + 0.3 * smoothstep(4.0, -4.0, f)), 0.42 * warmth);
-    // Frost where the metal is below 0 °C.
-    let frost = select(0.0, smoothstep(0.0, -7.0, state.w), cold);
-    c = mix(c, vec3f(0.80, 0.90, 0.97) * (0.72 + 0.4 * noise(s.p * 0.35)), frost * smoothstep(0.25, 0.7, noise(s.p * 0.16) + 0.35 * frost));
+    c = mix(c, heat_colour(state.w) * (0.55 + 0.3 * smoothstep(2.6, -2.6, f)), 0.30 * warmth);
     c *= 0.72 + 0.28 * smoothstep(0.0, FIN, abs(p.y) - HALF - WALL);
   }
+  return over(c, a);
+}
+@fragment fn coil_fragment(s: Part) -> @location(0) vec4f {
+  let p = s.p - vec2f(0.5 * (COIL.x + COIL.y), select(WARM, COLD, s.which == 1u));
+  let state = coil_state(s.p.x, i32(s.which));
+  let long = 0.5 * (COIL.y - COIL.x);
+  var c = vec3f(0.0);
+  var a = 0.0;
+  if (s.which == 0u && view.water > 0.5) {
+    // The water's channel round it, in a shell of steel.
+    let shell = box(p, vec2f(long + 20.0, WATER.y), 14.0);
+    let n = vec2f(0.0, sign(p.y));
+    c = metal(vec3f(0.44, 0.50, 0.54), shell, n, 10.0, s.p);
+    a = within(shell);
+    let channel = box(p, vec2f(long, WATER.x), 6.0);
+    if (channel < 1.0 && abs(p.y) > HALF) {
+      let t = (abs(p.y) - HALF - WALL) / (WATER.x - HALF - WALL);
+      var wet = water_of(passed_at(s.p.x, 0).x) * (0.80 + 0.26 * smoothstep(0.0, 0.3, t) - 0.30 * smoothstep(0.6, 1.0, t));
+      wet += 0.55 * water_light(s.p.x, p.y + 200.0, 1.0) * smoothstep(0.02, 0.15, t) * smoothstep(1.0, 0.9, t);
+      c = mix(c, wet, within(channel));
+      // Where the pipes come in and go out there is no wall.
+      c *= 1.0 - 0.5 * within(abs(channel) - 1.0);
+    }
+    let mouth = min(abs(s.p.x - PIPES.x), abs(s.p.x - PIPES.y)) - PIPES.w;
+    if (p.y < -WATER.x + 4.0) {
+      c = mix(c, water_of(passed_at(s.p.x, 0).x), within(mouth));
+      c *= 1.0 - 0.45 * within(abs(mouth) - 0.9) * step(p.y, -WATER.x);
+    }
+  }
   // The pipe's wall.
-  let outer = box(p, vec2f(long + 10.0, HALF + WALL), 18.0);
+  let outer = box(p, vec2f(long + 10.0, HALF + WALL), 10.0);
   let wall_n = normalize(vec2f(select(0.0, sign(p.x), abs(p.x) > long - 6.0), sign(p.y)));
-  let wall = metal(STEEL * 1.05, outer, wall_n, 10.0, s.p);
+  let wall = metal(COPPER, outer, wall_n, 7.0, s.p);
   c = mix(c, wall, within(outer));
   a = max(a, within(outer));
-  let inner = box(p, vec2f(long, HALF), 10.0);
+  let inner = box(p, vec2f(long, HALF), 5.0);
   if (inner < 1.0) {
     let height = level_at(s.p.x, i32(s.which));
     let t = p.y / HALF;
     var stuff = gas_of(state.x) * (1.12 - 0.5 * t * t);
     let depth = p.y - HALF + height;
-    var liquid = liquid_of(state.x) * (0.94 - 0.42 * smoothstep(0.0, 90.0, depth));
+    var liquid = liquid_of(state.x) * (0.94 - 0.42 * smoothstep(0.0, 1.5 * HALF, depth));
     liquid += 0.10 * exp(-max(depth, 0.0) / 7.0);
     // Light from above, which its waves gather and spread.
     let spot = s.p.x + 0.35 * depth;
@@ -211,25 +550,31 @@ fn quad(k: u32, low: vec2f, high: vec2f, which: u32) -> Part {
 @fragment fn glass_fragment(s: Part) -> @location(0) vec4f {
   let p = s.p - vec2f(0.5 * (COIL.x + COIL.y), select(WARM, COLD, s.which == 1u));
   let long = 0.5 * (COIL.y - COIL.x);
-  let ends = vec2f(abs(p.x) - long - 9.0, p.y);
-  let flange = box(ends, vec2f(15.0, HALF + WALL + 14.0), 5.0);
+  // The propane's pipe goes in through it.
+  let upper = s.which == 0u;
+  let tall = HALF + WALL + 7.0;
+  let ends = vec2f(abs(p.x) - long - 5.0, p.y);
+  let flange = box(ends, vec2f(9.0, tall), 3.0);
   if (flange < 1.0) {
-    var plate = metal(STEEL * 1.12, flange, normalize(vec2f(sign(p.x) * step(abs(p.y), HALF + WALL + 8.0), sign(p.y) * step(HALF + WALL + 6.0, abs(p.y))) + 1e-4), 5.0, s.p.yx);
-    plate = bolt(vec2f(ends.x, abs(p.y) - HALF - 8.0), 6.5, plate);
-    plate = bolt(vec2f(ends.x, abs(p.y) - 44.0), 6.5, plate);
-    return over(plate, within(flange));
+    let half = select(select(PIPE.y, PIPE.x, upper), select(PIPE.y, PIPE.x, upper), p.x > 0.0);
+    var plate = metal(COPPER * 1.12, flange, normalize(vec2f(sign(p.x) * step(abs(p.y), tall - 6.0), sign(p.y) * step(tall - 6.0, abs(p.y))) + 1e-4), 4.0, s.p.yx);
+    let through = abs(p.y) - half;
+    return over(plate, within(flange) * (1.0 - within(through)));
   }
-  let inner = box(p, vec2f(long - 5.0, HALF - 4.0), 8.0);
+  let inner = box(p, vec2f(long - 3.0, HALF - 3.0), 5.0);
   let t = p.y / HALF;
   let shine = 0.15 * exp(-square((t + 0.72) / 0.085)) + 0.05 * smoothstep(-0.2, -0.85, t) + 0.05 * exp(-square((t - 0.86) / 0.06));
   return vec4f(vec3f(1.0), 0.0) * shine * within(inner) * (0.75 + 0.25 * sin(s.p.x * 0.006 + 1.0));
 }
 
 @vertex fn valve_vertex(@builtin(vertex_index) k: u32) -> Part {
-  return quad(k, VALVE - vec2f(146.0, 90.0), VALVE + vec2f(80.0, 90.0), 0u);
+  return quad(k, VALVE - VALVE_SCALE * vec2f(80.0, 90.0), VALVE + VALVE_SCALE * vec2f(146.0, 90.0), 0u);
 }
 @fragment fn valve_fragment(s: Part) -> @location(0) vec4f {
-  let p = s.p - VALVE;
+  measure = VALVE_SCALE;
+  // In its own measure, the wheel to the left; it stands the other way round.
+  let p = (s.p - VALVE) / VALVE_SCALE * vec2f(-1.0, 1.0);
+  let bore = PIPE.xy / VALVE_SCALE;
   let open = sqrt(view.opening);
   var c = vec3f(0.0);
   var a = 0.0;
@@ -261,7 +606,7 @@ fn quad(k: u32, low: vec2f, high: vec2f, which: u32) -> Part {
   c = mix(c, metal(STEEL * 1.12, body, bn, 11.0, s.p), within(body));
   a = max(a, within(body));
   // The channel, its seat from the right and the needle from the left.
-  let half = mix(PIPE.x, PIPE.y, smoothstep(-8.0, 12.0, p.y));
+  let half = mix(bore.x, bore.y, smoothstep(-8.0, 12.0, p.y));
   let throat = smoothstep(17.0, 7.0, abs(p.y));
   let to = mix(half, 12.0, throat);
   let channel = max(max(-half - p.x, p.x - to), abs(p.y) - 79.0);
@@ -283,9 +628,8 @@ fn quad(k: u32, low: vec2f, high: vec2f, which: u32) -> Part {
 }
 
 @vertex fn compressor_vertex(@builtin(vertex_index) k: u32) -> Part {
-  return quad(k, COMPRESSOR - vec2f(HOUSING + 6.0, HOUSING + 6.0), COMPRESSOR + vec2f(HOUSING + 6.0, HOUSING + 6.0), 0u);
+  return quad(k, COMPRESSOR - COMPRESSOR_SCALE * (HOUSING + 6.0), COMPRESSOR + COMPRESSOR_SCALE * (HOUSING + 6.0), 0u);
 }
-const ROUND = 6.2831853;
 /** Gas in a room, brighter the more it is squeezed. */
 fn squeezed_gas(way: f32) -> vec3f {
   let celsius = mix(view.suction, view.discharge, way);
@@ -300,7 +644,7 @@ fn drawn_liquid(stuff: vec3f, y: f32, floor_at: f32, high: f32) -> vec3f {
 }
 /** A pipe behind the machine between its middle and the pipe at its edge, `up` to the outlet or down to the inlet. */
 fn duct_behind(p: vec2f, under: vec3f, up: bool) -> vec3f {
-  let to = vec2f(PORT - COMPRESSOR.x, select(66.0, -66.0, up));
+  let to = vec2f(IN_PORT, select(66.0, -66.0, up));
   let away = length(p - to * clamp(dot(p, to) / dot(to, to), 0.0, 1.0)) - 13.0;
   let hue = heat_colour(select(view.suction, view.discharge, up));
   let c = mix(under, hue, 0.30 * within(away));
@@ -443,7 +787,7 @@ fn turbo_machine(p: vec2f, housing: vec3f) -> vec3f {
   // The housing widens round the wheel to the outlet.
   let turned = fract((LEAVES - angle) / ROUND);
   let wall = r - mix(ROOM.x, ROOM.y, turned);
-  let outlet = max(max(abs(p.x - (PORT - COMPRESSOR.x)) - PIPE.x, p.y + 50.0), r - CHAMBER);
+  let outlet = max(max(abs(p.x - IN_PORT) - PIPE.x / COMPRESSOR_SCALE, p.y + 50.0), r - CHAMBER);
   let inside = min(wall, outlet);
   let way = select(0.5 * square(max(0.0, (r - EYE) / (RIM - EYE))), 0.5 + 0.5 * min(1.0, (r - RIM) / 18.0), r > RIM);
   var stuff = drawn_liquid(squeezed_gas(way), p.y, 96.0, 40.0);
@@ -465,10 +809,11 @@ fn turbo_machine(p: vec2f, housing: vec3f) -> vec3f {
   return mix(housing, mix(edge, stuff, within(inside)), within(r - CHAMBER));
 }
 @fragment fn compressor_fragment(s: Part) -> @location(0) vec4f {
-  let p = s.p - COMPRESSOR;
+  measure = COMPRESSOR_SCALE;
+  let p = (s.p - COMPRESSOR) / COMPRESSOR_SCALE;
   let r = length(p);
   let n = p / max(r, 0.001);
-  let port = PORT - COMPRESSOR.x;
+  let port = IN_PORT;
   let angle = atan2(p.y, p.x);
   let around = select(angle, angle + ROUND, angle < 0.0);
   let d = r - HOUSING;
@@ -481,7 +826,7 @@ fn turbo_machine(p: vec2f, housing: vec3f) -> vec3f {
     if (k != 0 && k != 7) { c = bolt(p - 121.0 * vec2f(cos(at), sin(at)), 6.5, c); }
   }
   // The pipes through the housing.
-  let half = select(PIPE.y, PIPE.x, p.y < 0.0);
+  let half = select(PIPE.y, PIPE.x, p.y < 0.0) / COMPRESSOR_SCALE;
   let through = max(max(abs(p.x - port) - half, CHAMBER - 6.0 - r), 50.0 - abs(p.y));
   let duct_gas = select(mix(gas_of(view.suction), liquid_of(view.suction), view.liquid), gas_of(view.discharge), p.y < 0.0);
   c = mix(c, duct_gas * (1.0 - 0.5 * pow(abs(p.x - port) / half, 4.0)), within(through) * step(0.0, p.x));
@@ -495,36 +840,6 @@ fn turbo_machine(p: vec2f, housing: vec3f) -> vec3f {
   }
   c *= 1.0 - 0.55 * within(abs(chamber) - 1.3) * (1.0 - within(through) * step(0.0, p.x));
   return over(c, a);
-}
-
-struct Rise { @builtin(position) at: vec4f, @location(0) p: vec2f, @location(1) @interpolate(flat) heat: f32, @location(2) @interpolate(flat) coil: u32, @location(3) @interpolate(flat) far: f32, }
-@vertex fn heat_vertex(@builtin(vertex_index) k: u32, @builtin(instance_index) i: u32) -> Rise {
-  let coil = i / u32(PIECES);
-  let state = view.cells[i];
-  let wide = (COIL.y - COIL.x) / PIECES;
-  let x = COIL.y - (f32(i % u32(PIECES)) + 0.5) * wide;
-  let low = select(COLD + 112.0, WARM - 184.0, coil == 0u);
-  let q = corner(k);
-  // p runs along the way the heat goes, 0 to 1.
-  let into = state.z > 0.0;
-  let up = (coil == 1u) == into;
-  return Rise(placed(vec2f(x + (q.x - 0.5) * 0.8 * wide, low + 72.0 * q.y)), vec2f(q.x - 0.5, select(q.y, 1.0 - q.y, up)), abs(state.z), coil, view.rise[i / 4u][i % 4u]);
-}
-/** Heat on its way between the air and the coil: each arrow is as much of it, so more of them come where more passes. */
-@fragment fn heat_fragment(s: Rise) -> @location(0) vec4f {
-  let there = smoothstep(0.004, 0.03, s.heat);
-  if (there <= 0.0) { discard; }
-  var alpha = 0.0;
-  for (var k = 0; k < 2; k++) {
-    let at = fract(s.far + f32(k) * 0.5);
-    let along = s.p.y - at * 1.25 + 0.12;
-    let bend = along + abs(s.p.x) * 0.62;
-    let chevron = smoothstep(0.02, -0.02, bend) * smoothstep(-0.30, -0.02, bend) * smoothstep(0.34, 0.29, abs(s.p.x));
-    alpha = max(alpha, chevron * smoothstep(0.0, 0.25, at) * smoothstep(1.0, 0.7, at));
-  }
-  let tint = select(vec3f(0.42, 0.72, 1.0), vec3f(1.0, 0.62, 0.30), s.coil == 0u);
-  let ends = smoothstep(0.0, 0.2, s.p.y) * smoothstep(1.0, 0.8, s.p.y);
-  return over(tint, 0.8 * alpha * ends * there);
 }
 
 struct Speck { @builtin(position) at: vec4f, @location(0) q: vec2f, @location(1) @interpolate(flat) long: f32, @location(2) @interpolate(flat) i: u32, @location(3) p: vec2f, }
@@ -544,7 +859,7 @@ struct Speck { @builtin(position) at: vec4f, @location(0) q: vec2f, @location(1)
 /** Gas in the gas and liquid in the liquid, each only where it is. */
 fn soft_grain(s: Speck, grain: Grain, off: f32) -> vec4f {
   let gas = grain.kind < 0.5;
-  let upper = s.p.y < 500.0;
+  let upper = s.p.y < VALVE.y;
   let middle = select(COLD, WARM, upper);
   var there = 0.0;
   if (s.p.x > COIL.x && s.p.x < COIL.y) {
@@ -553,7 +868,7 @@ fn soft_grain(s: Speck, grain: Grain, off: f32) -> vec4f {
     there = within(abs(y) - HALF + 2.0) * select(smoothstep(0.0, 5.0, depth), smoothstep(3.0, -3.0, depth), gas);
   } else {
     let half = select(PIPE.y, PIPE.x, upper);
-    there = smoothstep(half, half - 6.0, abs(loop_edge(s.p, s.p.x < 500.0)));
+    there = smoothstep(half, half - 6.0, abs(loop_edge(s.p, s.p.x < COIL.x)));
   }
   let hue = heat_colour(grain.celsius);
   if (gas) {

@@ -1354,10 +1354,26 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       // Share of its opening, which counts while the valve does not set itself (1).
       { key: 'valve', label: 'Valve', min: 0.02, max: 1, initial: 0.2 },
       { key: 'auto', label: 'Valve sets itself', min: 0, max: 1, initial: 1, integer: true, step: 1 },
-      // The air at both coils in °C.
-      { key: 'cold', label: 'Cold side', min: -20, max: 20, initial: 5 },
-      { key: 'warm', label: 'Warm side', min: 15, max: 60, initial: 22 },
-      { key: 'diagram', label: 'Diagram', min: 0, max: 1, initial: 1, integer: true, step: 1 },
+      // What the warm side heats, in the order of `heated` (model/heat-pump-scene.ts): two kinds of water, or air.
+      {
+        key: 'heats',
+        label: 'Heats (floor, radiator, air)',
+        min: 0,
+        max: 2,
+        initial: 0,
+        integer: true,
+        step: 1,
+      },
+      // °C of the air at the cold side.
+      { key: 'cold', label: 'Outside air', min: -20, max: 20, initial: 7 },
+      // °C of the water. The one that comes out stays above the one that goes in (field-edits.ts).
+      { key: 'waterIn', label: 'Water in', min: 15, max: 65, initial: 30 },
+      { key: 'waterOut', label: 'Water out', min: 20, max: 70, initial: 35 },
+      // Litres a minute, which count while the pump does not find the flow for the wanted outlet itself (1).
+      { key: 'flow', label: 'Water flow (l/min)', min: 3, max: 40, initial: 15 },
+      { key: 'pump', label: 'Pump sets itself', min: 0, max: 1, initial: 1, integer: true, step: 1 },
+      // °C of the air at the warm side, where that heats air.
+      { key: 'warm', label: 'Room air', min: 15, max: 60, initial: 22 },
     ],
     roles: [],
     outputs: [{ selection: { output: 'value' }, label: 'Temperature (°C)', units: 'dimensionless' }],

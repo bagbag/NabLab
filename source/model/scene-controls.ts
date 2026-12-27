@@ -548,15 +548,21 @@ function resolveWind({ id, grid }: GridFieldObject): ResolvedSlider | undefined 
   };
 }
 
-const valveRole = '@grid.params.valve';
+const waterOutRole = '@grid.params.waterOut';
 const turnsRole = '@grid.params.speed';
-/** A cooling circuit's valve no longer sets itself. */
-export const handValve = (target: string): FieldEditOperation => ({
+/** Whether a part of a heat pump sets itself, or stays as the hand left it. */
+export const setsItself = (
+  target: string,
+  parameter: 'auto' | 'pump',
+  itself: boolean,
+): FieldEditOperation => ({
   kind: 'patch-grid-parameter',
   target,
-  parameter: 'auto',
-  value: 0,
+  parameter,
+  value: +itself,
 });
+/** Which of a heat pump's settings mean nothing while it heats water, and which while it heats air. */
+const idle = [['warm'], ['waterIn', 'waterOut']];
 
 /** What a slider sets in this scene now, or undefined where the scene has nothing for it to set. */
 export function resolveSlider(
@@ -580,21 +586,23 @@ export function resolveSlider(
   if (!grid || !dial || dial.reason !== undefined) {
     return;
   }
+  const machine = grid.grid.solver === 'heat-pump' ? grid.grid.params : undefined;
+  if (machine && idle[+(machine.heats === 2)].some((key) => role === `@grid.params.${key}`)) {
+    return;
+  }
   return {
     value: dial.value,
     min: dial.min,
     max: dial.max,
     integer: dial.setting.integer,
     restart: dial.restart,
-    ...(role === turnsRole &&
-      grid.grid.solver === 'heat-pump' && {
-        times: turnsOf(compressorKinds[grid.grid.params.compressor], 1),
-      }),
-    ...(role === valveRole && grid.grid.params.auto > 0 && { itself: 'by itself' }),
+    ...(machine && role === turnsRole && { times: turnsOf(compressorKinds[machine.compressor], 1) }),
+    // With the hand on the pump the outlet follows its flow, until it is asked for again.
+    ...(machine && role === waterOutRole && machine.pump === 0 && { itself: 'by the pump' }),
     change: (value) => ({
       operations: [
         { kind: 'patch-grid-preset-dial', target: grid.id, role, value },
-        ...(role === valveRole ? [handValve(grid.id)] : []),
+        ...(machine?.pump === 0 && role === waterOutRole ? [setsItself(grid.id, 'pump', true)] : []),
       ],
     }),
   };

@@ -6376,7 +6376,7 @@ function createBuiltScene(
   // As large as the panels leave room for.
   const zoom = {
     'bridge-trucks': 1.85,
-    'fridge-cycle': 1.6,
+    'fridge-cycle': 1.7,
     'city-collapse': 1.5,
     'city-ground': 1.5,
     'sand-chains': 1.5,

@@ -176,7 +176,7 @@ export const objectDisplayModes = [
   { id: 'skins', name: 'Skins' },
 ] as const;
 /** The load in each part, how it moves from where it was built, its warmth, and the air round it. */
-export const skinViews = ['forces', 'movement', 'heat', 'schlieren'] as const;
+export const skinViews = ['forces', 'movement', 'heat', 'schlieren', 'pressure'] as const;
 export type SkinView = (typeof skinViews)[number];
 type ObjectDisplayMode = (typeof objectDisplayModes)[number]['id'];
 /** A preset's scene input: the scene's own Look (Original) and its value bounds. */

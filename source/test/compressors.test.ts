@@ -68,7 +68,9 @@ test('the gas drawn in a compressor is inside it, cool where it comes in and squ
     for (let turns = 0; turns < 2; turns += 0.05) {
       for (let part = 0.05; part < 1; part += 0.1) {
         for (const spot of roomSpots(part, 0.5, turns, gas)) {
-          expect(Math.hypot(spot.x - compressor.x, spot.y - compressor.y)).toBeLessThan(compressor.chamber);
+          expect(Math.hypot(spot.x - compressor.x, spot.y - compressor.y)).toBeLessThan(
+            compressor.scale * compressor.chamber,
+          );
           squeezed.push(spot.squeezed);
         }
       }

@@ -12,22 +12,42 @@ import type { WebGpuContext } from './webgpu-context';
 export type FieldHeatPump = HeatPumpPicture &
   Readonly<{ origin: ViewPoint; column: ViewPoint; row: ViewPoint; nodes: readonly [number, number] }>;
 
-const { coil, valve, compressor, pipe, warm, cold } = cutaway,
+const { coil, valve, compressor, pipe, warm, cold, casing, water, fans, heat } = cutaway,
   { cells } = heatPumpMachine,
-  pair = (x: number, y: number) => `vec2f(${x.toFixed(1)}, ${y.toFixed(1)})`;
+  /** Pieces of air on their way through each side. */
+  airs = 420,
+  vector = (...values: readonly number[]) =>
+    `vec${values.length}f(${values.map((value) => value.toFixed(3)).join(', ')})`;
 const constants = [
   `const CELLS = ${2 * cells};`,
-  `const RISES = ${Math.ceil(cells / 2)};`,
   `const COLUMNS = ${levelColumns};`,
   `const PIECES = ${cells}.0;`,
-  `const COIL = ${pair(coil.left, coil.right)};`,
+  `const COIL = ${vector(coil.left, coil.right)};`,
   `const HALF = ${coil.half}.0;`,
   `const WALL = ${coil.wall}.0;`,
   `const FIN = ${coil.fin}.0;`,
   `const WARM = ${warm}.0;`,
   `const COLD = ${cold}.0;`,
-  `const VALVE = ${pair(valve.x, valve.y)};`,
-  `const COMPRESSOR = ${pair(compressor.x, compressor.y)};`,
+  `const MIDDLE = ${(warm + cold) / 2};`,
+  // Left, right, top, bottom.
+  `const CASE = ${vector(casing.left, casing.right, casing.top, casing.bottom)};`,
+  `const SHELL = ${casing.shell}.0;`,
+  `const GROUND = ${casing.ground}.0;`,
+  `const SHELF = ${cutaway.shelf}.0;`,
+  // How far the water's channel and its shell reach; where its pipes come in and go out, how high they run, half their width.
+  `const WATER = ${vector(water.half, water.shell)};`,
+  `const PIPES = ${vector(water.in, water.out, water.y, water.pipe)};`,
+  `const OUTLET = ${cutaway.width - 70}.0;`,
+  `const PUMP = ${water.pump}.0;`,
+  `const FANS = array<f32, 3>(${fans.join('.0, ')}.0);`,
+  `const AIRS = ${airs}u;`,
+  // Where the heat's stream goes up, the radius of its bends, and how wide a kW is.
+  `const HEAT_LANE = ${vector(heat.x, heat.corner, heat.wide)};`,
+  `const VALVE = ${vector(valve.x, valve.y)};`,
+  `const VALVE_SCALE = ${valve.scale};`,
+  `const COMPRESSOR = ${vector(compressor.x, compressor.y)};`,
+  `const COMPRESSOR_SCALE = ${compressor.scale};`,
+  `const IN_PORT = ${((compressor.pipe - compressor.x) / compressor.scale).toFixed(3)};`,
   `const CHAMBER = ${compressor.chamber}.0;`,
   `const HOUSING = ${compressor.housing}.0;`,
   `const PISTON = ${compressor.piston}.0;`,
@@ -44,9 +64,9 @@ const constants = [
   `const RIM = ${wheel.rim}.0;`,
   `const BLADES = ${wheel.blades}.0;`,
   `const LEAN = ${wheel.lean};`,
-  `const ROOM = ${pair(...wheel.housing)};`,
+  `const ROOM = ${vector(...wheel.housing)};`,
   `const LEAVES = ${wheel.outlet};`,
-  `const PIPE = vec3f(${pipe.high}.0, ${pipe.low}.0, ${pipe.corner}.0);`,
+  `const PIPE = ${vector(pipe.high, pipe.low, pipe.corner)};`,
   `const HEAT_COUNT = ${heatColours.length};`,
   `const HEAT = array<vec4f, ${heatColours.length}>(${heatColours
     .map(
@@ -55,8 +75,7 @@ const constants = [
     )
     .join(', ')});`,
 ].join('\n');
-const headFloats = 32,
-  rises = 4 * Math.ceil(cells / 2);
+const headFloats = 44;
 
 /** Built on first use. */
 export async function createFieldHeatPump(shared: WebGpuContext) {
@@ -82,18 +101,24 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
         },
         primitive: { topology },
       });
-  const [sheet, tubes, coils, body, squeezer, rise, grain, glass, marker] = await Promise.all([
-    pipeline('sheet', 'sheet', 'triangle-list'),
-    pipeline('pipe'),
-    pipeline('coil'),
-    pipeline('valve'),
-    pipeline('compressor'),
-    pipeline('heat'),
-    pipeline('grain'),
-    pipeline('coil', 'glass'),
-    pipeline('drop'),
-  ]);
-  const words = new Float32Array(headFloats + 8 * cells + rises),
+  const [sheet, box, fins, air, stream, water, tubes, coils, fan, body, squeezer, grain, glass, marker] =
+    await Promise.all([
+      pipeline('sheet', 'sheet', 'triangle-list'),
+      pipeline('casing'),
+      pipeline('coil', 'fin'),
+      pipeline('air'),
+      pipeline('heat'),
+      pipeline('water'),
+      pipeline('pipe'),
+      pipeline('coil'),
+      pipeline('fan'),
+      pipeline('valve'),
+      pipeline('compressor'),
+      pipeline('grain'),
+      pipeline('coil', 'glass'),
+      pipeline('drop'),
+    ]);
+  const words = new Float32Array(headFloats + 16 * cells),
     params = gpu.createBuffer({ size: words.byteLength, usage: 0x40 | 0x08 }),
     grains = gpu.createBuffer({ size: 4 * grainFloats * mostGrains, usage: 0x80 | 0x08 }),
     levels = gpu.createBuffer({ size: 4 * 2 * levelColumns, usage: 0x80 | 0x08 }),
@@ -101,7 +126,8 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
       layout,
       entries: [params, grains, levels].map((buffer, binding) => ({ binding, resource: { buffer } })),
     });
-  let count = 0;
+  let count = 0,
+    wet = false;
   shared.assertAlive();
   return {
     /** Writes what `draw` reads. */
@@ -111,7 +137,8 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
         scale = dense * view.pixelsPerWorld,
         perUnit = nodes[0] / cutaway.width,
         start = viewWorldToCss(view, origin),
-        { condenser, evaporator, discharge, valveFlow, liquidDrawn } = state.reading,
+        { condenser, evaporator, discharge, valveFlow, liquidDrawn, heatIn, heatOut, power, electric } =
+          state.reading,
         turns = flow.turns(),
         turn = turns % 1,
         gas = roomGas(state.reading),
@@ -125,7 +152,7 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
                 1 / Math.max(1e-3, 1 - turn + Math.sin(2 * Math.PI * turn) / (2 * Math.PI)),
               ),
         packed = Math.min(1, Math.log(tightness) / Math.log(gas.tight)),
-        wet = ({ density }: { density: number }, { liquidDensity, gasDensity }: typeof condenser) =>
+        filled = ({ density }: { density: number }, { liquidDensity, gasDensity }: typeof condenser) =>
           liquidHeight((density - gasDensity) / (liquidDensity - gasDensity));
       words.set([
         scale * perUnit * column.x,
@@ -156,20 +183,35 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
         +inCylinder.outlet,
         0,
         0,
-        wet(condenser.pipes.compressor, condenser),
-        wet(condenser.pipes.valve, condenser),
-        wet(evaporator.pipes.valve, evaporator),
-        wet(evaporator.pipes.compressor, evaporator),
+        filled(condenser.pipes.compressor, condenser),
+        filled(condenser.pipes.valve, condenser),
+        filled(evaporator.pipes.valve, evaporator),
+        filled(evaporator.pipes.compressor, evaporator),
+        heatIn,
+        power,
+        heatOut,
+        electric,
+        ...flow.run(),
+        +(state.heats !== 'air'),
+        flow.fans(),
+        state.cold,
+        state.warm,
       ]);
-      [condenser, evaporator].forEach((side, k) =>
-        side.cells.forEach(({ temperature, vapour }, cell) =>
-          words.set(
-            [temperature, vapour, side.heat[cell], side.wall[cell]],
-            headFloats + 4 * (k * cells + cell),
-          ),
-        ),
-      );
-      words.set(flow.heat, headFloats + 8 * cells);
+      wet = state.heats !== 'air';
+      [condenser, evaporator].forEach((side, k) => {
+        let sum = 0;
+        // From the left end, where the last cell lies.
+        for (let cell = cells - 1; cell >= 0; cell--) {
+          const { temperature, vapour } = side.cells[cell],
+            kilowatts = side.heat[cell],
+            passed = side.after[cell],
+            // Water comes from the cell before; air passes only one.
+            came = k || !wet ? passed : (side.after[cell + 1] ?? state.warm);
+          words.set([temperature, vapour, kilowatts, side.wall[cell]], headFloats + 4 * (k * cells + cell));
+          words.set([passed, sum + kilowatts, came, sum], headFloats + 8 * cells + 4 * (k * cells + cell));
+          sum += kilowatts;
+        }
+      });
       gpu.queue.writeBuffer(params, 0, words);
       gpu.queue.writeBuffer(levels, 0, flow.levels);
       count = flow.count();
@@ -179,11 +221,16 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
       pass.setBindGroup(0, group);
       for (const [what, vertices, instances] of [
         [sheet, 3, 1],
+        [box, 4, 1],
+        [fins, 4, 2],
+        [air, 4, wet ? airs : 2 * airs],
+        [stream, 4, 4],
+        [water, 4, wet ? 2 : 0],
         [tubes, 4, 2],
         [coils, 4, 2],
+        [fan, 4, wet ? 3 : 6],
         [body, 4, 1],
         [squeezer, 4, 1],
-        [rise, 4, 2 * cells],
         [grain, 4, count],
         [glass, 4, 2],
         [marker, 4, 1],

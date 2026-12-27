@@ -2291,6 +2291,7 @@ export function CanvasStage({
           controller={controller}
           grid={circuit}
           state={presented.submitted.heatPump}
+          pressure={presentedLook?.frame?.skinView === 'pressure'}
           hand={currentTool === 'pan'}
           view={view}
         />

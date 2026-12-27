@@ -506,6 +506,18 @@ type ScalarAggregatePatch = Readonly<{
   warp?: Partial<ShapeWarp> | null;
 }>;
 
+/** Water leaves a heat pump warmer than it came in: whichever of the two was changed takes the other along. */
+function waterInOrder(before: GridDefinition, grid: GridDefinition): GridDefinition {
+  const { waterIn, waterOut } = grid.params,
+    least = 1;
+  if (grid.solver !== 'heat-pump' || waterOut - waterIn >= least) {
+    return grid;
+  }
+  const moved: Record<string, number> =
+    waterIn === before.params.waterIn ? { waterIn: waterOut - least } : { waterOut: waterIn + least };
+  return { ...grid, params: { ...grid.params, ...moved } };
+}
+
 function finite(value: number, label: string): void {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
     throw Error(`${label} must be finite`);
@@ -1924,7 +1936,7 @@ export function applyFieldEdits(
             ? operation.grid
             : { ...node.grid, params: { ...node.grid.params, [operation.parameter]: operation.value } };
       }
-      const grid = copyGridDefinition(next);
+      const grid = copyGridDefinition(waterInOrder(node.grid, next));
       if (grid.solver !== node.grid.solver) {
         throw Error('A grid keeps its solver; a different solver is a different object');
       }
@@ -1934,7 +1946,7 @@ export function applyFieldEdits(
       const gridChanged = !sameGridDefinition(node.grid, grid);
       if (gridChanged || (restart && operation.kind === 'replace-grid')) {
         inverse.push(
-          operation.kind === 'patch-grid-parameter'
+          operation.kind === 'patch-grid-parameter' && grid.solver !== 'heat-pump'
             ? { ...operation, value: node.grid.params[operation.parameter]! }
             : {
                 kind: 'replace-grid',

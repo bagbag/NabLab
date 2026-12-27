@@ -2884,9 +2884,15 @@
           "look": { "layers": [] }
         },
         {
+          "id": "pressure",
+          "label": "Pressure",
+          "hint": "Its way round, by pressure and by the heat in it.",
+          "look": { "layers": [], "frame": { "skinView": "pressure" } }
+        },
+        {
           "id": "temperature",
           "label": "Temperature",
-          "hint": "How warm the propane and the air are, nothing else.",
+          "hint": "How warm the propane, the water and the air are.",
           "look": {
             "layers": [
               {

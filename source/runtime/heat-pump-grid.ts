@@ -1,17 +1,15 @@
 import type { GridFieldObject } from '../model/field-document';
-import { defaultGridDefinition, gridLattice } from '../model/grid-field';
-import {
-  compressorKinds,
-  readHeatPump,
-  restingHeatPump,
-  stepHeatPump,
-  type HeatPump,
-  type HeatPumpInputs,
-} from '../model/heat-pump';
+import { gridLattice } from '../model/grid-field';
+import { readHeatPump } from '../model/heat-pump';
 import {
   behindValve,
+  circuitInputs,
   cutaway,
+  heated,
   pumpMistake,
+  runCircuit,
+  settledCircuit,
+  type Circuit,
   type PumpMistake,
   type PumpState,
 } from '../model/heat-pump-scene';
@@ -24,24 +22,14 @@ export type HeatPumpPicture = Readonly<{ state: PumpState; flow: PumpFlow }>;
 
 const slice = 0.02;
 
-const inputsOf = ({ params }: GridFieldObject['grid']): HeatPumpInputs => ({
-  outdoor: { temperature: params.cold, flow: 1, medium: 'air' },
-  indoor: { temperature: params.warm, flow: 1, medium: 'air' },
-  heating: true,
-  compressor: compressorKinds[params.compressor],
-  speed: params.speed,
-  ...(params.auto === 0 && { valve: params.valve }),
-});
-
-let settled: HeatPump | undefined;
-/** The untouched machine as it stands after minutes of running. Every start is from there, so what a setting does shows. */
-function runningPump(): HeatPump {
-  if (!settled) {
-    const inputs = inputsOf(defaultGridDefinition('heat-pump'));
-    settled = restingHeatPump(inputs.outdoor.temperature, inputs.indoor.temperature);
-    stepHeatPump(settled, inputs, 200);
+let settled: Readonly<{ key: string; circuit: Circuit }> | undefined;
+/** The machine as it stands after minutes of running with these settings: every start is from there. */
+function runningCircuit(params: GridFieldObject['grid']['params']): Circuit {
+  const key = JSON.stringify(params);
+  if (settled?.key !== key) {
+    settled = { key, circuit: settledCircuit(params) };
   }
-  return structuredClone(settled);
+  return structuredClone(settled.circuit);
 }
 
 /**
@@ -55,7 +43,7 @@ export function createHeatPumpAdapter(context: WebGpuContext, node: GridFieldObj
     time = 0,
     steps = 0,
     owed = 0,
-    pump!: HeatPump,
+    circuit!: Circuit,
     flow!: PumpFlow,
     mistake: PumpMistake | undefined,
     state!: PumpState;
@@ -64,18 +52,22 @@ export function createHeatPumpAdapter(context: WebGpuContext, node: GridFieldObj
     return [nx, ny];
   };
   const read = () => {
-    const inputs = inputsOf(current.grid),
-      reading = readHeatPump(pump, inputs);
-    mistake = pumpMistake(reading, pump.speed, mistake);
+    const { params } = current.grid,
+      inputs = circuitInputs(params, circuit.litres),
+      reading = readHeatPump(circuit.pump, inputs);
+    mistake = pumpMistake(reading, circuit, params, mistake);
     return { inputs, reading };
   };
   const show = (seconds: number) => {
-    const { inputs, reading } = read();
-    flow.advance(reading, pump.speed, pump.valve, seconds);
+    const { inputs, reading } = read(),
+      { pump, litres } = circuit;
+    flow.advance(reading, pump.speed, pump.valve, seconds, litres);
     state = {
       reading,
       speed: pump.speed,
       valve: pump.valve,
+      litres,
+      heats: heated[current.grid.params.heats],
       cold: inputs.outdoor.temperature,
       warm: inputs.indoor.temperature,
       mistake,
@@ -83,7 +75,7 @@ export function createHeatPumpAdapter(context: WebGpuContext, node: GridFieldObj
     };
   };
   const begin = () => {
-    pump = runningPump();
+    circuit = runningCircuit(current.grid.params);
     flow = createPumpFlow(read().reading);
     mistake = undefined;
     // Bubbles and droplets are there from the first picture on.
@@ -98,16 +90,19 @@ export function createHeatPumpAdapter(context: WebGpuContext, node: GridFieldObj
     }
   };
 
-  /** Which reading each node shows: 0 the warm air, 1 the cold air, from 2 on the propane in the coils and pipes. */
-  let map:
-    | Readonly<{ nodes: readonly [number, number]; which: Uint8Array; values: Float32Array<ArrayBuffer> }>
-    | undefined;
+  /**
+   * Which reading each node shows: 0 the room's air or the water on its way in, 1 the air outside, from 2 on the propane in
+   * the coils and pipes, then the water beside it and on its way out.
+   */
+  let map: Readonly<{ key: string; which: Uint8Array; values: Float32Array<ArrayBuffer> }> | undefined;
   const publish = () => {
     const [nx, ny] = nodes(),
-      { coil, warm, cold, width, height, valve, compressor, pipe } = cutaway,
-      { condenser, evaporator, discharge } = state.reading,
-      pieces = condenser.cells.length;
-    if (map?.nodes[0] !== nx || map.nodes[1] !== ny) {
+      { coil, warm, cold, width, height, valve, compressor, pipe, water } = cutaway,
+      { condenser, evaporator, discharge, leaving } = state.reading,
+      pieces = condenser.cells.length,
+      wet = state.heats !== 'air',
+      key = `${nx} ${ny} ${wet}`;
+    if (map?.key !== key) {
       const which = new Uint8Array(nx * ny);
       for (let j = 0; j < ny; j++) {
         for (let i = 0; i < nx; i++) {
@@ -124,12 +119,20 @@ export function createHeatPumpAdapter(context: WebGpuContext, node: GridFieldObj
                 : Math.abs(y - valve.y) < cold - valve.y + pipe.low &&
                     Math.abs(x - compressor.pipe) < pipe.low
                   ? 2 + 2 * pieces + (upper ? 2 : 3)
-                  : upper
-                    ? 0
-                    : 1;
+                  : wet && upper
+                    ? Math.abs(y - warm) < water.half && piece >= 0 && piece < pieces
+                      ? 6 + 2 * pieces + piece
+                      : Math.abs(y - water.y) < water.pipe && x < water.in + water.pipe
+                        ? 0
+                        : Math.abs(y - water.y) < water.pipe && x > water.out - water.pipe
+                          ? 6 + 3 * pieces
+                          : 1
+                    : upper
+                      ? 0
+                      : 1;
         }
       }
-      map = { nodes: [nx, ny], which, values: new Float32Array(nx * ny) };
+      map = { key, which, values: new Float32Array(nx * ny) };
     }
     const readings = [
       state.warm,
@@ -140,6 +143,8 @@ export function createHeatPumpAdapter(context: WebGpuContext, node: GridFieldObj
       behindValve(state.reading).temperature,
       discharge.temperature,
       evaporator.pipes.compressor.temperature,
+      ...condenser.after,
+      leaving.indoor,
     ];
     const { which, values } = map;
     for (let i = 0; i < which.length; i++) {
@@ -203,7 +208,7 @@ export function createHeatPumpAdapter(context: WebGpuContext, node: GridFieldObj
       owed -= taken * slice;
       steps += taken;
       if (taken) {
-        stepHeatPump(pump, inputsOf(current.grid), taken * slice);
+        runCircuit(circuit, current.grid.params, taken * slice);
       }
       show(Math.min(0.1, seconds));
       gpu.queue.writeBuffer(outputs, 4 * offset, publish());

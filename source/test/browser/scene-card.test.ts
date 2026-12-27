@@ -84,14 +84,15 @@ test('a slider left mid-change takes the range of the scene opened next', async 
   expect([Number(range.min), Number(range.max), Number(range.value)]).toEqual([-20, 15, -10]);
 });
 
-test("a click on the fridge's warm side makes the turbo wheel stall", async () => {
+test("hotter water makes the heat pump's turbo wheel stall", async () => {
   const { controller, card } = await open('fridge-cycle');
-  await card.getByRole('button', { name: 'Turbo', exact: true }).click();
-  const warm = card.getByRole('slider', { name: 'Warm side', exact: true });
+  await card.getByRole('combobox', { name: 'Kind of compressor' }).click();
+  await page.getByRole('option', { name: 'Turbo', exact: true }).click();
+  const warm = card.getByRole('slider', { name: 'Water in', exact: true });
   await warm.click({ position: { x: warm.element().getBoundingClientRect().width - 12, y: 8 } });
   const asked = () =>
     nodes(controller.document.value.root).flatMap((node) =>
-      node.kind === 'grid' ? [node.grid.params.warm] : [],
+      node.kind === 'grid' ? [node.grid.params.waterIn] : [],
     )[0];
   await expect.poll(asked).toBeGreaterThan(50);
   await expect

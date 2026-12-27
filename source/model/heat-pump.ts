@@ -181,6 +181,12 @@ export const heatPumpMachine = {
   efficiency: { best: 0.63, at: 2.5, fall: 0.03 },
   /** Superheat that the automatic valve holds, in kelvin. */
   superheat: 5,
+  /**
+   * Gas too hot breaks down the oil. °C of the squeezed gas: from the first on the valve holds less superheat, from the second on the drive slows, to a quarter at the third and to a stop at the last. Secop's SC piston
+   * compressors for propane allow 140 °C (data sheet 195B4435), Danfoss's VZN scrolls 150 °C, where the controller also
+   * slows the compressor (application guide AB478735922007).
+   */
+  hottestGas: [115, 130, 140, 155],
   /** What the open valve lets through, in kg/s, for each root of density times pressure drop. */
   valve: 1.01e-3,
   /** Of a whole coil: from its wall to the air or water, and from the refrigerant while it boils or condenses, and as one phase. */
@@ -346,7 +352,8 @@ function past(side: CoilSide, wall: readonly number[]) {
   const water = side.medium === 'water';
   const flow = water ? side.flow : side.flow / cells;
   const reach = flow > 0 ? flow * (1 - Math.exp(-conductance[side.medium] / cells / flow)) : 0;
-  const heat = Array.from({ length: cells }, () => 0);
+  const heat = Array.from({ length: cells }, () => 0),
+    after = heat.slice();
   let temperature = side.temperature,
     total = 0;
   for (let k = cells - 1; k >= 0; k--) {
@@ -355,8 +362,15 @@ function past(side: CoilSide, wall: readonly number[]) {
     if (water && flow > 0) {
       temperature -= heat[k] / flow;
     }
+    after[k] = water || flow === 0 ? temperature : temperature - heat[k] / flow;
   }
-  return { heat, total, leaving: side.flow > 0 ? side.temperature - total / side.flow : side.temperature };
+  return {
+    heat,
+    total,
+    /** °C of the water that has passed each cell, in at the last one; air passes only one. */
+    after,
+    leaving: side.flow > 0 ? side.temperature - total / side.flow : side.temperature,
+  };
 }
 
 /** kg of liquid and gas in each cell, and kg/s of both through the faces. */
@@ -524,8 +538,21 @@ export function stepHeatPump(pump: HeatPump, inputs: HeatPumpInputs, seconds: nu
   const dt = seconds / steps;
   for (let step = 0; step < steps; step++) {
     const { hot, cold, suction, squeezed, work, through, inlet } = ports(pump, inputs);
-    // The motor's drive gives way at once before the pressure gets too high or too low.
-    const safe = Math.min(clamp((31 - hot.pressure) / 3, 0, 1), clamp((cold.pressure - 0.9) / 0.4, 0, 1));
+    // The motor's drive gives way at once before the pressure gets too high or too low, or the gas too hot.
+    const gas = propaneAt(hot.pressure, suction.enthalpy + work).temperature,
+      [wetter, slower, crawls, stops] = machine.hottestGas,
+      cool = clamp(
+        gas < crawls
+          ? 1 - (0.75 * (gas - slower)) / (crawls - slower)
+          : (0.25 * (stops - gas)) / (stops - crawls),
+        0,
+        1,
+      );
+    const safe = Math.min(
+      clamp((31 - hot.pressure) / 3, 0, 1),
+      clamp((cold.pressure - 0.9) / 0.4, 0, 1),
+      cool,
+    );
     const ramp = clamp(inputs.speed - pump.speed, -20 * dt, 4 * dt);
     const turbo = inputs.compressor === 'turbo';
     pump.speed = Math.min(pump.speed + ramp, (turbo ? otherCompressors.turbo.most : machine.maxSpeed) * safe);
@@ -536,10 +563,12 @@ export function stepHeatPump(pump: HeatPump, inputs: HeatPumpInputs, seconds: nu
     const superheat = suction.temperature - boilingAt(cold.pressure).temperature;
     const drawn =
       (squeezed * Math.min(suction.density, boilingAt(cold.pressure).vapourDensity)) / suction.density;
+    const aim = machine.superheat * clamp(1 - (0.8 * (gas - wetter)) / (slower - wetter), 0.2, 1);
     const balanced = through > 0 ? (pump.valve * drawn) / through : 1;
-    const held =
-      inputs.speed > 0 ? balanced * (1 + 0.04 * clamp(superheat - machine.superheat, -5, 5)) : pump.valve;
-    const wanted = inputs.valve ?? held;
+    const held = inputs.speed > 0 ? balanced * (1 + 0.04 * clamp(superheat - aim, -5, 5)) : pump.valve;
+    // A stalled wheel draws next to nothing: closed behind it, the valve would run the cold coil dry, and it could not
+    // start again.
+    const wanted = inputs.valve ?? (turbo && pump.wheel.stalled ? Math.max(held, 0.02) : held);
     pump.valve = clamp(pump.valve + clamp(wanted - pump.valve, -0.2 * dt, 0.2 * dt), 0, 1);
     const [hotSide, coldSide] = inputs.heating
       ? [inputs.indoor, inputs.outdoor]
@@ -548,6 +577,15 @@ export function stepHeatPump(pump: HeatPump, inputs: HeatPumpInputs, seconds: nu
     stepCoil(hot, hotSide, squeezed, pressed, -through, inlet, dt);
     stepCoil(cold, coldSide, -squeezed, suction.enthalpy, through, inlet, dt);
   }
+}
+
+/**
+ * What the machine keeps in its metal and its propane, in kW: while it changes, the heat it gives off is not what it
+ * takes in and what drives it. Its efficiency says something only once both agree.
+ */
+export function stored({ heatIn, power, heatOut }: Pick<HeatPumpReading, 'heatIn' | 'power' | 'heatOut'>) {
+  const keeps = heatIn + power - heatOut;
+  return { keeps, settled: Math.abs(keeps) < Math.max(0.05, 0.05 * (heatIn + power)) };
 }
 
 export type HeatPumpReading = ReturnType<typeof readHeatPump>;
@@ -559,7 +597,7 @@ export function readHeatPump(pump: HeatPump, inputs: HeatPumpInputs) {
     : [inputs.outdoor, inputs.indoor];
   const [given, taken] = [past(hotSide, hot.wall), past(coldSide, cold.wall)];
   const pressed = suction.enthalpy + work;
-  const along = (coil: CoilState, heat: readonly number[]) => {
+  const along = (coil: CoilState, { heat, after }: ReturnType<typeof past>) => {
     const boiling = boilingAt(coil.pressure);
     const all = coil.enthalpy.map((enthalpy) => ({
       enthalpy,
@@ -577,11 +615,13 @@ export function readHeatPump(pump: HeatPump, inputs: HeatPumpInputs) {
       stock: stockOf(coil),
       /** kW from the air or water into each cell, negative the other way. */
       heat,
+      /** °C of the air or water that has passed each cell. */
+      after,
       /** °C of its metal. */
       wall: [...coil.wall],
     };
   };
-  const [condenser, evaporator] = [along(hot, given.heat), along(cold, taken.heat)];
+  const [condenser, evaporator] = [along(hot, given), along(cold, taken)];
   const heatOut = -given.total;
   const heatIn = taken.total;
   const power = squeezed * work;

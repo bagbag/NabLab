@@ -1,4 +1,4 @@
-import { passage, roomGas, roomSpots, wheel, type RoomGas } from '../model/compressor-rooms';
+import { passage, roomGas, roomSpots, spot as spotAt, wheel, type RoomGas } from '../model/compressor-rooms';
 import { heatPumpMachine, type HeatPumpReading } from '../model/heat-pump';
 import { cutaway, type PumpPart } from '../model/heat-pump-scene';
 
@@ -102,14 +102,16 @@ export type PumpFlow = Readonly<{
   count: () => number;
   /** The height of the liquid over each coil's floor, in units: the warm coil's columns from the left, then the cold one's. */
   levels: Float32Array<ArrayBuffer>;
-  /** By cell of the warm coil, then the cold one: how far the heat that passes has come, in portions of half a kJ. */
-  heat: Float32Array<ArrayBuffer>;
   /** How many turns the drawn compressor has made. */
   turns: () => number;
+  /** Units that the water, the air and the heat have come, and the turns of the water's pump. */
+  run: () => readonly [number, number, number, number];
+  fans: () => number;
   drop: () => PumpDrop;
   /** Parcels by what they are, for whoever checks them against the model. */
   census: () => Readonly<{ liquid: number[]; gas: number[]; bubbles: number; drops: number }>;
-  advance(reading: HeatPumpReading, speed: number, opening: number, seconds: number): void;
+  /** `litres` of water a minute go past the warm coil. */
+  advance(reading: HeatPumpReading, speed: number, opening: number, seconds: number, litres?: number): void;
 }>;
 
 /** Warm places in each cell where bubbles start, and by how many kelvin the wall there has to be warmer than boiling. */
@@ -135,8 +137,7 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
     celsius = new Float32Array(parcels),
     tone = Float32Array.from({ length: parcels }, random);
   const grains = new Float32Array(grainFloats * mostGrains),
-    levels = new Float32Array(2 * levelColumns),
-    heat = new Float32Array(2 * cells);
+    levels = new Float32Array(2 * levelColumns);
   // The surface: the level that the model's liquid gives, what the bubbles lift, waves about it and their flow.
   const base = new Float32Array(2 * levelColumns),
     lift = new Float32Array(2 * levelColumns),
@@ -165,6 +166,7 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
     angle: 2 * Math.PI * random(),
     n,
   }));
+  const run: [number, number, number, number] = [0, 0, 0, 0];
   let time = 0,
     turns = 0.3,
     count = 0,
@@ -276,7 +278,7 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
           rush[flow + j] = (rush[flow + j] - gravity * slope * dt) * (1 - 3 * dt);
         }
         for (let j = 1; j < levelColumns; j++) {
-          const deep = Math.min(110, Math.max(0, (base[start + j] + base[start + j - 1]) / 2)),
+          const deep = Math.min(2 * coil.half, Math.max(0, (base[start + j] + base[start + j - 1]) / 2)),
             // No more than there is moves.
             moved = Math.max(-0.2 * deep, Math.min(0.2 * deep, (rush[flow + j] * deep * dt) / columnWidth));
           wave[start + j - 1] -= moved;
@@ -756,7 +758,7 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
     }
     const gas = roomGas(now),
       put = ({ x: px, y: py, squeezed }: Readonly<{ x: number; y: number; squeezed: number }>) =>
-        add(px, py, 0, 0, 2.1, grainKinds.speck, gas.suction + squeezed * (gas.discharge - gas.suction), 0.8);
+        add(px, py, 0, 0, 1.6, grainKinds.speck, gas.suction + squeezed * (gas.discharge - gas.suction), 0.8);
     if (gas.kind === 'turbo') {
       thrown.forEach((speck) => put(thrownAt(speck)));
     } else {
@@ -768,14 +770,14 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
   }
 
   /** Half of the pressure comes from the wheel, the other half as the gas slows down round it. */
-  const thrownAt = ({ out, angle }: (typeof thrown)[number]) => ({
-    x: compressor.x + out * Math.cos(angle),
-    y: compressor.y + out * Math.sin(angle),
-    squeezed:
+  const thrownAt = ({ out, angle }: (typeof thrown)[number]) =>
+    spotAt(
+      out * Math.cos(angle),
+      out * Math.sin(angle),
       out < wheel.rim
         ? 0.5 * ((out - wheel.eye) / (wheel.rim - wheel.eye)) ** 2
         : 0.5 + 0.5 * Math.min(1, (out - wheel.rim) / 18),
-  });
+    );
   /** The blades take the gas round and lean it back; past them it goes on turning, ever slower. */
   function throwGas(now: HeatPumpReading, spun: number, seconds: number) {
     const { eye, rim, lean, housing, outlet } = wheel,
@@ -863,9 +865,10 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
   return {
     grains,
     levels,
-    heat,
     count: () => count,
     turns: () => turns,
+    run: () => run,
+    fans: () => (0.8 * time) % 1,
     drop: () => shown,
     census: () => ({
       liquid: [...counted[0]].map((many) => many * parcelMass),
@@ -873,18 +876,17 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
       bubbles: kind.reduce((sum, what) => sum + +(what === bubble), 0),
       drops: kind.reduce((sum, what) => sum + +(what === drop), 0),
     }),
-    advance(now, speed, opening, seconds) {
+    advance(now, speed, opening, seconds, litres = 0) {
+      // Drawn in the flow's own proportion: as fast as the eye can follow at the fastest.
+      run[0] += 14 * litres * seconds;
+      run[1] += 190 * seconds;
+      run[2] += 55 * seconds;
+      run[3] = (run[3] + 0.05 * litres * seconds) % 1;
       const spun = (speed / slowed) * seconds;
       turns += spun;
       if (now.compressor === 'turbo') {
         throwGas(now, spun, seconds);
       }
-      coils(now).forEach((here, which) =>
-        here.heat.forEach((kilowatts, k) => {
-          const n = which * cells + k;
-          heat[n] = (heat[n] + (Math.abs(kilowatts) / 0.55) * seconds) % 1;
-        }),
-      );
       slosh(now, seconds);
       time += seconds;
       move(now, speed, seconds);

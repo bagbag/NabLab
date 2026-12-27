@@ -64,6 +64,8 @@ export type SceneSlider = Readonly<{
   replay?: true;
   /** The card offers it only while this setting has this value. */
   when?: Readonly<{ role: GridRole; value: number }>;
+  /** Which of several things it sets, as a list in its row. */
+  kinds?: Readonly<{ label: string; role: GridRole; options: readonly SceneChoiceValue[] }>;
 }> &
   (
     | Readonly<{ role: GridRole | WindRole | ViewRole; of?: never }>

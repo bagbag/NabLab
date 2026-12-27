@@ -1395,25 +1395,35 @@ value. There is no registry, plugin or general framework.
     walls carry the weight within 1 %; the load on a silo's floor levels off with filling, but not without
     friction; the slope follows friction; the silo stays shut, blocks when narrow, lets go at a tap and runs
     when wide; pouring and Refill).
-- <a id="fridge-cycle"></a>**How a fridge makes cold.** The row `heat-pump` (`runtime/heat-pump-grid.ts`,
-  picture in `runtime/field-heat-pump.ts` and `fields/field-heat-pump.wgsl`) runs a cooling circuit cut open:
-  propane boils in one coil, a compressor squeezes it, it turns liquid in the other coil and a valve lets it
-  back.
+- <a id="fridge-cycle"></a>**How a heat pump works.** The row `heat-pump` (`runtime/heat-pump-grid.ts`,
+  picture in `runtime/field-heat-pump.ts` and `fields/field-heat-pump.wgsl`) runs a heat pump cut open:
+  propane boils in the outside air's heat, a compressor squeezes it, it turns liquid as it heats water or a
+  room's air, and a valve lets it back.
   - The state is `model/heat-pump.ts`: each coil with its two pipes is one pressure and 16 pieces with an
     enthalpy, 14 of them with a metal temperature. Boiling point, temperature and density follow from pressure
     and enthalpy (within 0.13 K of NIST for the boiling point and 2 K for gas). Gas runs ahead of the liquid
     beside it (Zivi's slip), and liquid runs level in a coil. The propane is conserved, and heat out is heat
-    in plus power. The compressor slows itself above 28 bar and below 1.3 bar.
+    in plus power. The compressor slows itself above 28 bar, below 1.3 bar and when its gas comes near 140 °C,
+    where the oil would break down (Secop's data sheet 195B4435 allows 140 °C, Danfoss's application guide
+    AB478735922007 150 °C); before that the valve holds less superheat. Seven data sheet points from −7 to 35
+    °C outside and with water up to 55 °C agree; beyond them it is a guess. Frost and defrosting are left out.
   - Grid settings: `speed` (turns a second; the turbo wheel makes 105 times as many), `compressor`, `valve`
-    with `auto` (1: it keeps the gas 5 K above its boiling point), `cold` and `warm` (the air at the coils in
-    °C) and `diagram`. A hand on the valve, on the card or in the picture, sets `auto` to 0 in the same edit.
-  - It opens settled, as after minutes of running, and Replay returns there: its settings then act from that
-    state on. The nodes publish the temperature in °C of what the picture shows there, so the Probe reads
-    propane in the coils and air beside them.
-  - Plates, sentences, mistakes and the diagram come from the calculated state (`model/heat-pump-scene.ts`),
-    and the sentences hold as it runs: with the compressor off none says that something is squeezed. Five ways
-    to run it wrong bring a label: more than 10% liquid in what the compressor draws, gas more than 15 K above
-    its boiling point, the compressor off, a stalled turbo wheel, and more than 28 bar.
+    with `auto` (1: it keeps the gas 5 K above its boiling point), `cold` (the outside air in °C), `heats` (0
+    and 1 water for a floor or radiators, which differ only in what the card sets; 2 air), `waterIn` and
+    `waterOut`, `flow` (litres a minute, 3 to 40) with `pump` (1: the pump finds the flow for the wanted
+    outlet), and `warm` (the room's air). A hand on the valve or the pump in the picture sets `auto` or `pump`
+    to 0 in the same edit; asking for an outlet gives the pump back to itself. Water out stays at least 1 K
+    above Water in (`field-edits.ts`).
+  - It opens settled, as after minutes of running with its settings, and so does Replay. While it changes, the
+    heat that goes out is not what comes in: the metal and the propane keep some or give it back (`stored` in
+    `model/heat-pump.ts`), which the picture says instead of a COP. The nodes publish the temperature in °C of
+    what the picture shows there, so the Probe reads propane in the coils and the water or air beside them.
+  - Plates, sentences, mistakes, the temperature curves and the pressure diagram (Show: Pressure) come from
+    the calculated state (`model/heat-pump-scene.ts`), and the sentences hold as it runs: with the compressor
+    off none says that something is squeezed. What goes wrong brings a label: more than 10% liquid in what the
+    compressor draws, gas more than 15 K above its boiling point, the compressor off, a stalled turbo wheel,
+    more than 28 bar, gas too hot, and a pump that cannot bring the outlet. The stream of heat is 11 units
+    wide for a kW, in the compressor's power as well.
   - The propane is drawn as 7200 parcels of 0.05 g (`runtime/heat-pump-flow.ts`). The model's pieces own mass
     and heat; a parcel goes with the flow of its phase there, and boils or turns liquid as often as its piece
     does: as a bubble at a warm place of the wall, as a drop on the cold one. They keep within a few parcels
@@ -1426,14 +1436,15 @@ value. There is no registry, plugin or general framework.
     prototype (MDPI IJTPP 10, 52). Its stall and recovery and the numbers of the piston and the scroll are
     chosen as typical, not measured. The model reckons with the mean flow, not with its pulses.
   - Not to scale: the liquid's height is the square root of its share of the room, bubbles are half as wide as
-    their gas, the pipes are wider, the compressor turns 80 times slower (the turbo wheel 8400 times), and the
-    marked drop slows down around it. How fast liquid runs level is chosen, not measured.
+    their gas, one wide channel stands for a stack of thin plates or pipes, the compressor turns 80 times
+    slower (the turbo wheel 8400 times), and the marked drop slows down around it. How fast liquid runs level
+    is chosen, not measured.
   - The submitted view's `heatPump` holds the compressor's speed and the heat that boils the propane, which is
     what a sound would follow.
   - Scene (`model/heat-pump-scene.ts`): `fridge-cycle`. Tests: `source/test/heat-pump.test.ts` (the model),
     `source/test/compressors.test.ts` (the four kinds), `source/test/heat-pump-flow.test.ts` (the parcels
-    against it) and `source/test/heat-pump-scene.test.ts` (plates and balance are the model's; each mistake
-    and its label; the valve's switch and Undo; the drop's way round).
+    against it) and `source/test/heat-pump-scene.test.ts` (the balance, the pump's search and its limits, the
+    curves, each mistake and its label, the card's settings and Undo, the drop's way round).
 - <a id="magnetic-brake"></a>**Magnetic brake (shabx).** The row `brake` runs the magnet table's solver beside
   strips that conduct: three equal magnets fall between plastic, aluminium and copper.
   - In the metal ∇²A = κ ∂/∂t(A + A_magnets) with κ = μ0 × conductivity, one backward step an advance (at most
@@ -1490,8 +1501,8 @@ value. There is no registry, plugin or general framework.
     and ends at the land, above it the flash stays in the clouds. Bolts grow by the Lightning strike scene's
     rule in a worker (`model/bolt.ts`), a few ahead; `model/strike.ts` brings them to their place and adds the
     channels in the cloud, the strokes and short sparks from the ground. A flash to the ground hits 1.6 places
-    on average, more flashes after one in the clouds stay there too, and strokes follow each other after some
-    60 ms. "Same strike again" repeats all of it.
+    on average, one in the clouds stays alone, and strokes follow each other after some 60 ms. "Same strike
+    again" repeats all of it.
   - All strikes push the one air: a strike adds its pulse and stops nothing. The picture shows four bolts at
     once, one more replaces the oldest; eight sound at once.
   - The whole bolt pushes at once with a pulse whose mean is 0. That hides most of the wake that sound has in
