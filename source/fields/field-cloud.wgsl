@@ -155,9 +155,11 @@ fn soft(coarse: texture_2d<f32>, at: vec2<f32>) -> vec4<f32> {
     if(r.face<1e8) {
       let p=r.at+r.along*r.face; let psi=psi_at(p); let s=ho_density(psi)/cloud.cut.w; let level=cloud.near.w;
       let side=select(cloud.other.xyz,cloud.cut.xyz,abs(dot(p,cloud.cut.xyz))<abs(dot(p,cloud.other.xyz)));
-      let grad=slope_at(p);
-      // How much the density on the face changes from one pixel to the next.
-      let across=max(length(grad-side*dot(grad,side))*cloud.right.w/max(abs(dot(side,cloud.near.xyz)),0.2),1e-7);
+      // How much the density on the face changes from one pixel to the next, from one step along each way on the face.
+      let way=normalize(cross(side,select(vec3<f32>(1.0,0.0,0.0),vec3<f32>(0.0,1.0,0.0),abs(side.x)>0.5)));
+      let step_=0.004*cloud.down.w;
+      let rise=vec2<f32>(share(p+step_*way),share(p+step_*cross(side,way)))-s;
+      let across=max(length(rise)/step_*cloud.right.w/max(abs(dot(side,cloud.near.xyz)),0.2),1e-7);
       let inside=(s-level)/across;
       // Full from the skin's level on: a ray that starts inside meets no skin behind, and would show a dark line.
       solid=clamp(inside+1.0,0.0,1.0);

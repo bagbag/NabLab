@@ -1584,6 +1584,7 @@ export async function createFieldWebGpuView(
   const newParticles = () =>
     createFieldParticles(shared, fieldWebGpuViewWgsl, [commonLayout, emptyLayout, segmentsLayout]);
   let rings: OffsetRings | undefined;
+  let glyphRims: GPURenderPipeline, glyphs: GPURenderPipeline;
   let latticeOverlay: GPURenderPipeline, sceneContour: GPURenderPipeline, compute: GPUComputePipeline;
   let flowArrows: GPURenderPipeline;
   try {
@@ -1627,7 +1628,7 @@ export async function createFieldWebGpuView(
         entries: [bind.storage(2, 'compute', { minBindingSize: 4 })],
       });
       classesReadLayout = createBindGroupLayout(shared.device, {
-        entries: [bind.readonlyStorage(3, 'fragment', { minBindingSize: 4 })],
+        entries: [bind.readonlyStorage(3, 'vertex|fragment', { minBindingSize: 4 })],
       });
       emptyLayout = gpu.createBindGroupLayout({ entries: [] });
       emptyGroup = gpu.createBindGroup({ layout: emptyLayout, entries: [] });
@@ -1668,19 +1669,26 @@ export async function createFieldWebGpuView(
         },
         primitive: { topology: 'triangle-strip', cullMode: 'none' },
       });
-      latticeOverlay = await gpu.createRenderPipelineAsync({
-        layout: gpu.createPipelineLayout({
+      const overlayLayout = gpu.createPipelineLayout({
           bindGroupLayouts: [commonLayout, classesReadLayout, segmentsLayout, flowLayout],
         }),
-        vertex: { module: shader, entryPoint: 'field_view_fullscreen' },
-        fragment: {
-          module: shader,
-          entryPoint: 'field_view_overlay_fragment',
-          constants: { p3: output.colorSpace === 'display-p3' ? 1 : 0 },
-          targets: [{ format, blend: flowBlend }],
-        },
-        primitive: { topology: 'triangle-list', cullMode: 'none' },
-      });
+        overlayPipeline = (vertex: string, fragment: string) =>
+          gpu.createRenderPipelineAsync({
+            layout: overlayLayout,
+            vertex: { module: shader, entryPoint: vertex },
+            fragment: {
+              module: shader,
+              entryPoint: fragment,
+              constants: { p3: output.colorSpace === 'display-p3' ? 1 : 0 },
+              targets: [{ format, blend: flowBlend }],
+            },
+            primitive: { topology: 'triangle-list', cullMode: 'none' },
+          });
+      [latticeOverlay, glyphRims, glyphs] = await Promise.all([
+        overlayPipeline('field_view_fullscreen', 'field_view_overlay_fragment'),
+        overlayPipeline('field_view_glyph_vertex', 'field_view_glyph_rim_fragment'),
+        overlayPipeline('field_view_glyph_vertex', 'field_view_glyph_fragment'),
+      ]);
       flowArrows = await gpu.createRenderPipelineAsync({
         layout: renderLayout,
         vertex: { module: shader, entryPoint: 'field_flow_arrow_vertex' },
@@ -2276,7 +2284,7 @@ export async function createFieldWebGpuView(
           cityArt!.prepare(request.city, createViewTransform(request.camera, request.raster));
         }
         if (request.bridge) {
-          bridgeArt!.prepare(request.bridge, createViewTransform(request.camera, request.raster));
+          bridgeArt!.prepare(encoder, request.bridge, createViewTransform(request.camera, request.raster));
         }
         if (request.glass) {
           glassArt!.prepare(request.glass, createViewTransform(request.camera, request.raster));
@@ -2508,10 +2516,23 @@ export async function createFieldWebGpuView(
           });
           overlayGroups(pass);
           if (lattice) {
-            pass.setPipeline(latticeOverlay);
             pass.setBindGroup(0, commonOf('analysis'));
             pass.setBindGroup(1, classesGroup);
-            pass.draw(3);
+            if (prepared.look.overlays.grid || prepared.look.overlays.points) {
+              pass.setPipeline(latticeOverlay);
+              pass.draw(3);
+            }
+            // A quad at every node's critical point (vertices from 0) and winding (from 6); most are empty.
+            const kinds = [
+              prepared.look.overlays.criticalPoints === true && 0,
+              prepared.look.overlays.phaseSingularities === true && 6,
+            ].filter((first) => first !== false);
+            for (const pipeline of [glyphRims, glyphs]) {
+              pass.setPipeline(pipeline);
+              for (const first of kinds) {
+                pass.draw(6, classes!.buffer.size / 4, first);
+              }
+            }
             pass.setBindGroup(1, emptyGroup);
           }
           if (prepared.gradient) {

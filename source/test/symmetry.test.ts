@@ -131,7 +131,7 @@ test('set-symmetry sets, replaces and removes, and its inverse restores the docu
   expect(fieldEditTargets([{ kind: 'set-symmetry', symmetry: null }])).toEqual([]);
 });
 
-test('the scene plan carries images; count and sign edits change words, not code', () => {
+test('the scene plan carries images; sign edits change words; another count changes code too', () => {
   const { document, workspace } = initialMainRecipe('kaleido-droplets');
   const { subject } = workspace.viewState.views[0];
   if (kindOf(subject) !== 'scalar') {
@@ -152,8 +152,12 @@ test('the scene plan carries images; count and sign edits change words, not code
   expect(prepare(document).images).toHaveLength(12);
   const none = prepareFieldWgsl(prepare(plain)),
     six = prepareFieldWgsl(prepare(document)),
+    alternating = prepareFieldWgsl(prepare(withLines(6, 'alternating'))),
     three = prepareFieldWgsl(prepare(withLines(3, 'alternating')));
-  expect(six.code).toBe(three.code);
+  expect(six.code).toBe(alternating.code);
+  expect(six.params).not.toEqual(alternating.params);
+  // The number of images is a loop bound in the code, so that the loop unrolls.
+  expect(six.code).not.toBe(three.code);
   expect(six.code).not.toBe(none.code);
   expect(six.params).not.toEqual(three.params);
   expect(six.params.length).toBe(three.params.length);

@@ -18,6 +18,8 @@ struct Drop { at: vec2f, speed: vec2f, size: f32, left: f32, mist: f32, pad: f32
 @group(0) @binding(2) var<storage, read> joints: array<Joint>;
 @group(0) @binding(3) var<storage, read> drops: array<Drop>;
 @group(0) @binding(4) var<storage, read> surface: array<f32>;
+// What stands still behind the bridge, as `land_fragment` drew it for this view.
+@group(1) @binding(0) var kept: texture_2d<f32>;
 
 fn light_of(own: vec3f) -> vec3f {
   // All but the loads is dim in the Forces view.
@@ -89,12 +91,18 @@ fn firs(world: vec2f, seed: f32, wide: f32, tall: f32, slope: vec3f) -> vec2f {
 /** From the near side of the bridge and its road to the far one, as the picture shows them. */
 const beyond = vec2f(0.55, 0.42);
 const haze = vec3f(0.80, 0.84, 0.86);
-fn behind(world: vec2f) -> vec3f {
+/** The sky and its drifting clouds, all of the backdrop that moves. */
+fn sky(world: vec2f) -> vec3f {
   let h = clamp((world.y + 6.0) / 30.0, 0.0, 1.0);
   var c = mix(vec3f(0.93, 0.87, 0.78), vec3f(0.62, 0.76, 0.86), smoothstep(0.0, 0.5, h));
   c = mix(c, vec3f(0.33, 0.54, 0.74), smoothstep(0.35, 1.0, h));
   let cloud = noise(world * vec2f(0.05, 0.16) + vec2f(view.time * 0.006, 4.0)) * 0.6 + noise(world * vec2f(0.13, 0.4) + 9.0) * 0.3 + noise(world * vec2f(0.4, 0.9)) * 0.1;
   c = mix(c, vec3f(0.97, 0.95, 0.92), 0.65 * smoothstep(0.52, 0.8, cloud) * smoothstep(0.05, 0.4, h));
+  return c;
+}
+/** The mountains and the firs in front of the sky, premultiplied, and in alpha the share of the sky that shows. */
+fn behind(world: vec2f) -> vec4f {
+  var c = vec4f(0.0, 0.0, 0.0, 1.0);
   let soft = 2.0 * pixel();
   let far = ridge(world.x, 2.0, 17.0, 17.0) - 1.0;
   // One line of snow along the range, lower in its gullies, so that no patch floats free of it.
@@ -104,7 +112,7 @@ fn behind(world: vec2f) -> vec3f {
   let rib = world.x + 1.6 * noise(vec2f(world.x * 0.25, 51.0 + world.y * 0.22)) + 0.5 * noise(world * vec2f(0.9, 0.7) + 70.0);
   let face = smoothstep(0.25, 0.75, 0.75 * noise(vec2f(rib * 0.42, 41.0)) + 0.25 * noise(vec2f(rib * 1.5, 43.0)));
   let stone = mix(mix(vec3f(0.53, 0.62, 0.70), vec3f(0.57, 0.66, 0.73), face), mix(vec3f(0.87, 0.90, 0.94), vec3f(0.96, 0.96, 0.96), face), snow);
-  c = mix(c, mix(haze, stone, 0.45 + 0.45 * smoothstep(-4.0, 8.0, world.y)), smoothstep(-soft, soft, far - world.y));
+  c = mix(c, vec4f(mix(haze, stone, 0.45 + 0.45 * smoothstep(-4.0, 8.0, world.y)), 0.0), smoothstep(-soft, soft, far - world.y));
   if (world.y < 4.0) {
     // Rows of firs down to the river, darker the nearer they stand, with mist between them.
     for (var row = 0; row < 4; row++) {
@@ -112,7 +120,7 @@ fn behind(world: vec2f) -> vec3f {
       let trees = firs(world + vec2f(0.0, 1.9 * depth - 3.2), 11.0 + 6.0 * depth, 0.7 + 0.3 * depth, 1.5 + 0.7 * depth, vec3f(40.0 + 23.0 * depth, 13.0 - 1.5 * depth, 7.0));
       let green = mix(vec3f(0.47, 0.60, 0.60), vec3f(0.15, 0.27, 0.22), (depth + 0.5) / 4.0) * (0.72 + 0.7 * trees.y);
       let mist = 0.55 * smoothstep(2.0 - 1.9 * depth, -5.5 - 1.9 * depth, world.y);
-      c = mix(c, mix(green, vec3f(0.66, 0.74, 0.74), mist), trees.x);
+      c = mix(c, vec4f(mix(green, vec3f(0.66, 0.74, 0.74), mist), 0.0), trees.x);
     }
   }
   return c;
@@ -133,14 +141,14 @@ fn roadway(up: f32, along: f32) -> vec3f {
   c = mix(c, vec3f(0.80, 0.80, 0.76), step(abs(up - 0.5), 0.05) * step(fract(along / 2.0), 0.5));
   return mix(c, vec3f(0.55, 0.55, 0.53), step(0.41, abs(up - 0.5)));
 }
-@fragment fn sheet_fragment(in: Sheet) -> @location(0) vec4f {
-  let p = in.world;
+/** All that stands still, in the form of `behind`. */
+fn still(p: vec2f) -> vec4f {
   // The road's surface shows as a band up to its far side.
   let up = clamp(p.y / beyond.y, 0.0, 1.0);
   let past = max(up * beyond.x - p.x, p.x - SPAN - up * beyond.x); // metres into the bank
   let top = ground(p.x);
-  if (past <= 0.0 && (p.y > top + 0.2 || p.y > 0.0)) { return vec4f(light_of(behind(p)), 1.0); }
-  if (past > 0.0 && p.y > 1.8) { return vec4f(light_of(behind(p)), 1.0); }
+  if (past <= 0.0 && (p.y > top + 0.2 || p.y > 0.0)) { return behind(p); }
+  if (past > 0.0 && p.y > 1.8) { return behind(p); }
   var c: vec3f;
   if (past > 0.0) {
     // The bank: road on gravel, grass beside it, rock below, and the concrete the bridge rests on.
@@ -158,13 +166,13 @@ fn roadway(up: f32, along: f32) -> vec3f {
       let h = p.y - beyond.y;
       if (h > 0.0) {
         // A crash barrier along its far side.
-        c = behind(p);
+        var open = behind(p);
         let post = step(abs(fract(past / 2.0) - 0.5) * 2.0, 0.05) * step(h, 0.75) * step(0.4, past);
         let rail = step(abs(h - 0.62), 0.13) * step(0.4, past);
-        c = mix(c, vec3f(0.42, 0.45, 0.47), post);
-        c = mix(c, mix(vec3f(0.50, 0.54, 0.57), vec3f(0.80, 0.82, 0.82), smoothstep(0.0, 0.09, abs(h - 0.60))), rail);
+        open = mix(open, vec4f(0.42, 0.45, 0.47, 0.0), post);
+        open = mix(open, vec4f(mix(vec3f(0.50, 0.54, 0.57), vec3f(0.80, 0.82, 0.82), smoothstep(0.0, 0.09, abs(h - 0.60))), 0.0), rail);
         let grass = 0.10 + 0.28 * noise(vec2f(p.x * 6.0, 1.0)) * noise(vec2f(p.x * 1.1, 8.0));
-        c = mix(c, vec3f(0.30, 0.42, 0.22) * (0.8 + 0.5 * h), step(h, grass) * step(1.0, past));
+        return mix(open, vec4f(vec3f(0.30, 0.42, 0.22) * (0.8 + 0.5 * h), 0.0), step(h, grass) * step(1.0, past));
       }
     }
   } else {
@@ -173,8 +181,16 @@ fn roadway(up: f32, along: f32) -> vec3f {
     c = rock(p, top - p.y);
     let moss = smoothstep(0.45, 0.0, deep - 0.3 * noise(p * 2.0)) * smoothstep(WATER, WATER + 0.8, p.y);
     c = mix(c, vec3f(0.33, 0.41, 0.22) * (0.8 + 0.4 * noise(p * 9.0)), moss);
-    c = mix(behind(p), c, smoothstep(-pixel(), pixel(), deep));
+    return mix(behind(p), vec4f(c, 0.0), smoothstep(-pixel(), pixel(), deep));
   }
+  return vec4f(c, 0.0);
+}
+@fragment fn land_fragment(in: Sheet) -> @location(0) vec4f { return still(in.world); }
+/** The kept land, with the sky where it shows. */
+@fragment fn sheet_fragment(in: Sheet) -> @location(0) vec4f {
+  let land = textureLoad(kept, vec2i(in.at.xy), 0);
+  var c = land.rgb;
+  if (land.a > 0.0) { c += land.a * sky(in.world); }
   return vec4f(light_of(c), 1.0);
 }
 

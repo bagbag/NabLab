@@ -618,7 +618,12 @@ export function nativeWaveSwing(
 }
 
 /** Where the image table sits and which leaves are read on their own (an entry's value) rather than via a reducer. */
-type MirrorEmission = Readonly<{ table: number; forced: ReadonlySet<number>; unsigned?: boolean }>;
+type MirrorEmission = Readonly<{
+  table: number;
+  images: number;
+  forced: ReadonlySet<number>;
+  unsigned?: boolean;
+}>;
 
 // The two centred channels use different slices of the same coherent noise.
 const shapeWarpWgsl = `fn sf_warp(at:vec2f, base:u32, time:f32)->vec2f {
@@ -691,7 +696,7 @@ function leafLines(
       return [
         leaf.family === 'emitter' && tableReads
           ? `let ${name}=fp_emitter(${at},${b}u);`
-          : `let ${name}=fp_complex(${at},${b}u);`,
+          : `let ${name}=fp_complex(${at},${b}u,${leaf.family === 'orbital' ? leaf.orbitalTermCount : 1}u);`,
       ];
   }
 }
@@ -776,8 +781,7 @@ function emitInstructions(
       return mirror
         ? twinLines(
             instruction,
-            mirror.table,
-            mirror.unsigned,
+            mirror,
             value,
             (a, b) => directFold(instruction, a, b),
             (image, result, position) => leafAt(instruction, at, image, result, position),
@@ -822,8 +826,7 @@ function emitInstructions(
           lines.push(
             ...twinLines(
               instruction,
-              mirror.table,
-              mirror.unsigned,
+              mirror,
               name,
               (a, c) => directFold(instruction, a, c),
               (at, value, position) => leafAt(instruction, i, at, value, position),
@@ -853,7 +856,7 @@ function emitInstructions(
                   inputBases,
                   fadeWaves,
                   tableReads,
-                  mirror && { table: mirror.table, forced: new Set([mask.instruction]), unsigned: true },
+                  mirror && { ...mirror, forced: new Set([mask.instruction]), unsigned: true },
                 ),
                 `w${i}=v${mask.instruction}; }`,
               ]
@@ -900,8 +903,7 @@ function emitInstructions(
                 : mirror
                   ? twinLines(
                       operand,
-                      mirror.table,
-                      mirror.unsigned,
+                      mirror,
                       `m${i}`,
                       (a, c) => directFold(operand, a, c),
                       (point, value, position) => leafAt(operand, at, point, value, position),
@@ -963,8 +965,7 @@ function emitInstructions(
                 return {
                   lines: twinLines(
                     twinned,
-                    mirror.table,
-                    mirror.unsigned,
+                    mirror,
                     partial,
                     (a, c) =>
                       addsInKind(instruction, instruction.operands[operand])
@@ -1103,9 +1104,10 @@ fn fp_termAt(b:u32)->ComplexTerm {
     vec4<f32>(fp_f(b+12u),fp_f(b+13u),fp_f(b+14u),fp_f(b+15u)),
     vec4<f32>(fp_f(b+16u),fp_f(b+17u),fp_f(b+18u),fp_f(b+19u)));
 }
-fn fp_complex(world:vec2<f32>,base:u32)->FpValue {
+// The number of terms is an argument known when the code is written, so that the loop unrolls.
+fn fp_complex(world:vec2<f32>,base:u32,terms:u32)->FpValue {
   var value=fp_pair(vec2<f32>(0.0));
-  for(var i=0u;i<fp_u(base+1u);i++) {
+  for(var i=0u;i<terms;i++) {
     value=fp_add(value,fp_complexTerm(fp_termAt(fp_u(base)+i*20u),world,fp_f(base+2u),fp_f(base+3u)));
   }
   return value;
@@ -1431,6 +1433,7 @@ function prepareFieldEmission(prepared: PreparedFieldProgram, words = parameterW
     program,
     words,
     mirror,
+    images: prepared.images?.length ?? 0,
     count,
     invocationCount,
     jobClosures,
@@ -1451,7 +1454,7 @@ const boundLibrary = (
   source: FieldEmission,
   entry: FieldEmission['program']['bound'][number],
 ) => {
-  const { program, bases, phases, inputBases, mirror } = source;
+  const { program, bases, phases, inputBases, mirror, images } = source;
   const lines = emitInstructions(
     program.instructions,
     instructionClosure(program.instructions, [entry.instruction]),
@@ -1462,7 +1465,7 @@ const boundLibrary = (
     false,
     mirror === undefined
       ? undefined
-      : { table: mirror, forced: new Set([entry.instruction]), unsigned: true },
+      : { table: mirror, images, forced: new Set([entry.instruction]), unsigned: true },
   );
   return `fn ${name}(world:vec2<f32>)->FpValue {
 ${lines.join('\n')}
@@ -1575,6 +1578,7 @@ export function prepareFieldWgsl(prepared: PreparedFieldProgram): FieldWgslPrepa
     allNeeded,
     jobBases,
     mirror,
+    images,
   } = emission;
   const functions: string[] = [],
     branches: string[] = [];
@@ -1593,7 +1597,7 @@ export function prepareFieldWgsl(prepared: PreparedFieldProgram): FieldWgslPrepa
         inputBases,
         false,
         true,
-        mirror === undefined ? undefined : { table: mirror, forced: new Set([root.instruction]) },
+        mirror === undefined ? undefined : { table: mirror, images, forced: new Set([root.instruction]) },
         heat.readers,
       );
       lines.push(`return v${root.instruction};`);
@@ -1832,7 +1836,7 @@ export function prepareFieldDisplayWgsl(
   }
   const emission = prepareFieldEmission(prepared);
   const heat = prepareHeatReads(prepared, emission);
-  const { program, bases, phases, inputBases, gridBytes, mirror } = emission;
+  const { program, bases, phases, inputBases, gridBytes, mirror, images } = emission;
   const words = emission.words.finish();
   const root = program.roots[rootIndex];
   const jobIndex = program.jobs.findIndex((job) => job.nativeRoot === rootIndex);
@@ -1918,7 +1922,7 @@ export function prepareFieldDisplayWgsl(
     });
   }
   const mirrored = (forced: Iterable<number>): MirrorEmission | undefined =>
-    mirror === undefined ? undefined : { table: mirror, forced: new Set(forced) };
+    mirror === undefined ? undefined : { table: mirror, images, forced: new Set(forced) };
   const evaluation = emitInstructions(
     program.instructions,
     needed,

@@ -110,10 +110,18 @@ export async function createFieldBridge(shared: WebGpuContext) {
         })),
       ],
     }),
+    keptLayout = gpu.createBindGroupLayout({
+      entries: [{ binding: 0, visibility: 2, texture: {} }],
+    }),
     over = { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } as const,
-    pipeline = (vertex: string, fragment = vertex, topology: GPUPrimitiveTopology = 'triangle-strip') =>
+    pipeline = (
+      vertex: string,
+      fragment = vertex,
+      topology: GPUPrimitiveTopology = 'triangle-strip',
+      layouts = [layout],
+    ) =>
       gpu.createRenderPipelineAsync({
-        layout: gpu.createPipelineLayout({ bindGroupLayouts: [layout] }),
+        layout: gpu.createPipelineLayout({ bindGroupLayouts: layouts }),
         vertex: { module, entryPoint: `${vertex}_vertex` },
         fragment: {
           module,
@@ -122,8 +130,13 @@ export async function createFieldBridge(shared: WebGpuContext) {
         },
         primitive: { topology },
       });
-  const [sheet, water, back, beam, joint, truck, farJoint, deck, drop] = await Promise.all([
-    pipeline('sheet', 'sheet', 'triangle-list'),
+  const [sheet, land, water, back, beam, joint, truck, farJoint, deck, drop] = await Promise.all([
+    pipeline('sheet', 'sheet', 'triangle-list', [layout, keptLayout]),
+    gpu.createRenderPipelineAsync({
+      layout: gpu.createPipelineLayout({ bindGroupLayouts: [layout] }),
+      vertex: { module, entryPoint: 'sheet_vertex' },
+      fragment: { module, entryPoint: 'land_fragment', targets: [{ format: composeSceneFormat }] },
+    }),
     pipeline('water'),
     pipeline('back', 'beam'),
     pipeline('beam'),
@@ -146,15 +159,19 @@ export async function createFieldBridge(shared: WebGpuContext) {
       | undefined,
     count = 0,
     jointCount = 0,
-    dropCount = 0;
+    dropCount = 0,
+    // The land behind the bridge, the view it was drawn for and how the sheet reads it.
+    kept: Readonly<{ texture: GPUTexture; group: GPUBindGroup }> | undefined,
+    drawn = '';
   const free = (old: typeof bound) => {
     old?.pieces.destroy();
     old?.joints.destroy();
   };
   shared.assertAlive();
   return {
-    /** Writes what `draw` reads. */
+    /** Writes what `draw` reads, and draws the land anew where the view changed. */
     prepare(
+      encoder: GPUCommandEncoder,
       { frame, truck: rolling, crossing, river, time, nodes, column, row, origin, shown }: FieldBridge,
       view: ViewTransform,
     ) {
@@ -166,11 +183,8 @@ export async function createFieldBridge(shared: WebGpuContext) {
         // Where the road's left end lies, in nodes.
         left = -0.5 - site.left * perMetre,
         level = nodes[1] - 0.5 + site.bottom * perMetre,
-        start = viewWorldToCss(view, origin);
-      gpu.queue.writeBuffer(
-        params,
-        0,
-        new Float32Array([
+        start = viewWorldToCss(view, origin),
+        values = new Float32Array([
           scale * perMetre * column.x,
           scale * perMetre * column.y,
           -scale * perMetre * row.x,
@@ -187,8 +201,8 @@ export async function createFieldBridge(shared: WebGpuContext) {
           rolling.y,
           ...rolling.wheels.flatMap(({ x, y }) => [x, y]),
           Number(shown === 'forces'),
-        ]),
-      );
+        ]);
+      gpu.queue.writeBuffer(params, 0, values);
       const bytes = 4 * pieceFloats * Math.max(1, frame.pieces);
       if (bound?.pieces.size !== bytes) {
         const old = bound;
@@ -217,9 +231,40 @@ export async function createFieldBridge(shared: WebGpuContext) {
       dropCount = river.count;
       gpu.queue.writeBuffer(drops, 0, river.drops, 0, dropFloats * dropCount);
       count = frame.pieces;
+      // Of all that is written, the land reads the first eight: a metre right, a metre up, the road's end, the pixels.
+      const at = values.subarray(0, 8).join();
+      if (at === drawn) {
+        return;
+      }
+      drawn = at;
+      if (kept?.texture.width !== width || kept.texture.height !== height) {
+        const old = kept?.texture;
+        shared.deferCleanup(() => old?.destroy());
+        // GPUTextureUsage.RENDER_ATTACHMENT | TEXTURE_BINDING.
+        const texture = gpu.createTexture({
+          size: [width, height],
+          format: composeSceneFormat,
+          usage: 0x10 | 0x04,
+        });
+        kept = {
+          texture,
+          group: gpu.createBindGroup({
+            layout: keptLayout,
+            entries: [{ binding: 0, resource: texture.createView() }],
+          }),
+        };
+      }
+      const pass = encoder.beginRenderPass({
+        colorAttachments: [{ view: kept.texture.createView(), loadOp: 'clear', storeOp: 'store' }],
+      });
+      pass.setPipeline(land);
+      pass.setBindGroup(0, bound.group);
+      pass.draw(3);
+      pass.end();
     },
     draw(pass: GPURenderPassEncoder) {
       pass.setBindGroup(0, bound!.group);
+      pass.setBindGroup(1, kept!.group);
       for (const [what, vertices, instances] of [
         [sheet, 3, 1],
         [back, 18, count],
@@ -238,7 +283,7 @@ export async function createFieldBridge(shared: WebGpuContext) {
       }
     },
     dispose() {
-      [params, drops, surface].forEach((item) => item.destroy());
+      [params, drops, surface, kept?.texture].forEach((item) => item?.destroy());
       free(bound);
     },
   };

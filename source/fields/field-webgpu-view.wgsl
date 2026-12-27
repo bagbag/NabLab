@@ -275,29 +275,6 @@ fn field_view_classify(@builtin(global_invocation_id) invocation: vec3<u32>) {
   let point=vec2<u32>(id%viewNumeric.nx,id/viewNumeric.nx);
   viewClassesOut[id]=v_critical_class(point)|v_winding_bits(point);
 }
-// Signed distance in CSS px from `p` to the glyph of the node's critical point, far when it has none or is a duplicate.
-fn v_critical_glyph(at: vec2<u32>, node: vec2<f32>, word: u32, css: vec2<f32>) -> f32 {
-  let kind=word&3u;
-  if(kind==0u) { return 1.0e9; }
-  var p=css-v_css(v_lattice_world(node+v_critical_offset(word)));
-  if(max(abs(p.x),abs(p.y))>CRITICAL_REACH || v_critical_duplicate(at,word)) { return 1.0e9; }
-  if(kind==3u) {
-    return min(v_distance(p,vec2<f32>(-4.0,-4.0),vec2<f32>(4.0,4.0)),v_distance(p,vec2<f32>(4.0,-4.0),vec2<f32>(-4.0,4.0)))-0.65;
-  }
-  if(kind==2u) { p.y=-p.y; }
-  let d=max(max(dot(p-vec2<f32>(0.0,-6.0),vec2<f32>(0.8854,-0.4660)),p.y-3.5),dot(p-vec2<f32>(0.0,-6.0),vec2<f32>(-0.8854,-0.4660)));
-  if(kind==2u) { return abs(d)-0.65; }
-  return d;
-}
-// The same for the cell above and right of the node: a plus for winding +, a minus for winding -.
-fn v_winding_glyph(node: vec2<f32>, word: u32, css: vec2<f32>) -> f32 {
-  if((word&(WINDING_PLUS|WINDING_MINUS))==0u) { return 1.0e9; }
-  let p=css-v_css(v_lattice_world(node+vec2<f32>(0.5)));
-  if(max(abs(p.x),abs(p.y))>CRITICAL_REACH) { return 1.0e9; }
-  var d=v_distance(p,vec2<f32>(-4.0,0.0),vec2<f32>(4.0,0.0));
-  if((word&WINDING_PLUS)!=0u) { d=min(d,v_distance(p,vec2<f32>(0.0,-4.0),vec2<f32>(0.0,4.0))); }
-  return d-0.65;
-}
 // Grid lines and sample points of the analysis lattice, drawn over the encoded art frame.
 @fragment
 fn field_view_overlay_fragment(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
@@ -337,35 +314,77 @@ fn field_view_overlay_fragment(@builtin(position) position: vec4<f32>) -> @locat
       }
     }
   }
-  if((view.controls.z&98304u)!=0u) {
-    // Peak: filled triangle, pit: outlined inverted triangle, saddle: cross; phase singularity: plus (winding +) or
-    // minus (winding -); white, 1.3 CSS px strokes (as the prototype), on a dark rim of CRITICAL_RIM so they read on
-    // palettes whose top is white. The glyph lists in app/marker-key.tsx (criticalPointLegend, singularityLegend)
-    // mirror these shapes: change both together.
-    let edge=view.transform1.w/view.transform1.y;
-    let critical=(view.controls.z&32768u)!=0u; let singular=(view.controls.z&65536u)!=0u;
-    var white=0.0; var rim=0.0;
-    for(var oy=-1;oy<=1;oy++) { for(var ox=-1;ox<=1;ox++) {
-      let node=nearest+vec2<f32>(f32(ox),f32(oy));
-      if(!v_inside(node)) { continue; }
-      let at=vec2<u32>(node);
-      let word=viewClasses[at.y*viewNumeric.nx+at.x];
-      var d=1.0e9;
-      if(critical) { d=v_critical_glyph(at,node,word,css); }
-      if(singular) { d=min(d,v_winding_glyph(node,word,css)); }
-      white=max(white,clamp(0.5-d/edge,0.0,1.0));
-      rim=max(rim,clamp(0.5-(d-CRITICAL_RIM)/edge,0.0,1.0));
-    } }
-    if(rim>0.0) {
-      let under=color.a*(1.0-rim*0.85);
-      color=vec4<f32>((vec3<f32>(0.04)*rim*0.85+color.rgb*under)/(rim*0.85+under),rim*0.85+under);
-    }
-    if(white>0.0) {
-      let under=color.a*(1.0-white);
-      color=vec4<f32>((vec3<f32>(1.0)*white+color.rgb*under)/(white+under),white+under);
-    }
-  }
   return v_to_canvas(color);
+}
+
+// The glyphs of critical points and phase singularities, one small quad each instead of a search around every pixel.
+// Peak: filled triangle, pit: outlined inverted triangle, saddle: cross; phase singularity: plus (winding +) or
+// minus (winding -); white, 1.3 CSS px strokes (as the prototype), on a dark rim of CRITICAL_RIM so they read on
+// palettes whose top is white. The glyph lists in app/marker-key.tsx (criticalPointLegend, singularityLegend)
+// mirror these shapes: change both together.
+struct FieldGlyphVertex {
+  @builtin(position) position: vec4<f32>,
+  @location(0) @interpolate(flat) node: vec2<f32>,
+  @location(1) @interpolate(flat) centre: vec2<f32>,
+  @location(2) @interpolate(flat) word: u32,
+  @location(3) @interpolate(flat) winding: u32,
+}
+// Vertices 0-5 are the node's critical point; 6-11 the winding of the cell above and right of it, at the cell's centre.
+@vertex
+fn field_view_glyph_vertex(@builtin(vertex_index) id: u32, @builtin(instance_index) instance: u32) -> FieldGlyphVertex {
+  let at=vec2<u32>(instance%viewNumeric.nx,instance/viewNumeric.nx); let word=viewClasses[instance];
+  let winding=id/6u;
+  var out=FieldGlyphVertex(vec4<f32>(2.0,2.0,0.0,1.0),vec2<f32>(at),vec2<f32>(0.0),word,winding);
+  var offset=vec2<f32>(0.5);
+  if(winding==0u) {
+    if((word&3u)==0u || v_critical_duplicate(at,word)) { return out; }
+    offset=v_critical_offset(word);
+  } else if((word&(WINDING_PLUS|WINDING_MINUS))==0u) {
+    return out;
+  }
+  out.centre=v_css(v_lattice_world(out.node+offset));
+  var corners=array<vec2<f32>,6>(vec2<f32>(-1.0,-1.0),vec2<f32>(1.0,-1.0),vec2<f32>(-1.0,1.0),vec2<f32>(-1.0,1.0),vec2<f32>(1.0,-1.0),vec2<f32>(1.0,1.0));
+  let css=out.centre+corners[id%6u]*CRITICAL_REACH;
+  out.position=vec4<f32>(css/vec2<f32>(view.transform1.w,view.transform2.x)*vec2<f32>(2.0,-2.0)+vec2<f32>(-1.0,1.0),0.0,1.0);
+  return out;
+}
+// Signed distance in CSS px from the glyph, at `p` from its centre.
+fn v_glyph(word: u32, winding: u32, p_: vec2<f32>) -> f32 {
+  var p=p_;
+  if(winding!=0u) {
+    var d=v_distance(p,vec2<f32>(-4.0,0.0),vec2<f32>(4.0,0.0));
+    if((word&WINDING_PLUS)!=0u) { d=min(d,v_distance(p,vec2<f32>(0.0,-4.0),vec2<f32>(0.0,4.0))); }
+    return d-0.65;
+  }
+  let kind=word&3u;
+  if(kind==3u) {
+    return min(v_distance(p,vec2<f32>(-4.0,-4.0),vec2<f32>(4.0,4.0)),v_distance(p,vec2<f32>(4.0,-4.0),vec2<f32>(-4.0,4.0)))-0.65;
+  }
+  if(kind==2u) { p.y=-p.y; }
+  let d=max(max(dot(p-vec2<f32>(0.0,-6.0),vec2<f32>(0.8854,-0.4660)),p.y-3.5),dot(p-vec2<f32>(0.0,-6.0),vec2<f32>(-0.8854,-0.4660)));
+  if(kind==2u) { return abs(d)-0.65; }
+  return d;
+}
+// The distance at a pixel; far where the glyph does not show: outside the lattice, on a pixel without a value, or more
+// than a node from its own.
+fn v_glyph_at(in: FieldGlyphVertex) -> f32 {
+  let world=v_world(in.position.xy);
+  let lattice=v_lattice_index(world);
+  if(!v_inside(lattice) || any(abs(round(lattice)-in.node)>vec2<f32>(1.0))) { return 1.0e9; }
+  if(view.controls.x!=5u && view.controls.x!=6u && !v_valid(fg_bilinear_components(world,viewSampling))) { return 1.0e9; }
+  let css=in.position.xy*vec2<f32>(view.transform1.w,view.transform2.x)/view.transform1.yz;
+  return v_glyph(in.word,in.winding,css-in.centre);
+}
+// All rims are drawn before all the white, so that no glyph's rim darkens another.
+@fragment
+fn field_view_glyph_rim_fragment(in: FieldGlyphVertex) -> @location(0) vec4<f32> {
+  let edge=view.transform1.w/view.transform1.y;
+  return v_to_canvas(vec4<f32>(vec3<f32>(0.04),clamp(0.5-(v_glyph_at(in)-CRITICAL_RIM)/edge,0.0,1.0)*0.85));
+}
+@fragment
+fn field_view_glyph_fragment(in: FieldGlyphVertex) -> @location(0) vec4<f32> {
+  let edge=view.transform1.w/view.transform1.y;
+  return v_to_canvas(vec4<f32>(vec3<f32>(1.0),clamp(0.5-v_glyph_at(in)/edge,0.0,1.0)));
 }
 
 struct FieldContourVertex {

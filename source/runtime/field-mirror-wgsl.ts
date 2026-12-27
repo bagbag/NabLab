@@ -149,14 +149,15 @@ export function directFold(leaf: MirrorLeaf, a: string, b: string): string {
 }
 
 /**
+ * The number of images is written into the loop: with a bound read at run time, or a `break` at one, the compiler does
+ * not unroll it, and Kaleido Droplets takes nearly twice the time. Another number of lines so compiles anew.
  * Declares `acc`, the leaf folded over its twins. A twin with no value at its pulled-back point (outside Paint
  * or grid extents) is left out, so the partial has a value wherever any twin does. Distances take sign +1
  * (fx-2wk9l), and so does every leaf when `unsigned` (a grid's medium inputs).
  */
 export function twinLines(
   leaf: MirrorLeaf,
-  table: number,
-  unsigned: boolean | undefined,
+  { table, images, unsigned }: Readonly<{ table: number; images: number; unsigned?: boolean }>,
   acc: string,
   fold: (a: string, b: string) => string,
   leafLines: (at: string, value: string, position: string) => string[],
@@ -174,7 +175,7 @@ export function twinLines(
         : `fp_scale(${l},fp_image_sign(${table}u,${k}))`;
   return [
     `var ${acc}=fp_unavailable();`,
-    `for(var ${k}=0u;${k}<fp_u(${table}u);${k}++) {`,
+    `for(var ${k}=0u;${k}<${images}u;${k}++) {`,
     ...leafLines(`fp_image_at(world,${table}u,${k})`, l, `q${acc}`),
     `let ${x}=${twin};`,
     `if(${x}.valid!=0u) { if(${acc}.valid==0u) { ${acc}=${x}; } else { ${acc}=${fold(acc, x)}; } }`,
