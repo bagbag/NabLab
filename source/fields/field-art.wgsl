@@ -232,6 +232,15 @@ fn art_marching_squares(pixel: vec2<f32>, under: vec3<f32>, filled: bool) -> vec
   return vec4<f32>(mix(color,art_level_color(level),coverage*style.x),coverage*view.threshold.w);
 }
 
+// The heights of the tilted view (field-tilt.wgsl), as raw values: one pixel per point of its grid, reliefColumns
+// (model/view-tilt.ts) along the longer side.
+override RELIEF_COLUMNS = 640.0;
+@fragment
+fn field_relief_fragment(@builtin(position) position: vec4<f32>) -> @location(0) f32 {
+  let size=view.transform1.yz;
+  return art_height(min(floor(position.xy)*max(size.x,size.y)/RELIEF_COLUMNS,size));
+}
+
 @fragment
 fn field_art_fragment(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
   fp_faceted=(view.controls.z&131072u)!=0u;

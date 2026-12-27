@@ -7,6 +7,7 @@ import { loopVerticesValid } from '../model/loop-probe';
 import { typeOf } from '../model/quantity';
 import type { ProbePoint, ScalarObservation } from '../model/scalar-probes';
 import { roomPersonSpot, roomOpenings, roomWindow } from '../model/scene-presentation';
+import { surfaceLine } from '../model/view-tilt';
 import {
   clearEdges,
   viewCssToWorld,
@@ -114,11 +115,20 @@ export function ProbeGeometryOverlay({
   const css = (p: ProbePoint) => viewWorldToCss(view, { x: p[0], y: p[1] });
   const point = pointProbe && css(pointProbe.position);
   const pointReadout = useStageOverviewClearance(overview, wipe?.minX, wipe?.maxX, point?.x, point?.y);
+  /** The straight line between two points of the world, along the surface where the view is tilted. */
+  const between = (a: ProbePoint, b: ProbePoint) =>
+    surfaceLine(
+      view,
+      (share) => ({ x: a[0] + (b[0] - a[0]) * share, y: a[1] + (b[1] - a[1]) * share }),
+      48,
+    ) ?? [css(a), css(b)];
   const start = lineProbe && css(lineProbe.start);
   const end = lineProbe && css(lineProbe.end);
   const pending = lineStart && css(lineStart);
   const loop = loopProbe?.vertices.map(css);
   const draft = loopDraft?.map(css);
+  const loopLine = loopProbe?.vertices.flatMap((at, i, all) => between(at, all[(i + 1) % all.length])),
+    draftLine = loopDraft?.slice(1).flatMap((at, i) => between(loopDraft[i], at));
   const { cssWidth, cssHeight } = view.raster;
   const clear = clearEdges(view.raster);
   const anchor = (p: ViewPoint) => ({
@@ -296,7 +306,16 @@ export function ProbeGeometryOverlay({
         data-loop-draft={draft ? 'true' : undefined}
         style={{ width: '100%', height: '100%' }}
       >
-        {start && end && <line x1={start.x} y1={start.y} x2={end.x} y2={end.y} class='explorer-probe-line' />}
+        {start && end && !view.tilt && (
+          <line x1={start.x} y1={start.y} x2={end.x} y2={end.y} class='explorer-probe-line' />
+        )}
+        {lineProbe && view.tilt && (
+          <polyline
+            points={svgPoints(between(lineProbe.start, lineProbe.end))}
+            fill='none'
+            class='explorer-probe-line'
+          />
+        )}
         {start && <circle cx={start.x} cy={start.y} r='5' class='explorer-probe-line-point' />}
         {end && <circle cx={end.x} cy={end.y} r='5' class='explorer-probe-line-point' />}
         {point &&
@@ -317,8 +336,8 @@ export function ProbeGeometryOverlay({
           ) : (
             <circle cx={point.x} cy={point.y} r='5' class='explorer-probe-point' />
           ))}
-        {loop && <polygon points={svgPoints(loop)} fill='none' class='explorer-probe-line' />}
-        {draft && <polyline points={svgPoints(draft)} fill='none' class='explorer-probe-line' />}
+        {loopLine && <polygon points={svgPoints(loopLine)} fill='none' class='explorer-probe-line' />}
+        {draftLine && <polyline points={svgPoints(draftLine)} fill='none' class='explorer-probe-line' />}
         {loop?.map(({ x, y }, i) => (
           <circle key={i} cx={x} cy={y} r='4' class='explorer-probe-line-point' />
         ))}

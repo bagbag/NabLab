@@ -418,6 +418,22 @@ test('a scene density wins over every view until it is cleared, and a view densi
   }
 });
 
+test('a tilt survives a copy, stays within its range and needs a scene that offers it', () => {
+  const tilted = (id: string, tilt = { turn: -0.42, pitch: 0.86, height: 1.4 }) => {
+    const base = workspace();
+    return {
+      ...base,
+      camera: { ...base.camera, tilt },
+      viewState: { ...base.viewState, provenance: { kind: 'preset' as const, id, seed: 17 } },
+    };
+  };
+  const copy = copyMainWorkspace(tilted('water-beach'));
+  expect(copy).toEqual(tilted('water-beach'));
+  expect(() => validateMainWorkspace(copy)).not.toThrow();
+  expect(() => validateMainWorkspace(tilted('city'))).toThrow();
+  expect(() => validateMainWorkspace(tilted('water-beach', { turn: 0, pitch: 2, height: 1 }))).toThrow();
+});
+
 test('provenance retains explicit preset metadata and never guesses imported v1 identity', () => {
   const state = richWorkspace();
   const result = copyMainWorkspace(state);

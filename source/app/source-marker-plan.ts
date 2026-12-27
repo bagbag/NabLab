@@ -13,6 +13,7 @@ import { gridCellAxes, gridLattice, quantumPacketCell, quantumScreenCell } from 
 import { quakeGrid, type TownFelt } from '../model/quake-ground';
 import type { ShapeProducer } from '../model/scalar-document';
 import { mirrorImages, mirrorPoint } from '../model/symmetry';
+import { surfaceLine } from '../model/view-tilt';
 import { viewCssToWorld, viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import { crystalCount } from '../runtime/grid-solvers/crystal';
 import type { GridPoke } from '../runtime/grid-webgpu';
@@ -774,6 +775,24 @@ const roundRing = ({ x, y }: ViewPoint, radius: number): GrabRing => ({
   cornerRadius: radius,
 });
 
+/** A box ring laid on the tilted surface: its sides in CSS pixels, its place in the world. */
+function surfaceBox(
+  view: ViewTransform,
+  { x, y, rotation }: CompositionFrame,
+  halfWidth: number,
+  halfHeight: number,
+  round: number,
+) {
+  const cos = Math.cos(rotation) / view.pixelsPerWorld,
+    sin = Math.sin(rotation) / view.pixelsPerWorld;
+  return surfaceLine(view, (share) => {
+    const angle = 2 * Math.PI * share,
+      across = Math.sign(Math.cos(angle)) * (halfWidth - round) + round * Math.cos(angle),
+      down = Math.sign(Math.sin(angle)) * (halfHeight - round) + round * Math.sin(angle);
+    return { x: x + across * cos - down * sin, y: y + across * sin + down * cos };
+  });
+}
+
 /** Fields that fill the view, so there is no thing to take hold of; a grid's simulation stays put too. */
 function fillsView(node: Exclude<FieldObjectDefinition, FieldGroupDefinition>): boolean {
   if (node.kind === 'grid') {
@@ -992,14 +1011,19 @@ export function grabAt(
         const depth = bodyDepth(node, frames, world)!;
         offer(node.id, Math.max(0, -depth * view.pixelsPerWorld), bodyGrabCss, () => {
           const width = halfWidth * view.pixelsPerWorld + ringGapCss,
-            height = halfHeight * view.pixelsPerWorld + ringGapCss;
+            height = halfHeight * view.pixelsPerWorld + ringGapCss,
+            round = shape === 'circle' || shape === 'capsule' ? Math.min(width, height) : ringGapCss,
+            onSurface = surfaceBox(view, frame, width, height, round);
+          if (onSurface) {
+            return { kind: 'outline', points: onSurface };
+          }
           return {
             kind: 'box',
             ...centre(node.id),
             halfWidth: width,
             halfHeight: height,
             rotation: frame.rotation,
-            cornerRadius: shape === 'circle' || shape === 'capsule' ? Math.min(width, height) : ringGapCss,
+            cornerRadius: round,
           };
         });
         return;

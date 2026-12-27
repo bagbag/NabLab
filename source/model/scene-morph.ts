@@ -6,17 +6,16 @@ import {
 } from '../composition';
 import type { FieldDocument, FieldObjectDefinition } from './field-document';
 import type { FieldEditOperation } from './field-edits';
+import type { ViewCamera } from './view-transform';
 
-/** The camera of a workspace: eased with the objects, since they travel in world space. */
-export type MorphCamera = Readonly<{ x: number; y: number; zoom: number }>;
 /** What a scene change leaves on screen: its document, the poses showing (local frames) and the camera. */
 export type MorphShowing = Readonly<{
   document: FieldDocument;
   poses: Readonly<Record<string, Readonly<{ frame: CompositionFrame; removed?: boolean }>>>;
-  camera: MorphCamera;
+  camera: ViewCamera;
 }>;
-export type MorphTarget = Readonly<{ document: FieldDocument; camera: MorphCamera }>;
-export type MorphStep = Readonly<{ operations: readonly FieldEditOperation[]; camera: MorphCamera }>;
+export type MorphTarget = Readonly<{ document: FieldDocument; camera: ViewCamera }>;
+export type MorphStep = Readonly<{ operations: readonly FieldEditOperation[]; camera: ViewCamera }>;
 
 const frameKeys = ['x', 'y', 'size', 'rotation'] as const;
 
@@ -169,7 +168,7 @@ export function planMorph(
         });
       }
     }
-    const lerp = (key: keyof MorphCamera) => at([showing.camera[key], target.camera[key]]);
-    return { operations, camera: { x: lerp('x'), y: lerp('y'), zoom: lerp('zoom') } };
+    const lerp = (key: 'x' | 'y' | 'zoom') => at([showing.camera[key], target.camera[key]]);
+    return { operations, camera: { ...target.camera, x: lerp('x'), y: lerp('y'), zoom: lerp('zoom') } };
   };
 }

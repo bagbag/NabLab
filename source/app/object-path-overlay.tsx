@@ -1,4 +1,5 @@
 import { trailSettings, type TrailsLayer } from '../looks';
+import { surfaceEllipse } from '../model/view-tilt';
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import type { ObjectTrail } from '../runtime/object-trails';
 import type { PlannedOrbitPath } from './orbit-path-plan';
@@ -40,6 +41,9 @@ function trailLines(trail: ObjectTrail, view: ViewTransform, now: number, second
   return lines;
 }
 
+const surfaceOrbit = (view: ViewTransform, { cx, cy, rx, ry, angle }: PlannedOrbitPath['orbit']) =>
+  surfaceEllipse(view, { x: cx, y: cy, rx, ry, rotation: angle });
+
 export function paintObjectPaths(
   context: CanvasRenderingContext2D,
   { paths, trails, look, time, view }: ObjectPathOverlayProps,
@@ -73,7 +77,12 @@ export function paintObjectPaths(
     const center = viewWorldToCss(view, { x: orbit.cx, y: orbit.cy });
     context.strokeStyle = color;
     context.beginPath();
-    context.ellipse(center.x, center.y, orbit.rx * scale, orbit.ry * scale, orbit.angle, 0, 2 * Math.PI);
+    const onSurface = surfaceOrbit(view, orbit);
+    if (onSurface) {
+      onSurface.forEach(({ x, y }) => context.lineTo(x, y));
+    } else {
+      context.ellipse(center.x, center.y, orbit.rx * scale, orbit.ry * scale, orbit.angle, 0, 2 * Math.PI);
+    }
     context.stroke();
   }
   context.restore();
@@ -121,6 +130,18 @@ export function ObjectPathOverlay({ paths, trails, look, time, view }: ObjectPat
           </g>
         ))}
       {paths?.map(({ id, orbit, color }) => {
+        const onSurface = surfaceOrbit(view, orbit);
+        if (onSurface) {
+          return (
+            <polyline
+              key={id}
+              data-orbit-id={id}
+              points={onSurface.map(({ x, y }) => `${x.toFixed(2)},${y.toFixed(2)}`).join(' ')}
+              fill='none'
+              stroke={color}
+            />
+          );
+        }
         const center = viewWorldToCss(view, { x: orbit.cx, y: orbit.cy });
         const cosine = Math.cos(orbit.angle),
           sine = Math.sin(orbit.angle);

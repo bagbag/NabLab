@@ -31,6 +31,8 @@ import { opticalHalfAdderFixture } from '../model/optical-half-adder';
 import { opticalTwoBitAdderFixture } from '../model/optical-two-bit-adder';
 import { quantumSetupOverview } from '../model/quantum-setup-preset';
 import { defaultProbeLine, defaultProbePoint } from '../model/scalar-probes';
+import { sceneRelief } from '../model/scene-relief';
+import { tiltHeightRange } from '../model/view-tilt';
 import { waveOverviewGrid, waveSetupOverview } from '../model/wave-setup-preset';
 import { airShown } from '../runtime/air-pictures';
 import {
@@ -43,7 +45,7 @@ import { formatSampleValue } from '../visuals';
 import { CanvasStage, type CanvasAdjustmentQueue } from './canvas-stage';
 import { CellDiagram } from './cell-diagram';
 import { ColorScale } from './color-scale';
-import { check } from './control-fields';
+import { check, Numeric } from './control-fields';
 import { DirectionalCouplerControls } from './directional-coupler-controls';
 import { DisplayControls } from './display-controls';
 import { DrawerHelp, openDrawerDisclosures } from './drawer-block';
@@ -601,7 +603,13 @@ function MainExplorer({
         (node === subject || inputs.some((input) => input?.object === node.id)),
     );
   })();
+  /** The handles and the brush lie flat on the window. */
+  const needsFlat = (tool: MainWorkspace['tool']) =>
+    workspace.camera.tilt !== undefined && (tool === 'edit' || tool === 'paint');
   const toolReason = (tool: MainWorkspace['tool']) => {
+    if (needsFlat(tool)) {
+      return 'Works in the flat view.';
+    }
     if (tool === 'paint') {
       const target = controller.paintSubject.value;
       return !target
@@ -661,6 +669,9 @@ function MainExplorer({
   };
   /** What picking a tool does first: Paint selects the scene's painted field, a greyed ribbon tool turns Ribbons on. */
   const toolFix = (tool: MainWorkspace['tool']): Readonly<{ label: string; run: () => void }> | null => {
+    if (needsFlat(tool)) {
+      return { label: 'Go back to the flat view', run: () => controller.setTilted(false) };
+    }
     if (tool === 'paint') {
       return paintedField && !controller.paintSubject.value && !controller.replacementPending.value
         ? { label: `Select ${paintedField.name}`, run: () => controller.selectObject(paintedField.id) }
@@ -1097,8 +1108,17 @@ function MainExplorer({
   const readOverviewThreshold = (quantity: FieldRef) =>
     policyOf(activeView(controller.displayWorkspace, overviewView.id) ?? overviewView, quantity);
   const cardShown = cardOpen.value && !zen.value;
-  const sceneControls = (phaseSwitch || twoBitFixture || couplerFixture || opticalFixture) && (
+  const { tilt } = workspace.camera;
+  const flatOnly = (['arrows', 'analysis'] as const).filter((kind) => on(layerOf(overviewView.look, kind)));
+  const sceneControls = (tilt || phaseSwitch || twoBitFixture || couplerFixture || opticalFixture) && (
     <>
+      {tilt && (
+        <small>
+          Heights are exaggerated. Turn the picture with the right mouse button or two fingers.
+          {flatOnly.length > 0 &&
+            ` ${flatOnly.map((kind) => layerNames[kind]).join(' and ')} ${flatOnly.length > 1 || flatOnly[0] === 'arrows' ? 'show' : 'shows'} only in the flat view.`}
+        </small>
+      )}
       {phaseSwitch && (
         <section class='explorer-mach-zehnder-phase-switch' aria-label='Mach–Zehnder input phase'>
           <button
@@ -1375,6 +1395,21 @@ function MainExplorer({
       content: (
         <>
           {sceneSetup}
+          {tilt && (
+            <section class='main-controls mc-group' aria-label='Tilted view'>
+              <div class='explorer-scene-setup'>
+                <Numeric
+                  label='Tilted height'
+                  note='1 is the exaggeration this scene opens with'
+                  value={tilt.height}
+                  min={tiltHeightRange.min}
+                  max={tiltHeightRange.max}
+                  slider
+                  change={(height) => controller.changeTilt(() => ({ height }))}
+                />
+              </div>
+            </section>
+          )}
           <SceneLookControls
             workspace={workspace}
             onIntent={handleIntent}
@@ -1865,6 +1900,21 @@ function MainExplorer({
           paintable={!!paintedField}
           busy={busy}
         >
+          {sceneRelief(workspace) && (
+            <button
+              type='button'
+              aria-pressed={!!workspace.camera.tilt}
+              disabled={busy}
+              title={
+                workspace.camera.tilt
+                  ? 'Back to flat (or double-click an empty spot)'
+                  : 'See the picture as a relief. Turn it with the right mouse button.'
+              }
+              onClick={() => controller.setTilted(!workspace.camera.tilt)}
+            >
+              Tilt
+            </button>
+          )}
           <AddView
             busy={busy || controller.replacementPending.value}
             tool={workspace.tool}

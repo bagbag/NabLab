@@ -7,6 +7,7 @@ import {
   starterColor,
   type LagrangePoint,
 } from '../model/lagrange';
+import { surfaceEllipse } from '../model/view-tilt';
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import type { ObjectTrail } from '../runtime/object-trails';
 import { drawnPoses, type SpatialRuntimeState } from '../runtime/spatial-state';
@@ -15,6 +16,8 @@ export type LagrangeSkin = Readonly<{
   sun: ViewPoint;
   planet: ViewPoint;
   middle: ViewPoint;
+  /** The planet's round, where it does not lie flat on the window. */
+  round?: readonly ViewPoint[];
   points: readonly LagrangePoint[];
   /** The planet is light enough for L4 and L5 to hold what is near them. */
   holds: boolean;
@@ -31,7 +34,10 @@ export function planLagrange(
     return undefined;
   }
   const { sun, planet, middle } = lagrangeNow(system, drawnPoses(state));
+  const radius = Math.hypot(planet.x - middle.x, planet.y - middle.y),
+    round = surfaceEllipse(view, { ...middle, rx: radius, ry: radius, rotation: 0 });
   return {
+    ...(round && { round }),
     sun: viewWorldToCss(view, sun),
     planet: viewWorldToCss(view, planet),
     middle: viewWorldToCss(view, middle),
@@ -67,7 +73,7 @@ export function turnTrails(
 
 export function paintLagrange(
   context: CanvasRenderingContext2D,
-  { sun, planet, middle, points, holds }: LagrangeSkin,
+  { sun, planet, middle, round, points, holds }: LagrangeSkin,
   view: ViewTransform,
 ): void {
   // Bigger on a big screen.
@@ -76,7 +82,11 @@ export function paintLagrange(
   context.lineWidth = scale;
   context.strokeStyle = '#dfe9ee30';
   context.beginPath();
-  context.arc(middle.x, middle.y, Math.hypot(planet.x - middle.x, planet.y - middle.y), 0, 2 * Math.PI);
+  if (round) {
+    round.forEach(({ x, y }) => context.lineTo(x, y));
+  } else {
+    context.arc(middle.x, middle.y, Math.hypot(planet.x - middle.x, planet.y - middle.y), 0, 2 * Math.PI);
+  }
   context.stroke();
   // L4 and L5 make equal triangles with the Sun and the planet.
   context.setLineDash([3 * scale, 6 * scale]);

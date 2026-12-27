@@ -1,4 +1,7 @@
-export type ViewCamera = Readonly<{ x: number; y: number; zoom: number }>;
+import { tiltedCss, tiltedWorld, type TiltedSurface, type ViewTilt } from './view-tilt';
+
+/** `tilt` is there while the picture is shown as a relief from an angle (view-tilt.ts). */
+export type ViewCamera = Readonly<{ x: number; y: number; zoom: number; tilt?: ViewTilt }>;
 /** Distances to the four sides of a box. */
 export type ViewSides = Readonly<{ left: number; right: number; top: number; bottom: number }>;
 /** How far a scene reaches from its opening camera, and whether it opens filling the stage, behind the floating UI. */
@@ -57,6 +60,8 @@ export type ViewTransform = Readonly<{
    * where floating UI would cover its opening view.
    */
   pixelsPerWorld: number;
+  /** Set by `tiltedView` alone: the view then maps to and from points on the surface. */
+  tilt?: TiltedSurface;
 }>;
 
 export const viewZoomRange = Object.freeze({ min: 0.25, max: 32 });
@@ -158,6 +163,9 @@ function placeFrame(raster: ViewRaster, short: number): { fit: number; center: V
 }
 
 export function viewWorldToCss(view: ViewTransform, point: ViewPoint): ViewPoint {
+  if (view.tilt) {
+    return tiltedCss(view, view.tilt, point);
+  }
   return {
     x: view.center.x + (point.x - view.camera.x) * view.pixelsPerWorld,
     y: view.center.y + (point.y - view.camera.y) * view.pixelsPerWorld,
@@ -165,6 +173,9 @@ export function viewWorldToCss(view: ViewTransform, point: ViewPoint): ViewPoint
 }
 
 export function viewCssToWorld(view: ViewTransform, point: ViewPoint): ViewPoint {
+  if (view.tilt) {
+    return tiltedWorld(view, view.tilt, point);
+  }
   return {
     x: view.camera.x + (point.x - view.center.x) / view.pixelsPerWorld,
     y: view.camera.y + (point.y - view.center.y) / view.pixelsPerWorld,

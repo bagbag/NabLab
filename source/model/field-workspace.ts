@@ -55,7 +55,9 @@ import {
 import { loopVerticesValid, type LoopProbe } from './loop-probe';
 import { fieldDraws, isQuantityStep, kindOf, typeOf } from './quantity';
 import { validateProbePoint, type ProbePoint } from './scalar-probes';
-import { viewCenterLimit, viewZoomRange } from './view-transform';
+import { sceneRelief } from './scene-relief';
+import { tiltHeightRange, tiltPitchLimit } from './view-tilt';
+import { viewCenterLimit, viewZoomRange, type ViewCamera } from './view-transform';
 
 /** How art draws a scalar view's threshold line: per-pixel field lines, or real marching squares segments. */
 export type ArtContourMode = 'field' | 'marching-squares';
@@ -143,7 +145,7 @@ export type MainWorkspace = Readonly<{
   /** While a scene sets it, it wins over every view's density; editing any view's density clears it (fx-wlm0i). */
   analysisPresetOverride?: Readonly<{ preset: 'contour-lab'; samples: number }>;
   keepCurrentLook: boolean;
-  camera: Readonly<{ x: number; y: number; zoom: number }>;
+  camera: ViewCamera;
   /** `loop` is a lap in scene seconds; absent or 0 = off. Each lap is a Restart time (docs/architecture.md#scene-clock). */
   playback: Readonly<{ playing: boolean; speed: number; loop?: number }>;
   tool:
@@ -227,7 +229,12 @@ export function copyMainWorkspace(workspace: MainWorkspace): MainWorkspace {
           },
         }),
     keepCurrentLook: workspace.keepCurrentLook,
-    camera: { x: workspace.camera.x, y: workspace.camera.y, zoom: workspace.camera.zoom },
+    camera: {
+      x: workspace.camera.x,
+      y: workspace.camera.y,
+      zoom: workspace.camera.zoom,
+      ...(workspace.camera.tilt && { tilt: { ...workspace.camera.tilt } }),
+    },
     playback: {
       playing: workspace.playback.playing,
       speed: workspace.playback.speed,
@@ -578,7 +585,7 @@ export function withZoom(workspace: MainWorkspace, zoom: number): MainWorkspace 
   return { ...workspace, camera: { ...workspace.camera, zoom } };
 }
 export function withFittedCamera(workspace: MainWorkspace): MainWorkspace {
-  return { ...workspace, camera: { x: 0.5, y: 0.5, zoom: 1 } };
+  return { ...workspace, camera: { ...workspace.camera, x: 0.5, y: 0.5, zoom: 1 } };
 }
 export function withKeepCurrentLook(workspace: MainWorkspace, keepCurrentLook: boolean): MainWorkspace {
   return { ...workspace, keepCurrentLook };
@@ -1369,6 +1376,16 @@ export function validateMainWorkspace(workspace: MainWorkspace): void {
   between(workspace.camera.x, -viewCenterLimit, viewCenterLimit);
   between(workspace.camera.y, -viewCenterLimit, viewCenterLimit);
   between(workspace.camera.zoom, viewZoomRange.min, viewZoomRange.max);
+  optional(workspace.camera.tilt, (tilt) => {
+    requireRecord(tilt);
+    only(tilt, ['turn', 'pitch', 'height']);
+    between(tilt.turn, -Math.PI, Math.PI);
+    between(tilt.pitch, 0, tiltPitchLimit);
+    between(tilt.height, tiltHeightRange.min, tiltHeightRange.max);
+    if (!sceneRelief(workspace)) {
+      throw Error('This scene has no tilted view');
+    }
+  });
   requireRecord(workspace.playback);
   boolean(workspace.playback.playing);
   between(workspace.playback.speed, speedRange.min, speedRange.max);

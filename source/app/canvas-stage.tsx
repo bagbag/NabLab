@@ -21,6 +21,7 @@ import type { ProbePoint } from '../model/scalar-probes';
 import { decorKinds, type DecorProp } from '../model/scene-presentation';
 import { valleyMove } from '../model/thunder-scene';
 import { biggestLump, tidalSystem, tideAtStart } from '../model/tide';
+import { levelView, tiltedView } from '../model/view-tilt';
 import {
   clampViewCenter,
   createViewTransform,
@@ -110,6 +111,8 @@ import { planWaterLens } from './water-lens-skin';
 import { WindInstruments } from './wind-instruments';
 import { windTunnelGrid } from './wind-skin';
 
+/** Radians a tilted picture turns per CSS pixel the hand moves. */
+const turnPerCss = 0.006;
 /** A press on an unselected object becomes a drag after this much pointer travel, else it stays a click. */
 const dragStartCss = 4;
 const noLabels: readonly SampleValueLabel[] = [];
@@ -251,6 +254,8 @@ export function CanvasStage({
       }
     /** Two fingers move and zoom the view: where each is, in CSS px. */
     | { kind: 'two-finger'; pointer: number; fingers: Map<number, ViewPoint> }
+    /** The right button turns and tips a tilted picture: where the hand was last. */
+    | { kind: 'turn'; pointer: number; css: ViewPoint }
     | { kind: 'paint'; pointer: number; latest: ReturnType<typeof viewCssToWorld> }
     | RecordPlateGesture
     | { kind: 'shift-pan'; pointer: number; startCss: ViewPoint; startClient: ViewPoint; marker?: string }
@@ -288,6 +293,8 @@ export function CanvasStage({
   >(undefined);
   const propPreview = useSignal<DecorProp | null>(null);
   const adjustment = useRef<AdjustmentBurst>(undefined);
+  /** Whether the last click on an empty spot dropped something there. */
+  const clickDropped = useRef(false);
   const adjustmentKeys = useRef(new Set<string>());
   /** The slingshot being pulled, as world points: drawn with its aim line until let go. */
   const pull = useSignal<{
@@ -956,15 +963,21 @@ export function CanvasStage({
     return true;
   };
   /** Zooms the camera by `factor` so that what is at `from` comes to lie at `to`. */
-  const zoomBy = (factor: number, from: ViewPoint, to: ViewPoint, { raster }: ViewTransform) => {
+  const zoomBy = (factor: number, from: ViewPoint, to: ViewPoint, shown: ViewTransform) => {
+    const { tilt } = levelView(shown, from),
+      viewWith = (camera: ViewTransform['camera']): ViewTransform => {
+        const view = tiltedView(createViewTransform(camera, shown.raster));
+        return view.tilt ? { ...view, tilt: { ...view.tilt, level: tilt?.level } } : view;
+      };
     const workspace = controller.workspace.value,
       camera = workspace.camera,
       zoom = Math.max(viewZoomRange.min, Math.min(viewZoomRange.max, camera.zoom * factor)),
-      under = viewCssToWorld(createViewTransform(camera, raster), from),
-      after = viewCssToWorld(createViewTransform({ ...camera, zoom }, raster), to);
+      under = viewCssToWorld(viewWith(camera), from),
+      after = viewCssToWorld(viewWith({ ...camera, zoom }), to);
     controller.setWorkspace({
       ...workspace,
       camera: {
+        ...camera,
         x: clampViewCenter(camera.x + under.x - after.x),
         y: clampViewCenter(camera.y + under.y - after.y),
         zoom,
@@ -1014,8 +1027,9 @@ export function CanvasStage({
     if (initialDistance === 0 && hit.kind !== 'move') {
       return;
     }
-    const centerWorld = viewCssToWorld(surfaceView!, centerCss),
-      pointerWorld = viewCssToWorld(surfaceView!, css),
+    const dragView = levelView(surfaceView!, css),
+      centerWorld = viewCssToWorld(dragView, centerCss),
+      pointerWorld = viewCssToWorld(dragView, css),
       initialAngle = Math.atan2(pointerWorld.y - centerWorld.y, pointerWorld.x - centerWorld.x),
       primary = plan.targets[0],
       targetSize = primary.authoredFrame.size;
@@ -1064,7 +1078,7 @@ export function CanvasStage({
       targets: plan.targets.map(({ id }) => id),
       handle: hit.kind,
       contextKey: contextKeyFor(selection),
-      view: surfaceView!,
+      view: dragView,
       // The arrow measures from the centre shifted by where the tip was grabbed, so a press changes nothing.
       centerCss:
         hit.kind === 'velocity'
@@ -1333,8 +1347,14 @@ export function CanvasStage({
       return undefined;
     }
     controller.finishGlideForCameraInput();
-    const panView = createViewTransform(controller.workspace.value.camera, currentView.raster);
     const css = logicalPoint(clientX, clientY, currentView),
+      panView = levelView(
+        tiltedView(
+          createViewTransform(controller.workspace.value.camera, currentView.raster),
+          currentView.tilt?.map?.(),
+        ),
+        css,
+      ),
       world = viewCssToWorld(panView, css);
     return { kind: 'pan' as const, pointer, x: world.x, y: world.y, view: panView, css };
   };
@@ -1390,6 +1410,12 @@ export function CanvasStage({
           }
         }
       }}
+      onContextMenu={(event) => {
+        // The right button turns the tilted picture.
+        if (surfaceView?.tilt) {
+          event.preventDefault();
+        }
+      }}
       onDblClick={(event) => {
         if (
           !view ||
@@ -1406,7 +1432,12 @@ export function CanvasStage({
         }
         const css = logicalPoint(event.clientX, event.clientY);
         const id = currentTool === 'edit' ? hitSourceMarker(markers, view, css) : objectAt(css);
-        if (id) {
+        if (!id) {
+          // Where a click drops something, two quick ones drop two.
+          if (!clickDropped.current) {
+            controller.setTilted(false);
+          }
+        } else {
           controller.selectObject(id);
           explicitObject.value = {
             id,
@@ -1504,6 +1535,18 @@ export function CanvasStage({
           return;
         }
         if (held || !surfaceView) {
+          return;
+        }
+        if (surfaceView.tilt && event.button === 2) {
+          controller.finishGlideForCameraInput();
+          gesture.current = {
+            kind: 'turn',
+            pointer: event.pointerId,
+            css: logicalPoint(event.clientX, event.clientY),
+          };
+          if (event.isTrusted) {
+            event.currentTarget.setPointerCapture(event.pointerId);
+          }
           return;
         }
         adjustmentKeys.current.clear();
@@ -1890,6 +1933,7 @@ export function CanvasStage({
             return {
               middle: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
               apart: Math.hypot(a.x - b.x, a.y - b.y),
+              angle: Math.atan2(b.y - a.y, b.x - a.x),
             };
           };
           const before = spread();
@@ -1901,9 +1945,20 @@ export function CanvasStage({
             after.middle,
             currentView,
           );
+          controller.changeTilt(({ turn }) => ({ turn: turn + after.angle - before.angle }));
           return;
         }
         if (!active || active.pointer !== event.pointerId) {
+          return;
+        }
+        if (active.kind === 'turn') {
+          const css = logicalPoint(event.clientX, event.clientY),
+            { x, y } = active.css;
+          active.css = css;
+          controller.changeTilt(({ turn, pitch }) => ({
+            turn: turn - (css.x - x) * turnPerCss,
+            pitch: pitch - (css.y - y) * turnPerCss,
+          }));
           return;
         }
         if (active.kind === 'record-plate') {
@@ -2140,7 +2195,7 @@ export function CanvasStage({
             controller.selectObject(active.click.id);
           } else {
             controller.clearSelection();
-            controller.dropByClick(surface, [world.x, world.y]);
+            clickDropped.current = controller.dropByClick(surface, [world.x, world.y]);
           }
         } else if (active.kind === 'spatial') {
           const css = logicalPoint(event.clientX, event.clientY, active.view);
@@ -2561,17 +2616,14 @@ function movedProp(
   { prop, start, view }: { prop: DecorProp; start: ViewPoint; view: ViewTransform },
   pointer: ViewPoint,
 ): DecorProp | null {
-  const dx = pointer.x - start.x,
-    dy = pointer.y - start.y;
-  if (Math.hypot(dx, dy) < dragStartCss) {
+  if (Math.hypot(pointer.x - start.x, pointer.y - start.y) < dragStartCss) {
     return null;
   }
+  const level = levelView(view, start),
+    from = viewCssToWorld(level, start),
+    to = viewCssToWorld(level, pointer);
   return {
     ...prop,
-    frame: {
-      ...prop.frame,
-      x: prop.frame.x + dx / view.pixelsPerWorld,
-      y: prop.frame.y + dy / view.pixelsPerWorld,
-    },
+    frame: { ...prop.frame, x: prop.frame.x + to.x - from.x, y: prop.frame.y + to.y - from.y },
   };
 }

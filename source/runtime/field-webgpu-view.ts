@@ -38,6 +38,7 @@ import {
 import { ambiguityRules, validateFieldRef, type FieldRef } from '../model/field-output';
 import type { ArtContourMode, ScalarPolicy } from '../model/field-workspace';
 import { kindOf, typeOf } from '../model/quantity';
+import { reliefColumns, type ReliefMap, type SceneRelief } from '../model/view-tilt';
 import {
   createViewTransform,
   packViewTransform,
@@ -75,6 +76,7 @@ import { toSelectionShape } from './field-plan';
 import { createFieldRays, type LightRays } from './field-rays';
 import { createFieldSand, type FieldSand } from './field-sand';
 import type { FieldSurfaceId } from './field-session';
+import { createFieldTilt, reliefFormat } from './field-tilt';
 import { createFieldTowers, type FieldTowers } from './field-towers';
 import { createFieldVessel, type FieldVessel } from './field-vessel';
 import type { FieldGpuScalarFrame } from './field-webgpu-queries';
@@ -215,6 +217,8 @@ export type FieldViewRequest = Readonly<{
   sources?: readonly (readonly [number, number, number?, number?])[];
   /** Optional flow presentation. */
   flow?: Readonly<{ appearance: FlowAppearance }>;
+  /** Where the camera is tilted: the heights to lay the picture on, and whether to wait until they can be read. */
+  relief?: SceneRelief & Readonly<{ exact: boolean }>;
   camera: ViewCamera;
   raster: ViewRaster;
 }>;
@@ -911,7 +915,11 @@ const borrowed = (payload: FieldAnalyticDisplay) => ({
 });
 /** The analytic art pipeline's entry points. The code stays whole (the particle step shares it); only its shader module is pruned. */
 const artEntries = ['field_art_fragment', 'field_view_fullscreen'];
-const noSeaWgsl = 'fn art_sea(world:vec2<f32>)->vec3<f32> { return v_decode(view.background.rgb); }';
+const reliefEntries = ['field_relief_fragment', 'field_view_fullscreen'];
+const noSeaWgsl =
+  'fn art_sea(world:vec2<f32>)->vec3<f32> { return v_decode(view.background.rgb); }\n' +
+  // A wall has no value and lies level.
+  'fn art_height(pixel:vec2<f32>)->f32 { let c=art_center(pixel); return select(0.0,c.mean,c.meanValid && c.value.margin<=0.0); }';
 /**
  * The art library with the marching-squares branch baked in or out. Only the Marching squares contour mode takes it, so
  * every other program skips compiling it (fx-ysegc: 40-100 ms per edit); the variant is part of the code the pipeline
@@ -1310,6 +1318,8 @@ export type FieldWebGpuView = Readonly<{
   ready(code: string, particles?: FollowedField, lines?: boolean): boolean;
   /** Compiles a display's pipelines while the drawn one keeps rendering; rejects if the driver refuses one. */
   compile(code: string, particles?: FollowedField, lines?: boolean): Promise<void>;
+  /** The heights under the last tilted frame. */
+  reliefMap(): ReliefMap | undefined;
   /** Borrowed until the next render or disposal; undefined until particles have drawn. */
   inspectParticles(): FieldParticleInspection | undefined;
   dispose(): void;
@@ -1405,6 +1415,7 @@ export async function createFieldWebGpuView(
     filingsArt?.dispose();
     airArt.forEach((art) => art.dispose());
     chainArt?.dispose();
+    tiltArt?.dispose();
     particles?.dispose();
     particles = undefined;
     rings?.dispose();
@@ -1413,6 +1424,7 @@ export async function createFieldWebGpuView(
     latticeBuffers.clear();
     analyticVariants.clear();
     lineVariants.clear();
+    reliefVariants.clear();
     analyticColors = undefined;
     detach();
   }
@@ -1479,8 +1491,28 @@ export async function createFieldWebGpuView(
       return pipeline;
     }, programCacheLimit);
   const analyticVariants = artVariants();
+  const reliefVariants = createPipelineCache(async (code) => {
+    const shader = shared.device.createShader(pruneWgsl(code, reliefEntries)).gpu;
+    const pipeline = await gpu.createRenderPipelineAsync({
+      layout: gpu.createPipelineLayout({
+        bindGroupLayouts: [analyticLayoutOf(), rings!.layout, segmentsLayout, flowLayout],
+      }),
+      vertex: { module: shader, entryPoint: 'field_view_fullscreen' },
+      fragment: {
+        module: shader,
+        entryPoint: 'field_relief_fragment',
+        targets: [{ format: reliefFormat }],
+        constants: { RELIEF_COLUMNS: reliefColumns },
+      },
+      primitive: { topology: 'triangle-list', cullMode: 'none' },
+    });
+    counters.compileCount++;
+    return pipeline;
+  }, programCacheLimit);
   /** Whether the last request's scene painted the view itself. */
   let painted = false;
+  /** Whether the last request was tilted. */
+  let tilted = false;
   // Only the lines, over a picture that covers the view. Their alpha is coverage, so none of it stays as glow.
   const lineVariants = artVariants({
     color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' },
@@ -1513,6 +1545,8 @@ export async function createFieldWebGpuView(
   // Built by the first frame that shows a Light grid's colours.
   let lightArt: FieldLight | undefined, rayArt: Awaited<ReturnType<typeof createFieldRays>> | undefined;
   let particles: FieldParticles | undefined;
+  // Built by the first tilted frame.
+  let tiltArt: Awaited<ReturnType<typeof createFieldTilt>> | undefined;
   // Stands for the maps of real water where none is drawn.
   const blank = shared.device
     .createTexture({ kind: '2d', size: [1, 1], format: 'rgba8unorm', usage: ['texture_binding'] })
@@ -1665,15 +1699,18 @@ export async function createFieldWebGpuView(
     ready: (code, followed, lines) =>
       analyticVariants.ready(code) &&
       (!lines || !painted || lineVariants.ready(code)) &&
+      (!tilted || reliefVariants.ready(code)) &&
       (followed === undefined || !!particles?.ready(followed.code, followed.field)),
     async compile(code, followed, lines) {
       alive();
       await Promise.all([
         analyticVariants.get(code),
         lines && painted && lineVariants.get(code),
+        tilted && reliefVariants.get(code),
         followed && (particles ??= newParticles()).compile(followed.code, analyticLayoutOf(), followed.field),
       ]);
     },
+    reliefMap: () => tiltArt?.map,
     inspectParticles() {
       return particles?.inspect();
     },
@@ -1739,6 +1776,15 @@ export async function createFieldWebGpuView(
         const linePipeline =
           painted && drawsLines(prepared.look) ? await lineVariants.get(analytic.code) : undefined;
         const analyticPipeline = await analyticVariants.get(analytic.code);
+        const relief = request.camera.tilt && !request.computeOnly ? request.relief : undefined;
+        tilted = relief !== undefined;
+        const reliefPipeline = relief && (await reliefVariants.get(analytic.code));
+        if (relief) {
+          tiltArt ??= await createFieldTilt(shared);
+          if (relief.exact) {
+            await tiltArt.read();
+          }
+        }
         const { waterGridBase, params } = request.analyticDisplay.preparation,
           // Real water, and the coast under every other Look.
           sea = waterGridBase !== undefined && (prepared.mode === 11 || !!request.beachMaterial);
@@ -2237,8 +2283,25 @@ export async function createFieldWebGpuView(
         if (sea) {
           seaPicture!.draw(encoder, analytic.gridOutputs!);
         }
+        if (relief) {
+          tiltArt!.heights(
+            encoder,
+            prepared.transform,
+            relief,
+            (pass) => {
+              pass.setPipeline(reliefPipeline!);
+              pass.setBindGroup(0, analyticCommon);
+              overlayGroups(pass);
+              pass.setBindGroup(1, rings!.group(undefined, false));
+              pass.draw(3);
+            },
+            shared.profiling.timestampWrites(encoder, `view.heights.${surface}`),
+          );
+        }
+        // A tilted picture is drawn flat first and then laid on its surface.
+        const scene = relief ? tiltArt!.flat(width, height) : compose!.scene(width, height);
         const art = encoder.beginRenderPass({
-          colorAttachments: [{ view: compose!.scene(width, height), loadOp: 'clear', storeOp: 'store' }],
+          colorAttachments: [{ view: scene, loadOp: 'clear', storeOp: 'store' }],
           timestampWrites: shared.profiling.timestampWrites(encoder, `view.render.${surface}`),
         });
         const drawArt = (pipeline: GPURenderPipeline) => {
@@ -2316,12 +2379,21 @@ export async function createFieldWebGpuView(
         if (causticsDrawn) {
           // Light over the art, in the same linear frame, so bloom takes it too.
           const light = encoder.beginRenderPass({
-            colorAttachments: [{ view: compose!.scene(width, height), loadOp: 'load', storeOp: 'store' }],
+            colorAttachments: [{ view: scene, loadOp: 'load', storeOp: 'store' }],
             timestampWrites: shared.profiling.timestampWrites(encoder, `view.caustics.${surface}`),
           });
           light.setBindGroup(0, commonOf('caustics'));
           caustics!.draw(light);
           light.end();
+        }
+        if (relief) {
+          tiltArt!.draw(
+            encoder,
+            compose!.scene(width, height),
+            prepared.transform,
+            relief,
+            shared.profiling.timestampWrites(encoder, `view.tilt.${surface}`),
+          );
         }
         compose!.encode(
           encoder,
@@ -2340,13 +2412,14 @@ export async function createFieldWebGpuView(
             encode: shared.profiling.timestampWrites(encoder, `view.compose.${surface}`),
           },
         );
-        // X-ray overlays and arrows draw over the encoded frame, so bloom leaves them.
+        // X-ray overlays and arrows draw over the encoded frame, so bloom leaves them. They lie flat on the window: a
+        // tilted view goes without them.
         const lattice =
           prepared.look.overlays.grid ||
           prepared.look.overlays.points ||
           prepared.look.overlays.criticalPoints === true ||
           prepared.look.overlays.phaseSingularities === true;
-        const overlays = lattice || prepared.gradient || drawFlowArrows;
+        const overlays = !relief && (lattice || prepared.gradient || drawFlowArrows);
         if (overlays) {
           const pass = encoder.beginRenderPass({
             colorAttachments: [{ view: renderTarget.createView(), loadOp: 'load', storeOp: 'store' }],
@@ -2374,7 +2447,11 @@ export async function createFieldWebGpuView(
         }
         // Queue order carries the frame dependency into presentation without a CPU fence.
         shared.submit(encoder);
+        const read = relief && tiltArt!.read();
         afterSubmit?.();
+        if (relief?.exact) {
+          await read;
+        }
         counters.contourComputeCount += contourPasses.filter((contour) => contour?.computeGroup).length;
         if (classifyNodes) {
           counters.classifyComputeCount++;

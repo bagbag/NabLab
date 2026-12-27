@@ -295,3 +295,16 @@ fn art_ground_material(world:vec2<f32>, under:vec4<f32>)->vec4<f32> {
   if(dry==0.0) { return vec4<f32>(water,under.a); }
   return vec4<f32>(mix(water,art_land(world,s,s.bed-bitcast<f32>(view.controls.w)),dry),under.a);
 }
+
+// The water's surface, or the ground where it is dry, over the still sea.
+fn art_height(pixel:vec2<f32>)->f32 {
+  let world=v_world(pixel);
+  let cell=fp_affine(world,ART_WATER_GRID+4u).components;
+  if(!fp_grid_contains(cell,ART_WATER_GRID)) { return 0.0; }
+  let s=art_sea_at(cell);
+  let height=s.bed+s.depth-bitcast<f32>(view.controls.w);
+  if((view.controls.z&ART_TANK_BIT)==0u) { return height; }
+  // The rim of the tank stays level, so its water slopes to it instead of ending in a step.
+  let inside=view.quake[0].z-TANK_LIP-length(world-view.quake[0].xy);
+  return height*smoothstep(0.0,0.03,inside);
+}

@@ -151,8 +151,10 @@ import type { SceneHearing } from '../model/scene-hearing';
 import { planMorph, type MorphShowing, type MorphStep } from '../model/scene-morph';
 import { startEvent } from '../model/scene-play';
 import { copySceneCallout, decorKinds, type DecorKind } from '../model/scene-presentation';
+import { sceneRelief } from '../model/scene-relief';
 import type { FieldSymmetry } from '../model/symmetry';
 import { setMoon, tidalSystem } from '../model/tide';
+import { openingTilt, tiltedView, tiltPitchLimit, type ViewTilt } from '../model/view-tilt';
 import {
   createViewTransform,
   measuredViewRaster,
@@ -559,6 +561,8 @@ export function sceneOpening(
   return { document, workspace, setsViews };
 }
 type OpeningView = Readonly<{ camera: MainWorkspace['camera']; frame: ViewFrame }>;
+/** How long the picture takes to lie down or get up. */
+const tiltMoveMs = 600;
 /** The camera a scene opens with, and how far its running grids (else the scene square) reach from it. */
 function openingView(document: FieldDocument, { camera }: MainWorkspace): OpeningView {
   const frames = spatialWorldFrames(document.root, createSpatialState(document.root));
@@ -1541,12 +1545,75 @@ export class MainController {
       carriedViewLoads,
     };
   }
-  /** Returns the camera to the view the scene opened with. */
+  /** Lays the picture down as a relief, or lifts it back up to the flat view, with a short move. */
+  setTilted(on: boolean) {
+    const { camera, tool } = this.workspace.value;
+    if (
+      this.replacementPending.value ||
+      (on ? camera.tilt || !sceneRelief(this.workspace.value) : !camera.tilt)
+    ) {
+      return;
+    }
+    this.finishGlideForCameraInput();
+    if (on && (tool === 'edit' || tool === 'paint')) {
+      // Their handles and brush lie flat on the window.
+      this.handle({ kind: 'tool', tool: 'pan' });
+    }
+    const from = camera.tilt ?? { ...openingTilt, turn: 0, pitch: 0 },
+      to = on ? openingTilt : { ...from, turn: 0, pitch: 0 },
+      milliseconds = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : tiltMoveMs,
+      started = performance.now();
+    let last = from;
+    const step = (now: number) => {
+      const workspace = this.workspace.value,
+        t = milliseconds ? Math.min(1, Math.max(0, now - started) / milliseconds) : 1,
+        eased = t * t * (3 - 2 * t);
+      // Another scene, or a hand on the picture, takes over.
+      if (this.disposed || workspace.camera.tilt !== last) {
+        return;
+      }
+      const { tilt: _, ...flat } = workspace.camera;
+      last = {
+        ...from,
+        turn: from.turn + (to.turn - from.turn) * eased,
+        pitch: from.pitch + (to.pitch - from.pitch) * eased,
+      };
+      this.updateWorkspace({ ...workspace, camera: t === 1 && !on ? flat : { ...flat, tilt: last } });
+      if (t < 1) {
+        requestAnimationFrame(step);
+      }
+    };
+    this.updateWorkspace({ ...this.workspace.value, camera: { ...camera, tilt: from } });
+    requestAnimationFrame(step);
+  }
+  /** Turns the tilted picture, tips it, or sets its height. */
+  changeTilt(change: (tilt: ViewTilt) => Partial<ViewTilt>) {
+    const workspace = this.workspace.value,
+      { tilt } = workspace.camera;
+    if (!tilt) {
+      return;
+    }
+    const next = { ...tilt, ...change(tilt) };
+    this.updateWorkspace({
+      ...workspace,
+      camera: {
+        ...workspace.camera,
+        tilt: {
+          turn: Math.atan2(Math.sin(next.turn), Math.cos(next.turn)),
+          pitch: Math.max(0, Math.min(tiltPitchLimit, next.pitch)),
+          height: next.height,
+        },
+      },
+    });
+  }
+  /** Returns the camera to the view the scene opened with, tilted or flat as it is. */
   showOpeningView() {
     const camera = this.openingCamera.value;
     if (camera && !this.replacementPending.value) {
       this.finishGlideForCameraInput();
-      this.updateWorkspace({ ...this.workspace.value, camera });
+      const workspace = this.workspace.value,
+        { x, y, zoom } = camera;
+      this.updateWorkspace({ ...workspace, camera: { ...workspace.camera, x, y, zoom } });
     }
   }
   private updateWorkspace(next: MainWorkspace) {
@@ -4149,7 +4216,7 @@ export class MainController {
           document: this.document.value,
           workspace: this.acceptedWorkspace,
           commit,
-          view: createViewTransform(submitted.camera, submitted.raster),
+          view: tiltedView(createViewTransform(submitted.camera, submitted.raster), submitted.relief?.()),
           submitted,
         });
       }

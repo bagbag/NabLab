@@ -98,7 +98,7 @@ export function CursorReadout({
   // A stationary cursor still follows a camera, floating panel, output, tool or Layers change.
   const camera =
     view &&
-    `${view.camera.x},${view.camera.y},${view.pixelsPerWorld},${view.center.x},${view.center.y},${view.raster.cssWidth}`;
+    `${view.camera.x},${view.camera.y},${view.pixelsPerWorld},${view.center.x},${view.center.y},${view.raster.cssWidth},${JSON.stringify(view.camera.tilt)}`;
   useEffect(() => {
     if (pointer.peek()) {
       sync.current!(pointer.peek());

@@ -1,6 +1,7 @@
 import { layerOf, on } from '../looks';
 import { activeView } from '../model/field-workspace';
 import { planFlyby } from '../model/flyby';
+import { tiltedView } from '../model/view-tilt';
 import { createViewTransform } from '../model/view-transform';
 import { waterLens } from '../model/water-lens';
 import type { FieldCaptureView, FieldLensFocusObservation } from '../runtime/field-session';
@@ -34,7 +35,7 @@ export function paintCapturedPresentation(
   if (!look) {
     return;
   }
-  const view = createViewTransform(submitted.camera, submitted.raster);
+  const view = tiltedView(createViewTransform(submitted.camera, submitted.raster), submitted.relief?.());
   const rootId = document.root.id;
   const state = { poses, time, update: submitted.generation.update };
   const trailLayer = layerOf(look, 'trails');

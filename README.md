@@ -263,6 +263,14 @@ reaction it starts a neutron. Shift-drag and the middle button pan over objects,
 touch screen two fingers move and zoom the view. Moving a seed, or a wall in a quantum scene, starts that
 simulation again so the move shows.
 
+**Tilt** in the toolbar lays the picture on a surface you look at from an angle. Scenes that show a height or
+a potential offer it: water, waves, gravity, the wave packet at a double slit and in a stadium. Drag with the
+right mouse button to turn and tip it, or twist two fingers to turn it; the button or a double click on an
+empty spot goes back to flat (only the button where a click drops something, as with a moon or a small body).
+Hand, Probe, Line, Loop, Inspect and Drop work where the pointer meets the surface. Edit handles, Paint,
+Arrows and the Analysis marks need the flat view. Heights are exaggerated by a fixed amount for each scene;
+**Tilted height** in Physics changes it. Links and reloads keep the tilt.
+
 Zoom with the wheel, or with the controls under More; Fit there shows the whole field. **Back to full view**
 appears above the strip once the camera has left the scene's opening view. Numbered object badges show with
 Edit and while the Objects panel is open. Sample labels stay centered at their true coordinates and are

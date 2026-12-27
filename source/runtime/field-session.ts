@@ -96,9 +96,11 @@ import { quakeGround, townForces, townNeighbour, type TownFelt } from '../model/
 import { kindOf, typeOf } from '../model/quantity';
 import type { SceneHearing, SceneSounding } from '../model/scene-hearing';
 import type { BeachDepths, ObjectAppearance } from '../model/scene-presentation';
+import { tiltedRelief } from '../model/scene-relief';
 import type { SpatialObjectBase } from '../model/spatial-document';
 import { mirrorImages, mirrorPoint } from '../model/symmetry';
 import { listenerPlace } from '../model/thunder-scene';
+import type { ReliefMap } from '../model/view-tilt';
 import type { ViewPoint } from '../model/view-transform';
 import type { ViewCamera, ViewRaster } from '../model/view-transform';
 import { glassIndexIncrement } from '../model/wave-glass';
@@ -530,6 +532,8 @@ export type FieldSubmittedView = Readonly<{
   revision: number;
   raster: ViewRaster;
   camera: ViewCamera;
+  /** The heights under a tilted picture, as last read back. */
+  relief?: () => ReliefMap | undefined;
   generation: FieldGeneration;
   output: FieldRef;
   /** The Look actually submitted for a transient Show preset preview. */
@@ -2912,6 +2916,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       look.shading === 'heatmap' &&
       quantities.field?.object === gridObject.id &&
       quantities.field.output === 'value';
+    const relief = tiltedRelief(workspace);
     const request: FieldViewRequest = {
       surface: id,
       ...(!viewCapture && surface.requestedCovered && surface.displayedCovered && { computeOnly: true }),
@@ -2975,6 +2980,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           }
         : {}),
       ...pass,
+      ...(relief && { relief: { ...relief, exact: !!viewCapture || !workspace.playback.playing } }),
       camera: workspace.camera,
       raster,
     };
@@ -3823,6 +3829,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               revision: plan.revision,
               raster: plan.request.raster,
               camera: plan.request.camera,
+              ...(plan.request.relief && { relief: renderer.reliefMap }),
               output: accepted.subject,
               generation: { ...generation },
               ...(previewLook && { previewLook }),

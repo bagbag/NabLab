@@ -7,6 +7,7 @@ import {
 import { gravityConstant } from '../field';
 import type { FieldObjectDefinition, ScalarFieldObject } from '../model/field-document';
 import { lagrangeSystem, starterColor } from '../model/lagrange';
+import { surfaceEllipse } from '../model/view-tilt';
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import {
   pairContactRadius,
@@ -16,7 +17,8 @@ import {
   type SpatialRuntimeState,
 } from '../runtime/spatial-state';
 
-type OrbitGuide = ViewPoint & Readonly<{ rx: number; ry: number; rotation: number }>;
+type OrbitGuide = ViewPoint &
+  Readonly<{ rx: number; ry: number; rotation: number; onSurface?: readonly ViewPoint[] }>;
 export type SolarSkin = Readonly<{
   radius: number;
   mass: number;
@@ -82,11 +84,16 @@ function startingOrbit(
   if (!Number.isFinite(rx) || !Number.isFinite(eccentricity) || rx * (1 - eccentricity) <= core) {
     return undefined;
   }
+  const middle = { x: focus.x - rx * eX, y: focus.y - rx * eY },
+    ry = rx * Math.sqrt(1 - eccentricity * eccentricity),
+    rotation = Math.atan2(eY, eX),
+    onSurface = surfaceEllipse(view, { ...middle, rx, ry, rotation });
   return {
-    ...viewWorldToCss(view, { x: focus.x - rx * eX, y: focus.y - rx * eY }),
+    ...viewWorldToCss(view, middle),
     rx: rx * view.pixelsPerWorld,
-    ry: rx * Math.sqrt(1 - eccentricity * eccentricity) * view.pixelsPerWorld,
-    rotation: Math.atan2(eY, eX),
+    ry: ry * view.pixelsPerWorld,
+    rotation,
+    ...(onSurface && { onSurface }),
   };
 }
 

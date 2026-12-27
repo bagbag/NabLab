@@ -285,7 +285,11 @@ function paintSolarDecor(context: CanvasRenderingContext2D, markers: readonly So
     const orbit = solar?.orbit;
     if (orbit) {
       context.beginPath();
-      context.ellipse(orbit.x, orbit.y, orbit.rx, orbit.ry, orbit.rotation, 0, 2 * Math.PI);
+      if (orbit.onSurface) {
+        orbit.onSurface.forEach(({ x, y }) => context.lineTo(x, y));
+      } else {
+        context.ellipse(orbit.x, orbit.y, orbit.rx, orbit.ry, orbit.rotation, 0, 2 * Math.PI);
+      }
       context.strokeStyle = color + '40';
       context.stroke();
     }
