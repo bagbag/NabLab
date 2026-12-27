@@ -667,9 +667,12 @@ fn water_light(along: f32, across: f32, seed: f32) -> f32 {
 }
 /** How much of the compressor's gas is open to see: its grains are drawn there, under the metal. */
 var<private> bare: f32 = 0.0;
+/** And how much of it is liquid that it drew, which covers the gas but is no metal. */
+var<private> soaked: f32 = 0.0;
 /** Puts something over the gas. */
 fn lay(under: vec3f, c: vec3f, a: f32) -> vec3f {
   bare *= 1.0 - a;
+  soaked *= 1.0 - a;
   return mix(under, c, a);
 }
 /** Gas in a room, so far on its way from what comes in to what goes out. */
@@ -678,8 +681,11 @@ fn squeezed_gas(way: f32) -> vec3f { return gas_of(mix(view.suction, view.discha
 fn drawn_liquid(stuff: vec3f, y: f32, floor_at: f32, high: f32) -> vec3f {
   if (view.liquid <= 0.02) { return stuff; }
   let level = floor_at - high * sqrt(view.liquid);
-  let wet = lay(stuff, liquid_of(view.suction, 0.0), within(level - y));
-  return lay(wet, vec3f(0.85, 0.93, 1.0), 0.7 * within(abs(y - level) - 1.3));
+  let deep = within(level - y);
+  let line = 0.7 * within(abs(y - level) - 1.3);
+  let wet = lay(lay(stuff, liquid_of(view.suction, 0.0), deep), vec3f(0.85, 0.93, 1.0), line);
+  soaked = max(deep, line);
+  return wet;
 }
 /** A pipe behind the machine between its middle and the pipe at its edge, `up` to the outlet or down to the inlet. */
 fn duct_behind(p: vec2f, under: vec3f, up: bool) -> vec3f {
@@ -901,7 +907,7 @@ fn compressor_at(s: Part) -> vec4f {
   }
   c *= 1.0 - 0.55 * within(abs(chamber) - 1.3) * (1.0 - duct);
   bare = mix(duct, bare, within(chamber));
-  c = mix(warmed(c, view.metal.x), c, bare);
+  c = mix(warmed(c, view.metal.x), c, min(1.0, bare + soaked * within(chamber)));
   return vec4f(c, a);
 }
 @fragment fn compressor_fragment(s: Part) -> @location(0) vec4f {
