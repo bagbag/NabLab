@@ -31,6 +31,8 @@ const sceneReliefs: Readonly<Record<string, SceneRelief | undefined>> = {
   'gravity-tidal-breakup': potential,
   'gravity-rutherford': potential,
   'falling-wells': potential,
+  // The town's own heights, in world units (district_heights in fields/field-district.wgsl).
+  'grid-gas-district': { around: '#1b1a26', scale: 1, limit: 0.4, light: 0.12, own: true },
   'quantum-double-slit': packet,
   'quantum-scars': packet,
 };

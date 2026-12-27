@@ -355,6 +355,7 @@ export function planSourceMarkers(
       node.appearance === 'mountain' ||
       node.appearance === 'listener' ||
       node.appearance === 'microphone' ||
+      node.appearance === 'pressure-gauge' ||
       node.appearance === 'storm-valley' ||
       node.appearance === 'radar-range'
     ) {

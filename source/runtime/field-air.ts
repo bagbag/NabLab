@@ -1,17 +1,23 @@
 import { bind, createBindGroupLayout, createSampler, type Texture } from 'vgpu/core';
 
+import { sourceSrgbToLinear } from '../colors';
 import airWgsl from '../fields/field-air.wgsl?raw';
 import blastWgsl from '../fields/field-blast.wgsl?raw';
 import boomWgsl from '../fields/field-boom.wgsl?raw';
 import bubbleWgsl from '../fields/field-bubble.wgsl?raw';
 import bulletWgsl from '../fields/field-bullet.wgsl?raw';
+import districtWgsl from '../fields/field-district.wgsl?raw';
 import radarWgsl from '../fields/field-radar.wgsl?raw';
 import thunderWgsl from '../fields/field-thunder.wgsl?raw';
 import tubeWgsl from '../fields/field-tube.wgsl?raw';
 import fogWgsl from '../fields/fog.wgsl?raw';
+import tiltPlaceWgsl from '../fields/tilt-place.wgsl?raw';
+import { districtSteps } from '../model/district-scene';
+import { reliefColumns } from '../model/view-tilt';
 import type { ViewTransform } from '../model/view-transform';
 import { airShowsWord, type AirKind, type AirPicture } from './air-pictures';
 import { composeSceneFormat } from './field-compose';
+import { reliefFormat, tiltDepthFormat, tiltSamples, tiltUniformBytes } from './field-tilt';
 import type { WebGpuContext } from './webgpu-context';
 
 export type FieldAir = Readonly<{
@@ -25,6 +31,11 @@ export type FieldAir = Readonly<{
   ): void;
   /** Draws the prepared picture, which covers the view. Group 0 is the view. */
   draw(pass: GPURenderPassEncoder): void;
+  /** Where the picture has heights of its own: draws them for the tilted view, then the walls that stand on it. */
+  stand?: Readonly<{
+    heights(pass: GPURenderPassEncoder, common: GPUBindGroup): void;
+    walls(pass: GPURenderPassEncoder, common: GPUBindGroup, tilt: GPUBuffer): void;
+  }>;
   dispose(): void;
 }>;
 
@@ -43,6 +54,8 @@ const pictures: Readonly<
       air?: string;
       /** Scene seconds fog takes to form and to vanish; 0 where the air runs through the picture and brings it along. */
       fog?: number;
+      /** The entries of its heights and of its walls, and the most vertices those have. */
+      stand?: Readonly<{ heights: string; walls: readonly [string, string]; vertices: number }>;
     }>
   >
 > = {
@@ -53,6 +66,27 @@ const pictures: Readonly<
     air: 'blast_air',
     // Some 15 ms of life.
     fog: 0.33,
+  },
+  district: {
+    wgsl: [
+      blastWgsl,
+      tiltPlaceWgsl,
+      `const DISTRICT_COLUMNS = ${reliefColumns}.0;`,
+      `const DISTRICT_STEPS = vec3f(${districtSteps.map(({ from }) => from).join()});`,
+      ...districtSteps.map(
+        ({ colour }, k) =>
+          `const DISTRICT_COLOUR_${k} = vec3f(${[1, 3, 5].map((at) => sourceSrgbToLinear(parseInt(colour.slice(at, at + 2), 16))).join()});`,
+      ),
+      districtWgsl,
+    ].join('\n'),
+    backdrop: 'district_backdrop',
+    light: ['blast_light', 'blast_soft'],
+    // Two triangles for each side of up to 12 houses.
+    stand: {
+      heights: 'district_heights',
+      walls: ['district_wall_vertex', 'district_wall_fragment'],
+      vertices: 288,
+    },
   },
   tube: { wgsl: tubeWgsl, backdrop: 'tube_backdrop' },
   bullet: { wgsl: bulletWgsl, air: 'bullet_air' },
@@ -67,7 +101,7 @@ const pictures: Readonly<
   boom: { wgsl: boomWgsl, air: 'boom_air', fog: 0 },
   bubble: { wgsl: bubbleWgsl, air: 'bubble_air' },
 };
-const uniformBytes = 192;
+const uniformBytes = 256;
 /** Cells along a texel of the light. */
 const lightCells = 32;
 /** The pixels of a view past which what lies behind is drawn with half of them each way: a 4K screen's 8.3 million do. */
@@ -88,8 +122,9 @@ export async function createFieldAir(
       light: lightEntries,
       air: airEntry,
       fog: fogTime,
+      stand,
     } = pictures[kind];
-  const uniform = bind.uniform(8, 'fragment', { minBindingSize: uniformBytes }),
+  const uniform = bind.uniform(8, 'vertex|fragment', { minBindingSize: uniformBytes }),
     texture = (binding: number) => bind.texture(binding, 'fragment', { sampleType: 'float' }),
     sampler = bind.sampler(11, 'fragment', { type: 'filtering' }),
     words = bind.readonlyStorage(9, 'fragment', { minBindingSize: 4 }),
@@ -125,6 +160,23 @@ export async function createFieldAir(
     fogTime !== undefined &&
       pipeline('air_condense', stateLayout, { ...plain, blend: { color: towards, alpha: towards } }),
   ]);
+  const tiltLayout =
+      stand &&
+      createBindGroupLayout(shared.device, {
+        entries: [bind.uniform(0, 'vertex', { minBindingSize: tiltUniformBytes })],
+      }),
+    [heightsDraw, wallsDraw] = await Promise.all([
+      stand && pipeline(stand.heights, layout, { format: reliefFormat }),
+      stand &&
+        tiltLayout &&
+        gpu.createRenderPipelineAsync({
+          layout: gpu.createPipelineLayout({ bindGroupLayouts: [commonLayout, layout, tiltLayout] }),
+          vertex: { module, entryPoint: stand.walls[0] },
+          fragment: { module, entryPoint: stand.walls[1], targets: [plain] },
+          depthStencil: { format: tiltDepthFormat, depthWriteEnabled: true, depthCompare: 'less' },
+          multisample: { count: tiltSamples },
+        }),
+    ]);
   const params = shared.device.createBuffer({ size: uniformBytes, usage: ['uniform', 'copy_dst'] });
   const sized = (old: Texture | undefined, size: readonly [number, number]) => {
     if (old?.gpu.width === size[0] && old.gpu.height === size[1]) {
@@ -289,7 +341,11 @@ export async function createFieldAir(
         fill(next.soft, soften, kept!.fromLight);
       }
       if (backdropDraw) {
-        const at = JSON.stringify([view, picture.ground, kind === 'tube' && things[0]]);
+        const at = JSON.stringify([
+          view,
+          picture.ground,
+          kind === 'tube' ? things[0] : kind === 'district' && things,
+        ]);
         if (at !== drawn) {
           drawn = at;
           fill(next.backdrop, backdropDraw, source.group);
@@ -304,6 +360,32 @@ export async function createFieldAir(
       pass.setBindGroup(1, kept!.group);
       pass.draw(3);
     },
+    ...(stand &&
+      heightsDraw &&
+      wallsDraw &&
+      tiltLayout && {
+        stand: {
+          heights(pass: GPURenderPassEncoder, common: GPUBindGroup) {
+            pass.setPipeline(heightsDraw);
+            pass.setBindGroup(0, common);
+            pass.setBindGroup(1, kept!.group);
+            pass.draw(3);
+          },
+          walls(pass: GPURenderPassEncoder, common: GPUBindGroup, tilt: GPUBuffer) {
+            pass.setPipeline(wallsDraw);
+            pass.setBindGroup(0, common);
+            pass.setBindGroup(1, kept!.group);
+            pass.setBindGroup(
+              2,
+              gpu.createBindGroup({
+                layout: tiltLayout,
+                entries: [{ binding: 0, resource: { buffer: tilt } }],
+              }),
+            );
+            pass.draw(stand.vertices);
+          },
+        },
+      }),
     dispose() {
       params.destroy();
       [kept?.state, kept?.backdrop, kept?.light, kept?.soft, kept?.air, kept?.fog].forEach((item) =>

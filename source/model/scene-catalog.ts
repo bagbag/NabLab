@@ -8,6 +8,7 @@ export const featuredSceneIds: readonly string[] = [
   'city-collapse',
   'thunder-valley',
   'grid-gas-blast-wave',
+  'grid-gas-district',
   'fridge-cycle',
   'sand-chains',
   'glass-tension',

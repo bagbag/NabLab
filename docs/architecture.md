@@ -69,8 +69,9 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
 - **Tilt** (fx-780). `model/scene-relief.ts` lists the scenes that offer it and their exaggeration; everything
   else follows from `camera.tilt`, which is absent in the flat view, where no extra pass runs. A tilted frame
   draws the flat picture as always, into its own texture, then its field once more as a small map of heights
-  (`art_height`, 641 points across), and `runtime/field-tilt.ts` lays the one on the other before bloom and
-  encoding. The camera has no perspective, so `model/view-tilt.ts` maps both ways with the same map read back:
+  (`art_height`, 641 points across, or the picture's own heights and walls, `stand` in
+  `runtime/field-air.ts`), and `runtime/field-tilt.ts` lays the one on the other before bloom and encoding.
+  The camera has no perspective, so `model/view-tilt.ts` maps both ways with the same map read back:
   `viewWorldToCss` puts markers and paths on the surface, `viewCssToWorld` finds the first point the pointer's
   ray meets. The map read back is a frame or so old while the scene plays, exact when it is paused. A drag
   moves on the level it was pressed at (`levelView`), so passing a rock does not throw what is held. In wave

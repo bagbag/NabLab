@@ -895,6 +895,8 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       { key: 'humidity', label: 'Humidity', min: 0, max: 1, initial: 0 },
       // Scene seconds the gas is held after a Restart, as behind a diaphragm.
       { key: 'hold', label: 'Hold', min: 0, max: 100, initial: 0 },
+      // Whether each cell keeps the highest pressure it has felt since Restart, as one more plane behind the outputs.
+      { key: 'keeps', label: 'Keep the highest pressure', min: 0, max: 1, initial: 0, integer: true },
     ],
     // Walls reflect where the input exceeds the level. An initial region holds its value where the input exceeds its
     // level (the ambient state elsewhere); the slice's speed bound reads these values.
@@ -2204,7 +2206,10 @@ const nodeWords = (definition: GridDefinition, nodes: number) =>
 /** Words of a grid's block in `gridOutputs` for `nodes` published nodes: every output of its row, and its coefficients. */
 export function gridOutputBlockWords(definition: GridDefinition, nodes: number): number {
   const { spline, strands, instruments = 0 } = gridSolverRows[definition.solver];
-  return nodeWords(definition, nodes) * (spline || strands ? 2 : 1) + instruments * nodes;
+  return (
+    nodeWords(definition, nodes) * (spline || strands ? 2 : 1) +
+    (instruments + (definition.params.keeps ?? 0)) * nodes
+  );
 }
 
 /** The world origin and axes of the displayed extent's cell coordinates, excluding any absorbing band. */

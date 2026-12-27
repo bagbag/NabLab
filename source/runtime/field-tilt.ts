@@ -2,17 +2,19 @@ import { createSampler, type Buffer, type Texture } from 'vgpu/core';
 
 import { sourceSrgbToLinear } from '../colors';
 import tiltWgsl from '../fields/field-tilt.wgsl?raw';
+import tiltPlaceWgsl from '../fields/tilt-place.wgsl?raw';
 import { reliefGrid, tiltFit, type ReliefMap, type SceneRelief } from '../model/view-tilt';
 import type { ViewTransform } from '../model/view-transform';
 import { composeSceneFormat } from './field-compose';
 import type { WebGpuContext } from './webgpu-context';
 
 export const reliefFormat = 'r32float' satisfies GPUTextureFormat;
-const depthFormat = 'depth24plus' satisfies GPUTextureFormat;
+export const tiltDepthFormat = 'depth24plus' satisfies GPUTextureFormat;
 /** Samples a pixel, which smooth the outlines of the block and of its waves. */
-const samples = 4;
+export const tiltSamples = 4;
 /** Memory only while the pass runs, where the browser offers it: nothing reads these afterwards. */
 const usages = (globalThis as { GPUTextureUsage?: { TRANSIENT_ATTACHMENT?: number } }).GPUTextureUsage;
+export const tiltUniformBytes = 96;
 const passing = usages?.TRANSIENT_ATTACHMENT ?? 0;
 /** World units the block reaches down from the picture's plane. */
 const blockDepth = 0.05;
@@ -20,7 +22,7 @@ const blockDepth = 0.05;
 /** Lays a view's finished picture on a surface of its heights; built by the first tilted frame. */
 export async function createFieldTilt(shared: WebGpuContext) {
   const gpu = shared.device.gpu,
-    module = shared.device.createShader(tiltWgsl).gpu;
+    module = shared.device.createShader(`${tiltPlaceWgsl}\n${tiltWgsl}`).gpu;
   const pipeline = await gpu.createRenderPipelineAsync({
     label: 'Tilted view',
     layout: gpu.createPipelineLayout({
@@ -38,11 +40,11 @@ export async function createFieldTilt(shared: WebGpuContext) {
     vertex: { module, entryPoint: 'tilt_vertex' },
     fragment: { module, entryPoint: 'tilt_fragment', targets: [{ format: composeSceneFormat }] },
     primitive: { topology: 'triangle-strip', cullMode: 'none' },
-    depthStencil: { format: depthFormat, depthWriteEnabled: true, depthCompare: 'less' },
-    multisample: { count: samples },
+    depthStencil: { format: tiltDepthFormat, depthWriteEnabled: true, depthCompare: 'less' },
+    multisample: { count: tiltSamples },
   });
   const smoothly = createSampler(shared.device, { magFilter: 'linear', minFilter: 'linear' });
-  const uniform = shared.device.createBuffer({ size: 96, usage: ['uniform', 'copy_dst'] });
+  const uniform = shared.device.createBuffer({ size: tiltUniformBytes, usage: ['uniform', 'copy_dst'] });
   const textures = new Map<string, Readonly<{ texture: Texture; view: GPUTextureView }>>();
   const target = (
     name: string,
@@ -79,11 +81,11 @@ export async function createFieldTilt(shared: WebGpuContext) {
       drawn = {
         width,
         height,
-        textures: ([composeSceneFormat, depthFormat] as const).map((format) =>
+        textures: ([composeSceneFormat, tiltDepthFormat] as const).map((format) =>
           gpu.createTexture({
             size: [width, height],
             format,
-            sampleCount: samples,
+            sampleCount: tiltSamples,
             usage: 16 | passing,
           }),
         ),
@@ -162,6 +164,8 @@ export async function createFieldTilt(shared: WebGpuContext) {
       view: ViewTransform,
       relief: SceneRelief,
       timestampWrites: GPURenderPassTimestampWrites | undefined,
+      /** Draws what else stands on the surface; the buffer holds `Tilt` in fields/tilt-place.wgsl. */
+      more?: (pass: GPURenderPassEncoder, tilt: GPUBuffer) => void,
     ) {
       const { raster, center, camera, pixelsPerWorld: scale } = view,
         tilt = camera.tilt!,
@@ -230,6 +234,7 @@ export async function createFieldTilt(shared: WebGpuContext) {
         }),
       );
       pass.draw(2 * (nx + 2), ny + 1);
+      more?.(pass, uniform.gpu);
       pass.end();
     },
     dispose() {

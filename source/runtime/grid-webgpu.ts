@@ -2961,7 +2961,7 @@ export async function createGridAdapter(
     ? withStorm(adapter)
     : node.grid.solver === 'radar'
       ? withRadar(adapter, node, context)
-      : node.appearance === 'blast-field'
+      : node.appearance === 'blast-field' || node.appearance === 'district'
         ? withCharges(adapter, node.frame)
         : adapter;
 }

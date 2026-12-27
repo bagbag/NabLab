@@ -14,6 +14,7 @@ type Four = readonly [number, number, number, number];
 /** The picture a gas shows by its appearance. */
 export const airKinds = {
   'blast-field': 'blast',
+  district: 'district',
   'glass-tube': 'tube',
   flight: 'bullet',
   'storm-valley': 'thunder',
@@ -65,8 +66,10 @@ export type AirPicture = Readonly<{
   shows: AirShows;
   /** Scene seconds since Restart. */
   time: number;
-  /** Up to 8, whose meaning is the picture's. */
+  /** Up to 12, whose meaning is the picture's. */
   things: readonly Four[];
+  /** Where a town's gauges stand. */
+  gauges?: readonly Readonly<{ id: string; name: string; x: number; y: number }>[];
   /** Which published state it shows, where the grid says so: with all else the same, the picture stays. */
   state?: number;
 }>;
@@ -217,7 +220,7 @@ export function airThings(
   index: ReadonlyMap<string, FieldObjectDefinition>,
   frames: ReadonlyMap<string, CompositionFrame>,
   run: AirRun,
-): Pick<AirPicture, 'things' | 'ground'> {
+): Pick<AirPicture, 'things' | 'ground' | 'gauges'> {
   switch (kind) {
     case 'boom':
       return boomThings(grid, index, frames, run);
@@ -225,6 +228,22 @@ export function airThings(
       return bubbleThings(grid, index, frames);
     case 'blast':
       return blastThings(grid, index, frames);
+    case 'district':
+      return {
+        things: walls(grid, index)
+          .slice(0, 12)
+          .flatMap((house): Four[] => {
+            const frame = frames.get(house.id)!;
+            return house.kind === 'field' && house.producer.kind === 'shape' && house.producer.shape === 'box'
+              ? [[frame.x, frame.y, frame.size * house.producer.aspect, frame.size]]
+              : [];
+          }),
+        ground: 1e3,
+        gauges: [...index.values()].flatMap(({ id, name, appearance, enabled }) => {
+          const frame = enabled && appearance === 'pressure-gauge' && frames.get(id);
+          return frame ? [{ id, name, x: frame.x, y: frame.y }] : [];
+        }),
+      };
     case 'radar':
       return { things: radarThings(grid, index, frames, run), ground: 1e3 };
     case 'thunder':
@@ -298,12 +317,17 @@ export function flightNose({ things: [[x, y, turn, kind]] }: AirPicture): ViewPo
   return { x: x - reach * Math.cos(turn), y: y - reach * Math.sin(turn) };
 }
 
-/** The word of the latest front in the cell at the listener's ears, `things[1]`. */
-export function listenerWord({ x, y, words, things }: AirPicture): number {
-  const [worldX, worldY] = things[1],
-    cell = ([a, b, c, n]: Four) => Math.max(0, Math.min(n - 1, Math.round(a * worldX + b * worldY + c)));
-  return words[0] + x[3] * y[3] + cell(y) * x[3] + cell(x);
+/** The word in a plane of the cell at a world point. */
+function cellWord({ x, y }: AirPicture, worldX: number, worldY: number): number {
+  const cell = ([a, b, c, n]: Four) => Math.max(0, Math.min(n - 1, Math.round(a * worldX + b * worldY + c)));
+  return cell(y) * x[3] + cell(x);
 }
+/** The word of the latest front in the cell at the listener's ears, `things[1]`. */
+export const listenerWord = (air: AirPicture): number =>
+  air.words[0] + air.x[3] * air.y[3] + cellWord(air, air.things[1][0], air.things[1][1]);
+/** The words of the highest pressure so far at a town's gauges, whose plane is the third after the pressure's. */
+export const peakWords = (air: AirPicture): readonly number[] =>
+  (air.gauges ?? []).map(({ x, y }) => air.words[1] + 3 * air.x[3] * air.y[3] + cellWord(air, x, y));
 
 /** The pressure's words just outside the house, half up its two sides. */
 export function houseGaugeWords({ x, y, words, things }: AirPicture): readonly number[] {

@@ -258,18 +258,19 @@ n+1 samples, and its nodes coincide with density n. A Paint field's grid size ru
 With Hand, drag a thing you see (a cylinder, planet, lamp or wall) to move it, and drag empty space to pan. In
 simulated air and in the oil and water scenes a drag stirs instead. A ring and a grab cursor show what a drag
 would take. Each move is one Undo step and leaves the selection as it was. A click selects the thing under it,
-and a click on empty space clears the selection. In Blast wave a click also sets off a charge, and in Chain
-reaction it starts a neutron. Shift-drag and the middle button pan over objects, air and liquids too, and on a
-touch screen two fingers move and zoom the view. Moving a seed, or a wall in a quantum scene, starts that
-simulation again so the move shows.
+and a click on empty space clears the selection. In Blast wave and City from above a click also sets off a
+charge, and in Chain reaction it starts a neutron. Shift-drag and the middle button pan over objects, air and
+liquids too, and on a touch screen two fingers move and zoom the view. Moving a seed, or a wall in a quantum
+scene, starts that simulation again so the move shows.
 
 **Tilt** in the toolbar lays the picture on a surface you look at from an angle. Scenes that show a height or
-a potential offer it: water, waves, gravity, the wave packet at a double slit and in a stadium. Drag with the
-right mouse button to turn and tip it, or twist two fingers to turn it; the button or a double click on an
-empty spot goes back to flat (only the button where a click drops something, as with a moon or a small body).
-Hand, Probe, Line, Loop, Inspect and Drop work where the pointer meets the surface. Edit handles, Paint,
-Arrows and the Analysis marks need the flat view. Heights are exaggerated by a fixed amount for each scene;
-**Tilted height** in Physics changes it. Links and reloads keep the tilt.
+a potential offer it: water, waves, gravity, the wave packet at a double slit and in a stadium, and the town
+of City from above. Drag with the right mouse button to turn and tip it, or twist two fingers to turn it; the
+button or a double click on an empty spot goes back to flat (only the button where a click drops something, as
+with a moon or a small body). Hand, Probe, Line, Loop, Inspect and Drop work where the pointer meets the
+surface. Edit handles, Paint, Arrows and the Analysis marks need the flat view. Heights are exaggerated by a
+fixed amount for each scene (the town's are not); **Tilted height** in Physics changes it. Links and reloads
+keep the tilt.
 
 In the orbital scenes **Tilt** shows the atom's electron cloud in the round. Its skin holds a share of the
 electron, 80 % to begin with: you would find the electron inside it 8 times out of 10. **Electron inside the

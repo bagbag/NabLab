@@ -28,3 +28,20 @@
   fill: #26313c;
   stroke: none;
 }
+
+.main-explorer .air-instruments text[class^='air-gauge'] {
+  font: 600 13px system-ui;
+  fill: #fff8ea;
+  stroke: none;
+}
+
+.main-explorer .air-instruments text.air-gauge-value {
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.main-explorer .air-instruments .air-gauge-way {
+  font-size: 12px;
+  font-weight: 500;
+  fill: #b9c6d3;
+}

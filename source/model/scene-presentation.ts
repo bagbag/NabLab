@@ -52,6 +52,8 @@ export const objectAppearances = [
   { id: 'nuclei-sheet', name: 'Sheet of nuclei' },
   { id: 'compass', name: 'Compass' },
   { id: 'blast-field', name: 'Open field' },
+  { id: 'district', name: 'Town from above' },
+  { id: 'pressure-gauge', name: 'Pressure gauge' },
   { id: 'blast-wall', name: 'Brick wall' },
   { id: 'blast-house', name: 'House' },
   { id: 'storm-valley', name: 'Valley at night' },

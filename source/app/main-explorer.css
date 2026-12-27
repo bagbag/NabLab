@@ -1379,6 +1379,40 @@ html {
   gap: 0.8rem;
 }
 
+.main-explorer .explorer-damage-key {
+  display: grid;
+  gap: 0.8rem;
+}
+
+.main-explorer .explorer-damage-key ul {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.main-explorer .explorer-damage-key li {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  line-height: 1.2;
+}
+
+.main-explorer .explorer-damage-key li::before {
+  flex: none;
+  width: 1.4rem;
+  height: 0.35rem;
+  border-radius: 0.2rem;
+  background: var(--colour);
+  content: '';
+}
+
+.main-explorer .explorer-damage-key p {
+  margin: 0;
+  color: var(--mc-muted, #b9c6d3);
+}
+
 /* The hues of `hue` in field-cloud.wgsl: phase 0 to the right, growing anticlockwise. */
 .main-explorer .explorer-phase-key i {
   flex: none;

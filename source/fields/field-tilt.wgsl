@@ -1,13 +1,5 @@
-// The finished flat picture on a surface of the field's heights, seen at an angle in parallel projection
-// (model/view-tilt.ts has the same mapping for the pointer and the overlays). Lengths are CSS pixels of the flat view.
-struct Tilt {
-  size: vec4<f32>, // the picture's width and height, the grid's cell, and the depth of the block under the surface
-  turn: vec4<f32>, // cosine and sine of the turn, then of the pitch
-  place: vec4<f32>, // the point it turns about, how much smaller it is drawn, and how far the block reaches in depth
-  height: vec4<f32>, // height per unit of the value, the height never passed, how strongly slopes are lit, the lines' spacing
-  world: vec4<f32>, // where the lines count from
-  background: vec4<f32>,
-}
+// After tilt-place.wgsl: the finished flat picture on a surface of the field's heights, seen at an angle in parallel
+// projection.
 @group(0) @binding(0) var<uniform> tilt: Tilt;
 @group(0) @binding(1) var heights: texture_2d<f32>;
 @group(0) @binding(2) var picture: texture_2d<f32>;
@@ -28,7 +20,7 @@ struct TiltVertex {
 fn tilt_height(node: vec2<i32>) -> f32 {
   let last=vec2<i32>(textureDimensions(heights))-1;
   let value=textureLoad(heights,clamp(node,vec2<i32>(0),last),0).x;
-  return tilt.height.y*tanh(value*tilt.height.x/tilt.height.y);
+  return tilt_over(tilt,value);
 }
 
 // Each instance is one strip between two rows. The outermost row and column on every side are the block's side: they
@@ -42,12 +34,7 @@ fn tilt_height(node: vec2<i32>) -> f32 {
   let height=select(tilt_height(node),-tilt.size.w,side);
   let slope=vec2<f32>(tilt_height(node+vec2<i32>(1,0))-tilt_height(node-vec2<i32>(1,0)),
     tilt_height(node+vec2<i32>(0,1))-tilt_height(node-vec2<i32>(0,1)))/(2.0*tilt.size.z);
-  let from_=at-tilt.place.xy;
-  let turned=vec2<f32>(from_.x*tilt.turn.x-from_.y*tilt.turn.y,from_.x*tilt.turn.y+from_.y*tilt.turn.x);
-  let seen=tilt.place.xy+tilt.place.z*vec2<f32>(turned.x,turned.y*tilt.turn.z-height*tilt.turn.w);
-  let near=(turned.y*tilt.turn.w+height*tilt.turn.z)/tilt.place.w;
-  let clip=seen/tilt.size.xy*vec2<f32>(2.0,-2.0)+vec2<f32>(-1.0,1.0);
-  return TiltVertex(vec4<f32>(clip,0.5-0.5*near,1.0),at,slope,f32(side),at);
+  return TiltVertex(tilt_place(tilt,at,height),at,slope,f32(side),at);
 }
 
 @fragment fn tilt_fragment(in: TiltVertex) -> @location(0) vec4<f32> {

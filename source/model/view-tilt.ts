@@ -36,6 +36,8 @@ export type SceneRelief = Readonly<{
   lines?: number;
   /** The value a wave swings about: a mark over a hollow stands at its level. */
   rest?: number;
+  /** The picture brings its own heights, so any other view of the scene lies flat. */
+  own?: boolean;
 }>;
 
 /** The heights of a drawn frame, read back from the GPU: raw values on a grid of `cell` CSS pixels over the flat view. */

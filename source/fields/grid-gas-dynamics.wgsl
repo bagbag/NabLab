@@ -21,6 +21,7 @@ struct Gas {
   charge: f32, // the density of a charge
   cooling: f32, // the share of its excess heat hot gas gives off in a slice
   cells: f32, // along a world unit
+  keeps: f32, // 1 where each cell keeps the highest pressure it has felt since Restart
 }
 struct GridPokes {
   count: u32,
@@ -38,7 +39,8 @@ struct GridPokes {
 @group(0) @binding(4) var<storage, read> medium: array<f32>;
 @group(0) @binding(5) var<storage, read_write> third: array<f32>;
 // The words the pace is kept in: the fastest signal seen since the last slice, where one outran the authored bound, then
-// dt/h of the slice under way. Both are bits of an f32, which sort as the numbers do.
+// dt/h of the slice under way. Both are bits of an f32, which sort as the numbers do. After them, where the grid keeps it,
+// the highest pressure of each cell but the last two.
 @group(0) @binding(6) var<storage, read_write> haste: array<atomic<u32>>;
 // Sticky: nonzero once a value ran away or left the physical range; the adapter reads it back and halts the grid.
 @group(0) @binding(7) var<storage, read_write> status: atomic<u32>;
@@ -443,6 +445,9 @@ fn gd_slice(id: vec3u, group: vec3u, local: u32) {
     }
     if (gd_sane(next)) {
       gd_watch(next);
+      if (busy && gas.keeps > 0.5) {
+        atomicMax(&haste[2u + index], bitcast<u32>(gd_pressure(next)));
+      }
     } else if (gd_sane(own)) {
       // A shock born within the slice outran it. The cell waits, and the next slice is half as long.
       next = own;
@@ -569,7 +574,8 @@ fn gas_poke(@builtin(global_invocation_id) id: vec3u) {
 
 // The published planes at word `offset` of the shared `gridOutputs`, the extent's nodes only: density, velocity as
 // (u, v) pairs, pressure, Mach number and schlieren, the previous and current states mixed by the leftover slice
-// fraction (the schlieren gradient reads the current state).
+// fraction (the schlieren gradient reads the current state). Where the grid keeps it, a last plane has the highest
+// pressure so far, 0 where nothing has happened.
 struct GridOutput {
   offset: u32,
   blend: f32,
@@ -614,4 +620,7 @@ fn gas_output(@builtin(global_invocation_id) id: vec3u) {
   gridOutputs[output.offset + 3u * cells + node] = p;
   gridOutputs[output.offset + 4u * cells + node] = length(u.yz) / u.x / sqrt(GD_GAMMA * p / u.x);
   gridOutputs[output.offset + 5u * cells + node] = gd_schlieren(vec2i(id.xy + vec2u(gas.shape.band)));
+  if (gas.keeps > 0.5) {
+    gridOutputs[output.offset + 6u * cells + node] = bitcast<f32>(atomicLoad(&haste[2u + at]));
+  }
 }

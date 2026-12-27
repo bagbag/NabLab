@@ -25,6 +25,7 @@ import type { Axes3, ComplexProducer, EmitterProducer, Vec3 } from './complex-fi
 import { creatureCatalogue, creatureScene, type CreatureSceneId } from './creature-scenes';
 import { createCrystalScene, crystalScenePresets, type CrystalSceneId } from './crystal-scenes';
 import { directionalCouplerIds, directionalCouplerSceneId } from './directional-coupler';
+import { districtScene, districtSceneId } from './district-scene';
 import { defaultEmitterDetail, openSpaceSpeed } from './emitter';
 import {
   fieldDocumentVersion,
@@ -1483,6 +1484,26 @@ export const fieldScenePresets = [
     },
   },
   {
+    id: districtSceneId,
+    name: 'City from above',
+    group: 'Gas dynamics grid',
+    description:
+      'A charge goes off in an invented district. A narrow street holds the wave together, an open square lets it spread, and a large house shelters what lies behind it.',
+    tryThis: 'Set it off and compare the three gauges. Then click elsewhere, or drag a gauge.',
+    play: {
+      events: [{ buttons: [{ label: 'Set it off', event: startEvent }] }],
+      sliders: [
+        {
+          label: 'Charge',
+          role: '@grid.params.burstRadius',
+          range: [0.01, 0.04],
+          ends: ['small', 'big'],
+          wordsOnly: true,
+        },
+      ],
+    },
+  },
+  {
     id: 'grid-poisson-capacitor',
     name: 'Capacitor fringe field',
     group: 'Poisson grid',
@@ -2444,6 +2465,7 @@ type GasSceneId = 'grid-gas-box';
 type GasDynamicsSceneId =
   | typeof tubeSceneId
   | typeof blastSceneId
+  | typeof districtSceneId
   | typeof bulletSceneId
   | typeof boomSceneId
   | typeof bubbleSceneId;
@@ -5524,6 +5546,10 @@ export function createGasDynamicsScene(id: GasDynamicsSceneId, seed = 17): Field
     const { grid, solids, look } = blastScene();
     return sceneRecipe(id, seed, [grid, solids], null, pressureOf(grid.id), [], look);
   }
+  if (id === districtSceneId) {
+    const { grid, houses, gauges, look } = districtScene();
+    return sceneRecipe(id, seed, [grid, houses, ...gauges], null, pressureOf(grid.id), [], look);
+  }
   if (id === boomSceneId) {
     const { grid, solids, look } = boomScene();
     return sceneRecipe(id, seed, [grid, solids], null, pressureOf(grid.id), [], look);
@@ -6796,6 +6822,7 @@ function authoredFieldScene(id: FieldSceneId, seed: number): FieldScene {
     case boomSceneId:
     case bubbleSceneId:
     case blastSceneId:
+    case districtSceneId:
       return createGasDynamicsScene(id, seed);
     case 'grid-crystal-freeze':
     case 'grid-crystal-hot-plate':

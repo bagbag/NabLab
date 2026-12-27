@@ -16,6 +16,7 @@ import {
 } from '../looks';
 import { resolvedMotions } from '../runtime/spatial-state';
 import handoff from './desktop-preset-catalogue.json' with { type: 'json' };
+import { districtSceneId } from './district-scene';
 import {
   fieldGroupMemberMotion,
   isVelocitySumMember,
@@ -167,6 +168,10 @@ export type DesktopShowPreset = Readonly<{
 }>;
 
 /** The View preset identity of a scene in the look it opens in. */
+/** What the opening view of a scene is called where none of its other views is like it. */
+const openingViews: Readonly<Record<string, Readonly<{ label: string; hint: string }> | undefined>> = {
+  [districtSceneId]: { label: 'Town', hint: 'The town and its damage.' },
+};
 export const openingPresetId = 'look/recommended';
 
 /** Global presets share the stored View preset identity, including after edits set lookId to custom. */
@@ -630,6 +635,7 @@ export function desktopShowPresets(context: ShowContext): readonly DesktopShowPr
         {
           ...globalLookPreset(openingPresetId, reference)!,
           hint: 'The scene as it opens. Pick another to change the view.',
+          ...openingViews[sceneId],
           opening: true,
         },
         ...shows,

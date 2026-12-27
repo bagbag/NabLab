@@ -950,7 +950,9 @@ value. There is no registry, plugin or general framework.
     a charge: a disc of hot gas at rest at the Charge pressure, its density lumped by up to half so that it
     rolls up as it bursts. A Charge pressure of 0, the default, turns drops off. A charge also goes off at the
     authored place 0.4 s after each Restart. Cooling time: hot gas gives its heat off down to 1.7 times the
-    air's temperature (0, the default: it keeps it). Hold: seconds the gas stands still after a Restart. Top
+    air's temperature (0, the default: it keeps it). Hold: seconds the gas stands still after a Restart. Keep
+    the highest pressure: each cell keeps the highest it has felt since the Restart, taken at every slice and
+    so the same at any frame rate, in one more plane behind the outputs for a picture and its gauges. Top
     speed: above 0 the gas starts at rest and is brought to the inflow speed as a whole, and the slice allows
     for flows that fast, so the speed can be changed while it runs.
   - Speed bound (fx-yino): S = margin·(sqrt(γ·p_max/ρ_min) + inflow speed when open edges inflow), with p_max
@@ -1024,9 +1026,10 @@ value. There is no registry, plugin or general framework.
   - The step computes each cell's half-step states and each face's flux once per workgroup, in shared memory,
     since up to five cells read the same one. A group whose cells and their neighbours all hold one state
     skips both: nothing there changes.
-  - Sizes (cells per world unit): Sonic boom 480, Blast wave 560, Shock and bubble 580, Faster than sound 680.
-    Twice the size costs eight times as much. At 672 the blast and the bubbles can fall below 50 frames a
-    second at 5120 pixels wide in low power mode; a finer boom looks the same but for thinner lines.
+  - Sizes (cells per world unit): Sonic boom 480, Blast wave and City from above 560, Shock and bubble 580,
+    Faster than sound 680. Twice the size costs eight times as much. At 672 the blast and the bubbles can fall
+    below 50 frames a second at 5120 pixels wide in low power mode; a finer boom looks the same but for
+    thinner lines.
   - Scene `grid-gas-blast-wave` (Blast wave): open country at dusk with a brick wall and a house. The button
     Set it off sets off the first charge, or the Hand, which sets one off where it clicks and drags the wall
     and the house. `fields/field-blast.wgsl` draws the air as the eye would see it: the density's slope bends
@@ -1038,14 +1041,38 @@ value. There is no registry, plugin or general framework.
     time from a fit to the running scene, since a sound takes a second to work out; its front alone comes in a
     quarter of that). `model/blast-sound.ts` makes it and `model/surroundings.ts` what trees and hills throw
     back. The wall delays it but does not yet dull it.
-  - Tests: `gas-blast-wave.test.ts`: the Mach stem, the front's radius against the point explosion solution,
-    and charges set off through each other. `source/test/browser/grid-gas-dynamics.test.ts`: Sod at 400 cells
-    against the exact Riemann solution (normalized L1 error, sum |ρ − ρ_exact| over sum ρ_exact at t = 0.2),
-    conservation of mass and energy, a pressure-ratio-1000 blast that stays positive and conserves, a gas at
-    rest around a wall block, and the scene's plateaus at Sod time 0.1 read through the density and, by a
-    probe on a view bound to each named output, the Pressure star plateau, the Mach plateaus and the schlieren
-    at the shock. `main-gas-dynamics-outputs.test.ts`: the tube's gauges and wave names, and that Pressure,
-    Mach and Schlieren each draw. `gas-bullet.test.ts`: a wedge's bow wave at Mach 2 against the oblique shock
+  - Scene `grid-gas-district` (City from above, `model/district-scene.ts`): an invented district of twelve
+    houses with a narrow street, a square and a town hall. Nothing goes off by itself: Set it off or a click
+    does it, and a click first sets off only its own charge. The button starts the town over; the damage of
+    clicks adds up. Three gauges show the highest pressure so far and how far the latest charge was from each;
+    they start 22 m from the first one, so they can be compared, and can be dragged like the houses. At the
+    start values they read +41 % in the street, +19 % on the square and +9 % behind the hall; without houses
+    all three read +19 %.
+    - The houses do not give way in the simulation: the damage is a picture of the kept pressure before each
+      wall (`fields/field-district.wgsl`), in three steps from +5, +15 and +35 % of the air's pressure. They
+      are rounded from Mercx, Weerheijm and Verhagen, Some considerations on the damage criteria and safety
+      distances for industrial explosions (IChemE Symposium Series 124, 1991), who call such tables rough:
+      ceilings, tiles and some panes at 3 to 5 kPa, roofs and outer walls partly down at 16 to 28, beyond
+      repair at 35 to 80. The low end holds for long waves of large charges; a small one needs more to bring a
+      house down. How deep a house falls in is drawn, not computed. The kept pressure belongs to the place: a
+      house that is dragged shows the damage of where it stands now. A wall that faces the charge feels the
+      reflected pressure, about twice that of the passing wave, so walls alone do not compare places.
+    - The way over the roofs is missing, as the card says. A wave that spreads in two dimensions also weakens
+      more slowly than a real one: over open ground from +38 % at 11 m to +19 % at 22 m, where Sadovsky's
+      formula for a charge with the same +19 % at 22 m (some 26 kg of TNT) has about +60 % at 11 m. So the
+      damage reaches farther here than it would around such a charge.
+    - Tilt gives the picture its own heights, roofs, trees and rubble, and stands walls with windows on them
+      (`stand` in `runtime/field-air.ts`). The blast makes no sound here yet.
+  - Tests: `gas-district.test.ts`: the street against the square and the hall for two charges, the kept
+    pressure at two frame rates, and the gauges. `gas-blast-wave.test.ts`: the Mach stem, the front's radius
+    against the point explosion solution, and charges set off through each other.
+    `source/test/browser/grid-gas-dynamics.test.ts`: Sod at 400 cells against the exact Riemann solution
+    (normalized L1 error, sum |ρ − ρ_exact| over sum ρ_exact at t = 0.2), conservation of mass and energy, a
+    pressure-ratio-1000 blast that stays positive and conserves, a gas at rest around a wall block, and the
+    scene's plateaus at Sod time 0.1 read through the density and, by a probe on a view bound to each named
+    output, the Pressure star plateau, the Mach plateaus and the schlieren at the shock.
+    `main-gas-dynamics-outputs.test.ts`: the tube's gauges and wave names, and that Pressure, Mach and
+    Schlieren each draw. `gas-bullet.test.ts`: a wedge's bow wave at Mach 2 against the oblique shock
     relation. `gas-shocks.test.ts`: the jet's shock angle against its strength, an open sky that throws
     nothing back, no bang below Mach 1, and the speed at which a shock sets off a helium bubble against Haas
     and Sturtevant's measurement (J. Fluid Mech. 181, 1987; table in Quirk and Karni, NASA CR-194978).

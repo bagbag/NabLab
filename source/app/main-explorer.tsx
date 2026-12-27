@@ -9,6 +9,7 @@ import { analyticSetupOverview } from '../model/analytic-setup-preset';
 import { outputSliceCaption } from '../model/complex-field';
 import { globalLookPreset, gravitySetupChoices, scalarSetupTarget } from '../model/desktop-preset-catalogue';
 import { directionalCouplerFixture } from '../model/directional-coupler';
+import { districtSteps } from '../model/district-scene';
 import { fieldGroupMemberMotion, sceneGrids, sliceRateOf, type FieldDocument } from '../model/field-document';
 import { fieldRefKey, type FieldRef } from '../model/field-output';
 import {
@@ -1122,15 +1123,40 @@ function MainExplorer({
   const flatOnly = (['arrows', 'analysis'] as const).filter(
     (kind) => !cloud && on(layerOf(overviewView.look, kind)),
   );
-  const sceneControls = (tilt || phaseSwitch || twoBitFixture || couplerFixture || opticalFixture) && (
+  const district = overviewObject?.kind === 'grid' && overviewObject.appearance === 'district';
+  const districtShown =
+    district &&
+    airShown(
+      overviewObject,
+      overviewView.look,
+      drawnQuantities(overviewView.look, overviewView.subject).field,
+    )?.shows === 'gas';
+  const sceneControls = (tilt ||
+    districtShown ||
+    phaseSwitch ||
+    twoBitFixture ||
+    couplerFixture ||
+    opticalFixture) && (
     <>
       {tilt && (!cloud || cloudMissing) && (
         <small>
           {cloudMissing ??
-            'Heights are exaggerated. Turn the picture with the right mouse button or two fingers.'}
+            `${district ? '' : 'Heights are exaggerated. '}Turn the picture with the right mouse button or two fingers.`}
           {flatOnly.length > 0 &&
             ` ${flatOnly.map((kind) => layerNames[kind]).join(' and ')} ${flatOnly.length > 1 || flatOnly[0] === 'arrows' ? 'show' : 'shows'} only in the flat view.`}
         </small>
+      )}
+      {districtShown && (
+        <div class='explorer-damage-key'>
+          <ul aria-label='Damage'>
+            {districtSteps.map(({ name, colour }) => (
+              <li key={name} style={{ '--colour': colour }}>
+                {name}
+              </li>
+            ))}
+          </ul>
+          <p>The way over the roofs is missing, so the wave weakens less than a real one.</p>
+        </div>
       )}
       {cloud && !cloudMissing && (
         <div class='explorer-cloud-notes'>

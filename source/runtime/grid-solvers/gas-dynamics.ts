@@ -50,7 +50,7 @@ export const gasDynamicsSolver: GridSolverRecord = {
   components: 4,
   slice: gasDynamicsSlice,
   // dt/h, the ambient density and pressure, 1 for open edges, then the inflow state and whether it enters, a charge's density,
-  // and the share of its excess heat hot gas loses in a slice.
+  // the share of its excess heat hot gas loses in a slice, the cells and whether each keeps its highest pressure.
   pack: (definition) =>
     new Float32Array([
       definition.timeStep / gasSpeedBound(definition),
@@ -64,6 +64,7 @@ export const gasDynamicsSolver: GridSolverRecord = {
       definition.params.burstDensity,
       definition.params.cooling ? 1 - Math.exp(-gasDynamicsSlice(definition) / definition.params.cooling) : 0,
       definition.size,
+      definition.params.keeps,
     ]),
   sequence: () => ['gas_pace', 'gas_step'],
   groups: (entry) => (entry === 'gas_pace' ? [1, 1] : undefined),

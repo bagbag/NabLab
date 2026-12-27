@@ -1,4 +1,5 @@
 import type { CompositionFrame } from '../composition';
+import { districtMetres, districtSteps } from '../model/district-scene';
 import type { GridFieldObject } from '../model/field-document';
 import { tubeLayout, tubeSolution } from '../model/gas-tube-scene';
 import { clearEdges, viewWorldToCss, type ViewTransform } from '../model/view-transform';
@@ -12,7 +13,7 @@ import './air-instruments.css';
 
 type Readings = Pick<
   FieldSubmittedView,
-  'push' | 'boom' | 'stems' | 'thunder' | 'radar' | 'tube' | 'flight' | 'sides'
+  'push' | 'peaks' | 'boom' | 'stems' | 'thunder' | 'radar' | 'tube' | 'flight' | 'sides'
 >;
 
 const degrees = 180 / Math.PI;
@@ -265,9 +266,55 @@ function SideInstruments({
   );
 }
 
+/** A town's gauges: the highest pressure at each so far and how far it is from the latest charge. */
+function PeakInstruments({
+  peaks: { gauges, from },
+  view,
+}: {
+  peaks: NonNullable<Readings['peaks']>;
+  view: ViewTransform;
+}) {
+  return (
+    <>
+      {gauges.map(({ id, name, x: worldX, y: worldY, peak }) => {
+        const { x, y } = viewWorldToCss(view, { x: worldX, y: worldY }),
+          way = Math.hypot(worldX - from.x, worldY - from.y) * districtMetres,
+          step = districtSteps.findLast((one) => (peak ?? 0) >= one.from),
+          reading =
+            peak === undefined ? 'in a house' : peak >= 0.005 ? `+${(100 * peak).toFixed(0)} %` : '\u2013';
+        return (
+          <g key={id} data-peak-gauge={id}>
+            <circle cx={x} cy={y} r='9' fill='#0b0f17d9' stroke='#fff8ea' stroke-width='2' />
+            <circle cx={x} cy={y} r='4.5' fill={step?.colour ?? '#8fa0b3'} />
+            <rect
+              x={x + 15}
+              y={y - 20}
+              width={Math.max(118, 14 + 7.8 * name.length)}
+              height='40'
+              rx='7'
+              fill='#0b1620e0'
+            />
+            <text class='air-gauge-name' x={x + 23} y={y - 5}>
+              {name}
+            </text>
+            <text class='air-gauge-value' x={x + 23} y={y + 13}>
+              <tspan fill={step?.colour ?? '#fff8ea'} data-peak>
+                {reading}
+              </tspan>
+              <tspan dx='7' class='air-gauge-way'>
+                {way.toFixed(0)} m
+              </tspan>
+            </text>
+          </g>
+        );
+      })}
+    </>
+  );
+}
+
 /** What is written over the picture of a gas, from the readings of the frame it shows. */
 export function AirInstruments({
-  readings: { push, boom, stems, thunder, radar, tube, flight, sides },
+  readings: { push, peaks, boom, stems, thunder, radar, tube, flight, sides },
   grid,
   frame,
   view,
@@ -280,6 +327,7 @@ export function AirInstruments({
   return (
     <>
       <svg class='air-instruments'>
+        {peaks && <PeakInstruments peaks={peaks} view={view} />}
         {stems && <StemLabel stems={stems} view={view} />}
         {tube && <TubeInstruments tube={tube} grid={grid} frame={frame} view={view} />}
         {sides && <SideInstruments sides={sides} grid={grid} frame={frame} view={view} />}

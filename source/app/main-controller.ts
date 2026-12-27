@@ -581,6 +581,7 @@ function openingView(document: FieldDocument, { camera }: MainWorkspace): Openin
     const middle: readonly (string | undefined)[] = [
         'wind-tunnel',
         'blast-field',
+        'district',
         'flight',
         'boom-field',
         'shock-tube-window',
@@ -1570,7 +1571,8 @@ export class MainController {
         pitch: 0,
         ...(tilt.cloud && { cloud: { ...tilt.cloud, opened: 0 } }),
       }),
-      from = camera.tilt ?? flat(opening),
+      // Its own object, so that a move still under way sees it was taken over.
+      from = { ...(camera.tilt ?? flat(opening)) },
       to = on ? opening : flat(from),
       openedAt = ({ cloud }: ViewTilt) => cloud?.opened ?? 1,
       milliseconds = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : tiltMoveMs,

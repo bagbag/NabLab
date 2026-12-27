@@ -121,7 +121,7 @@ export function createCityAir(gpu: GPUDevice, set: CityAirKernels, tally: GPUBuf
       owned.push(made);
       return made;
     },
-    gasParams = buffer(64, 0x40 | 0x08),
+    gasParams = buffer(80, 0x40 | 0x08),
     params = buffer(64, 0x40 | 0x08),
     // Behind the cells, how awake each group of them is.
     states = [0, 1].map(() => buffer(16 * count + count / 16)),

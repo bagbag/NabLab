@@ -2292,12 +2292,19 @@ export async function createFieldWebGpuView(
         if (sea) {
           seaPicture!.draw(encoder, analytic.gridOutputs!);
         }
+        const standing = relief && request.air && airArt.get(request.air.kind)?.stand;
         if (relief) {
           tiltArt!.heights(
             encoder,
             prepared.transform,
             relief,
             (pass) => {
+              if (standing) {
+                standing.heights(pass, common);
+              }
+              if (standing || relief.own) {
+                return;
+              }
               pass.setPipeline(reliefPipeline!);
               pass.setBindGroup(0, analyticCommon);
               overlayGroups(pass);
@@ -2406,6 +2413,7 @@ export async function createFieldWebGpuView(
             prepared.transform,
             relief,
             shared.profiling.timestampWrites(encoder, `view.tilt.${surface}`),
+            standing && ((pass, tilt) => standing.walls(pass, common, tilt)),
           );
         }
         if (request.cloud) {

@@ -210,6 +210,7 @@ import { ObjectTrailHistory, trailSliceSamples, type ObjectTrail } from './objec
 import { createOpticalHalfAdderReader, type OpticalHalfAdderReadout } from './optical-half-adder-read';
 import { createOpticalTwoBitAdder, type OpticalTwoBitReadout } from './optical-two-bit-adder';
 import { createPanGauge, type PanReading } from './pan-gauge';
+import { createPeakGauges, type PeakGauge } from './peak-gauges';
 import { createPlaneSum, type PlaneSum } from './plane-sum';
 import { createPresentationReads } from './presentation-read';
 import { createPushGauge, type PushTrace } from './push-gauge';
@@ -564,6 +565,8 @@ export type FieldSubmittedView = Readonly<{
   crankTurns?: number;
   /** The pressure at the house in a shown blast, and the stems its fronts stand on. */
   push?: PushTrace;
+  /** The gauges of a shown town, and where its latest charge went off. */
+  peaks?: Readonly<{ gauges: readonly PeakGauge[]; from: ViewPoint }>;
   /** What a microphone under a shown jet has heard. */
   boom?: BoomReading;
   stems?: readonly MachStem[];
@@ -3425,7 +3428,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     groundEar: ReturnType<typeof createGroundEar> | undefined,
     toneEar: ReturnType<typeof createToneEar> | undefined,
     cityRoom: ReturnType<typeof createCityRoom> | undefined;
-  let pushGauge: ReturnType<typeof createPushGauge> | undefined,
+  let peakGauges: ReturnType<typeof createPeakGauges> | undefined,
+    pushGauge: ReturnType<typeof createPushGauge> | undefined,
     thunderGauge: ReturnType<typeof createPushGauge> | undefined,
     stemFinder: ReturnType<typeof createMachStemFinder> | undefined,
     gasSides: ReturnType<typeof createGasSides> | undefined;
@@ -3910,6 +3914,18 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             ),
           };
         }
+        let peaks: FieldSubmittedView['peaks'];
+        if (presenting && air?.kind === 'district' && gridOutputs && grid?.kind === 'grid') {
+          const { params } = grid.grid;
+          peaks = {
+            gauges: await (peakGauges ??= createPeakGauges(context!)).read(air, gridOutputs.gpu, exact),
+            // Before the first one, where that will be.
+            from: grids.get(grid.id)?.charges?.at(-1) ?? {
+              x: grid.frame.x + params.burstX,
+              y: grid.frame.y + params.burstY,
+            },
+          };
+        }
         if (presenting && air?.kind === 'blast' && gridOutputs) {
           const { time } = current.state;
           if (air.things[1][2]) {
@@ -3999,6 +4015,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               ...(sides && { sides }),
               ...(crank && { crankTurns: crank.turns }),
               ...(push && { push }),
+              ...(peaks && { peaks }),
               ...(boom && { boom, hearing: { now: current.state.time, sounds: boom.sounds } }),
               ...(stems && { stems }),
               ...(heard && { thunder: heard }),
