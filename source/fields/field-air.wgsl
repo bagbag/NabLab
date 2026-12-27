@@ -22,6 +22,7 @@ struct Air {
 @group(1) @binding(12) var airBackdrop: texture_2d<f32>;
 @group(1) @binding(13) var airLight: texture_2d<f32>;
 @group(1) @binding(14) var airFog: texture_2d<f32>; // grams in a cubic metre
+@group(1) @binding(15) var airAhead: texture_2d<f32>; // as wide as the light: how far fronts still have to come
 
 @vertex
 fn air_vertex(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {

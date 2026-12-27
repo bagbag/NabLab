@@ -71,6 +71,7 @@ import {
   type GridDefinition,
 } from './grid-field';
 import { growthScene, growthSceneCatalogue, type GrowthSceneId } from './growth-scenes';
+import { harbourScene, harbourSceneCatalogue, type HarbourSceneId } from './harbour-scene';
 import { heatPumpSceneCatalogue, heatPumpSceneParts, type HeatPumpSceneId } from './heat-pump-scene';
 import { heatSceneCatalogue, heatScenes, type HeatSceneId } from './heat-scenes';
 import { houseSceneCatalogue, houseSceneId } from './house-scene';
@@ -1647,6 +1648,7 @@ export const fieldScenePresets = [
   },
   ...thunderSceneCatalogue,
   ...radarSceneCatalogue,
+  ...harbourSceneCatalogue,
   ...rainSceneCatalogue,
   ...quakeSceneCatalogue,
   ...faultSceneCatalogue,
@@ -2506,6 +2508,7 @@ type WaveSceneId = Exclude<
   | NuclearSceneId
   | typeof thunderSceneId
   | RadarSceneId
+  | HarbourSceneId
   | RainSceneId
   | QuakeSceneId
   | FaultSceneId
@@ -6686,7 +6689,7 @@ function createBuiltScene(
     'glass-tension': { x: 0.5, y: 0.5, zoom: 2.15 },
     'wine-glass': { x: 0.5, y: 0.5, zoom: 1.6 },
     'force-lab': { x: 0.5, y: 0.5, zoom: 1.5 },
-    'building-fall': { x: 0.5, y: 0.5, zoom: 3.3 },
+    'building-fall': { x: 0.428, y: 0.42, zoom: 2.4 },
     'quake-fault': { x: 0.5, y: 0.5, zoom: 2.5 },
     'house-two-machines': { x: 0.5, y: 0.5, zoom: 1.6 },
   }[id];
@@ -6931,12 +6934,18 @@ function authoredFieldScene(id: FieldSceneId, seed: number): FieldScene {
     }
     case 'weather-radar':
     case 'weather-snow':
+    case 'radar-harbour':
+    case 'weather-storm':
     case 'grid-radar':
     case 'grid-radar-stealth':
     case 'grid-radar-answer':
     case 'grid-radar-speed': {
       const { grid, others, look, camera } =
-          id === 'weather-radar' || id === 'weather-snow' ? rainScene(id) : radarScene(id),
+          id === 'weather-radar' || id === 'weather-snow' || id === 'weather-storm'
+            ? rainScene(id)
+            : id === 'radar-harbour'
+              ? harbourScene(id)
+              : radarScene(id),
         scene = sceneRecipe(
           id,
           seed,

@@ -1,7 +1,7 @@
 import type { CompositionFrame } from '../composition';
 import { dielectric, mie } from './mie';
 import { melting, meltSteps, wetFlake } from './snow';
-import { clearEdges, viewWorldToCss, type ViewTransform } from './view-transform';
+import { clearEdges, viewWorldToCss, type ViewPoint, type ViewTransform } from './view-transform';
 
 /** Kilometres that the weather radar sees in every direction, and those of a world unit. */
 export const rainReach = 60;
@@ -125,6 +125,19 @@ export function rainMap(view: ViewTransform, { x, y, size }: Pick<CompositionFra
     height: 2 * radius + 142,
   };
 }
+
+/** How much shorter the land looks from west to east where one sees it from the east and above, north to the right. */
+export const rainSlant = 0.55;
+type Slanted = Pick<CompositionFrame, 'x' | 'y' | 'size'>;
+/** Where a place in km east (x) and south (y) of the radar lies in that view, in the world of its grid, and back. */
+export const slantedPlace = ({ x, y, size }: Slanted, km: ViewPoint): ViewPoint => ({
+  x: x - (km.y * size) / rainKm,
+  y: y + (rainSlant * km.x * size) / rainKm,
+});
+export const slantedKm = ({ x, y, size }: Slanted, place: ViewPoint): ViewPoint => ({
+  x: ((place.y - y) * rainKm) / (rainSlant * size),
+  y: ((x - place.x) * rainKm) / size,
+});
 
 /** The number that a shower's own shape is made from, one a float holds exactly. */
 export const showerSeed = (id: string): number =>

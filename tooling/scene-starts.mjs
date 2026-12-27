@@ -84,8 +84,10 @@ export const starts = {
   'grid-radar-stealth': press('Sweep'),
   'grid-radar-answer': press('Sweep'),
   'grid-radar-speed': press('Send a pulse'),
+  'radar-harbour': press('Sweep'),
   'weather-radar': press('Turn the beam'),
   'weather-snow': press('Turn the beam'),
+  'weather-storm': press('Turn the beam'),
   'grid-gas-box': press('Gate shut'),
   'grid-elastic-earthquake': press('Earthquake'),
   'grid-elastic-earth': press('Earthquake'),
@@ -170,4 +172,5 @@ export const overlays = [
   '.vessel-turns',
   '.wind-tilt-arc',
   '.wind-tilt-handle',
+  '.storm-key',
 ].join(',');

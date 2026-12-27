@@ -1,15 +1,36 @@
 import type { SkinView } from '../looks';
+import { blockKinds } from '../model/building-block';
+import type { BuildingPicture } from '../runtime/building-grid';
 import { SkinLegend } from './skin-legend';
 
 import './city-instrument.css';
 
-/** How much of the house still stands; below it what the colours of the view on say. */
-export function BuildingInstrument({ standing, shown }: { standing: number; shown: SkinView | undefined }) {
+/** Metres between two houses beside each other. */
+const gap = 3;
+
+/** How much of each house still stands, and of all of them; below it what the colours of the view on say. */
+export function BuildingInstrument({
+  place: { houses },
+  standing,
+  each,
+  shown,
+}: Pick<BuildingPicture, 'place' | 'standing' | 'each'> & { shown: SkinView | undefined }) {
+  const outlines = houses.map(({ kind }, k) => ({
+      left: houses.slice(0, k).reduce((sum, one) => sum + blockKinds[one.kind].long + gap, 0),
+      width: blockKinds[kind].long,
+      height: 3 * blockKinds[kind].storeys,
+    })),
+    high = Math.max(...outlines.map(({ height }) => height)),
+    { left, width } = outlines.at(-1)!;
   return (
     <div class='city-standing'>
-      <svg viewBox='0 -21 13 21' style={{ width: '1.7rem' }} aria-hidden='true'>
-        <rect class='city-was' y={-21} width={13} height={21} />
-        <rect class='city-is' y={-21 * standing} width={13} height={21 * standing} />
+      <svg viewBox={`0 ${-high} ${left + width} ${high}`} style={{ height: '2.7rem' }} aria-hidden='true'>
+        {outlines.map(({ left, width, height }, k) => (
+          <g key={left}>
+            <rect class='city-was' x={left} y={-height} width={width} height={height} />
+            <rect class='city-is' x={left} y={-height * each[k]} width={width} height={height * each[k]} />
+          </g>
+        ))}
       </svg>
       <span>Still standing</span>
       <output data-building-standing>{Math.round(100 * standing)} %</output>

@@ -11,11 +11,23 @@ export const buildingSceneCatalogue = [
     name: 'Falling building',
     group: 'Buildings',
     description:
-      'A block of flats of 2,282 pieces of concrete, brick and glass that crack and fall only by the forces between them. A charge presses for just milliseconds; what comes down depends on which columns are left.',
-    tryThis: 'Click the ground floor. Then Replay and try one high up.',
+      'Four houses of 4,008 pieces of concrete, brick and glass that crack and fall only by the forces between them. Where concrete breaks, the steel in it goes on holding, so floors sag and hang before they fall. A charge presses for just milliseconds.',
+    tryThis: 'Bring down only the tower. Then as many as you can with one charge.',
     play: {
       switches: [{ label: 'Dust', role: '@grid.params.dust' }],
       choices: [
+        {
+          label: 'Houses',
+          role: '@grid.params.place',
+          options: [
+            { label: 'Block', value: 0 },
+            {
+              label: 'One house',
+              value: 1,
+              tryThis: 'Click the ground floor. Then try a small charge.',
+            },
+          ],
+        },
         {
           label: 'Wreck it with',
           role: '@grid.params.tool',
@@ -24,7 +36,7 @@ export const buildingSceneCatalogue = [
             {
               label: 'Ball',
               value: 1,
-              tryThis: 'Click where the ball should hit. Aim at a ground-floor column.',
+              tryThis: 'Click where the steel ball should hit. One is not always enough.',
             },
           ],
         },

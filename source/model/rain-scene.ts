@@ -2,11 +2,12 @@ import type { Look } from '../looks';
 import type { FieldGroupDefinition, FieldObjectDefinition, GridFieldObject } from './field-document';
 import type { FieldEditOperation } from './field-edits';
 import { defaultGridDefinition } from './grid-field';
-import { mostShowers, rainKm, rainScreen } from './rain';
+import { mostShowers, rainKm, rainScreen, rainSlant, windward } from './rain';
+import { stormPace } from './rain-storm';
 import { scalarObjectDefaults } from './scalar-document';
 import type { ScenePlay } from './scene-play';
 
-export type RainSceneId = 'weather-radar' | 'weather-snow';
+export type RainSceneId = 'weather-radar' | 'weather-snow' | 'weather-storm';
 
 /** A shower at a place among the others, by its size in km. */
 export function shower(
@@ -44,7 +45,7 @@ export function addShower(
 
 /**
  * An invented land with a weather radar in its middle: a little rain in the distance, or steady rain all over it that is
- * still snow where the raised beam meets it.
+ * still snow where the raised beam meets it, or a storm that heads for a town, over the same land seen slanted.
  */
 export function rainScene(id: RainSceneId): Readonly<{
   grid: GridFieldObject;
@@ -53,6 +54,10 @@ export function rainScene(id: RainSceneId): Readonly<{
   camera: Readonly<{ x: number; y: number; zoom: number }>;
 }> {
   const snow = id === 'weather-snow',
+    storm = id === 'weather-storm',
+    wind = 12,
+    // With the storm, which goes by the same wind.
+    pace = (stormPace * wind) / rainKm,
     { params, ...grid } = defaultGridDefinition('rain'),
     showers: FieldGroupDefinition = {
       ...scalarObjectDefaults('showers'),
@@ -60,7 +65,9 @@ export function rainScene(id: RainSceneId): Readonly<{
       frame: { x: 0.5, y: 0.5, size: 1, rotation: 0 },
       // The air carries all showers alike, so one that hides another goes on hiding it. It turns back after 60 km.
       motion: { mode: 'drift' },
-      initialVelocity: { x: 0.2 / rainKm, y: 0.05 / rainKm },
+      initialVelocity: storm
+        ? { x: -pace * windward[1], y: rainSlant * pace * windward[0] }
+        : { x: 0.2 / rainKm, y: 0.05 / rainKm },
       domain: { x: 0.5, y: 0.5, size: 3, rotation: 0 },
       kind: 'group',
       aggregate: {
@@ -74,27 +81,33 @@ export function rainScene(id: RainSceneId): Readonly<{
       memberMotion: { mode: 'still' },
       children: snow
         ? [shower('steady-rain', at(0, 0), 64)]
-        : [shower('shower-north', at(-16, -40), 9, 0.3), shower('shower-south', at(24, 40), 7, 0.5)],
+        : storm
+          ? []
+          : [shower('shower-north', at(-16, -40), 9, 0.3), shower('shower-south', at(24, 40), 7, 0.5)],
     };
   return {
     others: [showers],
     grid: {
       ...scalarObjectDefaults('weather-radar-grid'),
       name: 'Land',
-      appearance: 'weather',
+      appearance: storm ? 'storm-land' : 'weather',
       frame: { x: 0.5, y: 0.5, size: 1, rotation: 0 },
       motion: { mode: 'still' },
       kind: 'grid',
       grid: {
         ...grid,
-        params: { ...params, ...(snow && { amount: 4, tilt: 3, side: 1 }) },
+        params: {
+          ...params,
+          ...(snow && { amount: 4, tilt: 3, side: 1 }),
+          ...(storm && { amount: 60, hail: 1, wind, turn: 4 }),
+        },
         size: 256,
-        extent: { width: 1, height: 1 },
+        extent: { width: 1, height: storm ? rainSlant : 1 },
         inputs: { showers: { object: showers.id, mapping: {} } },
       },
     },
     look: { layers: [], frame: { objects: 'skins' } },
-    camera: { x: 0.5 + rainScreen / 2, y: 0.5, zoom: 0.8 },
+    camera: storm ? { x: 0.5, y: 0.5, zoom: 1.25 } : { x: 0.5 + rainScreen / 2, y: 0.5, zoom: 0.8 },
   };
 }
 
@@ -176,6 +189,29 @@ export const rainSceneCatalogue = [
         windSlider,
       ],
       choices: [mapChoice, waveChoice],
+    } satisfies ScenePlay,
+  },
+  {
+    id: 'weather-storm',
+    name: 'Storm over the town',
+    group: 'Wave experiments',
+    description:
+      'A storm nears a town. The map adds up echoes of single drops, so it errs as real radar does: a dry ridge shines, and heavy rain hides what lies behind it. 5 cm waves get through better and shine brighter in hail. A warned town takes cover in 10 s and stays for 50. All invented.',
+    tryThis:
+      'Is there hail behind the rain? Look with 5 cm too, then warn the town of hail, but not of mere rain.',
+    play: {
+      events: [turnBeam, { buttons: [{ label: 'Warn the town', event: 'warn' }] }],
+      sliders: [],
+      choices: [
+        {
+          ...mapChoice,
+          options: [
+            mapChoice.options[0],
+            { ...mapChoice.options[1], tryThis: 'Green comes, red goes. What stands still is no storm.' },
+          ],
+        },
+        waveChoice,
+      ],
     } satisfies ScenePlay,
   },
 ] as const;

@@ -399,6 +399,8 @@ export function planSourceMarkers(
         'plates',
         'machine-room',
         'weather',
+        'harbour',
+        'storm-land',
       ].includes(node.appearance ?? '')
     ) {
       pictured.add(node.id);
@@ -412,7 +414,7 @@ export function planSourceMarkers(
     ) {
       pictured.add(node.id);
     }
-    if (node.kind === 'grid' && node.appearance === 'weather') {
+    if (node.kind === 'grid' && (node.appearance === 'weather' || node.appearance === 'storm-land')) {
       pictured.add(node.grid.inputs.showers?.object ?? '');
     }
     if (node.kind === 'grid' && (node.appearance === 'storm-valley' || node.appearance === 'radar-range')) {

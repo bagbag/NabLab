@@ -377,9 +377,12 @@ function cellWord({ x, y }: AirPicture, worldX: number, worldY: number): number 
   const cell = ([a, b, c, n]: Four) => Math.max(0, Math.min(n - 1, Math.round(a * worldX + b * worldY + c)));
   return cell(y) * x[3] + cell(x);
 }
-/** The word of the latest front in the cell at the listener's ears, `things[1]`. */
-export const listenerWord = (air: AirPicture): number =>
-  air.words[0] + air.x[3] * air.y[3] + cellWord(air, air.things[1][0], air.things[1][1]);
+/** The word of the latest front in the cell at the listener's ears, `things[1]`; the picture has two nodes to a cell. */
+export function listenerWord({ x, y, words, things: [, [right, down]] }: AirPicture): number {
+  const cell = ([a, b, c, n]: Four) =>
+    Math.max(0, Math.min(n / 2 - 1, Math.floor((a * right + b * down + c + 0.5) / 2)));
+  return words[0] + (x[3] * y[3]) / 4 + (cell(y) * x[3]) / 2 + cell(x);
+}
 /** The words of the pressure at a place in a town and of the highest there so far, whose plane is the third after it. */
 export function townWords(air: AirPicture, { x, y }: ViewPoint): readonly [now: number, highest: number] {
   const word = air.words[1] + cellWord(air, x, y);

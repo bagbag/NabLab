@@ -42,7 +42,7 @@ test.each([
     // Both get the same orders, so only the air can differ.
     for (let k = 0; k < 10 / machineSlice; k++) {
       const orders = stepMachines(room, { ...weather, runs }, airNews(model), machineSlice);
-      air.run(1, () => orders, 4);
+      air.run(1, () => orders);
       stepAir(model, orders, machineSlice);
     }
     const last = await planes(),

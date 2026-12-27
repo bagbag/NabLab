@@ -1,5 +1,3 @@
-import type { CompositionFrame } from '../composition';
-import { rainMap } from './rain';
 import { clearEdges, type ViewTransform } from './view-transform';
 
 /** The piece of the beam seen from near: nodes across and down, mm from one to the next, and how deep it is in mm. */
@@ -45,11 +43,11 @@ export function nearDrops({ amount, wide }: { amount: number; wide: number }, se
   });
 }
 
-/** The window of the close-up over the lower part of the land, in CSS pixels. */
-export function closeWindow(view: ViewTransform, frame: Pick<CompositionFrame, 'x' | 'y' | 'size'>) {
+/** The window of the close-up over the lower part of the land, in CSS pixels; the land ends at `right`. */
+export function closeWindow(view: ViewTransform, right: number) {
   const clear = clearEdges(view.raster),
     left = clear.left + 12,
-    width = Math.max(300, Math.min(760, 0.6 * (rainMap(view, frame).left - left))),
+    width = Math.max(300, Math.min(760, 0.6 * (right - left))),
     wide = width - 24,
     high = (wide * closeNodes[1]) / closeNodes[0],
     trace = Math.max(48, 0.16 * wide),

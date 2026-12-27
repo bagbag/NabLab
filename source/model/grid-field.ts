@@ -986,7 +986,7 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       },
     ],
     outputs: [{ selection: { output: 'value' }, label: 'Pressure', units: 'dimensionless' }],
-    instruments: 6,
+    instruments: 12,
     edges: ['open'],
     longestWavelength: (definition) => waveDropWavelength * definition.params.dropWidth,
   },
@@ -1521,6 +1521,8 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     // The step is fixed (runtime/building-grid.ts): the time step does not apply.
     timeStep: { key: 'timeStep', label: 'Time step', min: 1, max: 1, initial: 1 },
     params: [
+      // What stands there, by `buildingPlaces` (model/building-block.ts): 0 the block, 1 the single house.
+      { key: 'place', label: 'Houses', min: 0, max: 1, initial: 0, integer: true, step: 1 },
       // What a click sets off: 0 a charge, 1 a thrown ball.
       { key: 'tool', label: 'Wreck it with', min: 0, max: 1, initial: 0, integer: true, step: 1 },
       { key: 'strength', label: 'Size of charge or ball', min: 0.35, max: 1.4, initial: 1 },

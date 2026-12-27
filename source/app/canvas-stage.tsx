@@ -49,6 +49,7 @@ import { FaultInstrument } from './fault-instrument';
 import { publishedViewOutput } from './field-probe-plan';
 import { FlybyInstrument } from './flyby-instrument';
 import { grabFlybyStart, planFlybySkin } from './flyby-skin';
+import { HarbourInstrument, shownHarbour } from './harbour-instrument';
 import { HeatPumpInstrument, shownCircuit } from './heat-pump-instrument';
 import { HouseOpenings } from './house-openings';
 import { HouseUnitFlow } from './house-unit-flow';
@@ -116,6 +117,7 @@ import {
   type SpatialEditPlanRequest,
   type SpatialEditTarget,
 } from './spatial-edit-plan';
+import { StormInstrument } from './storm-instrument';
 import { shownStrings, StringsInstrument } from './strings-instrument';
 import { shownTornado, TornadoInstrument } from './tornado-instrument';
 import { shownTowers, TowerInstrument } from './tower-instrument';
@@ -540,6 +542,7 @@ export function CanvasStage({
   const avalanche = wipe
     ? undefined
     : shownAvalanche(presentationObjects?.enabled.get(shownView.subject.object));
+  const harbour = wipe ? undefined : shownHarbour(presentationObjects?.enabled.get(shownView.subject.object));
   const sand = wipe ? undefined : shownSand(presentationObjects?.enabled.get(shownView.subject.object));
   const wine = wipe ? undefined : shownWine(presentationObjects?.enabled.get(shownView.subject.object));
   const plastic = wipe ? undefined : shownPlastic(presentationObjects?.enabled.get(shownView.subject.object));
@@ -2248,10 +2251,10 @@ export function CanvasStage({
         } else if (active.kind === 'pan' && active.click) {
           const world = viewCssToWorld(active.view, active.css);
           if (
-            (city || valley || glass || wine || building || plates) &&
+            (city || valley || glass || wine || building || plates || harbour) &&
             controller.dropByClick(surface, [world.x, world.y])
           ) {
-            // A click among the buildings sets off a charge, one in the valley a strike, one on glass a blow, one on a wine glass a tap, one on a fault a jolt.
+            // A click among the buildings sets off a charge, one in the valley a strike, one on glass a blow, one on a wine glass a tap, one on a fault a jolt, one into the fog a pulse.
             clickDropped.current = true;
           } else if (active.click.id) {
             controller.selectObject(active.click.id);
@@ -2409,9 +2412,9 @@ export function CanvasStage({
           shown={presentedLook?.frame?.skinView}
         />
       )}
-      {view && presented?.submitted.buildingStanding !== undefined && (
+      {view && presented?.submitted.buildingStanding && (
         <BuildingInstrument
-          standing={presented.submitted.buildingStanding}
+          {...presented.submitted.buildingStanding}
           shown={presentedLook?.frame?.skinView}
         />
       )}
@@ -2492,14 +2495,38 @@ export function CanvasStage({
           view={view}
         />
       )}
-      {view && rain && presented?.submitted.rain && (
-        <RainInstrument
-          frame={rain.frame}
-          params={rain.grid.params}
+      {view && harbour && presented?.submitted.harbour && (
+        <HarbourInstrument
+          key={harbour.id}
+          controller={controller}
+          grid={harbour}
+          reading={presented.submitted.harbour}
+          hand={currentTool === 'pan'}
           view={view}
-          {...presented.submitted.rain}
         />
       )}
+      {view &&
+        rain &&
+        presented?.submitted.rain &&
+        (presented.submitted.rain.storm ? (
+          <StormInstrument
+            key={rain.id}
+            controller={controller}
+            grid={rain}
+            reading={presented.submitted.rain.storm}
+            close={presented.submitted.rain.close}
+            inside={presented.submitted.rain.inside}
+            hand={currentTool === 'pan'}
+            view={view}
+          />
+        ) : (
+          <RainInstrument
+            frame={rain.frame}
+            params={rain.grid.params}
+            view={view}
+            {...presented.submitted.rain}
+          />
+        ))}
       {view && wine && presented?.submitted.wine && (
         <WineInstrument grid={wine} reading={presented.submitted.wine} view={view} />
       )}
@@ -2511,6 +2538,7 @@ export function CanvasStage({
           controller={controller}
           grid={machines}
           reading={presented.submitted.machineRoom}
+          shown={presentedLook?.frame?.skinView}
           view={view}
         />
       )}

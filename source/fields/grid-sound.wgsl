@@ -3,8 +3,9 @@
 // over such a side is 0, in the corrections too, which keeps the operator symmetric and the step stable.
 // `kept` (the runtime's accumulator, which Restart clears) holds what a strike takes with it: plane 0 the latest change
 // of pressure, which fades; plane 1 the land's depth in metres as the last flash found it, so a thing dragged during the
-// thunder waits for the next strike; plane 2 how far four bolts are, and plane 3 what the nearest piece of each is, both
-// in six bits a bolt.
+// thunder waits for the next strike; planes 2 to 5 how far four bolts are, and planes 6 to 9 what the nearest piece of each
+// is, both in six bits a bolt and at half a cell's distance: a bolt's crooks are finer than its sound. Four planes hold
+// the rows of one with twice the nodes each way.
 // Composed after grid-common.wgsl; runtime/grid-solvers/sound.ts.
 
 struct Sound {
@@ -137,8 +138,10 @@ fn sound_step(@builtin(global_invocation_id) id: vec3u) {
 
 const SOUND_METRES = 2000.0; // in a world unit
 
-fn sound_mark(plane: u32, index: u32, slot: u32, bits: u32) {
-  let at = plane * sound_count() + index;
+fn sound_fine(plane: u32, fine: vec2u) -> u32 {
+  return plane * sound_count() + fine.y * 2u * sound.shape.nodes.x + fine.x;
+}
+fn sound_mark(at: u32, slot: u32, bits: u32) {
   kept[at] = f32((u32(kept[at]) & ~(63u << (6u * slot))) | (bits << (6u * slot)));
 }
 
@@ -147,6 +150,33 @@ fn sound_mark(plane: u32, index: u32, slot: u32, bits: u32) {
 // what the cells carry.
 var<workgroup> close: array<u32, 256>;
 var<workgroup> closes: u32;
+
+// Marks how far the bolt is from a place among the marks' nodes, and what its nearest piece is.
+fn sound_light(fine: vec2u, at: vec2f, near: u32) {
+  var least = 1e9;
+  var far = 60.0;
+  var lit = 0.0;
+  for (var c = 0u; c < near; c++) {
+    let first = 1u + 17u * close[c];
+    for (var k = 0u; k < 8u; k++) {
+      let piece = pokes.items[first + 1u + 2u * k];
+      let more = pokes.items[first + 2u + 2u * k];
+      let along = piece.zw - piece.xy;
+      let off = at - piece.xy;
+      // Beside a strong piece a weaker one does not show.
+      let away = length(off - saturate(dot(off, along) / max(dot(along, along), 0.01)) * along);
+      if (away - more.y < least) {
+        least = away - more.y;
+        far = away;
+        lit = 8.0 * more.y + more.z;
+      }
+    }
+  }
+  let slot = u32(pokes.items[0].y);
+  // Finer close by; 63 is out of reach.
+  sound_mark(sound_fine(2u, fine), slot, select(63u, u32(round(62.0 * sqrt(far / 60.0))), far < 60.0));
+  sound_mark(sound_fine(6u, fine), slot, u32(lit));
+}
 
 @compute @workgroup_size(8, 8)
 fn sound_poke(
@@ -157,7 +187,7 @@ fn sound_poke(
   let head = pokes.items[0];
   let marks = head.x > 1.5;
   let sigma = sound.width * sound.metres;
-  let reach = select(5.0 * sigma, 60.0, marks);
+  let reach = select(5.0 * sigma, 60.0 + sound.metres, marks);
   // Which groups come near these 64 cells: few of some hundred do.
   if (own == 0u) {
     let a = sound_place(vec2f(8u * tile.xy));
@@ -177,13 +207,17 @@ fn sound_poke(
     return;
   }
   let index = id.y * sound.shape.nodes.x + id.x;
+  if (marks) {
+    for (var q = 0u; q < 4u; q++) {
+      let part = vec2u(q & 1u, q >> 1u);
+      sound_light(2u * id.xy + part, sound_place(vec2f(id.xy) + 0.5 * vec2f(part) - 0.25), near);
+    }
+    return;
+  }
   let count = sound_count();
   let at = sound_place(vec2f(id.xy));
   let edge = 0.85 / sigma;
   var pulse = 0.0;
-  var least = 1e9;
-  var far = 60.0;
-  var lit = 0.0;
   for (var c = 0u; c < near; c++) {
     let first = 1u + 17u * close[c];
     for (var k = 0u; k < 8u; k++) {
@@ -193,16 +227,6 @@ fn sound_poke(
       let along = (piece.zw - piece.xy) / span;
       let off = at - piece.xy;
       let s = dot(off, along);
-      if (marks) {
-        // Beside a strong piece a weaker one does not show.
-        let away = length(off - clamp(s, 0.0, span) * along);
-        if (away - more.y < least) {
-          least = away - more.y;
-          far = away;
-          lit = 8.0 * more.y + more.z;
-        }
-        continue;
-      }
       let across = (off.x * along.y - off.y * along.x) / sigma;
       if (abs(across) > 5.0) {
         continue;
@@ -214,13 +238,6 @@ fn sound_poke(
       pulse += more.x * exp(-across * across / 2.0) *
         (0.5 * (start + end) * (1.0 - across * across) + 0.7225 * bend);
     }
-  }
-  if (marks) {
-    let slot = u32(head.y);
-    // Finer close by; 63 is out of reach.
-    sound_mark(2u, index, slot, select(63u, u32(round(62.0 * sqrt(far / 60.0))), far < 60.0));
-    sound_mark(3u, index, slot, u32(lit));
-    return;
   }
   if (head.x > 0.5) {
     kept[count + index] = medium[index] * SOUND_METRES - sound_carve(at.x, at.y);
@@ -246,7 +263,8 @@ struct GridOutput {
 @group(1) @binding(1) var<storage, read_write> gridOutputs: array<f32>;
 
 // Published over the extent: the pressure; then for the picture (`instruments`) how fast it changes, the latest change,
-// the land as it stands and as the thunder found it, both in metres of depth, and the four bolts' two planes.
+// the depth of the land's smooth slopes in metres, how much deeper the thunder found it (far below 0 before any), and the
+// marks of the four bolts, whose nodes are twice as many each way.
 @compute @workgroup_size(8, 8)
 fn sound_output(@builtin(global_invocation_id) id: vec3u) {
   let size = sound.shape.nodes - 2u * sound.shape.band;
@@ -259,13 +277,19 @@ fn sound_output(@builtin(global_invocation_id) id: vec3u) {
   let index = p.y * sound.shape.nodes.x + p.x;
   let count = sound_count();
   let place = sound_place(vec2f(p));
-  let now = medium[index] * SOUND_METRES - sound_carve(place.x, place.y);
+  let land = medium[index] * SOUND_METRES;
+  let found = kept[count + index];
   gridOutputs[to] = mix(previous[index], current[index], output.blend);
   gridOutputs[to + n] = mix(previous[index] - third[index], current[index] - previous[index], output.blend) *
     sound.width / sqrt(sound.courant2);
   gridOutputs[to + 2u * n] = kept[index];
-  gridOutputs[to + 3u * n] = now;
-  gridOutputs[to + 4u * n] = kept[count + index];
-  gridOutputs[to + 5u * n] = kept[2u * count + index];
-  gridOutputs[to + 6u * n] = kept[3u * count + index];
+  gridOutputs[to + 3u * n] = land;
+  gridOutputs[to + 4u * n] = select(found - land + sound_carve(place.x, place.y), -1e4, found == 0.0);
+  for (var q = 0u; q < 4u; q++) {
+    let part = vec2u(q & 1u, q >> 1u);
+    let fine = 2u * id.xy + part;
+    let mark = output.offset + 5u * n + fine.y * 2u * size.x + fine.x;
+    gridOutputs[mark] = kept[sound_fine(2u, 2u * p + part)];
+    gridOutputs[mark + 4u * n] = kept[sound_fine(6u, 2u * p + part)];
+  }
 }

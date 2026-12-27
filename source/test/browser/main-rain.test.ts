@@ -76,3 +76,31 @@ test('a click makes a shower, and a press turns the beam', async () => {
   controller.triggerGrid('weather-radar-grid', 'turn');
   await expect.poll(() => shown().submitted.rain?.heard).toBe(true);
 });
+
+test('in the slanted view a click makes a shower, the hand takes the storm along, and the next one comes', async () => {
+  const controller = await open(initialMainRecipe('weather-storm')),
+    [surface] = [...controller.presentedScenes.peek().keys()],
+    storm = () => [...controller.presentedScenes.peek().values()][0]!.submitted.rain?.storm,
+    grid = 'weather-radar-grid';
+  // Past the front edge of what the radar sees, though as near in the picture as the sides are.
+  expect(controller.dropByClick(surface, [0.5, 0.82])).toBe(false);
+  expect(controller.dropByClick(surface, [0.3, 0.55])).toBe(true);
+  await expect.poll(() => showersOf(controller).length).toBe(1);
+  await expect.poll(() => storm()?.foot.x).toBeLessThan(-20);
+  controller.triggerGrid(grid, 'warn');
+  await expect.poll(() => storm()?.note).toBeDefined();
+  controller.holdBall(grid, [0.75, 0.4], true);
+  await applied(controller);
+  controller.holdBall(grid, [0.6, 0.5], true);
+  // North is right and east is down: 0.15 to the left are 18 km south, 0.1 down are 22 km east.
+  await expect.poll(() => storm()!.foot.x).toBeGreaterThan(-10);
+  expect(storm()!.foot.y).toBeCloseTo(-14.1, 0);
+  controller.holdBall(grid, [0, 0], false);
+  controller.triggerGrid(grid, 'turn');
+  await expect.poll(() => storm()!.note).toBeUndefined();
+  controller.triggerGrid(grid, 'warn');
+  await expect.poll(() => storm()!.note).toMatch(/Shutters/);
+  controller.triggerGrid(grid, 'next');
+  await expect.poll(() => storm()!.note).toBeUndefined();
+  expect(storm()!.foot.x).toBeLessThan(-20);
+});

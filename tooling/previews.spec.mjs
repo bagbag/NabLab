@@ -13,8 +13,11 @@ const ownSeconds = {
   'grid-radar-stealth': 13,
   'grid-radar-answer': 13,
   'grid-radar-speed': 5,
+  'radar-harbour': 13,
   'weather-radar': 13,
   'weather-snow': 13,
+  // The storm stands beside the radar and its hail is still hidden.
+  'weather-storm': 18,
   'kaleido-droplets': 8.8,
   'flow-garden': 1.2,
   'charge-merging': 2.4,

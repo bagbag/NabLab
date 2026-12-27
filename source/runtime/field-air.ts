@@ -52,6 +52,8 @@ const pictures: Readonly<
       gather?: string;
       backdrop?: string;
       light?: readonly [string, string];
+      /** How far fronts still have to come, on the light's texels, from what the picture says alone. */
+      ahead?: string;
       /** Cells along a texel of the light, 32 where not said. */
       lightCells?: number;
       /**
@@ -108,6 +110,7 @@ const pictures: Readonly<
     gather: 'thunder_gather',
     backdrop: 'thunder_backdrop',
     light: ['thunder_tiles', 'thunder_around'],
+    ahead: 'thunder_ahead',
     // THUNDER_TILE in its shader.
     lightCells: 4,
     land: 'thunder_land',
@@ -140,6 +143,7 @@ export async function createFieldAir(
       gather: gatherEntry = 'air_gather',
       backdrop: backdropEntry,
       light: lightEntries,
+      ahead: aheadEntry,
       lightCells = 32,
       land: landEntry,
       drifts = 0,
@@ -154,7 +158,7 @@ export async function createFieldAir(
     wordsLayout = createBindGroupLayout(shared.device, { entries: [uniform, words] }),
     stateLayout = createBindGroupLayout(shared.device, { entries: [uniform, texture(10), sampler] }),
     layout = createBindGroupLayout(shared.device, {
-      entries: [uniform, words, texture(10), sampler, texture(12), texture(13), texture(14)],
+      entries: [uniform, words, texture(10), sampler, texture(12), texture(13), texture(14), texture(15)],
     });
   const bilinear = createSampler(shared.device, { magFilter: 'linear', minFilter: 'linear' });
   const module = shared.device.createShader(
@@ -168,24 +172,26 @@ export async function createFieldAir(
     });
   const plain = { format: composeSceneFormat } as const,
     towards = { srcFactor: 'constant', dstFactor: 'one-minus-constant' } as const;
-  const [draw, gather, backdropDraw, light, soften, airDraw, condense, landDraw] = await Promise.all([
-    pipeline(`${kind}_picture`, layout, {
-      ...plain,
-      // The frame keeps its alpha, which bloom reads as line emission.
-      blend: {
-        color: { srcFactor: 'one', dstFactor: 'zero' },
-        alpha: { srcFactor: 'zero', dstFactor: 'one' },
-      },
-    }),
-    pipeline(gatherEntry, wordsLayout, plain),
-    backdropEntry && pipeline(backdropEntry, wordsLayout, plain),
-    lightEntries && pipeline(lightEntries[0], layout, plain),
-    lightEntries && pipeline(lightEntries[1], stateLayout, plain),
-    airEntry && pipeline(airEntry, layout, plain),
-    fogTime !== undefined &&
-      pipeline('air_condense', stateLayout, { ...plain, blend: { color: towards, alpha: towards } }),
-    landEntry && pipeline(landEntry, wordsLayout, plain),
-  ]);
+  const [draw, gather, backdropDraw, light, soften, airDraw, condense, landDraw, aheadDraw] =
+    await Promise.all([
+      pipeline(`${kind}_picture`, layout, {
+        ...plain,
+        // The frame keeps its alpha, which bloom reads as line emission.
+        blend: {
+          color: { srcFactor: 'one', dstFactor: 'zero' },
+          alpha: { srcFactor: 'zero', dstFactor: 'one' },
+        },
+      }),
+      pipeline(gatherEntry, wordsLayout, plain),
+      backdropEntry && pipeline(backdropEntry, wordsLayout, plain),
+      lightEntries && pipeline(lightEntries[0], layout, plain),
+      lightEntries && pipeline(lightEntries[1], stateLayout, plain),
+      airEntry && pipeline(airEntry, layout, plain),
+      fogTime !== undefined &&
+        pipeline('air_condense', stateLayout, { ...plain, blend: { color: towards, alpha: towards } }),
+      landEntry && pipeline(landEntry, wordsLayout, plain),
+      aheadEntry && pipeline(aheadEntry, wordsLayout, plain),
+    ]);
   const tiltLayout =
       stand &&
       createBindGroupLayout(shared.device, {
@@ -225,6 +231,7 @@ export async function createFieldAir(
     backdrop: Texture;
     light: Texture;
     soft: Texture;
+    ahead: Texture;
     air: Texture;
     fog: Texture;
     fromState: GPUBindGroup;
@@ -308,6 +315,7 @@ export async function createFieldAir(
         backdrop: sized(kept?.backdrop, backdropDraw ? half : [1, 1]),
         light: sized(kept?.light, lit),
         soft: sized(kept?.soft, lit),
+        ahead: sized(kept?.ahead, aheadDraw ? lit : [1, 1]),
         air: sized(kept?.air, airDraw ? half : [1, 1]),
         // The land takes the place of the fog, which no picture has with it.
         fog: sized(kept?.fog, condense ? [x[3], y[3]] : landDraw ? [width, height] : [1, 1]),
@@ -318,6 +326,7 @@ export async function createFieldAir(
         next.backdrop !== kept.backdrop ||
         next.light !== kept.light ||
         next.soft !== kept.soft ||
+        next.ahead !== kept.ahead ||
         next.air !== kept.air ||
         next.fog !== kept.fog
       ) {
@@ -336,6 +345,7 @@ export async function createFieldAir(
                 image(12, behind),
                 image(13, next.soft),
                 image(14, next.fog),
+                image(15, next.ahead),
               ],
             });
         kept = {
@@ -420,6 +430,9 @@ export async function createFieldAir(
         fill(next.light, light, kept!.behind);
         fill(next.soft, soften, kept!.fromLight);
       }
+      if (aheadDraw) {
+        fill(next.ahead, aheadDraw, source.group);
+      }
       if (backdropDraw && !landDraw) {
         const at = JSON.stringify([
           view,
@@ -468,8 +481,8 @@ export async function createFieldAir(
       }),
     dispose() {
       params.destroy();
-      [kept?.state, kept?.backdrop, kept?.light, kept?.soft, kept?.air, kept?.fog].forEach((item) =>
-        item?.destroy(),
+      [kept?.state, kept?.backdrop, kept?.light, kept?.soft, kept?.ahead, kept?.air, kept?.fog].forEach(
+        (item) => item?.destroy(),
       );
     },
   };

@@ -96,12 +96,12 @@ test('two quick clicks on the falling building are charges and leave it in the r
   const { controller } = mounted;
   await controller.ready;
   await applied(controller);
-  const standing = () => controller.presentedScene(0)?.submitted.buildingStanding;
+  const standing = () => controller.presentedScene(0)?.submitted.buildingStanding?.standing;
   await expect.poll(standing).toBe(1);
   await userEvent.dblClick(host.querySelector<HTMLElement>('[aria-label^="Field canvas"]')!, {
     position: { x: 640, y: 560 },
   });
-  await expect.poll(standing, { timeout: 20_000 }).toBeLessThan(0.5);
+  await expect.poll(standing, { timeout: 20_000 }).toBeLessThan(0.98);
   expect(controller.workspace.value.camera.tilt?.round).toBeGreaterThan(0);
   expect(controller.error.value).toBe('');
 }, 60_000);

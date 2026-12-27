@@ -3,13 +3,6 @@ export const buildingKinds = ['concrete', 'brick', 'glass'] as const;
 /** Metres across the ground that the grid stands for; the house stands in its middle, x to the right, y down the flat picture, z up. */
 export const buildingView = Object.freeze({ width: 90, height: 54 });
 export const buildingStoreys = 7;
-/** The ground is counted by quarters for what is heard: a place in the middle of each, from the house's own, in metres. */
-export const buildingQuarters = [
-  [-3.25, -2.25],
-  [3.25, -2.25],
-  [-3.25, 2.25],
-  [3.25, 2.25],
-] as const;
 /** The most joints a piece can have. */
 export const buildingLinks = 12;
 /** Pieces of a pane as it bursts. */
@@ -19,8 +12,8 @@ type Vector = [number, number, number];
 type Kind = 0 | 1 | 2;
 /** A box of the house: its middle and half its size in metres. */
 export type BuildingPiece = Readonly<{
-  at: Vector;
-  half: Vector;
+  at: Readonly<Vector>;
+  half: Readonly<Vector>;
   kind: Kind;
   /** -1 is the ground floor's slab, which never moves. */
   storey: number;
@@ -40,13 +33,41 @@ const materials = [
   { density: 0.75, stiff: 0.6 },
   { density: 0.6, stiff: 0.12 },
 ] as const;
+/**
+ * What the bars in a joint bear where they yield, over its area and concrete's density: 500 N/mm² (B500B) times the share
+ * of steel. Ordinary floors hold some 90 kg of it in a cubic metre and columns 120, which is 0.55 % each way and 1.3 % along.
+ */
+const bars = { floor: 0.0055 * (500e6 / 2400), column: 0.013 * (500e6 / 2400) } as const;
 
+/** A house by its storeys of 3 m: slabs of a metre by a metre, what bears them, and brick fronts with windows. */
+export type HousePlan = Readonly<{
+  /** Metres along x and y. */
+  long: number;
+  deep: number;
+  storeys: number;
+  column: (x: number, y: number) => boolean;
+  /** Whether a metre of the front is glass: by its storey, its height in the storey from 0 to 2, and its place. */
+  pane: (storey: number, k: number, along: number) => boolean;
+  /** Middles of the metres of brick wall inside, each along x or y. */
+  walls: readonly (readonly [x: number, y: number, along: 'x' | 'y'])[];
+}>;
 /** An invented block of flats, 13 by 9 metres: columns every 4 m, slabs, brick fronts with windows. */
-export function buildingPieces(storeys = buildingStoreys): readonly BuildingPiece[] {
+export const flats = (storeys: number): HousePlan => ({
+  long: 13,
+  deep: 9,
+  storeys,
+  column: (x, y) => x % 4 === 0 && y % 4 === 0,
+  // Shop windows below, two windows between two columns above.
+  pane: (storey, k, along) => (storey ? k > 0 && along % 2 === 1 : along % 4 !== 0),
+  // A wall between the flats, with doors.
+  walls: Array.from({ length: 6 }, (_, k) => [2 * k + 1, 4, 'x']),
+});
+export function buildingPieces(
+  { long, deep, storeys, column, pane, walls }: HousePlan = flats(buildingStoreys),
+): readonly BuildingPiece[] {
   let state = 3;
   const chance = () => (state = (state * 16807) % 2147483647) / 2147483647,
     pieces: BuildingPiece[] = [],
-    [long, deep] = [13, 9],
     add = (at: Vector, half: Vector, kind: Kind, storey: number, chunk = 0, face = 0) =>
       pieces.push({
         at: [at[0] - (long - 1) / 2, at[1] - (deep - 1) / 2, at[2]],
@@ -91,19 +112,17 @@ export function buildingPieces(storeys = buildingStoreys): readonly BuildingPiec
     for (let x = 0; x < long; x++) {
       for (let y = 0; y < deep; y++) {
         add([x, y, floor + 2.85], [0.5, 0.5, 0.15], 0, storey, 1 + (x >> 1) + 8 * (y >> 1));
-        for (let k = 0; x % 4 === 0 && y % 4 === 0 && k < 3; k++) {
+        for (let k = 0; column(x, y) && k < 3; k++) {
           add([x, y, floor + 0.45 + 0.9 * k], [0.25, 0.25, 0.45], 0, storey, 200 + x + 20 * y);
         }
       }
     }
     for (let k = 0; k < 3; k++) {
       const z = floor + 0.45 + 0.9 * k;
-      // Shop windows below, two windows between two columns above.
-      round(z, 0.45, storey, (along) => ((storey ? k > 0 && along % 2 === 1 : along % 4 !== 0) ? 2 : 1), 600);
-      // A wall between the flats, with doors.
-      for (let x = 1; x < long - 1; x += 2) {
-        add([x, 4, z], [0.5, 0.08, 0.45], 1, storey, 900 + (x >> 1), 7);
-      }
+      round(z, 0.45, storey, (along) => (pane(storey, k, along) ? 2 : 1), 600);
+      walls.forEach(([x, y, along], n) => {
+        add([x, y, z], along === 'x' ? [0.5, 0.08, 0.45] : [0.08, 0.5, 0.45], 1, storey, 900 + n, 7);
+      });
     }
   }
   round(3 * storeys + 0.3, 0.3, storeys, () => 1, 0);
@@ -154,13 +173,14 @@ export function buildingJoints(pieces: readonly BuildingPiece[]): readonly Build
         bears[v] = size[u] / 2 / bends[v];
         bears[n] = Math.max(size[u], size[v]) / 2 / bends[n];
         axis[n] = 1;
-        const together = a.chunk && a.chunk === b.chunk && a.storey === b.storey;
+        const steel = a.kind || b.kind ? 0 : Math.max(a.half[2], b.half[2]) > 0.3 ? bars.column : bars.floor,
+          together = a.chunk && a.chunk === b.chunk && a.storey === b.storey;
         joints.push({
           a: i,
           b: j,
           numbers: [
             ...spot.map((x, k) => x - a.at[k]),
-            0,
+            steel,
             ...spot.map((x, k) => x - b.at[k]),
             0,
             ...axis,

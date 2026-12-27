@@ -20,7 +20,7 @@ export type FieldMachineRoom = MachineRoomPicture &
     shown: SkinView | undefined;
   }>;
 
-const { sheet, shows, table } = machineRoomView,
+const { sheet, shows, table, sensors, eye } = machineRoomView,
   { person, window } = machineRoom,
   number = (value: number) => value.toFixed(6),
   /** Pixels of the kept picture where the view is small and where it is large, and those of its first, coarse one. */
@@ -32,7 +32,7 @@ const { sheet, shows, table } = machineRoomView,
     { length: parts[0] * parts[1] },
     (_, k) => [k % parts[0], Math.floor(k / parts[0])] as const,
   ).sort((a, b) => away(a) - away(b)),
-  words = 24;
+  words = 20;
 /** The shaders of the room in a season. */
 export const machineRoomWgsl = (summer: boolean) =>
   [
@@ -42,6 +42,10 @@ export const machineRoomWgsl = (summer: boolean) =>
     `const SILL = ${number(window[0])};`,
     `const HEAD = ${number(window[1])};`,
     `const TABLE_AT = vec3f(${table.map(number).join(', ')});`,
+    `const EYE = vec3f(${eye.map(number).join(', ')});`,
+    ...Object.entries(sensors).map(
+      ([name, at]) => `const AT_${name.toUpperCase()} = vec3f(${at.map(number).join(', ')});`,
+    ),
     `const SHEET = vec4f(${sheet.map(number).join(', ')});`,
     setWgsl,
     roomWgsl,
@@ -196,12 +200,6 @@ export async function createFieldMachineRoom(shared: WebGpuContext) {
           ...room.water,
           ...room.pipes,
           ...room.fans,
-          room.flame,
-          room.curtain,
-          room.balloon,
-          2.88,
-          1.7,
-          room.string,
           room.boards,
           room.calm,
           ...room.turned,

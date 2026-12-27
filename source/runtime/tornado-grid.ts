@@ -19,6 +19,8 @@ export type TornadoReading = StormMeasure &
 export type TornadoPicture = Readonly<{
   air: TornadoAir;
   reading: TornadoReading;
+  /** The air has not been set going. */
+  still: boolean;
   /** Scene seconds, for what moves by itself: rain and leaves. */
   time: number;
   swirls: readonly [number, number];
@@ -60,6 +62,7 @@ export async function createTornadoAdapter(
     picture = {
       air,
       reading: { ...measure, rises, place: { x: place[0], y: place[1] } },
+      still: !runs,
       time: since,
       swirls: swirlShares(steps),
       rough,

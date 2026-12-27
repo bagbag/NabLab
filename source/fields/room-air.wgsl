@@ -11,8 +11,7 @@ struct Orders {
   flow: f32, // m² of the section a second that it moves
   across: f32, // m/s in its mouth
   up: f32,
-  balloon: f32, // where the balloon hangs, in metres from the left
-  pad: f32,
+  pad: vec2f,
   surface: vec4f, // °C of floor, ceiling, left and right, and W/(m²·K) between each and the air
   h: vec4f,
   glass: vec4f, // °C and W/(m²·K) of the glass, then those of the walls before and behind the cut
@@ -76,13 +75,6 @@ fn over(part: vec4i) -> vec2f {
   }
   return sum / f32((part.y - part.x) * (part.w - part.z));
 }
-fn across_mean(part: vec4i) -> f32 {
-  var sum = 0.0;
-  for (var y = part.z; y < part.w; y++) {
-    for (var x = part.x; x < part.y; x++) { sum += across(U, x, y); }
-  }
-  return sum / f32((part.y - part.x) * (part.w - part.z));
-}
 @compute @workgroup_size(1)
 fn air_tell() {
   var mean = 0.0;
@@ -100,11 +92,6 @@ fn air_tell() {
   told[MEAN + 7u] = over(ANKLES).x;
   told[MEAN + 8u] = over(SEATED).x;
   told[MEAN + 9u] = over(HEAD_AT).x;
-  // What moves the candle's flame, the curtain and the balloon.
-  told[MEAN + 10u] = across_mean(FLAME);
-  told[MEAN + 11u] = across_mean(CURTAIN);
-  let x = clamp(i32(ps.balloon / CELL), 2, NX - 3);
-  told[MEAN + 12u] = across_mean(vec4i(x - 2, x + 3, NY - 8, NY - 3));
 }
 /** Every surface warms or cools the air beside it, and outdoor air seeps in along the glass. */
 @compute @workgroup_size(8, 8)

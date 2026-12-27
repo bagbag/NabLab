@@ -192,7 +192,8 @@ export function thunderScene(): Readonly<{
       kind: 'grid',
       grid: {
         ...defaults,
-        size: 1000,
+        // Cells of 4 m, 7 to a wave.
+        size: 500,
         extent: { width: 2.44, height: bottom - top },
         edges: 'open',
         params: {

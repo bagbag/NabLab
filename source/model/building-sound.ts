@@ -3,7 +3,8 @@
  * moment. One listens from as far off as there, at the side from which the picture shows the house: the picture has no
  * perspective, so its eye stands nowhere, and zooming or tipping it is no walk.
  */
-import { buildingKinds, buildingQuarters, buildingStoreys } from './building';
+import { buildingKinds } from './building';
+import { blockKinds, type BuildingPlace } from './building-block';
 import { cityKinds } from './city-block';
 import { cityListener, cityQuarters, quarterMetres } from './rubble-sound';
 import type { SceneSounding } from './scene-hearing';
@@ -11,7 +12,7 @@ import { soundSpeed } from './surroundings';
 
 /** A charge that went off at a scene time, where it burst in metres from the house's middle, and how long its ε is. */
 export type BuildingCharge = Readonly<{ since: number; x: number; y: number; z: number; reach: number }>;
-/** What broke and landed since the Restart, by `buildingQuarters` and `buildingKinds`: joints and energy in turn. It runs on and may pass the end of 32 bits. */
+/** What broke and landed since the Restart, by the place's quarters and `buildingKinds`: joints and energy in turn. It runs on and may pass the end of 32 bits. */
 export type BuildingHeard = Readonly<{ at: number; totals: Uint32Array }>;
 /** Parts of a unit in which the energy that landed is counted. */
 export const buildingLandedUnits = 64;
@@ -29,8 +30,6 @@ const quiet = { broken: 5, landed: 20 } as const;
  * times as large, and so deep that little else is heard.
  */
 const sized = 0.18;
-/** It is heard so many times as wide as it stands, half as much again as it looks beside the city: else its sides sound alike. */
-const wide = 3;
 /**
  * The house's pieces are fewer and larger than the city's. What lands counts so many times, so that single late ones are
  * heard, and all of it is so loud beside the city, so that the collapse is as loud as one there.
@@ -52,11 +51,13 @@ export function createBuildingListener() {
     {
       charges,
       heard,
-      standing,
+      each,
+      place: { houses, quarters, wide },
     }: Readonly<{
       charges: readonly BuildingCharge[];
       heard: BuildingHeard | undefined;
-      standing: number;
+      each: readonly number[];
+      place: Pick<BuildingPlace, 'houses' | 'quarters' | 'wide'>;
     }>,
     since: number,
     right: readonly [number, number],
@@ -72,7 +73,15 @@ export function createBuildingListener() {
       const { x, y, z, reach } = charge,
         across = aside(x, y),
         metres = Math.hypot(across, cityListener),
-        inside = standing > 0.5 && Math.abs(x) < 6.5 && Math.abs(y) < 4.5 && z < 3 * buildingStoreys;
+        inside = houses.some(({ kind, at }, k) => {
+          const { long, deep, storeys } = blockKinds[kind];
+          return (
+            each[k] > 0.5 &&
+            Math.abs(x - at[0]) < long / 2 &&
+            Math.abs(y - at[1]) < deep / 2 &&
+            z < 3 * storeys
+          );
+        });
       struck = { since: charge.since, at: charge.since + metres / soundSpeed };
       more.push({
         at: struck.at,
@@ -100,7 +109,7 @@ export function createBuildingListener() {
         // Totals run on past the end of 32 bits.
         const passed = (total - totals[k]) >>> 0,
           kind = cityKinds.indexOf(buildingKinds[(k >> 1) % buildingKinds.length]),
-          [x, y] = buildingQuarters[Math.floor(k / 2 / buildingKinds.length)],
+          [x, y] = quarters[Math.floor(k / 2 / buildingKinds.length)],
           // Between the middles of two quarters of the street, both have a share.
           place = Math.max(
             0,

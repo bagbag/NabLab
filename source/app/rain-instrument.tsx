@@ -35,8 +35,8 @@ export function RainInstrument({
   return (
     <>
       {wind && params.wind! > 0 && <Wind frame={frame} view={view} speed={params.wind!} />}
-      {close && <RainClose frame={frame} view={view} inside={inside} />}
-      {!!params.side && !close && <RainSide frame={frame} view={view} params={params} />}
+      {close && <RainClose view={view} right={map.left} inside={inside} />}
+      {!!params.side && !close && <RainSide view={view} right={map.left} params={params} />}
       <svg
         class='rain-screen'
         style={{ left: `${map.left}px`, top: `${map.top}px` }}
@@ -91,16 +91,17 @@ function Wind({ frame, view, speed }: { frame: CompositionFrame; view: ViewTrans
 }
 
 /** Words around the window with single drops, and lines to the shower they are in (fields/field-rain-near.wgsl draws it). */
-function RainClose({
-  frame,
+export function RainClose({
   view,
+  right,
   inside,
 }: {
-  frame: CompositionFrame;
   view: ViewTransform;
+  /** Where the land ends, in CSS pixels. */
+  right: number;
   inside: ViewPoint | undefined;
 }) {
-  const { left, top, width, height, picture, trace } = closeWindow(view, frame),
+  const { left, top, width, height, picture, trace } = closeWindow(view, right),
     from = inside && viewWorldToCss(view, inside),
     long = (100 / (closeNodes[0] * closeCell)) * picture.width;
   return (

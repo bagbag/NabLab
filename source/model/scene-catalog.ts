@@ -18,6 +18,8 @@ export const featuredSceneIds: readonly string[] = [
   'wine-glass',
   'sand-chains',
   'avalanche',
+  'radar-harbour',
+  'weather-storm',
   'glass-tension',
   'force-lab',
   'save-the-tower',

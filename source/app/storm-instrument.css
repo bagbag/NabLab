@@ -1,0 +1,46 @@
+.main-explorer .storm-words {
+  position: absolute;
+  z-index: 4;
+  display: grid;
+  gap: 0.5rem;
+  justify-items: center;
+  width: max-content;
+  max-width: 30rem;
+  padding: 0.5rem 0.85rem;
+  border-radius: 0.7rem;
+  background: rgb(21 34 44 / 88%);
+  color: #fff;
+  font-size: 0.95rem;
+  text-align: center;
+  translate: -50% 0;
+}
+
+.main-explorer .storm-words button {
+  padding: 0.35rem 0.9rem;
+  border: 0;
+  border-radius: 0.4rem;
+  background: #ffc072;
+  color: #2a1a08;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.main-explorer .storm-key {
+  position: absolute;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.main-explorer .storm-key text {
+  font: 500 12px system-ui;
+  font-variant-numeric: tabular-nums;
+  fill: #e6eef3;
+  stroke: rgb(5 10 16 / 70%);
+  stroke-width: 3px;
+  paint-order: stroke;
+}
+
+.main-explorer .storm-key .small {
+  font-size: 11px;
+  fill: #b3c4cd;
+}

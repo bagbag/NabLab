@@ -51,6 +51,8 @@ struct Flight {
 
 const M = 0.001;
 const FAR = 1000.0;
+/** With no more than this of what lies behind still to be seen, a ray ends. */
+const OPAQUE = 0.06;
 /** Colors of the light: the low sun's, the sky's between the clouds, and the haze's in the distance. */
 const SUNLIGHT = vec3f(1.75, 1.08, 0.52);
 const SKYLIGHT = vec3f(0.30, 0.36, 0.42);
@@ -193,7 +195,7 @@ fn march_fragment(@builtin(position) at: vec4f) -> Marched {
   let mist = haze_that(way);
   let through = 0.75 + 1.7 * pow(max(0.0, 0.5 + 0.5 * sunward), 5.0);
   for (var n = 0; n < 190; n += 1) {
-    if (t > end || left < 0.025) { break; }
+    if (t > end || left < OPAQUE) { break; }
     if (t > out && t < deck) { t = deck; }
     let p = view.eye + (t + 0.5 * grain * stride) * way;
     if (t > end || p.z > 0.96) { break; }
@@ -206,7 +208,9 @@ fn march_fragment(@builtin(position) at: vec4f) -> Marched {
     if (air.dusty || air.inside > -0.004) { stride = min(stride, (0.003 + 0.016 * min(t, 0.5)) * max(1.0, 0.75 * t)); }
     if (thick > 0.01) {
       let part = 1.0 - exp(-thick * stride);
-      let bright = turned(p, air);
+      // A step that adds next to nothing needs no shading of its own.
+      var bright = 0.0;
+      if (left * part > 0.012) { bright = turned(p, air); }
       let deep = clamp((p.z - CLOUD + 0.17) / 0.15, 0.0, 1.0);
       // Under a cloud a kilometre thick no light comes from above: only from the sides.
       let above = mix(1.0, 0.16, smoothstep(0.0, 1.0, deep));
@@ -223,7 +227,10 @@ fn march_fragment(@builtin(position) at: vec4f) -> Marched {
     t += stride;
   }
   let cover = 1.0 - left;
-  return Marched(vec4f(color, cover), vec4f(select(FAR, depth / max(cover, 1e-4), cover > 0.004), 0.0, 0.0, 1.0));
+  // What a ray would still meet is more of the same cloud: stretched so that where it ends counts as covered in full.
+  let full = min(1.0, cover / (1.0 - OPAQUE));
+  color *= full / max(cover, 1e-4);
+  return Marched(vec4f(color, full), vec4f(select(FAR, depth / max(cover, 1e-4), cover > 0.004), 0.0, 0.0, 1.0));
 }
 
 struct Staged {
@@ -246,8 +253,10 @@ fn wheat(p: vec2f, foot: f32, seen: vec2f, wind: vec3f, felt: f32, shift: vec2f)
   var color = mix(vec3f(0.30, 0.20, 0.075), vec3f(0.48, 0.345, 0.145), clamp(0.5 + 1.3 * tufts, 0.0, 1.0));
   color *= 1.0 + 1.6 * sharp * ears;
   // Close by the stalks stand up before the eye, and lean.
-  let stalks = noise_at(vec3f(seen.x * 9.0 + 0.4 * run * bent, seen.y * 42.0, 0.15)).y - 0.5 + 0.7 * (noise_at(vec3f(seen.x * 3.1, seen.y * 17.0, 0.85)).y - 0.5);
-  color *= 1.0 + 2.6 * stalks * exp(-9.0 * seen.y);
+  if (seen.y < 0.8) {
+    let stalks = noise_at(vec3f(seen.x * 9.0 + 0.4 * run * bent, seen.y * 42.0, 0.15)).y - 0.5 + 0.7 * (noise_at(vec3f(seen.x * 3.1, seen.y * 17.0, 0.85)).y - 0.5);
+    color *= 1.0 + 2.6 * stalks * exp(-9.0 * seen.y);
+  }
   color *= 1.0 + (0.35 + 1.5 * bent) * run;
   // Where the wind was too strong the crop is flat and the soil open.
   let bare = smoothstep(0.42, 0.62, felt + 0.35 * (noise_at(vec3f(p * 5.0, 0.9)).x - 0.5) + 0.2 * ears);
@@ -306,10 +315,12 @@ fn land_fragment(@builtin(position) at: vec4f) -> Staged {
   let way = way_to(place);
   let line = 0.0016 + 0.0022 * noise_at(vec3f(atan2(way.x, way.y) * 1.7, 0.1, 0.6)).x + 0.0012 * noise_at(vec3f(atan2(way.x, way.y) * 21.0, 0.4, 0.2)).y;
   if (way.z > 0.0) {
+    // High over the horizon, where nothing on the land stands, the cloud hides the sky for the most part.
+    if (way.z > 0.12 && smooth_veil(at.xy).w > 0.999) { return Staged(vec4f(0.0, 0.0, 0.0, 1.0), vec4f(FAR, 0.0, 0.0, 1.0)); }
     var color = sky(way);
     // Woods along the horizon.
     let woods = 1.0 - smoothstep(line - view.pixel, line + view.pixel, way.z);
-    color = mix(color, sky(vec3f(way.xy, 0.012)) * 0.34, woods);
+    if (woods > 0.0) { color = mix(color, sky(vec3f(way.xy, 0.012)) * 0.34, woods); }
     return Staged(vec4f(color, 1.0), vec4f(FAR, 0.0, 0.0, 1.0));
   }
   let t = -view.eye.z / way.z;
@@ -328,8 +339,10 @@ fn land_fragment(@builtin(position) at: vec4f) -> Staged {
   // Holes in the cloud toward the sun leave bright bands on the plain.
   let bands = 0.16 + 1.0 * smoothstep(0.42, 0.6, noise_at(vec3f(p.x * 0.35 + 0.2, p.y * 0.8, 0.45)).x);
   color *= 0.42 * bands * sun * SUNLIGHT + (0.35 + 0.65 * sides) * 1.05 * SKYLIGHT;
-  color = haze(color, way, t);
-  color = mix(color, sky(vec3f(way.xy, 0.012)) * 0.34, smoothstep(7.0, 16.0, t) * 0.8);
+  // The sky low over that way, once for the haze and for the woods far off.
+  let low = sky(vec3f(way.xy, 0.012));
+  color = mix(0.8 * low, color, exp(-0.16 * t));
+  color = mix(color, low * 0.34, smoothstep(7.0, 16.0, t) * 0.8);
   // The cloud was followed no farther than the ground, so all of it lies before the land.
   return Staged(vec4f(color, 1.0), vec4f(FAR, 0.0, 0.0, 1.0));
 }

@@ -1,7 +1,8 @@
 import { expect, test } from 'vite-plus/test';
 
 import type { Blast } from '../model/blast-sound';
-import { buildingKinds, buildingQuarters } from '../model/building';
+import { buildingKinds } from '../model/building';
+import { buildingPlaces } from '../model/building-block';
 import { buildingLandedUnits, createBuildingListener, type BuildingCharge } from '../model/building-sound';
 import { cityKinds } from '../model/city-block';
 import { cityQuarters, type Rubble } from '../model/rubble-sound';
@@ -16,7 +17,8 @@ type Falls = Readonly<{
   joints: number;
   energy: number;
 }>;
-const charge: BuildingCharge = { since: 1, x: 5, y: 3.8, z: 1, reach: 23 },
+const [, place] = buildingPlaces,
+  charge: BuildingCharge = { since: 1, x: 5, y: 3.8, z: 1, reach: 23 },
   /** Runs the listener for some seconds and returns all it has heard. */
   listen = (
     falls: readonly Falls[],
@@ -29,7 +31,7 @@ const charge: BuildingCharge = { since: 1, x: 5, y: 3.8, z: 1, reach: 23 },
     for (let since = 0; since < seconds; since += 1 / 60) {
       // The reading shows what was a few pictures ago, and starts near the end of its 32 bits.
       const at = Math.max(0, since - 0.05),
-        totals = new Uint32Array(2 * buildingKinds.length * buildingQuarters.length).fill(4294967000);
+        totals = new Uint32Array(2 * buildingKinds.length * place.quarters.length).fill(4294967000);
       falls.forEach(({ from, to, quarter, kind, joints, energy }) => {
         const share = Math.max(0, Math.min(at, to) - from) / 0.25,
           first = 2 * (quarter * buildingKinds.length + kind);
@@ -37,7 +39,7 @@ const charge: BuildingCharge = { since: 1, x: 5, y: 3.8, z: 1, reach: 23 },
         totals[first + 1] += share * energy * buildingLandedUnits;
       });
       hear(
-        { charges: charges.filter((one) => one.since <= at), heard: { at, totals }, standing: 1 },
+        { charges: charges.filter((one) => one.since <= at), heard: { at, totals }, each: [1], place },
         since,
         right,
       ).forEach((one) => all.add(one as SceneSounding<StreetRecipe>));
@@ -82,16 +84,20 @@ test('a charge is heard once from as far off as the city, and what it breaks nev
 
 test('after Replay only the new charge is heard', () => {
   const hear = createBuildingListener(),
-    totals = new Uint32Array(2 * buildingKinds.length * buildingQuarters.length),
+    totals = new Uint32Array(2 * buildingKinds.length * place.quarters.length),
     fallen = totals.map(() => 90_000);
-  hear({ charges: [charge], heard: { at: 1, totals }, standing: 1 }, 1.1, [1, 0]);
+  hear({ charges: [charge], heard: { at: 1, totals }, each: [1], place }, 1.1, [1, 0]);
   expect(
-    hear({ charges: [charge], heard: { at: 1.3, totals: fallen }, standing: 0.2 }, 1.4, [1, 0]),
+    hear({ charges: [charge], heard: { at: 1.3, totals: fallen }, each: [0.2], place }, 1.4, [1, 0]),
   ).toHaveLength(2);
-  expect(hear({ charges: [], heard: undefined, standing: 1 }, 0, [1, 0])).toHaveLength(0);
+  expect(hear({ charges: [], heard: undefined, each: [1], place }, 0, [1, 0])).toHaveLength(0);
   const again = { ...charge, since: 0.2 };
-  hear({ charges: [], heard: { at: 0.1, totals }, standing: 1 }, 0.15, [1, 0]);
-  const [bang, ...others] = hear({ charges: [again], heard: { at: 0.3, totals }, standing: 1 }, 0.35, [1, 0]);
+  hear({ charges: [], heard: { at: 0.1, totals }, each: [1], place }, 0.15, [1, 0]);
+  const [bang, ...others] = hear(
+    { charges: [again], heard: { at: 0.3, totals }, each: [1], place },
+    0.35,
+    [1, 0],
+  );
   expect(others).toHaveLength(0);
   expect(bang.of.kind).toBe('charge');
   expect(bang.at).toBeLessThan(0.6);

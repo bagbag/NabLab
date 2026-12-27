@@ -22,7 +22,7 @@ const corner = (definition: GridDefinition) => {
 export const soundSolver: GridSolverRecord = {
   wgsl: soundWgsl,
   components: 1,
-  planes: 4,
+  planes: 10,
   slice: soundSlice,
   pack: (definition, band) => {
     const slice = soundSlice(definition),

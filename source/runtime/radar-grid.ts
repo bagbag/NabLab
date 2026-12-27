@@ -31,6 +31,16 @@ export type RadarReading = Readonly<{
   now: number;
   sweeping: boolean;
 }>;
+/** What the emitters have felt of a pulse: `room` slices of `slice` periods each, of which the first `heard` are in. */
+export type RadarFelt = Readonly<{
+  pulse: RadarPulse;
+  /** Counts the pulses. */
+  number: number;
+  room: number;
+  slice: number;
+  heard: number;
+  voltages: Float32Array;
+}>;
 /** Pulses in one direction whose voltages are added up: an echo stays the same from one to the next, noise does not. */
 type Batch = { left: number; readonly of: number; added: number; sum?: Float32Array };
 
@@ -40,9 +50,15 @@ const degree = Math.PI / 180;
 /**
  * A wave grid with a radar in it (`grid-solvers/radar.ts`): the event `pulse` fires one along the beam's setting, or as
  * many as are added up; the event `sweep` sends one beam after the other from left to right, over and over, until `pulse`
- * or `sweep` again. What the radar knows of the world is only what its emitters felt, read back after every advance.
+ * or `sweep` again. What the radar knows of the world is only what its emitters felt, read back after every advance and
+ * given to `felt`.
  */
-export function withRadar(grid: GridAdapter, first: GridFieldObject, context: WebGpuContext): GridAdapter {
+export function withRadar(
+  grid: GridAdapter,
+  first: GridFieldObject,
+  context: WebGpuContext,
+  felt?: (of: RadarFelt) => void,
+): GridAdapter {
   const { gpu } = context.device;
   let node = first,
     wanted = false,
@@ -170,12 +186,13 @@ export function withRadar(grid: GridAdapter, first: GridFieldObject, context: We
         }
         of.hiss?.forEach((push, k) => (voltages[k] += push));
         if (done) {
-          sum?.forEach((felt, k) => (voltages[k] += felt));
+          sum?.forEach((voltage, k) => (voltages[k] += voltage));
           of.batch.added = added;
           of.batch.sum = voltages;
         }
+        felt?.({ pulse: of.pulse, number: of.number, room: of.room, slice: of.slice, heard, voltages });
         const trace = radarTrace(
-          added > 1 ? voltages.map((felt) => felt / added) : voltages,
+          added > 1 ? voltages.map((voltage) => voltage / added) : voltages,
           of.room,
           heard,
           of.slice,

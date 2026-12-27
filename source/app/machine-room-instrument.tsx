@@ -1,6 +1,7 @@
+import type { SkinView } from '../looks';
 import type { FieldObjectDefinition, GridFieldObject } from '../model/field-document';
 import { machineKinds, machineRoom, type MachineKind } from '../model/two-machines';
-import { inRoomFrame, machineRoomView, type MachineRoomReading } from '../model/two-machines-scene';
+import { inCut, inRoomFrame, machineRoomView, type MachineRoomReading } from '../model/two-machines-scene';
 import { viewWorldToCss, type ViewTransform } from '../model/view-transform';
 import type { MainController } from './main-controller';
 
@@ -13,8 +14,9 @@ export const shownMachineRoom = (object: FieldObjectDefinition | undefined): Gri
 
 const names: Readonly<Record<MachineKind, string>> = { unit: 'Air conditioner', floor: 'Floor heat pump' },
   { person } = machineRoom,
-  /** Metres right of the person and up, where the readings stand; and where each machine's panel hangs. */
-  beside = person.at + 0.32,
+  { mast, floor, wall, glass } = machineRoomView.sensors,
+  /** The probe at a height on the mast; and where each machine's panel hangs. */
+  probe = (up: number) => inCut([mast[0], up, mast[2]]),
   panels: Readonly<Record<MachineKind, readonly [number, number]>> = {
     unit: [1.9, 4.42],
     floor: [5.9, 1.62],
@@ -28,19 +30,21 @@ const tint = (celsius: number, wanted: number) => {
   return `color-mix(in srgb, ${by < 0 ? '#6bb6ff' : '#ffa14a'} ${(100 * Math.abs(by)).toFixed(0)}%, #fff)`;
 };
 
-/** The two machines to press, what each moves, and what the person feels. */
+/** The two machines to press, what each gives and takes, and what the sensors read. */
 export function MachineRoomInstrument({
   controller,
   grid,
   reading,
+  shown,
   view,
 }: {
   controller: MainController;
   grid: GridFieldObject;
   reading: MachineRoomReading;
+  shown: SkinView | undefined;
   view: ViewTransform;
 }) {
-  const { runs, heating, wanted, minutes, hurries, moves, electric, water, dew } = reading,
+  const { runs, heating, wanted, minutes, hurries, moves, electric, cop, water, dew } = reading,
     at = (x: number, y: number) => {
       const spot = inRoomFrame(x, y),
         css = viewWorldToCss(view, {
@@ -52,17 +56,29 @@ export function MachineRoomInstrument({
     metre =
       view.pixelsPerWorld * grid.frame.size * inRoomFrame(1, 0).x -
       view.pixelsPerWorld * grid.frame.size * inRoomFrame(0, 0).x,
-    felt = [
-      ['Head', reading.head, person.head],
-      ['Feels', reading.feels, person.seated],
-      ['Feet', reading.feet, person.ankles + 0.12],
-    ] as const,
-    all = felt.map(([, celsius]) => celsius),
-    // Whole degrees would hide what is left between them.
-    digits = Math.max(...all) - Math.min(...all) < 1 ? 1 : 0,
+    /** The two that differ; with the air's temperature shown also the globe and the surfaces. */
+    felt: readonly (readonly [
+      name: string,
+      title: string,
+      celsius: number,
+      place: readonly [number, number],
+    ])[] = [
+      ['Head', 'Head, 1.7 m', reading.head, probe(person.head)],
+      ['Feet', 'Feet, 0.1 m', reading.feet, probe(person.ankles)],
+      ...(shown === 'heat'
+        ? ([
+            ['Feels', 'Felt, globe', reading.feels, probe(person.seated)],
+            ['Floor', 'Floor', reading.floor, inCut(floor)],
+            ['Wall', 'Outer wall', reading.wall, inCut(wall)],
+            ['Glass', 'Glass', reading.glass, inCut(glass)],
+          ] as const)
+        : []),
+    ],
     /** kW that end up where the machine sends its heat, and those of them that it carried. */
     whole = heating ? moves : moves + electric,
-    carried = Math.max(0, whole - electric);
+    carried = Math.max(0, whole - electric),
+    other = machineKinds.find((kind) => kind !== runs)!,
+    ratio = (kind: MachineKind) => cop[kind]?.toFixed(1) ?? '–';
   return (
     <div class='room-machines' style={{ '--metre': `${metre}px` }}>
       {machineKinds.map((kind) => {
@@ -93,7 +109,9 @@ export function MachineRoomInstrument({
         <div class='room-panel' data-room-panel={runs} style={at(...panels[runs])}>
           <p>
             <strong>{names[runs]}</strong>
-            <span>{kilowatts(heating ? whole : moves)} kW</span>
+            <span>
+              {heating ? 'heat' : 'cooling'} {kilowatts(heating ? whole : moves)} kW
+            </span>
           </p>
           <div class='room-energy' style={{ '--carried': carried / Math.max(0.01, whole) }}>
             <i>{kilowatts(carried)}</i>
@@ -103,17 +121,24 @@ export function MachineRoomInstrument({
             <span>{heating ? 'from outside' : 'from inside'}</span>
             <span>electricity</span>
           </p>
+          <p class='room-cop' data-room-cop={cop[runs]?.toFixed(2)}>
+            <span>COP</span>
+            <strong>{ratio(runs)}</strong>
+          </p>
+          {cop[other] !== undefined && (
+            <p class='room-key'>
+              <span>{names[other]}, before</span>
+              <span>{ratio(other)}</span>
+            </p>
+          )}
         </div>
       )}
-      {/* At rest the two that differ; the third once there is something to compare. */}
-      {felt
-        .filter(([name]) => runs || name !== 'Feels')
-        .map(([name, celsius, up]) => (
-          <p key={name} class='room-felt' data-room-felt={name} style={at(beside, up)}>
-            <span>{name}</span>
-            <output style={{ color: tint(celsius, wanted) }}>{celsius.toFixed(digits)}°</output>
-          </p>
-        ))}
+      {felt.map(([name, title, celsius, place]) => (
+        <p key={name} class='room-felt' data-room-felt={name} style={at(...place)}>
+          <span>{title}</span>
+          <output style={{ color: tint(celsius, wanted) }}>{celsius.toFixed(1)} °C</output>
+        </p>
+      ))}
       {runs === 'floor' && !heating && (
         <p class='room-water' data-room-water style={at(0.1, 0)}>
           Water {water.toFixed(0)}°, dew below {dew.toFixed(0)}°

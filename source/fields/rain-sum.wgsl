@@ -186,6 +186,10 @@ fn rain_listen(@builtin(global_invocation_id) id: vec3u) {
       }
     }
   }
+  // What stands still comes back the same from every pulse, so a receiver can take it out, though never all of it. Rain
+  // is another one a few pulses later and loses next to nothing.
+  var still = vec2f(0.0);
+  for (var pulse = 0; pulse < PULSES; pulse++) { still += sums[pulse] / f32(PULSES); }
   // The receiver's own noise: as much as rain of -10 dBZ at the far edge.
   let far = (f32(to) + 0.5) / f32(GATES);
   let hiss = far * sqrt(0.1 * SHARE);
@@ -197,7 +201,7 @@ fn rain_listen(@builtin(global_invocation_id) id: vec3u) {
     let h = rain_hash(u32(ray), u32(to), u32(pulse) + 1000u, u32(sky.beam.w));
     let size = hiss * sqrt(-log(1.0 - rain_part(h)));
     let turns = TAU * rain_part(rain_next(h));
-    let heard = sums[pulse] + size * vec2f(cos(turns), sin(turns));
+    let heard = sums[pulse] - sky.wind.z * still + size * vec2f(cos(turns), sin(turns));
     power += dot(heard, heard);
     turned += vec2f(dot(last, heard), last.y * heard.x - last.x * heard.y);
     last = heard;

@@ -2863,7 +2863,7 @@
         {
           "id": "weather",
           "label": "Weather",
-          "hint": "Left what falls, right what the radar believes.",
+          "hint": "Colours show what the radar believes, not what falls.",
           "default": true,
           "look": { "layers": [], "scales": [] }
         }
@@ -3049,7 +3049,7 @@
           "id": "house",
           "label": "House",
           "default": true,
-          "hint": "The house on its street at dusk.",
+          "hint": "The street at dusk.",
           "look": { "layers": [], "frame": { "readout": false } }
         },
         {

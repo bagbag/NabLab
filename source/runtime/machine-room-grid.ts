@@ -36,12 +36,6 @@ export type MachineRoomPicture = Readonly<{
   /** How fast the fans in the garden and on the roof turn, and how far each has. */
   fans: readonly [number, number];
   turned: readonly [number, number];
-  /** m/s of the air at the candle and at the curtain. */
-  flame: number;
-  curtain: number;
-  /** Where the balloon is, and how far its string hangs behind. */
-  balloon: number;
-  string: number;
   /** 0 while hours go by in a moment: then nobody could follow the air. */
   calm: number;
   reading: MachineRoomReading;
@@ -52,9 +46,8 @@ const hurry = 45,
   mostSlices = 16,
   /** Scene seconds in which the floor and the walls live through six hours. */
   hours = (6 * 3600) / 60,
-  /** Seconds that it takes the readings and what the air pushes to follow. */
-  follows = 0.5,
-  home = 4.3;
+  /** Seconds that it takes the readings to follow. */
+  follows = 0.5;
 
 const weatherOf = ({
   season,
@@ -94,10 +87,11 @@ export async function createMachineRoomAdapter(
     turned: readonly [number, number] = [0, 0],
     fans: readonly [number, number] = [0, 0],
     pipes: readonly [number, number] = [20, 20],
-    balloon = home,
-    drifts = 0,
+    /** Seconds since a machine was last switched, and what each gave last for a kWh of electricity. */
+    ran = 0,
+    cop: MachineRoomReading['cop'] = {},
     /** The readings, a little behind. */
-    slow!: Record<'head' | 'feels' | 'feet' | 'moves' | 'electric' | 'flame' | 'curtain' | 'balloon', number>;
+    slow!: Record<'head' | 'feels' | 'feet' | 'moves' | 'electric', number>;
   const alive = () => {
       if (disposed) {
         throw Error(`Grid '${node.id}' is disposed`);
@@ -113,9 +107,6 @@ export async function createMachineRoomAdapter(
         feet: news.ankles,
         moves: Math.abs(machine),
         electric,
-        flame: news.flame,
-        curtain: news.curtain,
-        balloon: news.balloon,
       };
     },
     begin = () => {
@@ -138,8 +129,7 @@ export async function createMachineRoomAdapter(
       turned = [0, 0];
       fans = [0, 0];
       pipes = [room.surface.sides, room.surface.sides];
-      balloon = home;
-      drifts = 0;
+      cop = {};
       slow = tells();
     };
   begin();
@@ -185,9 +175,11 @@ export async function createMachineRoomAdapter(
       const rests = room.surface.sides;
       pipes = [pipes[0] + 0.1 * by * (rests - pipes[0]), pipes[1] + 0.1 * by * (rests - pipes[1])];
     }
-    // The air pushes the balloon along the ceiling; its string pulls it back a little.
-    drifts += seconds * (1.5 * (slow.balloon - drifts) - 0.06 * (balloon - home));
-    balloon = Math.max(2.6, Math.min(5.4, balloon + seconds * drifts));
+    ran += seconds;
+    // The readings still follow the machine before, and a compressor that stands leaves nothing to divide by.
+    if (runs && ran > 4 * follows && slow.electric > 0.1) {
+      cop = { ...cop, [runs]: slow.moves / slow.electric };
+    }
     calm += (1 - Math.exp(-seconds / 0.25)) * (Number(ahead <= 0) - calm);
     air.show(seconds, {
       machine: runs === 'unit' ? 2 : runs === 'floor' ? 1 : 0,
@@ -231,10 +223,6 @@ export async function createMachineRoomAdapter(
         boards: room.surface.floor,
         fans,
         turned,
-        flame: slow.flame,
-        curtain: slow.curtain,
-        balloon,
-        string: Math.max(-0.3, Math.min(0.3, -1.2 * drifts)),
         calm,
         reading: {
           runs,
@@ -247,6 +235,10 @@ export async function createMachineRoomAdapter(
           feet: slow.feet,
           moves: slow.moves,
           electric: slow.electric,
+          cop,
+          floor: room.surface.floor,
+          wall: room.surface.left,
+          glass: room.surface.glass,
           water: supply,
           dew: dewPoint(now.moisture),
         },
@@ -256,9 +248,14 @@ export async function createMachineRoomAdapter(
     update(next) {
       alive();
       const other = next.grid.params.season !== current.grid.params.season;
+      const before = JSON.stringify(weatherOf(current.grid.params));
       current = next;
       if (other) {
         begin();
+      } else if (JSON.stringify(weatherOf(next.grid.params)) !== before) {
+        // Only what both machines gave in the same weather can be compared.
+        cop = {};
+        ran = 0;
       }
     },
     reserve: async () => alive(),
@@ -275,6 +272,7 @@ export async function createMachineRoomAdapter(
         ahead = hours;
       } else if (event === 'unit' || event === 'floor') {
         runs = runs === event ? undefined : event;
+        ran = 0;
       }
     },
     restart() {
@@ -293,7 +291,7 @@ export async function createMachineRoomAdapter(
       lived += slices * machineSlice;
       time += slices * machineSlice;
       const now = weather();
-      air.run(slices, () => stepMachines(room, now, air.news(), machineSlice), balloon);
+      air.run(slices, () => stepMachines(room, now, air.news(), machineSlice));
       if (seconds > 0) {
         show(seconds);
       }

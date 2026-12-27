@@ -289,8 +289,9 @@ fixed amount for each scene (the town's are not); **Tilted height** in Physics c
 keep the tilt.
 
 Falling building opens tilted, since it is computed in three dimensions: turn and tip it all the way round.
-What stands between you and the house turns faint. The flat view shows it from straight above. Tornado is seen
-from the plain; tip it back or go to the flat view to rise to just under the cloud.
+**Houses** on its card changes between a block of four and a single one. What stands between you and the
+houses turns faint. The flat view shows it from straight above. Tornado is seen from the plain; tip it back or
+go to the flat view to rise to just under the cloud.
 
 In the orbital scenes **Tilt** shows the atom's electron cloud in the round. Its skin holds a share of the
 electron, 80 % to begin with: you would find the electron inside it 8 times out of 10. **Electron inside the

@@ -73,6 +73,7 @@ import { splashSolver } from './grid-solvers/splash';
 import { twoLiquidsSolver } from './grid-solvers/two-liquids';
 import { vesselSolver } from './grid-solvers/vessel';
 import { waveSolver } from './grid-solvers/wave';
+import { withHarbour, type HarbourPicture } from './harbour-grid';
 import { createHeatPumpAdapter, type HeatPumpPicture } from './heat-pump-grid';
 import { tankKernelsOf } from './heat-tank';
 import { createMachineRoomAdapter, type MachineRoomPicture } from './machine-room-grid';
@@ -565,6 +566,7 @@ export type GridAdapter = {
   readonly sand?: SandPicture;
   /** What draws a land under rain, and the map its radar makes. */
   readonly rain?: RainPicture;
+  readonly harbour?: HarbourPicture;
   /** The particles to draw, for a solver that draws them; undefined while the grid is not compiled. */
   readonly atoms: FieldAtoms | undefined;
   /** Whether `node` keeps this adapter's solver, so `update` can take it once `checkGridLimits` admits it. */
@@ -3216,7 +3218,7 @@ export async function createGridAdapter(
   return node.grid.solver === 'sound'
     ? withStorm(adapter)
     : node.grid.solver === 'radar'
-      ? withRadar(adapter, node, context)
+      ? (node.appearance === 'harbour' ? withHarbour : withRadar)(adapter, node, context)
       : node.appearance === 'blast-field' || node.appearance === 'district'
         ? withCharges(adapter, node.frame)
         : adapter;

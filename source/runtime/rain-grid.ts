@@ -15,12 +15,17 @@ import {
   rainRows,
   rainSizes,
   rainWaves,
+  slantedKm,
+  slantedPlace,
   windward,
 } from '../model/rain';
 import { nearDrops } from '../model/rain-close';
+import { showerCloud, stormCells, stormStill } from '../model/rain-storm';
 import { meltStep, meltSteps } from '../model/snow';
+import type { ViewPoint } from '../model/view-transform';
 import type { GridAdapter } from './grid-webgpu';
 import { createRainClose, type RainClosePicture } from './rain-close';
+import { createRainStorm, type StormPicture } from './rain-storm';
 import type { WebGpuContext } from './webgpu-context';
 
 /** A shower at its place in the world. `share` is its rain against the scene's amount; `seed` gives it its shape. */
@@ -35,10 +40,15 @@ export type RainPicture = Readonly<{
   turning: boolean;
   /** Turns the beam has made. */
   turns: number;
+  /** Scene seconds, and whether the beam is shown from the side too. */
+  since: number;
+  sided: boolean;
   showers: number;
-  /** The window with single drops, while it is open, and the shower they are in. */
+  /** The window with single drops, while it is open, and the middle of the rain they are in. */
   close?: RainClosePicture;
-  inside?: Shower;
+  inside?: ViewPoint;
+  /** The storm and its town, where one heads for one. */
+  storm?: StormPicture;
 }>;
 
 const skyFloats = 4 * 4 + 4 * 2 * mostShowers + 4 * 8;
@@ -122,9 +132,13 @@ export function rainKernelsOf(context: WebGpuContext) {
   return known;
 }
 
+/** The land as a map that a storm comes over, seen slanted (`slantedPlace`). */
+const stormy = ({ appearance }: GridFieldObject) => appearance === 'storm-land';
+
 /**
  * A weather radar as a grid: the event `turn` lets its beam go round, or stops it, and every direction it passes is
- * heard anew (fields/rain-sum.wgsl). The grid's nodes publish the rain that falls.
+ * heard anew (fields/rain-sum.wgsl). The grid's nodes publish the rain that falls. On a
+ * `storm-land` a storm heads for a town (runtime/rain-storm.ts).
  */
 export async function createRainAdapter(context: WebGpuContext, node: GridFieldObject): Promise<GridAdapter> {
   const { gpu } = context.device,
@@ -143,6 +157,7 @@ export async function createRainAdapter(context: WebGpuContext, node: GridFieldO
     rain = sheet(skySize),
     views = { land: land.createView(), rain: rain.createView() },
     sampler = gpu.createSampler({ magFilter: 'linear', minFilter: 'linear' }),
+    storm = stormy(node) ? await createRainStorm(context, views.rain, sampler) : undefined,
     group = (layout: GPUBindGroupLayout, resources: readonly GPUBindingResource[]) =>
       gpu.createBindGroup({ layout, entries: resources.map((resource, binding) => ({ binding, resource })) }),
     sheetGroup = (view: GPUTextureView) => group(set.sheetLayout, [{ buffer: sky }, view]),
@@ -168,7 +183,8 @@ export async function createRainAdapter(context: WebGpuContext, node: GridFieldO
     cleared = false,
     pulses: readonly Readonly<{ turns: number; at: number }>[] = [],
     count = 0,
-    inside: Shower | undefined,
+    inside: ViewPoint | undefined,
+    clouds: StormPicture['clouds'] = [],
     output: Readonly<{ buffer: GPUBuffer; group: GPUBindGroup }> | undefined;
   const alive = () => {
       if (disposed) {
@@ -179,9 +195,15 @@ export async function createRainAdapter(context: WebGpuContext, node: GridFieldO
       const { nx, ny } = gridLattice(current.grid, current.frame);
       return [nx, ny];
     },
-    preparePokes: GridAdapter['preparePokes'] = () => {
+    preparePokes: GridAdapter['preparePokes'] = (pokes, world) => {
       alive();
-      return () => undefined;
+      return () => {
+        for (const { x, y, holds } of pokes) {
+          if (holds !== undefined) {
+            storm?.hold(holds ? slantedKm(world, { x, y }) : undefined);
+          }
+        }
+      };
     };
   return {
     id: node.id,
@@ -213,11 +235,14 @@ export async function createRainAdapter(context: WebGpuContext, node: GridFieldO
         ...views,
         turning,
         turns,
+        since,
+        sided: !!current.grid.params.side,
         showers: count,
         ...(current.grid.params.close && { close: close.picture, inside }),
+        ...(storm && { storm: storm.picture(clouds) }),
       };
     },
-    fits: (next) => next.grid.solver === 'rain',
+    fits: (next) => next.grid.solver === 'rain' && stormy(next) === stormy(node),
     update(next) {
       alive();
       current = next;
@@ -229,18 +254,23 @@ export async function createRainAdapter(context: WebGpuContext, node: GridFieldO
     planHeat: () => ({ apply: false, remap: false }),
     prepareAdvance: async () => alive(),
     preparePokes,
-    poke: () => undefined,
+    poke: (pokes, world) => preparePokes(pokes, world)(),
     restart() {
       alive();
       turning = false;
       turns = heard = since = 0;
       pulses = [];
       cleared = true;
+      storm?.restart();
     },
     trigger(event) {
       alive();
       if (event === 'turn') {
         turning = !turning;
+      } else if (storm) {
+        storm.trigger(event);
+        // Nothing of the last storm stays on the map.
+        cleared ||= event === 'next';
       }
     },
     advance(seconds, outputs, offset, medium) {
@@ -248,10 +278,21 @@ export async function createRainAdapter(context: WebGpuContext, node: GridFieldO
       const { params } = current.grid,
         world = medium?.world ?? current.frame,
         km = rainKm / world.size,
-        showers = (medium?.showers ?? []).slice(-mostShowers);
+        showers = (medium?.showers ?? []).slice(storm ? stormCells - mostShowers : -mostShowers),
+        made = showers.map(({ x, y, size, share, seed }) => {
+          const { x: east, y: south } = storm
+            ? slantedKm(world, { x, y })
+            : { x: (x - world.x) * km, y: (y - world.y) * km };
+          // What the player makes over the storm's land is rain alone.
+          return { east, south, size: size * km, share, seed, hail: storm ? 0 : 1 };
+        });
       since += seconds;
-      count = showers.length;
-      inside = showers.at(-1);
+      storm?.advance(seconds, turning, params);
+      const falls = [...(storm?.cells() ?? []), ...made],
+        core = storm?.cells()[2];
+      count = falls.length;
+      clouds = made.map(({ east, south, size }) => showerCloud(east, south, size));
+      inside = showers.at(-1) ?? (core && slantedPlace(world, { x: core.east, y: core.south }));
       if (turning) {
         turns += seconds / params.turn;
         if (!pulses.length || since - pulses.at(-1)!.at >= between) {
@@ -269,14 +310,19 @@ export async function createRainAdapter(context: WebGpuContext, node: GridFieldO
       words.set([since, params.wide, params.hail, rainWaves[wave].mm]);
       words.set([turns, from % rainRays, due - from, Math.floor(from / rainRays)], 4);
       words.set(
-        [count, params.turn, turning ? 1 : 0, (params.tilt * Math.PI) / 180, params.wind, params.show],
+        [
+          count,
+          params.turn,
+          turning ? 1 : 0,
+          (params.tilt * Math.PI) / 180,
+          params.wind,
+          params.show,
+          storm ? stormStill : 0,
+        ],
         8,
       );
-      showers.forEach(({ x, y, size, share, seed }, k) =>
-        words.set(
-          [(x - world.x) * km, (y - world.y) * km, size * km, share * params.amount, seed],
-          16 + 8 * k,
-        ),
+      falls.forEach(({ east, south, size, share, seed, hail }, k) =>
+        words.set([east, south, size, share * params.amount, seed, hail], 16 + 8 * k),
       );
       for (let k = 0; k < 8; k++) {
         const pulse = pulses[k];
@@ -284,7 +330,7 @@ export async function createRainAdapter(context: WebGpuContext, node: GridFieldO
       }
       gpu.queue.writeBuffer(sky, 0, words);
       const [across, down] = nodes();
-      gpu.queue.writeBuffer(nodeWords, 0, new Uint32Array([offset, across, down, 0]));
+      gpu.queue.writeBuffer(nodeWords, 0, new Uint32Array([offset, across, down, storm ? 1 : 0]));
       if (output?.buffer !== outputs) {
         output = {
           buffer: outputs,
@@ -324,7 +370,9 @@ export async function createRainAdapter(context: WebGpuContext, node: GridFieldO
       }
       run(set.publish, output.group, Math.ceil(across / 8), Math.ceil(down / 8));
       pass.end();
+      storm?.count(encoder);
       context.submit(encoder);
+      storm?.listen();
       return Math.round(60 * seconds);
     },
     body: () => undefined,
@@ -338,6 +386,7 @@ export async function createRainAdapter(context: WebGpuContext, node: GridFieldO
       }
       disposed = true;
       context.deferCleanup(() => close.dispose());
+      context.deferCleanup(() => storm?.dispose());
       context.deferCleanup(() => {
         [sky, nodeWords, table, path, echo, land, rain].forEach((item) => item.destroy());
       });

@@ -2,7 +2,7 @@
 export const streetKinds = ['house', 'roof', 'post', 'lamp', 'crown', 'car', 'cabin', 'ball'] as const;
 type StreetKind = (typeof streetKinds)[number];
 /** The street before the house runs along x and the one beside it along y: from the kerb to the kerb, in metres. */
-export const streets = Object.freeze({ front: [12, 19], side: [14, 21] } as const);
+export const streets = Object.freeze({ front: [14.2, 20.2], side: [14, 21] } as const);
 export type StreetThing = Readonly<{
   kind: StreetKind;
   /** Its middle and half its size in metres. */
@@ -90,6 +90,34 @@ export function streetThings(): readonly StreetThing[] {
   car(19.9, -2, false);
   car(19.9, -14, false);
   return things;
+}
+
+/** The town behind the neighbours: only seen, nothing gets there. */
+export function townBeyond(): readonly StreetThing[] {
+  let state = 5;
+  const chance = () => (state = (state * 16807) % 2147483647) / 2147483647,
+    places = [-84, -68, -52, -36, -20, -4, 12, 28, 44, 60, 76].flatMap((along) => [
+      [along, -56],
+      [along, -76],
+      [along, 61],
+      ...(Math.abs(along) < 45
+        ? [
+            [-59, along],
+            [-79, along],
+            [58, along],
+            [78, along],
+          ]
+        : []),
+    ]);
+  return places.flatMap(([x, y]): StreetThing[] => {
+    const high = 1.5 * (2 + Math.floor(3 * chance())) + 0.2,
+      [wide, deep] = [6.2 + 1.4 * chance(), 5.8 + 1.4 * chance()],
+      seed = chance();
+    return [
+      { kind: 'house', at: [x, y, high], half: [wide, deep, high], seed },
+      { kind: 'roof', at: [x, y, 2 * high + 0.15], half: [wide + 0.25, deep + 0.25, 0.15], seed },
+    ];
+  });
 }
 
 /** How many balls there can be; the next one takes the place of the first. */

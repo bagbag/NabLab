@@ -1,5 +1,5 @@
 // A room between two machines, drawn over its kept picture (machine-room-set.wgsl): the air by its warmth, the water in the
-// floor, what turns, and small things that the worked-out air moves. Metres as there; colours are linear light.
+// floor, and what turns. Metres as there; colours are linear light.
 
 struct View {
   origin: vec2f, // device pixel of the room's lower left-hand corner in the cut plane
@@ -14,9 +14,6 @@ struct View {
   liquid: f32,
   garden: f32, // how fast each fan turns, 0 to 1
   top: f32,
-  flame: f32, // m/s of the air to the right at the candle, and at the curtain
-  curtain: f32,
-  balloon: vec4f, // where it is, and which way its string hangs behind
   floors: f32, // °C of the boards
   calm: f32, // 0 while an hour goes by in a moment
   turned: vec2f, // how far each fan has turned
@@ -140,21 +137,6 @@ fn pipe(at: vec2f, below: vec3f, a: vec2f, b: vec2f, c: vec2f, d: vec2f, wide: f
       let by = min(abs(warm - view.wanted) / 6.0, 1.0);
       c += warmth(warm) * by * smoothstep(0.5, 4.0, abs(view.supply - view.floors)) * (0.06 + 0.3 * over_pipe) * (0.5 + c.r);
     }
-    // Things that the air moves: the near curtain first, since it hangs in front of all.
-    c = curtain(at, c, px);
-    // The candle: its flame leans with the air.
-    let wick = vec3f(1.78, 0.548, 2.03);
-    let f = deep(at, wick.z) - wick.xy;
-    let lean = clamp(5.0 * view.flame, -1.1, 1.1) + 0.05 * sin(7.0 * t) * (1.0 + 5.0 * abs(view.flame));
-    let tall = 0.075 * (1.0 - 0.25 * abs(lean));
-    let rise = f.y / tall;
-    let body = abs(f.x - lean * tall * rise * abs(rise) * 0.8) / (0.0125 * sqrt(max(rise + 0.12, 0.0)) * (1.05 - rise) * 1.7 + 1e-4);
-    let flame = smoothstep(1.0, 0.45, body) * step(-0.1, rise) * step(rise, 1.0);
-    c += vec3f(1.0, 0.5, 0.16) * 0.16 * exp(-dot(f - vec2f(0.0, 0.03), f - vec2f(0.0, 0.03)) / 0.011);
-    c = over(c, mix(vec3f(0.5, 0.32, 0.6), vec3f(2.4, 1.55, 0.62), smoothstep(0.0, 0.3, rise)), flame);
-    // Steam from the cup on the table and from the mug.
-    c += steam(deep(at, 1.93) - vec2f(2.11, 0.53), 0.35, t);
-    c += steam(deep(at, 1.22) - vec2f(3.48, 1.3), 0.3, t + 9.0);
     // The air by its warmth, through the whole depth of the room.
     var glow = vec3f(0.0);
     for (var k = 0; k < 6; k++) {
@@ -164,7 +146,6 @@ fn pipe(at: vec2f, below: vec3f, a: vec2f, b: vec2f, c: vec2f, d: vec2f, wide: f
       glow += warmth(a.x) * by * by / (0.04 + abs(by)) * z / 24.0;
     }
     c = c + glow * mix(0.2, 0.75, quiet);
-    c = balloon(at, c, z, px);
     // The light of the wall unit.
     let led = deep(at, 1.0) - vec2f(0.226, 2.5);
     if (view.top > 0.05) { c += vec3f(0.1, 0.9, 0.35) * (smoothstep(0.009, 0.004, length(led)) + 0.25 * exp(-length(led) / 0.02)); }
@@ -197,65 +178,6 @@ fn flakes(at: vec2f, t: f32, z: f32) -> vec3f {
   }
   return sum * vec3f(0.3, 0.34, 0.45) * smoothstep(0.3, 1.0, z);
 }
-fn steam(q: vec2f, high: f32, t: f32) -> vec3f {
-  let up = q.y / high;
-  if (up < 0.0 || up > 1.0) { return vec3f(0.0); }
-  let drift = view.flame * up * up * 1.2;
-  let sway = 0.02 * up * sin(9.0 * up - 2.2 * t) + 0.012 * up * sin(17.0 * up - 3.1 * t + 1.0);
-  let wide = 0.012 + 0.03 * up;
-  let d = (q.x - drift - sway) / wide;
-  let wisps = grain(vec2f(40.0 * q.x - 0.5 * t, 14.0 * q.y - 1.7 * t), 111u);
-  return vec3f(0.34, 0.33, 0.32) * exp(-d * d) * smoothstep(0.0, 0.1, up) * (1.0 - up) * (1.0 - up) * (0.35 + 1.1 * wisps);
-}
-/** The near curtain: folds of cloth that the air along the window pushes into the room. */
-fn curtain(at: vec2f, below: vec3f, px: f32) -> vec3f {
-  let down = clamp((2.39 - at.y) / 2.3, 0.0, 1.0);
-  if (at.y > 2.39 || at.y < 0.1) { return below; }
-  let free = down * down;
-  let push = free * (view.curtain * 1.6) + 0.012 * free * sin(1.3 * view.time + 5.0 * down);
-  let left = flat(vec3f(WIDE - 0.13 + push, 0.0, 0.66)).x - 0.02 * down;
-  let right = flat(vec3f(WIDE - 0.05 + 0.3 * push, 0.0, 0.1)).x + 0.01 * down;
-  let s = (at.x - left) / (right - left);
-  if (s < 0.0 || s > 1.0) { return below; }
-  let wave = 6.28318 * (4.5 * s + 0.12 * sin(4.0 * down + 0.5 * view.time * abs(view.curtain) * 20.0));
-  let fold = 0.5 + 0.5 * sin(wave);
-  let lit = mix(0.17, 0.62, fold) * mix(1.0, 0.62, down) * (1.12 - 0.5 * s);
-  let weave = 0.9 + 0.2 * grain(vec2f(700.0 * s, 260.0 * at.y), 121u);
-  let hem = mix(1.0, 0.72, smoothstep(0.012, 0.0, abs(at.y - 0.17)));
-  var c = vec3f(0.66, 0.48, 0.31) * lit * weave * hem + vec3f(0.02, 0.04, 0.09) * (1.0 - fold);
-  let edge = min(s * (right - left), (1.0 - s) * (right - left));
-  return over(below, c, smoothstep(0.0, 1.5 * px, edge));
-}
-/** A balloon under the ceiling, which goes where the air there goes. */
-fn balloon(at: vec2f, below: vec3f, z: f32, px: f32) -> vec3f {
-  let place = view.balloon.xyz;
-  var c = below;
-  let q = deep(at, place.z) - place.xy;
-  let r = vec2f(0.135, 0.165);
-  // The string hangs behind on the way.
-  let down = (-q.y - 0.17) / 0.75;
-  if (down > 0.0 && down < 1.0) {
-    let line = view.balloon.w * down * down + 0.012 * sin(7.0 * down + 0.8 * view.time);
-    c = over(c, vec3f(0.42, 0.36, 0.3), 0.8 * smoothstep(0.003 + px, 0.002, abs(q.x - line)));
-  }
-  let knot = length(vec2f(q.x, 0.8 * (q.y + 0.172))) - 0.012;
-  c = over(c, vec3f(0.2, 0.02, 0.03), smoothstep(px, 0.0, knot));
-  let u = vec2f(q.x, q.y + 0.1 * abs(q.x) * step(q.y, 0.0)) / r;
-  let d = dot(u, u);
-  if (d > 1.02) { return c; }
-  let n = vec3f(u.x, u.y, -sqrt(max(1.0 - d, 0.0)));
-  let to = LAMP - place;
-  let l = normalize(to);
-  let way = normalize(place - EYE);
-  let body = vec3f(0.55, 0.035, 0.06);
-  let light = select(5.5 * max(dot(n, l), 0.0) / (dot(to, to) + 0.5), 0.0, SUMMER);
-  let h = normalize(l - way);
-  var o = body * (light * vec3f(1.0, 0.7, 0.42) + vec3f(0.16, 0.11, 0.09)) + body * vec3f(0.5, 0.2, 0.12) * pow(max(dot(n, -l), 0.0), 2.0);
-  o += vec3f(1.0, 0.75, 0.5) * (1.3 * pow(max(dot(n, h), 0.0), 220.0) + 0.09 * pow(max(dot(n, h), 0.0), 14.0));
-  o += vec3f(0.05, 0.08, 0.17) * smoothstep(0.5, 1.0, n.x) * 1.4;
-  return over(c, o, smoothstep(1.0, 1.0 - 14.0 * px, d));
-}
-
 struct Ribbon {
   @builtin(position) at: vec4f,
   @location(0) side: f32,

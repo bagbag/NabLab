@@ -23,8 +23,8 @@ const nx = 146,
   cells = nx * ny,
   /** Steps in which the heat of a slice goes along: in one, no air crosses more than half a cell. */
   parts = 12,
-  /** Rows, then thirteen readings (`air_tell`). */
-  told = ny + 13,
+  /** Rows, then ten readings (`air_tell`). */
+  told = ny + 10,
   places = airPlaces({ nx, ny, cell }),
   rates = airWarms({ cell });
 export const roomGrid = { nx, ny, cell } as const;
@@ -36,10 +36,7 @@ export const ribbonsOf = {
   every: 0.1,
 } as const;
 
-const list = (values: readonly number[]) => values.join(', '),
-  column = (x: number) => Math.max(0, Math.min(nx - 1, Math.floor(x / cell))),
-  row = (y: number) => Math.max(0, Math.min(ny - 1, Math.floor(y / cell))),
-  { candle } = machineRoomView;
+const list = (values: readonly number[]) => values.join(', ');
 /** What the shaders of the room share: its size, its cells and where things are. */
 export const roomConstants = `const NX = ${nx};
 const NY = ${ny};
@@ -64,8 +61,6 @@ const BODY = vec4i(${list(places.body)});
 const ANKLES = vec4i(${list(places.ankles)});
 const SEATED = vec4i(${list(places.seated)});
 const HEAD_AT = vec4i(${list(places.head)});
-const FLAME = vec4i(${list([column(candle[0]) - 1, column(candle[0]) + 2, row(candle[1]), row(candle[1]) + 3])});
-const CURTAIN = vec4i(${list([nx - 4, nx - 1, row(0.3), row(2)])});
 const BREAKUP = ${roomBreaksUp};
 const SPREAD = ${roomSpreads};
 const WALLS = ${rates.wall.toExponential(6)};
@@ -163,8 +158,6 @@ const groups = (name: string): readonly [number, number] =>
       ? [1, 1]
       : (poissonSolveGroups(name, size) ?? [Math.ceil(nx / 8), Math.ceil(ny / 8)]);
 
-/** What the air told last, a few frames late; with it, m/s of the air to the right at the candle, the curtain and the balloon. */
-export type RoomNews = AirNews & Readonly<{ flame: number; curtain: number; balloon: number }>;
 export type RoomDrift = Readonly<{
   machine: 0 | 1 | 2;
   fans: readonly [number, number];
@@ -201,11 +194,11 @@ export async function createRoomAir(context: WebGpuContext) {
     disposed = false,
     since = 0,
     time = 0,
-    news!: RoomNews,
+    /** What the air told last, a few frames late. */
+    news!: AirNews,
     rows!: Float32Array;
   const take = (words: Float32Array) => {
-    const [mean, left, right, glass, intake, body, speed, ankles, seated, head, flame, curtain, balloon] =
-      words.subarray(ny);
+    const [mean, left, right, glass, intake, body, speed, ankles, seated, head] = words.subarray(ny);
     rows = words.subarray(0, ny);
     news = {
       mean,
@@ -216,9 +209,6 @@ export async function createRoomAir(context: WebGpuContext) {
       ankles,
       seated,
       head,
-      flame,
-      curtain,
-      balloon,
     };
   };
   const read = () => {
@@ -276,10 +266,10 @@ export async function createRoomAir(context: WebGpuContext) {
       rows = Float32Array.from({ length: ny }, (_, y) =>
         words.subarray(y * nx, (y + 1) * nx).reduce((sum, value) => sum + value / nx, 0),
       );
-      news = { ...first, flame: 0, curtain: 0, balloon: 0 };
+      news = first;
     },
     /** So many slices, each under the orders that `next` gives for it. */
-    run(slices: number, next: () => AirOrders, balloon: number) {
+    run(slices: number, next: () => AirOrders) {
       if (!slices) {
         return;
       }
@@ -295,7 +285,7 @@ export async function createRoomAir(context: WebGpuContext) {
           flow,
           across,
           up,
-          balloon,
+          0,
           0,
           surface.floor,
           surface.ceiling,

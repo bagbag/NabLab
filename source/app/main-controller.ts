@@ -138,13 +138,14 @@ import { tubeLayout } from '../model/gas-tube-scene';
 import { dropPlanet, sandboxSystem, type GravityOrbitSpeed } from '../model/gravity-orbit';
 import { gasInflows, gridCellTransform, gridLattice, gridSolverRows } from '../model/grid-field';
 import { gridSetupChoices } from '../model/grid-setup-preset';
+import { harbourMiddle } from '../model/harbour-scene';
 import { dropTestBody, isTestBody, lagrangeSystem, startTurning } from '../model/lagrange';
 import { barMagnet } from '../model/magnet-scenes';
 import { createPaintedPattern, resamplePaintedProducer } from '../model/painted-patterns';
 import { kindOf, typeOf } from '../model/quantity';
 import { quantumSetupOverview } from '../model/quantum-setup-preset';
 import { radarAim, radarScreen } from '../model/radar-scene';
-import { rainScreen } from '../model/rain';
+import { rainReach, rainScreen, slantedKm } from '../model/rain';
 import { addShower } from '../model/rain-scene';
 import { scalarObjectDefaults } from '../model/scalar-document';
 import type { ProbePoint } from '../model/scalar-probes';
@@ -592,12 +593,17 @@ export function openingView(document: FieldDocument, { camera }: MainWorkspace):
       extent =
         node.appearance === 'storm-valley'
           ? { width: 2, height: 1 }
-          : middle.includes(node.appearance)
-            ? { width: 1, height: 0.6 }
-            : node.appearance === 'plates'
-              ? // The fault creeps along at both ends of the grid, which stay out of sight.
-                { width: 0.69, height: 0.38 }
-              : node.grid.extent;
+          : node.appearance === 'harbour'
+            ? harbourMiddle
+            : middle.includes(node.appearance)
+              ? { width: 1, height: 0.6 }
+              : node.appearance === 'storm-land'
+                ? // Its clouds stand higher than the land goes back.
+                  { width: 1, height: 0.68 }
+                : node.appearance === 'plates'
+                  ? // The fault creeps along at both ends of the grid, which stay out of sight.
+                    { width: 0.69, height: 0.38 }
+                  : node.grid.extent;
     const width = (frame.size * extent.width) / 2,
       height = (frame.size * extent.height) / 2;
     if (node.appearance === 'glass-tube') {
@@ -2427,16 +2433,17 @@ export class MainController {
     return !!target && this.takesClicks(target.node) && this.dropRipple(surface, point);
   }
   /** Lets it rain at `point`, where the radar can see. */
-  private makeShower({ frame, grid }: GridFieldObject, [x, y]: ProbePoint): boolean {
+  private makeShower({ frame, grid, appearance }: GridFieldObject, [x, y]: ProbePoint): boolean {
+    const km = slantedKm(frame, { x, y }),
+      heard =
+        appearance === 'storm-land'
+          ? Math.hypot(km.x, km.y) <= rainReach
+          : Math.hypot(x - frame.x, y - frame.y) <= frame.size / 2;
     const showers = findEnabledFieldObject(
       this.acceptedView.document.root,
       grid.inputs.showers?.object ?? '',
     )?.node;
-    if (
-      this.replacementPending.value ||
-      showers?.kind !== 'group' ||
-      Math.hypot(x - frame.x, y - frame.y) > frame.size / 2
-    ) {
+    if (this.replacementPending.value || showers?.kind !== 'group' || !heard) {
       return false;
     }
     this.queueStructuralEdit(

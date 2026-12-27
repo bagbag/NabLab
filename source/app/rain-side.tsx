@@ -1,22 +1,22 @@
-import type { CompositionFrame } from '../composition';
-import { beamHeight, rainBeam, rainMap, rainReach } from '../model/rain';
+import { beamHeight, rainBeam, rainReach } from '../model/rain';
 import { closeWindow } from '../model/rain-close';
 import { beamEcho, layerEcho, ringAt, sideFlakes, sideHigh } from '../model/rain-side';
 import type { ViewTransform } from '../model/view-transform';
 
 /** The beam from the side, how it climbs through rain, melting snow and snow, over the lower part of the land. */
 export function RainSide({
-  frame,
   view,
+  right,
   params,
 }: {
-  frame: CompositionFrame;
   view: ViewTransform;
+  /** Where the land ends, in CSS pixels. */
+  right: number;
   params: Readonly<Record<string, number>>;
 }) {
-  const near = closeWindow(view, frame),
+  const near = closeWindow(view, right),
     { left } = near,
-    room = rainMap(view, frame).left - left,
+    room = right - left,
     width = Math.min(820, Math.max(340, 0.8 * room), room - 8),
     height = Math.round(Math.min(330, 0.36 * width + 78)),
     top = near.top + near.height - height,

@@ -56,7 +56,10 @@ test('every authored slider and switch works in its scene, at both ends of its t
             );
       }),
     ];
-    expect(play.sliders.length + (play.choices?.length ?? 0), id).toBeGreaterThanOrEqual(1);
+    expect(
+      play.sliders.length + (play.choices?.length ?? 0) + (play.events?.length ?? 0),
+      id,
+    ).toBeGreaterThanOrEqual(1);
     // As the card, which leaves out those of another choice.
     const shows = (slider: (typeof play.sliders)[number], version: FieldDocument) =>
       resolveSlider(slider, version, view) &&

@@ -1,4 +1,5 @@
 import fieldWgsl from '../fields/field-rain.wgsl?raw';
+import wavesWgsl from '../fields/rain-waves.wgsl?raw';
 import skyWgsl from '../fields/rain.wgsl?raw';
 import { rainColours, rainKm, rainMap, windColours } from '../model/rain';
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
@@ -10,7 +11,9 @@ import type { WebGpuContext } from './webgpu-context';
 /** The land to draw, by the frame of its grid in the world. */
 export type FieldRain = RainPicture & Readonly<{ frame: ViewPoint & Readonly<{ size: number }> }>;
 
-const linear = (hex: string) => [1, 3, 5].map((k) => (Number.parseInt(hex.slice(k, k + 2), 16) / 255) ** 2.2);
+/** A colour of the map as light. */
+export const linear = (hex: string) =>
+  [1, 3, 5].map((k) => (Number.parseInt(hex.slice(k, k + 2), 16) / 255) ** 2.2);
 const steps = (name: string, colours: readonly (readonly [number, string])[]) =>
   `fn ${name}(value: f32) -> vec4f {
   var colour = vec4f(0.0);
@@ -32,7 +35,7 @@ const entry = (binding: number, what: Omit<GPUBindGroupLayoutEntry, 'binding' | 
 export async function createFieldRain(shared: WebGpuContext) {
   const { gpu } = shared.device,
     module = shared.device.createShader(
-      [skyWgsl, rainColoursWgsl, windColoursWgsl, fieldWgsl].join('\n'),
+      [skyWgsl, rainColoursWgsl, windColoursWgsl, fieldWgsl, wavesWgsl].join('\n'),
     ).gpu,
     // GPUBufferUsage values as numbers: the globals are not in this build's types.
     layout = gpu.createBindGroupLayout({
@@ -81,7 +84,7 @@ export async function createFieldRain(shared: WebGpuContext) {
       );
       close = !!rain.close;
       if (rain.close) {
-        near.prepare(rain.close, rain.frame, view);
+        near.prepare(rain.close, map.left, view);
       }
       if (bound?.sky !== rain.sky) {
         bound = {

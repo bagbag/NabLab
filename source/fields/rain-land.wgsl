@@ -66,7 +66,7 @@ fn rain_fall(@builtin(global_invocation_id) id: vec3u) {
     let far = dot(d, d);
     let ragged = 0.2 + 1.6 * rain_rough(1.9 * d + 30.0, seed);
     rain += shower.w * exp(-1.1 * far * far) * ragged;
-    hail += exp(-5.0 * far) * min(1.0, shower.w / 25.0) * sky.air.z;
+    hail += exp(-5.0 * far) * min(1.0, shower.w / 25.0) * sky.air.z * sky.showers[2u * k + 1u].y;
     cloud = max(cloud, exp(-0.62 * far) * (0.75 + 0.5 * ragged));
     wide = max(wide, exp(-0.62 * far) * smoothstep(20.0, 50.0, shower.z));
   }

@@ -141,6 +141,7 @@ import { beachDepthSites } from './beach-depth';
 import { createBlastListener } from './blast-charges';
 import { createBoomGauge, type BoomReading } from './boom-gauge';
 import type { BridgeCrossing } from './bridge-grid';
+import type { BuildingPicture } from './building-grid';
 import type { ChainReadout } from './chain-reaction';
 import type { CityPicture, CityStanding } from './city-grid';
 import { createCityRoom } from './city-room';
@@ -222,6 +223,7 @@ import {
   gridSolverReady,
 } from './grid-webgpu';
 import { createGroundEar } from './ground-ear';
+import type { HarbourReading } from './harbour-grid';
 import type { HeardAt } from './heard-share';
 import { createHouseGauge, type HouseReading } from './house-gauge';
 import { createMachStemFinder, type MachStem } from './mach-stem';
@@ -238,6 +240,7 @@ import { createPresentationReads } from './presentation-read';
 import { createPushGauge, type PushTrace } from './push-gauge';
 import { quakeSkinWords } from './quake-skin';
 import type { RadarReading } from './radar-grid';
+import type { StormReading } from './rain-storm';
 import { readWords } from './read-words';
 import type { SandReading } from './sand-grid';
 import {
@@ -638,10 +641,12 @@ export type FieldSubmittedView = Readonly<{
   fault?: FaultReading;
   /** How the machines and the person in the shown room fare. */
   machineRoom?: MachineRoomReading;
-  /** Whether the beam of the shown weather radar has turned at all, and the shower that is seen from near. */
-  rain?: Readonly<{ heard: boolean; close: boolean; inside?: ViewPoint }>;
-  /** The share of the shown house that still stands. */
-  buildingStanding?: number;
+  /** Whether the beam of the shown weather radar has turned at all, where rain is seen from near, and how its storm fares. */
+  rain?: Readonly<{ heard: boolean; close: boolean; inside?: ViewPoint; storm?: StormReading }>;
+  /** How one's own boat in the shown bay fares. */
+  harbour?: HarbourReading;
+  /** The share of the shown houses that still stands. */
+  buildingStanding?: Pick<BuildingPicture, 'place' | 'standing' | 'each'>;
   /** The wrecking ball or the stone in the sling, in metres on the street (model/city-block.ts). */
   cityBall?: CityPicture['ball'];
   /** The forces on the bodies in the shown wind tunnel. */
@@ -2844,6 +2849,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         'plates',
         'machine-room',
         'weather',
+        'harbour',
+        'storm-land',
       ].includes(gridObject.appearance ?? '') &&
       view.look.frame?.objects === 'skins' &&
       look.shading === 'shadingNone' &&
@@ -2875,6 +2882,17 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         )!,
       },
       avalanche = block?.avalanche && { ...block.avalanche, ...blockAxes! },
+      harbour = block?.harbour && {
+        ...block.harbour,
+        frame: spatialWorldFrames(current.document.root, drawnSpatialState(current.state)).get(
+          gridObject!.id,
+        )!,
+        grid: (gridObject as GridFieldObject).grid,
+        // The part of the wave that runs out comes after the wave itself.
+        word:
+          gridOutputLayout(current.document).offsets.get(gridObject!.id)! +
+          block.harbour.picture[0] * block.harbour.picture[1],
+      },
       sand = block?.sand && { ...block.sand, ...blockAxes!, shown: view.look.frame?.skinView },
       building = block?.building && {
         ...block.building,
@@ -3045,8 +3063,10 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         air = {
           ...pictured,
           time: grids.get(gridObject.id)?.since ?? 0,
-          x: [a, b, c, nx],
-          y: [d, e, f, ny],
+          // The picture of thunder counts in the bolts' marks, two to a cell.
+          ...(pictured.kind === 'thunder'
+            ? { x: [2 * a, 2 * b, 2 * c + 0.5, 2 * nx], y: [2 * d, 2 * e, 2 * f + 0.5, 2 * ny] }
+            : { x: [a, b, c, nx], y: [d, e, f, ny] }),
           words:
             pictured.kind === 'thunder' || pictured.kind === 'radar'
               ? [base + nx * ny, base]
@@ -3104,6 +3124,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       ...(avalanche && { avalanche }),
       ...(sand && { sand }),
       ...(rain && { rain }),
+      ...(harbour && { harbour }),
       ...(filings && { filings }),
       ...(air && { air }),
       ...(gridObject?.kind === 'grid' &&
@@ -4469,7 +4490,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
                   hearing: hearCity(current, grid, grids.get(grid.id)!, city, plan.request.camera),
                 }),
               ...(building && {
-                buildingStanding: building.standing,
+                buildingStanding: building,
                 hearing: hearBuilding(
                   building,
                   grids.get(grid!.id)!.since,
@@ -4514,11 +4535,13 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
                 },
               }),
               ...(machineRoom && { machineRoom: machineRoom.reading }),
+              ...(plan.request.harbour && { harbour: plan.request.harbour.reading }),
               ...(plan.request.rain && {
                 rain: {
                   heard: plan.request.rain.turns > 0,
                   close: !!plan.request.rain.close,
                   inside: plan.request.rain.inside,
+                  storm: plan.request.rain.storm?.reading,
                 },
               }),
               ...(wind && { wind }),

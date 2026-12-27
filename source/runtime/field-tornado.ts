@@ -7,7 +7,7 @@ import type { TornadoPicture } from './tornado-grid';
 import type { WebGpuContext } from './webgpu-context';
 
 /** Pixels across in which the cloud is followed; it is soft, so a larger picture only scales it up. */
-const followed = 1280;
+const followed = 960;
 const distances = 'r16float',
   depths = 'depth24plus',
   // Two triangles a card; the barn has 44 of them (`barn_vertex`).
@@ -36,6 +36,8 @@ export async function createFieldTornado(shared: WebGpuContext) {
       ],
     }),
     parts = gpu.createBindGroupLayout({ entries: [0, 1, 2, 3].map((binding) => texture(binding, '2d')) }),
+    // The cloud alone, for the land, which draws into the other two of `parts`.
+    cloud = gpu.createBindGroupLayout({ entries: [texture(0, '2d')] }),
     over = { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' } as const,
     pipeline = (
       vertex: string,
@@ -43,7 +45,9 @@ export async function createFieldTornado(shared: WebGpuContext) {
       how: 'whole' | 'march' | 'land' | 'solid' | 'soft' | 'shadow' = 'solid',
     ) =>
       gpu.createRenderPipelineAsync({
-        layout: gpu.createPipelineLayout({ bindGroupLayouts: how === 'whole' ? [scene, parts] : [scene] }),
+        layout: gpu.createPipelineLayout({
+          bindGroupLayouts: how === 'whole' ? [scene, parts] : how === 'land' ? [scene, cloud] : [scene],
+        }),
         vertex: { module, entryPoint: `${vertex}_vertex` },
         fragment: {
           module,
@@ -93,9 +97,13 @@ export async function createFieldTornado(shared: WebGpuContext) {
   let sizes = '',
     targets: GPUTexture[] = [],
     partsGroup: GPUBindGroup | undefined,
+    cloudGroup: GPUBindGroup | undefined,
     air: TornadoPicture['air'] | undefined,
     groups: readonly GPUBindGroup[] = [],
     seen = '',
+    /** What the cloud and the land were last drawn from, and at which scene time. */
+    drawn = '',
+    drawnAt = 0,
     standing = 0;
   shared.assertAlive();
   const groupsOf = (storm: TornadoPicture['air']) =>
@@ -135,9 +143,13 @@ export async function createFieldTornado(shared: WebGpuContext) {
       layout: parts,
       entries: targets.slice(0, 4).map((one, binding) => ({ binding, resource: one.createView() })),
     });
+    cloudGroup = gpu.createBindGroup({
+      layout: cloud,
+      entries: [{ binding: 0, resource: targets[0].createView() }],
+    });
   };
   return {
-    /** Draws the cloud and the land on their own; `draw` lays the one over the other. */
+    /** Draws the cloud and the land on their own, when they have changed; `draw` lays the one over the other. */
     prepare(
       encoder: GPUCommandEncoder,
       picture: TornadoPicture,
@@ -155,7 +167,26 @@ export async function createFieldTornado(shared: WebGpuContext) {
       if (air !== picture.air) {
         air = picture.air;
         groups = groupsOf(air);
+        drawn = '';
       }
+      // They stay until the storm, the eye or the raster changes, however often the screen draws. In a storm at rest only
+      // the rain and the leaves move, by the clock.
+      const now = [
+        air.changes,
+        ...eye,
+        ...ahead,
+        ...right,
+        ...up,
+        pixel,
+        width,
+        height,
+        ...(picture.rough ?? []),
+      ].join();
+      if (now === drawn && !(picture.still && Math.abs(picture.time - drawnAt) > 0.015)) {
+        return;
+      }
+      drawn = now;
+      drawnAt = picture.time;
       if (seen !== from) {
         seen = from;
         // Cards with soft edges lie over what is behind them, and all of them over the shadows.
@@ -202,6 +233,7 @@ export async function createFieldTornado(shared: WebGpuContext) {
         pass.setBindGroup(0, groups[group]);
         pass.draw(count, instances, 0, start);
       };
+      pass.setBindGroup(1, cloudGroup!);
       cards(land, 0, 3);
       cards(barn, 0, card * barnCards);
       cards(piece, 1, card, picture.air.count);

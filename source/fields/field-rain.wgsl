@@ -1,7 +1,5 @@
 // A land in evening light with rain over it, seen from above, the weather radar's beam in it, and beside it the map that the
-// radar draws from its echoes alone. After rain.wgsl and the map's colours (runtime/field-rain.ts).
-// The waves are shown some 6000 times slower than they are: a pulse needs 0.2 ms to the far edge. How far one is, what is
-// left of it there and what comes back when are taken from the beam's own sum (`path`, `echo`).
+// radar draws from its echoes alone. After rain.wgsl and the map's colours (runtime/field-rain.ts), before rain-waves.wgsl.
 
 struct View {
   // The radar and the middle of its map in pixels.
@@ -18,11 +16,6 @@ struct View {
 @group(0) @binding(4) var land: texture_2d<f32>;
 @group(0) @binding(5) var rain: texture_2d<f32>;
 @group(0) @binding(6) var smooth_: sampler;
-
-const OUT = vec3f(0.24, 0.56, 1.0);
-const BACK = vec3f(1.0, 0.46, 0.1);
-// Kilometres a second that a pulse goes in the picture.
-const PACE = 52.0;
 
 @vertex
 fn rain_vertex(@builtin(vertex_index) k: u32) -> @builtin(position) vec4f {
@@ -111,36 +104,6 @@ fn weather(p: vec2f, dry: vec3f, pixel: f32) -> vec3f {
   return mix(colour, cloud, (0.93 - 0.2 * sheet) * thick);
 }
 
-// Pulses that run out along the beam, and what comes back of each on the way to the antenna.
-fn waves(p: vec2f) -> vec3f {
-  let far = length(p);
-  if (far > REACH) { return vec3f(0.0); }
-  let turn = fract(atan2(p.x, -p.y) / TAU + 1.0);
-  var light = vec3f(0.0);
-  for (var k = 0; k < 8; k++) {
-    let pulse = sky.pulses[k];
-    if (pulse.y < 0.0) { continue; }
-    let gone = PACE * pulse.y;
-    if (gone > 2.0 * REACH + 4.0) { continue; }
-    let aside = abs(fract(turn - pulse.x + 0.5) - 0.5) * TAU * far;
-    let wide = 0.9 + 0.026 * far;
-    let on = exp(-aside * aside / (wide * wide));
-    if (on < 0.01) { continue; }
-    let ray = i32(pulse.x * f32(RAYS)) % RAYS;
-    let to = (far - gone) / 2.4;
-    let there = path[ray * GATES + min(GATES - 1, i32(far / GATE))].x;
-    light += OUT * on * there * 1.15 * exp(-to * to) * (0.6 + 0.4 * cos(TAU * (far - gone) / 1.9));
-    // Heard later from farther: here now is what a gate threw back when the pulse was there.
-    let from_ = 0.5 * (far + gone);
-    if (far < gone && from_ < REACH) {
-      let heard = echo[ray * GATES + i32(from_ / GATE)].x;
-      let loud = clamp((10.0 * log2(max(heard, 1.0)) * 0.30103 - 8.0) / 42.0, 0.0, 1.0);
-      light += BACK * on * 1.6 * loud * (0.6 + 0.4 * cos(TAU * (far + gone) / 1.9));
-    }
-  }
-  return light;
-}
-
 fn ring(far: f32, at: f32, pixel: f32) -> f32 {
   return clamp(1.2 - abs(far - at) / pixel, 0.0, 1.0);
 }
@@ -195,7 +158,7 @@ fn rain_fragment(@builtin(position) at: vec4f) -> @location(0) vec4f {
     let turn = fract(atan2(p.x, -p.y) / TAU + 1.0);
     colour += vec3f(0.035, 0.07, 0.11) * exp(-behind(turn) * 40.0);
   }
-  let shine = waves(p);
+  let shine = rain_waves(p);
   colour = colour * (1.0 - 0.6 * clamp(max(shine.x, shine.z), 0.0, 1.0)) + shine;
   // The antenna.
   let dish = far * view.scale.x / css;

@@ -49,7 +49,7 @@ test('a cliff echoes as a mirror would, on time, and the open sky keeps still', 
     grid = Object.getPrototypeOf(await createGridAdapter(context!, node, 0)) as GridAdapter;
     const [nx, ny] = grid.nodes,
       band = grid.band,
-      target = device.createBuffer({ size: 7 * (nx - 2 * band) * (ny - 2 * band) * 4, usage: ['storage'] });
+      target = device.createBuffer({ size: 13 * (nx - 2 * band) * (ny - 2 * band) * 4, usage: ['storage'] });
     grid.advance(0, target.gpu, 0);
     const land = Float32Array.from({ length: nx * ny }, (_, k) => {
       const i = k % nx,
@@ -118,7 +118,7 @@ test('the air takes no slices before a strike and rests again long after it', as
     node = { ...scene, grid: { ...scene.grid, size: 200, inputs: {} } };
   grid = Object.getPrototypeOf(await createGridAdapter(context, node, 0)) as GridAdapter;
   const [nx, ny] = grid.nodes,
-    target = context.device.createBuffer({ size: 7 * nx * ny * 4, usage: ['storage'] }),
+    target = context.device.createBuffer({ size: 13 * nx * ny * 4, usage: ['storage'] }),
     start = grid.time,
     run = (seconds: number) => {
       for (let k = 0; k < 10 * seconds; k++) {

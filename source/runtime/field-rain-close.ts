@@ -2,7 +2,7 @@ import nearWgsl from '../fields/field-rain-near.wgsl?raw';
 import { closeWindow } from '../model/rain-close';
 import type { ViewTransform } from '../model/view-transform';
 import { composeSceneFormat } from './field-compose';
-import { rainColoursWgsl, type FieldRain } from './field-rain';
+import { rainColoursWgsl } from './field-rain';
 import { nearConstantsWgsl, type RainClosePicture } from './rain-close';
 import type { WebGpuContext } from './webgpu-context';
 
@@ -34,10 +34,11 @@ export async function createFieldRainClose(shared: WebGpuContext) {
     groups = new WeakMap<GPUBuffer, GPUBindGroup>();
   let group: GPUBindGroup;
   return {
-    prepare(close: RainClosePicture, frame: FieldRain['frame'], view: ViewTransform) {
+    /** Left of `right`, in CSS pixels, there is room for it. */
+    prepare(close: RainClosePicture, right: number, view: ViewTransform) {
       const { width, height, cssWidth } = view.raster,
         dense = width / cssWidth,
-        window = closeWindow(view, frame);
+        window = closeWindow(view, right);
       gpu.queue.writeBuffer(
         params,
         0,

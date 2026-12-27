@@ -68,6 +68,7 @@ import {
   type FieldGpuRootSpan,
 } from './field-gpu-layout';
 import { fieldGpuSamplingWgsl, prepareFieldGpuSampling } from './field-gpu-sampling';
+import { createFieldHarbour, type FieldHarbour } from './field-harbour';
 import { createFieldHeatPump, type FieldHeatPump } from './field-heat-pump';
 import { createFieldLight, type FieldLight, type LightPicture } from './field-light';
 import { createFieldMachineRoom, type FieldMachineRoom } from './field-machine-room';
@@ -84,6 +85,7 @@ import { createFieldRain, type FieldRain } from './field-rain';
 import { createFieldRays, type LightRays } from './field-rays';
 import { createFieldSand, type FieldSand } from './field-sand';
 import type { FieldSurfaceId } from './field-session';
+import { createFieldStorm } from './field-storm';
 import { createFieldStrings, type FieldStrings } from './field-strings';
 import { createFieldTilt, reliefFormat } from './field-tilt';
 import { createFieldTornado } from './field-tornado';
@@ -200,6 +202,8 @@ export type FieldViewRequest = Readonly<{
   avalanche?: FieldAvalanche;
   /** A land under rain and the map of its radar, drawn over the whole view. */
   rain?: FieldRain;
+  /** A bay in fog with the glow of a radar's echoes, drawn over the whole view. */
+  harbour?: FieldHarbour;
   /** The shown grid as a magnet table with its filings. */
   filings?: FieldFilings;
   /** The arrows read a magnetic potential: they show the field, not the slope. */
@@ -1458,9 +1462,11 @@ export async function createFieldWebGpuView(
     tornadoArt?.dispose();
     treeArt?.dispose();
     stringsArt?.dispose();
+    harbourArt?.dispose();
     sandArt?.dispose();
     avalancheArt?.dispose();
     rainArt?.dispose();
+    stormArt?.dispose();
     filingsArt?.dispose();
     airArt.forEach((art) => art.dispose());
     chainArt?.dispose();
@@ -1596,6 +1602,8 @@ export async function createFieldWebGpuView(
   let heatPumpArt: Awaited<ReturnType<typeof createFieldHeatPump>> | undefined;
   let rainArt: Awaited<ReturnType<typeof createFieldRain>> | undefined;
   let avalancheArt: Awaited<ReturnType<typeof createFieldAvalanche>> | undefined;
+  let harbourArt: Awaited<ReturnType<typeof createFieldHarbour>> | undefined;
+  let stormArt: Awaited<ReturnType<typeof createFieldStorm>> | undefined;
   let sandArt: Awaited<ReturnType<typeof createFieldSand>> | undefined;
   let vesselArt: Awaited<ReturnType<typeof createFieldVessel>> | undefined;
   let pistonArt: Awaited<ReturnType<typeof createFieldPiston>> | undefined;
@@ -1916,8 +1924,10 @@ export async function createFieldWebGpuView(
           machineRoomArt = await createFieldMachineRoom(shared);
           counters.compileCount++;
         }
-        if (request.building && !buildingArt) {
-          buildingArt = await createFieldBuilding(shared);
+        if (request.building && buildingArt?.place !== request.building.place) {
+          const old = buildingArt;
+          buildingArt = await createFieldBuilding(shared, request.building.place);
+          shared.deferCleanup(() => old?.dispose());
           counters.compileCount++;
         }
         if (request.towers && !towersArt) {
@@ -1940,12 +1950,20 @@ export async function createFieldWebGpuView(
           heatPumpArt = await createFieldHeatPump(shared);
           counters.compileCount++;
         }
-        if (request.rain && !rainArt) {
+        if (request.rain && !request.rain.storm && !rainArt) {
           rainArt = await createFieldRain(shared);
           counters.compileCount++;
         }
         if (request.avalanche && !avalancheArt) {
           avalancheArt = await createFieldAvalanche(shared);
+          counters.compileCount++;
+        }
+        if (request.harbour && !harbourArt) {
+          harbourArt = await createFieldHarbour(shared);
+          counters.compileCount++;
+        }
+        if (request.rain?.storm && !stormArt) {
+          stormArt = await createFieldStorm(shared);
           counters.compileCount++;
         }
         if (request.sand && !sandArt) {
@@ -2406,7 +2424,14 @@ export async function createFieldWebGpuView(
         if (request.heatPump) {
           heatPumpArt!.prepare(request.heatPump, createViewTransform(request.camera, request.raster));
         }
-        if (request.rain) {
+        if (request.rain?.storm) {
+          stormArt!.prepare(
+            encoder,
+            request.rain,
+            request.rain.storm,
+            createViewTransform(request.camera, request.raster),
+          );
+        } else if (request.rain) {
           rainArt!.prepare(request.rain, createViewTransform(request.camera, request.raster));
         }
         if (request.avalanche) {
@@ -2444,6 +2469,14 @@ export async function createFieldWebGpuView(
             request.simulationTime ?? 0,
             request.simulationEpoch ?? 0,
             () => shared.profiling.timestampWrites(encoder, `view.filings.${surface}`),
+          );
+        }
+        if (request.harbour) {
+          harbourArt!.prepare(
+            encoder,
+            request.harbour,
+            analytic.gridOutputs!,
+            createViewTransform(request.camera, request.raster),
           );
         }
         if (request.chain) {
@@ -2533,10 +2566,14 @@ export async function createFieldWebGpuView(
           stringsArt!.draw(art);
         } else if (request.heatPump) {
           heatPumpArt!.draw(art);
+        } else if (request.rain?.storm) {
+          stormArt!.draw(art);
         } else if (request.rain) {
           rainArt!.draw(art);
         } else if (request.avalanche) {
           avalancheArt!.draw(art);
+        } else if (request.harbour) {
+          harbourArt!.draw(art);
         } else if (request.sand) {
           sandArt!.draw(art);
         } else if (request.filings) {

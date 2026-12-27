@@ -255,6 +255,7 @@ export async function createTornadoAir(context: WebGpuContext, onMeasure: (measu
   }
   let now = 0,
     fills = 0,
+    changes = 0,
     waits = false,
     disposed = false;
   const run = (
@@ -350,9 +351,14 @@ export async function createTornadoAir(context: WebGpuContext, onMeasure: (measu
     flights,
     pieces,
     count: land.length,
+    /** Grows whenever what the picture reads was worked out again. */
+    get changes() {
+      return changes;
+    },
     /** The land as it was, under air that turns slowly. */
     fill(spin: number) {
       fills++;
+      changes++;
       now = 0;
       gpu.queue.writeBuffer(states[0], 0, turningAir(spin));
       const encoder = gpu.createCommandEncoder();
@@ -367,6 +373,7 @@ export async function createTornadoAir(context: WebGpuContext, onMeasure: (measu
     },
     /** Steps, and then what the picture reads. */
     run(steps: readonly StormStep[]) {
+      changes++;
       steps.forEach((one, k) => {
         const time = one.step * tornadoScale.step,
           relative = (at: readonly [number, number] | undefined, x: number, y: number) =>

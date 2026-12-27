@@ -1,16 +1,16 @@
-// The house, its furniture and the land round it as they stand still: a picture that is worked out once a season and kept
+// The test house, its room and the land round it as they stand still: a picture that is worked out once a season and kept
 // (runtime/field-machine-room.ts). A ray goes from the eye through the cut plane, z = 0, which the room's section lies in.
 // Metres from the room's lower left-hand corner; z runs into the picture. Colours are linear light. SUMMER is a const before it.
 
 const PI = 3.14159265;
 const DEEP = 4.0;
-const EYE = vec3f(2.35, 1.72, -9.0);
 const WALL = 0.32;
 const ROOF = 0.34;
 const GROUND = -0.2;
-/** The opal globe over the table, the room's one light. */
-const LAMP = vec3f(1.86, 2.3, 1.25);
-const GLOBE = 0.15;
+/** The luminaire under the ceiling, the room's one light: its middle, half its size, and how soft its shadows are. */
+const LAMP = vec3f(2.9, 2.74, 1.5);
+const LAMP_HALF = vec3f(0.62, 0.028, 0.11);
+const SOFT = 0.17;
 /** Along the right-hand wall: where the window begins and ends. */
 const PANE = vec2f(0.7, 3.5);
 /** Where the machines stand: the middle of the one in the garden and of the one on the roof, and half their sizes. */
@@ -20,34 +20,23 @@ const TOP = vec3f(1.0, 3.83, 0.6);
 const TOP_HALF = vec3f(0.44, 0.29, 0.16);
 /** The way to the evening sun in summer, which shines in through the window. */
 const SUN = vec3f(0.875, 0.39, 0.287);
-const STANDS = vec3f(PERSON, 0.0, 1.35);
+/** Where the figure stands, and the mast beside it. */
+const STANDS = vec3f(PERSON - 0.22, 0.0, 1.35);
 
-const WOOD = 1.0;
+const TILES = 1.0;
 const SOFA = 2.0;
-const PILLOW = 3.0;
-const RUG = 4.0;
-const TABLE = 5.0;
-const WAX = 6.0;
-const CHINA = 7.0;
-const POT = 8.0;
-const LEAF = 9.0;
-const CASE = 10.0;
-const SHELF = 11.0;
-const SKIN = 12.0;
-const WOOL = 13.0;
-const TROUSERS = 14.0;
-const HAIR = 15.0;
-const CLOTH = 16.0;
-const BRASS = 17.0;
-const CAT = 18.0;
-const BLANKET = 19.0;
-const DARK = 20.0;
-const BOOK = 21.0;
-const PLASTER = 22.0;
-const CEILING = 23.0;
-const GRILLE = 24.0;
-const SNOW = 25.0;
-const OPAL = 26.0;
+const TABLE = 3.0;
+const CASE = 4.0;
+const RACK = 5.0;
+const FIGURE = 6.0;
+const STEEL = 7.0;
+const DARK = 8.0;
+const PLASTER = 9.0;
+const CEILING = 10.0;
+const GRILLE = 11.0;
+const SNOW = 12.0;
+const OPAL = 13.0;
+const PAD = 14.0;
 
 fn chance(p: vec2i, seed: u32) -> f32 {
   var h = (bitcast<u32>(p.x) * 0x8da6b343u) ^ (bitcast<u32>(p.y) * 0xd8163841u) ^ (seed * 0xcb1ab31fu);
@@ -119,12 +108,7 @@ fn sofa(p: vec3f, best: vec2f) -> vec2f {
   b = nearer(b, block(side - vec3f(0.0, 0.46, -0.06), vec3f(0.5, 0.085, 0.4), 0.06), SOFA);
   b = nearer(b, block(leaningBack(side) - vec3f(0.0, 0.7, 0.3), vec3f(0.5, 0.24, 0.1), 0.09), SOFA);
   b = nearer(b, block(vec3f(abs(q.x) - 1.09, q.y - 0.37, q.z), vec3f(0.095, 0.24, 0.45), 0.07), SOFA);
-  b = nearer(b, stick(vec3f(abs(q.x) - 1.0, q.y, abs(q.z) - 0.36), vec3f(0.0, 0.0, 0.0), vec3f(-0.03, 0.16, 0.0), 0.014, 0.02), TABLE);
-  b = nearer(b, block(leaning(turned(q - vec3f(-0.72, 0.69, 0.02), 0.25), 0.25), vec3f(0.2, 0.19, 0.055), 0.07), PILLOW);
-  b = nearer(b, block(leaning(turned(q - vec3f(0.33, 0.68, 0.06), -0.2), -0.3), vec3f(0.18, 0.17, 0.05), 0.065), WOOL);
-  // A blanket over the arm, in soft folds.
-  let fold = 0.008 * sin(38.0 * q.z) + 0.006 * sin(17.0 * q.z + 2.0);
-  b = nearer(b, 0.7 * block(vec3f(q.x - 1.09, q.y - 0.4, q.z + 0.1), vec3f(0.11 + fold, 0.226 + 0.5 * fold, 0.2), 0.07), BLANKET);
+  b = nearer(b, stick(vec3f(abs(q.x) - 1.0, q.y, abs(q.z) - 0.36), vec3f(0.0, 0.0, 0.0), vec3f(-0.03, 0.16, 0.0), 0.014, 0.02), STEEL);
   return b;
 }
 fn leaningBack(p: vec3f) -> vec3f {
@@ -134,146 +118,96 @@ fn leaningBack(p: vec3f) -> vec3f {
   return vec3f(p.x, 0.5 + c * q.y + s * q.z, 0.3 + c * q.z - s * q.y);
 }
 
+/** A low table with the logger that reads the sensors. */
 fn table(p: vec3f, best: vec2f) -> vec2f {
   let q = p - TABLE_AT;
-  let whole = drum(q - vec3f(0.0, 0.3, 0.0), 0.5, 0.34, 0.0);
+  let whole = block(q - vec3f(0.0, 0.3, 0.0), vec3f(0.6, 0.32, 0.36), 0.0);
   if (whole > min(best.x, 0.2)) { return vec2f(min(best.x, max(whole, 0.15)), best.y); }
   var b = best;
-  b = nearer(b, drum(q - vec3f(0.0, 0.4, 0.0), 0.44, 0.018, 0.012), TABLE);
-  for (var k = 0; k < 3; k++) {
-    let a = 0.5 + 2.0944 * f32(k);
-    let out = vec3f(cos(a), 0.0, sin(a));
-    b = nearer(b, stick(q, 0.36 * out, 0.22 * out + vec3f(0.0, 0.39, 0.0), 0.012, 0.019), TABLE);
-  }
-  b = nearer(b, drum(q - vec3f(-0.17, 0.422, -0.02), 0.075, 0.006, 0.004), BRASS);
-  b = nearer(b, drum(q - vec3f(-0.17, 0.485, -0.02), 0.032, 0.06, 0.006), WAX);
-  let cup = q - vec3f(0.16, 0.475, -0.12);
-  let round = drum(cup, 0.042, 0.047, 0.008);
-  b = nearer(b, max(round, -drum(cup - vec3f(0.0, 0.03, 0.0), 0.036, 0.05, 0.004)), CHINA);
-  let ear = vec2f(length(cup.xy - vec2f(0.05, 0.0)) - 0.026, cup.z);
-  b = nearer(b, length(ear) - 0.006, CHINA);
-  b = nearer(b, block(turned(q - vec3f(0.02, 0.432, 0.2), 0.4), vec3f(0.13, 0.013, 0.09), 0.003), BOOK);
+  b = nearer(b, block(q - vec3f(0.0, 0.4, 0.0), vec3f(0.55, 0.014, 0.3), 0.006), TABLE);
+  b = nearer(b, block(vec3f(abs(q.x) - 0.5, q.y - 0.195, abs(q.z) - 0.25), vec3f(0.014, 0.195, 0.014), 0.003), STEEL);
+  b = nearer(b, block(q - vec3f(0.0, 0.46, 0.02), vec3f(0.17, 0.045, 0.12), 0.008), CASE);
+  b = nearer(b, block(q - vec3f(-0.05, 0.462, -0.1), vec3f(0.08, 0.026, 0.003), 0.001), DARK);
   return b;
 }
 
-fn plant(p: vec3f, best: vec2f) -> vec2f {
-  let q = p - vec3f(0.62, 0.0, 3.3);
-  let whole = drum(q - vec3f(0.0, 0.85, 0.0), 0.55, 0.88, 0.0);
-  if (whole > min(best.x, 0.2)) { return vec2f(min(best.x, max(whole, 0.15)), best.y); }
-  var b = best;
-  let r = 0.15 + 0.12 * (q.y - 0.2);
-  b = nearer(b, 0.9 * drum(q - vec3f(0.0, 0.19, 0.0), r, 0.19, 0.015), POT);
-  b = nearer(b, stick(q, vec3f(0.0, 0.3, 0.0), vec3f(0.05, 1.25, 0.02), 0.014, 0.008), TABLE);
-  for (var k = 0; k < 15; k++) {
-    let up = f32(k) / 14.0;
-    let a = 2.4 * f32(k) + 0.6;
-    let reach = 0.33 - 0.14 * up;
-    let base = vec3f(0.05 * up, 0.55 + 0.75 * up, 0.0);
-    let out = vec3f(cos(a), 0.45 + 0.7 * up, sin(a));
-    var l = turned(q - base - reach * vec3f(out.x, out.y * 0.8, out.z), a);
-    l = leaning(l, 0.35 + 0.5 * up);
-    let bend = l.y + 1.6 * l.x * l.x;
-    // A thin plate: the distance to an egg so flat is too rough for its shadow.
-      let rim = (length(l.xz / vec2f(0.17, 0.085)) - 1.0) * 0.085;
-      let plate = vec2f(rim + 0.004, abs(bend) - 0.001);
-      b = nearer(b, 0.7 * (length(max(plate, vec2f(0.0))) + min(max(plate.x, plate.y), 0.0) - 0.004), LEAF);
-    b = nearer(b, stick(q, base, base + reach * 0.7 * vec3f(out.x, out.y * 0.8, out.z), 0.006, 0.004), LEAF);
-  }
-  return b;
-}
-
-/** Someone who stands there with a mug and looks towards the window. */
-fn person(p: vec3f, best: vec2f) -> vec2f {
-  let whole = block(p - STANDS - vec3f(0.05, 0.87, 0.0), vec3f(0.36, 0.89, 0.34), 0.1);
+/** A thermal manikin: its shape is only drawn, the air is read beside it. */
+fn figure(p: vec3f, best: vec2f) -> vec2f {
+  let whole = block(p - STANDS - vec3f(0.0, 0.87, 0.0), vec3f(0.34, 0.89, 0.34), 0.1);
   if (whole > min(best.x, 0.25)) { return vec2f(min(best.x, max(whole, 0.2)), best.y); }
   let q = turned(p - STANDS, -0.62);
-  var b = best;
-  // Warm socks, trousers, a thick pullover.
   let side = vec3f(q.x, q.y, abs(q.z) - 0.085);
-  let front = select(0.0, 0.05, q.z < 0.0);
-  let foot = melt(egg(side - vec3f(0.055 + front, 0.045, 0.012), vec3f(0.125, 0.045, 0.045)), stick(side, vec3f(-0.01 + front, 0.05, 0.0), vec3f(front, 0.16, 0.0), 0.04, 0.043), 0.04);
-  b = nearer(b, foot, WOOL + 0.5);
-  var legs = stick(side, vec3f(front, 0.13, 0.0), vec3f(0.035 + 0.6 * front, 0.49, 0.0), 0.05, 0.062);
-  legs = melt(legs, stick(side, vec3f(0.035 + 0.6 * front, 0.49, 0.0), vec3f(0.0, 0.9, 0.0), 0.062, 0.087), 0.05);
-  legs = melt(legs, egg(q - vec3f(-0.02, 0.93, 0.0), vec3f(0.115, 0.12, 0.165)), 0.05);
-  b = nearer(b, 0.9 * legs, TROUSERS);
-  var top = egg(q - vec3f(0.0, 1.24, 0.0), vec3f(0.118, 0.27, 0.175));
-  top = melt(top, egg(q - vec3f(0.005, 0.99, 0.0), vec3f(0.128, 0.09, 0.172)), 0.08);
-  top = melt(top, stick(vec3f(q.x, q.y, abs(q.z)), vec3f(-0.005, 1.425, 0.0), vec3f(-0.005, 1.385, 0.155), 0.06, 0.062), 0.07);
-  let knits = 0.0025 * sin(230.0 * q.y);
-  let elbow = vec3f(0.05, 1.1, 0.225);
-  let hand = vec3f(0.25, 1.2, 0.05);
-  var arm = stick(vec3f(q.x, q.y, abs(q.z)), vec3f(-0.005, 1.385, 0.17), elbow, 0.057, 0.05);
-  arm = melt(arm, stick(vec3f(q.x, q.y, abs(q.z)), elbow, mix(elbow, hand, 0.82), 0.05, 0.041), 0.03);
-  top = melt(top, arm, 0.035);
-  top = melt(top, stick(q, vec3f(0.0, 1.44, 0.0), vec3f(0.012, 1.485, 0.0), 0.062, 0.056), 0.03);
-  b = nearer(b, 0.85 * (top + knits), WOOL);
-  b = nearer(b, egg(vec3f(q.x, q.y, abs(q.z)) - hand - vec3f(0.012, 0.0, 0.0), vec3f(0.045, 0.05, 0.03)), SKIN);
-  let mug = drum(q - vec3f(0.285, 1.215, 0.0), 0.041, 0.048, 0.008);
-  b = nearer(b, max(mug, -drum(q - vec3f(0.285, 1.25, 0.0), 0.034, 0.05, 0.004)), CHINA + 0.5);
-  var head = stick(q, vec3f(0.005, 1.45, 0.0), vec3f(0.02, 1.56, 0.0), 0.046, 0.044);
-  head = melt(head, egg(q - vec3f(0.026, 1.63, 0.0), vec3f(0.086, 0.112, 0.076)), 0.03);
-  head = melt(head, egg(q - vec3f(0.105, 1.615, 0.0), vec3f(0.022, 0.02, 0.012)), 0.02);
-  head = melt(head, egg(q - vec3f(0.066, 1.56, 0.0), vec3f(0.032, 0.026, 0.034)), 0.03);
-  b = nearer(b, 0.9 * head, SKIN);
-  let cap = max(egg(q - vec3f(0.006, 1.65, 0.0), vec3f(0.106, 0.112, 0.093)), 0.75 * (q.x - 0.045) + 0.6 * (1.66 - q.y));
-  var hair = melt(cap, egg(q - vec3f(-0.085, 1.715, 0.0), vec3f(0.052, 0.05, 0.05)), 0.02);
-  hair = min(hair, max(egg(q - vec3f(-0.02, 1.61, 0.0), vec3f(0.085, 0.1, 0.09)), q.x - 0.018));
-  b = nearer(b, 0.85 * hair, HAIR);
+  var body = melt(egg(side - vec3f(0.055, 0.045, 0.012), vec3f(0.125, 0.045, 0.045)), stick(side, vec3f(-0.01, 0.05, 0.0), vec3f(0.0, 0.16, 0.0), 0.04, 0.043), 0.04);
+  body = min(body, stick(side, vec3f(0.0, 0.13, 0.0), vec3f(0.025, 0.49, 0.0), 0.045, 0.056));
+  body = melt(body, stick(side, vec3f(0.025, 0.49, 0.0), vec3f(0.0, 0.9, 0.0), 0.056, 0.082), 0.05);
+  body = melt(body, egg(q - vec3f(-0.01, 0.93, 0.0), vec3f(0.11, 0.12, 0.16)), 0.05);
+  body = melt(body, egg(q - vec3f(0.0, 1.24, 0.0), vec3f(0.112, 0.27, 0.17)), 0.06);
+  body = melt(body, stick(vec3f(q.x, q.y, abs(q.z)), vec3f(-0.005, 1.425, 0.0), vec3f(-0.005, 1.385, 0.155), 0.055, 0.056), 0.07);
+  let elbow = vec3f(-0.02, 1.1, 0.235);
+  var arm = stick(vec3f(q.x, q.y, abs(q.z)), vec3f(-0.005, 1.385, 0.17), elbow, 0.05, 0.042);
+  arm = melt(arm, stick(vec3f(q.x, q.y, abs(q.z)), elbow, vec3f(0.05, 0.86, 0.245), 0.042, 0.03), 0.02);
+  arm = melt(arm, egg(vec3f(q.x, q.y, abs(q.z)) - vec3f(0.062, 0.79, 0.24), vec3f(0.036, 0.085, 0.022)), 0.03);
+  body = melt(body, arm, 0.02);
+  body = melt(body, stick(q, vec3f(0.0, 1.42, 0.0), vec3f(0.015, 1.56, 0.0), 0.054, 0.047), 0.03);
+  body = melt(body, egg(q - vec3f(0.02, 1.64, 0.0), vec3f(0.095, 0.115, 0.078)), 0.03);
+  body = melt(body, egg(q - vec3f(0.066, 1.57, 0.0), vec3f(0.03, 0.03, 0.036)), 0.03);
+  return nearer(best, 0.88 * body, FIGURE);
+}
+/** Air probes at the ankles' and the head's height, and between them a black globe that feels air and walls alike (ISO 7726). */
+fn mast(p: vec3f, best: vec2f) -> vec2f {
+  let q = p - AT_MAST;
+  let whole = block(q - vec3f(0.0, 0.9, 0.0), vec3f(0.22, 0.92, 0.22), 0.0);
+  if (whole > min(best.x, 0.2)) { return vec2f(min(best.x, max(whole, 0.15)), best.y); }
+  var b = best;
+  b = nearer(b, stick(q, vec3f(0.0, 0.06, 0.0), vec3f(0.0, 1.76, 0.0), 0.011, 0.009), STEEL);
+  for (var k = 0; k < 3; k++) {
+    let a = 0.6 + 2.0944 * f32(k);
+    b = nearer(b, stick(q, vec3f(0.0, 0.16, 0.0), vec3f(0.19 * cos(a), 0.012, 0.19 * sin(a)), 0.009, 0.009), STEEL);
+  }
+  for (var k = 0; k < 2; k++) {
+    let at = vec3f(-0.1, select(0.1, 1.7, k == 1), 0.0);
+    b = nearer(b, stick(q, at, vec3f(0.0, at.y, 0.0), 0.006, 0.006), STEEL);
+    b = nearer(b, drum(q - at, 0.024, 0.034, 0.006), PAD);
+  }
+  b = nearer(b, length(q - vec3f(0.0, 1.1, 0.0)) - 0.075, DARK);
   return b;
 }
-
-fn cat(p: vec3f, best: vec2f) -> vec2f {
-  let q = turned(p - vec3f(2.72, 0.012, 1.95), 0.25);
-  let whole = length(q) - 0.4;
-  if (whole > min(best.x, 0.2)) { return vec2f(min(best.x, max(whole, 0.15)), best.y); }
-  // It lies on its belly, the head up and turned to the eye.
-  var body = egg(q - vec3f(0.03, 0.082, 0.0), vec3f(0.19, 0.085, 0.1));
-  body = melt(body, egg(q - vec3f(0.12, 0.09, -0.01), vec3f(0.105, 0.092, 0.105)), 0.04);
-  body = melt(body, egg(q - vec3f(-0.13, 0.1, -0.02), vec3f(0.07, 0.085, 0.07)), 0.05);
-  let h = turned(q - vec3f(-0.19, 0.178, -0.045), 0.55);
-  body = melt(body, egg(h, vec3f(0.062, 0.053, 0.058)), 0.025);
-  body = melt(body, egg(h - vec3f(0.0, -0.016, -0.045), vec3f(0.028, 0.021, 0.025)), 0.015);
-  body = min(body, stick(vec3f(abs(h.x) - 0.036, h.y - 0.036, h.z), vec3f(0.0), vec3f(0.008, 0.036, 0.0), 0.02, 0.003));
-  body = melt(body, stick(vec3f(q.x, q.y, abs(q.z + 0.01) - 0.045), vec3f(-0.14, 0.025, 0.0), vec3f(-0.255, 0.02, 0.0), 0.024, 0.02), 0.02);
-  body = melt(body, stick(q, vec3f(0.21, 0.035, 0.0), vec3f(0.13, 0.022, -0.13), 0.02, 0.02), 0.02);
-  body = min(body, stick(q, vec3f(0.13, 0.022, -0.13), vec3f(-0.02, 0.02, -0.14), 0.02, 0.013));
-  return nearer(best, 0.85 * body, CAT);
+/** Flat sensors on the floor, the outer wall and the glass, with their cables to the rack. */
+fn pads(p: vec3f, best: vec2f) -> vec2f {
+  var b = best;
+  b = nearer(b, drum(p - AT_FLOOR - vec3f(0.0, 0.006, 0.0), 0.05, 0.006, 0.003), PAD);
+  b = nearer(b, stick(p, AT_FLOOR, vec3f(4.75, 0.005, 3.7), 0.006, 0.006), DARK);
+  b = nearer(b, block(p - AT_WALL, vec3f(0.01, 0.05, 0.05), 0.004), PAD);
+  b = nearer(b, stick(p, AT_WALL, vec3f(0.006, 0.01, AT_WALL.z), 0.006, 0.006), DARK);
+  b = nearer(b, block(p - AT_GLASS, vec3f(0.01, 0.045, 0.045), 0.004), PAD);
+  b = nearer(b, stick(p, AT_GLASS, vec3f(WIDE - 0.006, 0.01, AT_GLASS.z), 0.006, 0.006), DARK);
+  return b;
 }
 
 fn hung(p: vec3f, best: vec2f) -> vec2f {
   var b = best;
-  // The wall unit with its flap open, and what the globe hangs from.
+  // The wall unit with its flap open, and what the luminaire hangs from.
   b = nearer(b, block(p - vec3f(0.112, 2.535, UNIT_AT), vec3f(0.112, 0.15, 0.46), 0.045), CASE);
   b = nearer(b, block(leaning(p - vec3f(0.245, 2.352, UNIT_AT), 0.75), vec3f(0.05, 0.005, 0.42), 0.004), CASE);
-  b = nearer(b, stick(p, LAMP + vec3f(0.0, GLOBE, 0.0), vec3f(LAMP.x, HIGH, LAMP.z), 0.004, 0.004), DARK);
-  b = nearer(b, drum(p - LAMP - vec3f(0.0, GLOBE, 0.0), 0.035, 0.022, 0.006), BRASS);
-  b = nearer(b, drum(p - vec3f(LAMP.x, HIGH, LAMP.z), 0.05, 0.02, 0.01), BRASS);
-  // The rail and the far curtain; the near one moves (field-machine-room.wgsl).
-  b = nearer(b, stick(p, vec3f(WIDE - 0.09, 2.4, 0.1), vec3f(WIDE - 0.09, 2.4, DEEP - 0.12), 0.011, 0.011), BRASS);
-  let far = vec3f(p.x - WIDE + 0.1 + 0.028 * sin(52.0 * p.z), p.y - 1.24, p.z - 3.62);
-  b = nearer(b, 0.45 * block(far, vec3f(0.01, 1.15, 0.24), 0.006), CLOTH);
+  let wire = vec3f(abs(p.x - LAMP.x) - 0.45, p.y, p.z - LAMP.z);
+  b = nearer(b, stick(wire, vec3f(0.0, LAMP.y, 0.0), vec3f(0.0, HIGH, 0.0), 0.003, 0.003), DARK);
   return b;
 }
-fn shelf(p: vec3f, best: vec2f) -> vec2f {
-  let q = p - vec3f(4.55, 1.0, DEEP - 0.16);
-  let whole = block(q, vec3f(0.52, 1.02, 0.17), 0.0);
-  if (whole > min(best.x, 0.2)) { return vec2f(min(best.x, max(whole, 0.15)), best.y); }
-  let cell = vec3f(q.x, q.y - 0.395 * round(q.y / 0.395), q.z + 0.045);
-  let hollow = block(cell, vec3f(0.475, 0.178, 0.14), 0.004);
-  return nearer(best, max(block(q, vec3f(0.5, 1.0, 0.155), 0.006), -hollow), SHELF);
+/** A rack with the instruments. */
+fn rack(p: vec3f, best: vec2f) -> vec2f {
+  return nearer(best, block(p - RACK_AT, vec3f(0.36, 0.95, 0.3), 0.008), RACK);
 }
+const RACK_AT = vec3f(4.55, 0.95, DEEP - 0.32);
 
 fn inside(p: vec3f) -> vec2f {
   var b = vec2f(1e3, 0.0);
-  b = nearer(b, block(p - vec3f(2.3, 0.004, 2.2), vec3f(1.15, 0.011, 0.78), 0.005), RUG);
   b = sofa(p, b);
   b = table(p, b);
-  b = plant(p, b);
-  b = person(p, b);
-  b = cat(p, b);
+  b = figure(p, b);
+  b = mast(p, b);
+  b = pads(p, b);
   b = hung(p, b);
-  return shelf(p, b);
+  return rack(p, b);
 }
 
 fn machine(p: vec3f, half: vec3f, fan: f32, best: vec2f) -> vec2f {
@@ -374,8 +308,7 @@ fn far_summer(u: f32, v: f32) -> vec3f {
     for (var k = -1; k < 2; k++) {
       let n = i32(floor(u / wide)) + k;
       let odd = chance(vec2i(n, row), 21u);
-      let clear = smoothstep(0.1, 0.22, abs(u - NEIGHBOUR.x));
-      if (odd < 0.3 + 0.5 * (1.0 - clear) * f32(row)) { continue; }
+      if (odd < 0.3) { continue; }
       let mid = (f32(n) + 0.5 + 0.5 * (chance(vec2i(n, row), 22u) - 0.5)) * wide;
       let r = wide * (0.42 + 0.34 * odd);
       let q = vec2f(u - mid, v - foot - 1.45 * r) / r;
@@ -390,7 +323,7 @@ fn far_summer(u: f32, v: f32) -> vec3f {
   }
   return c;
 }
-/** The winter evening: sky, hills, trees and the lights of the neighbours, by the way one looks. */
+/** The winter evening: sky, hills and trees, by the way one looks. */
 fn far(way: vec3f) -> vec3f {
   let u = way.x / way.z;
   let v = way.y / way.z;
@@ -416,8 +349,7 @@ fn far(way: vec3f) -> vec3f {
     for (var k = -1; k < 2; k++) {
       let n = i32(floor(u / wide)) + k;
       let odd = chance(vec2i(n, row), 21u);
-      let clear = smoothstep(0.1, 0.22, abs(u - NEIGHBOUR.x));
-      if (odd < 0.25 + 0.4 * (1.0 - clear) * f32(row)) { continue; }
+      if (odd < 0.25) { continue; }
       let mid = (f32(n) + 0.5 + 0.7 * (chance(vec2i(n, row), 22u) - 0.5)) * wide;
       let tall = wide * (2.1 + 2.2 * odd);
       let h = (v - foot) / tall;
@@ -432,37 +364,6 @@ fn far(way: vec3f) -> vec3f {
   }
   return c;
 }
-/** Where it stands: the way there, across and up. */
-const NEIGHBOUR = vec2f(0.55, -0.034);
-/** The neighbour's house at the garden's end, with its windows lit. */
-fn neighbour(way: vec3f, c: vec3f) -> vec3f {
-  let q = vec2f(way.x, way.y) / way.z - NEIGHBOUR;
-  let w = 0.068;
-  let eaves = 0.052;
-  let ridge = eaves + 0.05 * (1.0 - abs(q.x) / (w + 0.012));
-  var o = c;
-  let chimney = abs(q.x - 0.036) < 0.007 && q.y > 0.06 && q.y < 0.103;
-  if (chimney) { o = select(select(vec3f(0.035, 0.03, 0.045), vec3f(0.3, 0.14, 0.09), SUMMER), vec3f(0.2, 0.22, 0.34), q.y > 0.099 && !SUMMER); }
-  if (abs(q.x) < w && q.y > 0.0 && q.y < eaves + 0.001) {
-    o = vec3f(0.03, 0.026, 0.04) * (0.8 + 0.4 * grain(vec2f(300.0 * q.y, 4.0), 31u));
-    let pane = vec2f(abs(q.x) - 0.032, q.y - 0.029);
-    let glow = max(abs(pane.x) - 0.0115, abs(pane.y) - 0.0095);
-    let bars = min(abs(pane.x), abs(pane.y + 0.002));
-    if (SUMMER) {
-      o = vec3f(0.5, 0.4, 0.27) * (0.85 + 0.3 * grain(vec2f(300.0 * q.y, 4.0), 31u)) * mix(0.6, 1.0, smoothstep(-w, w, q.x));
-      if (glow < 0.0) { o = mix(vec3f(0.1, 0.13, 0.17), vec3f(0.5, 0.47, 0.4), smoothstep(0.0016, 0.0006, bars)); }
-      return o;
-    }
-    o += vec3f(0.22, 0.1, 0.03) * exp(-90.0 * max(glow, 0.0));
-    if (glow < 0.0) { o = mix(vec3f(1.5, 0.72, 0.24), vec3f(0.12, 0.07, 0.05), smoothstep(0.0016, 0.0006, bars)) * (0.8 + 0.3 * grain(120.0 * q, 32u)); }
-  }
-  if (q.y > eaves && q.y < ridge && abs(q.x) < w + 0.012) {
-    o = mix(vec3f(0.085, 0.105, 0.2), vec3f(0.15, 0.155, 0.26), grain(vec2f(60.0 * q.x, 90.0 * q.y), 33u));
-    if (SUMMER) { o = mix(vec3f(0.26, 0.1, 0.06), vec3f(0.46, 0.2, 0.1), 0.6 * grain(vec2f(260.0 * q.x, 300.0 * q.y), 33u) + 0.4 * step(0.0, q.x)); }
-    o = mix(o, vec3f(0.04, 0.035, 0.05), smoothstep(0.0022, 0.0012, q.y - eaves));
-  }
-  return o;
-}
 /** Where the lamp shines out through the window onto a place in the garden. */
 fn spill(p: vec3f) -> f32 {
   let way = LAMP - p;
@@ -474,15 +375,12 @@ fn spill(p: vec3f) -> f32 {
   let bar = smoothstep(0.02, 0.02 + soft, abs(q.z - 0.5 * (PANE.x + PANE.y)));
   return on * bar * 9.0 / dot(way, way);
 }
-/** Mown grass with daisies. */
+/** Mown grass. */
 fn lawn(p: vec3f, near: f32) -> vec3f {
   let heave = cloudy(vec2f(0.8 * p.x, 0.6 * p.z), 41u);
   let blades = grain(vec2f(95.0 * p.x, 24.0 * p.z), 42u);
   let tufts = cloudy(vec2f(9.0 * p.x, 4.0 * p.z), 44u);
   var c = mix(vec3f(0.03, 0.055, 0.016), vec3f(0.24, 0.2, 0.045), clamp(0.55 * heave + 0.35 * tufts + 0.35 * (blades - 0.4) * near, 0.0, 1.0));
-  let cell = vec2i(floor(p.xz * 7.0));
-  let q = fract(p.xz * 7.0) - vec2f(0.2) - 0.6 * vec2f(chance(cell, 45u), chance(cell, 46u));
-  if (chance(cell, 47u) > 0.86) { c = mix(c, vec3f(0.85, 0.78, 0.6), smoothstep(0.13, 0.07, length(q)) * near); }
   return c;
 }
 fn snow(p: vec3f, near: f32) -> vec3f {
@@ -498,79 +396,40 @@ fn snow(p: vec3f, near: f32) -> vec3f {
 struct Stuff { colour: vec3f, shine: f32, sharp: f32 }
 fn stuff(what: f32, p: vec3f, n: vec3f) -> Stuff {
   var s = Stuff(vec3f(0.5), 0.03, 20.0);
-  let half = fract(what) > 0.25;
   let kind = floor(what);
-  if (kind == WOOD) {
-    let row = floor(p.z / 0.16);
-    let start = 1.9 * chance(vec2i(i32(row), 0), 51u);
-    let board = floor((p.x + start) / 1.35);
-    let own = chance(vec2i(i32(board), i32(row)), 52u);
-    let q = vec2f(1.7 * p.x + 13.0 * own, 24.0 * p.z + 40.0 * own);
-    let rings = 0.5 + 0.5 * sin(9.0 * cloudy(q, 53u) + 3.0 * q.y * 0.35);
-    let pores = grain(vec2f(26.0 * p.x, 420.0 * p.z), 54u);
-    var c = mix(vec3f(0.36, 0.19, 0.085), vec3f(0.21, 0.1, 0.042), 0.55 * rings + 0.25 * pores);
-    c *= 0.8 + 0.4 * own;
-    let gap = min(abs(p.z / 0.16 - round(p.z / 0.16)) * 0.16, abs((p.x + start) / 1.35 - round((p.x + start) / 1.35)) * 1.35);
-    s = Stuff(c * mix(0.35, 1.0, smoothstep(0.0008, 0.0035, gap)), 0.22, 60.0);
+  if (kind == TILES) {
+    // Tiles of 60 cm.
+    let q = p.xz / 0.6;
+    let gap = 0.6 * min(abs(q.x - round(q.x)), abs(q.y - round(q.y)));
+    let own = chance(vec2i(floor(q)), 51u);
+    let c = vec3f(0.27, 0.28, 0.285) * (0.94 + 0.1 * own) * (0.92 + 0.16 * cloudy(9.0 * p.xz, 53u));
+    s = Stuff(c * mix(0.5, 1.0, smoothstep(0.0015, 0.004, gap)), 0.2, 60.0);
   } else if (kind == PLASTER) {
-    s.colour = vec3f(0.2, 0.275, 0.27) * (0.93 + 0.14 * cloudy(3.0 * vec2f(p.x + p.z, p.y), 55u));
+    s.colour = vec3f(0.27, 0.3, 0.315) * (0.96 + 0.08 * cloudy(3.0 * vec2f(p.x + p.z, p.y), 55u));
   } else if (kind == CEILING) {
-    s.colour = vec3f(0.62, 0.58, 0.51);
+    s.colour = vec3f(0.56, 0.57, 0.57);
   } else if (kind == SOFA) {
     let weave = 0.86 + 0.28 * grain(vec2f(260.0 * (p.x + 0.6 * p.z), 260.0 * (p.y + 0.4 * p.z)), 56u);
-    s = Stuff(vec3f(0.062, 0.135, 0.15) * weave, 0.05, 6.0);
-  } else if (kind == PILLOW) {
-    let stripes = smoothstep(0.35, 0.5, abs(fract(11.0 * (p.x + 0.35 * p.y)) - 0.5));
-    s.colour = mix(vec3f(0.62, 0.52, 0.38), vec3f(0.42, 0.17, 0.07), 0.8 * stripes);
-  } else if (kind == RUG) {
-    let q = abs(vec2f((p.x - 2.3) / 1.15, (p.z - 2.2) / 0.78));
-    let edge = max(q.x, q.y);
-    let zig = abs(fract(9.0 * q.x + 0.0) - 0.5) + abs(fract(5.0 * q.y) - 0.5);
-    var c = mix(vec3f(0.44, 0.36, 0.25), vec3f(0.24, 0.075, 0.045), smoothstep(0.46, 0.5, zig) * step(edge, 0.8));
-    c = mix(c, vec3f(0.2, 0.065, 0.045), step(0.86, edge) * step(edge, 0.94));
-    s.colour = c * (0.7 + 0.6 * grain(240.0 * p.xz, 57u));
+    s = Stuff(vec3f(0.075, 0.09, 0.105) * weave, 0.05, 6.0);
   } else if (kind == TABLE) {
-    let ring = 0.5 + 0.5 * sin(60.0 * p.x + 8.0 * cloudy(vec2f(3.0 * p.x, 20.0 * p.z), 58u));
-    s = Stuff(mix(vec3f(0.2, 0.095, 0.04), vec3f(0.11, 0.05, 0.022), ring), 0.3, 80.0);
-  } else if (kind == WAX) {
-    s = Stuff(vec3f(0.85, 0.74, 0.56), 0.1, 20.0);
-  } else if (kind == CHINA) {
-    s = Stuff(select(vec3f(0.72, 0.7, 0.64), vec3f(0.5, 0.17, 0.07), half), 0.35, 90.0);
-  } else if (kind == POT) {
-    s = Stuff(vec3f(0.5, 0.46, 0.4), 0.08, 20.0);
-  } else if (kind == LEAF) {
-    s = Stuff(vec3f(0.055, 0.15, 0.045) * (0.8 + 0.5 * grain(30.0 * p.xz, 59u)), 0.18, 24.0);
+    s = Stuff(vec3f(0.4, 0.4, 0.39), 0.2, 60.0);
   } else if (kind == CASE) {
     s = Stuff(vec3f(0.68, 0.68, 0.66), 0.2, 50.0);
-  } else if (kind == SHELF) {
-    s = Stuff(vec3f(0.26, 0.135, 0.06) * (0.85 + 0.3 * grain(vec2f(5.0 * p.x, 90.0 * p.y), 60u)), 0.12, 40.0);
-    let q = p - vec3f(4.55, 1.0, DEEP - 0.16);
-    let y = q.y / 0.395 + 0.5;
-    let high = fract(y) * 0.395 - 0.02;
-    if (q.z > 0.08 && abs(q.x) < 0.474 && high > 0.0 && high < 0.356) { s = books(vec2f(q.x, high), i32(floor(y))); }
-  } else if (kind == SKIN) {
-    s = Stuff(vec3f(0.6, 0.33, 0.22), 0.08, 16.0);
-  } else if (kind == WOOL) {
-    let knit = 0.75 + 0.5 * grain(vec2f(190.0 * p.x + 60.0 * p.z, 320.0 * p.y), 61u);
-    s = Stuff(select(vec3f(0.55, 0.43, 0.27), vec3f(0.5, 0.13, 0.08), half) * knit, 0.04, 5.0);
-  } else if (kind == TROUSERS) {
-    s.colour = vec3f(0.055, 0.075, 0.14) * (0.85 + 0.3 * grain(260.0 * p.xy, 62u));
-  } else if (kind == HAIR) {
-    s = Stuff(vec3f(0.075, 0.032, 0.016) * (0.7 + 0.6 * grain(vec2f(300.0 * p.z + 90.0 * p.x, 20.0 * p.y), 63u)), 0.25, 18.0);
-  } else if (kind == CLOTH) {
-    s.colour = vec3f(0.58, 0.5, 0.4);
-  } else if (kind == BRASS) {
-    s = Stuff(vec3f(0.35, 0.2, 0.07), 0.9, 40.0);
-  } else if (kind == CAT) {
-    let stripes = smoothstep(0.3, 0.7, grain(vec2f(26.0 * p.x + 4.0 * p.y, 5.0 * p.z), 64u));
-    s.colour = mix(vec3f(0.5, 0.22, 0.07), vec3f(0.24, 0.09, 0.03), stripes) * (0.8 + 0.4 * grain(330.0 * p.xy, 65u));
-  } else if (kind == BLANKET) {
-    let check = step(0.5, fract(9.0 * p.z)) + step(0.5, fract(9.0 * (p.x + p.y)));
-    s.colour = mix(vec3f(0.55, 0.47, 0.35), vec3f(0.3, 0.1, 0.05), 0.5 * check) * (0.8 + 0.4 * grain(280.0 * p.zy, 66u));
+  } else if (kind == RACK) {
+    s = Stuff(vec3f(0.075, 0.08, 0.088), 0.15, 40.0);
+    let q = p - RACK_AT;
+    if (q.z < -0.29 && abs(q.x) < 0.33 && abs(q.y) < 0.9) { s = unit(vec2f(q.x, q.y + 0.9)); }
+  } else if (kind == FIGURE) {
+    // Its parts are heated one by one: seams lie between them.
+    let y = p.y;
+    let seam = min(min(abs(y - 0.49), abs(y - 0.88)), min(min(abs(y - 1.12), abs(y - 1.47)), abs(y - 0.13)));
+    s = Stuff(vec3f(0.4, 0.415, 0.42) * mix(0.45, 1.0, smoothstep(0.002, 0.006, seam)), 0.12, 20.0);
+  } else if (kind == STEEL) {
+    s = Stuff(vec3f(0.36, 0.37, 0.38), 0.6, 40.0);
+  } else if (kind == PAD) {
+    s = Stuff(vec3f(0.74, 0.74, 0.72), 0.2, 30.0);
   } else if (kind == DARK) {
     s = Stuff(vec3f(0.03), 0.1, 20.0);
-  } else if (kind == BOOK) {
-    s = Stuff(select(vec3f(0.6, 0.56, 0.47), vec3f(0.07, 0.13, 0.2), abs(n.y) > 0.7), 0.1, 30.0);
   } else if (kind == GRILLE) {
     s = Stuff(vec3f(0.13, 0.135, 0.14), 0.5, 40.0);
   } else if (kind == OPAL) {
@@ -580,27 +439,22 @@ fn stuff(what: f32, p: vec3f, n: vec3f) -> Stuff {
   }
   return s;
 }
-/** The backs of books on a shelf, and here and there a thing between them. */
-fn books(at: vec2f, row: i32) -> Stuff {
-  var x = at.x + 0.474;
-  var k = 0;
-  var wide = 0.0;
-  loop {
-    wide = 0.017 + 0.028 * chance(vec2i(k, row), 71u);
-    if (x < wide || k > 60) { break; }
-    x -= wide;
-    k++;
+/** The front of an instrument in the rack, three to a run of 40 cm. */
+fn unit(at: vec2f) -> Stuff {
+  let high = 0.1334;
+  let row = i32(floor(at.y / high));
+  let y = at.y - high * f32(row);
+  let own = chance(vec2i(row, 0), 71u);
+  if (min(y, high - y) < 0.004) { return Stuff(vec3f(0.02), 0.0, 10.0); }
+  var c = mix(vec3f(0.15, 0.16, 0.17), vec3f(0.27, 0.28, 0.28), own);
+  if (own < 0.35) { // air slots
+    return Stuff(c * mix(0.25, 1.0, smoothstep(0.2, 0.3, abs(fract(at.y / 0.022) - 0.5))), 0.1, 30.0);
   }
-  let own = chance(vec2i(k, row), 72u);
-  let tall = 0.2 + 0.11 * chance(vec2i(k, row), 73u);
-  let empty = chance(vec2i(k / 7, row), 74u) < 0.24;
-  if (at.y > tall || empty) { return Stuff(vec3f(0.035, 0.018, 0.01), 0.0, 10.0); }
-  let hue = 6.2832 * own;
-  var c = vec3f(0.23, 0.165, 0.11) + vec3f(0.12, 0.075, 0.06) * vec3f(cos(hue), cos(hue + 2.4), cos(hue + 4.0));
-  c = max(c, vec3f(0.02)) * mix(0.45, 1.0, smoothstep(0.0, 0.35, min(x, wide - x) / wide));
-  let band = abs(at.y - 0.78 * tall);
-  if (band < 0.008 && own > 0.35) { c = vec3f(0.5, 0.36, 0.15); }
-  return Stuff(c, 0.1, 30.0);
+  // A dark display, and a row of sockets.
+  if (abs(at.x + 0.17) < 0.1 && abs(y - 0.5 * high) < 0.036) { return Stuff(vec3f(0.02, 0.035, 0.045), 0.4, 60.0); }
+  let q = vec2f(abs(fract((at.x + 0.02) / 0.045) - 0.5) * 0.045, y - 0.5 * high);
+  if (at.x > -0.02 && at.x < 0.29 && length(vec2f(0.0225 - q.x, abs(q.y) - 0.022)) < 0.009) { c = vec3f(0.03); }
+  return Stuff(c, 0.15, 40.0);
 }
 
 /** The light that a place in the room sends to the eye. */
@@ -609,23 +463,23 @@ fn roomLight(p: vec3f, n: vec3f, way: vec3f, s: Stuff) -> vec3f {
   let to = LAMP - p;
   let d2 = dot(to, to);
   let l = to / sqrt(d2);
-  let warm = vec3f(1.0, 0.66, 0.36);
+  let white = vec3f(1.0, 0.92, 0.80);
   let open = openness(p, n, true);
-  let lit = seen(p + 0.006 * n, LAMP, GLOBE, true);
-  var light = warm * 6.4 * lit * max(0.12 + dot(n, l), 0.0) / 1.12 / (d2 + 0.35);
+  let lit = seen(p + 0.006 * n, LAMP, SOFT, true);
+  var light = white * 5.6 * lit * max(0.12 + dot(n, l), 0.0) / 1.12 / (d2 + 0.35) * select(1.0, 0.4, n.y < -0.5);
   // The evening through the window, and what floor and walls send back.
   let out = vec3f(WIDE, 1.55, 2.1) - p;
   let o2 = dot(out, out);
-  light += vec3f(0.22, 0.32, 0.72) * 1.7 * max(dot(n, out) / sqrt(o2) + 0.1, 0.0) * max(out.x, 0.0) / sqrt(o2) / (o2 + 1.6) * open;
+  light += vec3f(0.26, 0.34, 0.60) * 1.5 * max(dot(n, out) / sqrt(o2) + 0.1, 0.0) * max(out.x, 0.0) / sqrt(o2) / (o2 + 1.6) * open;
   let high = p.y / HIGH;
-  light += open * (vec3f(0.17, 0.1, 0.055) * (1.15 - 0.4 * n.y) + vec3f(0.12, 0.065, 0.03) * max(-n.y, 0.0) * (1.0 - high));
+  light += open * (vec3f(0.155, 0.15, 0.14) * (1.15 - 0.4 * n.y) + vec3f(0.08, 0.075, 0.07) * max(-n.y, 0.0) * (1.0 - high));
   // Through the open side comes a little light back too.
-  light += open * vec3f(0.17, 0.125, 0.09) * max(-n.z, 0.0);
+  light += open * vec3f(0.14, 0.135, 0.125) * max(-n.z, 0.0);
   light *= 1.0 - 0.18 * smoothstep(0.75, 1.0, high);
   var c = s.colour * light;
   let h = normalize(l - way);
   let rim = pow(1.0 - max(dot(n, -way), 0.0), 4.0);
-  c += warm * s.shine * lit * pow(max(dot(n, h), 0.0), s.sharp) * (s.sharp + 8.0) / 25.0 * 6.0 / (d2 + 0.35);
+  c += white * s.shine * lit * pow(max(dot(n, h), 0.0), s.sharp) * (s.sharp + 8.0) / 25.0 * 6.0 / (d2 + 0.35);
   c += s.shine * rim * open * vec3f(0.12, 0.1, 0.1);
   return c;
 }
@@ -665,10 +519,10 @@ fn dusk(p: vec3f, n: vec3f, way: vec3f, s: Stuff) -> vec3f {
     let h = normalize(normalize(vec3f(0.8, 0.45, -0.3)) - way);
     return s.colour * lit + s.shine * vec3f(1.0, 0.75, 0.5) * 0.7 * pow(max(dot(n, h), 0.0), s.sharp) * open;
   }
-  // A last glow low on the right, the sky above, the snow below, and the window's warm light.
+  // A last glow low on the right, the sky above, the snow below, and the window's light.
   let glow = max(dot(n, normalize(vec3f(0.75, 0.32, -0.55))), 0.0);
-  var light = vec3f(0.1, 0.14, 0.29) * (0.65 + 0.45 * n.y) * open + vec3f(0.3, 0.16, 0.12) * glow * open;
-  light += vec3f(1.0, 0.6, 0.3) * spill(p) * max(dot(n, normalize(LAMP - p)), 0.0);
+  var light = vec3f(0.1, 0.14, 0.29) * (0.65 + 0.45 * n.y) * open + vec3f(0.2, 0.17, 0.18) * glow * open;
+  light += vec3f(1.0, 0.9, 0.76) * 0.8 * spill(p) * max(dot(n, normalize(LAMP - p)), 0.0);
   let h = normalize(normalize(vec3f(0.6, 0.45, -0.6)) - way);
   return s.colour * light + s.shine * vec3f(0.36, 0.25, 0.23) * pow(max(dot(n, h), 0.0), s.sharp) * open;
 }
@@ -689,8 +543,8 @@ fn cut(p: vec2f) -> vec4f {
     if (p.y < 0.0 && p.x > 0.0 && p.x < WIDE) {
       let deep = -p.y;
       if (deep < 0.034) {
-        let lamella = 0.6 + 0.4 * smoothstep(0.0, 0.004, abs(deep - 0.012));
-        c = mix(vec3f(0.46, 0.26, 0.115), vec3f(0.3, 0.15, 0.06), grain(vec2f(9.0 * p.x, 300.0 * p.y), 83u)) * lamella;
+        let joint = abs(fract(p.x / 0.6 + 0.5) - 0.5) * 0.6;
+        c = vec3f(0.36, 0.37, 0.37) * (0.9 + 0.2 * speck) * select(1.0, 0.45, joint < 0.004 || deep > 0.026);
       } else if (deep < 0.17) {
         let stone = smoothstep(0.62, 0.7, grain(vec2f(46.0 * p.x, 46.0 * p.y), 84u));
         c = mix(vec3f(0.17, 0.165, 0.155), vec3f(0.215, 0.205, 0.19), stone) * (0.86 + 0.28 * speck);
@@ -719,9 +573,9 @@ fn cut(p: vec2f) -> vec4f {
         c = vec3f(0.13, 0.13, 0.135);
       }
     }
-    // Little evening light on the cut, and a warm rim towards the room.
+    // Little evening light on the cut, and a bright rim towards the room.
     if (SUMMER) { return vec4f(c * (vec3f(0.62, 0.56, 0.5) + vec3f(0.6, 0.4, 0.22) * exp(-away / 0.05)), 1.0); }
-    let light = vec3f(0.27, 0.29, 0.39) + vec3f(1.0, 0.62, 0.34) * 1.1 * exp(-away / 0.03) + vec3f(0.5, 0.33, 0.2) * exp(-away / 0.2);
+    let light = vec3f(0.27, 0.29, 0.39) + vec3f(0.9, 0.83, 0.72) * 0.8 * exp(-away / 0.03) + vec3f(0.4, 0.37, 0.33) * exp(-away / 0.2);
     return vec4f(c * light, 1.0);
   }
   // Snow lies on the roof and on the ground, deepest away from the wall.
@@ -771,12 +625,12 @@ fn pane(p: vec3f, way: vec3f) -> vec4f {
     if (q.y > HEAD) { n = vec3f(0.0, -1.0, 0.0); }
     if (q.z > PANE.y) { n = vec3f(0.0, 0.0, -1.0); }
     if (q.z < PANE.x) { n = vec3f(0.0, 0.0, 1.0); }
-    return vec4f(roomLight(p + 0.02 * way, n, way, Stuff(vec3f(0.6, 0.57, 0.52), 0.05, 20.0)), 1.0);
+    return vec4f(roomLight(p + 0.02 * way, n, way, Stuff(vec3f(0.5, 0.51, 0.51), 0.05, 20.0)), 1.0);
   }
   let bar = min(side, min(abs(q.z - mid) - 0.02, 10.0));
   if (bar < 0.055) {
     let edge = smoothstep(0.0, 0.012, abs(bar - 0.04));
-    return vec4f(roomLight(p, vec3f(-1.0, 0.0, 0.0), way, Stuff(vec3f(0.62, 0.6, 0.56) * mix(0.6, 1.0, edge), 0.1, 30.0)), 1.0);
+    return vec4f(roomLight(p, vec3f(-1.0, 0.0, 0.0), way, Stuff(vec3f(0.55, 0.56, 0.56) * mix(0.6, 1.0, edge), 0.1, 30.0)), 1.0);
   }
   return vec4f(0.0);
 }
@@ -795,7 +649,7 @@ fn garden(p: vec3f, way: vec3f) -> vec4f {
     t += hit.x;
     if (t > min(level, 5.0)) { break; }
   }
-  if (level > 60.0) { return vec4f(neighbour(way, far(way)), 60.0); }
+  if (level > 60.0) { return vec4f(far(way), 60.0); }
   let q = p + level * way;
   let shade = openness(q, vec3f(0.0, 1.0, 0.0), false);
   if (SUMMER) {
@@ -805,12 +659,12 @@ fn garden(p: vec3f, way: vec3f) -> vec4f {
     // So do those of trees that stand out of sight.
     g *= mix(0.45, 1.15, smoothstep(0.42, 0.58, cloudy(vec2f(0.16 * q.x + 0.05 * q.z, 0.55 * q.z), 93u)));
     g = mix(g, vec3f(0.42, 0.28, 0.11), smoothstep(8.0, 60.0, level));
-    return vec4f(neighbour(way, g), q.z);
+    return vec4f(g, q.z);
   }
   var c = snow(q, 1.0 / (1.0 + 0.1 * level)) * shade;
-  c += vec3f(1.0, 0.6, 0.3) * 0.55 * spill(q) * (0.9 + 0.2 * grain(30.0 * q.xz, 43u)) * seen(q + vec3f(0.0, 0.01, 0.0), LAMP, 0.2, false);
+  c += vec3f(1.0, 0.9, 0.76) * 0.4 * spill(q) * (0.9 + 0.2 * grain(30.0 * q.xz, 43u)) * seen(q + vec3f(0.0, 0.01, 0.0), LAMP, 0.2, false);
   c = mix(c, vec3f(0.105, 0.105, 0.185), smoothstep(6.0, 60.0, level));
-  return vec4f(neighbour(way, c), q.z);
+  return vec4f(c, q.z);
 }
 
 /** What one sees through a place of the cut plane: linear light, and how deep it lies in metres. */
@@ -827,13 +681,13 @@ fn view_set(at: vec2f) -> vec4f {
   let side = select(-p.x / way.x, (WIDE - p.x) / way.x, way.x > 0.0);
   if (side < end) { end = side; n = vec3f(-sign(way.x), 0.0, 0.0); }
   let level = select(-p.y / way.y, (HIGH - p.y) / way.y, way.y > 0.0);
-  if (level < end) { end = level; n = vec3f(0.0, -sign(way.y), 0.0); kind = select(WOOD, CEILING, way.y > 0.0); }
+  if (level < end) { end = level; n = vec3f(0.0, -sign(way.y), 0.0); kind = select(TILES, CEILING, way.y > 0.0); }
   var t = 0.0;
   for (var k = 0; k < 140; k++) {
     let q = p + t * way;
-    let hit = nearer(inside(q), length(q - LAMP) - GLOBE, OPAL);
+    let hit = nearer(inside(q), block(q - LAMP, LAMP_HALF, 0.012), OPAL);
     if (hit.x < 0.0005) {
-      if (hit.y == OPAL) { return vec4f(select(vec3f(2.6, 1.9, 1.1), vec3f(0.62, 0.55, 0.46), SUMMER) * (0.5 + 0.5 * max(dot(q - LAMP, -way) / GLOBE, 0.0)), q.z); }
+      if (hit.y == OPAL) { return vec4f(select(vec3f(2.6, 2.45, 2.2), vec3f(0.55, 0.54, 0.52), SUMMER) * select(1.0, 0.35, q.y > LAMP.y + 0.5 * LAMP_HALF.y), q.z); }
       let m = facing(q, true);
       return vec4f(roomLight(q, m, way, stuff(hit.y, q, m)), q.z);
     }
@@ -848,18 +702,22 @@ fn view_set(at: vec2f) -> vec4f {
     // The lamp in the glass.
     let back = reflect(way, n);
     let to = LAMP - q;
-    let near = length(to - dot(to, back) * back);
-    return vec4f(0.9 * out.xyz + select(vec3f(1.0, 0.7, 0.42), vec3f(0.0), SUMMER) * (0.5 * smoothstep(1.2 * GLOBE, 0.8 * GLOBE, near) + 0.03 / (1.0 + 20.0 * near * near)), q.z);
+    let miss = to - dot(to, back) * back;
+    let near = length(max(abs(miss) - LAMP_HALF, vec3f(0.0)));
+    return vec4f(0.9 * out.xyz + select(vec3f(1.0, 0.93, 0.82), vec3f(0.0), SUMMER) * (0.4 * smoothstep(0.05, 0.0, near) + 0.02 / (1.0 + 20.0 * near * near)), q.z);
   }
   var s = stuff(kind, q, n);
   if (kind == PLASTER) {
-    // A skirting board, and two pictures over the sofa.
-    if (q.y < 0.09) { s = Stuff(vec3f(0.5, 0.47, 0.41) * mix(0.55, 1.0, smoothstep(0.0, 0.006, 0.09 - q.y)), 0.08, 30.0); }
-    if (n.z < 0.0) { s = pictures(q, s); }
+    // Lines every half metre on the back wall, and a skirting board.
+    if (n.z < 0.0) {
+      let g = abs(q.xy * 2.0 - round(q.xy * 2.0)) * 0.5;
+      s.colour *= mix(0.72, 1.0, smoothstep(0.002, 0.006, min(g.x, g.y)));
+    }
+    if (q.y < 0.09) { s = Stuff(vec3f(0.4, 0.41, 0.41) * mix(0.55, 1.0, smoothstep(0.0, 0.006, 0.09 - q.y)), 0.08, 30.0); }
   }
   var c = roomLight(q, n, way, s);
-  if (kind == WOOD) {
-    // The boards are waxed: what stands on them shows in them, softly.
+  if (kind == TILES) {
+    // The tiles are glazed: what stands on them shows in them, softly.
     let back = reflect(way, n);
     var r = 0.02;
     var mirrored = select(vec3f(0.12, 0.085, 0.055), vec3f(0.19, 0.17, 0.15), SUMMER);
@@ -878,33 +736,4 @@ fn view_set(at: vec2f) -> vec4f {
     c = mix(c, mirrored, grazing * exp(-0.8 * r) + 0.03);
   }
   return vec4f(c, q.z);
-}
-fn pictures(q: vec3f, bare: Stuff) -> Stuff {
-  for (var k = 0; k < 2; k++) {
-    let mid = select(vec2f(2.72, 1.62), vec2f(1.95, 1.56), k == 0);
-    let half = select(vec2f(0.2, 0.26), vec2f(0.4, 0.3), k == 0);
-    let d = abs(q.xy - mid) - half;
-    let edge = max(d.x, d.y);
-    if (edge < 0.0) {
-      if (edge > -0.016) { return Stuff(vec3f(0.1, 0.05, 0.022), 0.25, 40.0); }
-      if (edge > -0.065) { return Stuff(vec3f(0.6, 0.57, 0.5), 0.05, 20.0); }
-      let u = (q.xy - mid) / half;
-      if (k == 0) {
-        // A lake with hills.
-        let ridge = 0.1 + 0.3 * (cloudy(vec2f(2.4 * u.x + 3.0, 1.0), 91u) - 0.4);
-        let low = -0.12 + 0.22 * (cloudy(vec2f(2.0 * u.x + 8.0, 5.0), 92u) - 0.4);
-        var c = mix(vec3f(0.6, 0.42, 0.26), vec3f(0.35, 0.45, 0.5), smoothstep(0.0, 0.8, u.y));
-        c = mix(c, vec3f(0.17, 0.25, 0.3), smoothstep(0.02, 0.0, u.y - ridge));
-        c = mix(c, vec3f(0.07, 0.12, 0.11), smoothstep(0.02, 0.0, u.y - low));
-        c = mix(c, vec3f(0.42, 0.38, 0.32) * (0.8 + 0.4 * grain(vec2f(6.0 * u.x, 60.0 * u.y), 93u)), step(u.y, -0.3));
-        return Stuff(c, 0.05, 20.0);
-      }
-      let sun = length(u - vec2f(0.1, 0.18));
-      var c = vec3f(0.5, 0.42, 0.32);
-      c = mix(c, vec3f(0.5, 0.15, 0.06), smoothstep(0.37, 0.35, sun));
-      c = mix(c, vec3f(0.08, 0.13, 0.15), smoothstep(0.02, 0.0, u.y + 0.22 - 0.12 * sin(3.0 * u.x)));
-      return Stuff(c, 0.05, 20.0);
-    }
-  }
-  return bare;
 }

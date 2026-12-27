@@ -1,8 +1,9 @@
 import buildingWgsl from '../fields/field-building.wgsl?raw';
 import fringesWgsl from '../fields/fringes.wgsl?raw';
 import { skinViews, type SkinView } from '../looks';
-import { buildingLinks, buildingStoreys, buildingView, paneShards } from '../model/building';
-import { buildingBalls, streetBodies, streetKinds, streets, streetThings } from '../model/building-street';
+import { buildingLinks, buildingView, paneShards } from '../model/building';
+import { blockKinds, houseFaces, type BuildingPlace } from '../model/building-block';
+import { buildingBalls, streetBodies, streetKinds, streets, townBeyond } from '../model/building-street';
 import { tiltedView } from '../model/view-tilt';
 import type { ViewPoint, ViewTransform } from '../model/view-transform';
 import type { BuildingPicture } from './building-grid';
@@ -34,6 +35,45 @@ const cross = (a: Vector, b: Vector): Vector => [
   matrix = (...rows: readonly (readonly [number, number, number, number])[]) =>
     [0, 1, 2, 3].flatMap((column) => [...rows.map((row) => row[column]), column === 3 ? 1 : 0]);
 
+/** Triangles of the steel that sticks out of a broken joint, as in `bar_vertex`. */
+const barCorners = 3 * 4 * 6,
+  cloudSize = 64,
+  /** Noise in three dimensions that goes on where it ends, from 0 to 255. */
+  cloudNoise = () => {
+    let state = 7;
+    const values = new Float32Array(cloudSize ** 3);
+    for (const [cells, share] of [
+      [8, 0.55],
+      [16, 0.29],
+      [32, 0.16],
+    ]) {
+      const dots = Array.from(
+          { length: cells ** 3 },
+          () => (state = (state * 16807) % 2147483647) / 2147483647,
+        ),
+        // For each place along a side the two dots beside it and the way between them.
+        ways = Array.from({ length: cloudSize }, (_, k) => {
+          const at = (k * cells) / cloudSize,
+            low = Math.floor(at),
+            f = at - low;
+          return [low, (low + 1) % cells, f * f * (3 - 2 * f)] as const;
+        });
+      ways.forEach(([z0, z1, fz], z) => {
+        ways.forEach(([y0, y1, fy], y) => {
+          ways.forEach(([x0, x1, fx], x) => {
+            const row = (y: number, z: number) => {
+                const at = cells * (y + cells * z);
+                return dots[at + x0] * (1 - fx) + dots[at + x1] * fx;
+              },
+              sheet = (z: number) => row(y0, z) * (1 - fy) + row(y1, z) * fy;
+            values[x + cloudSize * (y + cloudSize * z)] += share * (sheet(z0) * (1 - fz) + sheet(z1) * fz);
+          });
+        });
+      });
+    }
+    // Most of it lies near the middle: spread it out.
+    return Uint8Array.from(values, (x) => 255 * Math.min(1, Math.max(0, 0.5 + 1.9 * (x - 0.5))));
+  };
 /** Quads along the side of a face that a broken joint made ragged. */
 const sheet = 5,
   skyLights = 16,
@@ -112,10 +152,10 @@ export function buildingEye(
   };
 }
 
-/** Draws the house and its street into a depth of its own; built on first use. */
-export async function createFieldBuilding(shared: WebGpuContext) {
+/** Draws the houses of a place and its street into a depth of its own; built on first use. */
+export async function createFieldBuilding(shared: WebGpuContext, place: BuildingPlace) {
   const { gpu } = shared.device,
-    scenery = streetThings(),
+    { houses, reach, things: scenery } = place,
     bodies = streetBodies(scenery),
     // Which box of the solver each goes with; the balls are the first of them.
     things = [
@@ -130,17 +170,32 @@ export async function createFieldBuilding(shared: WebGpuContext) {
         seed: 0,
         body: k + 1,
       })),
+      // Too far off for a shadow or for rubble.
+      ...townBeyond().map((thing) => ({ ...thing, body: 0 })),
     ].map((thing) => ({
       ...thing,
       body: thing.kind === 'ball' || !thing.body ? thing.body : thing.body + buildingBalls,
     })),
+    near = things.findLastIndex(({ kind }) => kind === 'ball') + 1,
     lamps = things.filter(({ kind }) => kind === 'lamp'),
     { gpu: module } = shared.device.createShader(
       [
         `const LINKS = ${buildingLinks}u;`,
         `const SHEET = ${sheet}u;`,
         `const CELLS = ${cells}u;`,
-        `const STOREYS = ${buildingStoreys}.0;`,
+        `const HOUSES_ALL = ${houses.length}u;`,
+        `const HOUSES = array<vec4f, ${houses.length}>(${houses
+          .map(({ kind, at: [x, y] }) => {
+            const { long, deep } = blockKinds[kind];
+            return `vec4f(${[x - (long - 1) / 2, y - (deep - 1) / 2, long, deep].map((v) => v.toFixed(2)).join()})`;
+          })
+          .join()});`,
+        // Its storeys, and which of the four faces in the shader it has.
+        `const HOUSE_LIKE = array<vec2f, ${houses.length}>(${houses
+          .map(({ kind, face }) => `vec2f(${blockKinds[kind].storeys}.0, ${houseFaces.indexOf(face)}.0)`)
+          .join()});`,
+        `const ASIDE = ${reach.aside}.0;`,
+        `const BEFORE = ${reach.before}.0;`,
         `const PANE_SHARDS = ${paneShards}u;`,
         ...streetKinds.map((kind, k) => `const ${kind.toUpperCase()} = ${k}.0;`),
         ...Object.entries(streets).map(
@@ -187,12 +242,24 @@ export async function createFieldBuilding(shared: WebGpuContext) {
         { binding: 1, visibility: 2, sampler: {} },
       ],
     }),
+    dustLayout = gpu.createBindGroupLayout({
+      entries: [
+        { binding: 0, visibility: 2, texture: {} },
+        { binding: 1, visibility: 2, sampler: {} },
+        { binding: 2, visibility: 2, texture: { sampleType: 'depth' } },
+        { binding: 3, visibility: 2, texture: { viewDimension: '3d' } },
+      ],
+    }),
+    extra: Readonly<Record<string, GPUBindGroupLayout>> = {
+      veil_fragment: veilLayout,
+      dust_fragment: dustLayout,
+      fire_fragment: dustLayout,
+    },
     pipeline = (vertex: string, fragment: string, solid = true, samples = 4) =>
       gpu.createRenderPipelineAsync({
-        layout:
-          fragment === 'veil_fragment' || fragment === 'dust_fragment'
-            ? gpu.createPipelineLayout({ bindGroupLayouts: [sceneLayout, shadeLayout, veilLayout] })
-            : lit,
+        layout: extra[fragment]
+          ? gpu.createPipelineLayout({ bindGroupLayouts: [sceneLayout, shadeLayout, extra[fragment]] })
+          : lit,
         vertex: { module, entryPoint: vertex },
         fragment: {
           module,
@@ -202,7 +269,8 @@ export async function createFieldBuilding(shared: WebGpuContext) {
         depthStencil: {
           format: 'depth24plus',
           depthWriteEnabled: solid,
-          depthCompare: fragment === 'veil_fragment' ? 'always' : 'less',
+          // The fire finds out itself where a wall stands before it.
+          depthCompare: fragment === 'veil_fragment' || fragment === 'fire_fragment' ? 'always' : 'less',
         },
         multisample: { count: samples },
       }),
@@ -212,30 +280,46 @@ export async function createFieldBuilding(shared: WebGpuContext) {
         vertex: { module, entryPoint: vertex },
         depthStencil: { format, depthWriteEnabled: true, depthCompare: 'less' },
       }),
-    [noise, ground, thing, whole, broken, shard, dust, veil, pieceShade, thingShade, bear, ...hides] =
-      await Promise.all([
-        gpu.createRenderPipelineAsync({
-          layout: 'auto',
-          vertex: { module, entryPoint: 'veil_vertex' },
-          fragment: { module, entryPoint: 'noise_fragment', targets: [{ format: 'r8unorm' }] },
-        }),
-        pipeline('ground_vertex', 'ground_fragment'),
-        pipeline('thing_vertex', 'thing_fragment'),
-        pipeline('whole_vertex', 'piece_fragment'),
-        pipeline('broken_vertex', 'piece_fragment'),
-        pipeline('shard_vertex', 'shard_fragment'),
-        pipeline('dust_vertex', 'dust_fragment', false, 1),
-        pipeline('veil_vertex', 'veil_fragment', false),
-        shade('piece_shade'),
-        shade('thing_shade'),
-        gpu.createComputePipelineAsync({
-          layout: gpu.createPipelineLayout({ bindGroupLayouts: [bearLayout] }),
-          compute: { module, entryPoint: 'bear' },
-        }),
-        ...['whole_hides', 'broken_hides', 'thing_hides', 'ground_hides'].map((vertex) =>
-          shade(vertex, 'depth24plus'),
-        ),
-      ]),
+    [
+      noise,
+      ground,
+      thing,
+      whole,
+      broken,
+      bar,
+      shard,
+      dust,
+      fire,
+      veil,
+      pieceShade,
+      thingShade,
+      bear,
+      ...hides
+    ] = await Promise.all([
+      gpu.createRenderPipelineAsync({
+        layout: 'auto',
+        vertex: { module, entryPoint: 'veil_vertex' },
+        fragment: { module, entryPoint: 'noise_fragment', targets: [{ format: 'r8unorm' }] },
+      }),
+      pipeline('ground_vertex', 'ground_fragment'),
+      pipeline('thing_vertex', 'thing_fragment'),
+      pipeline('whole_vertex', 'piece_fragment'),
+      pipeline('broken_vertex', 'piece_fragment'),
+      pipeline('bar_vertex', 'bar_fragment'),
+      pipeline('shard_vertex', 'shard_fragment'),
+      pipeline('dust_vertex', 'dust_fragment', false, 1),
+      pipeline('fire_vertex', 'fire_fragment', false, 1),
+      pipeline('veil_vertex', 'veil_fragment', false),
+      shade('piece_shade'),
+      shade('thing_shade'),
+      gpu.createComputePipelineAsync({
+        layout: gpu.createPipelineLayout({ bindGroupLayouts: [bearLayout] }),
+        compute: { module, entryPoint: 'bear' },
+      }),
+      ...['whole_hides', 'broken_hides', 'thing_hides', 'ground_hides'].map((vertex) =>
+        shade(vertex, 'depth24plus'),
+      ),
+    ]),
     owned: (GPUBuffer | GPUTexture)[] = [],
     own = <T extends GPUBuffer | GPUTexture>(item: T) => {
       owned.push(item);
@@ -264,6 +348,7 @@ export async function createFieldBuilding(shared: WebGpuContext) {
       minFilter: 'linear',
       addressModeU: 'mirror-repeat',
       addressModeV: 'mirror-repeat',
+      addressModeW: 'mirror-repeat',
     }),
     layerOf = (texture: GPUTexture) =>
       gpu.createBindGroup({
@@ -274,7 +359,24 @@ export async function createFieldBuilding(shared: WebGpuContext) {
         ],
       }),
     noises = own(gpu.createTexture({ size: [1024, 1024], format: 'r8unorm', usage: 0x14 })),
-    puffs = layerOf(noises),
+    clouds = own(
+      gpu.createTexture({
+        size: [cloudSize, cloudSize, cloudSize],
+        dimension: '3d',
+        format: 'r8unorm',
+        usage: 0x04 | 0x02,
+      }),
+    ),
+    puffsBefore = (behind: GPUTexture) =>
+      gpu.createBindGroup({
+        layout: dustLayout,
+        entries: [
+          { binding: 0, resource: noises.createView() },
+          { binding: 1, resource: smooth },
+          { binding: 2, resource: behind.createView() },
+          { binding: 3, resource: clouds.createView() },
+        ],
+      }),
     street = own(gpu.createBuffer({ size: 48 * things.length, usage: 0x80 | 0x08 })),
     shades = own(
       gpu.createTexture({
@@ -298,6 +400,12 @@ export async function createFieldBuilding(shared: WebGpuContext) {
     }),
     lightNumbers = [...ways.flatMap(lightMatrix), ...ways.flatMap((way) => [...way, 0])];
   shared.assertAlive();
+  gpu.queue.writeTexture(
+    { texture: clouds },
+    cloudNoise(),
+    { bytesPerRow: cloudSize, rowsPerImage: cloudSize },
+    [cloudSize, cloudSize, cloudSize],
+  );
   const encoder = gpu.createCommandEncoder(),
     once = encoder.beginRenderPass({
       colorAttachments: [{ view: noises.createView(), loadOp: 'clear', storeOp: 'store' }],
@@ -327,7 +435,7 @@ export async function createFieldBuilding(shared: WebGpuContext) {
       | Readonly<{ pieces: GPUBuffer; loads: GPUBuffer; scene: GPUBindGroup; bears: GPUBindGroup }>
       | undefined,
     targets:
-      | (Readonly<{ width: number; height: number; veils: GPUBindGroup }> &
+      | (Readonly<{ width: number; height: number; veils: GPUBindGroup; puffs: GPUBindGroup }> &
           Readonly<Record<'colour' | 'depth' | 'dusty' | 'behind', GPUTexture>>)
       | undefined,
     drawn: FieldBuilding | undefined,
@@ -359,6 +467,7 @@ export async function createFieldBuilding(shared: WebGpuContext) {
     };
   };
   return {
+    place,
     /** Writes what `draw` reads, and lets the light fall anew where something moved. */
     prepare(encoder: GPUCommandEncoder, building: FieldBuilding, view: ViewTransform) {
       const { matrix: eye, toward, metre } = buildingEye(view, building),
@@ -425,7 +534,7 @@ export async function createFieldBuilding(shared: WebGpuContext) {
         });
         pass.setBindGroup(0, bound.scene, [256 * layer]);
         drawShape(pass, pieceShade, box, count);
-        drawShape(pass, thingShade, round, things.length);
+        drawShape(pass, thingShade, round, near);
         pass.end();
       }
     },
@@ -448,18 +557,20 @@ export async function createFieldBuilding(shared: WebGpuContext) {
             gpu.createTexture({ size: [width, height], format, usage: 0x10, sampleCount: 4 }),
           half = (format: GPUTextureFormat) =>
             gpu.createTexture({ size: [(width + 1) >> 1, (height + 1) >> 1], format, usage: 0x14 }),
-          dusty = half(composeSceneFormat);
+          dusty = half(composeSceneFormat),
+          behind = half('depth24plus');
         targets = {
           width,
           height,
           colour: made(composeSceneFormat),
           depth: made('depth24plus'),
           dusty,
-          behind: half('depth24plus'),
+          behind,
           veils: layerOf(dusty),
+          puffs: puffsBefore(behind),
         };
       }
-      const { count, joints, panes, time, dusty } = drawn!,
+      const { count, joints, steel, panes, time, dusty } = drawn!,
         dusts = dusty && time > 0;
       if (dusts) {
         const behind = targets.behind.createView(),
@@ -475,7 +586,7 @@ export async function createFieldBuilding(shared: WebGpuContext) {
         hiding.setBindGroup(0, bound!.scene, [0]);
         drawShape(hiding, hides[0], box, count);
         drawShape(hiding, hides[1], ragged, count);
-        drawShape(hiding, hides[2], round, things.length);
+        drawShape(hiding, hides[2], round, near);
         hiding.setPipeline(hides[3]);
         hiding.draw(6);
         hiding.end();
@@ -488,9 +599,11 @@ export async function createFieldBuilding(shared: WebGpuContext) {
         pass.setBindGroup(0, bound!.scene, [0]);
         pass.setBindGroup(1, shadeGroup);
         // A puff for each joint and each piece, then the ball of a charge.
-        pass.setBindGroup(2, puffs);
+        pass.setBindGroup(2, targets.puffs);
         pass.setPipeline(dust);
-        pass.draw(6, joints + count + 40);
+        pass.draw(6, joints + count);
+        pass.setPipeline(fire);
+        pass.draw(6);
         pass.end();
       }
       const pass = encoder.beginRenderPass({
@@ -516,6 +629,8 @@ export async function createFieldBuilding(shared: WebGpuContext) {
       drawShape(pass, broken, ragged, count);
       drawShape(pass, thing, round, things.length);
       drawShape(pass, ground, plain, 1);
+      pass.setPipeline(bar);
+      pass.draw(barCorners, steel);
       pass.setPipeline(shard);
       pass.draw(3, paneShards * (count - panes));
       if (dusts) {

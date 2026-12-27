@@ -1690,15 +1690,44 @@ value. There is no registry, plugin or general framework.
     when wide; pouring and Refill).
 - <a id="building-fall"></a>**Falling building.** The row `building` (`runtime/building-grid.ts`, solver in
   `fields/building.wgsl`, picture in `runtime/field-building.ts` and `fields/field-building.wgsl`) is a block
-  of flats in three dimensions that a click blows up or throws a steel ball at. Nothing happens before the
-  first click.
-  - The house (`model/building.ts`) is invented: 13 x 9 m, seven storeys, 2,282 boxes of concrete, brick and
-    glass and 4,232 joints. A joint pulls, presses, shears, bends and twists, and breaks beyond what its
-    material bears; loose boxes push and rub on each other and on the ground. The step is 0.5 ms. The house
-    settles under its weight once, and Replay goes back to that.
+  of four houses, or a single one (`place`), in three dimensions that a click blows up or throws a steel ball
+  at. Nothing happens before the first click.
+  - Block (`model/building-block.ts`): a tower of ten storeys, flats and two brick houses, 4,008 boxes and
+    7,348 joints. At rest nothing is worked on. The card asks for only the tower, then for as many as one
+    charge can. Run on the graphics chip:
+    - A charge of 0.85 at the foot of the tower's right side brings down that alone, four times of four. At
+      size 1 it falls against the flats and tears out some of their brick, which is also what Set it off does.
+    - The biggest charge on the ground in the lane, 4 to 5.5 m in front of the tower, brings down the tower
+      and both brick houses. The flats go only if the tower falls on them well: in 14 of 20 tries at six
+      places there less than a quarter of them was left. One metre farther out the tower stays. One metre
+      nearer the flats stayed in all of four tries, and at size 1.2 the tower did as well.
+  - The single house (`model/building.ts`) is invented: 13 x 9 m, seven storeys, 2,282 boxes of concrete,
+    brick and glass and 4,232 joints. A joint pulls, presses, shears, bends and twists, and breaks beyond what
+    its material bears, concrete only down to its steel; loose boxes push and rub on each other and on the
+    ground. The step is 0.8 ms; at 1.25 ms the stiffest joints fly apart. The house settles under its weight
+    once, and Replay goes back to that.
   - **Set, not found:** the joints are about 40 times softer than real concrete, so the house bends some six
     times as far and swings once in 1.5 s; stiffer ones need shorter steps. Pieces with all their joints lose
     sway at 0.25/s, 3 to 5 % of what would stop a swing at once, as in real buildings. Loose pieces do not.
+  - **Steel in the concrete.** Every joint of concrete has bars. Concrete tears at 2.6 N/mm² (EN 1992-1-1,
+    C25), where it was cast in one go at 2.5 times that; from then on only the bars pull, up to 500 N/mm² of
+    their own area (B500B). Bent, half of them do, on a lever of 0.8 of the depth. Rules of thumb give floors
+    some 90 kg of steel in a cubic metre and columns 120: 0.55 % each way and 1.3 % along. They tear after 5
+    cm. That is the 5 % that steel of class B stretches at least (EN 1992-1-1, annex C), all along a piece of
+    a metre, and also the turn of 0.2 that UFC 4-023-03 expects of floors that hang. A real crack stretches
+    the bars over a shorter length, so ours tear late rather than early.
+    - Where the concrete is sheared off or crushed, all bars go on as ropes between the two pieces; where they
+      were bent too far, those on one side tear and the other half goes on. The pieces then touch as loose
+      ones do. Bars that press or buckle are left out.
+    - The softness of the joints hardly matters here: ours yield after 5 mm on a metre, real bars after 2.5,
+      and both tear after 50. What bends before anything yields bends too far, as ever.
+    - Of ten charges at the single house all brought it down within 1.5 s without steel. With it five do,
+      after 2 to 4 s, and five leave 70 to 90 % standing, where 70 to 350 of 819 pieces of floor sag by over
+      10 cm. In a fall 40 to 80 joints hold by their bars alone after 0.5 s and some 300 in the heap.
+    - Energy: from one search to the next it rises by at most 0.08 % of all there is, where torn pieces begin
+      to touch, no more than without steel.
+  - What stands with broken joints loses its last slow swaying (below 0.2 m/s) as rubble does, or stumps of
+    brick would swing on for minutes and keep all of the house awake.
   - **Charge.** It bursts a metre behind what the click meets. Pressure over distance, its decay and how long
     it lasts follow Brode, Numerical Solutions of Spherical Blast Waves, J. Appl. Phys. 26, 766 (1955): eqs.
     16 and 17 for the peak, his curves for duration and impulse fitted within about 10 % (the impulse is some
@@ -1711,14 +1740,16 @@ value. There is no registry, plugin or general framework.
     pull after the pressure is missing. So a closed room is hit less hard than a real one.
   - A pane bursts at a tenth of the air's pressure, more or less by chance, or when a joint of it breaks. Its
     24 shards then fly by a formula with the air's drag: they go through floors and press on nothing.
-  - At the starting size, charges at the ground floor of the front and the right side bring all of it down;
-    one on the roof leaves about 60 % where it was, one in the street 10 m off breaks windows and some brick.
+  - At the starting size, about half of the charges at the ground floor bring all of the single house down;
+    one on the roof leaves about 90 % where it was, one in the street 10 m off breaks windows and some brick.
     The smallest breaks little more than windows. Still standing counts concrete and brick within a metre of
     where they were built.
   - **Accepted misses:** the house trembles at 1.4 mm/s before the first charge, not below 1. After 20 s the
-    heap lies nearly still, but single pieces can roll on, seldom at over 1 m/s. In one of 22 falls a pair of
-    pieces stayed 7 cm in each other. A fall differs in detail from the last one with the same charge. From a
-    ground-floor charge nearly all stays within 45 m, but single pieces find a way between the neighbours.
+    heap lies nearly still, but single pieces can roll on, seldom at over 1 m/s. In nine falls on the graphics
+    chip none to nine pairs of pieces ended 5 to 9 cm in each other, before the steel hardly ever one. Why is
+    not known; the two never shared a joint. A fall differs in detail from the last one with the same charge.
+    From a ground-floor charge nearly all stays within 45 m, but single pieces find a way between the
+    neighbours.
   - **Street** (`streetBodies` in `model/building-street.ts`). Neighbours, trunks and lamp posts are boxes
     that never move or break; leaves and lamp heads let everything through. A car is two boxes of about a
     tonne in all, which rubble, a ball or a charge pushes and turns over, but it does not bend. These boxes
@@ -1732,33 +1763,51 @@ value. There is no registry, plugin or general framework.
     most 16 m away, so that it is where the click was 0.6 s later, at about 27 m/s. It weighs what steel
     weighs, keeps about a fifth of its speed when it bounces, rolls on, and stays; the seventh takes the place
     of the first. Thrown rather than swung: it reaches every side, floor and heap, and a swing on a chain as
-    long as the house is high would take 3 s to arrive. A small one makes a hole, one at size 1 can bring half
-    of the house down from the middle floors; what a hit on the ground floor brings down depends on the
-    columns in its way: little, half of the house, or all of it. Throw it aims at the row at one end: in nine
-    of nine throws all of the house came down within 3 s.
+    long as the house is high would take 3 s to arrive. It starts nearer if another house is in its way. A
+    small one makes a hole. What a hit on the ground floor brings down depends on the columns in its way:
+    mostly nothing at size 1. Throw it aims at the end of the single house a storey up, which brings all of it
+    down, and at the tower's near columns, where two bring it down.
+  - **Sleep.** What has not gone farther than 3 mm in 0.5 s sleeps: no kernel works on it, and it keeps its
+    place and its forces. Woken all at once, a heap stirs by at most 9 mm. What moves farther keeps awake all
+    it touches. All that hangs together by joints sleeps and wakes together; when each piece slept alone, two
+    thirds of a house without its columns hung from its sleeping roof. Which pieces hang together goes from
+    joint to joint, one further each search, and is taken over every 64 searches; the farthest are 45 joints
+    apart. While a house falls all of it is worked on. With steel it stays awake longer than without: in ten
+    tries at the single house 790 to 1,460 of 1,835 pieces were still worked on at 12 s, on the block 1,300 to
+    2,600 at 12 to 14 s. Five of six standing ruins slept after 20 to 30 s.
+  - What tears apart does not feel each other until the next search, and by then a wall can be stuck in a
+    slab. At 0.8 ms and 8 steps that left ten pairs stuck in twelve falls of a brick house; at 5 steps, one or
+    none. Pushing stuck pairs apart as wholes made it worse.
+  - A blow at the foot of the tower runs up its frame and loosens the brick between the floors, storey by
+    storey within 0.08 s. The frame above the first floor stays whole at size 1. Real mortar is weaker than
+    ours, so that is no fault of the joints; a piece shows a broken edge only once it is 3 cm from its
+    neighbour.
   - The middle piece of a broken column still has all its joints, and two such pieces used to be left out of
     the search: they ended up to half a metre in each other. Now all that came closer to each other is looked
     at.
-  - **Drawn, not computed:** the flash and ball of the charge, and dust. Dust rises where a joint of concrete
-    or brick breaks and where a piece lands hard, never on a timer, but how it spreads is a formula. So are
-    the rough broken edges and the evening light.
+  - **Drawn, not computed:** the flash, fire and smoke of the charge, its soot, all that is in the rooms, and
+    dust. Bars are drawn where the solver has them, four times too thick and bent by a formula; ends of torn
+    ones are only drawn. Dust rises where a joint of concrete or brick breaks and where a piece lands hard,
+    never on a timer, but how it spreads is a formula. So are the rough broken edges and the evening light.
   - Forces colours each piece by the pull and pressure in its joints and contacts, in the colours of the city
     block (`fields/fringes.wgsl`): more colour rounds, more load. Walls that carry little are see-through, so
     that the columns show. Movement shows shifts of standing parts 20 times larger.
   - It is heard with the falling city's sounds (`model/building-sound.ts`, `model/rubble-sound.ts`) from as
-    far off as that, 115 m, at the side from which the picture shows the house. The picture has no
+    far off as that, 115 m, at the side from which the picture shows the houses. The picture has no
     perspective, so its eye stands nowhere, and on the pavement a bang would come before it can be worked out.
     So turning swaps left and right for what starts after it, while zoom and tip change nothing. The charge is
     read back once, as only the shader knows where it burst; `building.heard` counts broken joints and the
     energy that landed, by quarter of the ground and material. What they grow by in 0.25 s becomes one sound,
     never before the bang. **Chosen:** the size a charge sounds (a quarter of what its front says, like those
     in the city), how much each landing counts and how loud all of it is (a collapse is as loud as one there,
-    and single late pieces are still heard), and that the house is heard three times as wide as it is. Test:
-    `source/test/building-sound.test.ts`. A ball has no bang, only what it breaks and what lands. What hits a
-    car or a neighbour is not told apart.
+    and single late pieces are still heard), and that the single house is heard three times as wide as it is.
+    Test: `source/test/building-sound.test.ts`. A ball has no bang, only what it breaks and what lands. What
+    hits a car or a neighbour is not told apart.
   - Once all is slower than 3 cm/s and 20 s have passed, nothing is worked out until the next charge.
   - It starts in real time: at a pace of 0.6 things fall as if gravity were 0.36 of ours (the pace squared),
     and with the slow motion of a busy chip on top it looked like the moon, where it is 0.17.
+  - It works out about 25 steps for each picture at 50 a second. **Speed is not measured yet**: from the times
+    of the single house a step of the falling block should take about 0.4 ms.
   - Scene (`model/building-scene.ts`): `building-fall`. Tests: `source/test/browser/building-grid.test.ts`
     (stands still, sways and calms; falls without energy from nowhere, lies nearly still after 20 s, not in
     the ground; Replay; small charges add up; nothing ends inside a neighbour; a ball hits where the click was
@@ -2315,7 +2364,9 @@ value. There is no registry, plugin or general framework.
     they do not push back. The crop lies flat and trees lose their leaves where the strongest wind has been.
   - Drawn only: the ragged edges of cloud and dust, which are noise that the computed wind carries along and
     winds up, the clouds outside the box, the rain, and how trees bend with the wind near them.
-  - The cloud is followed at 1280 pixels across and scaled up smoothly (`followed`).
+  - The cloud is followed at 960 pixels across and scaled up smoothly (`followed`). Cloud and land are drawn
+    again when the storm takes a step (60 a scene second), the view changes or, at rest, the scene's clock
+    moves on; other frames only lay them over each other again.
   - The panel shows the strongest wind up to 700 m once warm air rises, read back from the GPU, and the wind
     is heard by it.
   - Scene (`model/tornado-scene.ts`): `tornado`. Tests: `source/test/tornado.test.ts` (eye, pointer and land)
@@ -2499,6 +2550,41 @@ value. There is no registry, plugin or general framework.
   - Scenes in `model/radar-scene.ts`. Tests: `source/test/radar.test.ts` (the trace from made-up voltages) and
     `source/test/browser/grid-radar.test.ts` (the rules above on the real grid) and `main-radar.test.ts` (the
     scenes).
+- <a id="radar-harbour"></a>**Radar: harbour in fog.** Scene `radar-harbour` (`model/harbour-scene.ts`), a
+  first playable version beside the four radar scenes. A radar with 16 emitters looks into a foggy bay; the
+  task is to bring the red survey boat between two moles by what the radar hears, with few pulses.
+  - The bay is in `model/harbour.ts`: shoals, land, moles, boulders, the boats' rounds and the rules for one's
+    own boat. One map of distances (`bayGround`) is the metal for the waves, what the boat bumps into and what
+    the picture is drawn from. `runtime/harbour-grid.ts` writes it with the boats into the wave grid's wall
+    plane for every picture, so boats move while waves run. No object of the scene is bound to that role. The
+    boats keep the scene's time, also in a sweep, whose waves run some ten times faster.
+  - The orange glow (`model/harbour-glow.ts`) knows only the voltages, like the old screen. Each emitter's
+    voltages are searched for the pulse, and a place glows as strongly as they hold a pulse that went there
+    and came back in step. The outer emitters count for less, or a sharp echo would show again beside itself.
+    A place glows from -39 dB on, corrected for its distance as if 40 waves off, and fades to a third in 7.5
+    s. After a click it appears while the echo arrives; a sweep adds whole beams.
+  - Every gap that a boat fits through is at least 8 waves wide, and boats that sail never touch anything;
+    unit tests hold both. A boat lies side-on before the antenna and the rest stands so that a first pulse in
+    any direction finds something. The lights on the moles show only from near, so the radar has to find the
+    way.
+  - A bump opens the fog there for 3.2 s, then the boat starts again at sea. Inside the moles the fog lifts
+    and a line counts the pulses, a sweep's beams among them.
+  - Scale: a wave is 2 m (150 MHz, `waveMetres`), so boats of 10 to 19 m, rocks, sheds and the lighthouse (25
+    m) have true proportions to it and to each other. Distances and times on the plot follow from that. Ship
+    radars use 3 cm.
+  - Readings (`app/harbour-instrument.tsx`): range rings with bearings (straight ahead is 000°), a frame at
+    the echo of the last pulse that glows most (`brightestEcho`), and its bearing, distance and level from the
+    same trace as in the other radar scenes. The glow makes up for distance, the level in dB does not. Raw
+    echo draws the voltages of all 16 antennas as they were read, stretched to the strongest echo; an echo
+    from the side reaches them one after the other.
+  - Set, not worked out: the bay and its boats with their speeds, the boat's turning, how far the lantern
+    reaches, and the brightness of all light. Only drawn: fog, water, wakes, lighthouse, sheds, mole lights,
+    the boats' looks and the soft blue way of a sweep's beam. All lamps are white: orange means echo.
+  - The picture (`fields/field-harbour.wgsl`, `runtime/field-harbour.ts`) works the land out once into a map
+    of 28 texels a wave. The fog is made at an eighth of the canvas's resolution, the waves and the glow at
+    the grid's.
+  - Tests: `source/test/harbour.test.ts` (the ways, the rounds, bump and home), `harbour-glow.test.ts` (the
+    glow from made-up voltages) and `source/test/browser/harbour.test.ts`.
 - <a id="weather-radar"></a>**Weather radar.** The row `rain` (`runtime/rain-grid.ts`,
   `fields/rain-sum.wgsl`): rain over 120 km of invented land, and the map that a radar in its middle makes of
   the echoes alone.
@@ -2519,8 +2605,9 @@ value. There is no registry, plugin or general framework.
     constant-gamma model, values as in table 3.1 of Salie's thesis on land clutter, University of Cape Town),
     stands still, and blocks the beam, which looks up from a tower of 40 m, by 0.6 degrees unless `tilt` says
     more.
-  - The map reads rain as weather services do, Z = 200 R^1.6, and corrects nothing. A real service filters out
-    what stands still and adds back what rain took; both would take away what this scene shows.
+  - The map reads rain as weather services do, Z = 200 R^1.6, and corrects nothing (but see the storm below).
+    A real service filters out what stands still and adds back what rain took; both would take away what this
+    scene shows.
   - A direction is heard as the beam passes it, so the map is as old as the beam's last visit. Pulses in the
     picture are some 6000 times slower than real ones, and what comes back is the echo just worked out.
   - `close` opens a window with single drops (`runtime/rain-close.ts`, `fields/rain-near.wgsl`, drawn by
@@ -2569,10 +2656,37 @@ value. There is no registry, plugin or general framework.
     own pace whatever the wind, and falling itself is left out: it adds up to 0.8 m/s at a tilt of 6 degrees.
   - The clouds drift ten times faster than real.
   - Not in it: rain that ends below the beam, and waves that go from drop to drop.
-  - Scenes in `model/rain-scene.ts`. Tests: `source/test/rain.test.ts`,
+  - <a id="weather-storm"></a>**Storm over the town** (scene `weather-storm`): the same land, rain and sum,
+    but the land itself is the map, and a storm heads for a town once the beam turns. The town is to be warned
+    of hail and not of rain.
+    - Worked out: every echo, and with it what hides, shines or flips. Which houses the hail hits comes from
+      the sheet of rain that the sum reads (`fields/storm-hail.wgsl`), never from the map.
+    - Set by hand (`model/rain-storm.ts`): the storm's four discs of rain, their way and growth, where in it
+      the hail is, the town, its 10 s to take cover and 50 s in it. The storm goes with the wind, 0.09 km a
+      second for every m/s, so that a second stands for a minute and a half.
+    - Three kinds come in an order that chance sets: hail behind rain that goes for the town, the same with
+      rain alone, and hail in the part that passes the town in the south. Nothing but the map tells them
+      apart. Its hail is three times what the setting gives elsewhere: with less, hail behind rain is hardly a
+      colour above rain alone at 5 cm. Coarser hail did not help, more of it did.
+    - This radar takes three quarters of what stands still out of an echo's height (`stormStill`, the mean
+      over the 32 pulses), as services do in part. Without it the ridge is louder than the storm.
+    - Only drawn: clouds, veils of rain, lightning, light and shade, the tower, the width of the beam, broken
+      panes and white roofs. Clouds stand over the discs of rain. Rain with hail and without looks the same on
+      purpose. Heights are stretched and the town is far too large, which the scene says. The town gives no
+      echo.
+    - The view is a slanted plane, north to the right and east towards us at 0.55 of its length
+      (`slantedPlace` in `model/rain.ts`), so pan, zoom, clicks and probes need nothing of their own. What
+      lies behind a cloud or the ridge is clicked as if it stood on flat land.
+    - Storm, warning and outcome are of the moment (`runtime/rain-storm.ts`): no undo and no link brings them
+      back, Reset sends the same storm again. Showers that a click adds are part of the document as before,
+      without hail.
+    - The picture (`runtime/field-storm.ts`): the land in a sheet that is drawn anew only when the view
+      changes, clouds at half of the width and height (a quarter above 2560 pixels) with their light worked
+      out in a box around them, and one last pass over the whole.
+  - Scenes in `model/rain-scene.ts`. Tests: `source/test/rain.test.ts`, `rain-storm.test.ts`,
     `source/test/browser/rain-grid.test.ts` (rain, hail, loss, ridge, ring and wind against the numbers
-    above), `rain-close.test.ts` (one, two and many drops) and `main-rain.test.ts` (click, beam, undo and
-    link).
+    above), `rain-close.test.ts` (one, two and many drops), `rain-storm.test.ts` (what hail does to the town)
+    and `main-rain.test.ts` (click, beam, storm, undo and link).
 - <a id="thunder-valley"></a>**Thunder in the mountains.** The row `sound` (`runtime/grid-solvers/sound.ts`,
   `fields/grid-sound.wgsl`): sound over land in true time, 343 m in a second and 2 km a world unit.
   - The scheme is the wave row's 4-4 one, but rock is hard: no difference is taken over a cell's side to rock,
@@ -2587,27 +2701,33 @@ value. There is no registry, plugin or general framework.
   - All strikes push the one air: a strike adds its pulse and stops nothing. The picture shows four bolts at
     once, one more replaces the oldest; eight sound at once.
   - The whole bolt pushes at once with a pulse whose mean is 0. That hides most of the wake that sound has in
-    a plane and not in space. Its waves are about 30 m long (11 Hz) on cells of 2 m. A branch pushes by its
+    a plane and not in space. Its waves are about 30 m long (11 Hz) on cells of 4 m. A branch pushes by its
     energy. Clouds lie inside the grid, so their fronts start along the whole channel too.
+  - Cells of 2 m cost eight times as much and are not heard: the sound is worked out beside the grid (below).
+    They change single swings of the microphone's trace, about twice as much as moving it by 4 m does. The
+    marks from which bolts are drawn stay 2 m apart, as crooks are finer than the waves.
   - Before the first strike and 40 s after the last one nothing is worked out: no slices, and new outputs and
     pictures of the air only when something on it moves or the view changes (`rests` in the solver's row).
   - The land is taken at the flash, cliffs included, so a mountain dragged during the thunder waits for the
     next. The microphone does not. The cliffs are drawn into smooth slopes by `carve`
     (`model/thunder-scene.ts`), which the shader repeats: a slope under 45° would throw every front up into
     the sky.
-  - `fields/field-thunder.wgsl` draws the pressure itself, faintly, and over it one line for each strike's
-    first front. That line is drawn, not read from the field: it lies where sound from the main channel (16
-    points that keep its bends, `mainChannel` in `runtime/storm-grid.ts`) has come by now, shows only where
-    the solver has sound and is brighter where that is louder. The solver's own front lies there too, but as a
-    bundle of waves some 50 m deep, from the bolt's crooks and later strokes. Branches, echoes and what a bolt
-    to the ground sends from inside the cloud get no line; an echo from rough rock comes back as many weak
-    waves. The part of the bolt heard at this moment glows: its distance to the microphone is the way sound
-    has gone. Tiles of 4 cells blur the bolts' light into the glow round them.
-  - The picture is an alpine valley at late dusk. The rock's outline is the solver's, cell for cell; the
-    shader draws snow, ledges (from the same `carve`) and gullies into it. Only drawn, and without an echo:
-    the three far ranges, the lake, the village, the firs, the rain and the clouds behind. Houses are two to
-    three times too large. Lake and windows answer the solver's front at their own place, far more than real
-    ones would. A strike lights land and cloud from its own place, without shadows.
+  - `fields/field-thunder.wgsl` draws one front for each strike: a sharp edge with a fade behind it. It is
+    drawn, not read from the field: it lies where sound from the main channel (16 points that keep its bends,
+    `mainChannel` in `runtime/storm-grid.ts`) has come by now, shows only where the solver has sound and is
+    brighter where that is louder. The rest of the field is not drawn: the waves from the bolt's crooks, its
+    branches, its channels in the cloud, later strokes and the rock are many and weak, and look like scratches
+    as lines and like fog patches when smoothed. The microphone's trace and the sound carry them, and so does
+    the light on slopes, lake and windows. The main channel stays as a faint trace until its thunder is at the
+    microphone, and the part heard at this moment glows: its distance to the microphone is the way sound has
+    gone. How far each front still has to come is worked out once a frame on tiles of 8 m and read between
+    them, as it changes evenly. The same tiles blur the bolts' light into the glow round them.
+  - The picture is an alpine valley at late dusk. The rock's outline is the solver's land, with the cliffs of
+    `carve` cut in every 2 m where the solver has cells of 4 m; the shader draws snow, ledges (from the same
+    `carve`) and gullies into it. Only drawn, and without an echo: the three far ranges, the lake, the
+    village, the firs, the rain and the clouds behind. Houses are two to three times too large. Lake and
+    windows answer the solver's front at their own place, far more than real ones would. A strike lights land
+    and cloud from its own place, without shadows.
   - Sky and far ranges (`thunder_backdrop`) and the land (`thunder_land`: how pale, material, slope) are drawn
     once and then only lit. While the view moves they are laid under it (`laidUnder` in
     `runtime/air-pictures.ts`), drawn with half the pixels each way when more than 4% is bare or a mountain
@@ -2888,10 +3008,16 @@ value. There is no registry, plugin or general framework.
   - Start: the room is as it settles some hours after both machines stopped, with two minutes of air on a
     coarser grid, its heavy inner parts at 21 °C in winter and 27 °C in summer (set).
   - Picture (`runtime/field-machine-room.ts`): all that stands still is worked out once per season in 72
-    parts, one a frame, and kept (`fields/machine-room-set.wgsl`). Candle, curtain, balloon and the lean of
-    the steam follow the worked-out air. Only drawn: the plume outdoors (its warmth is the machine's), the
-    folds and slow sway of the curtain, wisps of steam, snowflakes, and the depth of the room. The pipes in
-    the floor are drawn larger.
+    parts, one a frame, and kept (`fields/machine-room-set.wgsl`). It is a furnished test room with tiles of
+    60 cm and lines every half metre on the back wall. Only drawn: the plume outdoors (its warmth is the
+    machine's), snowflakes, the furniture, the manikin, the rack and the depth of the room; none of them
+    stands in the way of the air or gives heat. The pipes in the floor are drawn larger.
+  - Readings: head and feet are the air's mean over 40 cm at the heights of the mast's probes. Air temperature
+    adds the felt temperature (half the air round the whole body, half the surfaces; the globe itself is not
+    worked out) and the tiles, the outer wall and the glass, each one temperature for the whole surface. The
+    panel shows heat, electricity and their ratio, the COP, and keeps the COP of the machine that ran before,
+    until the weather or the wanted temperature changes. When the wall unit cools, its COP counts only the
+    air's warmth, not the vapour it takes out.
   - Left out: frost on the outdoor unit, people and lamps as sources of heat, and a warm plume that differs
     from front to back.
   - Scene (`model/two-machines-scene.ts`): `house-two-machines`. Tests: `source/test/two-machines.test.ts` and

@@ -3,7 +3,7 @@ import type { GridFieldObject } from './field-document';
 import { defaultGridDefinition } from './grid-field';
 import { scalarObjectDefaults } from './scalar-document';
 import type { ScenePlay } from './scene-play';
-import type { MachineKind } from './two-machines';
+import { machineRoom, type MachineKind } from './two-machines';
 
 /** Where things are in the picture (fields/machine-room-set.wgsl), in metres from the room's lower left-hand corner. */
 export const machineRoomView = {
@@ -11,11 +11,18 @@ export const machineRoomView = {
   shows: { left: -0.35, right: 7.4, bottom: -0.3, top: 4.55 },
   /** The kept picture's edges: left, lower, right and upper. */
   sheet: [-4, -2, 10.2, 5.9875],
+  /** Where the eye is, before the cut. */
+  eye: [2.35, 1.72, -9],
   /** How far behind the cut the wall unit's middle is, and the table's foot. */
   unitAt: 1.45,
   table: [1.95, 0, 2.05],
-  /** The candle's flame, from the left and up. */
-  candle: [1.78, 0.58],
+  /** The mast with the air's probes, and the flat sensors on the tiles, the outer wall and the glass, with the depth last. */
+  sensors: {
+    mast: [3.43, 0, 1.35],
+    floor: [4.95, 0, 1.4],
+    wall: [0.01, 1.35, 1.9],
+    glass: [machineRoom.width - 0.01, 1.35, 0.9],
+  },
   /** The two fans outdoors: their middles and how large they are, in the garden and on the roof. */
   fans: [
     [6.86, 0.3, 0.5, 0.336],
@@ -43,6 +50,12 @@ export type MachineRoomReading = Readonly<{
   /** kW: what the machine gives to the room or takes out of it, and draws from the socket. */
   moves: number;
   electric: number;
+  /** The first over the second, of each machine as it ran last. */
+  cop: Partial<Readonly<Record<MachineKind, number>>>;
+  /** °C of the tiles, the outer wall and the window's glass indoors. */
+  floor: number;
+  wall: number;
+  glass: number;
   /** °C of the water on its way into the floor, and of the dew point. */
   water: number;
   dew: number;
@@ -54,8 +67,9 @@ export const machineRoomSceneCatalogue = [
     name: 'Two ways to warm a room',
     group: 'Machines',
     description:
-      'Two heat pumps take turns: one warms or cools the water in the floor, the other blows air. Air, heat and both machines are calculated; floor and walls run 60 times faster. Plume behind the fans, steam and curtain’s folds are only drawn, floor pipes larger than real.',
-    tryThis: 'Cold feet, warm head: which machine evens it out? Click the wall unit, then the garden’s.',
+      'Two heat pumps take turns: one warms or cools the water in the floor, the other blows air. Air, heat and both machines are calculated; floor and walls run 60 times faster. The plumes at the fans are only drawn, and the floor’s pipes are larger than real.',
+    tryThis:
+      'Which machine keeps feet and head equally warm, and at what COP? Click the wall unit, then the outdoor unit on the right.',
     play: {
       events: [{ buttons: [{ label: 'Six hours later', event: 'hours' }] }],
       choices: [
@@ -119,6 +133,12 @@ export function machineRoomSceneParts(
     },
     look: { layers: [], frame: { objects: 'skins' } },
   };
+}
+/** Where a place in the room shows in the cut. */
+export function inCut([x, y, z]: readonly [number, number, number]): readonly [number, number] {
+  const [ex, ey, ez] = machineRoomView.eye,
+    near = -ez / (z - ez);
+  return [ex + (x - ex) * near, ey + (y - ey) * near];
 }
 /** Where a place in the cut is on the grid's frame, from its middle and downwards, in shares of its width. */
 export function inRoomFrame(x: number, y: number) {

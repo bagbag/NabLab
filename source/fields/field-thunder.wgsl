@@ -2,7 +2,7 @@
 // slopes they hit and shake the village, and the part of the bolt that the microphone hears at this moment glows again.
 // Sky, cloud and far ranges (thunder_backdrop) and all that stands near (thunder_land) are drawn once and kept (air.still);
 // each frame only lights them.
-// air.words.x is the first word of the solver's six planes for the picture (fields/grid-sound.wgsl).
+// air.words.x is the first word of what the solver publishes for the picture (`sound_output` in fields/grid-sound.wgsl).
 // things[0]: world units a second of sound, metres in a world unit, the width of the sound's pulse in cells, the seconds a
 // bolt grows. things[1]: where the microphone hears, and how it glows since the thunder came. things[2] to [5]: a strike each; its light's
 // place in the world's x and above the ground, the seconds since its flash and how bright it is now. things[6] to [9]: where
@@ -15,17 +15,42 @@ const THUNDER_FRONT = vec3f(0.55, 0.82, 1.0);
 const THUNDER_HEARD = vec3f(1.0, 0.56, 0.16);
 const THUNDER_LIGHT = vec3f(0.74, 0.82, 1.0);
 
+// The nodes that the picture counts in are those of the bolts' marks, two each way to a cell of the sound.
+fn thunder_index(at: vec2i) -> u32 {
+  let size = vec2i(i32(air.x.w), i32(air.y.w)) / 2;
+  let p = clamp(at, vec2i(0), size - 1);
+  return u32(p.y * size.x + p.x);
+}
+fn thunder_plane(plane: u32) -> u32 {
+  return air.words.x + plane * (u32(air.x.w) * u32(air.y.w) / 4u);
+}
 fn thunder_word(plane: u32, at: vec2i) -> f32 {
+  return airWords[thunder_plane(plane) + thunder_index(at >> vec2u(1u))];
+}
+fn thunder_between(plane: u32, at: vec2i) -> f32 {
+  let low = (at - 1) >> vec2u(1u);
+  let part = 0.25 + 0.5 * vec2f((at + 1) & vec2i(1));
+  let base = thunder_plane(plane);
+  let left = mix(airWords[base + thunder_index(low)], airWords[base + thunder_index(low + vec2i(0, 1))], part.y);
+  let right = mix(airWords[base + thunder_index(low + vec2i(1, 0))], airWords[base + thunder_index(low + 1)], part.y);
+  return mix(left, right, part.x);
+}
+// How far the four bolts are from a node, and with 1 what their nearest pieces are.
+fn thunder_mark(what: u32, at: vec2i) -> u32 {
   let size = vec2i(i32(air.x.w), i32(air.y.w));
   let p = clamp(at, vec2i(0), size - 1);
-  return airWords[air.words.x + (plane * u32(size.y) + u32(p.y)) * u32(size.x) + u32(p.x)];
+  return u32(airWords[thunder_plane(4u + 4u * what) + u32(p.y * size.x + p.x)]);
 }
-// Of a cell: the pressure; the latest front, which rock takes from the air beside it; the land's depth; and below
-// 0 the depth of the land the thunder found.
+fn thunder_node(cell: vec2f) -> vec2f {
+  return thunder_metres(vec2f((cell.x - air.x.z) / air.x.x, (cell.y - air.y.z) / air.y.y));
+}
+// Of a node, from its second number on: the latest front, which rock takes from the air beside it; the land's depth; and
+// below 0 the depth of the land the thunder found.
 @fragment
 fn thunder_gather(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
   let at = vec2i(pixel.xy);
-  let found = thunder_word(3u, at);
+  let now = thunder_between(2u, at) - thunder_carve(thunder_node(vec2f(at))).x;
+  let found = now + thunder_between(3u, at);
   var latest = thunder_word(1u, at);
   if (found > 0.0 && found < 40.0) {
     for (var k = 0; k < 24; k++) {
@@ -34,83 +59,75 @@ fn thunder_gather(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
       latest = max(latest, thunder_word(1u, at + vec2i(round(f32(far) * vec2f(cos(turn), sin(turn))))));
     }
   }
-  return vec4f(
-    thunder_pressure(at, 0.0),
-    latest,
-    clamp(thunder_word(2u, at), -60.0, 60.0),
-    -clamp(found, 0.0, 60.0) / 60.0,
-  );
+  return vec4f(0.0, latest, clamp(now, -60.0, 60.0), -clamp(found, 0.0, 60.0) / 60.0);
 }
 
-fn thunder_pressure(at: vec2i, rest: f32) -> f32 {
-  let size = vec2i(i32(air.x.w), i32(air.y.w));
-  let p = clamp(at, vec2i(0), size - 1);
-  return select(airWords[air.words.y + u32(p.y) * u32(size.x) + u32(p.x)], rest, thunder_word(3u, p) > 0.0);
-}
-// How strong the sound is over tiles of THUNDER_TILE cells, the mean square of its change, and how bright the bolts burn.
+// Over tiles of THUNDER_TILE nodes: how strong the sound is, the mean square of its change, how bright the bolts burn and
+// whether one is near.
 const THUNDER_TILE = 4.0;
 @fragment
 fn thunder_tiles(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
   let first = vec2i(THUNDER_TILE * floor(pixel.xy));
   var sum = 0.0;
   for (var k = 0; k < 4; k++) {
-    // Never two in a row or a column.
-    let change = thunder_word(0u, first + vec2i(k, (2 * k + 1) % 5 % 4));
+    let change = thunder_word(0u, first + 2 * vec2i(k & 1, k >> 1u));
     sum += change * change;
   }
   let middle = first + 2;
-  let far = u32(thunder_word(4u, middle));
-  let lit = u32(thunder_word(5u, middle));
+  let far = thunder_mark(0u, middle);
+  let lit = thunder_mark(1u, middle);
+  var near_ = 0.0;
   var glow = 0.0;
   for (var k = 0u; k < THUNDER_STRIKES; k++) {
     let code = (far >> (6u * k)) & 63u;
-    if (code < 63u) {
+    if (code < 63u && thunder_runs(air.things[2u + k].z)) {
+      near_ = 1.0;
       let near = f32(code) / 62.0;
       let off = 60.0 * near * near;
       glow += thunder_burning(k, (lit >> (6u * k)) & 63u) * exp(-off * off / 50.0);
     }
   }
-  return vec4f(0.25 * sum, min(glow, 6.0), 0.0, 1.0);
+  return vec4f(0.25 * sum, min(glow, 6.0), near_, 1.0);
 }
-// How far a place is ahead of a strike's front, in metres: what its main channel sends runs the same way everywhere.
-fn thunder_ahead(k: u32, p: vec2f) -> f32 {
-  var least = 1e9;
-  var from_ = air.things[12u + 8u * k].xy;
-  for (var i = 1u; i < 16u; i++) {
-    let both = air.things[12u + 8u * k + i / 2u];
-    let to = select(both.xy, both.zw, (i & 1u) == 1u);
-    let way = to - from_;
-    let off = p - from_ - saturate(dot(p - from_, way) / max(dot(way, way), 1.0)) * way;
-    if (i != u32(air.things[6u + k].z)) {
-      least = min(least, dot(off, off));
-    }
-    from_ = to;
-  }
-  return sqrt(least) - air.things[0].x * air.things[0].y * air.things[2u + k].z;
-}
-// The same a little wider, and each strike's front: x how strong the sound is, y how the bolts glow, z the fronts as lines.
+// The same a little wider.
 @fragment
 fn thunder_around(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
-  var sum = vec2f(0.0);
+  var sum = vec4f(0.0);
   for (var k = 0; k < 25; k++) {
     let off = vec2f(vec2i(k % 5, k / 5) - 2);
     sum += exp(-0.3 * dot(off, off)) *
-      textureSampleLevel(airState, airLinear, (pixel.xy + 1.8 * off) / vec2f(textureDimensions(airState)), 0.0).xy;
+      textureSampleLevel(airState, airLinear, (pixel.xy + 1.8 * off) / vec2f(textureDimensions(airState)), 0.0);
   }
-  sum /= 9.6;
-  var line = 0.0;
-  if (sum.x > 1e-5) {
-    let cell = THUNDER_TILE * pixel.xy - 0.5;
-    let world = vec2f((cell.x - air.x.z) / air.x.x, (cell.y - air.y.z) / air.y.y);
-    for (var k = 0u; k < THUNDER_STRIKES; k++) {
-      let age = air.things[2u + k].z;
-      if (age > 0.0 && thunder_runs(age)) {
-        let ahead = thunder_ahead(k, thunder_metres(world)) / 12.0;
-        line += exp(-ahead * ahead);
-      }
+  return sum / 9.6;
+}
+// How far behind a front its light has gone, in metres.
+const THUNDER_FADE = 130.0;
+// How far each strike's front still has to come to a tile, in metres: what its main channel sends runs the same way
+// everywhere. It changes so evenly that the picture may read it between the tiles.
+@fragment
+fn thunder_ahead(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
+  let p = thunder_node(THUNDER_TILE * pixel.xy - 0.5);
+  var ahead = vec4f(200.0);
+  for (var k = 0u; k < THUNDER_STRIKES; k++) {
+    let age = air.things[2u + k].z;
+    if (age <= 0.0 || !thunder_runs(age)) {
+      continue;
     }
+    var least = 1e9;
+    var from_ = air.things[12u + 8u * k].xy;
+    for (var i = 1u; i < 16u; i++) {
+      let both = air.things[12u + 8u * k + i / 2u];
+      let to = select(both.xy, both.zw, (i & 1u) == 1u);
+      let way = to - from_;
+      let off = p - from_ - saturate(dot(p - from_, way) / max(dot(way, way), 1.0)) * way;
+      if (i != u32(air.things[6u + k].z)) {
+        least = min(least, dot(off, off));
+      }
+      from_ = to;
+    }
+    ahead[k] = clamp(sqrt(least) - air.things[0].x * air.things[0].y * age, -200.0, 200.0);
   }
-  return vec4f(sum, line, 1.0);
+  return ahead;
 }
 // One scale for every front, so an echo is as faint as it is weak.
 fn thunder_front(strength: f32) -> f32 {
@@ -120,16 +137,18 @@ fn thunder_front(strength: f32) -> f32 {
 fn thunder_wide(cell: vec2f) -> vec4f {
   return air_smooth(airLight, (cell - 0.5 * THUNDER_TILE + 0.5) / THUNDER_TILE);
 }
-// The front of a strike as one line, where there is sound at all and brighter where it is louder. What follows, wave after
-// wave, and what comes back shows as its own pressure.
-fn thunder_fronts(cell: vec2f) -> f32 {
-  let wide = thunder_wide(cell);
-  if (wide.x < 1e-5) {
+// The front of each strike: a sharp edge with a short fade behind it, where there is sound at all and as bright as that is
+// loud, so it weakens on its way. What follows it is left to the microphone: drawn, those many weak waves are noise.
+fn thunder_fronts(cell: vec2f, strength: f32, pixels: f32) -> f32 {
+  let ahead = textureSampleLevel(airAhead, airLinear, (cell + 0.5) / vec2f(air.x.w, air.y.w), 0.0);
+  let edge = max(1.5, 0.8 / pixels);
+  if (all((ahead > vec4f(edge)) | (ahead < vec4f(-THUNDER_FADE)))) {
     return 0.0;
   }
-  let loud = sqrt(wide.x);
-  return min(wide.z, 1.0) * smoothstep(0.01, 0.10, loud) * min(0.18 + 1.0 * loud, 0.5) +
-    0.32 * min(max(air_smooth(airState, cell).x, 0.0), 1.0);
+  let behind = max(-ahead, vec4f(0.0));
+  let fade = 0.74 * exp(-behind / (3.0 * edge)) + 0.26 * exp(-behind / 38.0) * (1.0 - smoothstep(vec4f(60.0), vec4f(THUNDER_FADE), behind));
+  let loud = sqrt(max(strength, 0.0));
+  return dot(fade, 1.0 - smoothstep(vec4f(-edge), vec4f(edge), ahead)) * smoothstep(0.003, 0.02, loud) * min(0.12 + 2.3 * loud, 0.8);
 }
 fn thunder_all() -> f32 {
   return air.things[2].w + air.things[3].w + air.things[4].w + air.things[5].w;
@@ -637,26 +656,22 @@ fn thunder_own(level: u32) -> f32 {
 fn thunder_runs(age: f32) -> bool {
   return age > -air.things[0].w && age < 16.0;
 }
+fn thunder_any() -> bool {
+  return thunder_runs(air.things[2].z) || thunder_runs(air.things[3].z) || thunder_runs(air.things[4].z) || thunder_runs(air.things[5].z);
+}
 // The bolts. One grows down for a moment; then the main channel burns with its strokes while the branches go out, and what
 // runs inside the cloud lights it piece by piece. Each glows again where the sound that arrives now left it.
 fn thunder_bolts(world: vec2f, cell: vec2f, pixels: f32) -> vec3f {
-  var runs = false;
-  for (var k = 2u; k < 2u + THUNDER_STRIKES; k++) {
-    runs = runs || thunder_runs(air.things[k].z);
-  }
-  if (!runs) {
-    return vec3f(0.0);
-  }
   let low = vec2i(floor(cell));
   let part = fract(cell);
   var far: array<u32, 4>;
   var lit: array<u32, 4>;
   for (var c = 0; c < 4; c++) {
-    far[c] = u32(thunder_word(4u, low + vec2i(c & 1, c >> 1)));
-    lit[c] = u32(thunder_word(5u, low + vec2i(c & 1, c >> 1)));
+    far[c] = thunder_mark(0u, low + vec2i(c & 1, c >> 1));
+    lit[c] = thunder_mark(1u, low + vec2i(c & 1, c >> 1));
   }
   let metres = air.things[0].y;
-  var light = vec3f(0.30, 0.42, 0.95) * 0.16 * thunder_wide(cell).y;
+  var light = vec3f(0.0);
   for (var k = 0u; k < THUNDER_STRIKES; k++) {
     let strike = air.things[2u + k];
     if (!thunder_runs(strike.z)) {
@@ -695,6 +710,8 @@ fn thunder_bolts(world: vec2f, cell: vec2f, pixels: f32) -> vec3f {
     light += vec3f(0.96, 0.97, 1.0) * core * thunder_burning(k, bits);
     if (age > 0.0) {
       let heard = (length(world - air.things[1].xy) - air.things[0].x * age) * metres;
+      // The channel stays as a faint trace until its thunder is there.
+      light += vec3f(0.62, 0.74, 1.0) * core * f32(main) * 0.22 * smoothstep(0.0, 40.0, heard);
       light += THUNDER_HEARD * exp(-heard * heard / 900.0) * sqrt(own) * (3.2 * core + 0.4 * halo);
     }
   }
@@ -770,11 +787,14 @@ fn thunder_picture(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
   var colour = vec3f(0.0);
   if (cover < 1.0) {
     colour = textureSampleLevel(airBackdrop, airLinear, at / view.transform1.yz, 0.0).rgb;
-    if (inside) {
-      colour += thunder_bolts(world, cell, pixels);
+    if (inside && thunder_any()) {
+      let wide = thunder_wide(cell);
+      if (wide.z > 0.0) {
+        colour += vec3f(0.30, 0.42, 0.95) * 0.16 * wide.y + thunder_bolts(world, cell, pixels);
+      }
       if (!water) {
         // Beside the glare of the flash it hardly shows.
-        colour += THUNDER_FRONT * thunder_fronts(cell) / (1.0 + 4.0 * thunder_all());
+        colour += THUNDER_FRONT * thunder_fronts(cell, wide.x, pixels) / (1.0 + 4.0 * thunder_all());
       }
     }
     // As a shade where the thunder still runs over what was moved away.
