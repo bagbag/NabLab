@@ -306,7 +306,7 @@ const scenes: Readonly<Record<WindSceneId, () => Scene>> = {
     height: roadY,
     params: { road: 1 },
     color: 'pressure',
-    span: 0.022,
+    span: 0.035,
     smoke: { from: 0.24, to: roadY - 0.006, lines: 40 },
     legend: false,
   }),

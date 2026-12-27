@@ -7,10 +7,11 @@ import type { ScenePlay, SceneSlider } from './scene-play';
 const group = 'Light';
 /** 1 is about 15 times what the real glass or water does (model/grid-field.ts). */
 const colourSpread: SceneSlider = {
-  label: 'Spread of colours',
+  label: 'Colour spread',
   role: '@input:glass.mapping.dispersion',
   range: [0, 1],
-  ends: ['none', '15× real'],
+  times: 15,
+  unit: '× real',
 };
 const bending: SceneSlider = {
   label: 'Bending',

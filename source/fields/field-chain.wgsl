@@ -185,15 +185,15 @@ fn chain_nucleus_paint(in: NucleusVertex) -> @location(0) vec4f {
   }
   let hit = exp(-max(chain.time - n.hit, 0.0) / 0.12);
   if (n.absorber > 0.5) {
-    // An absorber: one smooth ball, dark blue, that lights up as it swallows a neutron.
+    // An absorber: one smooth ball, dark green, that lights up as it swallows a neutron.
     let p = in.at / in.grown;
     let reach = length(p) / 0.95;
     let cover = 1.0 - smoothstep(1.0 - 1.5 * soft, 1.0, reach);
     let up = sqrt(max(0.0, 1.0 - reach * reach));
     let light = normalize(vec3f(chain_turned(vec2f(-0.45, -0.6), -n.dir), 0.75));
     let lit = max(0.0, dot(vec3f(p, up), light));
-    let color = vec3f(0.012, 0.07, 0.2) * (0.25 + 1.1 * lit) + 0.3 * pow(lit, 30.0) + vec3f(0.01, 0.09, 0.22) * pow(1.0 - up, 3.0)
-      + hit * vec3f(0.1, 0.5, 1.2);
+    let color = vec3f(0.015, 0.13, 0.055) * (0.25 + 1.1 * lit) + 0.3 * pow(lit, 30.0) + vec3f(0.012, 0.14, 0.06) * pow(1.0 - up, 3.0)
+      + hit * vec3f(0.12, 1.0, 0.4);
     return vec4f(color, 1.0) * cover;
   }
   if (since < 0.0) {
