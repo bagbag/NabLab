@@ -8,6 +8,8 @@ struct Sky {
   beam: vec4f,
   // How many showers; seconds of a turn; 1 while the beam turns; how far up it looks, in radians.
   count: vec4f,
+  // Wind in m/s; 1 while the map shows it.
+  wind: vec4f,
   // Two each: middle, size (km) and mm an hour; then what its shape is made from.
   showers: array<vec4f, 24>,
   // Pulses in flight: their direction in turns and the seconds since they left, below 0 for none.

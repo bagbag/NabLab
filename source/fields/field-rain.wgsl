@@ -14,7 +14,7 @@ struct View {
 @group(0) @binding(0) var<uniform> sky: Sky;
 @group(0) @binding(1) var<uniform> view: View;
 @group(0) @binding(2) var<storage, read> path: array<vec4f>;
-@group(0) @binding(3) var<storage, read> echo: array<vec2f>;
+@group(0) @binding(3) var<storage, read> echo: array<vec4f>;
 @group(0) @binding(4) var land: texture_2d<f32>;
 @group(0) @binding(5) var rain: texture_2d<f32>;
 @group(0) @binding(6) var smooth_: sampler;
@@ -166,7 +166,10 @@ fn rain_fragment(@builtin(position) at: vec4f) -> @location(0) vec4f {
       let cell = echo[ray * GATES + min(GATES - 1, i32(far / GATE))];
       let mm = pow(cell.x / 200.0, 0.625);
       let old = select(0.0, clamp((sky.air.x - cell.y) / sky.count.y, 0.0, 1.0), sky.count.z > 0.0);
-      let shown = rain_colour(mm);
+      var shown = rain_colour(mm);
+      if (sky.wind.y > 0.0) {
+        shown = vec4f(wind_colour(cell.z).rgb, shown.a);
+      }
       colour = mix(colour, shown.rgb * mix(1.0, 0.62, old), shown.a * heard);
       if (sky.count.z > 0.0) {
         colour += vec3f(0.02, 0.045, 0.06) * exp(-behind(turn) * 28.0);

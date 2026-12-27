@@ -4,6 +4,7 @@ import type { FieldGroupDefinition } from '../model/field-document';
 import { mie } from '../model/mie';
 import { dropTable, mostShowers, rainRead, rainRows, rainSizes, rainWaves } from '../model/rain';
 import { addShower, rainScene } from '../model/rain-scene';
+import { layerEcho, ringAt } from '../model/rain-side';
 import { melting, meltStep } from '../model/snow';
 
 test('small drops echo with the sixth power of their width, and larger ones leave that rule', () => {
@@ -62,4 +63,12 @@ test('small flakes melt first, and what has molten is a drop', () => {
     known = 3 * Math.floor(0.2 * rainSizes);
   expect(table.every(Number.isFinite)).toBe(true);
   expect(row(rainRows - 1).slice(0, known)).toEqual(row(0).slice(0, known));
+});
+
+test('the side view marks the ring where the sum has it', () => {
+  const layers = layerEcho({ amount: 4, wide: 1, wave: 0 });
+  // In source/test/browser/rain-grid.test.ts the sum of the drops has it at 27 and 17 km.
+  expect(Math.abs(ringAt(layers, 3)! - 27)).toBeLessThan(1.5);
+  expect(Math.abs(ringAt(layers, 5)! - 17)).toBeLessThan(1.5);
+  expect(ringAt(layers, 0.6)).toBeUndefined();
 });

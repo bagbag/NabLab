@@ -20,9 +20,25 @@ export const rainWaves = [
 /** Of ice, which hardly depends on the wave (Gunn and East 1954; its small loss makes no difference here). */
 const ice = [1.78, 0.0024] as const;
 
+/** Seconds from one pulse to the next that it hears a direction with. */
+export const pulseSeconds = 1e-3;
+/**
+ * The antenna's height over its ground and that of 0 °C, in metres, half the beam's width up and down in radians, and the
+ * metres after whose square over them the round Earth has sunk away below the beam, which the air bends a little down.
+ */
+export const rainBeam = { tower: 40, freezing: 1700, half: 0.0062, bend: 1.7e7 } as const;
+/** Where the wind goes, east and south: with the clouds. */
+export const windward = [0.97, 0.243] as const;
+/** Height in metres of a beam at a distance in km, by its tilt in degrees; `aside` is in half widths off its middle. */
+export const beamHeight = (km: number, tilt: number, aside = 0): number => {
+  const metres = 1e3 * km;
+  return rainBeam.tower + metres * ((tilt * Math.PI) / 180 + aside * rainBeam.half + metres / rainBeam.bend);
+};
+
 /** Widths in the table of drops, and the widest drop and hailstone in mm. */
 export const rainSizes = 512;
 export const widest = [10, 40] as const;
+const tables = new Map<number, Float32Array<ArrayBuffer>>();
 /** Rows of the table: rain, hail, then drops while they are still snow, by how deep below 0 °C. */
 export const rainRows = 2 + meltSteps;
 /**
@@ -30,8 +46,13 @@ export const rainRows = 2 + meltSteps;
  * whose square is the sixth power of the width in mm of a small drop that echoes as much, and the area in mm² they take out
  * of the beam. A flake goes by the width of its drop, and counts as many times as there are more of it in the air.
  */
-export function dropTable({ mm, water }: (typeof rainWaves)[number]): Float32Array<ArrayBuffer> {
-  const table = new Float32Array(3 * rainRows * rainSizes),
+export function dropTable(wave: (typeof rainWaves)[number]): Float32Array<ArrayBuffer> {
+  const known = tables.get(wave.mm);
+  if (known) {
+    return known;
+  }
+  const { mm, water } = wave,
+    table = new Float32Array(3 * rainRows * rainSizes),
     unit = mm ** 2 / Math.sqrt(Math.PI ** 5 * dielectric(water)),
     put = (row: number, k: number, { back, out }: ReturnType<typeof mie>, many = 1) =>
       table.set(
@@ -52,6 +73,7 @@ export function dropTable({ mm, water }: (typeof rainWaves)[number]): Float32Arr
       put(2 + deep, k, mie(flake.width, mm, flake.index), flake.many);
     });
   }
+  tables.set(mm, table);
   return table;
 }
 
@@ -68,6 +90,19 @@ export const rainColours = [
   [20, '#f59a32'],
   [40, '#e6402f'],
   [80, '#c02a9a'],
+] as const satisfies readonly (readonly [from: number, colour: string])[];
+
+/** The map's colours for wind, each from a speed in m/s on: below 0 the rain comes, above it goes. */
+export const windColours = [
+  [-99, '#a9f5b4'],
+  [-8, '#35c565'],
+  [-5, '#1c7f42'],
+  [-3, '#164a30'],
+  [-1, '#87919a'],
+  [1, '#5c1d26'],
+  [3, '#a32733'],
+  [5, '#e4473f'],
+  [8, '#ffb09a'],
 ] as const satisfies readonly (readonly [from: number, colour: string])[];
 
 /** World units beside the land that the radar's screen takes. */

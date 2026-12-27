@@ -48,3 +48,61 @@
   height: 100%;
   pointer-events: none;
 }
+
+.main-explorer .rain-side .panel {
+  fill: #0a121b;
+  stroke: rgb(214 229 238 / 22%);
+}
+
+.main-explorer .rain-side .air {
+  fill: #0e1a27;
+}
+
+.main-explorer .rain-side .beam {
+  fill: rgb(74 144 255 / 32%);
+}
+
+.main-explorer .rain-side .flake {
+  stroke: #eef5fa;
+  stroke-width: 0.9;
+}
+
+.main-explorer .rain-side .water {
+  fill: #7cc0ff;
+}
+
+.main-explorer .rain-side .freezing {
+  stroke: #dbe6ec;
+  stroke-dasharray: 5 4;
+}
+
+.main-explorer .rain-side .axis {
+  fill: none;
+  stroke: rgb(214 229 238 / 40%);
+}
+
+.main-explorer .rain-side .mark {
+  stroke: #ffc48a;
+  stroke-width: 1.5;
+}
+
+.main-explorer .rain-side .here {
+  font-weight: 600;
+  fill: #ffd2a3;
+}
+
+.main-explorer .rain-wind path {
+  stroke: #fff;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 2px rgb(5 10 16 / 90%));
+}
+
+.main-explorer .rain-wind text {
+  font: 600 14px system-ui;
+  fill: #fff;
+  stroke: rgb(5 10 16 / 80%);
+  stroke-width: 3px;
+  paint-order: stroke;
+}

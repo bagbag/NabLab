@@ -54,6 +54,8 @@ function mixed(around: Complex, balls: Complex, share: number): Complex {
   return times(around, over(plus([1, 0], scaled(part, 2)), plus([1, 0], scaled(part, -1))));
 }
 
+/** Width in mm of the ball that a flake, so far molten, fills with its air. */
+export const flakeBall = (width: number, wet: number) => width / Math.cbrt(densityOf(width, wet));
 /**
  * The ball that stands for a flake, not yet all molten, in a wave: its width in mm and its index, and how many more there are of it in the
  * air than drops of its mass below, since it falls more slowly. Two rules bound a flake: water all through it with airy ice
@@ -70,7 +72,7 @@ export function wetFlake(width: number, wet: number, water: Complex, ice: Comple
     [re, im] = scaled(plus(soaked, strewn), 0.5),
     size = Math.hypot(re, im);
   return {
-    width: width / Math.cbrt(density),
+    width: flakeBall(width, wet),
     index: [Math.sqrt((size + re) / 2), Math.sqrt((size - re) / 2)] as const,
     many: dropFall(width) / fallOf(width, wet),
   };

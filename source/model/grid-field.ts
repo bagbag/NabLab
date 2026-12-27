@@ -1618,6 +1618,12 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       { key: 'turn', label: 'Time of a turn (s)', min: 3, max: 60, initial: 10 },
       // Of the beam over the horizon. Snow melts 1.7 km up (model/snow.ts).
       { key: 'tilt', label: 'Tilt of the beam (degrees)', min: 0.5, max: 6, initial: 0.6 },
+      // The same for all heights, towards the east-south-east as the clouds go.
+      { key: 'wind', label: 'Wind (m/s)', min: 0, max: 30, initial: 6 },
+      // What the radar's map shows: 0 rain, 1 the wind along the beam.
+      { key: 'show', label: 'Map of the wind', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      // 1 shows the beam from the side (app/rain-side.tsx).
+      { key: 'side', label: 'Side view', min: 0, max: 1, initial: 0, integer: true, step: 1 },
       // 1 opens the window with single drops in the beam (runtime/rain-close.ts).
       { key: 'close', label: 'Single drops', min: 0, max: 1, initial: 0, integer: true, step: 1 },
     ],

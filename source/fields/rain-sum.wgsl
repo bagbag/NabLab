@@ -9,8 +9,8 @@
 @group(0) @binding(1) var<storage, read> table: array<f32>;
 // How high the beam's wave still is at a cell, how high the ground's echo there, mm of rain an hour and hail.
 @group(0) @binding(2) var<storage, read_write> path: array<vec4f>;
-// The echo of a cell in mm⁶/m³, and the scene second it was heard.
-@group(0) @binding(3) var<storage, read_write> echo: array<vec2f>;
+// The echo of a cell in mm⁶/m³, the scene second it was heard, and how fast in m/s it goes away from the radar.
+@group(0) @binding(3) var<storage, read_write> echo: array<vec4f>;
 @group(0) @binding(4) var land: texture_2d<f32>;
 @group(0) @binding(5) var rain: texture_2d<f32>;
 @group(0) @binding(6) var smooth_: sampler;
@@ -18,21 +18,12 @@
 const PULSES = 32;
 const DROPS = 8;
 const STONES = 4;
-const PULSE_SECONDS = 1e-3;
 const SIZES = 512.0;
 const WIDEST = vec2f(10.0, 40.0);
 // Where the table of sizes ends, in mean widths.
 const TAIL = 16.0;
 // The mean square of the shapes of beam and pulse over all places, so that even rain reads its own strength.
 const SHARE = 1.0645 * 0.75;
-// The beam's half width up and down, in radians.
-const HALF = 0.0062;
-// Height of the antenna in metres over the ground it stands on.
-const TOWER = 40.0;
-// Where it is 0 °C, in metres over the antenna's ground, and the layers of melting snow below (model/snow.ts).
-const FREEZING = 1700.0;
-const MELT_STEP = 40.0;
-const MELT_STEPS = 28.0;
 
 fn land_at(p: vec2f) -> vec4f {
   return textureSampleLevel(land, smooth_, p / LAND + 0.5, 0.0);
@@ -83,7 +74,7 @@ fn drop(ray: i32, gate: i32, j: i32, fall: vec2f) -> Drop {
   let bell = sqrt(-2.0 * log(1.0 - far));
   // The beam has it at any height within its width, and it is what it is at that height: a drop, a melting flake or snow.
   let metres = (f32(gate) + along) * GATE * 1000.0;
-  let high = TOWER + metres * (sky.count.w + metres / 1.7e7 + 0.5 * HALF * bell * sin(TAU * around));
+  let high = TOWER + metres * (sky.count.w + metres / BEND + 0.5 * HALF * bell * sin(TAU * around));
   let layer = max(0.0, (FREEZING - high) / MELT_STEP);
   var row = select(0.0, 1.0, stone);
   if (!stone && layer < MELT_STEPS) {
@@ -99,7 +90,8 @@ fn drop(ray: i32, gate: i32, j: i32, fall: vec2f) -> Drop {
   made.side = side;
   // A gate holds a whole number of half waves, so a cell starts at phase 0.
   made.turns = fract(along * 5e5 / sky.air.w);
-  let wind = 8.0 * sin((f32(ray) + 0.5) / f32(RAYS) * TAU) + 1.5 * bell * cos(TAU * around);
+  let turn = (f32(ray) + 0.5) / f32(RAYS) * TAU;
+  let wind = sky.wind.x * dot(WINDWARD, vec2f(sin(turn), -cos(turn))) + 1.5 * bell * cos(TAU * around);
   made.step = 2000.0 * wind * PULSE_SECONDS / sky.air.w;
   return made;
 }
@@ -121,7 +113,7 @@ fn rain_path(@builtin(global_invocation_id) id: vec3u) {
     let ground = land_at(p);
     let metres = far * 1000.0;
     // As the beam sees it over the round Earth, whose air bends it a little down.
-    let slope = (ground.x - antenna) / metres - metres / 1.7e7;
+    let slope = (ground.x - antenna) / metres - metres / BEND;
     var spot = 0.0;
     if (slope >= ridge && gate > 3) {
       // Rough ground throws back as much as it faces the beam (constant gamma: -10 dB on wooded hills, -20 dB on plains,
@@ -198,12 +190,18 @@ fn rain_listen(@builtin(global_invocation_id) id: vec3u) {
   let far = (f32(to) + 0.5) / f32(GATES);
   let hiss = far * sqrt(0.1 * SHARE);
   var power = 0.0;
+  // How the wave turns from each pulse to the next: all that is known of the speed. Half a turn either way looks the same.
+  var turned = vec2f(0.0);
+  var last = vec2f(0.0);
   for (var pulse = 0; pulse < PULSES; pulse++) {
     let h = rain_hash(u32(ray), u32(to), u32(pulse) + 1000u, u32(sky.beam.w));
     let size = hiss * sqrt(-log(1.0 - rain_part(h)));
     let turns = TAU * rain_part(rain_next(h));
     let heard = sums[pulse] + size * vec2f(cos(turns), sin(turns));
     power += dot(heard, heard);
+    turned += vec2f(dot(last, heard), last.y * heard.x - last.x * heard.y);
+    last = heard;
   }
-  echo[ray * GATES + to] = vec2f(power / f32(PULSES) / SHARE, sky.air.x);
+  let speed = atan2(turned.y, turned.x) / TAU * sky.air.w / (2000.0 * PULSE_SECONDS);
+  echo[ray * GATES + to] = vec4f(power / f32(PULSES) / SHARE, sky.air.x, speed, 0.0);
 }

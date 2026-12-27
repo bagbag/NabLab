@@ -17,7 +17,7 @@ afterEach(() => {
   context = undefined;
 });
 
-type Cell = Readonly<{ ray: number; gate: number; left: number; rain: number; hail: number; echo: number }>;
+type Cell = Readonly<Record<'ray' | 'gate' | 'left' | 'rain' | 'hail' | 'echo' | 'speed', number>>;
 
 /** What the radar hears in one turn of its beam, with how much rain truly falls and how much of the wave is left. */
 async function hear(showers: readonly Shower[], params: Readonly<Record<string, number>> = {}) {
@@ -44,7 +44,7 @@ async function hear(showers: readonly Shower[], params: Readonly<Record<string, 
   } as unknown as Parameters<GridAdapter['advance']>[3]);
   const { current, previous } = adapter.inspect(),
     path = await read(previous, 16 * rainRays * rainGates),
-    echo = await read(current, 8 * rainRays * rainGates);
+    echo = await read(current, 16 * rainRays * rainGates);
   outputs.destroy();
   return Array.from({ length: rainRays * rainGates }, (_, k): Cell => ({
     ray: Math.floor(k / rainGates),
@@ -52,7 +52,8 @@ async function hear(showers: readonly Shower[], params: Readonly<Record<string, 
     left: path[4 * k],
     rain: path[4 * k + 2],
     hail: path[4 * k + 3],
-    echo: echo[2 * k],
+    echo: echo[4 * k],
+    speed: echo[4 * k + 2],
   }));
 }
 const mean = (values: readonly number[]) => values.reduce((sum, value) => sum + value, 0) / values.length,
@@ -142,6 +143,36 @@ test('a ridge shines like rain and hides what falls behind it; dry air stays dar
     0.3 * mean(behind.map((cell) => cell.rain)),
   );
   expect(dry.filter((cell) => rainRead(cell.echo) > 0.2).length / dry.length).toBeLessThan(0.02);
+});
+
+test('the wind comes out of the phase from pulse to pulse, and folds over where that turns by half', async () => {
+  const everywhere = [shower(0, 0, 70)],
+    /** How fast the rain goes away towards the wind's end and its start, and across. */
+    winds = async (params: Readonly<Record<string, number>>) => {
+      const cells = await hear(everywhere, { amount: 4, tilt: 3, ...params }),
+        towards = (from: number, to: number) =>
+          mean(
+            cells
+              .filter(({ ray, gate }) => ray >= from && ray < to && gate > 20 && gate < 200)
+              .map(({ speed }) => speed),
+          );
+      // It goes 14 degrees south of east.
+      return { goes: towards(102, 106), comes: towards(282, 286), across: towards(12, 16) };
+    },
+    calm = await winds({ wind: 6 });
+  expect(Math.abs(calm.goes - 6)).toBeLessThan(0.6);
+  expect(Math.abs(calm.comes + 6)).toBeLessThan(0.6);
+  expect(Math.abs(calm.across)).toBeLessThan(0.3);
+  // Half a turn a pulse is 8 m/s at 3.2 cm and 12.5 at 5 cm: 11 looks like 5 the other way, or like itself.
+  const short = await winds({ wind: 11 }),
+    long = await winds({ wind: 11, wave: 1 });
+  expect(Math.abs(short.goes + 5)).toBeLessThan(0.6);
+  expect(Math.abs(short.comes - 5)).toBeLessThan(0.6);
+  expect(long.goes).toBeGreaterThan(9.5);
+  // What stands still has no speed, however the wind blows.
+  const ridge = (await hear([], { wind: 6 })).filter(({ echo }) => echo > 1e4);
+  expect(ridge.length).toBeGreaterThan(40);
+  expect(mean(ridge.map(({ speed }) => Math.abs(speed)))).toBeLessThan(0.1);
 });
 
 /** The distance in km where it is highest, in steps of 2 km. */

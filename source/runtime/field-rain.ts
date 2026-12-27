@@ -1,6 +1,6 @@
 import fieldWgsl from '../fields/field-rain.wgsl?raw';
 import skyWgsl from '../fields/rain.wgsl?raw';
-import { rainColours, rainKm, rainMap } from '../model/rain';
+import { rainColours, rainKm, rainMap, windColours } from '../model/rain';
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import { composeSceneFormat } from './field-compose';
 import { createFieldRainClose } from './field-rain-close';
@@ -10,13 +10,16 @@ import type { WebGpuContext } from './webgpu-context';
 /** The land to draw, by the frame of its grid in the world. */
 export type FieldRain = RainPicture & Readonly<{ frame: ViewPoint & Readonly<{ size: number }> }>;
 
-/** `rain_colour(mm)`: the map's colour for an amount of rain, linear, and 0 for none. */
 const linear = (hex: string) => [1, 3, 5].map((k) => (Number.parseInt(hex.slice(k, k + 2), 16) / 255) ** 2.2);
-export const rainColoursWgsl = `fn rain_colour(mm: f32) -> vec4f {
+const steps = (name: string, colours: readonly (readonly [number, string])[]) =>
+  `fn ${name}(value: f32) -> vec4f {
   var colour = vec4f(0.0);
-${rainColours.map(([from, hex]) => `  if (mm >= ${from}) { colour = vec4f(${linear(hex).join(', ')}, 1.0); }`).join('\n')}
+${colours.map(([from, hex]) => `  if (value >= ${from}) { colour = vec4f(${linear(hex).join(', ')}, 1.0); }`).join('\n')}
   return colour;
 }`;
+/** `rain_colour(mm)`: the map's colour for an amount of rain, linear, and 0 for none. `wind_colour` is the same for m/s. */
+export const rainColoursWgsl = steps('rain_colour', rainColours),
+  windColoursWgsl = steps('wind_colour', windColours);
 
 // GPUShaderStage.FRAGMENT as a number: the globals are not in this build's types.
 const entry = (binding: number, what: Omit<GPUBindGroupLayoutEntry, 'binding' | 'visibility'>) => ({
@@ -28,7 +31,9 @@ const entry = (binding: number, what: Omit<GPUBindGroupLayoutEntry, 'binding' | 
 /** Built on first use. */
 export async function createFieldRain(shared: WebGpuContext) {
   const { gpu } = shared.device,
-    module = shared.device.createShader([skyWgsl, rainColoursWgsl, fieldWgsl].join('\n')).gpu,
+    module = shared.device.createShader(
+      [skyWgsl, rainColoursWgsl, windColoursWgsl, fieldWgsl].join('\n'),
+    ).gpu,
     // GPUBufferUsage values as numbers: the globals are not in this build's types.
     layout = gpu.createBindGroupLayout({
       entries: [

@@ -1935,11 +1935,22 @@ value. There is no registry, plugin or general framework.
     only a piece of the ring. Above 4 mm an hour nothing was measured there; in real downpours the air is
     stirred and the ring often missing. Snow does not grow on its way down, and the window with single drops
     shows drops at any tilt.
-  - Not in it: wind (the phase from pulse to pulse is there but not read), rain that ends below the beam, and
-    waves that go from drop to drop.
+  - The side view (`app/rain-side.tsx`, `model/rain-side.ts`, setting `side`) draws beam, layer, flakes and
+    the ring's distance from the numbers the sum takes (`rainBeam`, `model/snow.ts`, `dropTable`), not from
+    what was heard. The orange in the beam is how strongly the air there echoes. Heights are stretched, and
+    flakes are a few of very many. While Single drops is open its window takes that place, and where less than
+    240 pixels are free beside the map there is none.
+  - Wind (setting `show`): the wind blows 14 degrees south of east, as the clouds go, the same at all heights,
+    and each drop has a gust of its own (1.5 m/s). The map reads the speed along the beam only from how far
+    the wave turns from one pulse to the next, over the same 32 pulses as the rain. Half a turn a pulse is all
+    it can tell, 8 m/s at 3.2 cm and 12.5 at 5 cm: beyond that the colours flip, which nothing in the shader
+    says. Hills show no speed. Colours are the usual ones: green comes, red goes. The clouds drift at their
+    own pace whatever the wind, and falling itself is left out: it adds up to 0.8 m/s at a tilt of 6 degrees.
+  - Not in it: rain that ends below the beam, and waves that go from drop to drop.
   - Scenes in `model/rain-scene.ts`. Tests: `source/test/rain.test.ts`,
-    `source/test/browser/rain-grid.test.ts` (rain, hail, loss, ridge and ring against the numbers above),
-    `rain-close.test.ts` (one, two and many drops) and `main-rain.test.ts` (click, beam, undo and link).
+    `source/test/browser/rain-grid.test.ts` (rain, hail, loss, ridge, ring and wind against the numbers
+    above), `rain-close.test.ts` (one, two and many drops) and `main-rain.test.ts` (click, beam, undo and
+    link).
 - <a id="thunder-valley"></a>**Thunder in the mountains.** The row `sound` (`runtime/grid-solvers/sound.ts`,
   `fields/grid-sound.wgsl`): sound over land in true time, 343 m in a second and 2 km a world unit.
   - The scheme is the wave row's 4-4 one, but rock is hard: no difference is taken over a cell's side to rock,

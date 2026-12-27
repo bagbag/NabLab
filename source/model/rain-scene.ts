@@ -87,7 +87,7 @@ export function rainScene(id: RainSceneId): Readonly<{
       kind: 'grid',
       grid: {
         ...grid,
-        params: { ...params, ...(snow && { amount: 4, tilt: 3 }) },
+        params: { ...params, ...(snow && { amount: 4, tilt: 3, side: 1 }) },
         size: 256,
         extent: { width: 1, height: 1 },
         inputs: { showers: { object: showers.id, mapping: {} } },
@@ -106,6 +106,27 @@ const turnBeam = { buttons: [{ label: 'Turn the beam', event: 'turn' }] } as con
       { label: '3 cm', value: 0 },
       { label: '5 cm', value: 1 },
     ],
+  } as const,
+  showRain = { role: '@grid.params.show', value: 0 } as const,
+  showWind = { role: '@grid.params.show', value: 1 } as const,
+  mapChoice = {
+    label: 'Show',
+    role: '@grid.params.show',
+    options: [
+      { label: 'Rain', value: 0 },
+      {
+        label: 'Wind',
+        value: 1,
+        tryThis: 'Turn the beam: green comes, red goes. Raise the wind until colours flip, then try 5 cm.',
+      },
+    ],
+  } as const,
+  windSlider = {
+    label: 'Wind',
+    role: '@grid.params.wind',
+    range: [0, 25],
+    unit: ' m/s',
+    when: showWind,
   } as const;
 export const rainSceneCatalogue = [
   {
@@ -113,7 +134,7 @@ export const rainSceneCatalogue = [
     name: 'Weather radar',
     group: 'Wave grid',
     description:
-      'A radar measures rain from far away: every drop throws a little of its pulse back. On the left is the land with what really falls, on the right what the radar makes of the echoes, and it knows nothing else. The echo is the sum of the waves of tens of thousands of drops, each with its true distance, and each stands for very many. So the mistakes of real rain maps come about by themselves: heavy rain weakens the beam and hides what lies behind it, hills shine as if it rained there and block the view, and drops twice as wide echo 64 times as strongly, so that a few large ones look like a downpour. Longer waves pass through rain more easily, but hail shines brighter in them. Single drops opens a window on 31 cm of the beam, with as many drops as really hang there, in a wave made slow: only the few large ones send rings back that one can see, and since all of them move, their waves now help and now cancel each other. That is why a radar listens to many pulses before it draws a point. The land is 120 km wide. The pulses are shown some 6000 times slower than they are, and the clouds drift ten times faster.',
+      'A radar measures rain from far away: every drop throws a little of its pulse back. On the left is the land with what really falls, on the right what the radar makes of the echoes, and it knows nothing else. The echo is the sum of the waves of tens of thousands of drops, each with its true distance, and each stands for very many. So the mistakes of real rain maps come about by themselves: heavy rain weakens the beam and hides what lies behind it, hills shine as if it rained there and block the view, and drops twice as wide echo 64 times as strongly, so that a few large ones look like a downpour. Longer waves pass through rain more easily, but hail shines brighter in them. Single drops opens a window on 31 cm of the beam, with as many drops as really hang there, in a wave made slow: only the few large ones send rings back that one can see, and since all of them move, their waves now help and now cancel each other. That is why a radar listens to many pulses before it draws a point. Show: Wind reads how fast the rain comes or goes: from one pulse to the next a drop has moved a little, and its wave comes back turned by as much. More than half a turn looks like less the other way round, so above 8 m/s waves of 3 cm mistake a wind that goes for one that comes; 5 cm waves hold until 12. Across the wind nothing comes or goes, and hills stand still. The land is 120 km wide. The pulses are shown some 6000 times slower than they are, and the clouds drift ten times faster.',
     tryThis: 'Click on the land to make it rain, then turn the beam. Drag one shower behind another.',
     play: {
       events: [turnBeam],
@@ -126,10 +147,17 @@ export const rainSceneCatalogue = [
           scale: 'log',
           unit: ' mm/h',
         },
-        { label: 'Drops', role: '@grid.params.wide', range: [0.6, 2], ends: ['small', 'large'] },
-        { label: 'Hail', role: '@grid.params.hail', range: [0, 1], ends: ['none', 'much'] },
+        {
+          label: 'Drops',
+          role: '@grid.params.wide',
+          range: [0.6, 2],
+          ends: ['small', 'large'],
+          when: showRain,
+        },
+        { label: 'Hail', role: '@grid.params.hail', range: [0, 1], ends: ['none', 'much'], when: showRain },
+        windSlider,
       ],
-      choices: [waveChoice],
+      choices: [mapChoice, waveChoice],
     } satisfies ScenePlay,
   },
   {
@@ -137,15 +165,17 @@ export const rainSceneCatalogue = [
     name: 'Snow above the rain',
     group: 'Wave grid',
     description:
-      'Steady rain falls on all of the land, yet the radar draws a bright ring around itself. Most rain starts as snow. Here it is 0 °C 1.7 km up, and just below that the flakes melt: they are wet, so they throw waves back like water, but still as wide as flakes, and they fall slowly, so many hang in the air. That makes them shine up to ten times as strongly as the rain they turn into a few hundred metres lower. The raised beam climbs through that layer at one distance all around, inside the ring it meets rain and outside of it dry snow. A radar can take the ring for heavy rain. Each flake melts by the heat that the warmer air brings it, and the ring is only the sum of their echoes.',
+      'Steady rain falls on all of the land, yet the radar draws a bright ring around itself. Most rain starts as snow. Here it is 0 °C 1.7 km up, and just below that the flakes melt: they are wet, so they throw waves back like water, but still as wide as flakes, and they fall slowly, so many hang in the air. That makes them shine up to ten times as strongly as the rain they turn into a few hundred metres lower. The raised beam climbs through that layer at one distance all around, inside the ring it meets rain and outside of it dry snow. A radar can take the ring for heavy rain. Each flake melts by the heat that the warmer air brings it, and the ring is only the sum of their echoes. The side view shows the same beam and layer, with heights stretched. As it rains everywhere here, Show: Wind draws the wind all around: green where the rain comes, red where it goes, and grey across it.',
     tryThis: 'Turn the beam, then tilt it: the higher it looks, the smaller the ring.',
     play: {
       events: [turnBeam],
+      switches: [{ label: 'Side view', role: '@grid.params.side' }],
       sliders: [
         { label: 'Tilt', role: '@grid.params.tilt', range: [0.5, 6], unit: '°' },
         { label: 'Rain', role: '@grid.params.amount', range: [1, 20], scale: 'log', unit: ' mm/h' },
+        windSlider,
       ],
-      choices: [waveChoice],
+      choices: [mapChoice, waveChoice],
     } satisfies ScenePlay,
   },
 ] as const;

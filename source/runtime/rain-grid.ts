@@ -7,14 +7,18 @@ import { gridLattice } from '../model/grid-field';
 import {
   dropTable,
   mostShowers,
+  pulseSeconds,
+  rainBeam,
   rainGates,
   rainKm,
   rainRays,
   rainRows,
   rainSizes,
   rainWaves,
+  windward,
 } from '../model/rain';
 import { nearDrops } from '../model/rain-close';
+import { meltStep, meltSteps } from '../model/snow';
 import type { GridAdapter } from './grid-webgpu';
 import { createRainClose, type RainClosePicture } from './rain-close';
 import type { WebGpuContext } from './webgpu-context';
@@ -37,9 +41,22 @@ export type RainPicture = Readonly<{
   inside?: Shower;
 }>;
 
-const skyFloats = 4 * 3 + 4 * 2 * mostShowers + 4 * 8;
+const skyFloats = 4 * 4 + 4 * 2 * mostShowers + 4 * 8;
 /** Scene seconds from one pulse that the picture shows to the next. */
 const between = 0.3;
+/** What the sum of the drops shares with the side view (model/rain-side.ts). */
+const beamWgsl = Object.entries({
+  PULSE_SECONDS: pulseSeconds,
+  TOWER: rainBeam.tower,
+  FREEZING: rainBeam.freezing,
+  HALF: rainBeam.half,
+  BEND: rainBeam.bend,
+  MELT_STEP: meltStep,
+  MELT_STEPS: meltSteps,
+})
+  .map(([name, value]) => `const ${name}: f32 = ${value};`)
+  .join('\n')
+  .concat(`\nconst WINDWARD = vec2f(${windward.join(', ')});`);
 const landSize = 2048,
   skySize = 768;
 
@@ -72,7 +89,7 @@ async function buildRainKernels(context: WebGpuContext) {
       entries: [entry(0, looked), entry(1, { sampler: {} }), entry(2, uniform), entry(3, storage)],
     }),
     module = (code: string) => context.device.createShader(`${skyWgsl}\n${code}`).gpu,
-    [sheets, sums, publishes] = [landWgsl, sumWgsl, publishWgsl].map(module),
+    [sheets, sums, publishes] = [landWgsl, `${beamWgsl}\n${sumWgsl}`, publishWgsl].map(module),
     pipeline = (of: GPUShaderModule, layout: GPUBindGroupLayout, entryPoint: string) =>
       gpu.createComputePipelineAsync({
         layout: gpu.createPipelineLayout({ bindGroupLayouts: [layout] }),
@@ -121,7 +138,7 @@ export async function createRainAdapter(context: WebGpuContext, node: GridFieldO
     nodeWords = gpu.createBuffer({ size: 16, usage: 0x40 | 0x08 }),
     table = storage(4 * 3 * rainRows * rainSizes),
     path = storage(16 * rainRays * rainGates),
-    echo = storage(8 * rainRays * rainGates),
+    echo = storage(16 * rainRays * rainGates),
     land = sheet(landSize),
     rain = sheet(skySize),
     views = { land: land.createView(), rain: rain.createView() },
@@ -251,16 +268,19 @@ export async function createRainAdapter(context: WebGpuContext, node: GridFieldO
         words = new Float32Array(skyFloats);
       words.set([since, params.wide, params.hail, rainWaves[wave].mm]);
       words.set([turns, from % rainRays, due - from, Math.floor(from / rainRays)], 4);
-      words.set([count, params.turn, turning ? 1 : 0, (params.tilt * Math.PI) / 180], 8);
+      words.set(
+        [count, params.turn, turning ? 1 : 0, (params.tilt * Math.PI) / 180, params.wind, params.show],
+        8,
+      );
       showers.forEach(({ x, y, size, share, seed }, k) =>
         words.set(
           [(x - world.x) * km, (y - world.y) * km, size * km, share * params.amount, seed],
-          12 + 8 * k,
+          16 + 8 * k,
         ),
       );
       for (let k = 0; k < 8; k++) {
         const pulse = pulses[k];
-        words.set(pulse ? [pulse.turns % 1, since - pulse.at] : [0, -1], 12 + 8 * mostShowers + 4 * k);
+        words.set(pulse ? [pulse.turns % 1, since - pulse.at] : [0, -1], 16 + 8 * mostShowers + 4 * k);
       }
       gpu.queue.writeBuffer(sky, 0, words);
       const [across, down] = nodes();

@@ -2380,7 +2380,12 @@ export function CanvasStage({
         />
       )}
       {view && rain && presented?.submitted.rain && (
-        <RainInstrument frame={rain.frame} view={view} {...presented.submitted.rain} />
+        <RainInstrument
+          frame={rain.frame}
+          params={rain.grid.params}
+          view={view}
+          {...presented.submitted.rain}
+        />
       )}
       {view && sand && presented?.submitted.sand && (
         <SandInstrument
