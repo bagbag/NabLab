@@ -1,5 +1,33 @@
 /** Which scenes get a card in the scene browser. Delete a scene's line here to give it a normal card again. */
 
+/** The scene a first visit starts with. */
+export const openingSceneId = 'droplets';
+
+/** The best scenes, which the scene browser shows first, in this order. They keep their place on their own shelf. */
+export const featuredSceneIds: readonly string[] = [
+  'city-collapse',
+  'thunder-valley',
+  'grid-gas-blast-wave',
+  'fridge-cycle',
+  'splash-dam-break',
+  'light-prism',
+  'city-ground',
+  'grid-elastic-earthquake',
+  'grid-fluid-campfire',
+  'grid-lbm-car',
+  'grid-gas-sonic-boom',
+  'magnet-table',
+  'liquids-lava-lamp',
+  'grid-heat-sink-fins',
+  'water-beach',
+  'grid-growth-lightning',
+  'chain-reaction',
+  'gravity-two-galaxies',
+  'grid-fluid-room',
+  'bridge-trucks',
+  'grid-crystal-freeze',
+];
+
 /** Scenes on the Bad shelf. */
 export const badSceneIds: readonly string[] = [
   'kaleido-droplets',

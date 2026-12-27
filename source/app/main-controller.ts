@@ -144,7 +144,7 @@ import { quantumSetupOverview } from '../model/quantum-setup-preset';
 import { scalarObjectDefaults } from '../model/scalar-document';
 import type { ProbePoint } from '../model/scalar-probes';
 import { mutateAmountPercent } from '../model/scalar-remix';
-import { sceneLeads } from '../model/scene-catalog';
+import { openingSceneId, sceneLeads } from '../model/scene-catalog';
 import { convertSceneDefinition } from '../model/scene-document';
 import type { SceneHearing } from '../model/scene-hearing';
 import { planMorph, type MorphShowing, type MorphStep } from '../model/scene-morph';
@@ -265,7 +265,7 @@ export function sceneReplacesViewLayout(scene: { carriesViews?: true }, keepCurr
 }
 
 export function initialMainRecipe(
-  sceneId = 'droplets',
+  sceneId = openingSceneId,
   seed = 17,
 ): { document: FieldDocument; workspace: MainWorkspace; carriesViews?: true } {
   const fieldPreset = fieldScenePresets.find((preset) => preset.id === sceneId);
@@ -291,11 +291,11 @@ export function initialMainRecipe(
   const look = createLook('color-field', scene);
   const scalar = desktopPresetFamilies.scalar;
   const openingShow =
-    sceneId === 'droplets'
+    sceneId === openingSceneId
       ? scalarShowLook(scalar.views.find((preset) => preset.default)!.id, scene, sceneId)
       : undefined;
   const openingSetup =
-    sceneId === 'droplets'
+    sceneId === openingSceneId
       ? scalarSetup(scalar.setups.find((preset) => preset.default)!.id, converted.root)
       : undefined;
   const base = defaultMainWorkspace(converted.root.id, openingShow?.look ?? look);
@@ -420,7 +420,7 @@ export function sceneOpening(
   const prior = previous.viewState.provenance;
   const priorScene = prior.kind === 'preset' ? prior.id : undefined;
   const priorReference = createSceneLookReference(
-    priorScene ?? 'droplets',
+    priorScene ?? openingSceneId,
     prior.kind === 'preset' ? prior.seed : 17,
     retainedDocument.root.id,
   );
@@ -739,7 +739,7 @@ export class MainController {
   get activeSceneLookReference(): LookReference {
     const document = this.document.value;
     const provenance = this.acceptedWorkspace.viewState.provenance,
-      id = provenance.kind === 'preset' ? provenance.id : 'droplets',
+      id = provenance.kind === 'preset' ? provenance.id : openingSceneId,
       seed = provenance.kind === 'preset' ? provenance.seed : 17,
       rootId = document.root.id;
     if (

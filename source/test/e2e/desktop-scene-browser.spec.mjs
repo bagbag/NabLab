@@ -211,7 +211,10 @@ test('Bad scenes and variants leave the shelves but stay one search or button aw
   const card = (id) => browser.locator(`[data-scene-card="${id}"]`);
 
   await browse.click();
+  await expect(shelves.getByRole('button', { name: /^Featured/ })).toHaveAttribute('aria-expanded', 'true');
+  await expect(card('city-collapse')).toHaveAttribute('aria-pressed', 'true');
   await shelves.getByRole('button', { name: /^Simulations/ }).click();
+  await expect(card('city-collapse')).toHaveCount(1);
   await expect(card('grid-fluid-cylinder')).toContainText('3 VERSIONS');
   await expect(card('grid-lbm-karman')).toHaveCount(0);
   await expect(card('quantum-trap')).toHaveCount(0);

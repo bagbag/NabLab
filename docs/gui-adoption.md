@@ -276,8 +276,9 @@ the last painted sample shows the notice again.
 
 ## Scene Browser shelves
 
-F2 predates the grown catalogue. The browser adds a last shelf for Bad scenes and gives near-duplicates one
-card; [scene-catalog.ts](../source/model/scene-catalog.ts) lists both. Shelf and family numbers count cards.
+F2 predates the grown catalogue. The browser adds a first shelf, Featured, for the best scenes, where it opens
+for the opening scene and for featured ones, a last shelf for Bad scenes, and gives near-duplicates one card;
+[scene-catalog.ts](../source/model/scene-catalog.ts) lists all three. Shelf and family numbers count cards.
 The header counts normal scenes, further versions and Bad scenes separately. The scene card shows a Versions
 row for scenes that share a card.
 

@@ -1,7 +1,13 @@
 import type { ComponentChildren } from 'preact';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 
-import { isBadScene, mainSceneId, sceneVersions } from '../model/scene-catalog';
+import {
+  featuredSceneIds,
+  isBadScene,
+  mainSceneId,
+  openingSceneId,
+  sceneVersions,
+} from '../model/scene-catalog';
 
 import './scene-browser.css';
 
@@ -55,8 +61,10 @@ const groupShelves: readonly Readonly<{ name: string; families: readonly string[
   },
   { name: 'Gravity', families: ['Gravity'] },
 ];
-const badShelf = groupShelves.length;
+const featuredShelf = 0;
+const badShelf = groupShelves.length + 1;
 const shelves = [
+  { name: 'Featured', families: [] },
   ...groupShelves,
   { name: 'Bad', families: groupShelves.flatMap(({ families }) => families) },
 ];
@@ -66,7 +74,12 @@ const groupShelf = (scene: SceneCard) =>
     0,
     groupShelves.findIndex(({ families }) => families.includes(scene.group)),
   );
-const shelfOf = (scene: SceneCard) => (isBadScene(scene.id) ? badShelf : groupShelf(scene));
+/** The shelf where a scene belongs; a featured one lies on the first shelf as well. */
+const shelfOf = (scene: SceneCard) => (isBadScene(scene.id) ? badShelf : groupShelf(scene) + 1);
+const onShelf = (cards: readonly SceneCard[], shelf: number) =>
+  shelf === featuredShelf
+    ? featuredSceneIds.flatMap((id) => cards.find((scene) => scene.id === id) ?? [])
+    : cards.filter((scene) => shelfOf(scene) === shelf);
 
 /** The scene's ready-made picture; `pnpm previews` takes them. */
 const scenePicture = (id: string) => `${import.meta.env.BASE_URL}previews/${id}.webp`;
@@ -98,7 +111,11 @@ export function SceneBrowser({
   const [query, setQuery] = useState('');
   const activeCard = active === undefined ? undefined : scenes.find(({ id }) => id === mainSceneId(active));
   const [selected, setSelected] = useState(activeCard?.id);
-  const [shelf, setShelf] = useState(activeCard ? shelfOf(activeCard) : 0);
+  const [shelf, setShelf] = useState(
+    activeCard && activeCard.id !== openingSceneId && !featuredSceneIds.includes(activeCard.id)
+      ? shelfOf(activeCard)
+      : featuredShelf,
+  );
   const [family, setFamily] = useState<string>();
   const [showSetups, setShowSetups] = useState(false);
   const words = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
@@ -107,9 +124,9 @@ export function SceneBrowser({
   const normalCards = cards.filter(({ id }) => !isBadScene(id));
   const matches = showSetups
     ? []
-    : (searching ? scenes : cards).filter((scene) => {
+    : (searching ? scenes : onShelf(cards, shelf)).filter((scene) => {
         if (!searching) {
-          return shelfOf(scene) === shelf && (!family || scene.group === family);
+          return !family || scene.group === family;
         }
         const searchable = [
           scene.name,
@@ -117,6 +134,7 @@ export function SceneBrowser({
           scene.description,
           scene.tryThis,
           groupShelves[groupShelf(scene)].name,
+          featuredSceneIds.includes(scene.id) && 'Featured',
           isBadScene(scene.id) && 'Bad',
         ]
           .join(' ')
@@ -247,7 +265,7 @@ export function SceneBrowser({
         <nav class='scene-browser-nav' aria-label='Scene shelves'>
           {shelves.map(({ name, families }, index) => {
             const expanded = !searching && !showSetups && shelf === index;
-            const shelfScenes = cards.filter((scene) => shelfOf(scene) === index);
+            const shelfScenes = onShelf(cards, index);
             return (
               <div key={name}>
                 <button type='button' aria-expanded={expanded} onClick={() => chooseShelf(index)}>
