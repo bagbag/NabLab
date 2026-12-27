@@ -8,6 +8,7 @@ struct Street {
   count: u32,
   fade: f32, // of the picture as the air comes to rest
   deep: f32, // how much soil the street lies on
+  steps: f32, // of the gas in a slice of the city
 }
 struct StreetPiece { off: vec2f, vel: vec2f, angle: f32, spin: f32, metre: i32, info: u32, }
 @group(1) @binding(0) var<uniform> street: Street;
@@ -58,6 +59,7 @@ fn air_walls(@builtin(global_invocation_id) id: vec3u) {
   // Rock, and the soil past its last grains.
   solid = solid || at.y < 0.0 || (at.y < street.deep && (at.x < SOIL_LEFT || at.x > SOIL_RIGHT));
   walls[index] = select(0.0, 1.0, solid);
+  if (was != solid) { current[awake(id.xy / 8u)] = 2.0; }
   if (was && !solid) { air_put(index, gd_conserved(gas.a.y, vec2f(0.0), gas.a.z)); }
 }
 
@@ -70,25 +72,61 @@ fn air_put(index: u32, u: vec4f) {
 fn air_charge(@builtin(global_invocation_id) id: vec3u) {
   if (gd_outside(id)) { return; }
   let index = gd_node_index(vec2i(id.xy));
+  current[awake(id.xy / 8u)] = 2.0;
   if (street.fresh > 0.0) { air_put(index, gd_conserved(gas.a.y, vec2f(0.0), gas.a.z)); }
   if (!gd_is_wall(index) && distance(air_place(id), street.charge.xy) < street.charge.z) {
     air_put(index, gd_conserved(street.density, vec2f(0.0), street.charge.w));
   }
 }
 
-// After every slice: the blast spreads in depth too, as far from the charge as to the sides, so it thins by another
-// 1/r, which is exact for a round blast. Then what the pieces and the picture see of the air.
+// Where the state tells how awake a group of 8 x 8 cells is: 2 where air moves, and less for each step it has been at
+// rest since. One at rest in both states, with all around it, has nothing to do.
+fn awake(group: vec2u) -> u32 { return 4u * gd_cells() + group.y * (gas.shape.nodes.x / 8u) + group.x; }
+var<workgroup> wakes: bool;
+var<workgroup> stirs: atomic<u32>;
+
+// How long the next step is: its share of the city's slice, or shorter while something outruns that. The gas then falls a
+// moment behind the clock, and pushes for a shorter time.
+@compute @workgroup_size(1)
+fn air_pace() {
+  let own = gas.a.x / street.steps;
+  let step = min(own, GD_COURANT / max(bitcast<f32>(atomicExchange(&haste[0], 0u)), 1e-9));
+  atomicStore(&haste[1], bitcast<u32>(step));
+  atomicStore(&tally[AIR_PACE], bitcast<u32>(step / own));
+}
+
 @compute @workgroup_size(8, 8)
-fn air_show(@builtin(global_invocation_id) id: vec3u) {
-  if (gd_outside(id)) { return; }
-  let index = gd_node_index(vec2i(id.xy));
-  if (all(id == vec3u(0u))) {
-    // Slices cut short push for a shorter time.
-    atomicStore(&tally[AIR_PACE], bitcast<u32>(bitcast<f32>(atomicLoad(&haste[1])) / gas.a.x));
+fn air_step(
+  @builtin(global_invocation_id) id: vec3u,
+  @builtin(workgroup_id) group: vec3u,
+  @builtin(local_invocation_index) local: u32,
+) {
+  if (local == 0u) {
+    var most = 0.0;
+    for (var k = 0; k < 9; k++) {
+      let near = vec2i(group.xy) + vec2i(k % 3, k / 3) - 1;
+      if (all(near >= vec2i(0)) && all(near < vec2i(gas.shape.nodes / 8u))) { most = max(most, current[awake(vec2u(near))]); }
+    }
+    wakes = most > 0.0;
+    if (most == 0.0) { third[awake(group.xy)] = 0.0; }
   }
+  if (!workgroupUniformLoad(&wakes)) { return; }
+  gd_slice(id, group, local);
+  if (air_spreads(id)) { atomicStore(&stirs, 1u); }
+  workgroupBarrier();
+  if (local == 0u) {
+    let slot = awake(group.xy);
+    third[slot] = select(max(current[slot] - 1.0, 0.0), 2.0, atomicLoad(&stirs) == 1u);
+  }
+}
+
+// After every step: the blast spreads in depth too, as far from the charge as to the sides, so it thins by another
+// 1/r, which is exact for a round blast. Then what the pieces and the picture see of the air. Whether it moves.
+fn air_spreads(id: vec3u) -> bool {
+  let index = gd_node_index(vec2i(id.xy));
   if (gd_is_wall(index)) {
     textureStore(shown, id.xy, vec4f(0.0, 0.0, 0.0, -1.0));
-    return;
+    return false;
   }
   let b = 4u * index;
   var u = vec4f(third[b], third[b + 1u], third[b + 2u], third[b + 3u]);
@@ -104,10 +142,15 @@ fn air_show(@builtin(global_invocation_id) id: vec3u) {
   // slices. It takes in some air, at the same pressure and speed, until sound is no faster there than AIR_FASTEST.
   let thick = min(GD_GAMMA * gd_pressure(u) / (AIR_FASTEST * AIR_FASTEST), 0.4 * gas.a.y);
   if (u.x < thick) { u = gd_conserved(thick, u.yz / u.x, gd_pressure(u)); }
+  // Less than 10 Pa and 3 cm/s is as good as rest.
+  let calm = gd_conserved(gas.a.y, vec2f(0.0), gas.a.z);
+  let moves = any(abs(u - calm) > 1e-4 * vec4f(calm.x, vec2f(340.0 * calm.x), calm.w));
+  if (!moves) { u = calm; }
   if (gd_valid(u)) {
     for (var k = 0u; k < 4u; k++) { third[b + k] = u[k]; }
   }
   textureStore(shown, id.xy, vec4f(clamp(gd_pressure(u) - gas.a.z, -60000.0, 60000.0), u.yz / u.x, max(u.x / gas.a.y - 1.0, -0.99)));
+  return moves;
 }
 
 // Once a frame.

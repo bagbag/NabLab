@@ -13,9 +13,15 @@ const cells = [480, 240] as const,
 const rest = { density: 1.2 / 2400, pressure: 101325 / 2400 };
 /** What a charge is before it bursts: its radius in metres, its density, and its pressure over its strength. */
 const burst = { radius: 1, density: 0.01, pressure: 60 };
-/** City slices from one look at the walls to the next, and gas slices in each. */
-const wallsEvery = 2,
-  gasSlices = 3;
+/** City slices from one look at the walls to the next. */
+const wallsEvery = 2;
+/**
+ * Steps of the gas in a city slice while a charge bursts, for so many city seconds, and the fastest that the wind and the
+ * sound along both axes together get after that, in m/s: then it takes no more steps than they need.
+ */
+const burstSteps = 3,
+  burstSeconds = 0.25,
+  blown = 1250;
 /** City seconds after which the air counts as at rest again. */
 const airSeconds = 1;
 
@@ -29,19 +35,11 @@ export const cityAirConstantsWgsl = [
   `const AIR_LEAVES = 0.08;`,
   `const AIR_FASTEST = 600.0;`,
   `const AIR_DENSITY = ${rest.density};`,
-  // The word behind the bodies' in the tally: how much of its time a gas slice took.
+  // The word behind the bodies' in the tally: how much of its time the gas's last step took.
   `const AIR_PACE = ${6 + 3 * cityBodies}u;`,
 ].join('\n');
 
-const kernels = [
-  'gas_pace',
-  'gas_step',
-  'air_cover',
-  'air_walls',
-  'air_charge',
-  'air_show',
-  'air_look',
-] as const;
+const kernels = ['air_pace', 'air_step', 'air_cover', 'air_walls', 'air_charge', 'air_look'] as const;
 type Kernel = (typeof kernels)[number];
 
 export async function createCityAirKernels(context: WebGpuContext, constants: string) {
@@ -74,12 +72,11 @@ export async function createCityAirKernels(context: WebGpuContext, constants: st
       [7, { storageTexture: { format: 'rgba16float' } }],
     ),
     layouts: Record<Kernel, GPUBindGroupLayout[]> = {
-      gas_pace: [gas],
-      gas_step: [gas],
+      air_pace: [gas, show],
+      air_step: [gas, show],
       air_cover: [state, piece],
       air_walls: [state, wall],
       air_charge: [gas, show],
-      air_show: [gas, show],
       air_look: [state, picture],
     };
   const made = async (side: number) => {
@@ -121,7 +118,8 @@ export function createCityAir(gpu: GPUDevice, set: CityAirKernels, tally: GPUBuf
     },
     gasParams = buffer(64, 0x40 | 0x08),
     params = buffer(48, 0x40 | 0x08),
-    states = [buffer(16 * count), buffer(16 * count)],
+    // Behind the cells, how awake each group of them is.
+    states = [0, 1].map(() => buffer(16 * count + count / 16)),
     walls = buffer(4 * count),
     cover = buffer(4 * count),
     haste = buffer(16),
@@ -152,6 +150,9 @@ export function createCityAir(gpu: GPUDevice, set: CityAirKernels, tally: GPUBuf
     until = -1,
     waiting: Readonly<{ x: number; y: number; strength: number }>[] = [],
     due = false,
+    calmSteps = 1,
+    steps = 1,
+    since = 0,
     holeUntil = 0,
     bound: Readonly<{ group: GPUBindGroup; count: number; split: 1 | 2; deep: number }>;
   return {
@@ -171,8 +172,9 @@ export function createCityAir(gpu: GPUDevice, set: CityAirKernels, tally: GPUBuf
       };
       const bytes = new ArrayBuffer(64);
       new Uint32Array(bytes).set(cells);
-      new Float32Array(bytes).set([slice / gasSlices / cell, rest.density, rest.pressure, 1], 4);
+      new Float32Array(bytes).set([slice / cell, rest.density, rest.pressure, 1], 4);
       gpu.queue.writeBuffer(gasParams, 0, bytes);
+      calmSteps = Math.ceil((slice * blown) / cell - 0.01);
     },
     /** For another start: no charge waits or blows any more. */
     forget() {
@@ -205,14 +207,19 @@ export function createCityAir(gpu: GPUDevice, set: CityAirKernels, tally: GPUBuf
           1,
         ]);
         new Uint32Array(bytes)[7] = bound.count;
-        new Float32Array(bytes)[9] = bound.deep;
         gpu.queue.writeBuffer(params, 0, bytes);
         until = time + airSeconds;
+        since = time;
         holeUntil = time + 0.03;
       } else if (time > holeUntil) {
         gpu.queue.writeBuffer(params, 24, new Float32Array([0]));
       }
-      gpu.queue.writeBuffer(params, 32, new Float32Array([Math.min(1, (until - time) / 0.3)]));
+      steps = time - since < burstSeconds ? burstSteps : calmSteps;
+      gpu.queue.writeBuffer(
+        params,
+        32,
+        new Float32Array([Math.min(1, (until - time) / 0.3), bound.deep, steps]),
+      );
     },
     /** Once a frame, for the drawing. */
     show(pass: GPUComputePassEncoder) {
@@ -236,10 +243,9 @@ export function createCityAir(gpu: GPUDevice, set: CityAirKernels, tally: GPUBuf
         go('air_charge', [gasGroups[now], showGroup]);
         due = false;
       }
-      for (let k = 0; k < gasSlices; k++) {
-        go('gas_pace', [gasGroups[now]], 1, 1);
-        go('gas_step', [gasGroups[now]]);
-        go('air_show', [gasGroups[now], showGroup]);
+      for (let k = 0; k < steps; k++) {
+        go('air_pace', [gasGroups[now], showGroup], 1, 1);
+        go('air_step', [gasGroups[now], showGroup]);
         now = 1 - now;
       }
     },

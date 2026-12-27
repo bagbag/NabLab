@@ -1225,22 +1225,24 @@ value. There is no registry, plugin or general framework.
     buttons Foot, One cut (with a small charge) and Air, the earthquake by its own; each can be pressed again.
     They are events (`trigger`), not settings. Each of the `cityStreets` holds its own places.
   - A charge is a disc of hot dense gas in the air of the street (`runtime/city-air.ts`,
-    `fields/city-air.wgsl`): 480 by 240 cells of 0.25 m that run the kernels of `gas-dynamics` as they are,
-    three slices to one of the pieces, for one city second after a charge. Before and after that the air costs
-    nothing. What stands and lies, soil too, fills the cells it covers by more than half, renewed every other
-    slice; a pane or an infill panel does so until it breaks, and a cell that opens holds air at rest, or
-    every broken pane would add a push. Each free side of a piece feels the pressure before it, so echoes,
-    shelter, corners and suction are the gas's own. Loose pieces feel the wind too, but not the suction, which
-    acts on all their sides alike: they fly on, while a wall that hides its own back is pulled. Walls push
-    back on the air only by standing in it, not by moving, and no side is pushed as if it fled faster than
-    sound. A charge in the ground pushes with its own gas and leaves this air alone.
+    `fields/city-air.wgsl`): 480 by 240 cells of 0.25 m that take the slice of `gas-dynamics` as it is, for
+    one city second after a charge. Before and after that the air costs nothing. It takes three steps to a
+    slice of the pieces for the first 0.25 s, then one (two at `detail` 1), as wind and sound are slow enough
+    by then; fewer steps from the start let other buildings fall. Groups of 8 by 8 cells at rest sleep until
+    air moves beside them. What stands and lies, soil too, fills the cells it covers by more than half,
+    renewed every other slice; a pane or an infill panel does so until it breaks, and a cell that opens holds
+    air at rest, or every broken pane would add a push. Each free side of a piece feels the pressure before
+    it, so echoes, shelter, corners and suction are the gas's own. Loose pieces feel the wind too, but not the
+    suction, which acts on all their sides alike: they fly on, while a wall that hides its own back is pulled.
+    Walls push back on the air only by standing in it, not by moving, and no side is pushed as if it fled
+    faster than sound. A charge in the ground pushes with its own gas and leaves this air alone.
   - The picture is a slice and a blast is round, so the air thins by a further 1/r from the last charge, which
     is exact in the open: 8 m from a charge the peak is within 5 % of Sedov's round blast. Echoes of it are an
     approximation, and so are two charges at once. What is pent up leaks to the front and the back in 0.08 s.
     Windows face the viewer, and no wall stands before them there, so panes also feel the peak of the open air
     (`along_the_front`), fitted to this solver's. It throws their shards up to 12 m/s away from the charge;
     thrown faster or from farther away, their weight brings down the frame they fly into. In the first 10 ms
-    the gas falls a few milliseconds behind, as its slices are cut short near a charge; the push is cut by as
+    the gas falls a few milliseconds behind, as its steps are cut short near a charge; the push is cut by as
     much. What is left of the fire takes in air until sound is no faster than 600 m/s in it, or all the air
     would wait for it.
   - What stands ready is a setting (`tool`): charges, the wrecking ball, stones or the ground. The card shows

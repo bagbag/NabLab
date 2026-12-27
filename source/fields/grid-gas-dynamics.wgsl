@@ -368,6 +368,10 @@ fn gas_step(
   @builtin(workgroup_id) group: vec3u,
   @builtin(local_invocation_index) local: u32,
 ) {
+  gd_slice(id, group, local);
+}
+
+fn gd_slice(id: vec3u, group: vec3u, local: u32) {
   for (var k = local; k < GD_NEAR * GD_NEAR; k += 64u) {
     let c = 8 * vec2i(group.xy) + vec2i(vec2u(k % GD_NEAR, k / GD_NEAR)) - 2;
     var u = vec4f(0.0);
