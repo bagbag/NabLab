@@ -116,6 +116,7 @@ import { createBoomGauge, type BoomReading } from './boom-gauge';
 import type { BridgeCrossing } from './bridge-grid';
 import type { ChainReadout } from './chain-reaction';
 import type { CityPicture, CityStanding } from './city-grid';
+import { createCityListener } from './city-sounds';
 import { createDirectionalCouplerReader, type DirectionalCouplerReading } from './directional-coupler-read';
 import {
   advanceEmitterHistory,
@@ -3312,7 +3313,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     return thunderPicture(grid, storm ?? { strikes: [], since: 0 }, listenerPlace(mountains, listener));
   };
   let boomGauge: ReturnType<typeof createBoomGauge> | undefined;
-  const blastSounds = createBlastListener();
+  const blastSounds = createBlastListener(),
+    citySounds = createCityListener();
   let pushGauge: ReturnType<typeof createPushGauge> | undefined,
     thunderGauge: ReturnType<typeof createPushGauge> | undefined,
     stemFinder: ReturnType<typeof createMachStemFinder> | undefined,
@@ -3761,7 +3763,15 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
                 }),
               ...(lanes && { lanes }),
               ...(chain && { chain: chain.readout() }),
-              ...(city && { cityStanding: city.standing, cityBall: city.ball }),
+              ...(city &&
+                grid?.kind === 'grid' && {
+                  cityStanding: city.standing,
+                  cityBall: city.ball,
+                  hearing: {
+                    now: grids.get(grid.id)!.since,
+                    sounds: citySounds(city, grids.get(grid.id)!.since),
+                  },
+                }),
               ...(bridge && { bridgeCrossing: bridge.crossing }),
               ...(heatPump && { heatPump: heatPump.state }),
               ...(wind && { wind }),

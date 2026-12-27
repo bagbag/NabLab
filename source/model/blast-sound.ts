@@ -2,8 +2,8 @@
  * A blast in open country as two ears hear it: its front jumps up and falls back below the air's own pressure (Friedlander),
  * longer the farther it has run (Landau 1945), the hot cloud roars on, and the land around throws all of it on.
  */
-import { draws, type Draws } from './sound-tools';
-import { groundEcho, heardAround, type Ears, type Surroundings } from './surroundings';
+import { draws, fft, type Draws } from './sound-tools';
+import { groundEcho, heardAround, openAir, openLand, town, type Ears } from './surroundings';
 
 /** What the scene knows of a blast. */
 export type Blast = Readonly<{
@@ -12,33 +12,17 @@ export type Blast = Readonly<{
   side: number;
   /** Metres from it at which its front is about as strong as the air's own pressure. */
   size: number;
+  /** In a building its walls muffle it; from under the ground only a deep thump comes out. */
+  within?: 'building' | 'ground';
+  /** Whether houses stand around, not open land. */
+  town?: boolean;
 }>;
 
 /** Pressure to loudspeaker: about as loud as a thunder near by. The page's limit rounds the crack. */
-const loudness = 2.5;
+export const loudness = 2.5;
 const blastSeconds = 7;
 /** Seconds worked out first: the front, before any echo. */
 const soonSeconds = 1;
-
-/** Trees, sheds and rises on open land, imitated. */
-function openLand(): Surroundings {
-  const chance = draws(5);
-  return {
-    obstacles: Array.from({ length: 1800 }, (_, k) => {
-      const low = k % 2,
-        away = low ? 16 + 800 * chance.even() : 30 + 1400 * Math.sqrt(chance.even()),
-        turn = 2 * Math.PI * chance.even();
-      return {
-        at: [away * Math.sin(turn), 0, away * Math.cos(turn)] as const,
-        wide: chance.log(3, 13),
-        tall: low ? chance.log(1, 7) : chance.log(2, 9),
-        hard: low ? 0.6 : 0.8,
-      };
-    }),
-    walls: [],
-    hilly: 0.3,
-  };
-}
 
 /** A noise that is strongest near `peak` hertz and falls off above. */
 function murmur(n: number, rate: number, peak: number, chance: Draws) {
@@ -59,12 +43,72 @@ function murmur(n: number, rate: number, peak: number, chance: Draws) {
   return out.map((v) => v / Math.sqrt(sum / n));
 }
 
+/**
+ * What of a wave finds its way out of a building: through many rooms of different sizes, broken windows and round corners.
+ * Its echoes are too many and too uneven for any to ring. Plaster, carpets and furniture take the high tones first.
+ */
+function building(wave: Float64Array, rate: number, chance: Draws) {
+  const size = 2 ** Math.ceil(Math.log2(wave.length + rate)),
+    re = new Float64Array(size),
+    im = new Float64Array(size),
+    sum = [new Float64Array(size), new Float64Array(size)] as const;
+  // Seconds in which an echo falls to 1/e, by octaves from 31 Hz up.
+  [0.16, 0.14, 0.11, 0.08, 0.06, 0.045, 0.035, 0.025, 0.018].forEach((fade, octave) => {
+    const middle = 31.25 * 2 ** octave,
+      own = new Float64Array(size),
+      none = new Float64Array(size);
+    let energy = 0;
+    for (let i = 0; i < rate; i++) {
+      const t = i / rate;
+      own[i] = chance.bell() * (1 - Math.exp(-t / 0.004)) * Math.exp(-t / fade);
+      energy += own[i] ** 2;
+    }
+    fft(own, none, -1);
+    for (let i = 0; i < size; i++) {
+      const f = (Math.min(i, size - i) * rate) / size,
+        off = Math.log2(Math.max(f, 1) / middle),
+        // Neighbours give way to each other; the lowest takes all below it.
+        share = octave === 0 && off < 0 ? 1 : Math.abs(off) < 1 ? Math.cos((Math.PI / 2) * off) : 0,
+        gain = (share * 0.75) / Math.sqrt(energy);
+      sum[0][i] += gain * own[i];
+      sum[1][i] += gain * none[i];
+    }
+  });
+  re.set(wave);
+  fft(re, im, -1);
+  for (let i = 0; i < size; i++) {
+    const f = (Math.min(i, size - i) * rate) / size,
+      // The straight way leads through walls and round corners.
+      straight = 0.6 / (1 + (f / 220) ** 2),
+      a = re[i],
+      b = im[i],
+      c = sum[0][i] + straight,
+      d = sum[1][i];
+    re[i] = a * c - b * d;
+    im[i] = a * d + b * c;
+  }
+  fft(re, im, 1);
+  return re.subarray(0, wave.length).map((v) => v / size);
+}
+
+/** What the ground lets through: its deep tones. */
+function buried(wave: Float64Array, rate: number) {
+  const ease = 1 - Math.exp((-2 * Math.PI * 70) / rate);
+  let once = 0,
+    twice = 0;
+  return wave.map((value) => {
+    once += ease * (value - once);
+    twice += ease * (once - twice);
+    return twice;
+  });
+}
+
 /** The wave of a blast after `metres`, over its strength there. */
-function push(size: number, metres: number, rate: number) {
+function push({ size, metres, within }: Blast, rate: number) {
   const chance = draws(1);
   // Seconds over the air's pressure, growing with the root of the logarithm of the way.
   const long = 0.0021 * size * Math.sqrt(1 + Math.log(Math.max(1, metres / size))),
-    rise = 2e-5 + 1.2e-7 * metres,
+    rise = 2e-5 + 1.2e-7 * metres + (within ? 0.002 : 0),
     n = Math.round(rate * 4),
     wave = new Float64Array(Math.ceil(12 * long * rate)),
     out = new Float64Array(n);
@@ -95,17 +139,18 @@ function push(size: number, metres: number, rate: number) {
       (0.8 * Math.exp(-t / lasts) + 0.2 * Math.exp(-t / (2.5 * lasts))) *
       Math.min(1, (n - i) / rate);
   }
-  return out;
+  return within === 'building' ? building(out, rate, chance) : within ? buried(out, rate) : out;
 }
 
 /** A blast at both ears, `rate` samples a second, from its front on; `soon` leaves the echoes out. */
-export function blastSound({ metres, side, size }: Blast, rate: number, soon: boolean): Ears {
+export function blastSound(blast: Blast, rate: number, soon: boolean): Ears {
   // Half of every difference in decibels, up to about the loudest one can bear.
-  const peak = (100 * size) / metres,
+  const { metres, side } = blast,
+    peak = (100 * blast.size) / metres,
     gain = loudness * Math.sqrt(peak / (peak + 1));
   return heardAround(
-    push(size, metres, rate).map((value) => gain * value),
-    soon ? { obstacles: [], walls: [], hilly: 0 } : openLand(),
+    push(blast, rate).map((value) => gain * value),
+    soon ? openAir : blast.town ? town() : openLand(),
     [side * metres, 2, Math.sqrt(1 - side ** 2) * metres],
     false,
     soon ? soonSeconds : blastSeconds,

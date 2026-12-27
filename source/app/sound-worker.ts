@@ -1,8 +1,11 @@
 import { blastSound } from '../model/blast-sound';
 import { boomSound } from '../model/boom-sound';
 import { quietNight } from '../model/outdoors';
+import { rubbleSounds } from '../model/rubble-sound';
 import { heardThunder, rolling, soundRate, thunder } from '../model/thunder';
 import type { SoundAnswer, SoundJob } from './scene-sound';
+
+const rubbleSound = rubbleSounds(soundRate);
 
 function answer(ears: SoundAnswer['ears'], whole: boolean) {
   self.postMessage({ ears, whole } satisfies SoundAnswer, { transfer: ears.map(({ buffer }) => buffer) });
@@ -15,6 +18,9 @@ self.onmessage = ({ data: { of, soon } }: MessageEvent<SoundJob>) => {
   } else if (of.kind === 'blast') {
     // One close by is heard before its echoes are worked out.
     answer(blastSound(of.blast, soundRate, soon), !soon);
+  } else if (of.kind === 'rubble') {
+    const { ears, whole } = rubbleSound(of.rubble, soon);
+    answer(ears, whole);
   } else if (of.kind === 'boom') {
     answer(boomSound(of.boom, soundRate), true);
   } else {

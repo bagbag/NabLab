@@ -38,7 +38,8 @@ struct Touch { other: u32, slide: f32, roll: f32, glue: f32, }
 @group(0) @binding(7) var<storage, read_write> bins: array<atomic<u32>>;
 @group(0) @binding(8) var<storage, read_write> stirred: array<atomic<i32>>;
 // Whether a piece ran away, then the pieces of each building still in place, then what pushes and turns each body, then
-// how long the last slice of the air was.
+// how long the last slice of the air was, then what is heard: by quarters of the street and by kinds the joints that
+// broke and the energy that landed. Those two run on until Restart.
 @group(0) @binding(9) var<storage, read_write> tally: array<atomic<u32>>;
 @group(0) @binding(10) var air: texture_2d<f32>; // city-air.wgsl
 
@@ -58,6 +59,8 @@ const PUSHED = 6u;
 const PUSH_UNITS = 256.0;
 // The bits of 1500 squared: nothing real here moves that fast, and infinity and NaN lie above it.
 const RUNAWAY = 0x4a095440u;
+// Twice how hard it is stopped at least, in m/s².
+const LANDS = 600.0;
 
 fn metre(p: Piece) -> vec2i { return vec2i((p.metre << 16u) >> 16u, p.metre >> 16u); }
 fn place(p: Piece) -> vec2f { return vec2f(metre(p)) + p.off; }
@@ -79,6 +82,13 @@ fn dust_add(p: vec2f, amount: f32) {
   if (all(c >= vec2i(0)) && all(c < STIR)) { atomicAdd(&stirred[STIRRED * (c.y * STIR.x + c.x) + 3], i32(amount * 1024.0)); }
 }
 
+fn heard_at(x: f32, k: u32) -> u32 { return HEARD + 2u * (KINDS * u32(clamp(x / QUARTER, 0.0, QUARTERS - 1.0)) + k); }
+/** A joint broke: heard as the weaker of its two pieces. */
+fn snap(a: Piece, b: Piece) {
+  let k = select(kind(b), kind(a), PULL[kind(a)] < PULL[kind(b)]);
+  atomicAdd(&tally[heard_at(place(a).x, k)], 1u);
+}
+
 @compute @workgroup_size(64)
 fn city_bonds(@builtin(global_invocation_id) id: vec3u) {
   let b = id.x;
@@ -91,7 +101,7 @@ fn city_bonds(@builtin(global_invocation_id) id: vec3u) {
   let A = pieces[i];
   let own = fixtures[i];
   let B = pieces[u32(select(own.links.x, own.links.y, up))];
-  if (((A.info | B.info) & GONE) != 0u) { bonds[b].alive = 0.0; return; }
+  if (((A.info | B.info) & GONE) != 0u) { bonds[b].alive = 0.0; snap(A, B); return; }
   if ((A.info & B.info & FIXED) != 0u) { return; }
   let ka = kind(A);
   let kb = kind(B);
@@ -136,6 +146,7 @@ fn city_bonds(@builtin(global_invocation_id) id: vec3u) {
   let blown = city.ball.w > 0.0 && (blows(ka, place(A), luck) || blows(kb, place(B), luck));
   if (breaking && (blown || select(used > 1.0, bond.worn > ductile || across > 1.5 * slip, ductile > 0.0))) {
     bonds[b].alive = 0.0;
+    snap(A, B);
     dust_add(place(A) + 0.5 * r, 0.08 * d * clamp(0.4 * length(rv), 0.08, 1.0) * (DUSTY[ka] + DUSTY[kb]));
     return;
   }
@@ -477,7 +488,13 @@ fn city_move(@builtin(global_invocation_id) id: vec3u) {
     }
   }
   let keep = 1.0 - city.drag * city.dt;
+  let was = p.vel;
   p.vel = (p.vel + (f.xy / m - vec2f(0.0, city.gravity)) * city.dt) * keep;
+  // What stops it within a moment is a landing, and what it loses is heard, once however many pieces it lands on.
+  let lost = dot(was, was) - dot(p.vel, p.vel);
+  if (lost > LANDS * length(was) * city.dt && dot(was, was) > 4.0 && city.breaking > 0.0 && !gas(i)) {
+    atomicAdd(&tally[heard_at(place(p).x, kind(p)) + 1u], u32(0.5 * m * lost * LANDED_UNITS));
+  }
   p.spin = (p.spin + f.z / (m * d * d / 12.0) * city.dt) * keep;
   p.angle += p.spin * city.dt;
   p.off += p.vel * city.dt;

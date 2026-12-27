@@ -14,7 +14,7 @@ export type Surroundings = Readonly<{
   hilly: number;
 }>;
 
-const soundSpeed = 343;
+export const soundSpeed = 343;
 const headRadius = 0.0875;
 const far = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 const ears: Point = [0, 1.7, 0];
@@ -173,31 +173,88 @@ export function groundEcho(
   );
 }
 
-/** A wave from a place in its surroundings at both ears, from its first arrival on, `seconds` long. */
-export function heardAround(
+/** Nothing that throws sound back. */
+export const openAir: Surroundings = { obstacles: [], walls: [], hilly: 0 };
+/** Trees, sheds and rises on open land, imitated. */
+export function openLand(): Surroundings {
+  const chance = draws(5);
+  return {
+    obstacles: Array.from({ length: 1800 }, (_, k) => {
+      const low = k % 2,
+        away = low ? 16 + 800 * chance.even() : 30 + 1400 * Math.sqrt(chance.even()),
+        turn = 2 * Math.PI * chance.even();
+      return {
+        at: [away * Math.sin(turn), 0, away * Math.cos(turn)] as const,
+        wide: chance.log(3, 13),
+        tall: low ? chance.log(1, 7) : chance.log(2, 9),
+        hard: low ? 0.6 : 0.8,
+      };
+    }),
+    walls: [],
+    hilly: 0.3,
+  };
+}
+
+const wall = (x: number, z: number, turn: number) =>
+  ({ at: [x, 0, z], face: [Math.sin(turn), 0, Math.cos(turn)], hard: 0.7 }) as const;
+/** Streets of houses around a wide open place, lower the farther out. */
+export function town(): Surroundings {
+  const chance = draws(9);
+  return {
+    obstacles: Array.from({ length: 3400 }, () => {
+      const out = chance.even(),
+        away = 40 + 1000 * Math.sqrt(out),
+        turn = 2 * Math.PI * chance.even();
+      return {
+        at: [away * Math.sin(turn), 0, away * Math.cos(turn)] as const,
+        wide: chance.log(9, 24),
+        tall: chance.log(5, 14) * (1.02 - out),
+        hard: 0.9,
+      };
+    }),
+    walls: [wall(-60, 40, 1.5), wall(75, 70, -1.8)],
+    hilly: 0.3,
+  };
+}
+
+/** How waves from a place in its surroundings sound at both ears, from the first arrival on, `seconds` long. */
+export function heardFrom(
+  around: Surroundings,
+  from: Point,
+  steep: boolean,
+  seconds: number,
+  rate: number,
+  /** Samples of the longest wave. */
+  longest: number,
+): (wave: Float64Array) => Ears {
+  const total = Math.ceil(seconds * rate),
+    size = 2 ** Math.ceil(Math.log2(total + longest)),
+    way = answer(around, from, steep, rate, size);
+  return (wave) => {
+    const re = new Float64Array(size),
+      im = new Float64Array(size);
+    re.set(wave);
+    fft(re, im, -1);
+    for (let i = 0; i < size; i++) {
+      [re[i], im[i]] = [re[i] * way.re[i] - im[i] * way.im[i], re[i] * way.im[i] + im[i] * way.re[i]];
+    }
+    fft(re, im, 1);
+    // The last second fades out.
+    const ear = (heard: Float64Array) =>
+      Float32Array.from(
+        { length: total },
+        (_, at) => (heard[at + lead] / size) * Math.min(1, (total - at) / rate),
+      );
+    return [ear(re), ear(im)];
+  };
+}
+
+/** One wave from a place, as `heardFrom`. */
+export const heardAround = (
   wave: Float64Array,
   around: Surroundings,
   from: Point,
   steep: boolean,
   seconds: number,
   rate: number,
-): Ears {
-  const total = Math.ceil(seconds * rate),
-    size = 2 ** Math.ceil(Math.log2(total + wave.length)),
-    way = answer(around, from, steep, rate, size),
-    re = new Float64Array(size),
-    im = new Float64Array(size);
-  re.set(wave);
-  fft(re, im, -1);
-  for (let i = 0; i < size; i++) {
-    [re[i], im[i]] = [re[i] * way.re[i] - im[i] * way.im[i], re[i] * way.im[i] + im[i] * way.re[i]];
-  }
-  fft(re, im, 1);
-  // The last second fades out.
-  const ear = (heard: Float64Array) =>
-    Float32Array.from(
-      { length: total },
-      (_, at) => (heard[at + lead] / size) * Math.min(1, (total - at) / rate),
-    );
-  return [ear(re), ear(im)];
-}
+): Ears => heardFrom(around, from, steep, seconds, rate, wave.length)(wave);

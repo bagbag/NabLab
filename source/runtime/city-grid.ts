@@ -25,6 +25,7 @@ import {
 } from '../model/city-block';
 import type { GridFieldObject } from '../model/field-document';
 import { gridLattice, type GridDefinition } from '../model/grid-field';
+import { cityQuarters, quarterMetres } from '../model/rubble-sound';
 import { cityAirConstantsWgsl, createCityAir, createCityAirKernels } from './city-air';
 import { createCityCrumbs, createCrumbKernel, crumbsPerJoint } from './city-crumbs';
 import type { GridAdapter } from './grid-webgpu';
@@ -34,6 +35,11 @@ import type { WebGpuContext } from './webgpu-context';
 export type CityCharge = Readonly<{ x: number; y: number; strength: number; start: number }>;
 /** Shares of the pieces still where they were built, as last read: of each building and of the whole block. */
 export type CityStanding = Readonly<{ each: readonly number[]; all: number }>;
+/**
+ * Joints broken and energy landed (a joule over concrete's density and per metre of depth) until `at`, in scene seconds
+ * since the Restart: by quarters of the street and in each by `cityKinds`. They run on and may pass the end of 32 bits.
+ */
+export type CityHeard = Readonly<{ at: number; totals: Uint32Array }>;
 /** What draws a city (runtime/field-city.ts) and its gauge. Borrowed until the grid's next advance. */
 export type CityPicture = Readonly<{
   pieces: GPUBuffer;
@@ -58,6 +64,11 @@ export type CityPicture = Readonly<{
   time: number;
   /** The last ones, the newest first. */
   charges: readonly CityCharge[];
+  /** The last one in the ground. */
+  buried: CityCharge | undefined;
+  buildings: CityBlock['buildings'];
+  /** What broke and landed since the Restart, as last read. */
+  heard: CityHeard | undefined;
   standing: CityStanding;
   /** Sideways, in metres, and how fast. */
   ground: number;
@@ -87,7 +98,12 @@ const near = 12,
   /** So many charges can burn at once. */
   burning = 3,
   /** What the read takes of the tally: a runaway and what stands of each building. The body held comes behind it. */
-  readBytes = 24;
+  readBytes = 24,
+  /** Where the tally keeps what is heard, behind the bodies and the word of the air, and how long that is. */
+  heardFrom = readBytes + 12 * cityBodies + 4,
+  heardBytes = 4 * 2 * cityKinds.length * cityQuarters;
+/** Parts of a unit in which the energy that landed is counted. */
+export const landedUnits = 256;
 /** The longest slice in seconds that stays stable with 0.5 m pieces is 0.6 ms in a collapse, and it goes as their side. */
 const sliceSeconds = (side: number) => 0.0004 * (side / cityPiece);
 /** A frame never owes more: a slow machine shows a slower city, not a frozen one. */
@@ -119,6 +135,11 @@ export const cityConstantsWgsl = [
   `const SLING_FREE = ${citySling.least}.0;`,
   `const SLING_PULL = ${citySling.pull}.0;`,
   `const BODIES = ${cityBodies}u;`,
+  `const HEARD = ${heardFrom / 4}u;`,
+  `const KINDS = ${cityKinds.length}u;`,
+  `const LANDED_UNITS = ${landedUnits}.0;`,
+  `const QUARTERS = ${cityQuarters}.0;`,
+  `const QUARTER = ${quarterMetres}.0;`,
   `const SOIL = ${cityKinds.indexOf('soil')}u;`,
   `const SOIL_GRAIN = ${soilGrain};`,
   `const PANE_SHARDS = ${paneShards}.0;`,
@@ -379,6 +400,7 @@ export async function createCityAdapter(
     restarts = 0,
     owed = 0,
     time = 0,
+    heard: CityHeard | undefined,
     // Scene seconds since Restart, which `pace` does not slow.
     since = 0,
     rewinding = false,
@@ -419,9 +441,9 @@ export async function createCityAdapter(
       params: own(gpu.createBuffer({ size: paramBytes, usage: 0x40 | 0x08 })),
       slots: own(gpu.createBuffer({ size: slotStride * slotsPerSubmit, usage: 0x40 | 0x08 })),
       stirred: own(gpu.createBuffer({ size: stirred * dust[0] * dust[1], usage: 0x80 | 0x08 })),
-      tally: own(gpu.createBuffer({ size: readBytes + 12 * cityBodies + 4, usage: 0x80 | 0x08 | 0x04 })),
+      tally: own(gpu.createBuffer({ size: heardFrom + heardBytes, usage: 0x80 | 0x08 | 0x04 })),
     },
-    staging = own(gpu.createBuffer({ size: readBytes + 32, usage: 0x01 | 0x08 })),
+    staging = own(gpu.createBuffer({ size: readBytes + 32 + heardBytes, usage: 0x01 | 0x08 })),
     airParams = own(gpu.createBuffer({ size: 32 + 16 * burning, usage: 0x40 | 0x08 })),
     press = own(gpu.createBuffer({ size: 8 * dust[0] * dust[1], usage: 0x80 | 0x08 })),
     // The air and its next state, then where fallen pieces lie.
@@ -582,6 +604,7 @@ export async function createCityAdapter(
     knocks = [];
     lights = false;
     lastKnock = undefined;
+    heard = undefined;
     active = 0;
     bodies = params.tool === tools.ball || params.tool === tools.stone ? 1 : 0;
     place();
@@ -785,6 +808,9 @@ export async function createCityAdapter(
         gas: { first: block.gas, start: buried?.start ?? 0 },
         time,
         charges: fires,
+        buried,
+        buildings: block.buildings,
+        heard,
         standing,
         ground,
         groundSpeed,
@@ -956,6 +982,7 @@ export async function createCityAdapter(
       if (check) {
         encoder.copyBufferToBuffer(uniforms.tally, 0, staging, 0, readBytes);
         encoder.copyBufferToBuffer(state.pieces, 32 * (state.block.count + active), staging, readBytes, 32);
+        encoder.copyBufferToBuffer(uniforms.tally, heardFrom, staging, readBytes + 32, heardBytes);
       }
       context.submit(encoder);
       if (check) {
@@ -963,6 +990,7 @@ export async function createCityAdapter(
         const issued = restarts,
           body = active,
           at = time,
+          shown = since,
           { buildings } = state.block;
         staging.mapAsync(0x01).then(
           () => {
@@ -973,11 +1001,12 @@ export async function createCityAdapter(
             const read = staging.getMappedRange().slice(0);
             staging.unmap();
             const [ran, ...still] = new Uint32Array(read, 0, 6),
-              [x, y, vx, vy] = new Float32Array(read, readBytes),
-              [metre] = new Int32Array(read, readBytes + 24);
+              [x, y, vx, vy] = new Float32Array(read, readBytes, 4),
+              [metre] = new Int32Array(read, readBytes + 24, 1);
             if (issued !== restarts) {
               return;
             }
+            heard = { at: shown, totals: new Uint32Array(read, readBytes + 32) };
             standing = {
               each: buildings.map(({ count }, b) => still[b] / count),
               all:

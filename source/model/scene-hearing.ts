@@ -1,11 +1,13 @@
 import type { Blast } from './blast-sound';
 import type { Boom } from './boom-sound';
+import type { Rubble } from './rubble-sound';
 import type { ThunderPlaces } from './thunder-scene';
 
 export type ThunderRecipe = Readonly<{ kind: 'thunder'; places: ThunderPlaces }>;
+export type RubbleRecipe = Readonly<{ kind: 'rubble'; rubble: Rubble }>;
 export type BlastRecipe = Readonly<{ kind: 'blast'; blast: Blast }>;
 /** What a sound is worked out from. Another kind adds its recipe here and its making to `app/sound-worker.ts`. */
-export type SoundRecipe = ThunderRecipe | BlastRecipe | Readonly<{ kind: 'boom'; boom: Boom }>;
+export type SoundRecipe = ThunderRecipe | BlastRecipe | RubbleRecipe | Readonly<{ kind: 'boom'; boom: Boom }>;
 
 /**
  * A sound of a scene. `at` is when it starts, in scene seconds since the Restart, and may lie ahead. Both it and `of` stay
