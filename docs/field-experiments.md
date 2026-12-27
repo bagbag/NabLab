@@ -1332,10 +1332,28 @@ value. There is no registry, plugin or general framework.
   - With `ground` 1 or 2 (loose, firm) four lower houses stand in 10 m of soil on rock, each on its own strip,
     cellar or slab, and only the soil's far edges are held. Soil is loose pieces of 0.24 to 0.4 m at both
     details, laid one by one on two others, with a level bed of small ones under each foundation: without it a
-    slim house leans by up to a degree. They touch, rub and stick (`soilSticks`); a touch pulled or pushed
-    past that is loose for good. A lattice like the houses' did not work: a cut wall never slid. The street
-    settles for 2.4 s before the clock starts, as a house rocks on it in about 3 s, and what the soil rests on
-    is kept for Replay.
+    slim house leans by up to a degree. They touch, rub and stick (`soils`); a touch pulled or pushed past
+    that is loose for good. A lattice like the houses' did not work: a cut wall never slid. The street settles
+    for 2.4 s before the clock starts, as a house rocks on it in about 3 s, and what the soil rests on is kept
+    for Replay.
+  - With `ground` 3 or 4 (soft, stiff) and `street` 1, five houses that fail in different ways stand on the
+    same kind of soil, and `tool` 3 lets a click, or the button, slip a fault in the rock below
+    (`runtime/city-rock.ts`, `fields/city-rock.wgsl`). The rock is the elastic grid of Earthquake town
+    (`fields/grid-elastic.wgsl`) on cells of 1 m: 220 by 90 m with a free top and a border that swallows the
+    waves. Six patches of a 3 m fault slip over 3.2 s. The rock's top hands its speed and its height to the
+    soil on it and to the soil's held edges, and from there on only pieces push pieces. It goes one way: the
+    rock does not feel the street. It steps once in about eleven slices of the city, rests until a fault slips
+    and is laid to rest 16 s after. Squeezes run at 280 m/s and shears at 160 m/s, about twenty times slower
+    than in real rock, so the way from house to house can be seen; the way the ground moves is larger than in
+    a real earthquake for the same reason.
+  - Pieces of soil alone did not carry the wave: over still rock, even with stiffer soil and less loss, the
+    farthest foundation moved at 5 to 14% of the speed of the nearest. With the rock it is about 40%. The wave
+    reaches the houses in the order of their distance, except where two are about as far: a fault at 14 or 72
+    m moved the frame 0.04 s before a house a little nearer. Soft soil mostly makes foundations 1.2 to 1.8
+    times as fast as stiff soil, but hardly faster right over the fault. In 12 earthquakes on each, at places
+    not used for tuning, more joints broke on soft ground (743 to 678, summed in per cent of each house) and
+    more pieces fell (1123 to 903). That is a tendency: single runs go either way, and the slim tower breaks
+    more on stiff ground.
   - A charge in the ground is 300 light pieces of hot gas in a hole of 0.9 m, at 60 m/s. They bounce off all
     but each other, push what they hit and leak out through cracks. A pressure pulse as in the air left two
     craters with a mound between them. Its fire is drawn on that gas and does not reach the air's; the pulse
@@ -1348,7 +1366,7 @@ value. There is no registry, plugin or general framework.
     heavy hits, a soft roar under them and a few small pieces. Ten thousand equal knocks a second, as at
     first, were a noise without shape. One that would come late is left out. Slow motion spreads the hits out
     and keeps their tone.
-  - Scenes (`model/city-scenes.ts`): `city-collapse`, `city-ground`. Tests:
+  - Scenes (`model/city-scenes.ts`): `city-collapse`, `city-ground`, `city-quake`. Tests:
     `source/test/browser/city-grid.test.ts` (a beam held at both ends sags within 5% of the formula at both
     details; the city stands still by itself and gains no energy as it falls; the other streets stand still at
     both details and fall by their one cut; the dust settles instead of blowing away; a loose heap comes to
@@ -1359,7 +1377,9 @@ value. There is no registry, plugin or general framework.
     charge in a room tears the frame round it, and more of it than one as near outside; a wall takes most of a
     charge off what is behind it; houses stand still on the soil; dug away under one side, the soil comes to
     rest and that house goes down; a charge 3 m down digs deeper than one at 1 m or 7.5 m; without soil, a
-    click under the street sets the charge off on it).
+    click under the street sets the charge off on it; an earthquake under the street reaches one house after
+    the other and shakes every foundation harder on soft ground than on firm; the weakest leaves the street
+    standing, the strongest does not).
 - <a id="bridge"></a>**Bridge and trucks (rsdav).** The row `bridge` (`runtime/bridge-grid.ts`, picture in
   `runtime/field-bridge.ts` and `fields/field-bridge.wgsl`) breaks a bridge the user draws. Its state is
   beams, not nodes, so it has an adapter of its own; the grid only carries how hard each beam works.

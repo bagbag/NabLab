@@ -116,8 +116,47 @@ export const citySceneCatalogue = [
       again: 'Replay',
     } satisfies ScenePlay,
   },
+  {
+    id: 'city-quake',
+    name: 'Earthquake under the street',
+    group: 'Buildings',
+    description:
+      'A fault slips in the rock, and its waves run up through ten metres of soil into five invented houses: blue squeezes the rock, orange shears it. Rock, soil and houses are all computed. The waves are about twenty times slower than real ones, so that you can see which house they reach first, and time is slowed as well.',
+    tryThis: 'Click in the ground: an earthquake starts there.',
+    play: {
+      choices: [
+        {
+          label: 'Ground',
+          role: '@grid.params.ground',
+          options: [
+            { label: 'Soft', value: 3 },
+            { label: 'Firm', value: 4 },
+          ],
+        },
+      ],
+      sliders: [
+        {
+          label: 'Strength',
+          role: '@grid.params.strength',
+          range: [0.25, 2.5],
+          scale: 'log',
+          ends: ['weak', 'strong'],
+        },
+        { label: 'Time', role: '@grid.params.pace', range: [0.05, 1], scale: 'log', ends: ['slow', 'real'] },
+      ],
+      events: [{ label: 'Set off', buttons: [{ label: 'Earthquake', event: 'earthquake' }] }],
+      again: 'Replay',
+    } satisfies ScenePlay,
+  },
 ] as const;
 export type CitySceneId = (typeof citySceneCatalogue)[number]['id'];
+
+/** What a scene changes of the city's own settings. */
+const settings: Readonly<Record<CitySceneId, Readonly<Record<string, number>>>> = {
+  'city-collapse': {},
+  'city-ground': { ground: 2, strength: 2.7 },
+  'city-quake': { ground: 3, tool: 3, street: 1, strength: 1.4, pace: 0.3 },
+};
 
 /** The street, and the Look that leaves the picture to it. */
 export function citySceneParts(id: CitySceneId): Readonly<{ grid: GridFieldObject; look: Look }> {
@@ -132,7 +171,7 @@ export function citySceneParts(id: CitySceneId): Readonly<{ grid: GridFieldObjec
       kind: 'grid',
       grid: {
         ...city,
-        ...(id === 'city-ground' && { params: { ...city.params, ground: 2, strength: 2.7 } }),
+        params: { ...city.params, ...settings[id] },
         size: 2 * cityView.width,
         extent: { width: 1, height: cityView.height / cityView.width },
       },

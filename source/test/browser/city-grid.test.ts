@@ -16,7 +16,7 @@ import {
   ironDensity,
   soilDepth,
   soilGrain,
-  soilSticks,
+  soils,
   soilStreet,
   stoneDensity,
   throwPath,
@@ -609,11 +609,13 @@ test('without soil, a click under the street sets the charge off on it', async (
 });
 
 test('houses stand still on soil that nothing holds up', async () => {
-  for (const [detail, sticks] of [
-    [1, soilSticks[0]],
-    [2, soilSticks[1]],
+  for (const [detail, soil, street] of [
+    [1, soils[0], 0],
+    [2, soils[1], 0],
+    [2, soils[2], 1],
+    [2, soils[3], 1],
   ] as const) {
-    const block = soilStreet(detail, sticks),
+    const block = soilStreet(detail, soil, street),
       { run, adapter } = await open(block, { detail }),
       before = await run(0.02),
       after = await run(5);
@@ -627,8 +629,63 @@ test('houses stand still on soil that nothing holds up', async () => {
   }
 }, 120_000);
 
+test('an earthquake under the street reaches one house after the other, and shakes soft ground harder than firm', async () => {
+  const strongest: number[][] = [];
+  for (const ground of [3, 4]) {
+    const block = soilStreet(2, soils[ground - 1], 1),
+      { run, adapter } = await open(block, { detail: 2, ground, tool: 3, street: 1 }),
+      feet = block.buildings.map((_, b) =>
+        [...block.building.keys()].filter((i) => block.building[i] === b && block.row[i] < 0.9),
+      ),
+      reached = feet.map(() => Infinity),
+      peak = feet.map(() => 0);
+    await run(0.02);
+    adapter.trigger!('earthquake');
+    for (let k = 1; k <= 150; k++) {
+      const now = await run(0.02);
+      feet.forEach((own, b) => {
+        const mean = (key: 'vx' | 'vy') => own.reduce((sum, i) => sum + now[i][key], 0) / own.length,
+          speed = Math.hypot(mean('vx'), mean('vy'));
+        peak[b] = Math.max(peak[b], speed);
+        if (speed > 0.05) {
+          reached[b] = Math.min(reached[b], 0.02 * k);
+        }
+      });
+    }
+    // The button sets it off under the first house.
+    expect(reached).toEqual([...reached].sort((one, other) => one - other));
+    expect(reached.at(-1)! - reached[0]).toBeGreaterThan(0.1);
+    strongest.push(peak);
+    city!.dispose();
+    context.dispose();
+  }
+  const [soft, firm] = strongest;
+  soft.forEach((speed, b) => expect(speed).toBeGreaterThan(1.1 * firm[b]));
+}, 120_000);
+
+test('a weak earthquake leaves the street standing, a strong one does not', async () => {
+  const standing: number[] = [];
+  for (const strength of [0.25, 2.5]) {
+    const { run, adapter } = await open(soilStreet(1, soils[2], 1), {
+      ground: 3,
+      tool: 3,
+      street: 1,
+      strength,
+    });
+    await run(0.02);
+    adapter.trigger!('earthquake');
+    // By then the rock is still again and back in its place.
+    await run(17);
+    standing.push(adapter.city!.standing.all);
+    city!.dispose();
+    context.dispose();
+  }
+  expect(standing[0]).toBeGreaterThan(0.98);
+  expect(standing[1]).toBeLessThan(0.8);
+}, 120_000);
+
 test('dug away under one side, loose soil slides and comes to rest, and the light house there goes down while the next but one stands', async () => {
-  const block = soilStreet(1, soilSticks[0]),
+  const block = soilStreet(1, soils[0]),
     { run, adapter } = await open(block),
     before = await run(0.02);
   for (let y = 9; y > 6; y -= 0.8) {
@@ -648,7 +705,7 @@ test('dug away under one side, loose soil slides and comes to rest, and the ligh
 }, 120_000);
 
 test('a charge in the ground leaves its deepest crater from the middle of the soil', async () => {
-  const block = soilStreet(1, soilSticks[1]),
+  const block = soilStreet(1, soils[1]),
     { run, adapter } = await open(block),
     middle = 76;
   const holes: number[] = [];

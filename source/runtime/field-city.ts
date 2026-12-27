@@ -67,6 +67,7 @@ export async function createFieldCity(shared: WebGpuContext) {
         { binding: 6, visibility: 2, texture: {} },
         { binding: 7, visibility: 3, texture: {} },
         { binding: 9, visibility: 2, texture: {} },
+        { binding: 12, visibility: 2, texture: {} },
       ],
     }),
     pipeline = (name: string, topology: GPUPrimitiveTopology, vertex = name, blend?: GPUBlendState) =>
@@ -90,7 +91,7 @@ export async function createFieldCity(shared: WebGpuContext) {
     pipeline('dust', 'triangle-strip', 'dust', { color: over, alpha: over }),
     pipeline('crane', 'triangle-strip', 'crane', { color: over, alpha: over }),
   ]);
-  const params = gpu.createBuffer({ size: 128, usage: 0x40 | 0x08 }),
+  const params = gpu.createBuffer({ size: 144, usage: 0x40 | 0x08 }),
     sampler = gpu.createSampler({ magFilter: 'linear', minFilter: 'linear' });
   let bound: Readonly<{ pieces: GPUBuffer; group: GPUBindGroup }> | undefined,
     count = 0,
@@ -109,7 +110,7 @@ export async function createFieldCity(shared: WebGpuContext) {
         ground = city.nodes[1] - 0.5 - cityView.ground * perMetre,
         first = viewWorldToCss(view, city.origin),
         { column, row } = city;
-      const values = new Float32Array(32);
+      const values = new Float32Array(36);
       values.set([
         scale * perMetre * column.x,
         scale * perMetre * column.y,
@@ -138,6 +139,11 @@ export async function createFieldCity(shared: WebGpuContext) {
         ],
         24,
       );
+      // Where the last fault slipped, and how long ago.
+      const [fault] = city.faults;
+      if (fault) {
+        values.set([fault.x, fault.y, fault.strength, city.time - fault.start], 32);
+      }
       gpu.queue.writeBuffer(params, 0, values);
       count = city.count;
       moves = city.shown === 'movement';
@@ -161,6 +167,7 @@ export async function createFieldCity(shared: WebGpuContext) {
               { binding: 10, resource: { buffer: city.forces } },
               { binding: 11, resource: { buffer: city.warmth } },
               { binding: 9, resource: city.blast.createView() },
+              { binding: 12, resource: city.rock.createView() },
             ],
           }),
         };

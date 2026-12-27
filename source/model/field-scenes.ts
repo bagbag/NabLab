@@ -6413,6 +6413,7 @@ function createBuiltScene(
     'fridge-cycle': { x: 0.5, y: 0.5, zoom: 1.7 },
     'city-collapse': { x: 0.5, y: 0.5, zoom: 1.5 },
     'city-ground': { x: 0.43, y: 0.555, zoom: 1.75 },
+    'city-quake': { x: 0.49, y: 0.59, zoom: 1.65 },
     'sand-chains': { x: 0.5, y: 0.5, zoom: 1.5 },
     'glass-tension': { x: 0.5, y: 0.5, zoom: 2.15 },
   }[id];
@@ -6661,6 +6662,7 @@ function authoredFieldScene(id: FieldSceneId, seed: number): FieldScene {
       return createNuclearScene(id, seed);
     case 'city-collapse':
     case 'city-ground':
+    case 'city-quake':
     case 'bridge-trucks':
     case 'save-the-tower':
     case 'glass-tension':

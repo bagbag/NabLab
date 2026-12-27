@@ -32,6 +32,7 @@ import {
   type LookReference,
 } from '../looks';
 import { analyticSetupOverview } from '../model/analytic-setup-preset';
+import { cityShakesSoil } from '../model/city-block';
 import {
   defaultOrbitalModelTimeRate,
   newOrbitalScale,
@@ -2280,7 +2281,7 @@ export class MainController {
       this.commands.replacementQueued ||
       !accepted.commit ||
       this.commands.full ||
-      !this.pointFitsGrid(accepted.document, target.node, accepted.commit, point)
+      !this.takesPoke(accepted.document, target.node, accepted.commit, point)
     ) {
       return false;
     }
@@ -2406,6 +2407,18 @@ export class MainController {
       return undefined;
     }
     return { node, output: shown.output };
+  }
+  /** A fault slips deeper in the rock than its grid shows. */
+  private takesPoke(
+    document: FieldDocument,
+    node: GridFieldObject,
+    commit: FieldSessionCommit,
+    point: ProbePoint,
+  ): boolean {
+    return (
+      (node.grid.solver === 'city' && cityShakesSoil(node.grid.params)) ||
+      this.pointFitsGrid(document, node, commit, point)
+    );
   }
   private pointFitsGrid(
     document: FieldDocument,
@@ -4772,7 +4785,7 @@ export class MainController {
           accepted.commit.generation.document === poke.document &&
           target.node.id === poke.grid &&
           fieldRefKey(target.output) === fieldRefKey(poke.output) &&
-          this.pointFitsGrid(accepted.document, target.node, accepted.commit, poke.point)
+          this.takesPoke(accepted.document, target.node, accepted.commit, poke.point)
         ) {
           const amplitude =
             target.node.grid.solver === 'shallow-water'

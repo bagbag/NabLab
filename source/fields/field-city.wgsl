@@ -6,6 +6,7 @@ struct View {
   pulses: array<vec4f, CHARGES>, // x, y, strength, start of the last charges, the newest first
   gas: vec4f, // the first piece of a buried charge's gas and its start, then where the soil's grains end on the left and right
   look: vec4f, // which view (fields/field-city-views.wgsl), how fast the ground moves aside, 1 with hills behind the street, and where the sling stands
+  fault: vec4f, // where the last one slipped in the rock, how strongly (0 without one) and how many seconds ago
 }
 struct Piece { off: vec2f, vel: vec2f, angle: f32, spin: f32, metre: i32, info: u32, }
 struct Bond { stretch: f32, bend: f32, worn: f32, alive: f32, }
@@ -19,6 +20,9 @@ struct Fixture { links: vec4i, cell: vec4f, home: vec2f, tough: vec2f, pane: vec
 @group(0) @binding(6) var heap: texture_2d<f32>;
 // The dust, then how much light of the sky and of the low sun comes through it.
 @group(0) @binding(7) var haze: texture_2d<f32>;
+
+// How the rock moves: `look` in city-rock.wgsl.
+@group(0) @binding(12) var rock: texture_2d<f32>;
 
 fn light_of(c: vec3f) -> vec3f { return pow(max(c, vec3f(0.0)), vec3f(2.2)); }
 fn hash(p: vec3f) -> f32 { return fract(sin(dot(p, vec3f(12.9898, 78.233, 37.719))) * 43758.5453); }
@@ -110,6 +114,25 @@ fn glow(world: vec2f) -> vec3f {
   }
   return light;
 }
+const SQUEEZED = vec3f(0.28, 0.62, 1.0);
+const SHEARED = vec3f(1.0, 0.52, 0.14);
+/** How the rock moves at a place, as `look` in city-rock.wgsl has it. */
+fn rock_seen(world: vec2f) -> vec4f {
+  if (view.fault.z == 0.0) { return vec4f(0.0); }
+  return textureSampleLevel(rock, smooth_clamp, vec2f(world.x - ROCK_LEFT, -world.y) / ROCK_CELL / vec2f(f32(ROCK_COLUMNS), f32(ROCK_ROWS)), 0.0);
+}
+/** Rock with the waves in it: blue where it is squeezed or stretched, orange where it is sheared, and the fault itself. */
+fn waving(c: vec3f, world: vec2f, seen: vec4f) -> vec3f {
+  if (view.fault.z == 0.0) { return c; }
+  let share = 0.9 * abs(seen.xy) / (abs(seen.xy) + 2.0);
+  let tint = (SQUEEZED * share.x + SHEARED * share.y) / max(share.x + share.y, 1e-4);
+  let away = world - view.fault.xy;
+  let slips = smoothstep(ROCK_LASTS + 0.6, ROCK_LASTS - 0.4, view.fault.w);
+  return mix(c, tint * (0.12 + 2.2 * c), 1.0 - (1.0 - share.x) * (1.0 - share.y))
+    + slips * (1.1 * exp(-dot(away, away) / 0.35) + 0.4 * exp(-dot(away, away) / 6.0)) * vec3f(1.0, 0.85, 0.6);
+}
+/** How brightly soil shows that moves this fast, in m/s. */
+fn bright(speed: f32) -> f32 { let share = max(speed - 0.02, 0.0); return 0.6 * share / (share + 0.6); }
 /** Soil in section where it was laid, `deep` metres under the grass: roots, then layers with stones. */
 fn earth(place: vec2f, deep: f32) -> vec3f {
   let wavy = deep + 0.7 * noise(vec2f(place.x * 0.16, 3.0)) + 0.15 * noise(vec2f(place.x * 1.3, 9.0));
@@ -128,12 +151,15 @@ fn earth(place: vec2f, deep: f32) -> vec3f {
 @fragment fn sheet_fragment(sheet: Sheet) -> @location(0) vec4f {
   if (shows() == SCHLIEREN) { return knife_edge(sheet.world, sheet.at.xy); }
   var in = sheet;
-  if (in.world.y < 0.0 && view.street > 0.0) {
-    // Solid rock under the soil.
-    let crack = abs(noise(in.world * vec2f(0.5, 1.3) + 20.0) - 0.5);
-    var c = vec3f(0.25, 0.235, 0.25) * (0.75 + 0.4 * noise(in.world * vec2f(0.9, 3.0)) + 0.12 * noise(in.world * 8.0));
-    c *= mix(0.55, 1.0, smoothstep(0.0, 0.03, crack)) * mix(1.0, 0.5, smoothstep(0.0, 3.0, -in.world.y));
-    return vec4f(light_of(c), 1.0);
+  // The soil lies on the rock as far as that rises or sinks.
+  if (view.street > 0.0 && in.world.y < rock_seen(vec2f(in.world.x, 0.0)).w) {
+    // Solid rock under the soil, which goes along with the waves in it.
+    let seen = rock_seen(in.world);
+    let at = in.world - seen.zw;
+    let crack = abs(noise(at * vec2f(0.5, 1.3) + 20.0) - 0.5);
+    var c = vec3f(0.25, 0.235, 0.25) * (0.75 + 0.4 * noise(at * vec2f(0.9, 3.0)) + 0.12 * noise(at * 8.0));
+    c *= mix(0.55, 1.0, smoothstep(0.0, 0.03, crack)) * mix(1.0, 0.5, smoothstep(0.0, 3.0, -at.y));
+    return vec4f(light_of(waving(c, in.world, seen)), 1.0);
   }
   if (in.world.y < 0.0) {
     let deep = -in.world.y;
@@ -254,7 +280,12 @@ fn torn(kind: u32, other: i32) -> bool { return other >= 0 && (kind == 2u || (ki
     out.at = placed(out.world);
     out.local = q * 0.5;
     out.pane = vec4f(0.0, 0.0, 1.0, 0.0);
-  } else if (kind == SOIL) { out.pane = vec4f(half, smoothstep(0.15, 0.5, distance(mid, own.home)), 0.0, 0.0); }
+  } else if (kind == SOIL) {
+    // How brightly it shows in an earthquake that it moves, fading towards the soil outside, which is only drawn.
+    let inside = smoothstep(0.0, 8.0, min(own.home.x - view.gas.z, view.gas.w - own.home.x));
+    let moves = select(0.0, inside * bright(out.speed), view.fault.z > 0.0);
+    out.pane = vec4f(half, smoothstep(0.15, 0.5, distance(mid, own.home)), 0.0, moves);
+  }
   // Which sides are open now though they were joined.
   var cracks = 0u;
   let link = own.links;
@@ -341,6 +372,7 @@ fn shard_of(place: vec2f, pane: vec4f) -> vec2f {
     // What still lies where it was laid gets no light under its top, so the dust above throws no shadow there.
     let deep = view.street - in.world.y;
     c = mix(shaded(c, in.world), c, (1.0 - moved) * smoothstep(0.1, 1.2, deep)) * mix(1.0, 0.62, smoothstep(0.0, 11.0, deep));
+    c = mix(c, SHEARED * (0.35 + 1.3 * c), 0.8 * in.pane.w);
     return vec4f(light_of(c + 0.35 * c * min(glow(in.world), vec3f(6.0))), 1.0);
   }
   // Slopes and curves trim the pieces at their edge.

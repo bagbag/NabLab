@@ -1403,14 +1403,15 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     // The step follows from the size of the pieces (runtime/city-grid.ts): the time step does not apply.
     timeStep: { key: 'timeStep', label: 'Time step', min: 1, max: 1, initial: 1 },
     params: [
-      // What stands ready to wreck it: 0 charges, 1 a wrecking ball on its chain, 2 stones from a sling, 3 the ground.
+      // What stands ready to wreck it: 0 charges, 1 a wrecking ball on its chain, 2 stones from a sling, 3 the ground, which
+      // on soil shakes by the waves of a fault under it.
       { key: 'tool', label: 'Wreck it with', min: 0, max: 3, initial: 0, integer: true, step: 1 },
       // How strong a charge or the shaking is, and how heavy the ball or a stone.
       { key: 'strength', label: 'Size of charge, ball, stone or shaking', min: 0.25, max: 4, initial: 1 },
       // What stands there, in the order of `cityStreets` (model/city-block.ts).
       { key: 'street', label: 'Street', min: 0, max: 5, initial: 0, integer: true, step: 1 },
-      // What the houses stand on: 0 a fixed floor, 1 loose soil, 2 firm soil, with a street of its own.
-      { key: 'ground', label: 'Ground', min: 0, max: 2, initial: 0, integer: true, step: 1 },
+      // What the houses stand on: 0 a fixed floor, or soil with streets of its own: 1 loose, 2 firm, 3 soft, 4 stiff.
+      { key: 'ground', label: 'Ground', min: 0, max: 4, initial: 0, integer: true, step: 1 },
       // City seconds per scene second.
       { key: 'pace', label: 'Speed of time', min: 0.05, max: 1, initial: 0.4 },
       // Pieces to half a metre: 1 makes about 8000; 2 makes four times as many, in steps half as long.

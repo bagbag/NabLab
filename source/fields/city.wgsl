@@ -18,7 +18,7 @@ struct Fixture {
   links: vec4i, // right, up, left and down neighbours, or -1
   cell: vec4f, // column, row, building, chunk
   home: vec2f, // the place it was built at
-  tough: vec2f, // strength of the joints to the right and up; of soil how well it sticks
+  tough: vec2f, // strength of the joints to the right and up; of soil how well it sticks and how stiff it is
   pane: vec4f, // for the drawing
 }
 // `glue`: 1 where soil still sticks to what it touches.
@@ -39,7 +39,7 @@ struct Touch { other: u32, slide: f32, roll: f32, glue: f32, }
 @group(0) @binding(8) var<storage, read_write> stirred: array<atomic<i32>>;
 // Whether a piece ran away, then the pieces of each building still in place, then what pushes and turns each body, then
 // how long the last slice of the air was, then what is heard: by quarters of the street and by kinds the joints that
-// broke and the energy that landed. Those two run on until Restart.
+// broke and the energy that landed. Those two run on until Restart. Last how the top of the rock moves (city-rock.wgsl).
 @group(0) @binding(9) var<storage, read_write> tally: array<atomic<u32>>;
 @group(0) @binding(10) var air: texture_2d<f32>; // city-air.wgsl
 
@@ -75,6 +75,20 @@ fn radius(p: Piece) -> f32 { return side_of(p) * select(LOOSE[kind(p)] * (1.0 - 
 fn body_radius(b: Piece) -> f32 { return abs(bitcast<f32>(b.info)); }
 fn body_mass(r: f32) -> f32 { return city.ball.y * 3.1415927 * r * r; }
 fn ground_speed() -> f32 { return bitcast<f32>(slice.y); }
+/** How fast the top of the rock under the soil moves at x, aside and up, then how far off it is. */
+fn rock_at(x: f32) -> vec4f {
+  if (city.gas.w == 0.0) { return vec4f(0.0); }
+  let at = clamp((x - ROCK_LEFT) / ROCK_CELL - 0.5, 0.0, f32(ROCK_COLUMNS) - 1.001);
+  let k = ROCK_TOP + 4u * u32(at);
+  var low: vec4f;
+  var high: vec4f;
+  for (var c = 0u; c < 4u; c++) {
+    low[c] = bitcast<f32>(atomicLoad(&tally[k + c]));
+    high[c] = bitcast<f32>(atomicLoad(&tally[k + 4u + c]));
+  }
+  return mix(low, high, fract(at));
+}
+fn stiff(i: u32, p: Piece) -> f32 { return STIFF[kind(p)] * select(1.0, fixtures[i].tough.y, soil(p)); }
 fn bond_alive(i: i32, side: u32) -> bool { return i >= 0 && bonds[2u * u32(max(i, 0)) + side].alive > 0.0; }
 fn wrap(v: f32) -> f32 { return v - 6.2831853 * round(v / 6.2831853); }
 fn dust_add(p: vec2f, amount: f32) {
@@ -308,7 +322,7 @@ fn city_gather(@builtin(global_invocation_id) id: vec3u) {
       let knock = -dot(q.vel - p.vel, v) / L;
       if (knock > 3.0 && (!soil(p) || at.y > city.gas.w - 1.0)) { dust_add(at, 0.05 * d * d * (knock - 3.0) * DUSTY[kind(p)]); }
       let felt = feel(p, r, min(m, mass(q)), v / L, reach - L, q.vel - p.vel, q.spin, radius(q),
-        min(STIFF[kind(p)], STIFF[kind(q)]), touch, city.friction, min(d, side_of(q)), stick);
+        min(stiff(i, p), stiff(touch.other, q)), touch, city.friction, min(d, side_of(q)), stick);
       sum += vec3f(felt.force, felt.turn);
       touches[slot].slide = felt.slide;
       touches[slot].roll = felt.roll;
@@ -356,9 +370,11 @@ fn city_gather(@builtin(global_invocation_id) id: vec3u) {
   }
   let floor_slot = NEAR * city.count + i;
   let footed = link.w >= 0 && bond_alive(link.w, 1u) && (pieces[max(link.w, 0)].info & FIXED) != 0u;
-  if (at.y < r && !footed) {
+  var rock = vec4f(0.0);
+  if (at.y < r + 2.0) { rock = rock_at(at.x); }
+  if (at.y - rock.w < r && !footed) {
     let was = touches[floor_slot];
-    let felt = feel(p, r, m, vec2f(0.0, -1.0), r - at.y, vec2f(ground_speed(), 0.0) - p.vel, 0.0, 0.0, STIFF[kind(p)], was, 1.5 * city.friction, d, 0.0);
+    let felt = feel(p, r, m, vec2f(0.0, -1.0), r - at.y + rock.w, rock.xy + vec2f(ground_speed(), 0.0) - p.vel, 0.0, 0.0, stiff(i, p), was, 1.5 * city.friction, d, 0.0);
     sum += vec3f(felt.force, felt.turn);
     touches[floor_slot].slide = felt.slide;
     touches[floor_slot].roll = felt.roll;
@@ -467,11 +483,21 @@ fn city_move(@builtin(global_invocation_id) id: vec3u) {
     return;
   }
   var p = pieces[i];
-  if ((p.info & FIXED) != 0u && city.breaking > 0.0 && (p.vel.x != 0.0 || ground_speed() != 0.0)) {
+  if ((p.info & FIXED) != 0u && !soil(p) && city.breaking > 0.0 && (p.vel.x != 0.0 || ground_speed() != 0.0)) {
     // The footing goes with the ground.
     p.vel.x = ground_speed();
     p.off.x += p.vel.x * city.dt;
     pieces[i] = p;
+  }
+  if ((p.info & FIXED) != 0u && soil(p) && city.breaking > 0.0) {
+    // The held edges of the soil go with the rock.
+    let home = fixtures[i].home;
+    let rock = rock_at(home.x);
+    if (any(rock != vec4f(0.0)) || any(p.vel != vec2f(0.0))) {
+      p.vel = rock.xy;
+      p.off = home - vec2f(metre(p)) + rock.zw;
+      pieces[i] = p;
+    }
   }
   if ((p.info & (FIXED | GONE)) != 0u) { return; }
   let d = side_of(p);
@@ -629,7 +655,8 @@ fn city_stir(@builtin(global_invocation_id) id: vec3u) {
     return;
   }
   let own = fixtures[id.x];
-  let stands = all(abs(at - own.home) < vec2f(2.0, 1.0));
+  // On soil a house still stands while it goes along with the rock.
+  let stands = all(abs(at - own.home - rock_at(own.home.x).zw) < vec2f(2.0, 1.0));
   if (stands && !soil(p)) { atomicAdd(&tally[1u + u32(own.cell.z)], 1u); }
   let r = radius(p);
   let share = min(1.0, 4.0 * r * r / (STIR_CELL * STIR_CELL)) * 1024.0;

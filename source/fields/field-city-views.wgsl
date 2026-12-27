@@ -135,7 +135,9 @@ struct Built { @builtin(position) at: vec4f, @location(0) local: vec2f, @locatio
 /** A shadow of a piece where it was built, behind the enlarged movement, trimmed as the piece is. */
 @vertex fn built_vertex(@builtin(vertex_index) k: u32, @builtin(instance_index) i: u32) -> Built {
   let info = pieces[i].info;
-  if ((info & 8u) != 0u) { return Built(vec4f(2.0, 2.0, 0.0, 1.0), vec2f(0.0), vec3f(0.0)); }
+  // Soil on shaking rock is drawn where it is, so it has no shadow.
+  let shaken = (info & 7u) == SOIL && view.fault.z > 0.0;
+  if ((info & 8u) != 0u || shaken) { return Built(vec4f(2.0, 2.0, 0.0, 1.0), vec2f(0.0), vec3f(0.0)); }
   let q = vec2f(f32(k & 1u), f32(k >> 1u)) * 2.0 - 1.0;
   return Built(placed(fixtures[i].home + vec2f(view.ground, 0.0) + 0.516 * view.side * q), 0.5 * q,
     select(fixtures[i].pane.xyz, vec3f(0.0), (info & 7u) == 2u));

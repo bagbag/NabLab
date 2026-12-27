@@ -8,18 +8,21 @@ import {
   cityKinds,
   cityMaterials,
   cityPiece,
+  cityQuake,
   cityShake,
+  cityShakesSoil,
   citySling,
   cityStiffness,
   cityStreets,
   cityView,
   type CityBlock,
   type CityMaterial,
+  faultDepth,
   groundShift,
   ironDensity,
   paneShards,
   soilGrain,
-  soilSticks,
+  soils,
   soilStreet,
   stoneDensity,
 } from '../model/city-block';
@@ -28,6 +31,13 @@ import { gridLattice, type GridDefinition } from '../model/grid-field';
 import { cityQuarters, quarterMetres } from '../model/rubble-sound';
 import { cityAirConstantsWgsl, createCityAir, createCityAirKernels } from './city-air';
 import { createCityCrumbs, createCrumbKernel, crumbsPerJoint } from './city-crumbs';
+import {
+  cityRockConstantsWgsl,
+  createCityRock,
+  createCityRockKernels,
+  rockTopBytes,
+  type CityFault,
+} from './city-rock';
 import type { GridAdapter } from './grid-webgpu';
 import type { WebGpuContext } from './webgpu-context';
 
@@ -66,6 +76,9 @@ export type CityPicture = Readonly<{
   charges: readonly CityCharge[];
   /** The last one in the ground. */
   buried: CityCharge | undefined;
+  /** The last faults that slipped under the street, the newest first, and how the rock moves (`look` in fields/city-rock.wgsl). */
+  faults: readonly CityFault[];
+  rock: GPUTexture;
   buildings: CityBlock['buildings'];
   /** What broke and landed since the Restart, as last read. */
   heard: CityHeard | undefined;
@@ -101,7 +114,8 @@ const near = 12,
   readBytes = 24,
   /** Where the tally keeps what is heard, behind the bodies and the word of the air, and how long that is. */
   heardFrom = readBytes + 12 * cityBodies + 4,
-  heardBytes = 4 * 2 * cityKinds.length * cityQuarters;
+  heardBytes = 4 * 2 * cityKinds.length * cityQuarters,
+  rockTopAt = heardFrom + heardBytes;
 /** Parts of a unit in which the energy that landed is counted. */
 export const landedUnits = 256;
 /** The longest slice in seconds that stays stable with 0.5 m pieces is 0.6 ms in a collapse, and it goes as their side. */
@@ -151,6 +165,7 @@ export const cityConstantsWgsl = [
   `const STIRRED = ${stirred};`,
   `const CRUMBS = ${crumbsPerJoint}u;`,
   `const CHARGES = ${burning}u;`,
+  cityRockConstantsWgsl(rockTopAt / 4),
 ].join('\n');
 
 const kernels = ['bonds', 'gather', 'move', 'empty', 'bin', 'list', 'knock', 'fire', 'stir'] as const;
@@ -218,13 +233,14 @@ async function buildCityKernels(context: WebGpuContext) {
       ),
     ) as Record<Name, GPUComputePipeline>;
   };
-  const [city, air, crumbs, gas] = await Promise.all([
+  const [city, air, crumbs, gas, rock] = await Promise.all([
     pipelines(kernels, 'city', `${cityAirConstantsWgsl}\n${cityWgsl}`, [layout]),
     pipelines(airKernels, 'dust', `${cityAirConstantsWgsl}\n${dustWgsl}`, [airLayout, outputLayout]),
     createCrumbKernel(context, cityConstantsWgsl),
     createCityAirKernels(context, cityConstantsWgsl),
+    createCityRockKernels(context, cityConstantsWgsl),
   ]);
-  return { layout, airLayout, outputLayout, city, air, crumbs, gas };
+  return { layout, airLayout, outputLayout, city, air, crumbs, gas, rock };
 }
 type CityKernels = Awaited<ReturnType<typeof buildCityKernels>>;
 
@@ -378,7 +394,7 @@ type Uniforms = Readonly<Record<'params' | 'slots' | 'stirred' | 'tally', GPUBuf
 
 const blockOf = ({ params }: GridDefinition) =>
   params.ground
-    ? soilStreet(params.detail, soilSticks[params.ground - 1])
+    ? soilStreet(params.detail, soils[params.ground - 1], params.street)
     : cityBlock(params.detail, params.street);
 
 /**
@@ -427,6 +443,8 @@ export async function createCityAdapter(
     shaking = 0,
     // When the shaking began on the city's clock, when it starts to fade, and its share of the full swing now.
     quake: { from: number; until: number } | undefined,
+    // Whether the rock has yet to be laid to rest after a fault slipped.
+    rocked = false,
     swing = 0,
     ground = 0,
     groundSpeed = 0,
@@ -441,7 +459,7 @@ export async function createCityAdapter(
       params: own(gpu.createBuffer({ size: paramBytes, usage: 0x40 | 0x08 })),
       slots: own(gpu.createBuffer({ size: slotStride * slotsPerSubmit, usage: 0x40 | 0x08 })),
       stirred: own(gpu.createBuffer({ size: stirred * dust[0] * dust[1], usage: 0x80 | 0x08 })),
-      tally: own(gpu.createBuffer({ size: heardFrom + heardBytes, usage: 0x80 | 0x08 | 0x04 })),
+      tally: own(gpu.createBuffer({ size: rockTopAt + rockTopBytes, usage: 0x80 | 0x08 | 0x04 })),
     },
     staging = own(gpu.createBuffer({ size: readBytes + 32 + heardBytes, usage: 0x01 | 0x08 })),
     airParams = own(gpu.createBuffer({ size: 32 + 16 * burning, usage: 0x40 | 0x08 })),
@@ -458,6 +476,7 @@ export async function createCityAdapter(
     rays = own(gpu.createBuffer({ size: 16 * dust[0] * dust[1], usage: 0x80 })),
     sampler = gpu.createSampler({ magFilter: 'linear', minFilter: 'linear' }),
     wind = createCityAir(gpu, set.gas, uniforms.tally),
+    rock = createCityRock(gpu, set.rock, uniforms.tally, rockTopAt),
     airGroups = [0, 1].map((k) =>
       gpu.createBindGroup({
         layout: set.airLayout,
@@ -486,6 +505,7 @@ export async function createCityAdapter(
     const block = blocks(definition),
       made = createCityState(gpu, set, block, uniforms, wind.wind);
     wind.bind(made.pieces, block, made.slice);
+    rock.bind(made.slice);
     return made;
   };
   let state = build(node.grid);
@@ -672,6 +692,9 @@ export async function createCityAdapter(
         if (blowing) {
           wind.run(pass, state.taken);
         }
+        if (rocked) {
+          rock.run(pass, state.taken);
+        }
         state.run(pass, 'bonds', k);
         state.run(pass, 'gather', k);
         state.run(pass, 'move', k);
@@ -687,6 +710,8 @@ export async function createCityAdapter(
     encoder.clearBuffer(uniforms.tally);
     encoder.clearBuffer(press);
     wind.still(encoder);
+    rock.still(encoder);
+    rocked = false;
     [...views, ...hazeViews].forEach((view) =>
       encoder
         .beginRenderPass({
@@ -736,6 +761,8 @@ export async function createCityAdapter(
             from = lastKnock && now - lastKnock.at < 100 ? lastKnock : at;
           knocks.push([from.x, from.y, at.x, at.y]);
           lastKnock = { ...at, at: now };
+        } else if (shakesSoil()) {
+          slip(at);
         } else {
           if (state.block.ground && at.y < state.block.ground) {
             const strength = buriedCharge * current.grid.params.strength;
@@ -747,6 +774,14 @@ export async function createCityAdapter(
         }
       }
     };
+  };
+  const shakesSoil = () => cityShakesSoil(current.grid.params);
+  /** A fault slips in the rock under a place. */
+  const slip = ({ x, y }: Readonly<{ x: number; y: number }>) => {
+    if (state.settled && !rewinding) {
+      rock.slip({ x, y: Math.min(y, -faultDepth), strength: current.grid.params.strength, start: time });
+      rocked = true;
+    }
   };
   const setOff = ({ x, y, strength }: Omit<CityCharge, 'start'>) => {
     charge = { x, y, strength: strength * current.grid.params.strength, start: time };
@@ -761,7 +796,13 @@ export async function createCityAdapter(
     },
     air: () => setOff(street().air),
     // Once more while it shakes: it goes on for longer.
-    earthquake: () => (quake = { from: quake?.from ?? time, until: time + cityShake.lasts }),
+    earthquake() {
+      if (shakesSoil()) {
+        slip(rock.faults()[0] ?? { x: cityQuake.first, y: 0 });
+      } else {
+        quake = { from: quake?.from ?? time, until: time + cityShake.lasts };
+      }
+    },
   };
   return {
     id: node.id,
@@ -809,6 +850,8 @@ export async function createCityAdapter(
         time,
         charges: fires,
         buried,
+        faults: rock.faults(),
+        rock: rock.look,
         buildings: block.buildings,
         heard,
         standing,
@@ -946,6 +989,9 @@ export async function createCityAdapter(
         wind.show(pass, step, current.grid.params.humidity);
         blew = true;
       }
+      if (rocked) {
+        rock.show(pass);
+      }
       const go = (
         name: (typeof airKernels)[number],
         from: number,
@@ -977,6 +1023,10 @@ export async function createCityAdapter(
       if (blew && !pushes()) {
         wind.still(encoder);
         blew = false;
+      }
+      if (rocked && !rock.moves(time)) {
+        rock.still(encoder);
+        rocked = false;
       }
       const check = !reading && !halted;
       if (check) {
@@ -1049,6 +1099,7 @@ export async function createCityAdapter(
         state.free();
         crumbs.free();
         wind.dispose();
+        rock.dispose();
         owned.forEach((item) => item.destroy());
       });
     },

@@ -179,6 +179,46 @@ export const groundShift = (time: number, swing: number) =>
     [2.3, 0.015],
   ].reduce((sum, [rate, wide], k) => sum + wide * Math.sin(2 * Math.PI * rate * time + 2 * k), 0);
 
+/**
+ * An earthquake in the rock under the soil: waves of the elastic grid (fields/city-rock.wgsl), on cells of a metre from
+ * `left` on, with a band round them that swallows what runs out. Rock carries them about twenty times faster in truth.
+ */
+export const cityQuake = {
+  cell: 1,
+  left: -70,
+  columns: 220,
+  rows: 90,
+  band: 50,
+  /** So many can go on at once. */
+  faults: 3,
+  /** Metres a second: how fast a squeeze runs, and a shear. */
+  squeeze: 280,
+  shear: 160,
+  /** The fault: metres that slip, its angle to the ground in degrees, and the slip at strength 1. */
+  wide: 3,
+  dip: 35,
+  size: 0.5,
+  /** Metres along the street where the button sets it off, unless one still shakes, which slips again. */
+  first: 4,
+  /** Its patches: seconds after the first, and how far each slips, which takes `slips` seconds. */
+  breaks: [
+    [0, 1],
+    [0.55, 0.6],
+    [1.2, 0.9],
+    [1.7, 0.5],
+    [2.5, 0.8],
+    [3.2, 0.4],
+  ],
+  slips: 1.1,
+  /** Seconds after which all is still again and the rock back in its place. */
+  rings: 16,
+} as const;
+/** Whether a click sets off an earthquake in the rock, anywhere under or beside the street. */
+export const cityShakesSoil = ({ ground, tool }: Readonly<Record<string, number>>) =>
+  ground > 0 && tool === 3;
+/** Metres under the street: a fault slips no higher, as soil only slides. */
+export const faultDepth = 3;
+
 /** Pieces on a square lattice; `right` and `up` are the pieces they are joined to, or -1. */
 export type CityBlock = {
   readonly side: number;
@@ -208,7 +248,7 @@ export type CityBlock = {
   readonly small: Uint8Array;
   readonly right: Int32Array;
   readonly up: Int32Array;
-  /** Strength of the joints to the right and up, over the material's; of soil how well it sticks, in m²/s². */
+  /** Strength of the joints to the right and up, over the material's; of soil how well it sticks, in m²/s², and how stiff it is. */
   readonly tough: Float32Array;
   /** Per building its left and right edge, its height and its moving pieces. */
   readonly buildings: readonly Readonly<{ left: number; right: number; height: number; count: number }>[];
@@ -403,7 +443,7 @@ export function buildCity(plans: readonly Plan[], split = 1, ground?: Ground): C
     small.push(grain.small);
     right.push(-1);
     up.push(-1);
-    tough.push(ground!.sticks, 0);
+    tough.push(ground!.sticks, ground!.stiff);
   }
   const gas = x.length;
   for (let k = 0; ground && k < gasPieces; k++) {
@@ -932,8 +972,10 @@ export const cityStreets: readonly Street[] = [
   },
 ];
 export const cityBlock = (split = 1, street = 0) => buildCity(cityStreets[street].plans, split);
-/** A strip of soil on the rock, whose far edges are held; `sticks` in m²/s² like the stresses. */
-type Ground = Readonly<{ left: number; right: number; sticks: number }>;
+/** What the soil is like: how well it sticks, in m²/s² like the stresses, and its stiffness over that of `cityMaterials`. */
+export type Soil = Readonly<{ sticks: number; stiff: number }>;
+/** A strip of soil on the rock, whose far edges are held. */
+type Ground = Readonly<{ left: number; right: number }> & Soil;
 /** Metres of soil over the rock, and the side of its largest grains, whatever the houses' pieces measure. */
 export const soilDepth = 10;
 const gasPieces = 300;
@@ -1087,9 +1129,39 @@ const gabled = (left: number, columns: number, storeys: number, wall: CityKind):
   };
 };
 const slab = (): CityKind => 'concrete';
-/** How well loose and firm soil sticks, in m²/s²: a cut in firm soil stands a few metres high. */
-export const soilSticks = [1.5, 15] as const;
-/** A street of lower houses, each on a foundation of its own in the soil. */
+/** Flats over a ground floor that is open between its columns. */
+const shopHouse = (left: number): Omit<Plan, 'base'> => {
+  const window = (c: number, r: number) => c % 4 >= 2 && c % 4 <= 3 && c < 15 && r % 6 >= 2 && r % 6 <= 4;
+  return {
+    left,
+    columns: 17,
+    rows: 6 + 4 * 6 + 1,
+    cell: (c, r) => {
+      if (r < 5) {
+        return c % 8 === 0 ? 'concrete' : undefined;
+      }
+      return r > 5 && r < 30 && r % 6 !== 5 && window(c, r)
+        ? 'glass'
+        : r % 6 === 5 || r === 30
+          ? 'concrete'
+          : 'panel';
+    },
+    chunk: (c, r) =>
+      r < 5
+        ? c
+        : window(c, r) && r % 6 !== 5
+          ? 100_000 + 100 * Math.floor(r / 6) + Math.floor(c / 4)
+          : walls(c, r),
+  };
+};
+/** Loose and firm soil to dig in, where a cut in the firm one stands a few metres high; then soft and stiff soil to shake. */
+export const soils: readonly Soil[] = [
+  { sticks: 1.5, stiff: 1 },
+  { sticks: 15, stiff: 1 },
+  { sticks: 5, stiff: 0.5 },
+  { sticks: 40, stiff: 3 },
+];
+/** Lower houses, each on a foundation of its own in the soil. */
 const soilHouses: readonly Plan[] = [
   // Brick on a strip.
   founded(gabled(6, 21, 2, 'brick'), 2, slab),
@@ -1119,14 +1191,44 @@ const soilHouses: readonly Plan[] = [
     slab,
   ),
 ];
+/** A street for an earthquake: each house has its own way to fail. */
+const quakeHouses: readonly Plan[] = [
+  // Brick walls on a strip.
+  founded(gabled(5, 19, 2, 'brick'), 2, slab),
+  // Flats over a ground floor that is open between its columns.
+  founded(shopHouse(19), 3, slab),
+  // A concrete frame over a cellar.
+  founded(
+    {
+      left: 32,
+      columns: 25,
+      rows: 6 * 6,
+      ...framed('concrete', 8, 6, (_, r) => (r < 2 ? 'panel' : 'glass')),
+    },
+    6,
+    (c, r) => (r < 1 || c < 1 || c > 23 || r > 4 || c % 8 === 0 ? 'concrete' : undefined),
+  ),
+  // A light house on a slab.
+  founded(gabled(49, 16, 1, 'panel'), 1, slab),
+  // A slim tower of brick on a short slab.
+  founded(
+    { left: 63, columns: 11, rows: 36, cell: (c) => (c > 1 && c < 9 ? 'brick' : undefined), chunk: walls },
+    2,
+    slab,
+  ),
+];
 /** Where the soil's held edges are. */
 export const soilEdges = { left: -10, right: 88 } as const;
-export const soilStreet = (split: number, sticks: number) =>
-  buildCity(soilHouses, split, { ...soilEdges, sticks });
-/** What shows of each building over the street, in metres: of the houses in soil, or of `street` where there is none. */
+const plansOnSoil = (street: number) => (street ? quakeHouses : soilHouses);
+/** On soil there are two streets: 0 to dig under, any other for an earthquake. */
+export const soilStreet = (split: number, soil: Soil, street = 0) =>
+  buildCity(plansOnSoil(street), split, { ...soilEdges, ...soil });
+/** What shows of each building over the street, in metres. */
 export const cityOutlines = (street: number, ground: number) =>
-  (ground ? soilHouses : cityStreets[street].plans).map(({ left, columns, rows, base = soilDepth }) => ({
-    left,
-    width: columns * cityPiece,
-    height: base + rows * cityPiece - soilDepth,
-  }));
+  (ground ? plansOnSoil(street) : cityStreets[street].plans).map(
+    ({ left, columns, rows, base = soilDepth }) => ({
+      left,
+      width: columns * cityPiece,
+      height: base + rows * cityPiece - soilDepth,
+    }),
+  );
