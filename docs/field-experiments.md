@@ -1708,10 +1708,35 @@ value. There is no registry, plugin or general framework.
     on how it fell on the cells, since a side lobe of its echo points back there.
   - When it has sent, the row turns into a sheet that takes waves in, a quarter wave before its plate.
     Otherwise each echo would leave again as a second pulse. A weak rest still does.
+  - How wide a thing seems (`echoWidth` in `model/radar.ts`) is worked out from what the antenna heard, its
+    distance and what the antenna knows of itself: how a near point is out of focus for the row, and how the
+    row weakens as it leans. One number is measured, with balls. It is written above each thing as the width
+    of a ball that sends back as much. Against the formulas for flat waves in a plane (a ball pi times its
+    radius, a plate 2 pi times its length squared over the wave, a corner like a plate as wide as its mouth)
+    it is right within 2.5 dB for balls 3 to 8 waves wide, plates of 2 to 4 waves and a corner with a mouth of
+    3.5, straight ahead at 40 waves: at 8 cells a wave the steps of a round edge scatter an echo by about 1.7
+    dB. The scenes' larger things read 3 to 4 dB below the formula: the plate of 7 waves as a ball 100 wide
+    instead of 196, the corner in a sweep as 63 instead of about 149. The formulas are for far away, and a
+    plate of 7 waves is only far away from about 100 waves on. In a sweep a thing between two beams reads a
+    little small too. Moving or turning a thing clears its number until a beam sent after that has come back.
+    What stands in the scene only decides where the words go and how long the thing is; the screen never sees
+    it.
+  - Scene `grid-radar-stealth`: an invented arrowhead whose edges are all slanted sends -38 dB back from
+    before its nose and -13 dB turned by 63 degrees, with an edge square on. The skin of the other is the role
+    `loss` bound to the same body: damping up to one wave outside its metal, growing towards it, so it takes
+    most of a wave before the metal can throw it back. Before its nose nothing above -50 dB is left. Turned by
+    about 30 degrees the bare one throws the beam at the ball and back, which shows as a false echo 54 waves
+    away, as on a real radar.
+  - Scene `grid-radar-answer`: a Van Atta row of 12 antennas (role `row`, the bar of metal behind them). Each
+    is a piece of a sheet that takes in all of a wave, and what it takes in leaves at the antenna that mirrors
+    it after 6 waves of cable (`radar_listen`), with no power gained or lost. Nothing in it knows where the
+    radar is. Turned by up to 45 degrees it loses about 3 dB, the bare plate over 20 dB at 25 degrees. The
+    cable makes it seem 3 waves farther.
   - Not to scale: a real radar looks a million waves far, this one 55. In a plane a wave thins out with the
     distance and not with its square, so far things look stronger here than in space.
-  - Scene `grid-radar` (`model/radar-scene.ts`). Tests: `source/test/radar.test.ts` (the trace from made-up
-    voltages) and `source/test/browser/grid-radar.test.ts` (the rules above on the real grid).
+  - Scenes in `model/radar-scene.ts`. Tests: `source/test/radar.test.ts` (the trace from made-up voltages) and
+    `source/test/browser/grid-radar.test.ts` (the rules above on the real grid) and `main-radar.test.ts` (the
+    scenes).
 - <a id="thunder-valley"></a>**Thunder in the mountains.** The row `sound` (`runtime/grid-solvers/sound.ts`,
   `fields/grid-sound.wgsl`): sound over land in true time, 343 m in a second and 2 km a world unit.
   - The scheme is the wave row's 4-4 one, but rock is hard: no difference is taken over a cell's side to rock,

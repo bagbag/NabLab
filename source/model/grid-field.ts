@@ -113,10 +113,10 @@ export type GridRole = Readonly<{
   mapping: readonly GridSetting[];
   /**
    * `emitters` binds a coherent group whose emitters drive the grid, packed each frame with their world poses; `lamp`
-   * binds an object whose pose places a beam; `body` binds a disc the grid itself moves; `pieces` binds the group of
+   * binds an object whose pose places a beam; `row` binds a bar whose pose places a row of antennas; `body` binds a disc the grid itself moves; `pieces` binds the group of
    * what lies on a magnet table; every other role is a medium role, mapped per node by the medium pass.
    */
-  kind?: 'emitters' | 'lamp' | 'body' | 'pieces';
+  kind?: 'emitters' | 'lamp' | 'body' | 'pieces' | 'row';
 }>;
 /**
  * One published output. A row declares extra scalar or vector outputs as `{ kind: 'scalar' | 'vector', output: 'named',
@@ -976,7 +976,7 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
   // (runtime/radar-grid.ts, fields/grid-radar.wgsl).
   radar: {
     label: 'Radar',
-    timeStep: { key: 'timeStep', label: 'Time step', min: 0.1, max: 0.99, initial: 0.9 },
+    timeStep: { key: 'timeStep', label: 'Time step', min: 0.5, max: 0.99, initial: 0.9 },
     params: [
       { key: 'aim', label: 'Beam (degrees from ahead)', min: -60, max: 60, initial: 0 },
       // World units per scene second.
@@ -989,7 +989,8 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       // Scene seconds from the first beam to the last. The waves run as much faster as that takes.
       { key: 'turn', label: 'Time of a sweep (s)', min: 5, max: 60, initial: 10 },
     ],
-    // Metal where the input, a depth in world units, exceeds the level; index and loss as in the wave row.
+    // Metal where the input, a depth in world units, exceeds the level. Loss: the damping rate scale · (input + skin) per period where that
+    // is positive, so an object bound to both is metal in a skin that swallows waves, the more the deeper they get.
     roles: [
       {
         key: 'walls',
@@ -1000,11 +1001,16 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       {
         key: 'loss',
         label: 'Loss',
-        mapping: [{ key: 'scale', label: 'Scale', min: 0, max: 1e3, initial: 1 }],
+        mapping: [
+          { key: 'scale', label: 'Scale', min: 0, max: 1e3, initial: 240 },
+          { key: 'skin', label: 'Skin', min: 0, max: 0.1, initial: 1 / 60 },
+        ],
       },
+      // The metal behind a row of antennas, each wired to the one that mirrors it.
+      { key: 'row', label: 'Van Atta row', mapping: [], kind: 'row' },
     ],
     outputs: [{ selection: { output: 'value' }, label: 'Wave', units: 'dimensionless' }],
-    instruments: 3,
+    instruments: 4,
     edges: ['open'],
     longestWavelength: ({ params }) => params.wavelength,
   },

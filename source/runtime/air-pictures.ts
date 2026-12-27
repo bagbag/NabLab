@@ -3,7 +3,8 @@ import { layerOf, on, type Look } from '../looks';
 import type { FieldObjectDefinition, GridFieldObject } from '../model/field-document';
 import type { FieldRef } from '../model/field-output';
 import { tubeLayout, tubeSolution } from '../model/gas-tube-scene';
-import { antennaUp } from '../model/radar';
+import { antennaUp, vanAtta } from '../model/radar';
+import { vanAttaRow } from '../model/radar-scene';
 import type { ObjectAppearance } from '../model/scene-presentation';
 import { thunderMetres, thunderX, type Mountain } from '../model/thunder-scene';
 import type { ViewPoint } from '../model/view-transform';
@@ -178,16 +179,22 @@ function bubbleThings(
   };
 }
 
-/** The middle of a radar's row, the length of a wave and the number of emitters; then the grid's middle and half sizes; then whether it sweeps. */
+/** The middle of a radar's row, the length of a wave and the number of emitters; then the grid's middle and half sizes; then whether it sweeps; then a Van
+ * Atta row's middle, the way from one antenna to the next, and how many there are. */
 function radarThings(
-  { grid: { params, extent } }: GridFieldObject,
-  { x, y, size }: CompositionFrame,
+  { id, grid: { params, extent, inputs } }: GridFieldObject,
+  index: ReadonlyMap<string, FieldObjectDefinition>,
+  frames: ReadonlyMap<string, CompositionFrame>,
 ): readonly Four[] {
+  const { x, y, size } = frames.get(id)!,
+    bar = inputs.row && index.get(inputs.row.object)?.enabled && frames.get(inputs.row.object),
+    answers = bar && vanAttaRow(bar);
   const wave = params.wavelength * size;
   return [
     [x, y + (extent.height * size) / 2 - antennaUp * wave, wave, params.emitters],
     [x, y, (extent.width * size) / 2, (extent.height * size) / 2],
-    [params.sweep, 0, 0, 0],
+    [params.sweep, answers ? vanAtta.antennas : 0, 0, 0],
+    answers ? [answers.x, answers.y, answers.along.x, answers.along.y] : nothing,
   ];
 }
 
@@ -215,7 +222,7 @@ export function airThings(
     case 'blast':
       return blastThings(grid, index, frames);
     case 'radar':
-      return { things: radarThings(grid, frames.get(grid.id)!), ground: 1e3 };
+      return { things: radarThings(grid, index, frames), ground: 1e3 };
     case 'thunder':
       throw Error('A valley takes its things from thunderPicture');
     case 'tube':

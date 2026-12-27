@@ -95,6 +95,7 @@ import { brakeTrack } from '../model/magnet-scenes';
 import { placeInCity } from '../model/microphone';
 import { quakeGround, townForces, townNeighbour, type TownFelt } from '../model/quake-ground';
 import { kindOf, typeOf } from '../model/quantity';
+import { radarThings, type RadarThing } from '../model/radar-scene';
 import type { SceneHearing } from '../model/scene-hearing';
 import type { BeachDepths, ObjectAppearance } from '../model/scene-presentation';
 import { tiltedRelief } from '../model/scene-relief';
@@ -560,8 +561,8 @@ export type FieldSubmittedView = Readonly<{
   stems?: readonly MachStem[];
   /** What reached the listener of a shown valley. */
   thunder?: ThunderTrace;
-  /** What the shown radar has heard of its last pulse; without one it has sent none. */
-  radar?: RadarReading | 'silent';
+  /** What the shown radar has heard, if it has sent a pulse, and what stands in its air: only the picture writes that down. */
+  radar?: Readonly<{ heard: RadarReading | undefined; things: readonly RadarThing[] }>;
   hearing?: SceneHearing;
   /** A shown body in flight: its speed in speeds of sound, and its nose in the world. */
   flight?: Readonly<{ mach: number; nose: ViewPoint }>;
@@ -3894,7 +3895,17 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               ...(boom && { boom, hearing: { now: current.state.time, sounds: boom.sounds } }),
               ...(stems && { stems }),
               ...(heard && { thunder: heard }),
-              ...(air?.kind === 'radar' && { radar: grids.get(grid!.id)?.radar ?? 'silent' }),
+              ...(air?.kind === 'radar' &&
+                grid?.kind === 'grid' && {
+                  radar: {
+                    heard: grids.get(grid.id)?.radar,
+                    things: radarThings(
+                      grid,
+                      current.index,
+                      spatialWorldFrames(current.document.root, drawnSpatialState(current.state)),
+                    ),
+                  },
+                }),
               ...(charges &&
                 air && {
                   hearing: {
@@ -4584,6 +4595,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       ): GridMedium => {
         const boundIndex = node.grid.solver === 'wave' && node.grid.inputs.index;
         const lamp = node.grid.inputs.lamp?.object;
+        const row = node.grid.inputs.row?.object;
         const retained = retainedHeatRoles.get(node.id);
         const retention = retained && thermalByGrid.get(node.id);
         return {
@@ -4597,6 +4609,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             : {}),
           ...(lamp !== undefined &&
             enabledSourceLeaves(document.root, lamp, state).length > 0 && { lamp: frames.get(lamp)! }),
+          ...(row !== undefined &&
+            enabledSourceLeaves(document.root, row, state).length > 0 && { row: frames.get(row)! }),
           compiled: running,
           body: followed.bodies.get(node.id),
           ...(onMagnets(node) && {

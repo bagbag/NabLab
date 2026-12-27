@@ -109,7 +109,7 @@ import {
   type PoissonSceneId as PoissonExampleSceneId,
 } from './poisson-scenes';
 import { quakeScene, quakeSceneCatalogue, type QuakeSceneId } from './quake-scenes';
-import { radarScene, radarSceneCatalogue, radarSceneId } from './radar-scene';
+import { radarScene, radarSceneCatalogue, type RadarSceneId } from './radar-scene';
 import { sandSceneCatalogue, sandSceneParts, type SandSceneId } from './sand-scene';
 import { scalarObjectDefaults, type ShapeProducer } from './scalar-document';
 import { convertSceneDefinition } from './scene-document';
@@ -2316,7 +2316,7 @@ type WaveSceneId = Exclude<
   | MagnetSceneId
   | NuclearSceneId
   | typeof thunderSceneId
-  | typeof radarSceneId
+  | RadarSceneId
   | QuakeSceneId
   | SpinSceneId
   | RutherfordSceneId
@@ -6660,8 +6660,10 @@ function authoredFieldScene(id: FieldSceneId, seed: number): FieldScene {
         look,
       );
     }
-    case radarSceneId: {
-      const { grid, others, look, camera } = radarScene(),
+    case 'grid-radar':
+    case 'grid-radar-stealth':
+    case 'grid-radar-answer': {
+      const { grid, others, look, camera } = radarScene(id),
         scene = sceneRecipe(
           id,
           seed,

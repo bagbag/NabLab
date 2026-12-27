@@ -1,9 +1,10 @@
 // After field-air.wgsl: the air before a radar. Waves that run away from the antenna are blue, those that run back to it
 // orange; both with weak ones raised, or no echo would show beside the pulse that made it.
 // air.words.x is the first word of the solver's planes for the picture (fields/grid-radar.wgsl): the outgoing part, the
-// returning part and the depth in metal.
+// returning part, the depth in metal and how fast a skin swallows waves.
 // things[0]: the row's middle, a wave's length and the number of emitters. things[1]: the grid's middle and half sizes.
-// things[2]: 1 while it sweeps. The waves then run too fast to follow, so only how high they are is drawn, dimly.
+// things[2].y: the antennas of a Van Atta row, whose middle and way from one to the next are things[3].
+// things[2].x: 1 while it sweeps. The waves then run too fast to follow, so only how high they are is drawn, dimly.
 
 const RADAR_OUT = vec3f(0.24, 0.56, 1.0);
 const RADAR_BACK = vec3f(1.0, 0.5, 0.12);
@@ -13,7 +14,7 @@ fn radar_gather(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
   let at = vec2u(pixel.xy);
   let n = u32(air.x.w) * u32(air.y.w);
   let word = air.words.x + at.y * u32(air.x.w) + at.x;
-  return vec4f(airWords[word], airWords[word + n], clamp(airWords[word + 2u * n] * length(air.x.xy), -8.0, 8.0), 1.0);
+  return vec4f(airWords[word], airWords[word + n], clamp(airWords[word + 2u * n] * length(air.x.xy), -8.0, 8.0), min(airWords[word + 3u * n], 1.0));
 }
 
 @fragment
@@ -50,7 +51,10 @@ fn radar_picture(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
   colour += light * mix(RADAR_OUT, RADAR_BACK, smoothstep(0.2, 0.8, power.y / (power.x + power.y + 1e-12)));
 
   // Metal: lit along its edge.
-  let depth = textureSampleLevel(airState, airLinear, (cell + 0.5) / vec2f(air.x.w, air.y.w), 0.0).z;
+  let matter = textureSampleLevel(airState, airLinear, (cell + 0.5) / vec2f(air.x.w, air.y.w), 0.0);
+  let depth = matter.z;
+  // A skin that swallows waves, dull violet, through which they still show.
+  colour = mix(colour, vec3f(0.075, 0.045, 0.12), 0.75 * smoothstep(0.0, 0.5, matter.w));
   let cells = 0.7 * dot_ * length(air.x.xy);
   let metal = mix(vec3f(0.62, 0.7, 0.78), vec3f(0.2, 0.25, 0.31), smoothstep(0.4, 2.5, depth));
   colour = mix(colour, metal, smoothstep(-cells, cells, depth));
@@ -60,5 +64,21 @@ fn radar_picture(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
   let nearest = clamp(round(along), 0.0, row.w - 1.0);
   let to = length(vec2f((along - nearest) * 0.5 * row.z, away.y));
   colour = mix(colour, vec3f(0.95, 0.97, 1.0), air_cover(to - 0.13 * row.z, dot_));
+
+  // A Van Atta row: its antennas, and behind them the cable from each to the one that mirrors it.
+  let count = air.things[2].y;
+  if (count > 0.0) {
+    let on = air.things[3];
+    let pitch = length(on.zw);
+    let from_ = (world - on.xy) / pitch;
+    let place = vec2f(dot(from_, on.zw), from_.x * on.w - from_.y * on.z) / pitch; // y behind it
+    let behind = 1.3; // where the bar ends
+    let round_ = length(vec2f(place.x, max(place.y - behind, 0.0)));
+    let ring_ = clamp(floor(round_) + 0.5, 0.5, 0.5 * count - 0.5);
+    let cable = air_cover(abs(round_ - ring_) * pitch - 0.7 * dot_, dot_) * step(behind, place.y);
+    colour = mix(colour, vec3f(0.42, 0.33, 0.14), cable);
+    let k = clamp(round(place.x + 0.5 * (count - 1.0)), 0.0, count - 1.0) - 0.5 * (count - 1.0);
+    colour = mix(colour, vec3f(1.0, 0.86, 0.5), air_cover(length(place - vec2f(k, 0.0)) * pitch - 0.13 * row.z, dot_));
+  }
   return vec4f(max(colour, vec3f(0.0)), 1.0);
 }

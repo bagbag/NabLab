@@ -81,3 +81,12 @@
 .main-explorer .air-instruments text.radar-ring {
   fill: #7d95a3;
 }
+
+.main-explorer .air-instruments text.radar-size {
+  text-anchor: middle;
+  fill: #c9d6de;
+}
+
+.main-explorer .air-instruments text.radar-size tspan {
+  fill: #ffb066;
+}

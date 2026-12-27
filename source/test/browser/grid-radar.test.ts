@@ -3,7 +3,7 @@
 // to either side, and what the grid's edges throw back is at least 20 dB weaker than an echo.
 import { afterEach, expect, test } from 'vite-plus/test';
 
-import { antennaBack, antennaUp, plateHalf, sweepAims } from '../../model/radar';
+import { antennaBack, antennaUp, echoWidth, plateHalf, radarPulse, sweepAims } from '../../model/radar';
 import { radarScene } from '../../model/radar-scene';
 import { createGridAdapter, type GridAdapter } from '../../runtime/grid-webgpu';
 import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
@@ -27,7 +27,7 @@ const at =
 const thick = 0.3;
 /** The scene's own plate, which turns about its middle. */
 const scenePlate = (turn: number): Metal => {
-  const { grid: air, others } = radarScene(),
+  const { grid: air, others } = radarScene('grid-radar'),
     [metal] = others,
     plate = metal.kind === 'group' ? metal.children.find(({ id }) => id === 'plate') : undefined;
   if (plate?.kind !== 'field' || plate.producer.kind !== 'shape' || plate.producer.shape !== 'box') {
@@ -51,7 +51,7 @@ const corner = at(
 
 async function radar() {
   context = await createWebGpuContext();
-  const { grid: scene } = radarScene(),
+  const { grid: scene } = radarScene('grid-radar'),
     node = { ...scene, grid: { ...scene.grid, inputs: {} } };
   grid = await createGridAdapter(context, node, 0);
   const [nx, ny] = grid.nodes,
@@ -148,4 +148,33 @@ test('a sweep finds each thing in its direction and at its distance', async () =
     expect(Math.abs(loudest.aim / degree - aim)).toBeLessThan(5);
     expect(Math.max(...heard)).toBeGreaterThan(-35);
   }
+});
+
+test('things seem as large as the formulas for flat waves in a plane say', async () => {
+  const { send } = await radar(),
+    /** Decibels between the echo width the radar measures and the formula's. */
+    off = async (metal: Metal, width: number) => {
+      const { echo } = await send(metal);
+      return 10 * Math.log10(echoWidth(echo!.level, echo!.distance, radarPulse(12, 5, 0)) / width);
+    };
+  // A round thing throws back pi times its radius.
+  for (const radius of [1.5, 2.5, 4]) {
+    expect(Math.abs(await off((x, y) => Math.hypot(x, y - 40) < radius, Math.PI * radius))).toBeLessThan(2.5);
+  }
+  // A plate square on throws back 2 pi times its length squared, over the wave.
+  for (const long of [2, 3, 4]) {
+    const metal: Metal = (x, y) => Math.abs(x) < long / 2 && y > 40 && y < 40 + thick;
+    expect(Math.abs(await off(metal, 2 * Math.PI * long ** 2))).toBeLessThan(2.5);
+  }
+  // A corner sends back what a plate as wide as its mouth does, whichever way it is turned a little.
+  const mouth = 2.5 * Math.SQRT2,
+    small = (turn: number) =>
+      at(
+        0,
+        42,
+        turn - 135,
+        (x, y) =>
+          (x > -thick && x < 2.5 && y > -thick && y < 0) || (y > -thick && y < 2.5 && x > -thick && x < 0),
+      );
+  expect(Math.abs(await off(small(0), 2 * Math.PI * mouth ** 2))).toBeLessThan(2.5);
 });

@@ -9,6 +9,8 @@ const size = { width: 580, height: 356 };
 const usualSeconds = 4;
 const ownSeconds = {
   'grid-radar': 13,
+  'grid-radar-stealth': 13,
+  'grid-radar-answer': 13,
   'kaleido-droplets': 8.8,
   'flow-garden': 1.2,
   'charge-merging': 2.4,
@@ -125,6 +127,8 @@ const starts = {
   'city-quake': click(0.3, 0.92),
   'thunder-valley': click(0.42, 0.5),
   'grid-radar': press('Sweep'),
+  'grid-radar-stealth': press('Sweep'),
+  'grid-radar-answer': press('Sweep'),
   'grid-gas-box': press('Gate shut'),
   'grid-elastic-earthquake': press('Earthquake'),
   'grid-elastic-earth': press('Earthquake'),

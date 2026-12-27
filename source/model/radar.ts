@@ -11,6 +11,12 @@ export const antennaBack = 0.25;
 export const mostEmitters = 16;
 /** From the middle of that plate to its end, a little past the longest row. */
 export const plateHalf = (mostEmitters * antennaPitch) / 2 + 0.4;
+/**
+ * A Van Atta row: antennas half a wave apart, a quarter wave before their metal, each wired to the one that mirrors it by
+ * a cable of the same length. What one takes in, its partner sends out, so the last to feel a wave is the first to answer
+ * and the answer goes back to where the wave came from.
+ */
+export const vanAtta = { antennas: 12, pitch: 0.5, before: 0.25, cable: 6 } as const;
 /** How long the radar listens: to the farthest corner that the picture's far edge throws nothing back from. */
 export const radarReach = 55;
 /** How far apart the beams of a sweep are: a row of twelve hears about this wide, there and back. */
@@ -53,6 +59,39 @@ export type RadarTrace = Readonly<{
   /** The strongest echo, once all of it is in. */
   echo?: Readonly<{ distance: number; level: number }>;
 }>;
+
+/** The strength of the echo of something one wave wide from one wave away, straight ahead: measured with balls on the grid. */
+const nearestEcho = -2.9;
+/**
+ * How much weaker, in decibels, the row sends and hears in a direction than straight ahead. Both follow from the plate
+ * behind it: its mirror image adds less the farther the beam leans, and the sheet that listens fits a slanted wave less.
+ */
+function leaning(aim: number): number {
+  const c = Math.cos(aim),
+    half = (Math.PI * c) / 2,
+    sent = Math.sin(half),
+    heard = (2 * c) / Math.hypot(1 + c, c / Math.tan(half));
+  return 20 * Math.log10(sent * heard);
+}
+/** How much of its strength the row keeps for a point so near that its emitters see it in different directions, there and back. */
+function nearness(count: number, aim: number, distance: number): number {
+  let a = 0,
+    b = 0;
+  for (const { place } of radarPulse(count, 1, aim).emitters) {
+    const way = Math.hypot(distance * Math.cos(aim), distance * Math.sin(aim) - place),
+      turn = 2 * Math.PI * (way - distance + place * Math.sin(aim));
+    a += Math.cos(turn) / count;
+    b += Math.sin(turn) / count;
+  }
+  return 20 * Math.log10(a * a + b * b);
+}
+/** The echo width in waves of what sends this back: what would throw as much power back if it threw it evenly all around. */
+export function echoWidth(level: number, distance: number, { aim, emitters }: RadarPulse): number {
+  const lost = nearness(emitters.length, aim, distance) + leaning(aim) + nearestEcho;
+  return 10 ** ((level + 20 * Math.log10(distance) - lost) / 10);
+}
+/** How wide a ball of metal is that sends back as much: it throws back pi times its radius. */
+export const seemingWidth = (echo: number) => (2 * echo) / Math.PI;
 
 /** Slices between two values of a trace. */
 const stride = 4;

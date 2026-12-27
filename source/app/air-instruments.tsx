@@ -5,7 +5,7 @@ import { clearEdges, viewWorldToCss, type ViewTransform } from '../model/view-tr
 import type { FieldSubmittedView } from '../runtime/field-session';
 import { BoomInstrument } from './boom-instrument';
 import { PushInstrument } from './push-instrument';
-import { RadarInstrument, RadarRings } from './radar-instrument';
+import { RadarInstrument, RadarRings, RadarSizes } from './radar-instrument';
 import { ThunderInstrument } from './thunder-instrument';
 
 import './air-instruments.css';
@@ -284,11 +284,12 @@ export function AirInstruments({
         {tube && <TubeInstruments tube={tube} grid={grid} frame={frame} view={view} />}
         {sides && <SideInstruments sides={sides} grid={grid} frame={frame} view={view} />}
         {radar && <RadarRings grid={grid.grid} frame={frame} view={view} />}
+        {radar && <RadarSizes radar={radar} grid={grid.grid} frame={frame} view={view} />}
         {flight && <FlightInstruments flight={flight} view={view} />}
       </svg>
       {push && <PushInstrument trace={push} />}
       {thunder && <ThunderInstrument {...thunder} />}
-      {radar && <RadarInstrument reading={radar} grid={grid.grid} frame={frame} view={view} />}
+      {radar && <RadarInstrument reading={radar.heard} grid={grid.grid} frame={frame} view={view} />}
       {boom && <BoomInstrument reading={boom} />}
     </>
   );

@@ -2,8 +2,18 @@ import { useEffect, useRef } from 'preact/hooks';
 
 import type { CompositionFrame } from '../composition';
 import type { GridFieldObject } from '../model/field-document';
-import { antennaUp, beamWidth, farthestAim, radarReach } from '../model/radar';
+import {
+  antennaUp,
+  beamWidth,
+  echoWidth,
+  farthestAim,
+  quietest,
+  radarReach,
+  seemingWidth,
+} from '../model/radar';
+import { radarSees } from '../model/radar-scene';
 import { clearEdges, viewWorldToCss, type ViewTransform } from '../model/view-transform';
+import type { FieldSubmittedView } from '../runtime/field-session';
 import type { RadarBeam, RadarReading } from '../runtime/radar-grid';
 
 import './radar-instrument.css';
@@ -22,7 +32,7 @@ export function RadarRings({
   view: ViewTransform;
 }) {
   const wave = params.wavelength * frame.size,
-    turn = (33 * Math.PI) / 180;
+    turn = (50 * Math.PI) / 180;
   return (
     <>
       {tens
@@ -38,6 +48,79 @@ export function RadarRings({
             </text>
           );
         })}
+    </>
+  );
+}
+
+/**
+ * How wide a ball is that sends as much back as the radar heard from where a thing stands; undefined where no beam
+ * looked since a scene second.
+ */
+function seen(
+  { beams }: RadarReading,
+  aim: number,
+  distance: number,
+  long: number,
+  since: number,
+): number | undefined {
+  const near = beams.filter((beam) => beam.at >= since && Math.abs(beam.aim - aim) < 0.7 * beamWidth);
+  if (!near.length) {
+    return undefined;
+  }
+  let most = 0;
+  for (const { pulse, trace } of near) {
+    // An answer that ran through a cable comes a little late.
+    const from = Math.max(trace.deafTo, distance - long / 2 - 2) / trace.step,
+      to = (distance + long / 2 + 4) / trace.step;
+    for (let k = Math.ceil(from); k < Math.min(to, trace.levels.length); k++) {
+      if (trace.levels[k] > quietest) {
+        most = Math.max(most, seemingWidth(echoWidth(trace.levels[k], k * trace.step, pulse)));
+      }
+    }
+  }
+  return most;
+}
+const rounded = (waves: number) => (waves < 9.95 ? waves.toFixed(1) : waves.toFixed(0));
+
+/** Above each thing how long it is, and how wide a ball the radar takes it for. */
+export function RadarSizes({
+  radar: { heard, things },
+  grid,
+  frame,
+  view,
+}: {
+  radar: NonNullable<FieldSubmittedView['radar']>;
+  grid: GridFieldObject['grid'];
+  frame: CompositionFrame;
+  view: ViewTransform;
+}) {
+  const wave = grid.params.wavelength * frame.size,
+    stands = useRef(new Map<string, { pose: string; since: number }>()),
+    /** The scene second since when a thing stands as it does now: what was heard before says nothing about it. */
+    since = ({ id, pose }: (typeof things)[number], now: number) => {
+      const last = stands.current.get(id),
+        from = !last ? 0 : last.pose === pose ? Math.min(last.since, now) : now;
+      stands.current.set(id, { pose, since: from });
+      return from;
+    };
+  return (
+    <>
+      {things.map((thing) => {
+        const long = thing.long / wave,
+          { aim, distance } = radarSees(frame, grid, thing),
+          seems = heard && seen(heard, aim, distance, long, since(thing, heard.now)),
+          { x, y } = viewWorldToCss(view, { x: thing.x, y: thing.y - thing.long / 2 - wave });
+        return (
+          <text key={thing.id} class='radar-size' data-thing={thing.id} x={x} y={y - 20}>
+            {rounded(long).replace('.0', '')} waves long
+            {seems !== undefined && (
+              <tspan x={x} dy='1.25em'>
+                {seems ? `like a ball ${rounded(seems)} wide` : 'no echo'}
+              </tspan>
+            )}
+          </text>
+        );
+      })}
     </>
   );
 }
@@ -259,7 +342,7 @@ export function RadarInstrument({
   frame,
   view,
 }: {
-  reading: RadarReading | 'silent';
+  reading: RadarReading | undefined;
   grid: GridFieldObject['grid'];
   frame: CompositionFrame;
   view: ViewTransform;
@@ -272,7 +355,7 @@ export function RadarInstrument({
     // Under the fan, its words and the edges of the screen.
     left = clear.bottom - clear.top - radius - 110,
     height = Math.min(0.55 * width, 340, left),
-    heard = reading === 'silent' ? undefined : reading,
+    heard = reading,
     echo = heard?.trace.echo,
     said = grid.params.sweep
       ? 'Sweeping'

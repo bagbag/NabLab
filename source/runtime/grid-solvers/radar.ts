@@ -11,8 +11,9 @@ const radarSlice = ({ timeStep, size, params }: GridDefinition) =>
 export const radarPeriods = (definition: GridDefinition) =>
   (radarSlice(definition) * definition.params.speed) / definition.params.wavelength;
 
-/** Where the notebook of `fields/grid-radar.wgsl` holds what each emitter heard. */
-export const radarHeard = 72;
+/** Where the notebook of `fields/grid-radar.wgsl` holds the place of a Van Atta row, and what each emitter heard. */
+export const radarRow = 72;
+export const radarHeard = 96 + 16 * 512;
 /** Slices until the farthest echo is in. */
 export const radarRoom = (definition: GridDefinition, { emitters, length }: RadarPulse) =>
   Math.ceil(
@@ -45,8 +46,9 @@ export const radarSolver: GridSolverRecord = {
       turn = (2 * Math.PI * waveFootprint) / (params.wavelength * size);
     return new Float32Array([
       courant2,
-      radarSlice(definition),
-      band ? (25 * params.speed * size) / band : 0,
+      // A slice in periods here and the damping by the period, so that a skin swallows as much at any speed of the waves.
+      radarPeriods(definition),
+      band ? (25 * params.wavelength * size) / band : 0,
       0,
       radarPeriods(definition),
       // Over the footprint's area and its gain at the wave (waveFootprintGain).
@@ -54,7 +56,7 @@ export const radarSolver: GridSolverRecord = {
       ...middle(definition, band),
     ]);
   },
-  medium: waveSolver.medium,
+  medium: [waveSolver.medium[0], waveSolver.medium[1], 'm.x * max(v + m.y, 0.0)'],
   showsMedium: true,
   entries: { step: 'wave_step', poke: 'radar_poke', output: 'radar_output', extra: ['radar_listen'] },
   sequence: () => ['wave_step', 'radar_listen'],

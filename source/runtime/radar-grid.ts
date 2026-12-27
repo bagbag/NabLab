@@ -1,17 +1,21 @@
+import type { GridFieldObject } from '../model/field-document';
+import { gridCellTransform } from '../model/grid-field';
 import {
   beamWidth,
   radarPulse,
   radarTrace,
   sweepAims,
+  vanAtta,
   type RadarPulse,
   type RadarTrace,
 } from '../model/radar';
-import { radarHeard, radarItems, radarPeriods, radarRoom } from './grid-solvers/radar';
-import type { GridAdapter } from './grid-webgpu';
+import { vanAttaRow } from '../model/radar-scene';
+import { radarHeard, radarItems, radarPeriods, radarRoom, radarRow } from './grid-solvers/radar';
+import type { GridAdapter, GridMedium } from './grid-webgpu';
 import type { WebGpuContext } from './webgpu-context';
 
 /** What one pulse brought back from its direction, and the scene second it was all in. */
-export type RadarBeam = Readonly<{ aim: number; trace: RadarTrace; at: number }>;
+export type RadarBeam = Readonly<{ aim: number; pulse: RadarPulse; trace: RadarTrace; at: number }>;
 /** The last pulse and what came back of it so far, a few frames late, and the last beam in every direction. */
 export type RadarReading = Readonly<{
   pulse: RadarPulse;
@@ -31,9 +35,10 @@ const degree = Math.PI / 180;
  * `sweep` is on, one beam follows the other from left to right, over and over. What the radar knows of the world is only
  * what its emitters felt, read back after every advance.
  */
-export function withRadar(grid: GridAdapter, context: WebGpuContext): GridAdapter {
+export function withRadar(grid: GridAdapter, first: GridFieldObject, context: WebGpuContext): GridAdapter {
   const { gpu } = context.device;
-  let wanted = false,
+  let node = first,
+    wanted = false,
     number = 0,
     pulse: RadarPulse | undefined,
     room = 0,
@@ -66,6 +71,27 @@ export function withRadar(grid: GridAdapter, context: WebGpuContext): GridAdapte
     taken = 0;
     asked = false;
     grid.poke([{ x: 0, y: 0, amplitude: 1, items: radarItems(definition, band, pulse, ++number) }], still);
+  };
+  /** Tells the grid where the antennas of a Van Atta row are, and how they stand. */
+  const place = (medium: GridMedium | undefined) => {
+    const words = new Float32Array(7);
+    if (medium?.row) {
+      const { x, y, along } = vanAttaRow(medium.row),
+        [a, b, c, d, e, f] = gridCellTransform(node, medium.world),
+        dx = a * along.x + b * along.y,
+        dy = d * along.x + e * along.y,
+        pitch = Math.hypot(dx, dy);
+      words.set([
+        a * x + b * y + c + grid.band,
+        d * x + e * y + f + grid.band,
+        dx / pitch,
+        dy / pitch,
+        vanAtta.antennas,
+        pitch,
+        Math.round(vanAtta.cable / radarPeriods(grid.definition)),
+      ]);
+    }
+    gpu.queue.writeBuffer(grid.inspect().meanSquare, 4 * radarRow, words);
   };
   const read = () => {
     const last = taken >= room;
@@ -105,7 +131,7 @@ export function withRadar(grid: GridAdapter, context: WebGpuContext): GridAdapte
           const { aim } = of.pulse;
           beams = [
             ...beams.filter((other) => Math.abs(other.aim - aim) > beamWidth / 2),
-            { aim, trace, at: of.at },
+            { aim, pulse: of.pulse, trace, at: of.at },
           ];
         }
         // A sweep shows only whole beams: they follow each other too fast to watch one grow.
@@ -132,6 +158,7 @@ export function withRadar(grid: GridAdapter, context: WebGpuContext): GridAdapte
       update(...args: Parameters<GridAdapter['update']>) {
         const before = grid.definition;
         grid.update(...args);
+        [node] = args;
         const { size, extent, timeStep, params } = grid.definition;
         // The waves on their way, or the notebook itself, no longer fit what the pulse was sent as.
         if (
@@ -169,6 +196,7 @@ export function withRadar(grid: GridAdapter, context: WebGpuContext): GridAdapte
             wanted = false;
           }
         }
+        place(rest[2]);
         const slices = grid.advance(seconds * quick, ...rest);
         taken += slices;
         read();

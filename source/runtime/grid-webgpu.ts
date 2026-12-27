@@ -402,6 +402,8 @@ export type GridMedium = Readonly<{
   magnets?: Float32Array<ArrayBuffer>;
   /** World frame of a Light grid's bound lamp while it is enabled. */
   lamp?: CompositionFrame;
+  /** World frame of the bar behind a radar's Van Atta row while it is enabled. */
+  row?: CompositionFrame;
   /**
    * Whether the grid itself is compiled, so `roles` reflect its inputs: false while it or an ancestor is disabled or
    * Painted is shown (unbound roles then say nothing). The `init` entry and the fill after a resample wait for true;
@@ -1016,7 +1018,7 @@ async function buildSolverSet(context: WebGpuContext, solverId: NodeSolver) {
   const gpu = context.device.gpu,
     solver = solverOf(solverId),
     // Only the wave and light rows read their sources; binding them elsewhere would cost every row a storage buffer per stage.
-    readsSources = gridSolverRows[solverId].roles.some((role) => role.kind !== undefined),
+    readsSources = gridSolverRows[solverId].roles.some(({ kind }) => kind !== undefined && kind !== 'row'),
     sourcesLayout = readsSources
       ? [
           bind.readonlyStorage(8, 'compute', {
@@ -1256,7 +1258,9 @@ export async function createGridAdapter(
     roles = gridMediumRoles(node.grid.solver),
     indexStride = Math.max(16, limits.minUniformBufferOffsetAlignment),
     // Only the wave and light rows read their sources; binding them elsewhere would cost every row a storage buffer per stage.
-    readsSources = gridSolverRows[node.grid.solver].roles.some((role) => role.kind !== undefined);
+    readsSources = gridSolverRows[node.grid.solver].roles.some(
+      ({ kind }) => kind !== undefined && kind !== 'row',
+    );
   let current = node,
     sources = emitters,
     lattice = stateLattice(node, emitters);
@@ -2956,7 +2960,7 @@ export async function createGridAdapter(
   return node.grid.solver === 'sound'
     ? withStorm(adapter)
     : node.grid.solver === 'radar'
-      ? withRadar(adapter, context)
+      ? withRadar(adapter, node, context)
       : node.appearance === 'blast-field'
         ? withCharges(adapter, node.frame)
         : adapter;
