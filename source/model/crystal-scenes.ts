@@ -1,4 +1,4 @@
-import { mediumGroup, phaseLook, sceneRecipe, strip, type FieldScene } from './field-scenes';
+import { mediumGroup, sceneRecipe, strip, type FieldScene } from './field-scenes';
 import { defaultScalarPolicy, viewQuantities } from './field-workspace';
 import { defaultGridDefinition, type GridDefinition } from './grid-field';
 import { scalarObjectDefaults } from './scalar-document';
@@ -89,7 +89,16 @@ function crystalScene(
         ),
     [],
     output === 'grains'
-      ? phaseLook([0, 1], false)
+      ? {
+          layers: [
+            {
+              kind: 'field',
+              quantity: { from: 'subject-object', output: 'amplitude', derive: [{ op: 'phase' }] },
+              draw: 'cyclic',
+            },
+          ],
+          frame: { readout: true },
+        }
       : {
           layers: [{ kind: 'field', draw: 'palette' }],
           // Fixed: a fitted range would hide that the whole box got hotter. Fast atoms run above the plate's 1.2.

@@ -179,7 +179,7 @@ export const objectDisplayModes = [
 export const skinViews = ['forces', 'movement', 'heat', 'schlieren'] as const;
 export type SkinView = (typeof skinViews)[number];
 type ObjectDisplayMode = (typeof objectDisplayModes)[number]['id'];
-/** A preset's scene input: the scene's own Look (Scene recommended) and its value bounds. */
+/** A preset's scene input: the scene's own Look (Original) and its value bounds. */
 export type LookReference = Readonly<{ look: Look; bounds: Readonly<{ min: number; max: number }> }>;
 
 /** Remap scene-owned absolute layer and scale quantities while leaving view and sibling-output refs relative. */
@@ -404,7 +404,7 @@ export type FlowAppearance = Readonly<{
   arrowColor: string;
 }>;
 export const lookPresets = [
-  { id: 'recommended', name: 'Scene recommended', group: 'Scene' },
+  { id: 'recommended', name: 'Original', group: 'Scene' },
   { id: 'outline', name: 'Contour outlines', group: 'Overview' },
   { id: 'filled', name: 'Threshold fill', group: 'Overview' },
   { id: 'color-field', name: 'Color heatmap', group: 'Overview' },
@@ -1272,7 +1272,7 @@ function copyQuantity(quantity: QuantityRef): QuantityRef {
 export function copyLook(look: Look): Look {
   return structuredClone(look);
 }
-/** The plain base of every preset but Scene recommended: nothing drawn yet, the readout on, the subject's palette. */
+/** The plain base of every preset but Original: nothing drawn yet, the readout on, the subject's palette. */
 function plainLook(palette: string, art: boolean): Look {
   return patchLook(
     { layers: [] },
@@ -1286,7 +1286,7 @@ function plainLook(palette: string, art: boolean): Look {
 }
 /**
  * A preset's Look. Presets hold view-relative quantities only, so each moves to any scene; a drawing that does not
- * apply to a subject stays undrawn there with its reason. Scene recommended is the scene's own Look.
+ * apply to a subject stays undrawn there with its reason. Original is the scene's own Look.
  */
 export function createLook(id: string, reference?: LookReference): Look {
   const preset = lookPresets.find((look) => look.id === id);

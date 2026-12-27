@@ -1,7 +1,7 @@
 import type { ComponentChildren } from 'preact';
 
 import { fitLook, lookPresets } from '../looks';
-import type { DesktopShowPreset } from '../model/desktop-preset-catalogue';
+import { openingPresetId, type DesktopShowPreset } from '../model/desktop-preset-catalogue';
 import type { WorkspaceView } from '../model/field-workspace';
 import type { FieldLookPreview } from '../runtime/field-session';
 import { DrawerBlock } from './drawer-block';
@@ -41,6 +41,7 @@ export function ViewPresetPicker({
   const common = (targets[0]?.presets ?? []).filter(({ key }) =>
     targets.every(({ presets }) => presets.some((preset) => preset.key === key)),
   );
+  const leadsBack = common.some(({ opening }) => opening);
   const states = targets.map(({ view, presets, letter }) => {
     const baseline = appliedLookPreset(view, presets, globals);
     const difference = baseline
@@ -140,7 +141,7 @@ export function ViewPresetPicker({
           <PresetChoices
             label='Global Look presets'
             choices={globals
-              .filter(({ unavailable }) => !unavailable)
+              .filter(({ key, unavailable }) => !unavailable && !(key === openingPresetId && leadsBack))
               .map((preset) => ({ ...choice(preset), group: preset.group }))}
             active={active}
             disabled={disabled}

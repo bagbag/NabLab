@@ -93,6 +93,9 @@ the same setting. Added or removed layers and edited quantity bindings still cou
 whole Look. A custom Look with no applied preset has no baseline to compare. Applying a Show replaces the
 whole selected Look. The scene card and Look share the preset choices, with live hover previews resolved
 separately for each selected pane. Type choices use chips for up to six presets; larger sets open a list.
+The preset a scene opens in is chosen from the start and leads back to the opening Look: it is the Show preset
+that draws the same picture, its streaks, glow and color bar aside, and otherwise **Original**, listed first.
+A Show preset that changes nothing in a scene is a defect.
 Other presets holds the global Looks. Global picks store their origin alongside the authored Look so the name
 and edited state remain meaningful after editing or saving.
 

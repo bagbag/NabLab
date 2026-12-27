@@ -1,5 +1,7 @@
 import { expect, test } from 'vite-plus/test';
 
+import { initialMainRecipe } from '../app/main-controller';
+import { mainSceneCatalog } from '../app/main-controls';
 import { colorScaleOf, createLook, layerOf, on, scaleOf, type RibbonLine } from '../looks';
 import { orbitalNormalizationStatus } from '../model/complex-field';
 import { desktopShowPresets } from '../model/desktop-preset-catalogue';
@@ -116,7 +118,7 @@ test('Flow vortex scene rides ribbons on its velocity and has a real velocity-ma
   const second = createFlowVortexScene(1234);
   const { document, workspace } = first;
   const index = validateMainWorkspaceBindings(document, workspace);
-  // Scene recommended, not the plain preset it builds on: no swirl of 0 set (fx-ktv applies to presets).
+  // Original, not the plain preset it builds on: no swirl of 0 set (fx-ktv applies to presets).
   expect(layerOf(workspace.viewState.views[0].look, 'ribbons')?.swirl).toBeUndefined();
   const aggregateId = workspace.scalarAggregate;
   if (aggregateId === null) {
@@ -497,7 +499,12 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     expect(scene.workspace.viewState.views.every(({ look }) => look.frame?.objects === objects)).toBe(true);
     const view = scene.workspace.viewState.views[0];
     expect(createLook('recommended', reference)).toEqual(view.look);
-    expect(reference.bounds).toEqual((subjectPolicy(view) ?? defaultScalarPolicy()).bounds);
+    // The chip's view is of the air, and its colors are of the heat.
+    const { bounds } =
+      preset.id === 'grid-heat-sink-fins'
+        ? policyOf(view, { object: view.subject.object, output: 'value' })
+        : (subjectPolicy(view) ?? defaultScalarPolicy());
+    expect(reference.bounds).toEqual(bounds);
   }
 });
 
@@ -1348,4 +1355,57 @@ test('the Optical vortices scene is three plane waves at 120 degrees in one cohe
   expect(layerOf(view.look, 'analysis')?.criticalPoints).not.toBe(true);
   const decoded = decodeFieldRecipe(encodeFieldRecipe(document, workspace));
   expect(decoded.workspace).toEqual(workspace);
+});
+
+test('a scene opens in one of its views, which leads back to the opening look, and no view is there twice', () => {
+  const chosen: string[] = [];
+  for (const { id } of mainSceneCatalog) {
+    const { document, workspace } = initialMainRecipe(id);
+    const nodes = new Map<string, FieldObjectDefinition>();
+    const add = (node: FieldObjectDefinition) => {
+      nodes.set(node.id, node);
+      if (node.kind === 'group') {
+        node.children.forEach(add);
+      }
+    };
+    add(document.root);
+    const reference = sceneLookReference(id),
+      { subject } = workspace.viewState.views[0];
+    const shows = desktopShowPresets({
+      root: document.root,
+      object: nodes.get(subject.object)!,
+      subject,
+      available: (ref) => fieldOutputAvailable(nodes, ref),
+      reference,
+      sceneId: id,
+    });
+    if (!shows.length || id === 'droplets') {
+      continue;
+    }
+    const opening = shows.filter((show) => show.opening);
+    expect(opening, id).toHaveLength(1);
+    expect(opening[0].look, id).toEqual(reference.look);
+    expect(opening[0].hint, id).toBeTruthy();
+    const looks = shows.map(({ look }) =>
+      JSON.stringify([look.layers, look.scales, look.effects, look.frame?.skinView]),
+    );
+    expect(new Set(looks).size, id).toBe(looks.length);
+    chosen.push(`${id} ${opening[0].label}`);
+  }
+  // The chip opens in the thermal camera with streaks of air; the lines of the cloak make a view of their own.
+  expect(chosen).toEqual(
+    expect.arrayContaining([
+      'grid-heat-sink-fins Thermal camera',
+      'grid-heat-double-glazing Thermal camera',
+      'grid-heat-thermal-cloak Original',
+      'grid-crystal-freeze Grains',
+      'grid-gas-box Original',
+      // Their pictures bring their own colors, so another palette changes nothing.
+      'water-beach Sea',
+      'light-prism Light',
+      'orbital-beat Phase × density',
+      'grid-fluid-schlieren Schlieren',
+      'grid-gas-bullet Schlieren',
+    ]),
+  );
 });

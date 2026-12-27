@@ -583,7 +583,7 @@ export function planSceneCallouts(
               ...place,
               fins: Object.entries(chipLayout.fins).find(([id]) => objects.enabled.has(id))?.[1] ?? [],
               fan: { ...from('fan'), speed: inputs.fan?.mapping.speed ?? 0 },
-              fluff: from('fluff-ball'),
+              dust: from('dust-ball'),
               time: state.time,
               cold: light && !light.hidden ? coldest(scaleOf(look, light.quantity)?.palette) : undefined,
               temperatures: heat?.temperatures,

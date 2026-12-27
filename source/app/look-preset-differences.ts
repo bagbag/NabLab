@@ -21,7 +21,7 @@ import {
   type Look,
   type QuantityRef,
 } from '../looks';
-import type { DesktopShowPreset } from '../model/desktop-preset-catalogue';
+import { openingPresetId, type DesktopShowPreset } from '../model/desktop-preset-catalogue';
 import type { FieldRef } from '../model/field-output';
 import type { WorkspaceView } from '../model/field-workspace';
 import { kindOf } from '../model/quantity';
@@ -31,8 +31,10 @@ export function appliedLookPreset(
   shows: readonly DesktopShowPreset[],
   globals: readonly DesktopShowPreset[],
 ) {
+  const id = view.showPresetId;
   return (
-    shows.find(({ key }) => key === view.showPresetId) ?? globals.find(({ key }) => key === view.showPresetId)
+    shows.find(({ key, opening }) => key === id || (opening && id === openingPresetId)) ??
+    globals.find(({ key }) => key === id)
   );
 }
 

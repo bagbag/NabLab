@@ -1,4 +1,4 @@
-import type { ResolvedCompositionMotion } from '../composition';
+import { sameCompositionValue, type ResolvedCompositionMotion } from '../composition';
 import { isMotionRelease, motionSettingBounds } from '../field';
 import {
   createLook,
@@ -6,6 +6,7 @@ import {
   layerOf,
   layerReason,
   lookPresets,
+  passLook,
   patchLook,
   resolve,
   type Look,
@@ -161,7 +162,12 @@ export type DesktopShowPreset = Readonly<{
   hint?: string;
   look: Look;
   lookId: string;
+  /** This view is the look its scene opens in. */
+  opening?: true;
 }>;
+
+/** The View preset identity of a scene in the look it opens in. */
+export const openingPresetId = 'look/recommended';
 
 /** Global presets share the stored View preset identity, including after edits set lookId to custom. */
 export function globalLookPreset(
@@ -532,10 +538,89 @@ function schlierenShow({ object, reference }: ShowContext): readonly DesktopShow
   ];
 }
 
+/**
+ * What a look draws, apart from its streaks and glow, the color bar, the readout and the settings of what it does not
+ * draw.
+ */
+function pictureOf(look: Look, { root, object, subject, available }: ShowContext) {
+  const {
+    look: pass,
+    quantities,
+    phaseDensityBounds,
+    ...rest
+  } = passLook(fitLook(look, subject), subject, available);
+  const { colorScale: _bar, fieldScale, lineScale, levelCount, coloredLevels, overlays, ...drawn } = pass;
+  const { ribbons, field, lines, ...others } = quantities;
+  const colored = pass.shading !== 'shadingNone',
+    lined = pass.levels || overlays.contour;
+  // White light, phase × density and the art shadings bring their own colors.
+  const paletted =
+    ['heatmap', 'solid', 'cyclic'].includes(pass.shading) &&
+    !phaseDensityBounds &&
+    !(object.kind === 'grid' && object.grid.solver === 'light' && field?.output === 'density');
+  const streaks = {
+    ribbons,
+    ...Object.fromEntries(Object.entries(drawn).filter(([key]) => /^(ribbon|particles)/.test(key))),
+  };
+  return {
+    colored,
+    glows: pass.bloom,
+    streaks: pass.particles && streaks,
+    picture: {
+      ...rest,
+      ...others,
+      ...Object.fromEntries(
+        Object.entries(drawn).filter(([key]) => !(key in streaks) && !key.startsWith('bloom')),
+      ),
+      // Without skins, the marks of things are too faint to make another view.
+      overlays: { ...overlays, readout: false, markers: hasSkin(root) && overlays.markers },
+      schlieren: { ...drawn.schlieren },
+      phaseDensityBounds: !rest.phaseDensityFit && phaseDensityBounds,
+      field: colored && { field, fieldScale: paletted ? fieldScale : { ...fieldScale, palette: '' } },
+      lines: lined && { lines, lineScale, levelCount, coloredLevels },
+      trails: layerOf(look, 'trails'),
+      skinView: look.frame?.skinView,
+      // Markers stand in for skins, so they only differ where a body has one.
+      objects: hasSkin(root) && look.frame?.objects,
+    },
+  };
+}
+
+/**
+ * The views of a scene. The one that already shows what the scene opens in, or that without its streaks and glow, is
+ * the opening look; where none does, the opening look comes first as a view of its own. So one view is always chosen at
+ * the start and leads back to it.
+ */
 export function desktopShowPresets(context: ShowContext): readonly DesktopShowPreset[] {
-  return context.available(context.subject)
-    ? [...familyOrScalarShows(context), ...schlierenShow(context)]
-    : [];
+  if (!context.available(context.subject)) {
+    return [];
+  }
+  const shows = [...familyOrScalarShows(context), ...schlierenShow(context)],
+    { sceneId, reference } = context;
+  // Droplets opens in one of its views, not in the look of its scene.
+  if (!shows.length || sceneId === undefined || sceneId === 'droplets') {
+    return shows;
+  }
+  const { look } = reference,
+    opened = pictureOf(look, context);
+  const same = shows.find((show) => {
+    const { picture, glows, streaks, colored } = pictureOf(show.look, context);
+    return (
+      sameCompositionValue(picture, opened.picture) &&
+      (opened.glows || !glows) &&
+      (sameCompositionValue(streaks, opened.streaks) || (colored && !streaks))
+    );
+  });
+  return same
+    ? shows.map((show) => (show === same ? { ...show, look, lookId: 'recommended', opening: true } : show))
+    : [
+        {
+          ...globalLookPreset(openingPresetId, reference)!,
+          hint: 'The scene as it opens. Pick another to change the view.',
+          opening: true,
+        },
+        ...shows,
+      ];
 }
 function familyOrScalarShows(context: ShowContext): readonly DesktopShowPreset[] {
   const { root, object, subject, reference, sceneId } = context;

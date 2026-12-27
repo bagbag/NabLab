@@ -106,7 +106,8 @@ test('Gas Streamlines use the positive open inlet and retain density under veloc
 });
 
 test('Scalar and Signed presets follow the view subject in scenes beyond Droplets', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
+  // Tall enough for the Show buttons: a full card turns them into a list.
+  await page.setViewportSize({ width: 1440, height: 1080 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
   const scene = page.locator('.explorer-card');
@@ -731,7 +732,8 @@ test('Poisson Setup changes the existing conductor and restores its accepted vol
 });
 
 test('Wave and Gravity Show presets select real outputs and frame layers', async ({ page }, info) => {
-  await page.setViewportSize({ width: info.project.name === 'chromium' ? 1180 : 1440, height: 900 });
+  // Tall enough for the Show buttons: a full card turns them into a list.
+  await page.setViewportSize({ width: info.project.name === 'chromium' ? 1180 : 1440, height: 1080 });
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
   const scene = page.locator('.explorer-card');
@@ -1161,13 +1163,13 @@ test('one edited Look number restores each selected view’s own preset value', 
   await expect(showPreset(scene, 'Isotherms')).toBeEnabled({ timeout: 15_000 });
   await openPanel(page, 'Look');
   await a.click();
-  await expect(look.getByText('Scene recommended', { exact: true }).first()).toBeVisible();
+  await expect(look.getByText('Original', { exact: true }).first()).toBeVisible();
   const sceneBrightness = await brightness.evaluate((input) => Number(input.value));
   await edit(brightness, '1.7');
   await expect(brightness).toHaveAttribute('data-from-baseline', 'true');
   await brightness.dblclick();
   await hasNumber(brightness, sceneBrightness);
-  await expect(look.getByText('Scene recommended · edited', { exact: true })).toHaveCount(0);
+  await expect(look.getByText('Original · edited', { exact: true })).toHaveCount(0);
 });
 
 test('Droplets Setup and its dials edit the accepted scene and view', async ({ page }, info) => {

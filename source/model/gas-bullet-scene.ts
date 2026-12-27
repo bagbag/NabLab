@@ -19,6 +19,8 @@ const shape = (
   producer: ShapeProducer,
 ) => gasShape(id, name, { x: 0.5 + x, y: 0.5, ...frame }, producer);
 
+const schlieren = { from: 'subject-object', output: 'named', name: 'schlieren', kind: 'scalar' } as const;
+
 /** A bullet, a wedge or a ball held in the wind that meets it in flight, from standstill through the speed of sound. */
 export function bulletScene(): Readonly<{ grid: GridFieldObject; bodies: FieldGroupDefinition; look: Look }> {
   const defaults = defaultGridDefinition('gas-dynamics'),
@@ -89,6 +91,19 @@ export function bulletScene(): Readonly<{ grid: GridFieldObject; bodies: FieldGr
         inputs: { walls: { object: bodies.id, mapping: { level: 0 } } },
       },
     },
-    look: { layers: [], frame: { objects: 'skins' } },
+    look: {
+      layers: [{ kind: 'field', draw: 'palette', quantity: schlieren }],
+      scales: [
+        {
+          quantity: schlieren,
+          palette: 'viridis',
+          colorRange: 'fixed',
+          fixedBounds: { min: 0.001, max: 0.3 },
+          mapping: 'log',
+          reversed: true,
+        },
+      ],
+      frame: { objects: 'skins' },
+    },
   };
 }

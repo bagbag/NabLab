@@ -43,6 +43,7 @@ import {
   desktopComparePairs,
   desktopPresetFamilies,
   desktopShowPresets,
+  openingPresetId,
   globalLookPreset,
   gravitySetupChoices,
   scalarSetup,
@@ -428,7 +429,7 @@ export function sceneOpening(
   const recommended = {
     look: createLook('recommended', reference),
     lookId: 'recommended',
-    showPresetId: 'look/recommended',
+    showPresetId: openingPresetId,
   };
   const keepsEditedLook = (view: WorkspaceView) => {
     if (view.lookId !== 'custom') {
@@ -5193,7 +5194,9 @@ export class MainController {
           if (intent.views.includes(view.id)) {
             const preset = this.showPresetsFor(view, reference, sceneId).find(({ key }) => key === intent.id);
             if (preset) {
-              next = withViewLook(next, [view.id], preset.look, preset.lookId, preset.key);
+              // The opening look is the same look by whichever button, so the scene's own address stays.
+              const key = preset.opening ? openingPresetId : preset.key;
+              next = withViewLook(next, [view.id], preset.look, preset.lookId, key);
             }
           }
         }

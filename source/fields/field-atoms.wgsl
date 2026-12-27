@@ -115,8 +115,9 @@ fn field_atoms_fragment(input: FieldAtomsVertex) -> @location(0) vec4<f32> {
     let q=abs(input.at)-input.state.xy+round;
     let outside=length(max(q,vec2<f32>(0.0)))+min(max(q.x,q.y),0.0)-round;
     let cover=clamp(0.5-outside,0.0,1.0);
-    // The bath's temperature glows through; the grains' phase is noise between atoms, so it does not.
-    let shade=select(1.0,0.94,atoms.coloring==1u);
+    // The bath's temperature glows through, and a gas lies thin over the field of its view; the grains' phase is noise
+    // between atoms, so it does not show.
+    let shade=select(select(1.0,0.94,atoms.coloring==1u),0.35,atoms.coloring==2u && view.controls.x!=0u);
     let rim=clamp(1.25-abs(outside+0.75),0.0,1.0);
     return vec4<f32>(vec3<f32>(0.0025,0.0035,0.006)+vec3<f32>(0.07,0.1,0.16)*rim,shade)*cover;
   }

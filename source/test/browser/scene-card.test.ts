@@ -98,3 +98,20 @@ test("a click on the fridge's warm side makes the turbo wheel stall", async () =
     .poll(() => document.querySelector<HTMLElement>('.pump')?.dataset.pumpMistake, { timeout: 15_000 })
     .toBe('stalled');
 });
+
+test('the view a scene opens in is chosen with its line, and leads back to the opening look', async () => {
+  const { controller, card } = await open('droplets');
+  controller.handle({ kind: 'scene', id: 'grid-heat-sink-fins' });
+  const view = () => controller.workspace.value.viewState.views[0];
+  const shows = card.getByRole('group', { name: 'Show presets', exact: true });
+  const thermal = shows.getByRole('button', { name: 'Thermal camera', exact: true });
+  await expect.element(thermal).toHaveAttribute('aria-pressed', 'true');
+  await expect.element(card.getByText('A thermal camera: the brighter, the hotter.')).toBeVisible();
+  const opening = view();
+  await shows.getByRole('button', { name: 'Isotherms', exact: true }).click();
+  await expect.element(thermal).toHaveAttribute('aria-pressed', 'false');
+  expect(view().look).not.toEqual(opening.look);
+  await thermal.click();
+  await expect.element(thermal).toHaveAttribute('aria-pressed', 'true');
+  expect(view()).toEqual(opening);
+});

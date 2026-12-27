@@ -1789,7 +1789,7 @@ export function sceneRecipe(
 
 /** A scalar scene's own Look: the Color heatmap with the scene's palette and lines. */
 function recommendedFieldLook(id: FieldSceneId): Look {
-  // A Scene recommended Look, not the plain preset, so it keeps the default swirl: no hidden Ribbons tuning.
+  // The Original Look of a scene, not the plain preset, so it keeps the default swirl: no hidden Ribbons tuning.
   const base: Look = {
     layers: [{ kind: 'field', draw: 'palette' }],
     scales: [{ quantity: { from: 'view' }, palette: 'viridis' }],
@@ -6921,8 +6921,10 @@ export function sceneLookReference(id: string, seed = 17, retainedRootId?: strin
   const fieldPreset = fieldScenePresets.find((preset) => preset.id === id);
   if (fieldPreset) {
     const scene = createFieldScene(fieldPreset.id, seed);
+    // The views of a heat scene color its temperature, also where the scene is about the air.
     const view = scene.workspace.viewState.views[0],
-      bounds = (subjectPolicy(view) ?? defaultScalarPolicy()).bounds;
+      { bounds } =
+        id in heatScenes ? heatScenes[id as HeatSceneId]() : (subjectPolicy(view) ?? defaultScalarPolicy());
     return reference(view.look, { ...bounds }, scene.document.root.children);
   }
   const scene = createScene(id, seed);

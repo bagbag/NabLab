@@ -1985,7 +1985,7 @@
         {
           "id": "density",
           "label": "Density",
-          "hint": "Each ball is a particle: blue is slow, red is fast.",
+          "hint": "The brighter behind the balls, the closer they crowd.",
           "default": true,
           "look": {
             "layers": [
@@ -2011,7 +2011,7 @@
         {
           "id": "agitation",
           "label": "Drift",
-          "hint": "Each ball is a particle: blue is slow, red is fast.",
+          "hint": "Bright behind the balls: there they move off together.",
           "requires": "output:velocity",
           "look": {
             "layers": [

@@ -11,7 +11,7 @@ export type ChipSkin = SkinPlace &
     fins: readonly Box[];
     /** World units a second. */
     fan: Spot & Readonly<{ speed: number }>;
-    fluff: Spot;
+    dust: Spot;
     /** The scene's clock, which turns the fan. */
     time: number;
     /** The shown colour of the coldest air as `red,green,blue`; undefined while the field is hidden. */
@@ -56,7 +56,7 @@ export function paintChip(context: CanvasRenderingContext2D, skin: ChipSkin, vie
   }
   paintBoard();
   paintPipes();
-  paintFluff();
+  paintDust();
   fins.forEach((fin) => paintMetal(fin));
   paintMetal(base);
   paintMetal(chip);
@@ -157,10 +157,10 @@ export function paintChip(context: CanvasRenderingContext2D, skin: ChipSkin, vie
     context.stroke();
   }
 
-  function paintFluff() {
-    const { radius } = chipLayout.fluff;
+  function paintDust() {
+    const { radius } = chipLayout.dust;
     context.save();
-    context.translate(skin.fluff.x, skin.fluff.y);
+    context.translate(skin.dust.x, skin.dust.y);
     const body = context.createRadialGradient(-0.3 * radius, -0.3 * radius, 0.1 * radius, 0, 0, radius);
     body.addColorStop(0, 'rgba(206,202,194,.75)');
     body.addColorStop(1, 'rgba(118,114,110,.5)');

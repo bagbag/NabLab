@@ -35,7 +35,7 @@ export type SceneDefinition = {
   loop?: number;
   /** Sweeps the drawn threshold level (docs/architecture.md); absent = off. */
   breathe?: { amount: number; period: number };
-  /** The scene's own Look: Scene recommended. */
+  /** The scene's own Look: Original. */
   look: Look;
   running: boolean;
   inspect: boolean;

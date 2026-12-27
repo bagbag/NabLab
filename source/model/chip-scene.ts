@@ -11,7 +11,8 @@ export const chipSceneCatalogue = {
   fixed: ['cooler', 'chip', 'board', 'pipes', 'chip-power'],
   description:
     'A computer chip under its cooler, cut open and seen by a thermal camera that also sees the air. Pipes carry the heat up to the fins, and the wind between the fins carries it away. From 95 °C on the chip slows itself down. Not to scale: the metal holds far less heat than real metal, so it warms in seconds.',
-  tryThis: 'Drag the fluff into the fins, or pull the fan away, and watch the chip get hot.',
+  tryThis:
+    'Drag the ball of dust in front of the fins: less air gets through and the chip gets hot. Or pull the fan away.',
   play: {
     choices: [
       {
@@ -64,7 +65,7 @@ export const chipLayout = {
   chip,
   board: cells(-240, 98, 240, 106),
   fan: cells(middle - half - 16, stack.top - 4, middle - half - 2, stack.top + stack.height + 4),
-  fluff: { x: 96 * cell, y: 60 * cell, radius: 22 * cell },
+  dust: { x: 96 * cell, y: 60 * cell, radius: 22 * cell },
   width: 480 * cell,
   height: 212 * cell,
   room: 20,
@@ -77,7 +78,7 @@ export const chipLayout = {
 } as const;
 
 export function chipScene(): HeatScene {
-  const { pipes, base, board, fan, fluff, width, height, room, running, tooHot } = chipLayout;
+  const { pipes, base, board, fan, dust, width, height, room, running, tooHot } = chipLayout;
   const stacks = Object.entries(chipLayout.fins).map(([id, boxes]) => ({
     ...cover(
       id,
@@ -91,7 +92,7 @@ export function chipScene(): HeatScene {
     sum('cooler', 'Cooler', [...stacks, cover('cooler-base', 'Base', [box('base', 'Base plate', base)])]),
     cover('chip', 'Chip', [box('chip-die', 'Chip', chip)]),
     cover('board', 'Board', [box('board-plate', 'Board', board)], 0.004),
-    cover('fluff', 'Fluff', [disc('fluff-ball', 'Fluff', 0.5 + fluff.x, 0.5 + fluff.y, fluff.radius)], 0.02),
+    cover('dust', 'Dust', [disc('dust-ball', 'Dust', 0.5 + dust.x, 0.5 + dust.y, dust.radius)], 0.02),
   ]);
   const behind = cover('pipes', 'Heat pipes', [
     ...pipes.map((at, k) => box(`pipe-${k + 1}`, `Pipe ${k + 1}`, at)),

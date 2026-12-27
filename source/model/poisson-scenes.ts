@@ -49,7 +49,7 @@ export const poissonSceneCatalogue = [
     description:
       'Current through a conducting plate turns around a narrow cut that reaches in from its edge.',
     group: 'Poisson grid',
-    tryThis: 'Follow current through the conducting plate and around the crack tip.',
+    tryThis: 'Drag the cut plate and watch the current crowd round the end of the cut.',
   },
   {
     id: 'grid-poisson-seepage',
@@ -57,7 +57,7 @@ export const poissonSceneCatalogue = [
     description:
       'A low-conductivity sheet pile redirects flux beneath its tip between high and low water heads.',
     group: 'Poisson grid',
-    tryThis: 'See the seepage current turn beneath the low-conductivity sheet pile.',
+    tryThis: 'Drag the wall in the ground: the water that seeps under the dam has to go round it.',
   },
 ] as const;
 

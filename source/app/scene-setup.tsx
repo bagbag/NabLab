@@ -97,7 +97,7 @@ export function SceneSetup({
 }>) {
   const gridChoices =
     wave?.overview.choices ?? quantum?.overview.choices ?? (setupGrid && gridSetupChoices(setupGrid.grid));
-  const family = showPresets[0]?.key.split('/')[0] as keyof typeof desktopPresetFamilies | undefined;
+  const family = showPresets.at(-1)?.key.split('/')[0] as keyof typeof desktopPresetFamilies | undefined;
   const scalar = family === 'scalar';
   const waveWithoutGrid = !wave && showPresets.some(({ key }) => key.startsWith('waves/'));
   const setup = analytic
