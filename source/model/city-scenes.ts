@@ -132,7 +132,7 @@ export function citySceneParts(id: CitySceneId): Readonly<{ grid: GridFieldObjec
       kind: 'grid',
       grid: {
         ...city,
-        ...(id === 'city-ground' && { params: { ...city.params, ground: 2 } }),
+        ...(id === 'city-ground' && { params: { ...city.params, ground: 2, strength: 2.7 } }),
         size: 2 * cityView.width,
         extent: { width: 1, height: cityView.height / cityView.width },
       },

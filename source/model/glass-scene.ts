@@ -12,15 +12,15 @@ export const glassSceneCatalogue = [
     group: 'Buildings',
     description:
       'Toughened glass is cooled so fast that its skin stays pressed and its core pulled. A blow must first undo that push, so it holds more than a plain pane, but once a crack reaches the core, the frozen-in pull tears all of it to crumbs. Between crossed filters stress shows as colours; the spots are where the cooling was uneven. What breaks follows from stress, strength and small flaws. Only how fast the glass tears open is set, from the 1.5 km/s of cracks in real glass. At first time runs 100,000 times slower than real.',
-    tryThis: 'Click: a hammer blow. Try it on both panes, then hit harder.',
+    tryThis: 'Click: a hammer blow. Then try the toughened pane, and hit harder.',
     play: {
       choices: [
         {
           label: 'Glass',
           role: '@grid.params.toughened',
           options: [
-            { label: 'Toughened', value: 1 },
             { label: 'Plain', value: 0 },
+            { label: 'Toughened', value: 1 },
           ],
         },
       ],
@@ -42,7 +42,8 @@ export type GlassSceneId = (typeof glassSceneCatalogue)[number]['id'];
 
 /** The pane between crossed filters, and the Look that leaves the picture to it. */
 export function glassSceneParts(id: GlassSceneId): Readonly<{ grid: GridFieldObject; look: Look }> {
-  const { width, height } = glassView;
+  const { width, height } = glassView,
+    glass = defaultGridDefinition('glass');
   return {
     grid: {
       ...scalarObjectDefaults(`${id}-grid`),
@@ -52,7 +53,9 @@ export function glassSceneParts(id: GlassSceneId): Readonly<{ grid: GridFieldObj
       motion: { mode: 'still' },
       kind: 'grid',
       grid: {
-        ...defaultGridDefinition('glass'),
+        ...glass,
+        // The plain pane first: it breaks at the first blow, and the toughened one then surprises.
+        params: { ...glass.params, toughened: 0 },
         size: 4 * width,
         extent: { width: 1, height: height / width },
       },
