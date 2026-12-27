@@ -354,8 +354,12 @@ fn growth_output(@builtin(global_invocation_id) id: vec3u) {
     age = growth_strand(parent, 0.34, (0.25 + 0.74 * born / select(tick, landed, landed > 0.0)) * left);
   }
   let at = output.offset + i;
-  // The air glows around the channel, as the potential falls off from it.
-  gridOutputs[at] = 0.34 * flash * phi * phi + 0.3 * power * growth_flicker(id.xy, phi);
+  // The air glows around the channel, as the potential falls off from it. The cloud goes on past the grid, so the glow
+  // dies away towards its sides and top: their straight edges would show in the sky.
+  let nodes = vec2f(ps.shape.nodes);
+  let inset = min(vec2f(id.xy), nodes - 1.0 - vec2f(id.xy)) / nodes.y;
+  let open_sky = smoothstep(0.0, 0.5, inset.x) * smoothstep(0.0, 0.14, f32(id.y) / nodes.y);
+  gridOutputs[at] = (0.34 * flash * phi * phi + 0.3 * power * growth_flicker(id.xy, phi)) * open_sky;
   gridOutputs[at + n] = 0.0;
   gridOutputs[at + 2u * n] = phi;
   gridOutputs[at + 3u * n] = light;

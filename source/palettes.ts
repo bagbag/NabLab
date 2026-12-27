@@ -240,12 +240,12 @@ export const fieldPalettes: readonly {
     ]),
   },
   {
-    // A dusk sky up to a white-hot channel.
+    // A dusk sky up to a white-hot channel. Its zero is the view's background, so the sky goes on past a grid.
     id: 'storm',
     name: 'Storm',
     kind: 'sequential',
     rgba: paletteFromStops([
-      '161b38',
+      '101725',
       '1f2752',
       '2f3580',
       '4c44b2',

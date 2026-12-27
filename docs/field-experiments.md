@@ -904,7 +904,8 @@ value. There is no registry, plugin or general framework.
   - Flashes: one to three per landing, the later ones on the struck path only, 0.25 to 0.4 s apart. Landings
     are at least 120 drawn frames apart at any scene speed, so no second has more than three flashes.
     `prefers-reduced-motion` takes one, slower and a third as strong. Between landings a soft glow swells
-    somewhere inside the seed every 1.4 s; Flash scales both.
+    somewhere inside the seed every 1.4 s; Flash scales both. The glow of the air dies away towards the grid's
+    sides and top, so the storm's sky has no edge.
   - Row `growth` (edges reflect): the Poisson row's roles without potentials to set, since the solve reads its
     planes by position. Side leaders 0 lets a single branch leave the seed.
   - Drawing: `strands` on the row publishes one word a node (the neighbour it joins, width and brightness),
@@ -2373,6 +2374,11 @@ reflection, thin-layer fringes and diffraction follow from the wave equation.
   the grid's. At full speed the wave moves more than its own length between frames and would only flicker.
 - **Lamp.** Two source lines a fifth of a wave apart, phased to cancel backwards. The shape's direction and
   height set the beam's; Beam focus curves the wavefront.
+- **Past the grid** the table is dark and its last cells dim into it. With `runOn` the picture goes on
+  instead, in straight lines from where the lamp's beam passes closest to the glass: each pixel takes the
+  colour where its line crosses a rectangle a twentieth of the grid's height inside the rim. No wave is
+  calculated there, and the probes read none. Only White light through a prism sets it: its light fans out
+  from the glass, while a wide parallel beam, as past the raindrop, would bend at the rim.
 - **Loss.** The resonance is 0.4% wide, which costs violet some of its light, as in real glass near its
   absorption, and lets what a drag leaves ringing in the glass die out. Four periods after a drag 16% of the
   picture was still off without loss, 10% at 0.3% and 3% at 1%, where violet is too dim. Easing moved glass in

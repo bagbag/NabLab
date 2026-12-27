@@ -2817,11 +2817,29 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     ) {
       const { nx, ny } = gridLattice(gridObject.grid, gridObject.frame),
         state = drawnSpatialState(current.state),
-        frame = spatialWorldFrames(current.document.root, state).get(gridObject.id)!,
-        [a, b, c, d, e, f] = gridCellTransform(gridObject, frame),
+        frames = spatialWorldFrames(current.document.root, state),
+        [a, b, c, d, e, f] = gridCellTransform(gridObject, frames.get(gridObject.id)!),
         base = gridOutputLayout(current.document).offsets.get(gridObject.id)!,
-        word = (name: string) => base + gridOutputPlane(gridObject.grid, nx * ny, name).word;
+        word = (name: string) => base + gridOutputPlane(gridObject.grid, nx * ny, name).word,
+        // Where the light drawn past the grid comes from: the lamp's beam where it passes closest to the glass, so
+        // that the beam stays straight with the glass in it or not. Kept inside the grid's rim.
+        { glass: pane, lamp } = gridObject.grid.inputs,
+        beam = lamp && frames.get(lamp.object),
+        body = pane && frames.get(pane.object),
+        along = beam && { x: Math.cos(beam.rotation), y: Math.sin(beam.rotation) },
+        reach = beam && body ? Math.max(0, (body.x - beam.x) * along!.x + (body.y - beam.y) * along!.y) : 0,
+        source = beam
+          ? { x: beam.x + reach * along!.x, y: beam.y + reach * along!.y }
+          : (body ?? frames.get(gridObject.id)!);
+      // The shader reads the picture a twentieth of its height in from the rim; the origin stays inside that.
+      const inset = Math.ceil(0.06 * ny) + 1;
       lightPicture = {
+        ...(gridObject.grid.params.runOn && {
+          origin: [
+            Math.min(Math.max(a * source.x + b * source.y + c, inset), nx - 1 - inset),
+            Math.min(Math.max(d * source.x + e * source.y + f, inset), ny - 1 - inset),
+          ],
+        }),
         x: [a, b, c, nx],
         y: [d, e, f, ny],
         words: [word('red'), word('green'), word('blue')],

@@ -82,9 +82,11 @@ X-ray unchanged.
 The Furnished room appearance on a closed Fluid grid paints a whole room (`app/room-skin.ts`) from what the
 grid binds: vents are the air conditioner, a dye source the radiator and leaks the window. It is planned with
 the callouts, because that plan reads the whole document: a device that is switched off is still drawn, as
-off. Shell and view are painted outside the grid's box, furniture inside it. The point probe on such a grid is
-drawn as a person (`app/room-person.tsx`) who says how warm the measured air is. A drag keeps the person on
-the floor or the sofa. Stills do not include the person, as they do not include probes.
+off. Shell and view are painted outside the room, furniture inside it. The view also covers the outdoor air
+past the window's wall, except for a soft hole at the window, so that air shows without the grid's edges.
+Ribbons and arrows out there are covered with it. The point probe on such a grid is drawn as a person
+(`app/room-person.tsx`) who says how warm the measured air is. A drag keeps the person on the floor or the
+sofa. Stills do not include the person, as they do not include probes.
 
 ### Campfire
 

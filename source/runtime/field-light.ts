@@ -11,6 +11,8 @@ export type LightPicture = Readonly<{
   words: readonly [number, number, number];
   /** 1, less with rays faded in. */
   level: number;
+  /** The cell that light drawn past the grid comes from, inside the grid; without one it ends softly at the grid. */
+  origin?: readonly [number, number];
 }>;
 
 export type FieldLight = Readonly<{
@@ -30,13 +32,13 @@ export async function createFieldLight(
   const gpu = shared.device.gpu;
   const gatherLayout = createBindGroupLayout(shared.device, {
       entries: [
-        bind.uniform(8, 'fragment', { minBindingSize: 48 }),
+        bind.uniform(8, 'fragment', { minBindingSize: 64 }),
         bind.readonlyStorage(9, 'fragment', { minBindingSize: 4 }),
       ],
     }),
     layout = createBindGroupLayout(shared.device, {
       entries: [
-        bind.uniform(8, 'fragment', { minBindingSize: 48 }),
+        bind.uniform(8, 'fragment', { minBindingSize: 64 }),
         bind.texture(10, 'fragment', { sampleType: 'float' }),
         bind.sampler(11, 'fragment', { type: 'filtering' }),
       ],
@@ -66,16 +68,19 @@ export async function createFieldLight(
       ],
     },
   });
-  const params = shared.device.createBuffer({ size: 48, usage: ['uniform', 'copy_dst'] });
+  const params = shared.device.createBuffer({ size: 64, usage: ['uniform', 'copy_dst'] });
   const gather = await gatherPipeline;
   let source: Readonly<{ outputs: GPUBuffer; group: GPUBindGroup }> | undefined,
     colors: Readonly<{ texture: Texture; view: GPUTextureView; group: GPUBindGroup }> | undefined;
   return {
-    prepare(encoder, common, { x, y, words, level }, outputs) {
-      const bytes = new ArrayBuffer(48);
+    prepare(encoder, common, { x, y, words, level, origin }, outputs) {
+      const bytes = new ArrayBuffer(64);
       new Float32Array(bytes, 0, 8).set([...x, ...y]);
       new Uint32Array(bytes, 32, 3).set(words);
       new Float32Array(bytes, 44, 1)[0] = level;
+      if (origin) {
+        new Float32Array(bytes, 48, 3).set([...origin, 1]);
+      }
       gpu.queue.writeBuffer(params.gpu, 0, bytes);
       if (source?.outputs !== outputs) {
         source = {

@@ -332,6 +332,9 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       { key: 'wavelength', label: 'Wavelength', min: 0.02, max: 0.1, initial: 0.027 },
       // Fades the picture from the wave (0) to rays through the same things (1), model/light-rays.ts.
       { key: 'rays', label: 'Rays instead of the wave', min: 0, max: 1, initial: 0 },
+      // 1 draws the light on past the grid, straight on from where the lamp's beam passes closest to the glass. It
+      // suits light that fans out from one place; wide beams crossing the rim would bend there.
+      { key: 'runOn', label: 'Light drawn past the grid', min: 0, max: 1, integer: true, initial: 0 },
       { key: 'bandWidth', label: 'Band width', min: 0.5, max: 4, initial: 1.5 },
     ],
     roles: [

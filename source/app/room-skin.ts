@@ -81,15 +81,15 @@ export function paintRoom(
   const mix = (cold: readonly number[], hot: readonly number[]) =>
     `rgb(${cold.map((c, i) => Math.round(c + (hot[i] - c) * ((room.outside + 1) / 2))).join()})`;
 
-  // Everything but the air is painted outside the grid's box, so the field stays the picture. The walls overlap its rim,
-  // whose cells hold no temperature.
+  // Everything but the room's air and the wall's gap is painted over the field, the outdoor air past the wall too: a soft
+  // hole shows it at the window. The walls overlap the room's rim, whose cells hold no temperature.
   const rim = 1.5 * room.cell;
+  const gap = room.devices.find(({ kind }) => kind === 'window');
+  const facade = gap ? gap.x + gap.halfWidth - room.x : left + width;
   context.save();
   context.beginPath();
   context.rect(0, 0, cssWidth, cssHeight);
-  inBox(room, () =>
-    context.rect(left + rim, top + rim, width + room.beyond - 2 * rim, 2 * room.halfHeight - rim),
-  );
+  inBox(room, () => context.rect(left + rim, top + rim, facade - left - rim, 2 * room.halfHeight - rim));
   context.clip('evenodd');
   context.fillStyle = blend(context.createLinearGradient(0, 0, 0, cssHeight), [
     [0, mix([40, 60, 82], [34, 62, 86])],
@@ -117,6 +117,7 @@ export function paintRoom(
     hills(mix([150, 170, 184], [54, 78, 92]), 0.05, ground - 0.02 * width, 5, 1);
     hills(mix([196, 210, 219], [36, 56, 68]), 0.028, ground, 9, 3);
     rect(mix([214, 225, 232], [25, 41, 50]), -reach, ground, 2 * reach, reach);
+    paintOutdoorAir();
 
     // Walls, ceiling and the floor under the air.
     const slab = 0.032 * width;
@@ -160,6 +161,34 @@ export function paintRoom(
         context.strokeRect(-halfWidth - 3, -halfHeight - 3, 2 * halfWidth + 6, 2 * halfHeight + 6);
       }
     });
+  }
+
+  /**
+   * The air outside is the field's, at the outside temperature: it shows round the window and melts into the sky before
+   * the grid ends. `rect` draws the hole in the box's own coordinates.
+   */
+  function paintOutdoorAir() {
+    if (!gap) {
+      return;
+    }
+    const y = gap.y - room.y;
+    const across = left + width + room.beyond - facade;
+    const up = Math.min(y - top, floor - y);
+    context.save();
+    context.beginPath();
+    context.rect(facade, top, across, floor - top);
+    context.clip();
+    context.translate(facade, y);
+    context.scale(across, up);
+    context.globalCompositeOperation = 'destination-out';
+    context.fillStyle = blend(context.createRadialGradient(0, 0, 0, 0, 0, 1), [
+      [0, 'rgba(0,0,0,1)'],
+      [0.35, 'rgba(0,0,0,.75)'],
+      [0.7, 'rgba(0,0,0,.25)'],
+      [1, 'rgba(0,0,0,0)'],
+    ]);
+    context.fillRect(0, -1, 1, 2);
+    context.restore();
   }
 
   function paintPicture() {

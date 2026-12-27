@@ -147,7 +147,9 @@ const union = (
 
 function lightGrid(
   id: LightSceneId,
-  params: Partial<Record<'color' | 'spread' | 'brightness' | 'focus' | 'wavelength' | 'rays', number>>,
+  params: Partial<
+    Record<'color' | 'spread' | 'brightness' | 'focus' | 'wavelength' | 'rays' | 'runOn', number>
+  >,
   inputs: GridDefinition['inputs'],
 ): FieldObjectDefinition {
   const defaults = defaultGridDefinition('light');
@@ -172,7 +174,7 @@ const glass = (object: string, index: number, dispersion: number) => ({
 
 export const lightScenes: Readonly<Record<LightSceneId, readonly FieldObjectDefinition[]>> = {
   'light-prism': [
-    lightGrid('light-prism', { focus: 0.75, brightness: 2.5 }, glass('prism', 1.55, 1)),
+    lightGrid('light-prism', { focus: 0.75, brightness: 2.5, runOn: 1 }, glass('prism', 1.55, 1)),
     piece('prism', 'Prism', [0.28, 0.4, 0.25, 0], 'triangle', 0.85),
     piece('lamp', 'Lamp', [-0.23, 0.525, 0.16, -17], 'box', 0.16),
   ],
