@@ -112,7 +112,8 @@ export function SceneCard({
   );
   const valueOf = (role: SceneSlider['role']) =>
     resolveSlider({ label: role, role } as SceneSlider, document, view)?.value;
-  const offered = ({ when }: Pick<SceneChoice, 'when'>) => !when || valueOf(when.role) === when.value;
+  const offered = ({ when }: Readonly<{ when?: SceneChoice['when'] }>) =>
+    !when || valueOf(when.role) === when.value;
   const choices = play.choices?.filter(offered);
   const grid = sceneGrid(document, view)?.id;
   const events = grid ? (play.events?.filter(offered) ?? []) : [];
@@ -233,7 +234,7 @@ export function SceneCard({
         />
       )}
       {choices?.map(choice)}
-      {play.sliders.map(row)}
+      {play.sliders.filter(offered).map(row)}
       {!!switches?.length && (
         <div class='scene-card-switches'>{switches.map((item) => toggle(item, item.label))}</div>
       )}

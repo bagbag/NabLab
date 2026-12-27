@@ -73,6 +73,7 @@ import {
 } from './release-plan';
 import { grabRoom } from './room-skin';
 import { SampleValueOverlay, type SampleValueLabel } from './sample-value-overlay';
+import { SandInstrument, shownSand } from './sand-instrument';
 import { planSceneCallouts, scenePresentationObjects } from './scene-callout-plan';
 import { hitDecorProp } from './scene-decor-paint';
 import { ScenePresentationOverlay } from './scene-presentation-overlay';
@@ -489,6 +490,7 @@ export function CanvasStage({
     : windTunnelGrid(presentationObjects?.enabled.get(shownView.subject.object));
   const city = wipe ? undefined : cityBlockGrid(presentationObjects?.enabled.get(shownView.subject.object));
   const bridge = wipe ? undefined : shownBridge(presentationObjects?.enabled.get(shownView.subject.object));
+  const sand = wipe ? undefined : shownSand(presentationObjects?.enabled.get(shownView.subject.object));
   const circuit = wipe ? undefined : shownCircuit(presentationObjects?.enabled.get(shownView.subject.object));
   const bowl = wipe ? undefined : stirredBowl(presentationObjects?.enabled.get(shownView.subject.object));
   const shownNode = wipe ? undefined : presentationObjects?.enabled.get(shownView.subject.object),
@@ -2289,6 +2291,17 @@ export function CanvasStage({
           controller={controller}
           grid={circuit}
           state={presented.submitted.heatPump}
+          hand={currentTool === 'pan'}
+          view={view}
+        />
+      )}
+      {view && sand && presented?.submitted.sand && (
+        <SandInstrument
+          key={sand.id}
+          controller={controller}
+          grid={sand}
+          reading={presented.submitted.sand}
+          shown={presentedLook?.frame?.skinView}
           hand={currentTool === 'pan'}
           view={view}
         />

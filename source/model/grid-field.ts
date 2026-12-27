@@ -51,6 +51,7 @@ export const gridSolvers = [
   'city',
   'bridge',
   'heat-pump',
+  'sand',
 ] as const;
 export type GridSolver = (typeof gridSolvers)[number];
 export const gridEdges = ['open', 'reflect', 'wrap', 'open-air'] as const;
@@ -1360,6 +1361,26 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     ],
     roles: [],
     outputs: [{ selection: { output: 'value' }, label: 'Temperature (°C)', units: 'dimensionless' }],
+    edges: ['open'],
+  },
+  sand: {
+    label: 'Sand',
+    // The step follows from the size of the grains (runtime/sand-grid.ts): the time step does not apply.
+    timeStep: { key: 'timeStep', label: 'Time step', min: 1, max: 1, initial: 1 },
+    params: [
+      // What it lies in, in the order of `sandPlaces` (model/sand.ts).
+      { key: 'place', label: 'Sand in', min: 0, max: 2, initial: 0, integer: true, step: 1 },
+      // What the hand does: 0 pushes, 1 pours.
+      { key: 'tool', label: 'Hand', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      // Metres that the silo's floor is open.
+      { key: 'outlet', label: 'Outlet', min: 0, max: 5, initial: 0 },
+      // Of the grains on each other and on the walls.
+      { key: 'friction', label: 'Friction', min: 0, max: 1.5, initial: 0.6 },
+      // About their diameter in metres. Fine ones are many, and their steps are short.
+      { key: 'grain', label: 'Grains', min: 0.16, max: 0.6, initial: 0.22 },
+    ],
+    roles: [],
+    outputs: [{ selection: { output: 'value' }, label: 'Pressure on the grains', units: 'dimensionless' }],
     edges: ['open'],
   },
   air: {

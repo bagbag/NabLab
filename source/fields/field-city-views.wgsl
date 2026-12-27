@@ -102,17 +102,8 @@ fn told(i: i32, q: vec2f) -> Told {
   return out;
 }
 
-/** How often the colours have gone round at a stress. */
-fn rounds_of(stress: vec3f) -> f32 {
-  let load = length(vec2f(stress.x - stress.y, 2.0 * stress.z)) / FRINGE;
-  return load / (1.0 + 0.25 * load);
-}
-/** White light through a loaded model between crossed filters: dark without load, then colours that wash out. `step` is
- * how many rounds go by in a pixel: bands finer than the pixels turn to a pale shine. */
-fn fringes(rounds: f32, step: f32) -> vec3f {
-  let wave = sin(3.1415927 * rounds * vec3f(0.88, 1.04, 1.26));
-  return mix(vec3f(0.62, 0.60, 0.56), wave * wave, exp(-0.03 * rounds * rounds - 1.21 * step * step));
-}
+/** How often the colours (fields/fringes.wgsl) have gone round at a stress. */
+fn rounds_of(stress: vec3f) -> f32 { return rounds_at(length(vec2f(stress.x - stress.y, 2.0 * stress.z)) / FRINGE); }
 fn grey(c: vec3f) -> f32 { return dot(c, vec3f(0.3, 0.55, 0.15)); }
 /** From blue, coming back, over grey at rest to orange, going out. */
 fn moving(speed: f32) -> vec3f {

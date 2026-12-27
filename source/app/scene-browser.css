@@ -1,7 +1,7 @@
 .explorer-scene-browser {
   box-sizing: border-box;
-  width: min(71.5rem, calc(100vw - 3.5rem));
-  height: min(41.5rem, calc(100vh - 3.5rem));
+  width: min(112rem, calc(100vw - 3.5rem));
+  height: min(68rem, calc(100vh - 3.5rem));
   padding: 0;
   overflow: hidden;
   color: #ece9e2;
@@ -137,7 +137,7 @@
 
 .scene-browser-layout {
   display: grid;
-  grid-template-columns: clamp(10.875rem, 18vw, 13.375rem) minmax(0, 1fr) clamp(15.125rem, 26vw, 19.875rem);
+  grid-template-columns: clamp(10.875rem, 18vw, 13.375rem) minmax(0, 1fr) clamp(15.125rem, 22vw, 26rem);
 }
 
 .scene-browser-layout > * {
@@ -227,7 +227,7 @@
 
 .scene-browser-cards {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
   gap: 0.75rem;
 }
 
@@ -255,7 +255,7 @@
 }
 
 .scene-browser-thumb {
-  height: 6.5rem;
+  aspect-ratio: 580 / 356;
 }
 
 .scene-browser-thumb img,

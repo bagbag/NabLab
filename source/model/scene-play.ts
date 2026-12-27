@@ -62,6 +62,8 @@ export type SceneSlider = Readonly<{
   wordsOnly?: true;
   /** The scene plays out once, so releasing the slider starts it again. */
   replay?: true;
+  /** The card offers it only while this setting has this value. */
+  when?: Readonly<{ role: GridRole; value: number }>;
 }> &
   (
     | Readonly<{ role: GridRole | WindRole | ViewRole; of?: never }>

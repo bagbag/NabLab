@@ -252,7 +252,7 @@ function lowerShowTemplate(
     layers.push({ layer, optional });
   }
   const span = Math.max(Math.abs(reference.bounds.min), Math.abs(reference.bounds.max));
-  const scales = template.scales?.map((scale) =>
+  const scales = ('scales' in template ? template.scales : undefined)?.map((scale) =>
     !('fixedBounds' in scale) || typeof scale.fixedBounds !== 'string'
       ? scale
       : {

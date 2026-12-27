@@ -33,6 +33,7 @@ const families = {
   city: 'city',
   bridge: 'bridge',
   'heat-pump': 'heat-pump',
+  sand: 'sand',
   magnets: 'magnets',
   brake: 'brake',
   chain: 'chain',

@@ -752,7 +752,7 @@ value. There is no registry, plugin or general framework.
   - Scene `grid-gas-box` (Gas through a gap): 1200 atoms behind a gate. The switch opens it, and the two
     gauges (`runtime/gas-sides.ts`: the atoms' kinetic energy and the pushes of their neighbours over the
     area) meet. Atoms are drawn by `runtime/field-atoms.ts`, slow ones blue and fast ones red. The speed
-    histogram and sand ideas are not built.
+    histogram idea is not built.
 - <a id="crystal"></a>**Crystal.** The row `crystal` (`runtime/grid-solvers/crystal.ts`,
   `fields/grid-crystal.wgsl`): Lennard-Jones atoms in a heat bath, on the particle machinery above. They
   freeze into a hexagonal lattice and melt and boil when heated.
@@ -1362,6 +1362,38 @@ value. There is no registry, plugin or general framework.
     triangle truss within 3%; a beam's sag within 5% of the formula; a bridge at rest gains no energy; the
     weakest breaks first; the same end at 30, 60 and 144 frames a second and with uneven frames; joining and
     refusing beams; every way a crossing ends; a drawn bridge through save, Undo and Drive).
+- <a id="sand"></a>**Lightning in the sand.** The row `sand` (`runtime/sand-grid.ts`, `fields/sand.wgsl`,
+  picture in `runtime/field-sand.ts` and `fields/field-sand.wgsl`) lets a few thousand grains lie in a box, in
+  a silo or on a heap. Its state is grains, not nodes, so it has an adapter of its own; the grid only
+  publishes how hard each grain is pressed.
+  - Grains are discs that touch as the loose pieces of the city block do: a spring with damping, friction as a
+    spring that slips, and a hold against rolling, each touch with its own memory. What the city's kernel
+    lacks is a force kept for each touch, a mass that follows the size, and walls.
+  - The widest grain is 1.9 times the narrowest, or they would settle into a crystal. Real sand has corners;
+    here the hold against rolling stands for them, at 0.12 of the friction, so Friction changes both. With
+    more of it arches block even wide outlets.
+  - Lengths are metres and grains 0.18 to 0.5 m wide, so all falls as slowly as a house would. Touches are
+    soft enough that grains at the foot of a full box overlap by about 2 %. A step is 1.1 ms for each metre of
+    a grain, which makes some 35 steps in a frame at 120 Hz with the grains the scene opens with.
+  - The walls are lines with round ends (`sandWallsOf` in `model/sand.ts`). The hand moves the plate, the wall
+    on the right or a fist of its own with a limited force, so a jammed box stops it. Plate and wall stay
+    where they are let go. The fist grows out of nothing among the grains and pushes them aside gently; a tap
+    is a short one.
+  - The sand settles for 2.4 s before the clock starts, and that state is kept for Refill. A silo's floor
+    sinks by 0.12 m meanwhile: sand that is poured in slides down the walls as it packs and so hangs on them,
+    which grains let go all at once do not.
+  - Pour lets rows of eight go at the hand, each grain only where there is room. 2000 wait at the start, and
+    what rolls out of the picture joins them.
+  - Forces draws each grain as a disc of clear plastic between crossed filters, from the pushes at its rim
+    (Flamant's solution for a point load; the pull that a free rim adds is left out), in the colours of the
+    city block (`fields/fringes.wgsl`), with a line along each push over it. The colours have a scale for each
+    place (`sandFringe`), so box, silo and heap do not compare by colour.
+  - The readout divides what floor and walls carry by the weight of the sand. Pushing makes it more than 100
+    %.
+  - Scene (`model/sand-scene.ts`): `sand-chains`. Tests: `source/test/browser/sand-grid.test.ts` (floor and
+    walls carry the weight within 1 %; the load on a silo's floor levels off with filling, but not without
+    friction; the slope follows friction; the silo stays shut, blocks when narrow, lets go at a tap and runs
+    when wide; pouring and Refill).
 - <a id="fridge-cycle"></a>**How a fridge makes cold.** The row `heat-pump` (`runtime/heat-pump-grid.ts`,
   picture in `runtime/field-heat-pump.ts` and `fields/field-heat-pump.wgsl`) runs a cooling circuit cut open:
   propane boils in one coil, a compressor squeezes it, it turns liquid in the other coil and a valve lets it

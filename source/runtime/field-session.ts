@@ -200,6 +200,7 @@ import { createPresentationReads } from './presentation-read';
 import { createPushGauge, type PushTrace } from './push-gauge';
 import { quakeSkinWords } from './quake-skin';
 import { readWords } from './read-words';
+import type { SandReading } from './sand-grid';
 import {
   advanceSpatialState,
   createSpatialState,
@@ -557,6 +558,8 @@ export type FieldSubmittedView = Readonly<{
   bridgeCrossing?: BridgeCrossing;
   /** The shown cooling circuit: its state, what went wrong, and the drop to follow. */
   heatPump?: PumpState;
+  /** Where the load of the shown sand goes. */
+  sand?: SandReading;
   /** The wrecking ball or the stone in the sling, in metres on the street (model/city-block.ts). */
   cityBall?: CityPicture['ball'];
   /** The forces on the bodies in the shown wind tunnel. */
@@ -2692,7 +2695,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       );
     const block =
       gridObject?.kind === 'grid' &&
-      ['city-block', 'bridge', 'cooling-circuit'].includes(gridObject.appearance ?? '') &&
+      ['city-block', 'bridge', 'cooling-circuit', 'sand'].includes(gridObject.appearance ?? '') &&
       view.look.frame?.objects === 'skins' &&
       look.shading === 'shadingNone' &&
       enabledSourceLeaves(current.document.root, gridObject.id, current.state).length
@@ -2707,7 +2710,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     };
     const city = block?.city && { ...block.city, ...blockAxes!, shown: view.look.frame?.skinView },
       bridge = block?.bridge && { ...block.bridge, ...blockAxes! },
-      heatPump = block?.heatPump && { ...block.heatPump, ...blockAxes! };
+      heatPump = block?.heatPump && { ...block.heatPump, ...blockAxes! },
+      sand = block?.sand && { ...block.sand, ...blockAxes!, shown: view.look.frame?.skinView };
     const magnetFrames =
       gridObject?.kind === 'grid' &&
       onMagnets(gridObject) &&
@@ -2876,6 +2880,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       ...(city && { city }),
       ...(bridge && { bridge }),
       ...(heatPump && { heatPump }),
+      ...(sand && { sand }),
       ...(filings && { filings }),
       ...(air && { air }),
       ...(gridObject?.kind === 'grid' &&
@@ -3635,7 +3640,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         const chain = plan.request.chain && grid && grids.get(grid.id)?.chain;
         const city = grid && grids.get(grid.id)?.city,
           bridge = grid && grids.get(grid.id)?.bridge,
-          heatPump = plan.request.heatPump && grid && grids.get(grid.id)?.heatPump;
+          heatPump = plan.request.heatPump && grid && grids.get(grid.id)?.heatPump,
+          sand = plan.request.sand && grid && grids.get(grid.id)?.sand;
         const heat =
           presenting &&
           grid?.kind === 'grid' &&
@@ -3774,6 +3780,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
                 }),
               ...(bridge && { bridgeCrossing: bridge.crossing }),
               ...(heatPump && { heatPump: heatPump.state }),
+              ...(sand && { sand: sand.reading }),
               ...(wind && { wind }),
               ...(beach && { beachDepths: beach }),
               ...heat,

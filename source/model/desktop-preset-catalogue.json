@@ -2839,6 +2839,38 @@
       ],
       "compare": []
     },
+    "sand": {
+      "label": "Sand",
+      "matches": ["grid:sand"],
+      "fallback": "scalar",
+      "views": [
+        {
+          "id": "forces",
+          "label": "Forces",
+          "default": true,
+          "hint": "Grains light up under load. Colour means more.",
+          "look": { "layers": [], "frame": { "skinView": "forces" } }
+        },
+        {
+          "id": "sand",
+          "label": "Sand",
+          "hint": "The grains in their own colours.",
+          "look": { "layers": [] }
+        },
+        {
+          "id": "movement",
+          "label": "Movement",
+          "hint": "Grey grains rest, orange ones slide or fall.",
+          "look": { "layers": [], "frame": { "skinView": "movement" } }
+        }
+      ],
+      "setups": [],
+      "dials": [
+        { "label": "Friction", "role": "@grid.params.friction" },
+        { "label": "Grains", "role": "@grid.params.grain" }
+      ],
+      "compare": []
+    },
     "heat-pump": {
       "label": "Cooling circuit",
       "matches": ["grid:heat-pump"],

@@ -106,6 +106,7 @@ import {
   type PoissonSceneId as PoissonExampleSceneId,
 } from './poisson-scenes';
 import { quakeScene, quakeSceneCatalogue, type QuakeSceneId } from './quake-scenes';
+import { sandSceneCatalogue, sandSceneParts, type SandSceneId } from './sand-scene';
 import { scalarObjectDefaults, type ShapeProducer } from './scalar-document';
 import { convertSceneDefinition } from './scene-document';
 import { lightColour, lines, ribbons, startEvent, trails, waves, type ScenePlay } from './scene-play';
@@ -1441,6 +1442,7 @@ export const fieldScenePresets = [
   ...citySceneCatalogue,
   ...bridgeSceneCatalogue,
   ...heatPumpSceneCatalogue,
+  ...sandSceneCatalogue,
   ...magnetSceneCatalogue,
   ...nuclearSceneCatalogue,
   ...thunderSceneCatalogue,
@@ -2285,6 +2287,7 @@ type WaveSceneId = Exclude<
   | CitySceneId
   | BridgeSceneId
   | HeatPumpSceneId
+  | SandSceneId
   | MagnetSceneId
   | NuclearSceneId
   | typeof thunderSceneId
@@ -6347,15 +6350,20 @@ function createVesselScene(id: VesselSceneId, seed: number): FieldScene {
   );
 }
 
-/** A block of buildings, a bridge or a machine (model/city-scenes.ts, model/bridge-scenes.ts, model/heat-pump-scene.ts), which draws itself. */
-function createBuiltScene(id: CitySceneId | BridgeSceneId | HeatPumpSceneId, seed: number): FieldScene {
+/** A block of buildings, a bridge, a machine or sand (model/city-scenes.ts, bridge-scenes.ts, heat-pump-scene.ts, sand-scene.ts), which draws itself. */
+function createBuiltScene(
+  id: CitySceneId | BridgeSceneId | HeatPumpSceneId | SandSceneId,
+  seed: number,
+): FieldScene {
   validateSeed(seed);
   const { grid, look } =
     id === 'bridge-trucks'
       ? bridgeSceneParts(id)
       : id === 'fridge-cycle'
         ? heatPumpSceneParts(id)
-        : citySceneParts(id);
+        : id === 'sand-chains'
+          ? sandSceneParts(id)
+          : citySceneParts(id);
   const scene = sceneRecipe(
     id,
     seed,
@@ -6366,7 +6374,13 @@ function createBuiltScene(id: CitySceneId | BridgeSceneId | HeatPumpSceneId, see
     look,
   );
   // As large as the panels leave room for.
-  const zoom = { 'bridge-trucks': 1.85, 'fridge-cycle': 1.6, 'city-collapse': 1.5, 'city-ground': 1.5 }[id];
+  const zoom = {
+    'bridge-trucks': 1.85,
+    'fridge-cycle': 1.6,
+    'city-collapse': 1.5,
+    'city-ground': 1.5,
+    'sand-chains': 1.5,
+  }[id];
   return { ...scene, workspace: { ...scene.workspace, camera: { x: 0.5, y: 0.5, zoom } } };
 }
 
@@ -6613,6 +6627,7 @@ function authoredFieldScene(id: FieldSceneId, seed: number): FieldScene {
     case 'city-ground':
     case 'bridge-trucks':
     case 'fridge-cycle':
+    case 'sand-chains':
       return createBuiltScene(id, seed);
     case 'grid-lbm-stirring-rod':
       return createVesselScene(id, seed);

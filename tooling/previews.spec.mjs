@@ -89,6 +89,17 @@ const press =
 /** A click on the picture, from its left and top edge as a share of its size. */
 const click = (x, y) => (page) => page.mouse.click(size.width * x, size.height * y);
 
+/** Pulls the plate down on the sand and leaves it there. */
+const pressSand = async (page) => {
+  const { x, y, width, height } = await page.locator('[data-sand-reach]').boundingBox();
+  // The plate hangs in the middle, under the top.
+  await page.mouse.move(x + 0.5 * width, y + 0.23 * height);
+  await page.mouse.down();
+  await page.mouse.move(x + 0.5 * width, y + 0.6 * height, { steps: 20 });
+  await page.waitForTimeout(1500);
+  await page.mouse.up();
+};
+
 /** Sets off a scene that waits for a hand. */
 const starts = {
   'city-collapse': click(0.42, 0.62),
@@ -101,6 +112,7 @@ const starts = {
   'grid-growth-lightning': press('Strike'),
   'chain-reaction': press('Neutron'),
   'bridge-trucks': press('Drive'),
+  'sand-chains': pressSand,
   'liquids-oil-and-water': press('Shake'),
   'splash-dam-break': press('Let the water go'),
   'magnet-brake': press('Let go'),
@@ -134,6 +146,8 @@ const overlays = [
   '.flyby-instrument',
   '.pump',
   '.push-gauge',
+  '.sand-load',
+  '.sand-grip',
   '.scene-reading',
   '.vessel-grip',
   '.vessel-turns',
