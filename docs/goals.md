@@ -37,6 +37,8 @@ is the reference prototype for UI and render ideas; its CPU renderer is not to b
   - NabLab is a simulator wherever that is viable (user, 2026-12-27). When a simulation is too slow or too
     small, first use a better algorithm, then skip what does not matter: parts at rest sleep, coarse cells
     away from the action, fine ones where something happens. What is skipped must not change what one sees.
+  - Heavy computation runs on the graphics chip (user, 2026-12-27). The processor keeps small models and what
+    must be read or tested exactly.
   - A formula or a drawn effect takes the place of a simulation only after a trial has shown that none is
     viable, and the docs of the scene say so. Known formulas serve to check the simulation.
 - **Features:** nothing is cut artificially; remove something only where removal brings a real benefit.
