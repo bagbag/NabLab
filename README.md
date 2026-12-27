@@ -113,9 +113,10 @@ turns the piece moved last, and Add offers a Bar magnet. In the falling city a H
 and a swipe knocks out what it crosses. In Bridge and trucks it draws a beam from point to point and a click
 takes one away; Drive then sends a truck across, heavier after each that makes it. In How a heat pump works it
 turns the valve and the compressor up and down. In Lightning in the sand it pushes into the sand, pulls the
-plate and the wall, or pours. In Glass under tension a click is a hammer blow. Focus an Edit canvas to nudge
-the selection with the arrow keys or rotate an eligible single selected object or group with [ and ]. When
-canvas rotation applies, [ rotates instead of closing the panel. Each burst is one Undo step.
+plate and the wall, or pours. In Save the tower it pulls a tower, its bearings or its weight aside and lets
+go. In Glass under tension a click is a hammer blow. Focus an Edit canvas to nudge the selection with the
+arrow keys or rotate an eligible single selected object or group with [ and ]. When canvas rotation applies, [
+rotates instead of closing the panel. Each burst is one Undo step.
 
 Use **All scenes** or press **O** to browse and search the scene catalogue by picture, and open a scene, slot,
 recipe file or recipe link.
