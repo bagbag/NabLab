@@ -1461,12 +1461,13 @@ value. There is no registry, plugin or general framework.
     AB478735922007 150 °C); before that the valve holds less superheat. Seven data sheet points from −7 to 35
     °C outside and with water up to 55 °C agree; beyond them it is a guess. Frost and defrosting are left out.
   - Grid settings: `speed` (turns a second; the turbo wheel makes 105 times as many), `compressor`, `valve`
-    with `auto` (1: it keeps the gas 5 K above its boiling point), `cold` (the outside air in °C), `heats` (0
-    and 1 water for a floor or radiators, which differ only in what the card sets; 2 air), `waterIn` and
-    `waterOut`, `flow` (litres a minute, 3 to 40) with `pump` (1: the pump finds the flow for the wanted
-    outlet), and `warm` (the room's air). A hand on the valve or the pump in the picture sets `auto` or `pump`
-    to 0 in the same edit; asking for an outlet gives the pump back to itself. Water out stays at least 1 K
-    above Water in (`field-edits.ts`).
+    with `auto` (1: it keeps the gas `superheat` kelvin above its boiling point), `filling` (kg of propane,
+    0.10 to 0.70; a change goes through a bottle at the liquid's pipe, about 0.03 kg a second), `cold` (the
+    outside air in °C), `heats` (0 and 1 water for a floor or radiators, which differ only in what the card
+    sets; 2 air), `waterIn` and `waterOut`, `flow` (litres a minute, 3 to 40) with `pump` (1: the pump finds
+    the flow for the wanted outlet), and `warm` (the room's air). A hand on the valve or the pump in the
+    picture sets `auto` or `pump` to 0 in the same edit; asking for an outlet gives the pump back to itself.
+    Water out stays at least 1 K above Water in (`field-edits.ts`).
   - It opens settled, as after minutes of running with its settings, and so does Replay. While it changes, the
     heat that goes out is not what comes in: the metal and the propane keep some or give it back (`stored` in
     `model/heat-pump.ts`), which the picture says instead of a COP. The nodes publish the temperature in °C of
@@ -1474,15 +1475,17 @@ value. There is no registry, plugin or general framework.
   - Plates, sentences, mistakes, the temperature curves and the pressure diagram (Show: Pressure) come from
     the calculated state (`model/heat-pump-scene.ts`), and the sentences hold as it runs: with the compressor
     off none says that something is squeezed. What goes wrong brings a label: more than 10% liquid in what the
-    compressor draws, gas more than 15 K above its boiling point, the compressor off, a stalled turbo wheel,
-    more than 28 bar, gas too hot, and a pump that cannot bring the outlet. The stream of heat is 11 units
-    wide for a kW, in the compressor's power as well.
-  - The propane is drawn as 7200 parcels of 0.05 g (`runtime/heat-pump-flow.ts`). The model's pieces own mass
-    and heat; a parcel goes with the flow of its phase there, and boils or turns liquid as often as its piece
-    does: as a bubble at a warm place of the wall, as a drop on the cold one. They keep within a few parcels
-    of each piece's mass. The liquid's surface is a shallow layer whose level the model gives; bubbles, drops
-    and surges from the valve make waves on it that nothing else feels. `model/compressor-rooms.ts` gives what
-    moves in the compressor and where its gas is; the shader draws the metal from the same numbers.
+    compressor draws, gas more than 15 K above its boiling point, too little propane (gas reaches the valve)
+    or too much (more than 10 K subcooled), the compressor off, a stalled turbo wheel, more than 28 bar, gas
+    too hot, and a pump that cannot bring the outlet. The stream of heat is 11 units wide for a kW, in the
+    compressor's power as well.
+  - The propane is drawn as parcels of 0.05 g, 7200 at the usual filling (`runtime/heat-pump-flow.ts`). The
+    model's pieces own mass and heat; a parcel goes with the flow of its phase there, and boils or turns
+    liquid as often as its piece does: as a bubble at a warm place of the wall, as a drop on the cold one.
+    They keep within a few parcels of each piece's mass. The liquid's surface is a shallow layer whose level
+    the model gives; bubbles, drops and surges from the valve make waves on it that nothing else feels.
+    `model/compressor-rooms.ts` gives what moves in the compressor and where its gas is; the shader draws the
+    metal from the same numbers.
   - Four compressors (`compressor`, 0 to 3): a rolling piston, a piston whose dead space costs it gas as the
     pressures move apart, a scroll with a fixed built-in ratio that loses work on either side of it, and a
     turbo wheel that stalls when the pressure gets too high for its speed. The wheel is scaled from a propane

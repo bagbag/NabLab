@@ -1,6 +1,12 @@
 import { expect, test } from 'vite-plus/test';
 
-import { readHeatPump, restingHeatPump, stepHeatPump, type HeatPumpInputs } from '../model/heat-pump';
+import {
+  heatPumpMachine,
+  readHeatPump,
+  restingHeatPump,
+  stepHeatPump,
+  type HeatPumpInputs,
+} from '../model/heat-pump';
 import { createPumpFlow, levelColumns } from '../runtime/heat-pump-flow';
 
 const air = (temperature: number) => ({ temperature, flow: 1, medium: 'air' }) as const;
@@ -38,6 +44,9 @@ test('the parcels are where the model has its propane, as liquid and as gas, als
     [2, { ...usual, valve: 0.6 }],
     [15, { ...usual, valve: 0.6 }],
     [20, { ...usual, speed: 0 }],
+    // Filled to the most, and emptied.
+    [15, { ...usual, charge: heatPumpMachine.mostCharge }],
+    [20, { ...usual, charge: 0.12 }],
   ] as const) {
     machine.seconds(seconds, inputs);
     const { condenser, evaporator } = machine.read(inputs);
@@ -50,7 +59,7 @@ test('the parcels are where the model has its propane, as liquid and as gas, als
     const asGas = sum([...condenser.stock.gas, ...evaporator.stock.gas]);
     expect(Math.abs(sum(gas) / asGas - 1)).toBeLessThan(0.2);
   }
-});
+}, 30_000);
 
 test('bubbles come with the heat that boils, and none without', () => {
   const machine = run();
@@ -66,7 +75,7 @@ test('bubbles come with the heat that boils, and none without', () => {
   const still = run(off);
   still.seconds(3, off);
   expect(still.flow.census().bubbles).toBe(0);
-});
+}, 30_000);
 
 test('the liquid lies still at rest and sloshes when the valve is turned', () => {
   const still = run(off);
@@ -83,4 +92,4 @@ test('the liquid lies still at rest and sloshes when the valve is turned', () =>
   expect(sum(again.flow.levels.slice(levelColumns, levelColumns + 30))).toBeGreaterThan(
     1.3 * sum(calm.slice(0, 30)),
   );
-});
+}, 30_000);

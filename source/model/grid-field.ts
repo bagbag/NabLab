@@ -1375,6 +1375,9 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       // Share of its opening, which counts while the valve does not set itself (1).
       { key: 'valve', label: 'Valve', min: 0.02, max: 1, initial: 0.2 },
       { key: 'auto', label: 'Valve sets itself', min: 0, max: 1, initial: 1, integer: true, step: 1 },
+      // K of superheat that the valve holds while it sets itself, and kg of propane in the machine.
+      { key: 'superheat', label: 'Superheat wanted (K)', min: 0, max: 20, initial: 5 },
+      { key: 'filling', label: 'Propane (kg)', min: 0.1, max: 0.7, initial: 0.36, step: 0.01 },
       // What the warm side heats, in the order of `heated` (model/heat-pump-scene.ts): two kinds of water, or air.
       {
         key: 'heats',

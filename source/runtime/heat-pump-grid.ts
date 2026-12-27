@@ -67,6 +67,8 @@ export function createHeatPumpAdapter(context: WebGpuContext, node: GridFieldObj
       speed: pump.speed,
       valve: pump.valve,
       litres,
+      propane: pump.indoor.mass + pump.outdoor.mass,
+      filling: current.grid.params.filling,
       heats: heated[current.grid.params.heats],
       cold: inputs.outdoor.temperature,
       warm: inputs.indoor.temperature,

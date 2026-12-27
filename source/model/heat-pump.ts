@@ -140,6 +140,10 @@ export type HeatPumpInputs = Readonly<{
   speed: number;
   /** How far the valve is open, 0 to 1; without it the machine holds the superheat itself. */
   valve?: number;
+  /** Kelvin of superheat that the automatic valve holds, else `superheat` of the machine. */
+  superheat?: number;
+  /** kg of propane that it is filled with, else `charge` of the machine. */
+  charge?: number;
 }>;
 export type CoilState = {
   pressure: number;
@@ -172,8 +176,13 @@ export const heatPumpMachine = {
   volume: 1.5e-3,
   /** Of the pipes from each coil to the compressor and to the valve. */
   pipes: { compressor: 1e-4, valve: 4e-5 },
-  /** In both coils together. */
+  /**
+   * kg of propane in both coils together, the most that goes in, and how many a second a bottle at the pipe before the
+   * valve gives or takes.
+   */
   charge: 0.36,
+  mostCharge: 0.7,
+  filling: 0.034,
   /** Swept by a turn of the compressor. */
   stroke: 24e-6,
   maxSpeed: 90,
@@ -237,7 +246,7 @@ const volumes = [
 const wholeVolume = volumes.reduce((sum, volume) => sum + volume);
 
 /** After a long rest: the pressures even, the liquid gathered in the colder coil. */
-export function restingHeatPump(outdoor: number, indoor: number): HeatPump {
+export function restingHeatPump(outdoor: number, indoor: number, charge: number = machine.charge): HeatPump {
   const s = boilingPoint(Math.min(outdoor, indoor));
   const warm = 1.02 * s.vapour;
   const coil = (temperature: number, mass: number, enthalpy: number): CoilState => ({
@@ -251,13 +260,13 @@ export function restingHeatPump(outdoor: number, indoor: number): HeatPump {
     level: Array.from({ length: volumes.length + 1 }, () => 0),
   });
   const gas = propaneAt(s.pressure, warm).density * wholeVolume;
-  const volume = wholeVolume / (machine.charge - gas);
+  const volume = wholeVolume / (charge - gas);
   const vapour = (volume - 1 / s.liquidDensity) / (1 / s.vapourDensity - 1 / s.liquidDensity);
   const wet = s.liquid + vapour * (s.vapour - s.liquid);
   const cold = outdoor <= indoor;
   return {
-    outdoor: cold ? coil(outdoor, machine.charge - gas, wet) : coil(outdoor, gas, warm),
-    indoor: cold ? coil(indoor, gas, warm) : coil(indoor, machine.charge - gas, wet),
+    outdoor: cold ? coil(outdoor, charge - gas, wet) : coil(outdoor, gas, warm),
+    indoor: cold ? coil(indoor, gas, warm) : coil(indoor, charge - gas, wet),
     speed: 0,
     valve: 0.3,
     wheel: { flow: 0, stalled: false },
@@ -563,9 +572,13 @@ export function stepHeatPump(pump: HeatPump, inputs: HeatPumpInputs, seconds: nu
     const superheat = suction.temperature - boilingAt(cold.pressure).temperature;
     const drawn =
       (squeezed * Math.min(suction.density, boilingAt(cold.pressure).vapourDensity)) / suction.density;
-    const aim = machine.superheat * clamp(1 - (0.8 * (gas - wetter)) / (slower - wetter), 0.2, 1);
+    const aim =
+      (inputs.superheat ?? machine.superheat) * clamp(1 - (0.8 * (gas - wetter)) / (slower - wetter), 0.2, 1);
+    // Asked for less than 1 K its sensor cannot tell wet gas from dry any more, and it lets too much through.
+    const blind = 4 * clamp(1 - aim, 0, 1);
     const balanced = through > 0 ? (pump.valve * drawn) / through : 1;
-    const held = inputs.speed > 0 ? balanced * (1 + 0.04 * clamp(superheat - aim, -5, 5)) : pump.valve;
+    const held =
+      inputs.speed > 0 ? balanced * (1 + 0.04 * clamp(superheat - aim + blind, -5, 5)) : pump.valve;
     // A stalled wheel draws next to nothing: closed behind it, the valve would run the cold coil dry, and it could not
     // start again.
     const wanted = inputs.valve ?? (turbo && pump.wheel.stalled ? Math.max(held, 0.02) : held);
@@ -574,7 +587,10 @@ export function stepHeatPump(pump: HeatPump, inputs: HeatPumpInputs, seconds: nu
       ? [inputs.indoor, inputs.outdoor]
       : [inputs.outdoor, inputs.indoor];
     const pressed = suction.enthalpy + work;
-    stepCoil(hot, hotSide, squeezed, pressed, -through, inlet, dt);
+    // The bottle gives and takes liquid like that before the valve.
+    const lacks = (inputs.charge ?? machine.charge) - hot.mass - cold.mass,
+      fed = clamp(lacks / dt, -machine.filling, machine.filling);
+    stepCoil(hot, hotSide, squeezed, pressed, fed - through, inlet, dt);
     stepCoil(cold, coldSide, -squeezed, suction.enthalpy, through, inlet, dt);
   }
 }

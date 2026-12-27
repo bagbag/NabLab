@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef } from 'preact/hooks';
 
 import type { FieldObjectDefinition, GridFieldObject } from '../model/field-document';
 import type { FieldEditOperation } from '../model/field-edits';
-import { boilingPoint } from '../model/heat-pump';
+import { boilingPoint, heatPumpMachine } from '../model/heat-pump';
 import {
   coilCurve,
   cutaway,
@@ -33,7 +33,11 @@ export const shownCircuit = (object: FieldObjectDefinition | undefined): GridFie
     ? object
     : undefined;
 
-const { coil, warm, cold, valve, compressor, water, casing, width, height } = cutaway,
+const { coil, warm, cold, valve, compressor, water, casing, bottle, width, height } = cutaway,
+  // A full bottle holds a little more than fits into the machine.
+  { mostCharge } = heatPumpMachine,
+  bottleHolds = mostCharge + 0.05,
+  leastCharge = 0.1,
   mostTurns = 90,
   leastOpen = 0.02,
   middleX = (coil.left + coil.right) / 2,
@@ -258,9 +262,9 @@ export function HeatPumpInstrument({
 }) {
   const owner = useRef({}).current;
   useEffect(() => () => controller.endPropertyGesture(owner), [controller, owner]);
-  const pointed = useSignal<PumpPart | 'pump' | undefined>(undefined),
+  const pointed = useSignal<PumpPart | 'pump' | 'bottle' | undefined>(undefined),
     held = useRef<{ y: number; from: number } | undefined>(undefined);
-  const { reading, speed, mistake, drop, heats } = state,
+  const { reading, speed, mistake, drop, heats, propane, filling } = state,
     { params } = grid.grid,
     { condenser, evaporator, suction, discharge, beforeValve } = reading,
     size = grid.frame.size * view.pixelsPerWorld,
@@ -286,7 +290,7 @@ export function HeatPumpInstrument({
   });
   /** Up is more. `now` is where the drag starts and `change` takes how far it went, in the machine's units. */
   const grip = (
-    what: PumpPart | 'pump',
+    what: PumpPart | 'pump' | 'bottle',
     label: string,
     now: number,
     change: (from: number, up: number) => void,
@@ -320,7 +324,7 @@ export function HeatPumpInstrument({
       controller.endPropertyGesture(owner);
     },
   });
-  const lit = (what: PumpPart | 'pump') => part === what || undefined;
+  const lit = (what: PumpPart | 'pump' | 'bottle') => part === what || undefined;
   const point = (what: PumpPart) => ({
     'data-lit': lit(what),
     onPointerEnter: () => (pointed.value = what),
@@ -347,6 +351,8 @@ export function HeatPumpInstrument({
     };
     return { at, whole: `M ${at(0)} A ${arcRadius} ${arcRadius} 0 0 1 ${at(1)}` };
   }, []);
+  const flows = Math.abs(filling - propane) < 0.005 ? undefined : filling > propane ? 'in' : 'out',
+    inBottle = ((bottle.high - 12) * Math.max(0, bottleHolds - propane)) / bottleHolds;
   const turning = Math.max(0, Math.min(1, speed / mostTurns)),
     [thumbX, thumbY] = arc.at(turning).split(' ');
   const plates = pumpPlates(state),
@@ -367,6 +373,25 @@ export function HeatPumpInstrument({
         by itself
       </button>
     );
+  /** Changes the superheat that the valve holds. */
+  const holdsTitle = 'So many degrees above its boiling point the valve lets the gas leave the cold coil';
+  const warmer = (by: number, sign: string) => {
+    const next = Math.max(0, Math.min(20, Math.round(params.superheat) + by));
+    return (
+      <button
+        type='button'
+        aria-label={by > 0 ? 'More superheat' : 'Less superheat'}
+        disabled={!hand || next === params.superheat}
+        onClick={() => {
+          controller.beginPropertyGesture('pump-superheat', 'Superheat', owner);
+          ask([set('superheat', next)], 'superheat');
+          controller.endPropertyGesture(owner);
+        }}
+      >
+        {sign}
+      </button>
+    );
+  };
   return (
     <div
       class='pump'
@@ -404,6 +429,31 @@ export function HeatPumpInstrument({
           r={compressor.scale * compressor.housing + 4}
         />
         <path class='pump-arc' d={arc.whole} />
+        <g class='pump-bottle' data-lit={lit('bottle')} data-flows={flows}>
+          <path
+            class='pump-hose'
+            d={`M ${bottle.x} ${bottle.y - bottle.high - 8} V ${bottle.port} H ${valve.x + 22}`}
+          />
+          <rect
+            x={bottle.x - bottle.half}
+            y={bottle.y - bottle.high}
+            width={2 * bottle.half}
+            height={bottle.high}
+            rx={11}
+          />
+          <rect
+            class='pump-content'
+            x={bottle.x - bottle.half + 4}
+            y={bottle.y - 4 - inBottle}
+            width={2 * bottle.half - 8}
+            height={inBottle}
+            rx={4}
+          />
+          <rect x={bottle.x - 6} y={bottle.y - bottle.high - 10} width={12} height={11} rx={2} />
+          <text x={bottle.x} y={bottle.y + 18} text-anchor='middle' data-pump-propane>
+            {propane.toFixed(2)} kg
+          </text>
+        </g>
         {turning > 0.004 && (
           <path
             class='pump-arc'
@@ -436,6 +486,11 @@ export function HeatPumpInstrument({
           wrong={wrong?.[0] === of}
         >
           {of === 'valve' && itself('auto', 'Valve sets itself')}
+          {of === 'valve' && params.auto > 0 && (
+            <span class='pump-holds' title={holdsTitle}>
+              {warmer(-1, '−')} {Math.round(params.superheat)} K {warmer(1, '+')}
+            </span>
+          )}
           {of === 'pump' && itself('pump', 'Pump sets itself')}
         </Plate>
       ))}
@@ -495,6 +550,42 @@ export function HeatPumpInstrument({
               <line class='pump-reach' {...way(from, to)} />
             </g>
           ))}
+          {/* What lies beside the dome: the liquid colder than its boiling point, the gas warmer. */}
+          {(
+            [
+              [
+                'subcooled',
+                reading.subcooling,
+                beforeValve,
+                boilingPoint(condenser.boiling).liquid,
+                condenser,
+              ],
+              [
+                'superheated',
+                reading.superheat,
+                suction,
+                boilingPoint(evaporator.boiling).vapour,
+                evaporator,
+              ],
+            ] as const
+          ).map(([what, kelvin, end, edge, { pressure: bar }]) => {
+            const [a, b] = [dot(end, bar), dot(edge, bar)],
+              liquid = what === 'subcooled';
+            return (
+              kelvin > 0.5 && (
+                <g key={what} class='pump-beside'>
+                  <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} />
+                  <text
+                    x={liquid ? b.x - 4 : a.x + 4}
+                    y={liquid ? a.y - 10 : a.y + 22}
+                    text-anchor={liquid ? 'end' : 'start'}
+                  >
+                    {what} {Math.round(kelvin)} K
+                  </text>
+                </g>
+              )
+            );
+          })}
           <circle class='pump-dot' r={6} transform={`translate(${drawn.x} ${drawn.y})`} />
         </svg>
       ) : small ? (
@@ -510,7 +601,15 @@ export function HeatPumpInstrument({
         data-wrong={!!wrong || undefined}
         style={{ '--x': middleX, '--y': casing.ground + 2 }}
       >
-        {wrong ? wrong[1] : part === 'pump' ? pumpSentence : partSentence(part, state)}
+        {wrong
+          ? wrong[1]
+          : part === 'pump'
+            ? pumpSentence
+            : part === 'bottle' || flows
+              ? flows
+                ? `Propane goes ${flows} through the bottle’s hose.`
+                : 'The right filling leaves the liquid a little colder than its boiling point.'
+              : partSentence(part, state)}
       </p>
       <p class='pump-note' style={{ '--x': middleX, '--y': casing.ground + 28 }}>
         One channel drawn large: a real heat exchanger is a stack of thin{' '}
@@ -551,6 +650,29 @@ export function HeatPumpInstrument({
               ask(
                 [set('speed', Math.round(Math.max(0, Math.min(mostTurns, from + (up * mostTurns) / 200))))],
                 'speed',
+              ),
+            )}
+          />
+          <div
+            class='pump-grip'
+            title='Drag up for more propane, down for less'
+            data-pump-grip='bottle'
+            style={{
+              '--x': bottle.x - 22,
+              '--y': bottle.y - bottle.high - 12,
+              '--w': 44,
+              '--h': bottle.high + 34,
+            }}
+            {...grip('bottle', 'Propane', params.filling, (from, up) =>
+              ask(
+                [
+                  set(
+                    'filling',
+                    Math.round(100 * Math.max(leastCharge, Math.min(mostCharge, from + (0.6 * up) / 200))) /
+                      100,
+                  ),
+                ],
+                'filling',
               ),
             )}
           />

@@ -7,7 +7,7 @@ import { cutaway, type PumpPart } from '../model/heat-pump-scene';
  * the flow of its phase there, takes the room that its density needs, and boils or turns liquid when its cell does.
  */
 const parcelMass = 5e-5;
-const parcels = Math.round(heatPumpMachine.charge / parcelMass);
+const parcels = Math.round(heatPumpMachine.mostCharge / parcelMass);
 /** The gas that a turn of the compressor draws, as this many specks. */
 const chamberSpecks = 110;
 /** What is drawn: eight floats a grain. */
@@ -17,13 +17,14 @@ export const mostGrains = parcels;
 const grainsOfGas = 3,
   liquidShown = 48;
 export const grainKinds = { gas: 0, bubble: 1, droplet: 2, liquid: 3, speck: 4 } as const;
-/** As a grain, or `inside` another bubble or drop that took it in, or `held` in the compressor. */
+/** As a grain, or `inside` another bubble or drop that took it in, `held` in the compressor or not in the machine. */
 const liquid = 0,
   gas = 1,
   bubble = 2,
   drop = 3,
   inside = 4,
-  held = 5;
+  held = 5,
+  bottled = 6;
 
 const { coil, warm, cold, valve, compressor, pipe } = cutaway;
 const { cells } = heatPumpMachine;
@@ -190,9 +191,7 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
         }
       }
     });
-    while (next < parcels) {
-      put(next++, 0, liquid, all - 2 + random(), reading.condenser.stock.temperature[all - 2]);
-    }
+    kind.fill(bottled, next);
     // The one to follow starts where it goes to the valve.
     put(0, 0, liquid, all - 1.2, reading.condenser.stock.temperature[all - 1]);
   };
@@ -385,13 +384,35 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
     vy[i] = 0;
   }
 
+  /** Where the machine is filled or emptied, before the valve, parcels come in or go. */
+  function fill(now: HeatPumpReading) {
+    const { stock } = now.condenser,
+      mass = coils(now).reduce((sum, { stock: { liquid: wet, gas: dry } }) => {
+        return sum + wet.reduce((all, kg) => all + kg, 0) + dry.reduce((all, kg) => all + kg, 0);
+      }, 0);
+    let lacks = mass / parcelMass;
+    for (let i = 0; i < parcels; i++) {
+      lacks -= +(kind[i] !== bottled);
+    }
+    for (let i = 1; i < parcels && Math.abs(lacks) > 2; i++) {
+      if (lacks > 0 && kind[i] === bottled) {
+        put(i, 0, liquid, all - 1 + 0.3 * random(), stock.temperature[all - 1]);
+        lacks--;
+      } else if (lacks < 0 && kind[i] === liquid && !side[i] && place[i] > all - 2) {
+        kind[i] = bottled;
+        lacks++;
+      }
+    }
+  }
+
   function move(now: HeatPumpReading, speed: number, seconds: number) {
+    fill(now);
     const both = coils(now);
     counted[0].fill(0);
     counted[1].fill(0);
     for (let i = 0; i < parcels; i++) {
       const what = kind[i];
-      if (what !== held) {
+      if (what !== held && what !== bottled) {
         const k = side[i] * all + Math.max(0, Math.min(all - 1, Math.floor(place[i])));
         counted[what === liquid || what === drop || (what === inside && kind[into[i]] === drop) ? 0 : 1][k]++;
       }
@@ -430,15 +451,15 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
       breath = Math.sqrt(seconds);
     for (let n = 0; n < parcels; n++) {
       const i = (first + n) % parcels;
-      if (kind[i] === held) {
+      if (kind[i] === held || kind[i] === bottled) {
         continue;
       }
       age[i] += seconds;
       if (kind[i] === inside) {
         const host = into[i];
-        if (kind[host] === gas || kind[host] === liquid) {
+        if (kind[host] === gas || kind[host] === liquid || kind[host] === bottled) {
           // Its bubble has burst, or its drop has run into the liquid.
-          kind[i] = kind[host];
+          kind[i] = kind[host] === gas ? gas : liquid;
           height[i] = height[host];
           age[i] = 0;
         }
@@ -635,7 +656,7 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
     );
     for (let i = 0; i < parcels; i++) {
       const what = kind[i];
-      if (what === inside || what === held) {
+      if (what === inside || what === held || what === bottled) {
         continue;
       }
       const which = side[i],

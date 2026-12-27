@@ -28,7 +28,7 @@ export const heatPumpSceneCatalogue = [
     name: 'How a heat pump works',
     group: 'Machines',
     description:
-      'Heat never goes from cold to warm by itself. A heat pump carries it there with propane, whose boiling point follows its pressure: at low pressure the cold air outside boils it, at high pressure the water for the house turns it liquid again. A fridge and an air conditioner are the same machine. All of it is calculated, for a machine of the size of a small house’s: the propane goes round as 7200 parcels of equal mass, which boil and turn liquid where heat passes. One channel of each heat exchanger is drawn, and much larger than it is: real ones are stacks of thin plates and long thin pipes. The liquid is drawn higher, the compressor at least 80 times slower, and the marked parcel takes its time around it. The best possible COP is that of a perfect machine between the outside air and the water that leaves. The model agrees with real machines from −7 to 35 °C outside and with water up to 55 °C; beyond that it is a guess. Frost is left out: below about 5 °C outside a real one ices up and has to thaw itself now and then.',
+      'Heat never goes from cold to warm by itself. A heat pump carries it there with propane, whose boiling point follows its pressure: at low pressure the cold air outside boils it, at high pressure the water for the house turns it liquid again. A fridge and an air conditioner are the same machine. All of it is calculated, for a machine of the size of a small house’s: the propane goes round as thousands of parcels of 0.05 g, which boil and turn liquid where heat passes. A valve in good order leaves the gas a few degrees above its boiling point, and the right filling leaves the liquid a few degrees below it: superheated and subcooled. Filling or emptying the machine takes about ten seconds here, a real one takes minutes. One channel of each heat exchanger is drawn, and much larger than it is: real ones are stacks of thin plates and long thin pipes. The liquid is drawn higher, the compressor at least 80 times slower, and the marked parcel takes its time around it. The best possible COP is that of a perfect machine between the outside air and the water that leaves. The model agrees with real machines from −7 to 35 °C outside and with water up to 55 °C; beyond that it is a guess. Frost is left out: below about 5 °C outside a real one ices up and has to thaw itself now and then.',
     tryThis: 'Make the water hotter: the same electricity brings less heat.',
     play: {
       choices: [
@@ -48,6 +48,16 @@ export const heatPumpSceneCatalogue = [
               tryThis: 'Hotter water, less heat for the same electricity.',
             },
             { label: 'Air', value: 2, tryThis: 'Make the room warmer, or the outside colder.' },
+          ],
+        },
+        {
+          label: 'Propane',
+          role: '@grid.params.filling',
+          list: 'tight',
+          options: [
+            { label: 'Too little', value: 0.12 },
+            { label: 'Right', value: 0.36 },
+            { label: 'Too much', value: 0.7 },
           ],
         },
       ],
@@ -95,6 +105,8 @@ export const cutaway = {
   /** The water's channel round the warm one: how far from its middle it and its shell reach, and its pipes. */
   water: { half: 82, shell: 93, pipe: 15, y: 68, in: 414, out: 1334, pump: 310 },
   fans: [544, 874, 1204],
+  /** Its middle and its foot. Its hose goes to the liquid's pipe at `port`. */
+  bottle: { x: 336, y: 392, half: 16, high: 92, port: 284 },
   valve: { x: 274, y: 480, scale: 0.7 },
   /**
    * Its own measures are in units of its own, `scale` of the machine's. Its pipes run at `pipe`, through the ends of
@@ -125,6 +137,8 @@ export const circuitInputs = (params: CircuitParams, litres: number): HeatPumpIn
   heating: true,
   compressor: compressorKinds[params.compressor],
   speed: params.speed,
+  superheat: params.superheat,
+  charge: params.filling,
   ...(params.auto === 0 && { valve: params.valve }),
 });
 export function runCircuit(circuit: Circuit, params: CircuitParams, seconds: number) {
@@ -147,7 +161,10 @@ export function runCircuit(circuit: Circuit, params: CircuitParams, seconds: num
 /** The machine as it stands after minutes with these settings. */
 export function settledCircuit(params: CircuitParams): Circuit {
   const warm = heats(params) === 'air' ? params.warm : params.waterIn,
-    circuit = { pump: restingHeatPump(params.cold, warm), litres: params.pump ? 15 : params.flow };
+    circuit = {
+      pump: restingHeatPump(params.cold, warm, params.filling),
+      litres: params.pump ? 15 : params.flow,
+    };
   runCircuit(circuit, params, 200);
   return circuit;
 }
@@ -200,7 +217,9 @@ export const pumpParts = ['valve', 'evaporator', 'compressor', 'condenser'] as c
 export type PumpPart = (typeof pumpParts)[number];
 export type PumpMistake =
   | 'liquid'
+  | 'little'
   | 'starved'
+  | 'much'
   | 'stalled'
   | 'off'
   | 'even'
@@ -215,6 +234,9 @@ export type PumpState = Readonly<{
   speed: number;
   valve: number;
   litres: number;
+  /** kg of propane in the machine, and as asked for. */
+  propane: number;
+  filling: number;
   heats: Heated;
   /** °C of the air outside, and of the water or the air that comes in at the warm side. */
   cold: number;
@@ -232,7 +254,7 @@ export function behindValve({ flash, evaporator, valveFlow }: HeatPumpReading) {
 /** What went wrong, if anything did. One that shows already stays a little longer, so that it does not flicker. */
 export function pumpMistake(
   reading: HeatPumpReading,
-  { pump: { speed }, litres }: Circuit,
+  { pump: { speed, indoor, outdoor }, litres }: Circuit,
   params: CircuitParams,
   before: PumpMistake | undefined,
 ): PumpMistake | undefined {
@@ -248,26 +270,36 @@ export function pumpMistake(
   ) {
     return 'stalled';
   }
-  const slowed = speed < params.speed - 2,
+  const propane = indoor.mass + outdoor.mass,
+    slowed = speed < params.speed - 2,
     // How far the water is from what the pump looks for.
     amiss = params.pump && heats(params) !== 'air' ? reading.leaving.indoor - params.waterOut : 0;
   return past('liquid', reading.liquidDrawn, 0.1, 0.04)
     ? 'liquid'
-    : past('starved', reading.superheat, 15, 11)
-      ? 'starved'
-      : past('limit', reading.condenser.pressure, 28, 27.5)
-        ? 'limit'
-        : slowed && past('hot', reading.discharge.temperature, 131, 129)
-          ? 'hot'
-          : litres < pumpRange[0] + 0.1 && past('slowest', -amiss, 0.6, 0.4)
-            ? 'slowest'
-            : litres > pumpRange[1] - 0.3 && past('fastest', amiss, 0.6, 0.4)
-              ? 'fastest'
-              : undefined;
+    : propane < 0.3 && past('little', reading.condenser.pipes.valve.vapour, 0.03, 0.01)
+      ? 'little'
+      : past('starved', reading.superheat, 15, 11)
+        ? 'starved'
+        : propane > 0.45 && past('much', reading.subcooling, 10, 8)
+          ? 'much'
+          : past('limit', reading.condenser.pressure, 28, 27.5)
+            ? 'limit'
+            : slowed && past('hot', reading.discharge.temperature, 131, 129)
+              ? 'hot'
+              : litres < pumpRange[0] + 0.1 && past('slowest', -amiss, 0.6, 0.4)
+                ? 'slowest'
+                : litres > pumpRange[1] - 0.3 && past('fastest', amiss, 0.6, 0.4)
+                  ? 'fastest'
+                  : undefined;
 }
 export const mistakeTexts: Readonly<Record<PumpMistake, readonly [part: PumpPart | 'pump', text: string]>> = {
   liquid: ['compressor', 'Liquid in the compressor: it cannot be squeezed.'],
-  starved: ['evaporator', 'Starved: too little comes through the valve to boil.'],
+  little: ['valve', 'Too little propane: gas bubbles reach the valve, and the cold coil runs short.'],
+  starved: [
+    'evaporator',
+    'Starved: too little comes through the valve, and much of the coil only warms gas.',
+  ],
+  much: ['condenser', 'Too much propane: liquid takes the room to turn liquid in, and the pressure climbs.'],
   stalled: ['compressor', 'Stalled: the wheel is too slow for this pressure.'],
   off: ['compressor', 'Switched off: the pressures even out.'],
   even: ['compressor', 'Same pressure, same boiling point: no heat climbs.'],

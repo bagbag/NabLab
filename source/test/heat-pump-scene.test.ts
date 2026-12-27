@@ -1,4 +1,4 @@
-import { expect, test } from 'vite-plus/test';
+import { expect, test, vi } from 'vite-plus/test';
 
 import { sceneGrids, type GridFieldObject } from '../model/field-document';
 import { applyFieldEdits } from '../model/field-edits';
@@ -162,7 +162,62 @@ test('each way to run it wrong brings its label, and setting it right takes the 
   machine.set({});
   machine.seconds(90);
   expect(shown()).toBeUndefined();
+}, 90_000);
+
+const stood = (params: Readonly<Record<string, number>>) => {
+  const all = changed(params),
+    settled = settledCircuit(all),
+    reading = readHeatPump(settled.pump, circuitInputs(all, settled.litres));
+  return { reading, wrong: pumpMistake(reading, settled, all, undefined) };
+};
+
+test('the right filling is best, and more of it subcools more', () => {
+  const [little, right, much] = [0.12, 0.36, 0.7].map((filling) => stood({ filling }));
+  expect([little.wrong, right.wrong, much.wrong]).toEqual(['little', undefined, 'much']);
+  expect(right.reading.efficiency).toBeGreaterThan(1.15 * little.reading.efficiency);
+  expect(right.reading.efficiency).toBeGreaterThan(1.15 * much.reading.efficiency);
+  expect(little.reading.subcooling).toBeLessThan(1);
+  expect(right.reading.subcooling).toBeGreaterThan(4);
+  expect(much.reading.subcooling).toBeGreaterThan(right.reading.subcooling + 10);
+  expect(much.reading.condenser.pressure).toBeGreaterThan(right.reading.condenser.pressure + 3);
 }, 30_000);
+
+test('the valve holds the superheat that is asked for, which costs heat, and without any liquid gets through', () => {
+  const [none, usual, more, most] = [0, 5, 10, 20].map((superheat) => stood({ superheat }));
+  expect(none.wrong).toBe('liquid');
+  expect(most.wrong).toBe('starved');
+  expect(more.reading.superheat).toBeCloseTo(10, 0);
+  expect(usual.reading.efficiency).toBeGreaterThan(more.reading.efficiency);
+  expect(more.reading.efficiency).toBeGreaterThan(most.reading.efficiency);
+}, 30_000);
+
+test.each([
+  ['floor', {}],
+  ['radiator, up to the pressure limit', { heats: 1, waterIn: 47, waterOut: 55 }],
+  ['turbo wheel, up to a stall', { compressor: 3 }],
+])(
+  'filled or emptied as it runs it comes back to the same: %s',
+  (_, params) => {
+    const machine = run();
+    machine.set(params);
+    machine.seconds(60);
+    const { efficiency } = machine.state().reading;
+    for (const filling of [0.12, 0.7]) {
+      machine.set({ ...params, filling });
+      machine.seconds(4);
+      // It takes its time.
+      expect(Math.abs(machine.state().propane - filling)).toBeGreaterThan(0.05);
+      machine.seconds(60);
+      expect(machine.state().propane).toBeCloseTo(filling, 4);
+      expect(machine.state().mistake).toBeDefined();
+      machine.set(params);
+      machine.seconds(80);
+      expect(machine.state().mistake).toBeUndefined();
+      expect(machine.state().reading.efficiency).toBeCloseTo(efficiency, 1);
+    }
+  },
+  60_000,
+);
 
 const view = scene.workspace.viewState.views[0],
   { choices, sliders } = heatPumpSceneCatalogue[0].play;
@@ -215,6 +270,9 @@ test('asking for an outlet gives the pump back to itself after a hand was on it'
 });
 
 test('the marked drop goes round through all four parts, and stops with the machine', () => {
+  // The same numbers every time.
+  let next = 1;
+  vi.spyOn(Math, 'random').mockImplementation(() => (next = (next * 16807) % 2147483647) / 2147483647);
   const machine = run(),
     parts: string[] = [];
   // A round takes about half a minute, most of it as liquid in the warm coil.
@@ -234,4 +292,5 @@ test('the marked drop goes round through all four parts, and stops with the mach
   const { x, y } = machine.state().drop;
   machine.seconds(2);
   expect(Math.hypot(machine.state().drop.x - x, machine.state().drop.y - y)).toBeLessThan(2);
+  vi.restoreAllMocks();
 }, 30_000);

@@ -155,14 +155,15 @@ export function SceneCard({
       )
       .find(({ tryThis }) => tryThis)?.tryThis ?? scene.tryThis;
   const choice = (item: SceneChoice) => {
-    const resolved = resolveChoice(item, document, view);
+    const resolved = resolveChoice(item, document, view),
+      list = item.list === true || (item.list === 'tight' && tight) || undefined;
     return (
       resolved && (
         <div class='scene-card-choice' key={item.label}>
-          {!item.list && <span>{item.label}</span>}
+          {!list && <span>{item.label}</span>}
           <PresetChoices
             label={item.label}
-            list={item.list}
+            list={list}
             choices={
               item.role === undefined
                 ? item.options.map(({ label, of }) => ({ label, value: of }))

@@ -97,8 +97,8 @@ type SceneChoiceValue = Readonly<{
 export type SceneChoice = Readonly<{
   label: string;
   replay?: true;
-  /** A list that opens, where the options are too many for a row or two of buttons. */
-  list?: true;
+  /** A list that opens, where the options are too many for a row or two of buttons, or only where the card is too tall. */
+  list?: true | 'tight';
   /** The card offers it only while this setting has this value. */
   when?: Readonly<{ role: GridRole; value: number }>;
 }> &

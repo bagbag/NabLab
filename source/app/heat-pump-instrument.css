@@ -160,6 +160,76 @@
   white-space: normal;
 }
 
+/* The valve's setting: how much superheat it holds. */
+.main-explorer .pump-plate .pump-holds {
+  margin-top: calc(3 * var(--u));
+  font-size: max(11px, calc(13 * var(--u)));
+  white-space: nowrap;
+}
+
+.main-explorer .pump-plate .pump-holds button {
+  min-width: 1.7em;
+  margin: 0;
+  padding: 0;
+}
+
+.main-explorer .pump-bottle rect {
+  fill: #35505f;
+  stroke: #a9bfca;
+  stroke-width: 2;
+}
+
+.main-explorer .pump-bottle[data-lit] rect {
+  stroke: #ffecbe;
+}
+
+.main-explorer .pump-bottle rect.pump-content {
+  fill: #f0a04b;
+  stroke: none;
+}
+
+.main-explorer .pump-hose {
+  fill: none;
+  stroke: #a9bfca;
+  stroke-width: 5;
+  stroke-linejoin: round;
+}
+
+.main-explorer .pump-bottle[data-flows] .pump-hose {
+  stroke: #f0a04b;
+  stroke-dasharray: 9 5;
+  animation: pump-hose 0.4s linear infinite;
+}
+
+.main-explorer .pump-bottle[data-flows='out'] .pump-hose {
+  animation-direction: reverse;
+}
+
+@keyframes pump-hose {
+  to {
+    stroke-dashoffset: -14;
+  }
+}
+
+.main-explorer .pump-bottle text {
+  fill: #fff;
+  font-size: 15px;
+  font-weight: 600;
+  paint-order: stroke;
+  stroke: rgb(16 28 36 / 80%);
+  stroke-width: 4px;
+}
+
+.main-explorer .pump-diagram .pump-beside line {
+  stroke: #fff;
+  stroke-width: 5;
+  stroke-linecap: round;
+}
+
+.main-explorer .pump-diagram .pump-beside text {
+  fill: #fff;
+}
+
 .main-explorer .pump-heat {
   color: #ffc2de;
   font-size: max(12px, calc(17 * var(--u)));
