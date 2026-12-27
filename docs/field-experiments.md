@@ -1007,6 +1007,10 @@ value. There is no registry, plugin or general framework.
     ground join into a Mach stem, which is named at its foot while it stands clear (`runtime/mach-stem.ts`). A
     chart follows the pressure at the house (`runtime/push-gauge.ts`). The Schlieren, Mach and Pressure
     buttons draw those outputs.
+    Each charge is heard at the house when its front gets there (`runtime/blast-charges.ts`, which foretells
+    the time from a fit to the running scene, since a sound takes a second to work out; its front alone comes
+    in a quarter of that). `model/blast-sound.ts` makes it and `model/surroundings.ts` what trees and hills
+    throw back. The wall delays it but does not yet dull it.
   - Tests: `gas-blast-wave.test.ts`: the Mach stem, the front's radius against the point explosion solution,
     and charges set off through each other. `source/test/browser/grid-gas-dynamics.test.ts`: Sod at 400 cells
     against the exact Riemann solution (normalized L1 error, sum |ρ − ρ_exact| over sum ρ_exact at t = 0.2),

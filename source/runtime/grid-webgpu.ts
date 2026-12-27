@@ -21,6 +21,7 @@ import {
   type GridEdges,
   type GridSolver,
 } from '../model/grid-field';
+import { withCharges, type Charge } from './blast-charges';
 import { createBridgeAdapter, type BridgePicture } from './bridge-grid';
 import { createChainReaction, type ChainReaction, type ChainSettings } from './chain-reaction';
 import { cityKernelsOf, createCityAdapter, type CityPicture } from './city-grid';
@@ -409,6 +410,8 @@ export type GridAdapter = {
   readonly since: number;
   /** The strikes of a valley under thunderclouds. */
   readonly storm?: StormPicture;
+  /** The charges that went off lately in a gas that has them. */
+  readonly charges?: readonly Charge[];
   /** The speed the state has been brought to, for a solver that does so. */
   readonly cruise: number | undefined;
   /** The sheet of nuclei, for a solver that runs one. */
@@ -2847,5 +2850,9 @@ export async function createGridAdapter(
       });
     },
   };
-  return node.grid.solver === 'sound' ? withStorm(adapter) : adapter;
+  return node.grid.solver === 'sound'
+    ? withStorm(adapter)
+    : node.appearance === 'blast-field'
+      ? withCharges(adapter, node.frame)
+      : adapter;
 }

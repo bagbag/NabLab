@@ -1,3 +1,4 @@
+import { blastSound } from '../model/blast-sound';
 import { boomSound } from '../model/boom-sound';
 import { quietNight } from '../model/outdoors';
 import { heardThunder, rolling, soundRate, thunder } from '../model/thunder';
@@ -11,6 +12,9 @@ function answer(ears: SoundAnswer['ears'], whole: boolean) {
 self.onmessage = ({ data: { of, soon } }: MessageEvent<SoundJob>) => {
   if (of.kind === 'night') {
     answer(quietNight(soundRate), true);
+  } else if (of.kind === 'blast') {
+    // One close by is heard before its echoes are worked out.
+    answer(blastSound(of.blast, soundRate, soon), !soon);
   } else if (of.kind === 'boom') {
     answer(boomSound(of.boom, soundRate), true);
   } else {

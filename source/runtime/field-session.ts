@@ -111,6 +111,7 @@ import {
   valleyPlaces,
 } from './air-pictures';
 import { beachDepthSites } from './beach-depth';
+import { createBlastListener } from './blast-charges';
 import { createBoomGauge, type BoomReading } from './boom-gauge';
 import type { BridgeCrossing } from './bridge-grid';
 import type { ChainReadout } from './chain-reaction';
@@ -3311,6 +3312,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     return thunderPicture(grid, storm ?? { strikes: [], since: 0 }, listenerPlace(mountains, listener));
   };
   let boomGauge: ReturnType<typeof createBoomGauge> | undefined;
+  const blastSounds = createBlastListener();
   let pushGauge: ReturnType<typeof createPushGauge> | undefined,
     thunderGauge: ReturnType<typeof createPushGauge> | undefined,
     stemFinder: ReturnType<typeof createMachStemFinder> | undefined,
@@ -3642,6 +3644,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             : undefined;
         const { air } = plan.request;
         let push: PushTrace | undefined, stem: MachStem | undefined, heard: ThunderTrace | undefined;
+        const charges = grid && air?.kind === 'blast' ? grids.get(grid.id)?.charges : undefined;
         const storm = grid && air?.kind === 'thunder' ? grids.get(grid.id)?.storm : undefined;
         if (presenting && air && gridOutputs && storm?.strikes.length) {
           const { since, strikes } = storm;
@@ -3735,6 +3738,13 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               ...(boom && { boom, hearing: { now: current.state.time, sounds: boom.sounds } }),
               ...(stem && { stem }),
               ...(heard && { thunder: heard }),
+              ...(charges &&
+                air && {
+                  hearing: {
+                    now: grids.get(grid!.id)!.since,
+                    sounds: blastSounds(charges, air),
+                  },
+                }),
               ...(storm && {
                 hearing: {
                   now: storm.since,

@@ -49,7 +49,7 @@ const shockEvery = 7;
 const shockFrom = 0.5;
 
 /** Scene seconds from a Restart to the charge that goes off by itself. */
-const firstCharge = 0.4;
+export const firstCharge = 0.4;
 
 export const gasDynamicsSolver: GridSolverRecord = {
   wgsl: gasDynamicsWgsl,
