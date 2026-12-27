@@ -34,6 +34,11 @@ is the reference prototype for UI and render ideas; its CPU renderer is not to b
   workable methods, prefer the one that simulates the real mechanism, so that its side effects appear by
   themselves: light is a wave that disperses in glass, not a traced ray. Say in the scene where a value is
   exaggerated. Easy controls come first; the numbers behind them stay reachable.
+  - NabLab is a simulator wherever that is viable (user, 2026-12-27). When a simulation is too slow or too
+    small, first use a better algorithm, then skip what does not matter: parts at rest sleep, coarse cells
+    away from the action, fine ones where something happens. What is skipped must not change what one sees.
+  - A formula or a drawn effect takes the place of a simulation only after a trial has shown that none is
+    viable, and the docs of the scene say so. Known formulas serve to check the simulation.
 - **Features:** nothing is cut artificially; remove something only where removal brings a real benefit.
   Prototype additions are welcome.
 - **Canvas:** the field fills the window. Grid-based layers stay fixed in the world and stable under pan and
