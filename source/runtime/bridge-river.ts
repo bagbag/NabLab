@@ -20,11 +20,12 @@ export function createRiver() {
     lives = new Float32Array(mostDrops);
   let count = 0,
     seen: Readonly<{ frame: BridgeFrame; y: Float64Array; wheels: readonly number[] }> | undefined;
-  const splash = (x: number, vx: number, vy: number, mass: number) => {
+  const splash = (frame: BridgeFrame, x: number, vx: number, vy: number, mass: number) => {
     const hard = -vy;
     if (hard < 1 || x < riverReach[0] || x > riverReach[1]) {
       return;
     }
+    frame.heard.push({ kind: 'splash', step: frame.steps, x, energy: 0.5 * mass * hard ** 2, length: 0 });
     const middle = (x - riverReach[0]) / wide,
       depth = Math.min(1, mass / 500);
     for (let k = Math.max(0, Math.floor(middle) - 6); k < Math.min(riverColumns, middle + 7); k++) {
@@ -66,14 +67,14 @@ export function createRiver() {
       if (seen?.frame === frame) {
         for (let i = 0; i < frame.nodes; i++) {
           if (seen.y[i] > water && frame.y[i] <= water) {
-            splash(frame.x[i], frame.vx[i], frame.vy[i], frame.mass[i]);
+            splash(frame, frame.x[i], frame.vx[i], frame.vy[i], frame.mass[i]);
           }
           seen.y[i] = frame.y[i];
         }
         const { wheels } = seen;
         truck.wheels.forEach((wheel, k) => {
           if (wheels[k] > water && wheel.y <= water) {
-            splash(wheel.x, wheel.vx, wheel.vy, truck.mass / 3);
+            splash(frame, wheel.x, wheel.vx, wheel.vy, truck.mass / 3);
           }
         });
         seen = { ...seen, wheels: truck.wheels.map(({ y }) => y) };

@@ -120,6 +120,8 @@ export type Tower = {
   wakeSpeed: number;
   /** Watts that the weight's damper and the bearings turn to heat. */
   heat: number;
+  /** Joules its storeys have swallowed in bending for good, since what listens last took them. */
+  swallowed: number;
   /** How often it has hit the edge of its pit, and whether it lies against it. */
   bumps: number;
   touching: boolean;
@@ -137,6 +139,7 @@ export function createTower(kind: TowerKind): Tower {
     wake: 0,
     wakeSpeed: 0,
     heat: 0,
+    swallowed: 0,
     bumps: 0,
     touching: false,
   };
@@ -189,6 +192,7 @@ export function stepTower(
       most = yieldAt[i];
     const give = drift - bent[i];
     if (Math.abs(give) > most) {
+      tower.swallowed += holds * first * (1 - hardening) * most * (Math.abs(give) - most);
       bent[i] = drift - Math.sign(give) * most;
     }
     const push =

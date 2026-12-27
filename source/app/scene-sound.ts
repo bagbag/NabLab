@@ -65,6 +65,9 @@ type Voice = {
 /** The night around a scene is no sound of the picture's, but is worked out and kept as one. */
 const night = { kind: 'night' } as const;
 type Source = SoundRecipe | typeof night;
+/** One of the many moments of a fall or a rush. */
+const ofMany = (of: SoundRecipe) =>
+  of.kind === 'rubble' || of.kind === 'water' || (of.kind === 'glass' && 'torn' in of.of);
 /** What a worker gets: `soon` asks for the beginning only, if that is quicker. */
 export type SoundJob = Readonly<{ of: Source; soon: boolean }>;
 export type SoundAnswer = Readonly<{ ears: readonly Float32Array<ArrayBuffer>[]; whole: boolean }>;
@@ -157,8 +160,8 @@ export class SceneSound {
     this.prepare([
       ...(around ? [night] : []),
       // Of the many moments of a fall, one that would come late is left out: a busy machine makes it thinner, not halting.
-      ...sounds.filter(({ at, of }) => of.kind === 'rubble' && now < at).map(({ of }) => of),
-      ...sounds.filter(({ of }) => of.kind !== 'rubble').map(({ of }) => of),
+      ...sounds.filter(({ at, of }) => ofMany(of) && now < at).map(({ of }) => of),
+      ...sounds.filter(({ of }) => !ofMany(of)).map(({ of }) => of),
     ]);
     if (this.waiting.peek()) {
       return;

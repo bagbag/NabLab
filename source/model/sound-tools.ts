@@ -76,3 +76,24 @@ export function markNear(marks: readonly number[], value: number, chance: Draws)
   const part = (value - marks[next - 1]) / (marks[next] - marks[next - 1]);
   return chance.even() < part ? next : next - 1;
 }
+
+/** Adds a wave to a track, its first sample at `at`, `speed` times as fast. */
+export function put(into: Float64Array, wave: Float64Array, at: number, gain: number, speed = 1) {
+  const from = Math.floor(at);
+  for (let i = Math.max(0, -from); i * speed < wave.length - 1 && from + i < into.length; i++) {
+    const p = i * speed,
+      k = Math.floor(p);
+    into[from + i] += gain * (wave[k] + (p - k) * (wave[k + 1] - wave[k]));
+  }
+}
+
+/** What several sounds share is worked out once. */
+export function once<Key, Value>(make: (key: Key) => Value) {
+  const known = new Map<Key, Value>();
+  return (key: Key) => {
+    if (!known.has(key)) {
+      known.set(key, make(key));
+    }
+    return known.get(key)!;
+  };
+}

@@ -169,3 +169,12 @@ fn strained(k: u32, layer: u32) -> Strain {
   if (i >= 0) { load = MEGAPASCALS * length(vec2f(stress[i].x - stress[i].y, 2.0 * stress[i].z)); }
   outputs[params.offset + k] = load;
 }
+
+/** Millimetres of crack in each strip of the pane from its left, in thousandths. */
+@group(0) @binding(9) var<storage, read_write> torn: array<atomic<u32>>;
+@compute @workgroup_size(64) fn glass_torn(@builtin(global_invocation_id) id: vec3u) {
+  let k = id.x;
+  if (k >= params.joints || bonds[2u * k].open >= 0.0) { return; }
+  let strip = clamp((joints[k].middle.x + WIDE) / (2.0 * WIDE) * STRIPS, 0.0, STRIPS - 1.0);
+  atomicAdd(&torn[u32(strip)], u32(1000.0 * joints[k].side));
+}

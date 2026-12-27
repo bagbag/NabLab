@@ -111,6 +111,11 @@ const PLACED = 0u;
 const WANTED = 1u;
 const TAKEN = 2u;
 const SORTED_OUT = 3u; // 1 once a restart has told its spare particles apart
+// Before them what has broken up so far, by strips from the left, as what listens reads it.
+const HEARD = 4u;
+fn sp_heard(x: f32) -> u32 {
+  return 8u * sp_n() - 8u + min(HEARD - 1u, u32(max(0.0, x) / f32(ps.shape.nodes.x) * f32(HEARD)));
+}
 fn sp_mark(i: u32) -> u32 { return 8u * sp_n() + i; }
 fn sp_sum(i: u32, channel: u32) -> f32 {
   return f32(bitcast<i32>(atomicLoad(&gp_data[sp_acc(i, channel)]))) / GP_ONE;
@@ -401,7 +406,7 @@ fn splash_grid(@builtin(global_invocation_id) id: vec3u) {
   if (tap && held < i32(PER_CELL)) {
     let missing = u32(i32(PER_CELL) - held);
     let slot = atomicAdd(&gp_data[sp_word(WANTED)], missing);
-    for (var k = 0u; k < missing && slot + k < n - 4u; k++) {
+    for (var k = 0u; k < missing && slot + k < n - 8u; k++) {
       atomicStore(&gp_data[7u * n + slot + k], i);
     }
   }
@@ -552,7 +557,7 @@ fn splash_move(@builtin(global_invocation_id) id: vec3u) {
   if (more.w < 0.0) {
     if (atomicLoad(&gp_data[sp_word(WANTED)]) == 0u) { return; }
     let slot = atomicAdd(&gp_data[sp_word(TAKEN)], 1u);
-    if (slot >= min(atomicLoad(&gp_data[sp_word(WANTED)]), sp_n() - 4u)) { return; }
+    if (slot >= min(atomicLoad(&gp_data[sp_word(WANTED)]), sp_n() - 8u)) { return; }
     let node = atomicLoad(&gp_data[7u * sp_n() + slot]);
     let nx = ps.shape.nodes.x;
     let seed = 2u * (slot + node) + 977u * u32(abs(scalars[U0 * sp_n() + node]) * 97.0);
@@ -611,8 +616,12 @@ fn splash_move(@builtin(global_invocation_id) id: vec3u) {
   let thin = 1.0 - smoothstep(0.55, 0.95, sp_density_at(old.xy));
   let hit = length(grid.speed - grid.before - vec2f(0.0, ps.gravity * ps.dt)) / ps.size;
   let shear = (abs(grid.slope.y - grid.slope.z)) * ps.dt;
-  let made = ps.foam * (4.0 * thin * smoothstep(0.7, 1.6, quick) + 3.0 * smoothstep(0.12, 0.5, hit) * smoothstep(0.1, 0.4, quick) / (ps.dt * 60.0)
-    + 2.0 * smoothstep(0.25, 0.8, shear) * smoothstep(0.4, 1.0, quick));
+  let stirred = 4.0 * thin * smoothstep(0.7, 1.6, quick) + 3.0 * smoothstep(0.12, 0.5, hit) * smoothstep(0.1, 0.4, quick) / (ps.dt * 60.0)
+    + 2.0 * smoothstep(0.25, 0.8, shear) * smoothstep(0.4, 1.0, quick);
+  let made = ps.foam * stirred;
+  // The energy that goes with it, in 1/1024.
+  let heard = u32(1024.0 * ps.dt * min(stirred, 20.0) * quick * quick);
+  if (heard > 0u) { atomicAdd(&gp_data[sp_heard(at.x)], heard); }
   let foam = clamp(more.w * exp(-ps.dt * 1.1) + ps.dt * made * (1.0 - more.w), 0.0, 1.0);
 
   if (grid_runaway(speed.x) || grid_runaway(speed.y) || grid_runaway(at.x)) { atomicOr(&status, 1u); }

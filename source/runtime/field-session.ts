@@ -72,7 +72,7 @@ import {
   type ScalarPolicy,
   type WorkspaceView,
 } from '../model/field-workspace';
-import { tubeLayout } from '../model/gas-tube-scene';
+import { createTubeListener, tubeLayout, tubeListener } from '../model/gas-tube-scene';
 import {
   gasInletLine,
   gridCellAxes,
@@ -94,7 +94,7 @@ import { prepareLoopProbe, type LoopProbePlan } from '../model/loop-probe-plan';
 import { brakeTrack } from '../model/magnet-scenes';
 import { quakeGround, townForces, townNeighbour, type TownFelt } from '../model/quake-ground';
 import { kindOf, typeOf } from '../model/quantity';
-import type { SceneHearing } from '../model/scene-hearing';
+import type { SceneHearing, SceneSounding } from '../model/scene-hearing';
 import type { BeachDepths, ObjectAppearance } from '../model/scene-presentation';
 import type { SpatialObjectBase } from '../model/spatial-document';
 import { mirrorImages, mirrorPoint } from '../model/symmetry';
@@ -220,8 +220,10 @@ import {
   type MotionGroup,
   type WorldCursor,
 } from './spatial-state';
+import { createStrikeEar } from './strike-ear';
 import { createThermometers } from './thermometers';
 import type { TowersReading } from './towers-grid';
+import { createWaterEar } from './water-ear';
 import {
   configureOutput,
   createWebGpuContext,
@@ -3369,7 +3371,10 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
   };
   let boomGauge: ReturnType<typeof createBoomGauge> | undefined;
   const blastSounds = createBlastListener(),
-    citySounds = createCityListener();
+    citySounds = createCityListener(),
+    tubeSounds = createTubeListener(tubeListener);
+  let waterEar: ReturnType<typeof createWaterEar> | undefined,
+    strikeEar: ReturnType<typeof createStrikeEar> | undefined;
   let pushGauge: ReturnType<typeof createPushGauge> | undefined,
     thunderGauge: ReturnType<typeof createPushGauge> | undefined,
     stemFinder: ReturnType<typeof createMachStemFinder> | undefined,
@@ -3393,6 +3398,30 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
   const opticalTwoBit = createOpticalTwoBitAdder();
   let twoBitReadout: OpticalTwoBitReadout | undefined;
   let forceSum: PlaneSum | undefined;
+
+  /** What the tube, the splashing water or the storm sounds like, for those that are listened to here. */
+  function hearGrid(current: Scene, grid: GridFieldObject): readonly SceneSounding[] | undefined {
+    const adapter = grids.get(grid.id);
+    if (!adapter || adapter.halted) {
+      return undefined;
+    }
+    if (grid.appearance === 'glass-tube') {
+      return tubeSounds(grid);
+    }
+    if (grid.appearance === 'water-tank') {
+      return (waterEar ??= createWaterEar(context!))(adapter);
+    }
+    if (grid.grid.solver !== 'growth' || !current.index.has('storm-house')) {
+      return undefined;
+    }
+    const place = (id: string) =>
+      spatialWorldFrames(current.document.root, drawnSpatialState(current.state)).get(id)!;
+    return (strikeEar ??= createStrikeEar(context!))(
+      adapter,
+      () => place(grid.id),
+      () => place('house-walls').x,
+    );
+  }
 
   /** The pressures along the middle of a shock tube. */
   function tubePressures(current: Scene, grid: GridFieldObject, exact: boolean) {
@@ -3689,11 +3718,13 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           grid.grid.params.ground === quakeGround.town
             ? await townFelt(current, grid, plan.request.quake.slice(4, 6), exact)
             : undefined;
+        const ears = presenting && grid?.kind === 'grid' ? hearGrid(current, grid) : undefined;
         const crank = grid && grids.get(grid.id)?.crank;
         const lanes = grid && magnetMotion.watches(grid.id);
         const chain = plan.request.chain && grid && grids.get(grid.id)?.chain;
         const city = grid && grids.get(grid.id)?.city,
           bridge = grid && grids.get(grid.id)?.bridge,
+          pane = grid && grids.get(grid.id)?.glass,
           heatPump = plan.request.heatPump && grid && grids.get(grid.id)?.heatPump,
           towers = plan.request.towers && grid && grids.get(grid.id)?.towers,
           sand = plan.request.sand && grid && grids.get(grid.id)?.sand;
@@ -3797,6 +3828,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               ...(previewLook && { previewLook }),
               ...(focus && { lensFocus: focus.basis }),
               ...(gauges && { tube: { pressures: gauges, since: grids.get(grid!.id)?.since ?? 0 } }),
+              ...(ears && { hearing: { now: grids.get(grid!.id)!.since, sounds: ears } }),
               ...(town && { town }),
               ...(sides && { sides }),
               ...(crank && { crankTurns: crank.turns }),
@@ -3836,9 +3868,16 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
                     sounds: citySounds(city, grids.get(grid.id)!.since),
                   },
                 }),
-              ...(bridge && { bridgeCrossing: bridge.crossing }),
+              ...(pane && { hearing: { now: grids.get(grid!.id)!.since, sounds: pane.sounds } }),
+              ...(bridge && {
+                bridgeCrossing: bridge.crossing,
+                hearing: { now: bridge.time, sounds: bridge.sounds },
+              }),
               ...(heatPump && { heatPump: heatPump.state }),
-              ...(towers && { towers: towers.reading }),
+              ...(towers && {
+                towers: towers.reading,
+                hearing: { now: grids.get(grid!.id)!.since, sounds: towers.sounds },
+              }),
               ...(sand && { sand: sand.reading }),
               ...(wind && { wind }),
               ...(beach && { beachDepths: beach }),

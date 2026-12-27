@@ -1,6 +1,6 @@
 /** What stands around a listener and how it throws a sound back: the ground, walls, houses, trees and the country far off. */
 import { distantEchoes } from './outdoors';
-import { airLoss, draws, fft, markNear, type Draws } from './sound-tools';
+import { airLoss, draws, fft, markNear, put, type Draws } from './sound-tools';
 
 export type Ears = readonly [Float32Array<ArrayBuffer>, Float32Array<ArrayBuffer>];
 /** Metres, the listener at 0: x to the right, y up, z ahead. */
@@ -281,3 +281,47 @@ export const heardAround = (
   seconds: number,
   rate: number,
 ): Ears => heardFrom(around, from, steep, seconds, rate, wave.length)(wave);
+
+/** Puts a wave into a sound from so far to the side, -1 to 1, its first sample at `at`: louder and sooner at that ear. */
+export type Send = (wave: Float64Array, side: number, at: number, gain: number, speed?: number) => void;
+
+/**
+ * A place whose sounds share its echoes. Each is `seconds` long and made of waves that end within `longest` seconds.
+ * `whole` is false for one without echoes: what stands around takes most of a second to work out, but only once.
+ */
+export function soundPlace(
+  around: () => Surroundings,
+  from: Point,
+  seconds: number,
+  longest: number,
+  rate: number,
+): (fill: (send: Send) => void, soon: boolean) => { ears: Ears; whole: boolean } {
+  const samples = Math.ceil(longest * rate);
+  let way: ReturnType<typeof heardFrom> | undefined;
+  return (fill, soon) => {
+    const ears = [new Float64Array(samples), new Float64Array(samples)] as const;
+    fill((wave, side, at, gain, speed) =>
+      ears.forEach((ear, k) => {
+        const near = k ? side : -side;
+        put(
+          ear,
+          wave,
+          Math.round(at - (near * headRadius * rate) / soundSpeed),
+          gain * (1 + 0.3 * near),
+          speed,
+        );
+      }),
+    );
+    if (way || !soon) {
+      way ??= heardFrom(around(), from, false, seconds, rate, samples);
+      return { ears: way(...ears), whole: true };
+    }
+    // The straight way alone, a little dulled by the air.
+    const ease = 1 - Math.exp((-2 * Math.PI * 4000) / rate),
+      dull = (ear: Float64Array) => {
+        let slow = 0;
+        return Float32Array.from(ear, (value) => (slow += ease * (value - slow)));
+      };
+    return { ears: [dull(ears[0]), dull(ears[1])], whole: false };
+  };
+}

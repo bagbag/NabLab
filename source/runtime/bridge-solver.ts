@@ -9,6 +9,7 @@ import {
   truckLoads,
   type BridgeBeam,
 } from '../model/bridge';
+import type { BridgeKnock } from '../model/bridge-sound';
 
 /** Seconds a step. Four bridges tried end the same down to 2600 steps a second; at 2200 they fly apart. */
 export const bridgeStep = 1 / 4000;
@@ -58,6 +59,9 @@ export type BridgeFrame = {
   readonly road: Uint8Array;
   /** Beams in the order they broke, and what ended the first. */
   readonly broken: number[];
+  /** What could be heard, by step, and what each beam has swallowed in bending for good, in joules, since `hearBridge`. */
+  readonly heard: (BridgeKnock & Readonly<{ step: number }>)[];
+  readonly swallowed: Float64Array;
   cause: 'bent' | 'crushed' | 'pulled' | undefined;
   steps: number;
 };
@@ -105,6 +109,8 @@ export function buildFrame(beams: readonly BridgeBeam[], heldAt = onRock): Bridg
     buckles: new Float64Array(beams.length),
     road: Uint8Array.from(beams, (beam) => Number(carriesRoad(beam))),
     broken: [],
+    heard: [],
+    swallowed: new Float64Array(beams.length),
     cause: undefined,
     steps: 0,
   };
@@ -203,6 +209,24 @@ function turnAfter({ x, y, from, to }: BridgeFrame, s: number) {
   return Math.atan2(ax * by - ay * bx, ax * bx + ay * by);
 }
 
+const lengthOf = ({ rest, first }: BridgeFrame, b: number) =>
+  rest.subarray(first[b], first[b + 1]).reduce((sum, part) => sum + part, 0);
+
+/** Takes what could be heard since it was last asked, each with the seconds since. */
+export function hearBridge(frame: BridgeFrame): readonly (BridgeKnock & Readonly<{ ago: number }>)[] {
+  const { heard, swallowed, steps, first, from, x } = frame,
+    knocks: (BridgeKnock & Readonly<{ ago: number }>)[] = heard
+      .splice(0)
+      .map(({ step, ...knock }) => ({ ...knock, ago: (steps - step) * bridgeStep }));
+  swallowed.forEach((energy, b) => {
+    if (energy > 0) {
+      knocks.push({ kind: 'bend', x: x[from[first[b]]], energy, length: lengthOf(frame, b), ago: 0 });
+    }
+  });
+  swallowed.fill(0);
+  return knocks;
+}
+
 /** Lets go of one end of a piece, which takes its share of the node's mass along. */
 function tear(frame: BridgeFrame, s: number, end: 'from' | 'to') {
   const at = frame[end][s];
@@ -229,11 +253,23 @@ function tear(frame: BridgeFrame, s: number, end: 'from' | 'to') {
   if (!frame.broken.includes(b)) {
     frame.broken.push(b);
   }
+  // What springs back is the stretch of the whole beam at its strength.
+  const length = lengthOf(frame, b);
+  frame.heard.push({
+    kind: 'tear',
+    step: frame.steps,
+    x: frame.x[at],
+    energy: (frame.limit[s] ** 2 * length) / (2 * frame.stiff[s] * frame.rest[s]),
+    length,
+  });
 }
+/** Metres a second below which nothing that strikes the ground is heard. */
+const softly = 1.5;
 
 /** What the steel does: sets the forces on all nodes from weight, stretch and bend, and tears what has had enough. */
 function loadFrame(frame: BridgeFrame, gravity: number) {
-  const { x, y, vx, vy, fx, fy, mass, from, to, rest, stiff, limit, damp, force, worn } = frame,
+  const { x, y, vx, vy, fx, fy, mass, from, to, rest, stiff, limit, damp, force, worn, beam, swallowed } =
+      frame,
     { bendStiff, bendRest, bendLimit, bendDamp, moment, bent } = frame;
   // Bolts that rub and the air take the swing out of a standing bridge; what falls hardly feels them.
   const rub = frame.broken.length ? 0.15 : 1.2;
@@ -255,6 +291,7 @@ function loadFrame(frame: BridgeFrame, gravity: number) {
       const kept = pull > 0 ? limit[s] : -limit[s],
         gives = (pull - kept) / stiff[s];
       worn[s] += Math.abs(gives) / rest[s];
+      swallowed[beam[s]] += Math.abs(gives) * limit[s];
       rest[s] += gives;
       pull = kept;
       if (worn[s] > tears.strain) {
@@ -291,6 +328,7 @@ function loadFrame(frame: BridgeFrame, gravity: number) {
       const kept = bend > 0 ? most : -most,
         gives = (bend - kept) / bendStiff[s];
       bent[s] += Math.abs(gives);
+      swallowed[beam[s]] += Math.abs(gives) * most;
       bendRest[s] += gives;
       bend = kept;
       if (bent[s] > tears.turn) {
@@ -356,6 +394,15 @@ function moveFrame(frame: BridgeFrame) {
         // Rough rock: what strikes it hard also stops along it.
         grip = 0.7 * (Math.max(0, -into) + bridgeGravity * dt),
         left = Math.sign(along) * Math.max(0, Math.abs(along) - grip);
+      if (into < -softly) {
+        frame.heard.push({
+          kind: 'beam',
+          step: frame.steps,
+          x: x[i],
+          energy: 0.5 * mass[i] * into ** 2,
+          length: 4,
+        });
+      }
       y[i] = floor;
       vx[i] = left * tx;
       vy[i] = left * ty;
@@ -375,7 +422,10 @@ export type Truck = {
   spin: number;
   /** How far its wheels have rolled, in radians. */
   rolled: number;
-  readonly wheels: { x: number; y: number; vx: number; vy: number }[];
+  /** `on` is the beam under it, -1 for the ground. */
+  readonly wheels: { x: number; y: number; vx: number; vy: number; on: number }[];
+  /** The step in which its body last struck the ground. */
+  struck: number;
 };
 /** Metres from the middle of its weight: the axles, the wheels' size, how long the springs are, and the body's corners. */
 export const truckShape = {
@@ -404,7 +454,8 @@ export function parkTruck(tonnes: number, x: number): Truck {
     vy: 0,
     spin: 0,
     rolled: 0,
-    wheels: truckShape.axles.map((axle) => ({ x: x + axle, y: truckShape.wheel, vx: 0, vy: 0 })),
+    wheels: truckShape.axles.map((axle) => ({ x: x + axle, y: truckShape.wheel, vx: 0, vy: 0, on: -1 })),
+    struck: -Infinity,
   };
 }
 
@@ -503,6 +554,17 @@ function rollTruck(frame: BridgeFrame, truck: Truck) {
     }
     if (deep > 0) {
       onGround++;
+      const on = at < 0 ? -1 : frame.beam[at];
+      if (on !== wheel.on) {
+        frame.heard.push({
+          kind: 'axle',
+          step: frame.steps,
+          x: wheel.x,
+          energy: 0.5 * wheelMass * going ** 2,
+          length: 4,
+        });
+        wheel.on = on;
+      }
       const i = at < 0 ? 0 : frame.from[at],
         j = at < 0 ? 0 : frame.to[at],
         roadX = at < 0 ? 0 : (1 - part) * vx[i] + part * vx[j],
@@ -555,6 +617,16 @@ function rollTruck(frame: BridgeFrame, truck: Truck) {
       forceX += pushX;
       forceY += pushY;
       twist += ax * pushY - ay * pushX;
+      if (into < -softly && (frame.steps - truck.struck) * dt > 0.2) {
+        truck.struck = frame.steps;
+        frame.heard.push({
+          kind: 'truck',
+          step: frame.steps,
+          x: px,
+          energy: 0.5 * truck.mass * into ** 2,
+          length: 4,
+        });
+      }
     }
   }
   const wet = truck.y < bridgeSite.water ? 1.5 : 0;

@@ -1,8 +1,19 @@
 import glassWgsl from '../fields/glass.wgsl?raw';
 import type { GridFieldObject } from '../model/field-document';
-import { coolingSpots, glass, glassBlow, glassView, paneCells, soundness } from '../model/glass-pane';
+import {
+  coolingSpots,
+  glass,
+  glassBlow,
+  glassPane,
+  glassView,
+  paneCells,
+  soundness,
+} from '../model/glass-pane';
+import { createGlassListener, glassListener, glassStrips } from '../model/glass-sound';
 import { gridLattice } from '../model/grid-field';
+import type { SceneSounding } from '../model/scene-hearing';
 import type { GridAdapter } from './grid-webgpu';
+import { readWords } from './read-words';
 import type { WebGpuContext } from './webgpu-context';
 
 /** What draws a pane (runtime/field-glass.ts). Borrowed until the grid's next advance. */
@@ -15,6 +26,7 @@ export type GlassPicture = Readonly<{
   stress: GPUBuffer;
   /** How many sides the cells have in all. */
   count: number;
+  sounds: readonly SceneSounding[];
   /** The last blow in millimetres, and the microseconds since. */
   blow: Readonly<{ x: number; y: number; since: number }> | undefined;
 }>;
@@ -29,10 +41,17 @@ const slotsPerSubmit = 128,
   mostSteps = slotsPerSubmit,
   /** The parabola's weight over the round spot a blow lands on. */
   spot = (Math.PI * glassBlow.radius ** 2) / 2,
-  constants = Object.entries({ ...glass, blow: glassBlow.radius })
+  constants = Object.entries({
+    ...glass,
+    blow: glassBlow.radius,
+    wide: glassPane.wide,
+    strips: glassStrips,
+  })
     .map(([name, value]) => `const ${name.toUpperCase()} = ${value.toFixed(5)};`)
     .join('\n'),
-  kernels = ['joints', 'cells', 'stress', 'publish'] as const;
+  kernels = ['joints', 'cells', 'stress', 'publish'] as const,
+  /** Scene seconds between two looks at how much has torn. */
+  lookSeconds = 0.05;
 
 async function buildGlassKernels(context: WebGpuContext) {
   const { gpu } = context.device,
@@ -51,14 +70,22 @@ async function buildGlassKernels(context: WebGpuContext) {
       ],
     }),
     outputLayout = gpu.createBindGroupLayout({ entries: [entry(0, 'storage')] }),
+    // It has a layout of its own: the others are at the limit of what a pass can hold.
+    tornLayout = gpu.createBindGroupLayout({
+      entries: [entry(0, 'uniform'), entry(4, 'read-only-storage'), entry(6, 'storage'), entry(9, 'storage')],
+    }),
     { gpu: module } = context.device.createShader(`${constants}\n${glassWgsl}`),
     shared = gpu.createPipelineLayout({ bindGroupLayouts: [layout, outputLayout] }),
+    torn = gpu.createComputePipelineAsync({
+      layout: gpu.createPipelineLayout({ bindGroupLayouts: [tornLayout] }),
+      compute: { module, entryPoint: 'glass_torn' },
+    }),
     [joints, cells, stress, publish] = await Promise.all(
       kernels.map((name) =>
         gpu.createComputePipelineAsync({ layout: shared, compute: { module, entryPoint: `glass_${name}` } }),
       ),
     );
-  return { layout, outputLayout, joints, cells, stress, publish };
+  return { layout, outputLayout, tornLayout, torn: await torn, joints, cells, stress, publish };
 }
 const compiled = new WeakMap<
   WebGpuContext,
@@ -167,7 +194,12 @@ export async function createGlassAdapter(
     rested: number | undefined,
     rewinding = true,
     blow: Readonly<{ x: number; y: number; start: number; strength: number }> | undefined,
+    looked = -Infinity,
+    looking = false,
+    /** Panes so far: what was read of an old one says nothing about the next. */
+    panes = 0,
     output: Readonly<{ buffer: GPUBuffer; group: GPUBindGroup }> | undefined;
+  const listen = createGlassListener(glassListener);
   const buffer = (size: number, usage: number, data?: ArrayBuffer | Int32Array<ArrayBuffer>) => {
       const made = gpu.createBuffer({ size, usage: usage | 0x08 });
       owned.push(made);
@@ -192,6 +224,21 @@ export async function createGlassAdapter(
     atRest = buffer(cellBytes, 0x04),
     bonds = buffer(48 * pane.joints, 0x84),
     stress = buffer(16 * pane.count, 0x80),
+    torn = buffer(4 * glassStrips, 0x84),
+    tornGroup = gpu.createBindGroup({
+      layout: set.tornLayout,
+      entries: (
+        [
+          [0, params],
+          [4, joints],
+          [6, bonds],
+          [9, torn],
+        ] as const
+      ).map(([binding, item]) => ({
+        binding,
+        resource: { buffer: item },
+      })),
+    }),
     group = gpu.createBindGroup({
       layout: set.layout,
       entries: [
@@ -251,6 +298,30 @@ export async function createGlassAdapter(
     owed = 0;
     blow = undefined;
     rewinding = true;
+    looked = -Infinity;
+    panes++;
+    listen.begin();
+  };
+  /** Hears how much has torn by now, without holding up a frame for it. */
+  const hear = () => {
+    const at = since,
+      of = panes;
+    looked = since;
+    looking = true;
+    readWords(context, torn, [{ word: 0, count: glassStrips }])
+      .then((read) => {
+        if (of === panes && !disposed) {
+          listen.tear(since, {
+            at,
+            // Counted in thousandths of a millimetre.
+            torn: Array.from(new Uint32Array(read.buffer), (length) => length / 1000),
+          });
+        }
+      })
+      .catch(() => {
+        // The pane goes on without a sound.
+      })
+      .finally(() => (looking = false));
   };
   /** The pane whole and at rest, as nothing has happened to it. */
   const rewind = (outputs: GPUBuffer) => {
@@ -290,6 +361,7 @@ export async function createGlassAdapter(
           start: time,
           strength: current.grid.params.strength,
         };
+        listen.blow(since, blow.strength, blow.x);
       }
     };
   };
@@ -324,6 +396,7 @@ export async function createGlassAdapter(
         bonds,
         stress,
         count: pane.sides,
+        sounds: listen.sounds,
         blow: blow && { x: blow.x, y: blow.y, since: time - blow.start },
       };
     },
@@ -379,7 +452,19 @@ export async function createGlassAdapter(
       pass.setPipeline(set.publish);
       pass.dispatchWorkgroups(Math.ceil(nx / 8), Math.ceil(ny / 8));
       pass.end();
+      const look = steps > 0 && !looking && since - looked >= lookSeconds;
+      if (look) {
+        encoder.clearBuffer(torn);
+        const count = encoder.beginComputePass();
+        count.setPipeline(set.torn);
+        count.setBindGroup(0, tornGroup);
+        count.dispatchWorkgroups(Math.ceil(pane.joints / 64));
+        count.end();
+      }
       context.submit(encoder);
+      if (look) {
+        hear();
+      }
       time += steps * glassStep;
       return steps;
     },

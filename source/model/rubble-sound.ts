@@ -5,8 +5,8 @@
  */
 import { blastWave, loudness, murmur, type Blast } from './blast-sound';
 import { cityKinds, cityView, type CityKind } from './city-block';
-import { draws, type Draws } from './sound-tools';
-import { headRadius, heardFrom, openLand, soundSpeed, town, type Ears } from './surroundings';
+import { draws, once, put, type Draws } from './sound-tools';
+import { openLand, soundPlace, town, type Ears, type Send } from './surroundings';
 
 /** Metres from the middle of the street to the listener in front of it. */
 export const cityListener = 115;
@@ -46,20 +46,10 @@ const heardSeconds = 3.5;
 /** Seconds after a moment in which its knocks still ring and its shards still fall. */
 const ringSeconds = 1;
 
-/** Adds a wave to a track, its first sample at `at`, `speed` times as fast. */
-function put(into: Float64Array, wave: Float64Array, at: number, gain: number, speed = 1) {
-  const from = Math.floor(at);
-  for (let i = Math.max(0, -from); i * speed < wave.length - 1 && from + i < into.length; i++) {
-    const p = i * speed,
-      k = Math.floor(p);
-    into[from + i] += gain * (wave[k] + (p - k) * (wave[k + 1] - wave[k]));
-  }
-}
-
 /** Small sounds of a material, each of the same energy, to draw from. */
 type Knocks = Readonly<Record<'land' | 'crack', readonly Float64Array[]>>;
 
-function knocks(of: Material, rate: number, chance: Draws): Knocks {
+export function knocks(of: Material, rate: number, chance: Draws): Knocks {
   type Ring = Readonly<{
     tones: number;
     hertz: readonly [number, number];
@@ -174,69 +164,28 @@ function blows(rate: number, chance: Draws) {
   });
 }
 
-/** What every moment shares is worked out once. */
-function once<Key, Value>(make: (key: Key) => Value) {
-  const known = new Map<Key, Value>();
-  return (key: Key) => {
-    if (!known.has(key)) {
-      known.set(key, make(key));
-    }
-    return known.get(key)!;
-  };
-}
-
 /**
  * Makes the sounds of a street, `rate` samples a second, each from when it is first heard: a charge, or a moment of what
  * breaks and lands. `whole` is false for one without echoes: what stands around, houses or open land, takes most of a second
  * to work out, but only once.
  */
 export function streetSounds(rate: number) {
-  const longest = Math.ceil((ringSeconds + 0.5) * rate),
-    knocksOf = once((of: Material) => knocks(of, rate, draws(2))),
+  const knocksOf = once((of: Material) => knocks(of, rate, draws(2))),
     blow = once(() => blows(rate, draws(3))),
     // One place for all of the street, whose echoes it shares.
-    wayOf = once((inTown: boolean) =>
-      heardFrom(inTown ? town() : openLand(), [0, 2, cityListener], false, heardSeconds, rate, longest),
-    ),
-    ready = new Set<boolean>();
-  return (what: Rubble | Blast, inTown: boolean, soon: boolean): { ears: Ears; whole: boolean } => {
-    const ears = [new Float64Array(longest), new Float64Array(longest)] as const,
-      whole = !soon || ready.has(inTown),
-      /** From so far to the side, -1 to 1: louder and sooner at that ear. */
-      send = (wave: Float64Array, side: number, at: number, gain: number, speed?: number) =>
-        ears.forEach((ear, k) => {
-          const near = k ? side : -side;
-          put(
-            ear,
-            wave,
-            Math.round(at - (near * headRadius * rate) / soundSpeed),
-            gain * (1 + 0.3 * near),
-            speed,
-          );
-        });
-    if ('metres' in what) {
-      send(blastWave(what, rate, ringSeconds), what.side, 0, 1);
-    } else {
-      fall(what, send);
-    }
-    if (whole) {
-      const heard = wayOf(inTown)(...ears);
-      ready.add(inTown);
-      return { ears: heard, whole };
-    }
-    // The straight way alone, a little dulled by the air.
-    const ease = 1 - Math.exp((-2 * Math.PI * 4000) / rate),
-      dull = (ear: Float64Array) => {
-        let slow = 0;
-        return Float32Array.from(ear, (value) => (slow += ease * (value - slow)));
-      };
-    return { ears: [dull(ears[0]), dull(ears[1])], whole };
-  };
+    placeOf = once((inTown: boolean) =>
+      soundPlace(inTown ? town : openLand, [0, 2, cityListener], heardSeconds, ringSeconds + 0.5, rate),
+    );
+  return (what: Rubble | Blast, inTown: boolean, soon: boolean): { ears: Ears; whole: boolean } =>
+    placeOf(inTown)((send) => {
+      if ('metres' in what) {
+        send(blastWave(what, rate, ringSeconds), what.side, 0, 1);
+      } else {
+        fall(what, send);
+      }
+    }, soon);
 
-  function fall(
-    { seconds, broken, landed, seed }: Rubble,
-    send: (wave: Float64Array, side: number, at: number, gain: number, speed?: number) => void,
-  ) {
+  function fall({ seconds, broken, landed, seed }: Rubble, send: Send) {
     const chance = draws(seed),
       one = <Item>(list: readonly Item[]) => list[Math.floor(list.length * chance.even())],
       count = (mean: number) => Math.floor(mean + chance.even()),

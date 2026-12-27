@@ -539,6 +539,8 @@ export type GridAdapter = {
     mediumStride: number;
     /** The particles of a solver that has them: `particleStride` floats each (position, velocity, force). */
     particles?: GPUBuffer;
+    /** What their passes share, in words (fields/grid-particles-common.wgsl). */
+    particleData?: GPUBuffer;
   }>;
   /**
    * Where the `body` role's disc is after `seconds` more: the last read, which nothing waited for, moved on at its
@@ -2921,6 +2923,7 @@ export async function createGridAdapter(
         medium: sized.medium.gpu,
         mediumStride: sized.nodes[0] * sized.nodes[1] * 4,
         particles: sized.particles?.buffers.particles,
+        particleData: sized.particles?.buffers.data,
       };
     },
     dispose() {

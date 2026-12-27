@@ -1,11 +1,16 @@
 import { blastSound } from '../model/blast-sound';
 import { boomSound } from '../model/boom-sound';
+import { bridgeSounds } from '../model/bridge-sound';
+import { glassSounds } from '../model/glass-sound';
 import { quietNight } from '../model/outdoors';
 import { streetSounds } from '../model/rubble-sound';
 import { heardThunder, rolling, soundRate, thunder } from '../model/thunder';
+import { waterSound } from '../model/water-sound';
 import type { SoundAnswer, SoundJob } from './scene-sound';
 
-const streetSound = streetSounds(soundRate);
+const streetSound = streetSounds(soundRate),
+  bridgeSound = bridgeSounds(soundRate),
+  glassSound = glassSounds(soundRate);
 
 function answer(ears: SoundAnswer['ears'], whole: boolean) {
   self.postMessage({ ears, whole } satisfies SoundAnswer, { transfer: ears.map(({ buffer }) => buffer) });
@@ -21,6 +26,15 @@ self.onmessage = ({ data: { of, soon } }: MessageEvent<SoundJob>) => {
   } else if (of.kind === 'charge' || of.kind === 'rubble') {
     const { ears, whole } = streetSound(of.of, of.town, soon);
     answer(ears, whole);
+  } else if (of.kind === 'bridge') {
+    const { ears, whole } = bridgeSound(of.of, soon);
+    answer(ears, whole);
+  } else if (of.kind === 'glass') {
+    answer(glassSound(of.of), true);
+  } else if (of.kind === 'water') {
+    answer(waterSound(of.of, soundRate), true);
+  } else if (of.kind === 'tube') {
+    answer(blastSound(of.blast, soundRate, true), true);
   } else if (of.kind === 'boom') {
     answer(boomSound(of.boom, soundRate), true);
   } else {

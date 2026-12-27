@@ -1,10 +1,13 @@
 import { bridgeSite } from '../model/bridge';
+import { bridgeListener, createBridgeListener } from '../model/bridge-sound';
 import type { GridFieldObject } from '../model/field-document';
 import { gridLattice } from '../model/grid-field';
+import type { SceneSounding } from '../model/scene-hearing';
 import { createRiver, type River } from './bridge-river';
 import {
   bridgeStep,
   createBridgeRun,
+  hearBridge,
   pieceLoad,
   type BridgeFrame,
   type BridgeState,
@@ -31,6 +34,7 @@ export type BridgePicture = Readonly<{
   river: River;
   /** Seconds the scene has run, for the river. */
   time: number;
+  sounds: readonly SceneSounding[];
 }>;
 
 /**
@@ -42,9 +46,11 @@ export function createBridgeAdapter(context: WebGpuContext, node: GridFieldObjec
   let current = node,
     disposed = false,
     time = 0,
-    steps = 0;
+    steps = 0,
+    sounds: readonly SceneSounding[] = [];
   const run = createBridgeRun(node.grid.beams ?? []),
-    river = createRiver();
+    river = createRiver(),
+    listen = createBridgeListener(bridgeListener);
   const alive = () => {
     if (disposed) {
       throw Error(`Grid '${node.id}' is disposed`);
@@ -113,6 +119,7 @@ export function createBridgeAdapter(context: WebGpuContext, node: GridFieldObjec
         truck,
         time,
         river,
+        sounds,
         crossing: { state, tonnes, best, cause, truck: { x: truck.x, y: truck.y } },
       };
     },
@@ -149,6 +156,11 @@ export function createBridgeAdapter(context: WebGpuContext, node: GridFieldObjec
       const taken = run.advance(seconds * current.grid.params.pace);
       steps += taken;
       river.advance(run.frame, run.truck, Math.min(0.05, seconds) * current.grid.params.pace);
+      sounds = listen(
+        run.frame,
+        hearBridge(run.frame).map((knock) => ({ ...knock, ago: knock.ago / current.grid.params.pace })),
+        time,
+      );
       gpu.queue.writeBuffer(outputs, 4 * offset, publish());
       return taken;
     },

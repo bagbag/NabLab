@@ -822,6 +822,11 @@ value. There is no registry, plugin or general framework.
     1/60 s halve the cost, but hold water to 1.3 units a second (REACH), slower than the dam's front.
   - Known limits: water does not let go of a ceiling by itself, a sheet thinner than a cell is drawn as drops,
     and the ball does not spin.
+  - It is heard from 4 m in front (`model/water-sound.ts`, `runtime/water-ear.ts`). Each cell adds to a
+    running count how much its surface breaks up times its speed squared, by four strips of the tank. What
+    that grows by in 0.12 s becomes a rush, deeper the more water it is, and at most three rings of bubbles at
+    Minnaert's pitch in each strip. The splashing decides how loud and where, the size of the bubbles is
+    chosen. It does not follow the Foam slider.
   - Scenes (`model/water-scenes.ts`): `splash-dam-break` and `splash-pouring`, both on 384 cells a unit.
     Tests: `source/test/browser/grid-splash.test.ts`.
 - <a id="two-liquids"></a>**Two liquids.** The row `two-liquids` (`runtime/grid-solvers/two-liquids.ts`,
@@ -910,6 +915,9 @@ value. There is no registry, plugin or general framework.
     planes by position. Side leaders 0 lets a single branch leave the seed.
   - Drawing: `strands` on the row publishes one word a node (the neighbour it joins, width and brightness),
     and `fp_strands` draws the lines from them per pixel, so they stay sharp on a coarse grid.
+  - The bolt thunders at the house (`runtime/strike-ear.ts`), with the sound of the mountains' scene and a
+    world unit taken as 1 km. Once a branch lands, the way it took is read back once. Side branches are left
+    out.
   - Scenes (`growth-scenes.ts`): `grid-growth-lightning`, a cloud over a rod, a house and a tree, and
     `grid-growth-crystal`, frost from a seed inside a round ground that is not drawn.
   - Test: `source/test/browser/grid-growth.test.ts`.
@@ -983,6 +991,9 @@ value. There is no registry, plugin or general framework.
     over the exact solution (`model/riemann.ts`), until the first wave reaches an end. The tube is 1 by 0.124
     on 800 cells. Left ρ 1, p 0.01, right ρ 0.125, p 0.001: a hundredth of Sod's pressures, so every wave runs
     a tenth as fast and the picture at t seconds after the burst is Sod's at t/10.
+  - The tube bangs as its diaphragm bursts, heard from 3 m: a blast (`model/blast-sound.ts`) of the energy
+    that 4 l of the squeezed gas hold over the other side, taken as the air outside. The waves that run on
+    inside the closed glass are not heard.
   - Scene `grid-gas-bullet` (Faster than sound, `gas-bullet-scene.ts`): a bullet, a wedge or a ball in the
     wind it meets in flight, from 0.4 to 3 times the speed of sound, on a schlieren picture. Above Mach 1 the
     lines from its nose stand at the Mach angle asin(1/M); the bow wave is steeper near the body and falls in
@@ -1381,6 +1392,11 @@ value. There is no registry, plugin or general framework.
     everything and the ground, touch. Waves and spray (`runtime/bridge-river.ts`) are only seen: the water
     slows what sinks but the splash pushes on nothing, and its drops fall differently each time.
   - A frame takes at most 0.05 s of the bridge's time, so a slow machine shows it slower, never otherwise.
+  - It is heard from the bank, 100 m in front (`model/bridge-sound.ts`). The solver notes each axle that rolls
+    onto the next beam, the energy that bending for good swallows, each tear, and what strikes the ground or
+    the river. What comes within 0.1 s is one sound of at most five knocks. A beam rings with the tones that
+    follow from its length, damped within some 25 swings, since longer it sounds like a tin can. Slow motion
+    spreads the knocks out and keeps their tone.
   - Scene (`model/bridge-scenes.ts`): `bridge-trucks`. Tests: `source/test/bridge-solver.test.ts` (forces in a
     triangle truss within 3%; a beam's sag within 5% of the formula; a bridge at rest gains no energy; the
     weakest breaks first; the same end at 30, 60 and 144 frames a second and with uneven frames; joining and
@@ -1445,6 +1461,10 @@ value. There is no registry, plugin or general framework.
   - Not in it: gravity, bending of the pane as a plate, and touches between pieces that were not neighbours,
     so crumbs can slide over each other. The step is 0.007 µs; a frame takes at most 128, so the fastest times
     run slower on a slow screen. At 10 µs a second time is 100,000 times slower than real.
+  - It is heard from half a metre (`model/glass-sound.ts`): the hammer's tick, then what the shader counts as
+    torn in 0.15 s by four strips of the pane. Little of it snaps once or twice, over 2 m of crack a second it
+    is one rush, and the first such moment bangs. Time runs 100,000 times slower than real but each sound
+    keeps its own tone, so a pane that is gone in 0.1 ms is heard for some seconds.
   - Scene (`model/glass-scene.ts`): `glass-tension`. Tests: `source/test/browser/glass-grid.test.ts` (skin and
     core cancel and nothing breaks by itself; one blow splits the plain pane and not the toughened one, at
     three places; a harder one leaves shards of the one and crumbs of the other; the front stays below twice
@@ -1557,6 +1577,9 @@ value. There is no registry, plugin or general framework.
   - A hand leans a tower up to just below what bends it for good, slides it on its bearings or draws the
     weight. Swinging along in the tower's rhythm still breaks it. The nodes publish how far the storey there
     is bent, in % of its height.
+  - It is heard from 70 m in front (`model/tower-sound.ts`), with the sounds of the bridge and of the falling
+    city: a frame groans by the energy it swallows in bending, panes and joints break where the solver has
+    them give way, and the floors that come down strike by their energy. A sway that bends nothing is silent.
   - Scene (`model/tower-scene.ts`): `save-the-tower`. Tests: `source/test/towers.test.ts` (its own rhythm; Den
     Hartog's best weight within 9%, and a wrongly tuned one three times worse; the steps against the curves;
     bearings in fast and slow shaking; the worst wind; who stands and who falls as it opens and badly set) and
@@ -1658,6 +1681,12 @@ value. There is no registry, plugin or general framework.
     the limit of 0.8 at the end. The shown frame is the clock: a sound runs like a tape at the picture's own
     pace, so ½× sounds slower and an octave deeper, over 4× is silent, and it fades 0.3 s after the last new
     frame.
+  - The sounds of the bridge, the pane, the tank and the tube take the listener's place as a value in metres
+    (`bridgeListener` and its like), so a microphone can be moved later. So do the groans and blows of the
+    towers; their panes and rubble are the street's sounds, made for its fixed 115 m, and only what lands is
+    made louder for a nearer place. What stands between is not reckoned with. Tests:
+    `source/test/heard-scenes.test.ts` and `source/test/browser/main-heard-scenes.test.ts` (silent until set
+    off, then heard).
   - Scene `thunder-valley`. Tests: `source/test/thunder-scene.test.ts` (where a click's bolt runs),
     `source/test/thunder.test.ts` (when the sound arrives), `source/test/browser/scene-sound.test.ts` (the
     limit, two sounds at once) and `source/test/browser/grid-sound.test.ts` (an echo from a cliff against

@@ -1,14 +1,26 @@
 import type { Blast } from './blast-sound';
 import type { Boom } from './boom-sound';
+import type { BridgeMoment } from './bridge-sound';
+import type { GlassSound } from './glass-sound';
 import type { Rubble } from './rubble-sound';
 import type { ThunderPlaces } from './thunder-scene';
+import type { WaterMoment } from './water-sound';
 
 export type ThunderRecipe = Readonly<{ kind: 'thunder'; places: ThunderPlaces }>;
 /** What a street sounds like, in a town or in the country: its charges, and what breaks and lands. */
 export type StreetRecipe = Readonly<{ kind: 'charge' | 'rubble'; of: Blast | Rubble; town: boolean }>;
 export type BlastRecipe = Readonly<{ kind: 'blast'; blast: Blast }>;
 /** What a sound is worked out from. Another kind adds its recipe here and its making to `app/sound-worker.ts`. */
-export type SoundRecipe = ThunderRecipe | BlastRecipe | StreetRecipe | Readonly<{ kind: 'boom'; boom: Boom }>;
+export type SoundRecipe =
+  | ThunderRecipe
+  | BlastRecipe
+  | StreetRecipe
+  | Readonly<{ kind: 'boom'; boom: Boom }>
+  | Readonly<{ kind: 'bridge'; of: BridgeMoment }>
+  | Readonly<{ kind: 'glass'; of: GlassSound }>
+  | Readonly<{ kind: 'water'; of: WaterMoment }>
+  /** A shock tube on a bench: a blast without what throws it back outdoors. */
+  | Readonly<{ kind: 'tube'; blast: Blast }>;
 
 /**
  * A sound of a scene. `at` is when it starts, in scene seconds since the Restart, and may lie ahead. Both it and `of` stay

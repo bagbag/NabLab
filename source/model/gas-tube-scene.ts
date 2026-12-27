@@ -1,8 +1,10 @@
 import type { Look } from '../looks';
 import type { FieldObjectDefinition, GridFieldObject } from './field-document';
-import { defaultGridDefinition } from './grid-field';
+import { defaultGridDefinition, gasGamma } from './grid-field';
 import { exactRiemann } from './riemann';
 import { scalarObjectDefaults } from './scalar-document';
+import type { SceneSounding } from './scene-hearing';
+import type { Point } from './surroundings';
 
 export const tubeSceneId = 'grid-gas-dynamics-sod';
 
@@ -73,5 +75,35 @@ export function tubeSolution({ grid: { params, inputs, extent } }: GridFieldObje
     right: { density: params.density, pressure: params.pressure },
     /** Scene seconds from the burst until a wave comes back from an end of the tube, which the solution does not know. */
     ends: extent.width / 2 / Math.max(-head, shock),
+  };
+}
+
+/** Where one listens to the tube, in metres: from its middle to the right, up, and before the picture. */
+export const tubeListener: Point = [0, 0, 3];
+/** The room of the squeezed gas in cubic metres, in a tube as long as an arm, and the outside air's pressure in pascal. */
+const room = 0.004,
+  air = 101325;
+/**
+ * What someone beside the tube hears: the bang of the diaphragm. It is a blast of the energy that the squeezed gas has over
+ * the other side, whose pressure stands for that of the outside air.
+ */
+export function createTubeListener([x, y, away]: Point) {
+  let sounds: readonly SceneSounding[] = [],
+    known = '';
+  return ({ grid: { params, inputs } }: GridFieldObject): readonly SceneSounding[] => {
+    const over = (inputs.pressure?.mapping.value ?? params.pressure) / params.pressure - 1,
+      now = `${over}:${params.hold}`;
+    if (now !== known) {
+      known = now;
+      const joules = (over * air * room) / (gasGamma - 1),
+        // Kinney and Graham 1985: a front is as strong as the air's pressure at 1.1 m for a kilogram of TNT.
+        size = 1.1 * (joules / 4.2e6) ** (1 / 3),
+        metres = Math.hypot(x, y, away);
+      sounds =
+        over > 0
+          ? [{ at: params.hold, of: { kind: 'tube', blast: { metres, side: -x / metres, size } } }]
+          : [];
+    }
+    return sounds;
   };
 }

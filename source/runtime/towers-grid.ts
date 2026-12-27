@@ -1,6 +1,8 @@
 import type { GridFieldObject } from '../model/field-document';
 import { gridLattice } from '../model/grid-field';
+import type { SceneSounding } from '../model/scene-hearing';
 import { drawnFloors, drawnWeight, towerSettings, towerSite, type DrawnFloor } from '../model/tower-scene';
+import { createTowerListener, towerListener, type TowerKnock } from '../model/tower-sound';
 import {
   createTower,
   crushedStorey,
@@ -53,6 +55,7 @@ export type TowersPicture = Readonly<{
   wind: number;
   eddies: readonly (readonly TowerEddy[])[];
   crashes: readonly TowerCrash[];
+  sounds: readonly SceneSounding[];
 }>;
 
 /** Seconds that a crash or an eddy shows. */
@@ -92,7 +95,9 @@ export function createTowersAdapter(context: WebGpuContext, node: GridFieldObjec
     heat!: number[],
     eddies!: TowerEddy[][],
     crashes: TowerCrash[] = [],
-    picture!: TowersPicture;
+    picture!: TowersPicture,
+    knocks: TowerKnock[] = [];
+  const listen = createTowerListener(towerListener);
   const blows = () => current.grid.params.source === 1;
   const show = () => {
     const settings = towerSettings(current.grid.params),
@@ -103,6 +108,7 @@ export function createTowersAdapter(context: WebGpuContext, node: GridFieldObjec
       wind,
       eddies,
       crashes,
+      sounds: listen.sounds,
       reading: {
         each: towers.map((tower, k) => ({
           state: tower.fallen.some((down) => down >= 0)
@@ -135,6 +141,8 @@ export function createTowersAdapter(context: WebGpuContext, node: GridFieldObjec
     awake = false;
     ground = groundSpeed = size = wind = turns = clock = owed = 0;
     hand = undefined;
+    knocks = [];
+    listen.begin();
     show();
   };
   begin();
@@ -249,6 +257,12 @@ export function createTowersAdapter(context: WebGpuContext, node: GridFieldObjec
           if (breaks) {
             crash(x, y + 2, false, 1.6);
           }
+          knocks.push({
+            kind: lands ? 'lands' : breaks ? 'breaks' : 'glass',
+            x: towerSite.at[k],
+            // All floors from this one up came down on the next. Joints that give way tear like a beam of the bridge.
+            energy: lands ? 0.5 * (towerBuild.storeys - i + 1) * towerBuild.mass * tower.falls[i] ** 2 : 2e4,
+          });
         }
       }
     });
@@ -374,6 +388,14 @@ export function createTowersAdapter(context: WebGpuContext, node: GridFieldObjec
           step(settings);
         }
         steps += taken;
+        towers.forEach((tower, k) => {
+          if (tower.swallowed > 0) {
+            knocks.push({ kind: 'bend', x: towerSite.at[k], energy: tower.swallowed });
+            tower.swallowed = 0;
+          }
+        });
+        listen.hear(since, knocks);
+        knocks = [];
         awake = !still();
         show();
       }
