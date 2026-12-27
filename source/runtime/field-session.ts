@@ -751,6 +751,12 @@ type DormantPolicy = {
   sceneAt: number;
   update?: FieldScalarPolicyUpdate;
 };
+/** The objects that set off by themselves. */
+const moversIn = (node: FieldObjectDefinition): readonly string[] => [
+  ...(node.initialVelocity.x || node.initialVelocity.y ? [node.id] : []),
+  ...(node.kind === 'group' ? node.children.flatMap(moversIn) : []),
+];
+
 /**
  * What a Restart does with a scene that waits for the user: put it back, leave it going if it was, or set it off.
  */
@@ -2925,6 +2931,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
                 speed: grids.get(gridObject.id)?.cruise ?? 0,
                 front: boomGauge?.front,
                 microphone: boomGauge?.microphone(grids.get(gridObject.id)?.flown ?? 0),
+                quick: grids.get(gridObject.id)?.quick,
               })),
         };
       }
@@ -4399,7 +4406,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         triggered = undefined;
       }
       if (command.kind === 'grid-input') {
-        going ||= command.start === true || command.pokes.length > 0;
+        going ||= command.start === true || command.pokes.length > 0 || command.event !== undefined;
         if (command.event !== undefined) {
           triggered = { id: command.id, event: command.event };
         }
@@ -4441,7 +4448,9 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         };
         owedSteps = 0;
       } else if (command.kind === 'advance') {
-        const owed = owedSteps + command.seconds * fixedStepsPerSecond;
+        // While the scene waits, what moves by itself stands too, as if a hand held it.
+        const waits = !going && sceneGrids(document).some(({ node }) => node.grid.waits),
+          owed = owedSteps + command.seconds * fixedStepsPerSecond;
         stepsTaken = takeFixedSteps(owed);
         owedSteps = owed - stepsTaken;
         state = advanceSpatialState(
@@ -4451,7 +4460,9 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           sliceRate,
           command.cursor,
           document.root.id,
-          command.input,
+          waits
+            ? { ...command.input, held: [...(command.input?.held ?? []), ...moversIn(document.root)] }
+            : command.input,
           trailSamples?.sample,
         );
       }

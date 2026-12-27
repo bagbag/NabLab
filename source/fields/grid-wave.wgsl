@@ -12,7 +12,8 @@
 // the outer nodes, with bandRate = 25 c0 / band width (runtime/grid-solvers/wave.ts).
 // Composed after grid-common.wgsl, orbital.wgsl and emitter.wgsl (emitter_signal), with the file of what drives the wave:
 // grid-wave-emitters.wgsl, or grid-radar.wgsl for an antenna. That file adds `wave_drive(p) -> f32`, what the slice adds at
-// a node, `wave_keep(index, next, u)`, what it keeps of the node's new and last value, and the output pass.
+// a node, `wave_edge(p, index, next, walls)`, where a wall beside the node really begins, `wave_keep(index, next, u)`, what
+// it keeps of the node's new and last value, and the output pass.
 
 struct Wave {
   shape: GridShape,
@@ -113,8 +114,9 @@ fn wave_step(@builtin(global_invocation_id) id: vec3u) {
   let ls = select((ss + u + se + sw - 4.0 * s.x) * s.z, 0.0, s.y > 0.0);
   let lc = (e.x + w.x + nn.x + s.x - 4.0 * u) / (n * n);
   let correction = wave.courant2 * wave.courant2 / 12.0 * (le + lw + ln + ls - 4.0 * lc) / (n * n);
-  let next = u + keep * (u - previous[index]) +
+  let free = u + keep * (u - previous[index]) +
     sqrt(keep) * (wave.courant2 / (n * n) * l4 + correction + wave_drive(p));
+  let next = wave_edge(p, index, free, vec4f(e.y, w.y, nn.y, s.y));
   third[index] = next;
   wave_keep(index, next, u);
   if (grid_runaway(next)) {

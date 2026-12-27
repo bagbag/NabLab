@@ -50,6 +50,11 @@ fn wave_drive(p: vec2i) -> f32 {
   return drive;
 }
 
+// A wall fills whole cells.
+fn wave_edge(p: vec2i, index: u32, next: f32, walls: vec4f) -> f32 {
+  return next;
+}
+
 // Running mean (EMA) in grid time, updated every slice: the mean-square strength (fx-i3f9i), of |Z|² with one steady
 // carrier (wave_phasor), whose 2ω part is zero, else of 2u², which shimmers. Walls hold none.
 fn wave_keep(index: u32, next: f32, u: f32) {

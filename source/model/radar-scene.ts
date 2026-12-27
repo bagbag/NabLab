@@ -7,7 +7,7 @@ import { antennaBack, antennaUp, farthestAim, plateHalf, vanAtta } from './radar
 import { scalarObjectDefaults, type ShapeProducer } from './scalar-document';
 import type { ScenePlay, SceneSlider } from './scene-play';
 
-export type RadarSceneId = 'grid-radar' | 'grid-radar-stealth' | 'grid-radar-answer';
+export type RadarSceneId = 'grid-radar' | 'grid-radar-stealth' | 'grid-radar-answer' | 'grid-radar-speed';
 
 /** World units of a wave as the scene opens, so that sixty stand above each other in the picture. */
 const wave = 1 / 60;
@@ -145,10 +145,24 @@ const things: Readonly<Record<RadarSceneId, readonly FieldObjectDefinition[]>> =
     plate('answer', 'Van Atta row', [0, 40], 6.6, 25),
     plate('plate', 'Plate', [-17, 32], 6.6, -53),
   ],
+  'grid-radar-speed': [
+    {
+      ...shape('mover', 'Moving ball', at([0, 42], 3 * wave), { kind: 'shape', shape: 'circle' }),
+      // To and fro between 21 and 49 waves from the antenna.
+      motion: { mode: 'drift' },
+      initialVelocity: { x: 0, y: 1.5 * wave },
+      domain: { x: 0.5, y: row - 35 * wave, size: 34 * wave, rotation: 0 },
+    },
+    shape('ball', 'Ball that stands', at([-19, 30], 3 * wave), { kind: 'shape', shape: 'circle' }),
+  ],
 };
 const roles: Readonly<Partial<Record<RadarSceneId, GridDefinition['inputs']>>> = {
   'grid-radar-stealth': { loss: { object: 'coated', mapping: { scale: 240, skin: wave } } },
   'grid-radar-answer': { row: { object: 'answer', mapping: {} } },
+};
+/** A long pulse has enough waves to tell how high it sounds. */
+const params: Readonly<Partial<Record<RadarSceneId, GridDefinition['params']>>> = {
+  'grid-radar-speed': { pulse: 12 },
 };
 
 /** A radar at the lower edge that looks up, and something for it to see. */
@@ -174,6 +188,9 @@ export function radarScene(id: RadarSceneId): Readonly<{
       kind: 'grid',
       grid: {
         ...defaultGridDefinition('radar'),
+        params: { ...defaultGridDefinition('radar').params, ...params[id] },
+        // What moves by itself waits for the first pulse.
+        ...(id === 'grid-radar-speed' && { waits: true }),
         size: 480,
         extent,
         edges: 'open',
@@ -190,16 +207,16 @@ const beam = {
   role: '@grid.params.aim',
   range: [-60, 60],
   unit: '°',
-  when: { role: '@grid.params.sweep', value: 0 },
 } as const satisfies SceneSlider;
 const turn = (label: string, of: string, most: number) =>
   ({ label, role: 'rotation', of, range: [-most, most], unit: '°' }) as const satisfies SceneSlider;
 const card = {
-  switches: [{ label: 'Sweep', role: '@grid.params.sweep' }],
   events: [
     {
-      when: { role: '@grid.params.sweep', value: 0 },
-      buttons: [{ label: 'Send a pulse', event: 'pulse' }],
+      buttons: [
+        { label: 'Send a pulse', event: 'pulse' },
+        { label: 'Sweep', event: 'sweep' },
+      ],
     },
   ],
 } as const satisfies Partial<ScenePlay>;
@@ -212,8 +229,8 @@ export const radarSceneCatalogue = [
     name: 'Radar',
     group: 'Wave grid',
     description:
-      'A row of small emitters sends a short pulse of waves in a beam. Then it falls silent and listens. Blue waves run away from the antenna, orange ones come back to it. The screen is drawn only from what the row hears: how long an echo takes gives the distance, the beam gives the direction, how strong the echo is the brightness. It knows nothing of the things in the picture. Beside each thing stands how long it is and how wide a ball would be that sends back as much. A sweep sends one beam after the other from left to right, and the waves then run faster than you can follow. All sizes are in waves: with 3 cm waves, as many radars use them, 40 waves are 1.2 metres. A real radar looks a million waves far, and its waves are far too fast to watch.',
-    tryThis: 'Send a pulse. Then turn the plate and send another.',
+      'A row of small emitters sends a short pulse of waves in a beam. Then it falls silent and listens. Blue waves run away from the antenna, orange ones come back to it. The screen is drawn only from what the row hears: how long an echo takes gives the distance, the beam gives the direction, how strong the echo is the brightness. It knows nothing of the things in the picture. Above each thing stands how wide it is and how wide it looks to the radar: as wide as a ball that sends back as much. A sweep sends one beam after the other from left to right, and the waves then run faster than you can follow. Press Sweep again to end it. All sizes are in waves: with 3 cm waves, as many radars use them, 40 waves are 1.2 metres. A real radar looks a million waves far, and its waves are far too fast to watch.',
+    tryThis: 'Send a pulse: the plate echoes like a ball some 100 waves wide. Turn it and send another.',
     play: { ...card, sliders: [beam, turn('Turn the plate', 'plate', 45)] },
   },
   {
@@ -223,8 +240,8 @@ export const radarSceneCatalogue = [
     name: 'Radar: stealth',
     group: 'Wave grid',
     description:
-      'Two things keep a body off a radar screen. Its edges are slanted, so that they throw the waves aside and hardly any back: the arrowhead is as long as the ball, but for a radar before its nose it is smaller than one wave. Turn it by 63 degrees, until an edge faces the antenna, and it flashes brighter than the ball. The left one also has a skin one wave thick that swallows the waves on their way in and out. The shape is invented and belongs to no real aircraft.',
-    tryThis: 'Send a pulse: it goes aside. Then turn it by 63°.',
+      'Two things keep a body off a radar screen. Its edges are slanted, so that they throw the waves aside and hardly any back: the arrowhead is as long as the ball, but for a radar before its nose it is smaller than one wave. Turn it by 63 degrees, until an edge faces the antenna, and it flashes brighter than the ball. The left one also has a skin one wave thick that swallows the waves on their way in and out. Turned by about 30 degrees the arrowhead throws the beam at the ball and back: a false echo appears far behind it, where nothing is. Real radars see such ghosts too. The shape is invented and belongs to no real aircraft.',
+    tryThis: 'Send a pulse: hardly any of it comes back. Then turn the arrowhead by 63° and send another.',
     play: {
       ...card,
       sliders: [beam, turn('Turn the arrowhead', 'arrow', 90), turn('Turn the coated one', 'coated', 90)],
@@ -237,10 +254,36 @@ export const radarSceneCatalogue = [
     group: 'Wave grid',
     description:
       'A row of antennas that sends every wave back to where it came from, a Van Atta array. The arcs are cables: each antenna is wired to the one that mirrors it, all with equally long cables. A slanted wave reaches one end of the row first and the other end last. What the first end took in leaves at the other end, so the answer leaves the row slanted the other way round, which is back to the sender. The bare plate on the left throws the waves aside as soon as it is turned. The answer comes 3 waves late, because it has to run through 6 waves of cable.',
-    tryThis: 'Send a pulse. Turn the antennas: they still answer.',
+    tryThis: 'Send a pulse: a strong echo comes straight back. Turn the antennas, and it still does.',
     play: {
       ...card,
       sliders: [beam, turn('Turn the antennas', 'answer', 60), turn('Turn the plate', 'plate', 60)],
+    },
+  },
+  {
+    id: 'grid-radar-speed',
+    fixed: ['antenna'],
+    name: 'Radar: speed and noise',
+    group: 'Wave grid',
+    description:
+      'A ball that comes closer pushes the waves of its echo together, so the echo sounds higher than the pulse, and lower when the ball leaves. The radar measures how much higher and works out the speed. That takes a pulse of many waves: a short one has no clear tone. The noise is that of the receiver itself. Once it is as strong as an echo, the echo is lost in it. Send many pulses and add up what comes back: the echo of a thing that stands is the same every time and grows, noise is different every time and falls behind. Sixteen pulses push it down by 12 decibels. What moves meanwhile is smeared out, so try that with the ball that stands, or stop the other one.',
+    tryThis:
+      'Send a pulse: the ball comes closer, so its echo sounds higher. Stop it before you add up pulses against noise.',
+    play: {
+      ...card,
+      sliders: [
+        {
+          label: 'Ball',
+          role: 'fall',
+          of: 'mover',
+          range: [-2 * wave, 2 * wave],
+          times: 60,
+          ends: ['leaves', 'comes closer'],
+        },
+        beam,
+        { label: 'Noise', role: '@grid.params.noise', ends: ['none', 'loud'] },
+        { label: 'Pulses added up', role: '@grid.params.pulses', ends: ['one', 'many'] },
+      ],
     },
   },
 ] as const satisfies readonly (Readonly<{ id: RadarSceneId; play: ScenePlay }> &

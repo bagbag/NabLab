@@ -4,7 +4,8 @@
 // returning part, the depth in metal and how fast a skin swallows waves.
 // things[0]: the row's middle, a wave's length and the number of emitters. things[1]: the grid's middle and half sizes.
 // things[2].y: the antennas of a Van Atta row, whose middle and way from one to the next are things[3].
-// things[2].x: 1 while it sweeps. The waves then run too fast to follow, so only how high they are is drawn, dimly.
+// things[2].x: 1 while pulses follow each other fast. The waves then run too fast to follow, so only how
+// high they are is drawn, and as they thin out on their way, the farther the more they are raised.
 
 const RADAR_OUT = vec3f(0.24, 0.56, 1.0);
 const RADAR_BACK = vec3f(1.0, 0.5, 0.12);
@@ -45,9 +46,9 @@ fn radar_picture(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
     let on = air_smooth(airState, air_cell(world + away / max(length(away), 1e-6) * 0.25 * row.z)).xy * share;
     power += on * on;
   }
-  let high = sqrt(power.x + power.y);
+  let high = sqrt(power.x + power.y) * select(1.0, sqrt(1.0 + far / 12.0), sweeps);
   let crest = select(1.0, select(0.0, 0.2, sweeps), select(parts.x, parts.y, power.y > power.x) < 0.0);
-  let light = 1.6 * pow(high, 0.62) * (0.55 + 0.45 * crest) * select(1.0, 0.45, sweeps);
+  let light = 1.6 * pow(high, 0.62) * (0.55 + 0.45 * crest) * select(1.0, 0.8, sweeps);
   colour += light * mix(RADAR_OUT, RADAR_BACK, smoothstep(0.2, 0.8, power.y / (power.x + power.y + 1e-12)));
 
   // Metal: lit along its edge.

@@ -364,6 +364,20 @@ function resolveObject(
           })
     );
   }
+  if (role === 'fall') {
+    return {
+      value: first.initialVelocity.y,
+      min: -1,
+      max: 1,
+      change: (y) => ({
+        operations: ids.map((target) => ({
+          kind: 'patch-spatial-transform',
+          target,
+          patch: { initialVelocity: { x: 0, y } },
+        })),
+      }),
+    };
+  }
   if (role === 'rotation') {
     return nodes.some(({ kind }) => kind === 'grid')
       ? undefined

@@ -1733,20 +1733,27 @@ value. There is no registry, plugin or general framework.
   - The picture (`fields/field-radar.wgsl`) splits the wave by its slopes in time and outwards into what runs
     away from the antenna, blue, and what runs back to it, orange. Weak waves are drawn stronger than they
     are.
-  - The switch Sweep (`sweep`) sends one beam after the other, 25 of them 5 degrees apart from 60 degrees left
-    to 60 degrees right: a row of 12 hears about 6 degrees wide, there and back. A straight row steers no
-    farther well, so the screen is a fan and no full circle. A beam needs about 1500 steps, so the waves run
-    some ten times faster in a sweep (`turn`, 10 s for all beams). Nobody can follow a wave then, so the
-    picture shows only how high the waves are, dimly, by the wave here and a quarter wave on.
+  - The button Sweep sends one beam after the other, 25 of them 5 degrees apart from 60 degrees left to 60
+    degrees right, until it is pressed again: a row of 12 hears about 6 degrees wide, there and back. It is an
+    event and no setting, so no link or recipe opens with it on. A straight row steers no farther well, so the
+    screen is a fan and no full circle. A beam needs about 1500 steps, so the waves run some ten times faster
+    in a sweep (`turn`, 10 s for all beams). Nobody can follow a wave then, so the picture shows only how high
+    the waves are, by the wave here and a quarter wave on, and raises them the more the farther they are.
+  - Metal begins between the cells (`wave_edge` in `fields/grid-radar.wgsl`): where its depth passes 0, a
+    share of a cell from the node, the wave is held at 0 by a spring on that node. With whole cells a moving
+    ball jumped an eighth of a wave at a time, and the tone of its echo was off by up to half of the shift.
+    Balls from 60 degrees left to 60 degrees right give the size they have within 0.4 dB. That also needs the
+    row on the very nodes where the scene draws it (`middle` in `runtime/grid-solvers/radar.ts`): half a cell
+    beside them cost up to 2 dB. Other wave grids keep whole cells.
   - The screen (`app/radar-instrument.tsx`) lies the same way up as the scene. Each beam is a strip that fades
     until the beam comes again. Under it stands the last beam as strength over distance.
   - A click in the air turns the beam there, which moves its slider too, and sends a pulse. It ends a sweep.
   - The radar listens out to 55 waves. The far edge stands at 58, so what it throws back comes too late to be
     heard, and no better edge is needed.
   - Measured on the grid at 8 cells a wave, against what was sent: the 7-wave plate 40 waves away echoes with
-    -13.4 dB square on and -39.5 dB turned by 20 degrees. A corner of two 4-wave plates loses 4.8 dB over 25
-    degrees, a ball 6 waves wide gives -25.9 dB. Distances are right within half a wave, a pulse is 5 waves
-    long. Empty air stays below -79 dB straight ahead and below -105 dB with the beam 30 to 60 degrees to the
+    -12.9 dB square on and -40.3 dB turned by 20 degrees. A corner of two 4-wave plates loses 4.8 dB over 25
+    degrees, a ball 6 waves wide gives -25.3 dB. Distances are right within half a wave, a pulse is 5 waves
+    long. Empty air stays below -81 dB straight ahead and below -107 dB with the beam 30 to 60 degrees to the
     side, where it meets the side edges.
   - The plate is 7 waves long for a reason: one of 5 waves lost only 17.6 to 20.7 dB at 20 degrees, depending
     on how it fell on the cells, since a side lobe of its echo points back there.
@@ -1757,15 +1764,15 @@ value. There is no registry, plugin or general framework.
     row weakens as it leans. One number is measured, with balls. It is written above each thing as the width
     of a ball that sends back as much. Against the formulas for flat waves in a plane (a ball pi times its
     radius, a plate 2 pi times its length squared over the wave, a corner like a plate as wide as its mouth)
-    it is right within 2.5 dB for balls 3 to 8 waves wide, plates of 2 to 4 waves and a corner with a mouth of
-    3.5, straight ahead at 40 waves: at 8 cells a wave the steps of a round edge scatter an echo by about 1.7
-    dB. The scenes' larger things read 3 to 4 dB below the formula: the plate of 7 waves as a ball 100 wide
-    instead of 196, the corner in a sweep as 63 instead of about 149. The formulas are for far away, and a
-    plate of 7 waves is only far away from about 100 waves on. In a sweep a thing between two beams reads a
-    little small too. Moving or turning a thing clears its number until a beam sent after that has come back.
-    What stands in the scene only decides where the words go and how long the thing is; the screen never sees
-    it.
-  - Scene `grid-radar-stealth`: an invented arrowhead whose edges are all slanted sends -38 dB back from
+    it is right within 1.5 dB for balls 3 to 8 waves wide, plates of 2 to 4 waves and a corner with a mouth of
+    3.5, straight ahead at 40 waves. Wider things read low, the plate of 7 waves and the corner of the scene
+    by 2 to 3 dB: the beam is itself only some 6 waves wide out there, so it lights their ends less and out of
+    step. Worked out from the row's own field that alone costs a plate 0.9 dB at 4 waves, 2.3 at 5.7 (the
+    corner's mouth) and 3.3 at 7. A corner echoes like a flat plate as wide as its mouth within 0.1 dB, on
+    cells half as large too. In a sweep a thing between two beams reads a little small too. Moving or turning
+    a thing clears its number until a beam sent after that has come back. What stands in the scene only
+    decides where the words go and how long the thing is; the screen never sees it.
+  - Scene `grid-radar-stealth`: an invented arrowhead whose edges are all slanted sends -40 dB back from
     before its nose and -13 dB turned by 63 degrees, with an edge square on. The skin of the other is the role
     `loss` bound to the same body: damping up to one wave outside its metal, growing towards it, so it takes
     most of a wave before the metal can throw it back. Before its nose nothing above -50 dB is left. Turned by
@@ -1774,8 +1781,20 @@ value. There is no registry, plugin or general framework.
   - Scene `grid-radar-answer`: a Van Atta row of 12 antennas (role `row`, the bar of metal behind them). Each
     is a piece of a sheet that takes in all of a wave, and what it takes in leaves at the antenna that mirrors
     it after 6 waves of cable (`radar_listen`), with no power gained or lost. Nothing in it knows where the
-    radar is. Turned by up to 45 degrees it loses about 3 dB, the bare plate over 20 dB at 25 degrees. The
+    radar is. Turned by up to 45 degrees it loses about 3.5 dB, the bare plate over 20 dB at 25 degrees. The
     cable makes it seem 3 waves farther.
+  - Scene `grid-radar-speed`: a ball that comes and goes, and one that stands. The pulse is 12 waves long,
+    since a short one has no clear tone (`shortestTone`). The radar holds the echo against pulses that sound a
+    little higher or lower (`toneOf`) and takes the best one; the shift gives the speed. The antenna sends its
+    lower tones more strongly, which lowers every echo by 0.6 %; that is taken off. Measured with balls at 0.5
+    to 2 waves a second and four distances: at most 9.2 % off. No speed is read in a sweep or from many
+    pulses, since the waves then run ten times faster and the shift is ten times smaller. Until the first
+    pulse the ball stands (`waits`).
+  - Noise is that of the receiver: chance added to every voltage, so strong that one pulse leaves the set
+    level in the trace. An echo counts when it stands 13 dB above the middle of its trace, the dashed line.
+    `pulses` sends up to 16 one after the other and adds up their voltages before anything else is done with
+    them: noise sinks by 12 dB. What moves meanwhile is smeared out (the ball at 1.5 waves a second is not
+    found at all), as it is in a real radar that does no more than add.
   - Not to scale: a real radar looks a million waves far, this one 55. In a plane a wave thins out with the
     distance and not with its square, so far things look stronger here than in space.
   - Scenes in `model/radar-scene.ts`. Tests: `source/test/radar.test.ts` (the trace from made-up voltages) and

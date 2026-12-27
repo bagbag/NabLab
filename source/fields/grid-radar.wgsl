@@ -59,14 +59,6 @@ fn radar_drive(p: vec2i) -> f32 {
   var drive = 0.0;
   let t = meanSquare[0] * wave.own.x;
   let count = u32(meanSquare[2]);
-  // Once all have sent, the antenna takes in what it hears, as a receiver that fits its antenna does: a sheet that resists as
-  // much as the air itself, a quarter wave before the plate, sends nothing back. Else each echo would set off again.
-  if (count > 0u && t > meanSquare[3] + max(meanSquare[RADAR_ROW + 2u], meanSquare[RADAR_ROW + 4u * count - 2u])) {
-    let index = grid_index(wave.shape, p);
-    let ends = RADAR_PLATE * sqrt(wave.courant2) / wave.own.x;
-    let sheet = max(1.0 - abs(off.y), 0.0) * step(abs(off.x), ends);
-    return -sheet * sqrt(wave.courant2) * (current[index] - previous[index]);
-  }
   for (var e = 0u; e < count; e++) {
     let at = RADAR_ROW + 4u * e;
     let d = vec2f(p) - vec2f(meanSquare[at], meanSquare[at + 1u]);
@@ -76,6 +68,41 @@ fn radar_drive(p: vec2i) -> f32 {
     }
   }
   return drive;
+}
+
+// Once all have sent, the antenna takes in what it hears, as a receiver that fits its antenna does: a sheet that resists as
+// much as the air itself, a quarter wave before the plate, sends nothing back. Else each echo would set off again.
+fn radar_sheet(p: vec2i) -> f32 {
+  let off = abs(vec2f(p) - wave.own.zw);
+  let count = u32(meanSquare[2]);
+  if (off.y >= 1.0 || count == 0u ||
+    meanSquare[0] * wave.own.x <= meanSquare[3] + max(meanSquare[RADAR_ROW + 2u], meanSquare[RADAR_ROW + 4u * count - 2u])) {
+    return 0.0;
+  }
+  let courant = sqrt(wave.courant2);
+  return (1.0 - off.y) * step(off.x, RADAR_PLATE * courant / wave.own.x) * courant;
+}
+
+// Metal begins between two cells, where its depth passes 0, a share `d` of a cell from the node. Holding the wave at 0
+// there and not at the wall's node adds a spring of c² (1 - d) / d to the node. Taken half from the new level and half from
+// the last one, it is stable however stiff. Without it a moving thing would jump from cell to cell, an eighth of a wave
+// each, and its echo with it.
+fn wave_edge(p: vec2i, index: u32, next: f32, walls: vec4f) -> f32 {
+  // How fast the wave moves is taken over both slices too, so that a sheet on a single line of nodes is stable.
+  let sheet = 0.5 * radar_sheet(p);
+  if (all(walls == vec4f(0.0))) {
+    return (next + sheet * previous[index]) / (1.0 + sheet);
+  }
+  let here = medium[index];
+  let depths = vec4f(
+    medium[grid_index(wave.shape, p + vec2i(1, 0))],
+    medium[grid_index(wave.shape, p - vec2i(1, 0))],
+    medium[grid_index(wave.shape, p + vec2i(0, 1))],
+    medium[grid_index(wave.shape, p - vec2i(0, 1))],
+  );
+  let d = clamp(-here / max(depths - here, vec4f(1e-9)), vec4f(0.001), vec4f(1.0));
+  let spring = 0.5 * wave.courant2 * dot(walls, (1.0 - d) / d);
+  return (next + (sheet - spring) * previous[index]) / (1.0 + sheet + spring);
 }
 
 // The notebook is no picture of the grid.

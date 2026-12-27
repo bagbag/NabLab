@@ -1,10 +1,20 @@
 // The radar on the real GPU, against rules written before the first run: an echo's distance is right within half a pulse,
 // a plate square on is strong and turned by 20 degrees at most a tenth of that, a corner stays within 6 dB over 25 degrees
-// to either side, and what the grid's edges throw back is at least 20 dB weaker than an echo.
+// to either side, and what the grid's edges throw back is at least 20 dB weaker than an echo. The speed of a thing that
+// comes or goes is right within a tenth, and sixteen pulses bring an echo back that noise has drowned.
 import { afterEach, expect, test } from 'vite-plus/test';
 
-import { antennaBack, antennaUp, echoWidth, plateHalf, radarPulse, sweepAims } from '../../model/radar';
+import {
+  antennaBack,
+  antennaUp,
+  approach,
+  echoWidth,
+  plateHalf,
+  radarPulse,
+  sweepAims,
+} from '../../model/radar';
 import { radarScene } from '../../model/radar-scene';
+import { middle } from '../../runtime/grid-solvers/radar';
 import { createGridAdapter, type GridAdapter } from '../../runtime/grid-webgpu';
 import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
 
@@ -14,8 +24,8 @@ afterEach(() => {
   context?.dispose();
 });
 
-/** Whether a place, in waves to the right of the row's middle and ahead of it, is metal. */
-type Metal = (right: number, ahead: number) => boolean;
+/** How deep in metal a place is, in waves, to the right of the row's middle and ahead of it; negative outside. */
+type Metal = (right: number, ahead: number) => number;
 const degree = Math.PI / 180;
 /** A thing of metal at a place, turned. */
 const at =
@@ -25,6 +35,17 @@ const at =
     return metal(c * (x - right) + s * (y - ahead), c * (y - ahead) - s * (x - right));
   };
 const thick = 0.3;
+/** A box about a middle, by its half sizes. */
+const box = (x: number, y: number, cx: number, cy: number, w: number, h: number) =>
+  Math.min(w - Math.abs(x - cx), h - Math.abs(y - cy));
+const round = (x: number, y: number, cx: number, cy: number, radius: number) =>
+  radius - Math.hypot(x - cx, y - cy);
+/** Two plates of a length at a right angle. */
+const angle = (long: number) => (x: number, y: number) =>
+  Math.max(
+    box(x, y, (long - thick) / 2, -thick / 2, (long + thick) / 2, thick / 2),
+    box(x, y, -thick / 2, (long - thick) / 2, thick / 2, (long + thick) / 2),
+  );
 /** The scene's own plate, which turns about its middle. */
 const scenePlate = (turn: number): Metal => {
   const { grid: air, others } = radarScene('grid-radar'),
@@ -37,17 +58,12 @@ const scenePlate = (turn: number): Metal => {
     half = plate.frame.size / wave,
     long = half * plate.producer.aspect;
   return at((plate.frame.x - 0.5) / wave, (1 - plate.frame.y) / wave - antennaUp, turn, (x, y) => {
-    return Math.abs(x) < long && Math.abs(y) < half;
+    return box(x, y, 0, 0, long, half);
   });
 };
-const ball: Metal = (x, y) => Math.hypot(x, y - 3) < 3;
+const ball: Metal = (x, y) => round(x, y, 0, 3, 3);
 /** Two plates of 4 waves at a right angle, open towards the antenna. */
-const corner = at(
-  0,
-  0,
-  -135,
-  (x, y) => (x > -thick && x < 4 && y > -thick && y < 0) || (y > -thick && y < 4 && x > -thick && x < 0),
-);
+const corner = at(0, 0, -135, angle(4));
 
 async function radar() {
   context = await createWebGpuContext();
@@ -59,26 +75,46 @@ async function radar() {
     cells = definition.params.wavelength * definition.size,
     target = context.device.createBuffer({ size: 16 * nx * ny, usage: ['storage'] });
   grid.advance(0, target.gpu, 0);
+  const behind: Metal = (x, y) => box(x, y, 0, -antennaBack - thick / 2, plateHalf, thick / 2),
+    [middleX, middleY] = middle(definition, band),
+    walls = new Float32Array(nx * ny);
+  /** Puts metal into the air, or only into the part of it within `reach` waves of straight ahead. */
+  const place = (metal: Metal, reach = Infinity) => {
+    for (let i = 0; i < nx; i++) {
+      const x = (i - middleX) / cells;
+      for (let j = 0; j < ny && Math.abs(x) < reach; j++) {
+        const y = (middleY - j) / cells;
+        walls[j * nx + i] = Math.max(metal(x, y), behind(x, y));
+      }
+    }
+    context!.device.gpu.queue.writeBuffer(grid!.inspect().medium, 0, walls);
+  };
   /** Puts metal into the air and sets the radar. */
   const set = (metal: Metal, params: Readonly<Record<string, number>>) => {
-    const radar = grid!,
-      behind: Metal = (x, y) => Math.abs(x) < plateHalf && y < -antennaBack && y > -antennaBack - thick,
-      walls = Float32Array.from({ length: nx * ny }, (_, k) => {
-        const x = ((k % nx) - nx / 2 + 0.5) / cells,
-          y = (ny - band - Math.floor(k / nx) - 0.5) / cells - antennaUp;
-        return metal(x, y) || behind(x, y) ? 1 : -1;
-      });
-    context!.device.gpu.queue.writeBuffer(radar.inspect().medium, 0, walls);
+    const radar = grid!;
+    place(metal);
     const { grid: air } = node;
     radar.update({ ...node, grid: { ...air, params: { ...air.params, ...params } } });
     return radar;
   };
-  const run = async (metal: Metal, params: Readonly<Record<string, number>>, over: () => boolean) => {
+  const run = async (
+    event: string,
+    metal: Metal,
+    params: Readonly<Record<string, number>>,
+    over: () => boolean,
+    /** Waves a second at which the metal comes closer. */
+    speed = 0,
+  ) => {
     const radar = set(metal, params);
-    radar.trigger!('pulse');
-    // The first advance sends it and forgets the last one.
-    for (let k = 0; k < 400 && !(k && over()); k++) {
-      radar.advance(0.05, target.gpu, 0);
+    const before = radar.radar?.pulse;
+    radar.trigger!(event);
+    for (let k = 0; k < 1000 && !(radar.radar?.pulse !== before && over()); k++) {
+      // As often as a picture is drawn, if something moves.
+      const step = speed ? 1 / 60 : 0.05;
+      if (speed) {
+        place((x, y) => metal(x, y + speed * k * step), 5);
+      }
+      radar.advance(step, target.gpu, 0);
       await context!.device.gpu.queue.onSubmittedWorkDone();
     }
     expect(radar.halted).toBe(false);
@@ -87,11 +123,11 @@ async function radar() {
   };
   return {
     /** What a pulse in this direction brings back. */
-    send: async (metal: Metal, aim = 0) =>
-      (await run(metal, { aim, sweep: 0 }, () => !!grid!.radar?.done)).trace,
+    send: async (metal: Metal, aim = 0, more: Readonly<Record<string, number>> = {}, speed = 0) =>
+      (await run('pulse', metal, { aim, ...more }, () => !!grid!.radar?.done, speed)).trace,
     /** The beams of one sweep. */
     sweep: async (metal: Metal) =>
-      (await run(metal, { sweep: 1 }, () => grid!.radar?.beams.length === sweepAims.length)).beams,
+      (await run('sweep', metal, {}, () => grid!.radar?.beams.length === sweepAims.length)).beams,
   };
 }
 
@@ -103,7 +139,7 @@ test('an echo tells how far a thing is and which way it faces', async () => {
   // To the side the beam meets an edge well within reach.
   let loudest = -Infinity;
   for (const aim of [0, 30, 45, 60]) {
-    const empty = await send(() => false, aim);
+    const empty = await send(() => -1e3, aim);
     expect(empty.echo).toBeUndefined();
     loudest = Math.max(loudest, ...empty.levels.subarray(Math.ceil(empty.deafTo / empty.step)));
   }
@@ -139,7 +175,7 @@ test('a sweep finds each thing in its direction and at its distance', async () =
     balls = places.map(([aim, far]) =>
       at(far * Math.sin(aim * degree), far * Math.cos(aim * degree), -aim, ball),
     ),
-    beams = await sweep((x, y) => balls.some((metal) => metal(x, y)));
+    beams = await sweep((x, y) => Math.max(...balls.map((metal) => metal(x, y))));
   for (const [aim, far] of places) {
     const heard = beams.map(({ trace: { levels, step } }) =>
         Math.max(...levels.subarray(Math.round((far - 2) / step), Math.round((far + 3) / step))),
@@ -159,22 +195,44 @@ test('things seem as large as the formulas for flat waves in a plane say', async
     };
   // A round thing throws back pi times its radius.
   for (const radius of [1.5, 2.5, 4]) {
-    expect(Math.abs(await off((x, y) => Math.hypot(x, y - 40) < radius, Math.PI * radius))).toBeLessThan(2.5);
+    expect(Math.abs(await off((x, y) => round(x, y, 0, 40, radius), Math.PI * radius))).toBeLessThan(1);
   }
   // A plate square on throws back 2 pi times its length squared, over the wave.
   for (const long of [2, 3, 4]) {
-    const metal: Metal = (x, y) => Math.abs(x) < long / 2 && y > 40 && y < 40 + thick;
-    expect(Math.abs(await off(metal, 2 * Math.PI * long ** 2))).toBeLessThan(2.5);
+    const metal: Metal = (x, y) => box(x, y, 0, 40 + thick / 2, long / 2, thick / 2);
+    expect(Math.abs(await off(metal, 2 * Math.PI * long ** 2))).toBeLessThan(1.5);
   }
   // A corner sends back what a plate as wide as its mouth does, whichever way it is turned a little.
   const mouth = 2.5 * Math.SQRT2,
-    small = (turn: number) =>
-      at(
-        0,
-        42,
-        turn - 135,
-        (x, y) =>
-          (x > -thick && x < 2.5 && y > -thick && y < 0) || (y > -thick && y < 2.5 && x > -thick && x < 0),
-      );
-  expect(Math.abs(await off(small(0), 2 * Math.PI * mouth ** 2))).toBeLessThan(2.5);
+    small = at(0, 42, -135, angle(2.5));
+  expect(Math.abs(await off(small, 2 * Math.PI * mouth ** 2))).toBeLessThan(1.5);
+});
+
+test('the tone of an echo tells how fast a thing comes or goes', async () => {
+  const { send } = await radar(),
+    // Waves in a second.
+    fast = 0.5 / (1 / 60),
+    read = async (speed: number, far: number) =>
+      fast * approach((await send(at(0, far, 0, ball), 0, { pulse: 12 }, speed)).echo!.tone!.shift);
+  expect(Math.abs(await read(0, 35))).toBeLessThan(0.1);
+  for (const [speed, far] of [
+    [-1.5, 30],
+    [-0.75, 38],
+    [0.75, 33],
+    [1.5, 41],
+  ]) {
+    expect(Math.abs((await read(speed, far)) / speed - 1)).toBeLessThan(0.1);
+  }
+});
+
+test('noise drowns an echo, and pulses added up bring it back', async () => {
+  const { send } = await radar(),
+    metal = at(0, 35, 0, ball),
+    quiet = (await send(metal)).echo!,
+    lost = await send(metal, 0, { noise: -28 }),
+    found = await send(metal, 0, { noise: -28, pulses: 16 });
+  expect(lost.echo).toBeUndefined();
+  expect(found.floor).toBeLessThan(lost.floor - 8);
+  expect(Math.abs(found.echo!.distance - quiet.distance)).toBeLessThan(0.5);
+  expect(Math.abs(found.echo!.level - quiet.level)).toBeLessThan(2);
 });

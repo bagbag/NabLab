@@ -2672,7 +2672,9 @@
         { "label": "Pulse length", "role": "@grid.params.pulse" },
         { "label": "Emitters", "role": "@grid.params.emitters" },
         { "label": "Speed of the waves", "role": "@grid.params.speed" },
-        { "label": "Time of a sweep", "role": "@grid.params.turn" }
+        { "label": "Time of a sweep", "role": "@grid.params.turn" },
+        { "label": "Noise of the receiver", "role": "@grid.params.noise" },
+        { "label": "Pulses added up", "role": "@grid.params.pulses" }
       ],
       "compare": []
     },

@@ -179,12 +179,14 @@ function bubbleThings(
   };
 }
 
-/** The middle of a radar's row, the length of a wave and the number of emitters; then the grid's middle and half sizes; then whether it sweeps; then a Van
+/** The middle of a radar's row, the length of a wave and the number of emitters; then the grid's middle and half sizes; then whether its waves
+ * run too fast to follow; then a Van
  * Atta row's middle, the way from one antenna to the next, and how many there are. */
 function radarThings(
   { id, grid: { params, extent, inputs } }: GridFieldObject,
   index: ReadonlyMap<string, FieldObjectDefinition>,
   frames: ReadonlyMap<string, CompositionFrame>,
+  { quick }: AirRun,
 ): readonly Four[] {
   const { x, y, size } = frames.get(id)!,
     bar = inputs.row && index.get(inputs.row.object)?.enabled && frames.get(inputs.row.object),
@@ -193,7 +195,7 @@ function radarThings(
   return [
     [x, y + (extent.height * size) / 2 - antennaUp * wave, wave, params.emitters],
     [x, y, (extent.width * size) / 2, (extent.height * size) / 2],
-    [params.sweep, answers ? vanAtta.antennas : 0, 0, 0],
+    [quick ? 1 : 0, answers ? vanAtta.antennas : 0, 0, 0],
     answers ? [answers.x, answers.y, answers.along.x, answers.along.y] : nothing,
   ];
 }
@@ -205,6 +207,8 @@ export type AirRun = Readonly<{
   speed: number;
   front?: number;
   microphone?: number;
+  /** A radar's waves run too fast to follow. */
+  quick?: boolean;
 }>;
 
 export function airThings(
@@ -222,7 +226,7 @@ export function airThings(
     case 'blast':
       return blastThings(grid, index, frames);
     case 'radar':
-      return { things: radarThings(grid, index, frames), ground: 1e3 };
+      return { things: radarThings(grid, index, frames, run), ground: 1e3 };
     case 'thunder':
       throw Error('A valley takes its things from thunderPicture');
     case 'tube':

@@ -2386,10 +2386,7 @@ export class MainController {
     const value = radarAim(frame, grid, { x, y });
     this.beginPropertyGesture('aim-radar', 'Beam');
     const edited = this.edit(
-      [
-        { kind: 'patch-grid-parameter', target: id, parameter: 'aim', value },
-        { kind: 'patch-grid-parameter', target: id, parameter: 'sweep', value: 0 },
-      ],
+      [{ kind: 'patch-grid-parameter', target: id, parameter: 'aim', value }],
       'aim-radar',
     );
     this.endPropertyGesture();

@@ -447,6 +447,8 @@ export type GridAdapter = {
   readonly storm?: StormPicture;
   /** What a radar has heard of its last pulse. */
   readonly radar?: RadarReading;
+  /** A radar's waves run faster than anyone can follow, since many pulses are due. */
+  readonly quick?: boolean;
   /** The charges that went off lately in a gas that has them. */
   readonly charges?: readonly Charge[];
   /** The speed the state has been brought to, for a solver that does so. */

@@ -90,3 +90,18 @@
 .main-explorer .air-instruments text.radar-size tspan {
   fill: #ffb066;
 }
+
+.main-explorer .radar-screen .floor {
+  stroke: #7d95a3;
+  stroke-dasharray: 3 5;
+}
+
+.main-explorer .radar-screen .tone text:first-child {
+  font-size: 15px;
+  fill: #dbe6ec;
+}
+
+.main-explorer .radar-screen .tone .sent {
+  fill: rgb(74 144 255 / 14%);
+  stroke: #5b93d6;
+}

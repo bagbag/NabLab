@@ -6731,7 +6731,8 @@ function authoredFieldScene(id: FieldSceneId, seed: number): FieldScene {
     }
     case 'grid-radar':
     case 'grid-radar-stealth':
-    case 'grid-radar-answer': {
+    case 'grid-radar-answer':
+    case 'grid-radar-speed': {
       const { grid, others, look, camera } = radarScene(id),
         scene = sceneRecipe(
           id,

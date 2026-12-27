@@ -4,12 +4,16 @@ import type { CompositionFrame } from '../composition';
 import type { GridFieldObject } from '../model/field-document';
 import {
   antennaUp,
+  approach,
   beamWidth,
   echoWidth,
   farthestAim,
+  pulseFits,
   quietest,
   radarReach,
   seemingWidth,
+  shortestTone,
+  tones,
 } from '../model/radar';
 import { radarSees } from '../model/radar-scene';
 import { clearEdges, viewWorldToCss, type ViewTransform } from '../model/view-transform';
@@ -73,7 +77,7 @@ function seen(
     const from = Math.max(trace.deafTo, distance - long / 2 - 2) / trace.step,
       to = (distance + long / 2 + 4) / trace.step;
     for (let k = Math.ceil(from); k < Math.min(to, trace.levels.length); k++) {
-      if (trace.levels[k] > quietest) {
+      if (trace.levels[k] > trace.floor) {
         most = Math.max(most, seemingWidth(echoWidth(trace.levels[k], k * trace.step, pulse)));
       }
     }
@@ -82,7 +86,7 @@ function seen(
 }
 const rounded = (waves: number) => (waves < 9.95 ? waves.toFixed(1) : waves.toFixed(0));
 
-/** Above each thing how long it is, and how wide a ball the radar takes it for. */
+/** Above each thing how wide it is, and how wide it looks to the radar: as wide as a ball with the same echo. */
 export function RadarSizes({
   radar: { heard, things },
   grid,
@@ -112,10 +116,10 @@ export function RadarSizes({
           { x, y } = viewWorldToCss(view, { x: thing.x, y: thing.y - thing.long / 2 - wave });
         return (
           <text key={thing.id} class='radar-size' data-thing={thing.id} x={x} y={y - 20}>
-            {rounded(long).replace('.0', '')} waves long
+            {rounded(long).replace('.0', '')} waves wide
             {seems !== undefined && (
               <tspan x={x} dy='1.25em'>
-                {seems ? `like a ball ${rounded(seems)} wide` : 'no echo'}
+                {seems ? `looks ${rounded(seems)} wide to the radar` : 'the radar sees nothing'}
               </tspan>
             )}
           </text>
@@ -323,6 +327,9 @@ function RadarChart({
           )}
         </>
       )}
+      {trace && trace.floor > quietest && (
+        <line class='floor' x1={x(trace.deafTo)} x2={chart.right} y1={y(trace.floor)} y2={y(trace.floor)} />
+      )}
       {echo && (
         <g class='echo'>
           <circle cx={x(echo.distance)} cy={y(echo.level)} r='5' />
@@ -331,6 +338,60 @@ function RadarChart({
           </text>
         </g>
       )}
+    </svg>
+  );
+}
+
+const speedOf = (shift: number, { speed, wavelength }: GridFieldObject['grid']['params']) =>
+  (approach(shift) * speed) / wavelength;
+/** Slower than this, in waves a second, a thing stands as far as the radar can tell. */
+const standing = 0.15;
+/** How high the echo sounds beside the pulse, and how fast that says the thing moves. */
+function RadarToneChart({
+  reading,
+  params,
+  width,
+}: {
+  reading: RadarReading | undefined;
+  params: GridFieldObject['grid']['params'];
+  width: number;
+}) {
+  const height = 112,
+    chart = { left: 46, right: width - 12, top: 34, bottom: height - 20 },
+    most = tones.at(-1)!,
+    x = (shift: number) => (chart.left + chart.right) / 2 + ((chart.right - chart.left) * shift) / (2 * most),
+    y = (fit: number) => chart.bottom - (chart.bottom - chart.top) * fit,
+    hump = (fits: readonly number[]) =>
+      `M${chart.left} ${chart.bottom}${fits.map((fit, k) => `L${x(tones[k]).toFixed(1)} ${y(fit).toFixed(1)}`).join('')}L${chart.right} ${chart.bottom}`,
+    tone = reading && reading.of === 1 && !reading.sweeping ? reading.trace.echo?.tone : undefined,
+    speed = tone && speedOf(tone.shift, params);
+  return (
+    <svg
+      class='tone'
+      width={width}
+      height={height}
+      viewBox={`0 0 ${width} ${height}`}
+      role='img'
+      aria-label='Tone of the echo'
+    >
+      <text x={chart.left} y='20'>
+        {speed === undefined
+          ? 'Tone of the echo'
+          : Math.abs(speed) < standing
+            ? 'As high as the pulse: it stands'
+            : `${speed > 0 ? 'Higher: comes closer' : 'Lower: goes away'}, ${Math.abs(speed).toFixed(1)} waves/s`}
+      </text>
+      <path class='sent' d={hump(pulseFits(params.pulse))} />
+      {tone && <path d={hump(tone.fits)} />}
+      <text x={chart.left} y={height - 4}>
+        lower
+      </text>
+      <text x={x(0)} y={height - 4} text-anchor='middle'>
+        pulse
+      </text>
+      <text x={chart.right} y={height - 4} text-anchor='end'>
+        higher
+      </text>
     </svg>
   );
 }
@@ -353,11 +414,13 @@ export function RadarInstrument({
     inner = width - 28,
     radius = Math.min((inner - 32) / (2 * Math.sin(farthestAim)), 0.52 * (clear.bottom - clear.top)),
     // Under the fan, its words and the edges of the screen.
-    left = clear.bottom - clear.top - radius - 110,
-    height = Math.min(0.55 * width, 340, left),
+    tells = grid.params.pulse >= shortestTone,
+    left = clear.bottom - clear.top - radius - 110 - (tells ? 118 : 0),
+    height = Math.min(0.75 * width, left),
     heard = reading,
     echo = heard?.trace.echo,
-    said = grid.params.sweep
+    tone = heard?.of === 1 && !heard.sweeping ? echo?.tone : undefined,
+    said = heard?.sweeping
       ? 'Sweeping'
       : echo
         ? `${echo.distance.toFixed(1)} waves away`
@@ -372,14 +435,18 @@ export function RadarInstrument({
       style={`width: ${width}px`}
       data-echo={echo?.distance.toFixed(2)}
       data-level={echo?.level.toFixed(1)}
+      data-speed={tone && speedOf(tone.shift, grid.params).toFixed(2)}
       data-beams={heard?.beams.length ?? 0}
     >
       <figcaption>
-        <span>What the antenna hears</span>
+        <span>
+          {heard && heard.of > 1 ? `${heard.added} of ${heard.of} pulses added up` : 'What the antenna hears'}
+        </span>
         <output>{said}</output>
       </figcaption>
       <RadarFan reading={heard} radius={radius} turn={grid.params.turn} />
       {height > 110 && <RadarChart reading={heard} width={inner} height={height} />}
+      {tells && <RadarToneChart reading={heard} params={grid.params} width={inner} />}
     </figure>
   );
 }

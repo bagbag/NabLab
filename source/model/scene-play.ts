@@ -8,6 +8,8 @@ export type ObjectRole =
   /** How fast emitters run ahead of each other, which steers their beam. */
   | 'phaseRate'
   | 'size'
+  /** World units per second down the picture, negative up it. */
+  | 'fall'
   /** Degrees. */
   | 'rotation'
   | 'softness'

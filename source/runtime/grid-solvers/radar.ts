@@ -29,12 +29,17 @@ export function radarItems(definition: GridDefinition, band: number, pulse: Rada
     ...pulse.emitters.map(({ place, delay }) => [x + place * cells, y, delay, 0]),
   ].flat();
 }
-/** The row's middle in cells. */
-const middle = ({ size, extent, params }: GridDefinition, band: number) =>
-  [
-    band + (extent.width * size) / 2 - 0.5,
-    band + (extent.height - antennaUp * params.wavelength) * size - 0.5,
+/**
+ * The row's middle in cells. Nodes stand on whole multiples of a cell (`gridLattice`), so in an even number of them the
+ * grid's middle is on a node, half a cell before the middle of the row of nodes.
+ */
+export const middle = ({ size, extent, params }: GridDefinition, band: number) => {
+  const centre = (length: number) => band + Math.floor((Math.round(length * size) - 1) / 2);
+  return [
+    centre(extent.width),
+    centre(extent.height) + (extent.height / 2 - antennaUp * params.wavelength) * size,
   ] as const;
+};
 
 export const radarSolver: GridSolverRecord = {
   wgsl: `${waveWgsl}\n${radarWgsl}`,
