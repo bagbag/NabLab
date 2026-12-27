@@ -31,6 +31,8 @@ export type SandReading = Readonly<{
   slide: number;
   /** Grains left to pour. */
   waiting: number;
+  /** What rubs and knocks in the left and the right half: energy a second over the grains' density, per metre of depth. */
+  stirred: readonly [number, number];
 }>;
 /** What draws the sand (runtime/field-sand.ts) and its readout. Borrowed until the grid's next advance. */
 export type SandPicture = Readonly<{
@@ -61,6 +63,7 @@ export const sandConstantsWgsl = [
   `const SLIDE = ${number('slide')}u;`,
   `const HAND = ${number('hand')}u;`,
   `const HAND_RADIUS = ${handRadius};`,
+  `const WIDTH = ${sandView.width.toFixed(1)};`,
   `const PLATE_REACH = vec2f(${sandReach.plate.join(', ')});`,
   `const SLIDE_REACH = vec2f(${sandReach.slide.join(', ')});`,
 ].join('\n');
@@ -160,7 +163,7 @@ function createSandState(gpu: GPUDevice, set: SandKernels, definition: GridDefin
     touches = buffer(touchData.byteLength, touchData.buffer),
     forces = buffer(16 * count + sumBytes),
     walls = buffer(wallBytes, wallData.buffer),
-    tally = buffer(8 * sandWalls.length + 12),
+    tally = buffer(8 * sandWalls.length + 20),
     kept = [grains, touches, forces, walls].map((from) => ({ from, to: buffer(from.size) })),
     group = gpu.createBindGroup({
       layout: set.layout,
@@ -219,7 +222,7 @@ export async function createSandAdapter(
   const gpu = context.device.gpu,
     set = await sandKernelsOf(context).kernels,
     nodeWords = gpu.createBuffer({ size: 32, usage: 0x40 | 0x08 }),
-    staging = gpu.createBuffer({ size: wallBytes + sumBytes + 12, usage: 0x01 | 0x08 });
+    staging = gpu.createBuffer({ size: wallBytes + sumBytes + 20, usage: 0x01 | 0x08 });
   let current = node,
     disposed = false,
     halted = false,
@@ -253,6 +256,7 @@ export async function createSandAdapter(
       plate: walls.plate?.[1] ?? 0,
       slide: walls.slide?.[0] ?? 0,
       waiting: state.count - state.laid,
+      stirred: [0, 0],
     };
   };
   const begin = () => {
@@ -429,7 +433,7 @@ export async function createSandAdapter(
         }
         const walls = new Float32Array(bytes, 0, wallBytes / 4),
           sums = new Float32Array(bytes, wallBytes, sumBytes / 4),
-          [ran, units, waiting] = new Int32Array(bytes, wallBytes + sumBytes, 3),
+          [ran, units, waiting, left, right] = new Int32Array(bytes, wallBytes + sumBytes, 5),
           weight = units / 256,
           down = (...names: (typeof sandWalls)[number][]) =>
             names.reduce((sum, name) => sum - sums[4 * number(name) + 1], 0) /
@@ -444,6 +448,7 @@ export async function createSandAdapter(
           plate: walls[8 * number('plate') + 1],
           slide: walls[8 * number('slide')],
           waiting,
+          stirred: [left / 256, right / 256],
         };
         if (ran && !halted) {
           halted = true;
@@ -570,7 +575,7 @@ export async function createSandAdapter(
       }
       // A runaway stays on record until Restart.
       const counts = 8 * sandWalls.length + 4;
-      encoder.clearBuffer(state.tally, counts, 8);
+      encoder.clearBuffer(state.tally, counts, 16);
       const pass = encoder.beginComputePass();
       state.run(pass, 'weigh');
       pass.setPipeline(set.pipelines.publish);
@@ -581,7 +586,7 @@ export async function createSandAdapter(
       if (check) {
         encoder.copyBufferToBuffer(state.walls, 0, staging, 0, wallBytes);
         encoder.copyBufferToBuffer(state.forces, 16 * state.count, staging, wallBytes, sumBytes);
-        encoder.copyBufferToBuffer(state.tally, counts - 4, staging, wallBytes + sumBytes, 12);
+        encoder.copyBufferToBuffer(state.tally, counts - 4, staging, wallBytes + sumBytes, 20);
         encoder.clearBuffer(state.forces, 16 * state.count, sumBytes);
       }
       context.submit(encoder);

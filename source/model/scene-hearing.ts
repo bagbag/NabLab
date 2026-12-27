@@ -4,6 +4,7 @@ import type { BridgeMoment } from './bridge-sound';
 import type { GlassSound } from './glass-sound';
 import type { MicrophonePlace, Room } from './microphone';
 import type { Rubble } from './rubble-sound';
+import type { Steady, SteadyRecipe } from './steady-sound';
 import type { ThunderPlaces } from './thunder-scene';
 import type { WaterMoment } from './water-sound';
 
@@ -28,6 +29,7 @@ export type SoundRecipe =
   | Readonly<{ kind: 'bridge'; of: BridgeMoment }>
   | Readonly<{ kind: 'glass'; of: GlassSound }>
   | Readonly<{ kind: 'water'; of: WaterMoment }>
+  | SteadyRecipe
   /** A shock tube on a bench: a blast without what throws it back outdoors. */
   | Readonly<{ kind: 'tube'; blast: Blast }>;
 
@@ -42,6 +44,8 @@ export type SceneHearing = Readonly<{
   /** Scene seconds since the Restart, as shown. */
   now: number;
   sounds: readonly SceneSounding[];
+  /** What goes on as long as the scene runs, louder and softer with what happens. Each keeps its place in the list. */
+  steady?: readonly Steady[];
   /** What it happens in: a quiet night outdoors. */
   around?: 'night';
   /** The room that all of it is heard in. */

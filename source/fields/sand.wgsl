@@ -22,7 +22,8 @@ struct Wall { a: vec2f, b: vec2f, vel: vec2f, radius: f32, on: f32, }
 // The first grain of each bin, then the one after each grain.
 @group(0) @binding(4) var<storage, read_write> bins: array<atomic<u32>>;
 @group(0) @binding(5) var<storage, read_write> walls: array<Wall>;
-// The push on each wall in this slice, then a runaway, the weight on the floor that counts, and how many grains wait.
+// The push on each wall in this slice, then a runaway, the weight on the floor that counts, how many grains wait, and
+// how much energy a second the left and the right half rub and knock away.
 @group(0) @binding(6) var<storage, read_write> tally: array<atomic<i32>>;
 
 const NONE = 0xffffffffu;
@@ -258,13 +259,38 @@ fn sand_list(@builtin(global_invocation_id) id: vec3u) {
   if (filled < NEAR) { touches[i * NEAR + filled].other = NONE; }
 }
 
-/** Once a frame: the weight over the floor that counts, and how many grains wait. */
+/** The energy a second that a touch takes: where it slips, and where two meet or part. */
+fn lost(touch: Touch, m: f32, n: vec2f, rv: vec2f, turns: f32) -> f32 {
+  let grip = sand.friction * touch.push;
+  let slips = select(0.0, 1.0, abs(touch.slide) >= 0.9 * grip / (0.5 * sand.stiffness));
+  return slips * grip * abs(rv.y * n.x - rv.x * n.y - turns) + 0.5 * sqrt(sand.stiffness * m) * dot(rv, n) * dot(rv, n);
+}
+fn heard(i: u32, g: Grain) -> f32 {
+  var sum = 0.0;
+  for (var k = i * NEAR; k < (i + 1u) * NEAR; k++) {
+    let touch = touches[k];
+    if (touch.other == NONE) { break; }
+    if (touch.push < 1e-6) { continue; }
+    let q = grains[touch.other];
+    // Each grain counts its half.
+    sum += 0.5 * lost(touch, mass(min(g.radius, q.radius)), normalize(apart(g, q)), q.vel - g.vel, g.spin * g.radius + q.spin * q.radius);
+  }
+  for (var w = 0u; w < WALLS; w++) {
+    let touch = touches[sand.count * NEAR + i * WALLS + w];
+    if (walls[w].on == 0.0 || touch.push < 1e-6) { continue; }
+    sum += lost(touch, mass(g.radius), normalize(to_wall(g, walls[w])), walls[w].vel - g.vel, g.spin * g.radius);
+  }
+  return sum;
+}
+
+/** Once a frame: the weight over the floor that counts, how many grains wait, and what is to be heard. */
 @compute @workgroup_size(64)
 fn sand_weigh(@builtin(global_invocation_id) id: vec3u) {
   if (id.x >= sand.count) { return; }
   let g = grains[id.x];
-  if (g.radius <= 0.0) { atomicAdd(&tally[2u * WALLS + 2u], 1); }
-  else if (place(g).y > sand.bins.w) { atomicAdd(&tally[2u * WALLS + 1u], i32(round(mass(g.radius) * sand.gravity * UNITS))); }
+  if (g.radius <= 0.0) { atomicAdd(&tally[2u * WALLS + 2u], 1); return; }
+  atomicAdd(&tally[2u * WALLS + 3u + u32(place(g).x > 0.5 * WIDTH)], i32(round(min(heard(id.x, g), 1e4) * UNITS)));
+  if (place(g).y > sand.bins.w) { atomicAdd(&tally[2u * WALLS + 1u], i32(round(mass(g.radius) * sand.gravity * UNITS))); }
 }
 
 struct Nodes { offset: u32, across: u32, up: u32, pad: u32, metres: vec4f, } // metres: between two nodes, and the ground's height

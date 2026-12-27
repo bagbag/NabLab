@@ -2,8 +2,10 @@ import { signal } from '@preact/signals';
 
 import { browserStorage } from '../display';
 import type { SceneHearing, SceneSounding, SoundRecipe } from '../model/scene-hearing';
+import type { Steady } from '../model/steady-sound';
 import { soundRate } from '../model/thunder';
 import { sceneEar } from './scene-ear';
+import { steadyVoice } from './steady-voice';
 
 /** No sound leaves the page above this, whatever plays, with 1 the most a loudspeaker takes. */
 export const soundLimit = 0.8;
@@ -62,10 +64,13 @@ type Voice = {
   position: number;
   /** When it fades unless the picture moves on. */
   until: number;
+  steer?: ReturnType<typeof steadyVoice>['steer'];
 };
 /** The night around a scene is no sound of the picture's, but is worked out and kept as one. */
 const night = { kind: 'night' } as const;
 type Source = SoundRecipe | typeof night;
+/** What plays: a sound of the scene, the night, or a steady sound by its place in their list. */
+type Played = SceneSounding | typeof night | number;
 /** One of the many moments of a fall or a rush. */
 const ofMany = (of: SoundRecipe) =>
   of.kind === 'rubble' || of.kind === 'water' || (of.kind === 'glass' && 'torn' in of.of);
@@ -95,7 +100,7 @@ export class SceneSound {
   private readonly idle: Worker[] = [];
   private readonly working = new Set<Source>();
   private readonly made = new WeakMap<Source, Made>();
-  private readonly voices = new Map<SceneSounding | typeof night, Voice>();
+  private readonly voices = new Map<Played, Voice>();
   private lastNow = 0;
   /** The context's time when `lastNow` was shown. */
   private lastAt = 0;
@@ -156,13 +161,14 @@ export class SceneSound {
       }
       return;
     }
-    const { now, sounds, around, room } = heard;
+    const { now, sounds, steady = [], around, room } = heard;
     // Starting one takes as long as a first bang has.
     while (this.all.length < mostWorkers) {
       this.idle.push(this.hire());
     }
     this.prepare([
       ...(around ? [night] : []),
+      ...new Set(steady.map(({ of }) => of)),
       // Of the many moments of a fall, one that would come late is left out: a busy machine makes it thinner, not halting.
       ...sounds.filter(({ at, of }) => ofMany(of) && now < at).map(({ of }) => of),
       ...sounds.filter(({ of }) => !ofMany(of)).map(({ of }) => of),
@@ -198,7 +204,13 @@ export class SceneSound {
       this.pace += (passed / seconds - this.pace) * (1 - Math.exp(-seconds / 0.3));
     }
     for (const sounding of this.voices.keys()) {
-      if (sounding === night ? !around : !sounds.includes(sounding as SceneSounding)) {
+      if (
+        sounding === night
+          ? !around
+          : typeof sounding === 'number'
+            ? sounding >= steady.length
+            : !sounds.includes(sounding as SceneSounding)
+      ) {
         this.stop(sounding);
       }
     }
@@ -206,6 +218,7 @@ export class SceneSound {
       // What is given to the context now is heard later by its latency.
       this.play(sounding, sounding.of, now - sounding.at + outputLatency * this.pace);
     }
+    steady.forEach((one, slot) => this.keep(slot, one));
     if (around) {
       this.play(night, night);
     }
@@ -250,6 +263,30 @@ export class SceneSound {
     this.voices.set(sounding, { buffer, source, gain, at: currentTime, position: from, until });
   }
 
+  /** Keeps a steady sound running, as loud as it is now. */
+  private keep(slot: number, one: Steady) {
+    const buffer = this.made.get(one.of)?.buffer,
+      { currentTime } = this.context!,
+      until = currentTime + patience;
+    let voice = this.voices.get(slot);
+    if (!buffer || voice?.buffer !== buffer || currentTime >= voice.until) {
+      this.stop(slot);
+      if (!buffer) {
+        return;
+      }
+      const gain = new GainNode(this.context!),
+        { source, steer } = steadyVoice(this.context!, buffer, gain, slot);
+      gain.connect(this.ear!.input);
+      voice = { buffer, source, gain, at: currentTime, position: 0, until, steer };
+      this.voices.set(slot, voice);
+    } else {
+      voice.gain.gain.cancelScheduledValues(voice.until);
+      voice.until = until;
+    }
+    voice.gain.gain.setTargetAtTime(0, until, 0.02);
+    voice.steer!(one, this.speed);
+  }
+
   dispose = () => {
     presses.forEach((press) => removeEventListener(press, this.wake, true));
     this.stop();
@@ -289,7 +326,7 @@ export class SceneSound {
   }
 
   /** Ends one sound, or all of them. */
-  private stop(...ended: (SceneSounding | typeof night)[]) {
+  private stop(...ended: Played[]) {
     for (const sounding of ended.length ? ended : [...this.voices.keys()]) {
       const voice = this.voices.get(sounding);
       if (!voice) {

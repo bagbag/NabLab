@@ -1760,6 +1760,20 @@ value. There is no registry, plugin or general framework.
     made louder for a nearer place. What stands between is not reckoned with. Tests:
     `source/test/heard-scenes.test.ts` and `source/test/browser/main-heard-scenes.test.ts` (silent until set
     off, then heard).
+  - What goes on sounds as long as it does (`steady` in the hearing, `model/steady-sound.ts`): beds of noise,
+    bubbles or grains that run round (`app/steady-voice.ts`), of which the scene only sets the loudness, the
+    side and the pitch, 8 to 16 times a second. Several beds together change the colour with the strength.
+    - Surf (`runtime/surf-ear.ts`, the beach and the island): the energy that waves lose where they break, by
+      the solver's own test for it, on the left and on the right. Foam hisses on for about a second.
+    - A tap (`runtime/tap-ear.ts`, Filling a glass): how much water breaks up, and how high it stands in the
+      glass. The air over it rings as a pipe with one end shut, from 600 Hz up as the glass fills, taken as 12
+      cm high. Beside the glass nothing rings. A shut tap falls silent within 6 s, though the solver goes on
+      counting eddies under water for some 20 s.
+    - Sand: the energy that grains rub and knock away (`sand_weigh` in `fields/sand.wgsl`). Finer grains sound
+      higher.
+    - Loudness and colour of the beds are fitted to the octaves of recordings of small surf and of pouring
+      water; for sand there was only one, of gravel. Tests: `source/test/steady-sound.test.ts` and
+      `source/test/browser/main-steady-sound.test.ts` (silent while nothing goes on).
   - Scene `thunder-valley`. Tests: `source/test/thunder-scene.test.ts` (where a click's bolt runs),
     `source/test/thunder.test.ts` (when the sound arrives), `source/test/browser/scene-sound.test.ts` (the
     limit, two sounds at once) and `source/test/browser/grid-sound.test.ts` (an echo from a cliff against

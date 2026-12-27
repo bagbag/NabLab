@@ -11,7 +11,7 @@ import type { Ears, Point } from './surroundings';
 const minnaert = 3260;
 
 /** One bubble: it rings for some 15 swings, and higher as it closes up on its way to the surface. */
-function bubble(radius: number, rate: number) {
+export function bubble(radius: number, rate: number) {
   const f = minnaert / radius,
     fade = 15 / (Math.PI * f) + 0.002,
     wave = new Float64Array(Math.ceil(5 * fade * rate));

@@ -4,6 +4,7 @@ import { bridgeSounds } from '../model/bridge-sound';
 import { glassSounds } from '../model/glass-sound';
 import { quietNight } from '../model/outdoors';
 import { streetSounds } from '../model/rubble-sound';
+import { steadySound } from '../model/steady-sound';
 import { heardThunder, rolling, soundRate, thunder } from '../model/thunder';
 import { waterSound } from '../model/water-sound';
 import type { SoundAnswer, SoundJob } from './scene-sound';
@@ -33,6 +34,8 @@ self.onmessage = ({ data: { of, soon } }: MessageEvent<SoundJob>) => {
     answer(glassSound(of.of), true);
   } else if (of.kind === 'water') {
     answer(waterSound(of.of, soundRate), true);
+  } else if (of.kind === 'steady') {
+    answer(steadySound(of, soundRate), true);
   } else if (of.kind === 'tube') {
     answer(blastSound(of.blast, soundRate, true), true);
   } else if (of.kind === 'boom') {

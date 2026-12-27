@@ -95,10 +95,11 @@ import { brakeTrack } from '../model/magnet-scenes';
 import { placeInCity } from '../model/microphone';
 import { quakeGround, townForces, townNeighbour, type TownFelt } from '../model/quake-ground';
 import { kindOf, typeOf } from '../model/quantity';
-import type { SceneHearing, SceneSounding } from '../model/scene-hearing';
+import type { SceneHearing } from '../model/scene-hearing';
 import type { BeachDepths, ObjectAppearance } from '../model/scene-presentation';
 import { tiltedRelief } from '../model/scene-relief';
 import type { SpatialObjectBase } from '../model/spatial-document';
+import { sandSounds, surfSounds } from '../model/steady-sound';
 import { mirrorImages, mirrorPoint } from '../model/symmetry';
 import { listenerPlace } from '../model/thunder-scene';
 import type { ReliefMap } from '../model/view-tilt';
@@ -226,6 +227,8 @@ import {
   type WorldCursor,
 } from './spatial-state';
 import { createStrikeEar } from './strike-ear';
+import { createSurfEar } from './surf-ear';
+import { createTapEar } from './tap-ear';
 import { createThermometers } from './thermometers';
 import type { TowersReading } from './towers-grid';
 import { createWaterEar } from './water-ear';
@@ -3386,6 +3389,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     tubeSounds = createTubeListener(tubeListener);
   let waterEar: ReturnType<typeof createWaterEar> | undefined,
     strikeEar: ReturnType<typeof createStrikeEar> | undefined,
+    tapEar: ReturnType<typeof createTapEar> | undefined,
+    surfEar: ReturnType<typeof createSurfEar> | undefined,
     cityRoom: ReturnType<typeof createCityRoom> | undefined;
   let pushGauge: ReturnType<typeof createPushGauge> | undefined,
     thunderGauge: ReturnType<typeof createPushGauge> | undefined,
@@ -3412,27 +3417,51 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
   let forceSum: PlaneSum | undefined;
 
   /** What the tube, the splashing water or the storm sounds like, for those that are listened to here. */
-  function hearGrid(current: Scene, grid: GridFieldObject): readonly SceneSounding[] | undefined {
+  function hearGrid(current: Scene, grid: GridFieldObject): Omit<SceneHearing, 'now'> | undefined {
     const adapter = grids.get(grid.id);
     if (!adapter || adapter.halted) {
       return undefined;
     }
+    const { solver, edges, params } = grid.grid;
     if (grid.appearance === 'glass-tube') {
-      return tubeSounds(grid);
+      return { sounds: tubeSounds(grid) };
     }
     if (grid.appearance === 'water-tank') {
-      return (waterEar ??= createWaterEar(context!))(adapter);
+      return { sounds: (waterEar ??= createWaterEar(context!))(adapter) };
     }
-    if (grid.grid.solver !== 'growth' || !current.index.has('storm-house')) {
-      return undefined;
+    if (adapter.sand) {
+      return { sounds: [], steady: sandSounds(adapter.sand.reading.stirred, params.grain) };
     }
     const place = (id: string) =>
-      spatialWorldFrames(current.document.root, drawnSpatialState(current.state)).get(id)!;
-    return (strikeEar ??= createStrikeEar(context!))(
-      adapter,
-      () => place(grid.id),
-      () => place('house-walls').x,
-    );
+      spatialWorldFrames(current.document.root, drawnSpatialState(current.state)).get(id);
+    const outputs = gridOutputs?.gpu,
+      offset = outputs && gridOutputLayout(current.document).offsets.get(grid.id);
+    const tap = grid.appearance === 'water-table' && current.index.get('tap');
+    if (outputs && offset !== undefined && tap) {
+      const ear = (tapEar ??= createTapEar(context!));
+      return { sounds: [], steady: ear(adapter, outputs, offset, place('tap')!.x, tap.enabled) };
+    }
+    if (outputs && offset !== undefined && solver === 'shallow-water' && edges === 'open') {
+      const { nx, ny } = gridLattice(grid.grid, grid.frame),
+        surf = (surfEar ??= createSurfEar(context!))(
+          adapter.since,
+          outputs,
+          offset,
+          [nx, ny],
+          1 / grid.grid.size,
+        );
+      return { sounds: [], steady: surf && surfSounds(surf) };
+    }
+    if (solver !== 'growth' || !current.index.has('storm-house')) {
+      return undefined;
+    }
+    return {
+      sounds: (strikeEar ??= createStrikeEar(context!))(
+        adapter,
+        () => place(grid.id)!,
+        () => place('house-walls')!.x,
+      ),
+    };
   }
 
   /** What the microphone in a city hears; without one, what is heard from the middle in front. */
@@ -3857,7 +3886,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               ...(previewLook && { previewLook }),
               ...(focus && { lensFocus: focus.basis }),
               ...(gauges && { tube: { pressures: gauges, since: grids.get(grid!.id)?.since ?? 0 } }),
-              ...(ears && { hearing: { now: grids.get(grid!.id)!.since, sounds: ears } }),
+              ...(ears && { hearing: { now: grids.get(grid!.id)!.since, ...ears } }),
               ...(town && { town }),
               ...(sides && { sides }),
               ...(crank && { crankTurns: crank.turns }),
