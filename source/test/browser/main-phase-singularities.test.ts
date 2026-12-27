@@ -219,7 +219,10 @@ test('the Optical vortices scene marks each analytic vortex with the sign of its
       ys = near.map((w) => w.y),
       centre = { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 };
     // The mark sits on the centre of the cell holding the zero: within one cell of it.
-    expect(Math.hypot(centre.x - at.x, centre.y - at.y)).toBeLessThanOrEqual(cell);
+    expect(
+      Math.hypot(centre.x - at.x, centre.y - at.y),
+      `mark at ${at.x},${at.y} lit from ${Math.min(...xs)},${Math.min(...ys)} to ${Math.max(...xs)},${Math.max(...ys)}`,
+    ).toBeLessThanOrEqual(cell);
     // A plus has a vertical bar, a minus does not.
     expect(Math.max(...ys) - Math.min(...ys) > 5, `sign ${sign} at ${at.x},${at.y}`).toBe(sign > 0);
   }
