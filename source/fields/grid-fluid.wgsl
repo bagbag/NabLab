@@ -24,6 +24,12 @@ struct Fluid {
   supply: f32, // the vents' dye
   coast: f32, // velocity kept per slice as swirls break up, e^(−eddy breakup · slice)
   surroundings: f32, // the dye of the air round an open-air grid
+  warming: f32, // a house's (grid-house.wgsl): what is left per slice of the air's distance from its walls' warmth
+  unitFlow: f32, // its ventilation unit's: the air of one stream, in square world units per second
+  recovered: f32, // and the share of the heat that its exchanger takes back
+  damp: f32, // the vapour outside, in g per kg of air
+  shower: f32, // what the shower and the pot give the air round them, in g per kg and second
+  pot: f32,
 }
 // Two items per poke: centre in cells, dye, σ in cells; then the stir velocity (world units per second, capped) and 1
 // where the poke stirs.

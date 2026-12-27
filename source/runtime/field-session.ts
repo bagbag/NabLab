@@ -80,6 +80,7 @@ import {
   gridLattice,
   gridMediumRoles,
   gasGamma,
+  gridOutputBlockWords,
   gridOutputPlane,
   gridSolverRows,
   lbmReynoldsLengthRange,
@@ -189,6 +190,7 @@ import {
   type GridPoke,
   gridSolverReady,
 } from './grid-webgpu';
+import { createHouseGauge, type HouseReading } from './house-gauge';
 import { createMachStemFinder, type MachStem } from './mach-stem';
 import { createMagnetMotion, magnetPieces, onMagnets, packMagnetTable, type LaneWatch } from './magnet-table';
 import { ObjectTrailHistory, trailSliceSamples, type ObjectTrail } from './object-trails';
@@ -571,6 +573,8 @@ export type FieldSubmittedView = Readonly<{
   pans?: readonly PanReading[];
   /** What a heat scene's thermometers read, in whole °C (thermometers.ts). */
   temperatures?: readonly number[];
+  /** What is measured in the shown house (house-gauge.ts). */
+  house?: HouseReading;
   opticalHalfAdder?: OpticalHalfAdderReadout;
   directionalCoupler?: DirectionalCouplerReading;
 }>;
@@ -1739,8 +1743,19 @@ export class FieldSession implements FieldSessionApi {
   }
 }
 
-type HeatReading = Pick<FieldSubmittedView, 'pans' | 'temperatures'>;
+type HeatReading = Pick<FieldSubmittedView, 'pans' | 'temperatures' | 'house'>;
+/** What the gauges of these scenes read of their grid, and how often in scene seconds; a house needs every plane. */
+const heatGauges: Partial<Record<ObjectAppearance, Readonly<{ all: boolean; every: number }>>> = {
+  stove: { all: false, every: 0.1 },
+  window: { all: false, every: 0.1 },
+  'heat-sink': { all: false, every: 0.1 },
+  house: { all: true, every: 0.4 },
+};
 function heatGauge(appearance: ObjectAppearance, nx: number, ny: number, size: number) {
+  if (appearance === 'house') {
+    const read = createHouseGauge(nx, ny, size);
+    return (planes: Float32Array): HeatReading => ({ house: read(planes) });
+  }
   if (appearance === 'stove') {
     const pans = createPanGauge(nx, ny, size);
     return (temperature: Float32Array, time: number): HeatReading => ({ pans: pans(temperature, time) });
@@ -3365,6 +3380,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     string,
     {
       restarts: number;
+      /** The size its gauge was made for: another one has other nodes. */
+      size: number;
       time: number;
       gauge?: (temperature: Float32Array, time: number) => HeatReading;
       pending?: Promise<void>;
@@ -3468,24 +3485,26 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       return undefined;
     }
     const { time } = current.state;
+    const { size } = grid.grid;
     let read = heatReads.get(grid.id);
-    if (!read || read.restarts !== current.restarts || time < read.time) {
-      read = { restarts: current.restarts, time: -Infinity };
+    if (!read || read.restarts !== current.restarts || read.size !== size || time < read.time) {
+      read = { restarts: current.restarts, size, time: -Infinity };
       heatReads.set(grid.id, read);
     }
     const reading = read;
-    if (!reading.pending && time - reading.time >= 0.1) {
+    const { all, every } = heatGauges[grid.appearance!]!;
+    if (!reading.pending && time - reading.time >= every) {
       const { nx, ny } = gridLattice(grid.grid, grid.frame);
-      const { word } = gridOutputPlane(grid.grid, nx * ny, 'value');
+      const word = all ? 0 : gridOutputPlane(grid.grid, nx * ny, 'value').word;
       const start = 4 * (gridOutputLayout(current.document).offsets.get(grid.id)! + word);
-      const bytes = 4 * nx * ny;
+      const bytes = 4 * (all ? gridOutputBlockWords(grid.grid, nx * ny) : nx * ny);
       const gpu = context!.device.gpu;
       const staging = gpu.createBuffer({ size: bytes, usage: 0x08 | 0x01 });
       const encoder = gpu.createCommandEncoder();
       encoder.copyBufferToBuffer(source, start, staging, 0, bytes);
       context!.submit(encoder);
       reading.time = time;
-      const gauge = (reading.gauge ??= heatGauge(grid.appearance!, nx, ny, grid.grid.size));
+      const gauge = (reading.gauge ??= heatGauge(grid.appearance!, nx, ny, size));
       reading.pending = staging
         .mapAsync(0x01)
         .then(() => {
@@ -3682,8 +3701,9 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           presenting &&
           grid?.kind === 'grid' &&
           grid.enabled &&
-          (grid.grid.solver === 'heat' || grid.grid.solver === 'air') &&
-          (grid.appearance === 'stove' || grid.appearance === 'window' || grid.appearance === 'heat-sink')
+          (grid.grid.solver === 'heat' || grid.grid.solver === 'air' || grid.grid.solver === 'house') &&
+          grid.appearance &&
+          heatGauges[grid.appearance]
             ? await heatFor(current, grid, exact)
             : undefined;
         const { air } = plan.request;

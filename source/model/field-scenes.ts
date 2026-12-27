@@ -63,6 +63,7 @@ import {
 import { growthScene, growthSceneCatalogue, type GrowthSceneId } from './growth-scenes';
 import { heatPumpSceneCatalogue, heatPumpSceneParts, type HeatPumpSceneId } from './heat-pump-scene';
 import { heatSceneCatalogue, heatScenes, type HeatSceneId } from './heat-scenes';
+import { houseSceneCatalogue, houseSceneId } from './house-scene';
 import { lagrangeLimit, lagrangeStarts, testBody } from './lagrange';
 import { lightLook, lightSceneCatalogue, lightScenes, type LightSceneId } from './light-scenes';
 import { liquidScene, liquidSceneCatalogue, type LiquidSceneId } from './liquid-scenes';
@@ -886,6 +887,7 @@ export const fieldScenePresets = [
       ],
     },
   },
+  houseSceneCatalogue,
   {
     id: 'grid-fluid-campfire',
     fixed: ['night-air'],
@@ -6594,6 +6596,7 @@ function authoredFieldScene(id: FieldSceneId, seed: number): FieldScene {
     case 'grid-heat-sink-fins':
     case 'grid-heat-thermal-cloak':
     case 'grid-fluid-schlieren':
+    case houseSceneId:
       return createHeatScene(id, seed);
     case 'liquids-oil-and-water':
     case 'liquids-lava-lamp':

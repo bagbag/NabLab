@@ -88,6 +88,18 @@ Ribbons and arrows out there are covered with it. The point probe on such a grid
 (`app/room-person.tsx`) who says how warm the measured air is. A drag keeps the person on the floor or the
 sofa. Stills do not include the person, as they do not include probes.
 
+### House cut open
+
+The House cut open appearance on a House air grid paints the house round its air (`app/house-skin.ts`) from
+the fixed plan in `model/house-scene.ts`: walls, floors, roof and furniture, sky and ground, and every window,
+door and the chimney's flap as it stands. An opening is an object that is enabled while it is shut. Each has a
+button over it (`app/house-openings.tsx`), and so has the stove. As in the room, the sky covers the outdoor
+air but for soft holes at open windows and over the chimney. The figure in a room follows the view: its fresh
+air in %, or its °C. Both are means over the room's cells (`runtime/house-gauge.ts`). The ventilation unit's
+ducts and plates take the temperature view's colours in every view, and dashes over them
+(`app/house-unit-flow.tsx`) run with the scene's clock. The Humidity view adds the relative humidity to the
+rooms' figures; water on a cold face shows in every view.
+
 ### Campfire
 
 The Campfire appearance on a Fluid grid paints a clearing at night (`app/campfire-skin.ts`): each box in the

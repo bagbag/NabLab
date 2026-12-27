@@ -3,6 +3,7 @@ import { layerOf, scaleOf, schlierenSettings, type Look } from '../looks';
 import { chipLayout } from '../model/chip-scene';
 import type { FieldDocument, FieldObjectDefinition, GridFieldObject } from '../model/field-document';
 import { gridCellAxes } from '../model/grid-field';
+import { houseMetres, houseSpot, houseSteam, isLit, openIn } from '../model/house-scene';
 import { panLayout } from '../model/pan-scene';
 import {
   roomAc,
@@ -21,6 +22,7 @@ import type { ChipSkin } from './chip-skin';
 import type { CloakSkin } from './cloak-skin';
 import type { FlybySkin } from './flyby-skin';
 import { growthThings, type GrowthPart, type GrowthSkin, type GrowthThing } from './growth-skin';
+import { shownReading, type HouseSkin } from './house-skin';
 import { planLagrange, type LagrangeSkin } from './lagrange-skin';
 import type { LiquidsSkin } from './liquids-skin';
 import type { RoomDevice, RoomSkin } from './room-skin';
@@ -112,6 +114,7 @@ export type SceneSprite =
   | Readonly<{ tide: TideSkin }>
   | Readonly<{ waterLens: WaterLensSkin }>
   | Readonly<{ room: RoomSkin }>
+  | Readonly<{ house: HouseSkin }>
   | Readonly<{ campfire: CampfireSkin }>
   | Readonly<{ growth: GrowthSkin }>
   | Readonly<{ water: WaterSkin }>
@@ -418,7 +421,7 @@ export function planSceneCallouts(
   objects: PresentationObjects,
   focus?: FieldLensFocusObservation,
   beach?: BeachDepths,
-  heat?: Pick<FieldSubmittedView, 'pans' | 'temperatures'>,
+  heat?: Pick<FieldSubmittedView, 'pans' | 'temperatures' | 'house'>,
   look?: Look,
 ): SceneSprite[] {
   const light = look && layerOf(look, 'field');
@@ -493,6 +496,38 @@ export function planSceneCallouts(
     if (grid.kind === 'grid' && grid.appearance === 'furnished-room' && grid.grid.solver === 'fluid') {
       frames ??= spatialWorldFrames(document.root, state);
       callouts.push({ room: planRoom(document, grid, objects.enabled, frames, view) });
+    }
+    if (grid.kind === 'grid' && grid.appearance === 'house' && grid.grid.solver === 'house') {
+      const { inputs, params } = grid.grid,
+        bound = Object.values(inputs).flatMap((input) => {
+          const group = input && findObject(document.root, input.object);
+          return group?.kind === 'group' ? [group.id, ...group.children.map(({ id }) => id)] : [];
+        }),
+        air =
+          light && !light.hidden && light.quantity && 'output' in light.quantity ? light.quantity : undefined;
+      callouts.push({
+        house: {
+          id: grid.id,
+          ...viewWorldToCss(view, houseSpot(0, 0)),
+          scale: view.pixelsPerWorld / houseMetres,
+          outside: params.outside,
+          open: [...openIn(document)],
+          fire: isLit(document),
+          steam: houseSteam.flatMap(({ id }) => (params[id] ? [id] : [])),
+          shown:
+            air?.output === 'value'
+              ? 'warmth'
+              : air?.output !== 'named'
+                ? undefined
+                : air.name === 'stale'
+                  ? 'fresh'
+                  : air.name === 'humidity'
+                    ? 'humidity'
+                    : undefined,
+          ...(heat?.house && shownReading(heat.house, params)),
+          covers: [grid.id, ...bound],
+        },
+      });
     }
     if (grid.kind === 'grid' && grid.appearance === 'campfire' && grid.grid.solver === 'fluid') {
       frames ??= spatialWorldFrames(document.root, state);

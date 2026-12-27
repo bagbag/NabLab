@@ -1380,9 +1380,9 @@ within 22 px or on its skin, and the closest wins, then the topmost. A cut, an i
 a union is one body and moves whole, as does a group of more than two emitters. Grids, painted fields, noise
 and plane waves fill the view and are never taken, nor is anything in the preset's `fixed` list. On release
 the grids that read the object only at their start restart (`gridsStartedBy`). Decor props move the same way,
-except wires. A press that takes no object but lies in a `fluid` or `two-liquids` grid stirs it (`canStir` in
-`app/main-controller.ts`); any other press pans. Shift-drag and the middle button always pan, and with Hand
-two fingers move and zoom the view.
+except wires. A press that takes no object but lies in a `fluid`, `house` or `two-liquids` grid stirs it
+(`canStir` in `app/main-controller.ts`); any other press pans. Shift-drag and the middle button always pan,
+and with Hand two fingers move and zoom the view.
 
 Climb on click (fx-dxqml, fx-ztigh; `climbSelection` in `app/source-marker-plan.ts`). The canvas hits only
 leaf markers, so a group is picked by climbing. A press on a piece the selection does not cover selects the

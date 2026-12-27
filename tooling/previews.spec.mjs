@@ -40,6 +40,7 @@ const ownSeconds = {
   'liquids-lava-lamp': 8.6,
   'grid-fluid-room': 8,
   'grid-fluid-campfire': 14,
+  'house-airing': 7,
   'grid-heat-insulator': 8.8,
   'grid-heat-contact': 9,
   'grid-heat-double-glazing': 14,
@@ -116,6 +117,7 @@ const strikeHard = async (page) => {
 
 /** Sets off a scene that waits for a hand. */
 const starts = {
+  'house-airing': press('Up the stairs'),
   'city-collapse': click(0.42, 0.62),
   'city-ground': click(0.5, 0.8),
   'thunder-valley': click(0.42, 0.5),

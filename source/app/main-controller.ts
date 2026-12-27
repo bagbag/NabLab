@@ -2235,6 +2235,7 @@ export class MainController {
     return (
       (node?.grid.solver === 'two-liquids' ||
         node?.grid.solver === 'fluid' ||
+        node?.grid.solver === 'house' ||
         node?.grid.solver === 'city') &&
       !!commit &&
       !this.replacementPending.value &&

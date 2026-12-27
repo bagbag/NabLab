@@ -99,6 +99,9 @@ test('exact authorized catalog has 256 fully opaque entries per palette', () => 
       'thermal-camera',
       'storm',
       'frost',
+      'cold-warm',
+      'fresh-stale',
+      'dry-damp',
     ].toSorted(),
   );
   for (const palette of fieldPalettes) {

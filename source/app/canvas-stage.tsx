@@ -45,6 +45,8 @@ import { publishedViewOutput } from './field-probe-plan';
 import { FlybyInstrument } from './flyby-instrument';
 import { grabFlybyStart, planFlybySkin } from './flyby-skin';
 import { HeatPumpInstrument, shownCircuit } from './heat-pump-instrument';
+import { HouseOpenings } from './house-openings';
+import { HouseUnitFlow } from './house-unit-flow';
 import { turnTrails } from './lagrange-skin';
 import { LaneWatches } from './lane-watches';
 import { acceptedLensFocus } from './lens-focus-plan';
@@ -2354,6 +2356,19 @@ export function CanvasStage({
           unit={controller.outputUnits(presented && activeView(presented.workspace, surface)?.subject)}
         />
       )}
+      {view && !wipe && shownNode?.kind === 'grid' && shownNode.appearance === 'house' && (
+        <HouseOpenings
+          document={controller.document.value}
+          view={view}
+          steaming={(setting) => !!shownNode.grid.params[setting]}
+          onSwitch={(id, enabled) => void controller.edit([{ kind: 'set-enabled', targets: [id], enabled }])}
+          onSteam={(parameter, on) =>
+            void controller.edit([
+              { kind: 'patch-grid-parameter', target: shownNode.id, parameter, value: +on },
+            ])
+          }
+        />
+      )}
       {view && (
         <ProbeGeometryOverlay
           controller={controller}
@@ -2410,6 +2425,9 @@ export function CanvasStage({
       ) : null}
       {!replacementPending && surfaceView && (spatialPlan || aim) && (
         <SpatialEditOverlay plan={spatialPlan} view={surfaceView} aim={aim} />
+      )}
+      {view && presented && shownNode?.kind === 'grid' && !!shownNode.grid.params.unit && (
+        <HouseUnitFlow view={view} fan={shownNode.grid.params.fan} time={presented.commit.time} />
       )}
       {currentTool === 'pan' && surfaceView && (
         <GrabOverlay

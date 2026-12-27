@@ -257,6 +257,27 @@ export const fieldPalettes: readonly {
     ]),
   },
   {
+    // Blue-cream-orange for temperatures in °C, whose middle is no zero.
+    id: 'cold-warm',
+    name: 'Cold to warm',
+    kind: 'sequential',
+    rgba: paletteFromStops(['3a84cd', '69a8da', '9fcbe6', 'eff2ec', 'f9cfa0', 'f3a067', 'e8683c']),
+  },
+  {
+    // Clear sky to stuffy brown, both light enough for things drawn over them.
+    id: 'fresh-stale',
+    name: 'Fresh to stale',
+    kind: 'sequential',
+    rgba: paletteFromStops(['84b7da', 'b2d4e6', 'e6efe8', 'e6d6b0', 'cdb07c']),
+  },
+  {
+    // Dry sand over the comfortable middle to deep water.
+    id: 'dry-damp',
+    name: 'Dry to damp',
+    kind: 'sequential',
+    rgba: paletteFromStops(['dba54f', 'ecd6a4', 'f0f1e4', '9ccbd0', '3f8fa8']),
+  },
+  {
     id: 'frost',
     name: 'Frost',
     kind: 'sequential',

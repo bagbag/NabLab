@@ -2227,6 +2227,35 @@ value. There is no registry, plugin or general framework.
       smoke starts behind a small post, whose wake rolls it into curls. The view draws the dye as smoke
       between solid walls. Heater in a box (`grid-fluid-heater`): a closed box seen side-on with a heater
       strip on the floor, Buoyancy 3 and Dye fade 0.4, the view on the dye.
+    - Airing a house (`house-airing`, `model/house-scene.ts`): a house in section on a House air grid, 320
+      nodes to 10 m, in true time at real speeds. The solver `house` (`runtime/grid-solvers/house.ts`,
+      `fields/grid-house.wgsl`) is the fluid's own passes and two more that carry stale air and vapour with
+      the flow; other fluid scenes do not pay for them. It publishes the temperature in °C and the stale
+      share. Air outdoors, where the `indoors` role is not, takes the outside temperature and turns fresh; air
+      indoors goes back to 20 °C, as walls and radiators would bring it. The walls are 8 cells thick on whole
+      blocks, or the coarse pressure correction would push air through them. Two slots 3.5 m apart at 20 K
+      move what the stack rule 0.6·A·√(2gH·ΔT/T)/√2 says within 10 % (`test/browser/grid-house.test.ts`). In a
+      flat picture an opening is a slot as deep as the house, so the house airs several times faster than a
+      real one; the wind reaches the house at little more than half its set speed. The stove stands upstairs
+      in the bath, because in section a chimney through both floors would cut the house in two. Its buttons
+      are starting values for one house (`SceneStart` in `model/scene-play.ts`), not scenes of their own. The
+      last start has a ventilation unit with heat recovery (`model/house-unit.ts`): openings in living room
+      and bedroom give as much air as kitchen and bath lose, and two over the roof likewise, by a source in
+      the divergence (`house_ports`). The supply is outside + share · (extract − outside), the extract's mean
+      read from the grid and share = NTU/(1 + NTU), as in counterflow of equal streams: 87 % at 120 m³/h with
+      plates of 270 W/K. The exhaust is colder by as much. For m³/h and air changes the house is taken as 4 m
+      deep. The unit's air moves 20 times as fast as that, since a real one renews a house in hours; the W and
+      the air changes shown are the true ones. The ducts are only drawn, and moisture, frost and the fan's own
+      heat are left out. Humidity (`model/humidity.ts`, Magnus' formula): the vapour is carried in g per kg of
+      air and published as relative humidity. A click starts the shower or the pot, which steam 20 times as
+      fast as real ones, warm enough to rise. Four cold faces (`houseColdFaces`: the panes and a corner of the
+      bedroom's ceiling) take water from the air beside them while they are colder than its dew point and give
+      it back later; it is kept in the wall's first cell, so air at rest keeps all its water, and stirred air
+      loses about 2 % in 40 s. Swirls too small for the grid spread water by 0.003 m²/s; without that a damp
+      layer above the windows' tops never left. A face holds only so much, and what it cannot take stays in
+      the air. After a long shower the cold corner needs about two minutes of airing to dry. Air may carry
+      more than it can hold, shown as 100 %. Left out: water in walls and furniture, the heat that condensing
+      frees, frost, and cold air falling off the panes. Mould is only a hint in words.
     - The grid panel picks each role's input among the shown branch's objects that `gridBindingRule`
       (`model/field-document.ts`, the rule `validateGridBindings` applies, read over the whole document)
       allows, with the role's mapping values (Walls level, Loss scale), and the lock-in reference from the

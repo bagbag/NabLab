@@ -157,6 +157,10 @@ export const qualityTable: Readonly<{
       },
     },
     'two-liquids': { timeStep: { fast: 1, default: 1, accurate: 0.5 }, params: {} },
+    house: {
+      timeStep: { fast: 3, default: gridSolverRows.house.timeStep.initial, accurate: 1 },
+      params: { pressureSweeps: { fast: 3, default: 4, accurate: 12 } },
+    },
     fluid: {
       // Cells the fastest authored speed moves per step: longer steps are cheaper, blur less and lag fast changes.
       timeStep: { fast: 3, default: gridSolverRows.fluid.timeStep.initial, accurate: 1 },

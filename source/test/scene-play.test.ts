@@ -89,6 +89,13 @@ test('every authored slider and switch works in its scene, at both ends of its t
         }
         continue;
       }
+      if (item.among !== undefined) {
+        for (const { label } of item.options) {
+          const next = apply(document, resolveChoice(item, document, view)!.pick(label));
+          expect(resolveChoice(item, next, view)?.picked, `${id}: ${label}`).toBe(label);
+        }
+        continue;
+      }
       for (const { label, of } of item.options) {
         const next = apply(document, resolveChoice(item, document, view)!.pick(of));
         const on = item.options.filter((option) => resolveSwitch({ label, of: option.of }, next, view)!.on);
@@ -130,8 +137,10 @@ test('more wind keeps the steps a second of the tunnel', () => {
 test('hints are at most two sentences and name no key, tool or tab', () => {
   for (const { id, tryThis, play } of catalog) {
     expect(tryThis, id).toBeTruthy();
-    const picked = play?.choices?.flatMap(({ role, options }) =>
-      role === undefined ? [] : options.flatMap((option) => option.tryThis ?? []),
+    const picked = play?.choices?.flatMap((item) =>
+      item.role === undefined && item.among === undefined
+        ? []
+        : item.options.flatMap((option: { tryThis?: string }) => option.tryThis ?? []),
     );
     for (const hint of [tryThis!, ...(picked ?? [])]) {
       expect(hint, id).not.toMatch(

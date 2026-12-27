@@ -44,6 +44,7 @@ import {
   type ObjectRole,
   type ScenePlay,
   type SceneChoice,
+  type SceneStart,
   type SceneSlider,
   type SceneSwitch,
   type ViewRole,
@@ -637,6 +638,9 @@ export function resolveChoice(
       }
     );
   }
+  if (item.among !== undefined) {
+    return resolveStart(item.among, item.options, document, view);
+  }
   const { options } = item;
   const nodes = options.map(({ of }) => place(document, of)?.node);
   return nodes.every((node) => node !== undefined)
@@ -654,6 +658,40 @@ export function resolveChoice(
         }),
       }
     : undefined;
+}
+
+function resolveStart(
+  among: readonly string[],
+  options: readonly SceneStart[],
+  document: FieldDocument,
+  view: WorkspaceView,
+) {
+  const dial = (role: string) => resolveSlider({ label: role, role: role as GridRole }, document, view);
+  const set = (targets: readonly string[], enabled: boolean) =>
+    targets.length ? [{ kind: 'set-enabled' as const, targets, enabled }] : [];
+  return {
+    picked: options.find(
+      ({ on, sets }) =>
+        among.every((id) => place(document, id)?.node.enabled === on.includes(id)) &&
+        Object.entries(sets).every(([role, value]) => dial(role)?.value === value),
+    )?.label,
+    pick: (label: string): SceneControlChange => {
+      const { on, sets } = options.find((option) => option.label === label)!;
+      return {
+        operations: [
+          ...set(on, true),
+          ...set(
+            among.filter((id) => !on.includes(id)),
+            false,
+          ),
+          ...Object.entries(sets).flatMap(([role, value]) => {
+            const change = dial(role)?.change(value);
+            return change && 'operations' in change ? change.operations : [];
+          }),
+        ],
+      };
+    },
+  };
 }
 
 export function resolveSwitch(

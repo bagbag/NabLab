@@ -47,6 +47,7 @@ import { fluidSolver } from './grid-solvers/fluid';
 import { gasSolver } from './grid-solvers/gas';
 import { gasDynamicsSolver } from './grid-solvers/gas-dynamics';
 import { growthSolver } from './grid-solvers/growth';
+import { houseSolver } from './grid-solvers/house';
 import { lbmSolver } from './grid-solvers/lbm';
 import { leniaSolver } from './grid-solvers/lenia';
 import { lampBytes, lightSolver, packLamp } from './grid-solvers/light';
@@ -292,6 +293,8 @@ function solverOf(solver: NodeSolver): GridSolverRecord {
       return leniaSolver;
     case 'fluid':
       return fluidSolver;
+    case 'house':
+      return houseSolver;
     case 'shallow-water':
       return shallowWaterSolver;
     case 'quantum':

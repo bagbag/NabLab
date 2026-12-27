@@ -2955,6 +2955,129 @@
       "dials": [],
       "compare": []
     },
+    "house": {
+      "label": "House air",
+      "matches": ["grid:house"],
+      "fallback": "scalar",
+      "views": [
+        {
+          "id": "fresh",
+          "label": "Stale and fresh",
+          "hint": "Brown is stale, blue is fresh.",
+          "default": true,
+          "look": {
+            "layers": [
+              {
+                "kind": "field",
+                "draw": "palette",
+                "quantity": { "from": "subject-object", "output": "named", "name": "stale", "kind": "scalar" }
+              },
+              {
+                "kind": "ribbons",
+                "quantity": { "from": "view" },
+                "coloring": "single",
+                "color": "#33566b",
+                "opacity": 0.35,
+                "count": 900,
+                "tail": 90,
+                "lifetime": 6
+              }
+            ],
+            "scales": [
+              {
+                "quantity": {
+                  "from": "subject-object",
+                  "output": "named",
+                  "name": "stale",
+                  "kind": "scalar"
+                },
+                "palette": "fresh-stale",
+                "colorRange": "fixed",
+                "fixedBounds": { "min": 0, "max": 1 }
+              }
+            ]
+          }
+        },
+        {
+          "id": "warmth",
+          "label": "Warmth",
+          "hint": "Blue air is cold, orange air is warm.",
+          "look": {
+            "layers": [
+              {
+                "kind": "field",
+                "draw": "palette",
+                "quantity": { "from": "subject-object", "output": "value" }
+              },
+              {
+                "kind": "ribbons",
+                "quantity": { "from": "view" },
+                "coloring": "single",
+                "color": "#33566b",
+                "opacity": 0.35,
+                "count": 900,
+                "tail": 90,
+                "lifetime": 6
+              }
+            ],
+            "scales": [
+              {
+                "quantity": { "from": "subject-object", "output": "value" },
+                "palette": "cold-warm",
+                "colorRange": "fixed",
+                "fixedBounds": { "min": 0, "max": 40 }
+              }
+            ]
+          }
+        },
+        {
+          "id": "humidity",
+          "label": "Humidity",
+          "hint": "Sand is dry, blue is damp: cold faces get wet.",
+          "look": {
+            "layers": [
+              {
+                "kind": "field",
+                "draw": "palette",
+                "quantity": {
+                  "from": "subject-object",
+                  "output": "named",
+                  "name": "humidity",
+                  "kind": "scalar"
+                }
+              },
+              {
+                "kind": "ribbons",
+                "quantity": { "from": "view" },
+                "coloring": "single",
+                "color": "#33566b",
+                "opacity": 0.35,
+                "count": 900,
+                "tail": 90,
+                "lifetime": 6
+              }
+            ],
+            "scales": [
+              {
+                "quantity": {
+                  "from": "subject-object",
+                  "output": "named",
+                  "name": "humidity",
+                  "kind": "scalar"
+                },
+                "palette": "dry-damp",
+                "colorRange": "fixed",
+                "fixedBounds": { "min": 0, "max": 100 }
+              }
+            ]
+          }
+        }
+      ],
+      "setups": [],
+      "dials": [],
+      "batch": 1,
+      "compare": []
+    },
     "bridge": {
       "label": "Bridge",
       "matches": ["grid:bridge"],

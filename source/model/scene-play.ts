@@ -79,6 +79,8 @@ export type SceneSwitch = Readonly<{
   replay?: true;
   /** It only shakes the picture, so there is no switch where the system asks for reduced motion. */
   shakes?: true;
+  /** The card offers it only while this setting has this value. */
+  when?: Readonly<{ role: GridRole; value: number }>;
 }> &
   (
     | Readonly<{ of: string | readonly string[]; reverse?: never; role?: never }>
@@ -95,6 +97,14 @@ type SceneChoiceValue = Readonly<{
   /** The hint while it is picked, in place of the scene's. */
   tryThis?: string;
 }>;
+/** One of several sets of starting values of the same scene: which of the choice's things are on, and settings of the grid. */
+export type SceneStart = Readonly<{
+  label: string;
+  on: readonly string[];
+  sets: Readonly<Record<GridRole, number>>;
+  /** The hint until something is changed, in place of the scene's. */
+  tryThis?: string;
+}>;
 /** Objects that take each other's place: picking one switches it on and the others off. */
 export type SceneChoice = Readonly<{
   label: string;
@@ -105,9 +115,11 @@ export type SceneChoice = Readonly<{
   when?: Readonly<{ role: GridRole; value: number }>;
 }> &
   (
-    | Readonly<{ options: readonly Readonly<{ label: string; of: string }>[]; role?: never }>
+    | Readonly<{ options: readonly Readonly<{ label: string; of: string }>[]; role?: never; among?: never }>
+    /** Starting values; `among` names every thing that any of them switches. */
+    | Readonly<{ among: readonly string[]; options: readonly SceneStart[]; role?: never }>
     /** Values of one setting of the grid or the view. */
-    | Readonly<{ role: GridRole | ViewRole; options: readonly SceneChoiceValue[] }>
+    | Readonly<{ role: GridRole | ViewRole; options: readonly SceneChoiceValue[]; among?: never }>
   );
 /** The event of a scene that waits (`waits` of its grid): the scene from time 0, and off it goes. */
 export const startEvent = 'start';

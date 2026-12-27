@@ -9,6 +9,7 @@ import { paintCloak } from './cloak-skin';
 import { paintEmitterSkin, paintRadioScale, type EmitterSkin } from './emitter-skin';
 import { paintFlyby } from './flyby-skin';
 import { paintGrowthSkin } from './growth-skin';
+import { paintHouse } from './house-skin';
 import { paintLagrange } from './lagrange-skin';
 import { emitterBarWidth } from './lens-skin-plan';
 import { paintLiquids } from './liquids-skin';
@@ -595,6 +596,12 @@ export function paintScenePresentation(
       new Set(markers.flatMap(({ id, selected }) => (selected ? [id] : []))),
     );
   }
+  for (const sprite of decor?.callouts ?? []) {
+    if ('house' in sprite) {
+      paintHouse(context, sprite.house, decor!.view);
+      sprite.house.covers.forEach((id) => drawn.add(id));
+    }
+  }
   const campfires =
     decor?.callouts.flatMap((sprite) => ('campfire' in sprite ? [sprite.campfire] : [])) ?? [];
   for (const fire of campfires) {
@@ -828,6 +835,7 @@ export function ScenePresentationOverlay({
   const unseen = decor?.callouts.flatMap((sprite) => ('campfire' in sprite ? sprite.campfire.unseen : []));
   const markers = unseen?.length ? planned.filter(({ id }) => !unseen.includes(id)) : planned;
   const room = decor?.callouts.find((sprite) => 'room' in sprite)?.room;
+  const house = decor?.callouts.find((sprite) => 'house' in sprite)?.house;
   const quake = markers.find((marker) => marker.quake)?.quake;
   // Plans are rebuilt every frame, mostly to the same picture, so repaint by content. Late web fonts count as a change.
   const painted = JSON.stringify([markers, badges, decor, document.fonts.status]);
@@ -867,6 +875,7 @@ export function ScenePresentationOverlay({
             .flatMap((sprite) => ('growth' in sprite ? sprite.growth.things.map(({ kind }) => kind) : []))
             .join(', ') || undefined
         }
+        data-house={house?.rooms?.map(({ fresh }) => fresh).join(' ')}
         data-room={room?.devices.map(({ kind, on }) => `${kind} ${on ? 'on' : 'off'}`).join(', ')}
         data-tap={
           decor?.callouts

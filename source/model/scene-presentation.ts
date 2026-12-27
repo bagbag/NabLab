@@ -18,6 +18,7 @@ export const objectAppearances = [
   { id: 'petri-dish', name: 'Petri dish' },
   { id: 'heater-room', name: 'Room' },
   { id: 'furnished-room', name: 'Furnished room' },
+  { id: 'house', name: 'House cut open' },
   { id: 'radiator', name: 'Radiator' },
   { id: 'campfire', name: 'Campfire' },
   { id: 'growth-scene', name: 'Storm or frost' },

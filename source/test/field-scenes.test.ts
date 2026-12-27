@@ -408,6 +408,7 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     'liquids-oil-and-water',
     'liquids-lava-lamp',
     'grid-fluid-room',
+    'house-airing',
     'grid-fluid-campfire',
     'grid-heat-insulator',
     'grid-heat-contact',
@@ -502,9 +503,9 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     expect(scene.workspace.viewState.views.every(({ look }) => look.frame?.objects === objects)).toBe(true);
     const view = scene.workspace.viewState.views[0];
     expect(createLook('recommended', reference)).toEqual(view.look);
-    // The chip's view is of the air, and its colors are of the heat.
+    // The chip's and the house's views are of the air, and their colors are of the heat.
     const { bounds } =
-      preset.id === 'grid-heat-sink-fins'
+      preset.id === 'grid-heat-sink-fins' || preset.id === 'house-airing'
         ? policyOf(view, { object: view.subject.object, output: 'value' })
         : (subjectPolicy(view) ?? defaultScalarPolicy());
     expect(reference.bounds).toEqual(bounds);

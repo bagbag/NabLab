@@ -28,6 +28,7 @@ export const gridSolvers = [
   'smoothlife',
   'cahn-hilliard',
   'fluid',
+  'house',
   'shallow-water',
   'quantum',
   'gas',
@@ -607,6 +608,85 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     // Reflect is a closed box, open a channel with inflow at the left and outflow at the right, open-air the ground with
     // air that leaves and enters at the sides and the top, wrap periodic.
     edges: ['reflect', 'open', 'open-air', 'wrap'],
+  },
+  // The fluid with its air's own cargo (runtime/grid-solvers/house.ts): the same passes, roles and dye, which is the
+  // temperature here (`houseCelsius`).
+  house: {
+    label: 'House air',
+    timeStep: { key: 'timeStep', label: 'Time step', min: 0.1, max: 4, initial: 2 },
+    params: [
+      { key: 'outside', label: 'Outside (°C)', min: -20, max: 40, initial: 5 },
+      // Walls, floors and radiators bring the air indoors back to 20 °C, closing this share of the gap per second.
+      { key: 'warming', label: 'Walls warm the air (per second)', min: 0, max: 1, initial: 0.02 },
+      { key: 'stirSpeed', label: 'Stir speed', min: 0.05, max: 4, initial: 0.2 },
+      { key: 'dropWidth', label: 'Stir width', min: 0.005, max: 0.2, initial: 0.03 },
+      { key: 'buoyancy', label: 'Buoyancy', min: 0, max: 4, initial: 0 },
+      { key: 'eddyBreakup', label: 'Eddy breakup', min: 0, max: 5, initial: 0.12 },
+      { key: 'pressureSweeps', label: 'Pressure sweeps', min: 1, max: 100, initial: 4, integer: true },
+      { key: 'unit', label: 'Ventilation unit', min: 0, max: 1, initial: 0, integer: true },
+      { key: 'fan', label: 'Fan (m³ an hour)', min: 0, max: 400, initial: 120 },
+      { key: 'recovery', label: 'Heat recovery', min: 0, max: 1, initial: 1, integer: true },
+      { key: 'humidity', label: 'Humidity outside (%)', min: 0, max: 100, initial: 80 },
+      { key: 'shower', label: 'Shower', min: 0, max: 1, initial: 0, integer: true },
+      { key: 'pot', label: 'Boiling pot', min: 0, max: 1, initial: 0, integer: true },
+    ],
+    roles: [
+      {
+        key: 'obstacles',
+        label: 'Walls and what is shut',
+        mapping: [{ key: 'level', label: 'Level', min: -1e3, max: 1e3, initial: 0 }],
+      },
+      {
+        key: 'dyeSource',
+        label: 'Held warm',
+        mapping: [{ key: 'scale', label: 'Scale', min: 0, max: 1e3, initial: 1 }],
+      },
+      {
+        key: 'vents',
+        label: 'Wind',
+        mapping: [
+          { key: 'speed', label: 'Speed', min: 0, max: 4, initial: 0 },
+          { key: 'direction', label: 'Direction (°, 90 is down)', min: -180, max: 180, initial: 0 },
+        ],
+      },
+      // Everywhere else is outdoors, where the air turns to the outside's at the rate.
+      {
+        key: 'indoors',
+        label: 'Indoors',
+        mapping: [{ key: 'mixing', label: 'Outdoors mixes (per second)', min: 0, max: 100, initial: 1 }],
+      },
+      {
+        key: 'heat',
+        label: 'Fire',
+        mapping: [{ key: 'rate', label: 'Warming per second', min: 0, max: 10, initial: 0.1 }],
+      },
+    ],
+    mask: 'obstacles',
+    outputs: [
+      {
+        selection: { output: 'velocity', meaning: 'velocity' },
+        label: 'Velocity',
+        units: 'world/scene-second',
+      },
+      { selection: { output: 'value' }, label: 'Temperature (°C)', units: 'dimensionless' },
+      {
+        selection: { kind: 'scalar', output: 'named', name: 'stale' },
+        label: 'Stale air',
+        units: 'dimensionless',
+      },
+      {
+        selection: { kind: 'scalar', output: 'named', name: 'humidity' },
+        label: 'Humidity (%)',
+        units: 'dimensionless',
+      },
+      // Per kg of air; in a wall's first cell the water that lies on its face.
+      {
+        selection: { kind: 'scalar', output: 'named', name: 'moisture' },
+        label: 'Water (g/kg)',
+        units: 'dimensionless',
+      },
+    ],
+    edges: ['open-air'],
   },
   'shallow-water': {
     label: 'Shallow water',

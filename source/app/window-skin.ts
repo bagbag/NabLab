@@ -26,6 +26,30 @@ const scatter = (k: number, salt: number) => {
   return wave - Math.floor(wave);
 };
 
+/** Drops on a pane's face at `x`, from `high` down to `low`, for how wet it is, 0 to 1; `size` 1 suits a view 1 across. */
+export function paintDrops(
+  context: CanvasRenderingContext2D,
+  x: number,
+  high: number,
+  low: number,
+  wet: number,
+  size = 1,
+) {
+  const drops = Math.round(6 + 16 * wet);
+  for (let k = 0; k < drops; k++) {
+    const y = high + 0.01 * size + (low - high - 0.02 * size) * scatter(k, 5);
+    const r = size * (0.004 + 0.006 * wet * scatter(k, 6));
+    context.fillStyle = 'rgba(190,228,255,.95)';
+    context.beginPath();
+    context.ellipse(x - 0.5 * r, y, r, 1.35 * r, 0, 0, 2 * Math.PI);
+    context.fill();
+    context.fillStyle = '#ffffff';
+    context.beginPath();
+    context.arc(x - 0.8 * r, y - 0.5 * r, 0.28 * r, 0, 2 * Math.PI);
+    context.fill();
+  }
+}
+
 export function paintWindow(context: CanvasRenderingContext2D, skin: WindowSkin, view: ViewTransform): void {
   const { cssWidth, cssHeight } = view.raster;
   const { unit } = skin;
@@ -236,19 +260,7 @@ export function paintWindow(context: CanvasRenderingContext2D, skin: WindowSkin,
       }
       context.stroke();
     } else {
-      const wet = 1 - reading / dew;
-      const drops = Math.round(6 + 16 * wet);
-      for (let k = 0; k < drops; k++) {
-        const y = high + 0.01 + (low - high - 0.02) * scatter(k, 5);
-        const size = 0.004 + 0.006 * wet * scatter(k, 6);
-        context.fillStyle = 'rgba(190,228,255,.95)';
-        context.beginPath();
-        context.ellipse(x - 0.5 * size, y, size, 1.35 * size, 0, 0, 2 * Math.PI);
-        context.fill();
-        context.fillStyle = '#ffffff';
-        circle(x - 0.8 * size, y - 0.5 * size, 0.28 * size);
-        context.fill();
-      }
+      paintDrops(context, x, high, low, 1 - reading / dew);
     }
     context.restore();
   }

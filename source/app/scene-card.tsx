@@ -88,7 +88,6 @@ export function SceneCard({
   }, [scene.id, showPresets.length]);
   const play = scene.play ?? familyPlay(document, view);
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const switches = play.switches?.filter(({ shakes }) => !shakes || !calm);
   const selected = selectedObject(document, view, selection, play.sliders);
   const apply = (label: string, change: SceneControlChange) => {
     if ('threshold' in change) {
@@ -114,6 +113,7 @@ export function SceneCard({
     resolveSlider({ label: role, role } as SceneSlider, document, view)?.value;
   const offered = ({ when }: Readonly<{ when?: SceneChoice['when'] }>) =>
     !when || valueOf(when.role) === when.value;
+  const switches = play.switches?.filter((item) => (!item.shakes || !calm) && offered(item));
   const choices = play.choices?.filter(offered);
   const grid = sceneGrid(document, view)?.id;
   const events = grid ? (play.events?.filter(offered) ?? []) : [];
@@ -150,9 +150,15 @@ export function SceneCard({
   ];
   const hint =
     choices
-      ?.flatMap((item) =>
-        item.role === undefined ? [] : item.options.filter(({ value }) => value === valueOf(item.role)),
-      )
+      ?.flatMap((item): readonly Readonly<{ tryThis?: string }>[] => {
+        if (item.among !== undefined) {
+          const picked = resolveChoice(item, document, view)?.picked;
+          return item.options.filter(({ label }) => label === picked);
+        }
+        return item.role === undefined
+          ? []
+          : item.options.filter(({ value }) => value === valueOf(item.role));
+      })
       .find(({ tryThis }) => tryThis)?.tryThis ?? scene.tryThis;
   const choice = (item: SceneChoice) => {
     const resolved = resolveChoice(item, document, view),
@@ -165,9 +171,11 @@ export function SceneCard({
             label={item.label}
             list={list}
             choices={
-              item.role === undefined
-                ? item.options.map(({ label, of }) => ({ label, value: of }))
-                : item.options.map(({ label, value }) => ({ label, value: String(value) }))
+              item.among !== undefined
+                ? item.options.map(({ label }) => ({ label, value: label }))
+                : item.role === undefined
+                  ? item.options.map(({ label, of }) => ({ label, value: of }))
+                  : item.options.map(({ label, value }) => ({ label, value: String(value) }))
             }
             active={resolved.picked}
             disabled={disabled}
