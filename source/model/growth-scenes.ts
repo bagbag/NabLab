@@ -3,7 +3,7 @@ import type { FieldObjectDefinition } from './field-document';
 import type { FieldSelection } from './field-output';
 import type { GridDefinition, GridInput } from './grid-field';
 import { box, circle, group, shape } from './poisson-scenes';
-import { startEvent, type ScenePlay } from './scene-play';
+import type { ScenePlay } from './scene-play';
 import type { ObjectAppearance } from './scene-presentation';
 
 export const growthSceneCatalogue = [
@@ -14,9 +14,9 @@ export const growthSceneCatalogue = [
     group: 'Growth',
     description: 'A bolt feels its way down from a storm cloud and strikes whatever reaches up to it.',
     tryThis:
-      'Let it strike, then drag the rod, the house or the tree under the cloud. Move the cloud to change what it hits.',
+      'Let it strike, then drag the rod, the house or the tree under the cloud, or move the cloud, and strike again.',
     play: {
-      events: [{ buttons: [{ label: 'Strike', event: startEvent }] }],
+      events: [{ buttons: [{ label: 'Strike', event: 'strike' }] }],
       sliders: [
         {
           label: 'Straightness',
@@ -32,8 +32,15 @@ export const growthSceneCatalogue = [
           ends: ['slow', 'fast'],
         },
         { label: 'Flash', role: '@grid.params.flash', range: [0, 1], ends: ['dim', 'bright'] },
-        { label: 'Pause', role: '@grid.params.pause', range: [1, 10], unit: 's' },
+        {
+          label: 'Pause',
+          role: '@grid.params.pause',
+          range: [1, 10],
+          unit: 's',
+          when: { role: '@grid.params.storm', value: 1 },
+        },
       ],
+      switches: [{ label: 'Storm', role: '@grid.params.storm' }],
     } satisfies ScenePlay,
   },
   {
@@ -104,7 +111,7 @@ function lightning(): GrowthScene {
     grid: {
       size: 288,
       extent: { width: 2.2, height: 1 },
-      params: { exponent: 2.5, speed: 200, leaders: 0, flash: 1, pause: 2 },
+      params: { exponent: 2.5, speed: 200, leaders: 0, flash: 1, pause: 2, storm: 0 },
     },
     inputs: {
       conductor: bound(
@@ -156,7 +163,7 @@ function crystal(): GrowthScene {
     grid: {
       size: 288,
       extent: { width: 2, height: 1 },
-      params: { exponent: 1, speed: 20, leaders: 1, flash: 0, pause: 6 },
+      params: { exponent: 1, speed: 20, leaders: 1, flash: 0, pause: 6, storm: 1 },
     },
     inputs: {
       conductor: bound(

@@ -22,20 +22,22 @@ export const growthSolver: GridSolverRecord = {
   // The solve's sums and the growth's numbers, then per cell: when it grew, from which neighbour, whether it was struck.
   planes: 4,
   slice: () => 1 / growthRate,
-  // h² and the seed's potential for the solve, the exponent and the growth a slice; the flash, the pause in slices,
-  // whether to flash gently and the side leaders.
+  // h² for the solve, the seconds since one was asked for (`clock`), the exponent and the growth a slice; the flash, the pause in slices or 0 where
+  // each growth is asked for, whether to flash gently and the side leaders.
   pack: ({ size, params }) =>
     new Float32Array([
       1 / size ** 2,
-      1,
+      0,
       params.exponent,
       // The strongest tip waits 1 / rate slices on average, so 240 a second is about all one cell a slice allows.
       params.speed / growthRate,
       params.flash,
-      params.pause * growthRate,
+      params.storm * params.pause * growthRate,
       Number(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false),
       params.leaders,
     ]),
+  clock: 1,
+  clockFromEvent: true,
   medium: poissonSolver.medium,
   entries: {
     step: 'growth_clock',

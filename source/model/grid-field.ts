@@ -1042,6 +1042,8 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       { key: 'flash', label: 'Flash', min: 0, max: 1, initial: 1 },
       // Scene seconds from reaching the ground to the next growth.
       { key: 'pause', label: 'Pause', min: 1, max: 60, initial: 2.5 },
+      // Whether growths follow each other by themselves; without it each is asked for (`trigger` of the grid's adapter).
+      { key: 'storm', label: 'Again and again', min: 0, max: 1, integer: true, initial: 1 },
     ],
     // The Poisson row's planes in its order, as the solve reads them. Growth starts at the conductor, held at 1.
     roles: [

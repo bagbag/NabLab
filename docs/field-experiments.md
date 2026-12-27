@@ -904,13 +904,14 @@ value. There is no registry, plugin or general framework.
     the growth speed. The grown cells, their parents and the clock live in the accumulator planes, so Restart
     clears them, and a Refine or a grid move starts the growth again.
   - Landing: when a tip reaches the ground, one pass walks the parents back to the seed and marks the struck
-    path. After the Pause everything clears and the next growth draws other chances. Restart replays the same
-    ones.
+    path. The next growth clears everything and draws other chances. With `storm` it comes after the Pause;
+    without, as in Lightning strike until its Storm is switched on, each press of Strike asks for one. Restart
+    replays the same ones.
   - Flashes: one to three per landing, the later ones on the struck path only, 0.25 to 0.4 s apart. Landings
     are at least 120 drawn frames apart at any scene speed, so no second has more than three flashes.
-    `prefers-reduced-motion` takes one, slower and a third as strong. Between landings a soft glow swells
-    somewhere inside the seed every 1.4 s; Flash scales both. The glow of the air dies away towards the grid's
-    sides and top, so the storm's sky has no edge.
+    `prefers-reduced-motion` takes one, slower and a third as strong. While it grows, and between the landings
+    of a storm, a soft glow swells somewhere inside the seed every 1.4 s; Flash scales both. The glow of the
+    air dies away towards the grid's sides and top, so the storm's sky has no edge.
   - Row `growth` (edges reflect): the Poisson row's roles without potentials to set, since the solve reads its
     planes by position. Side leaders 0 lets a single branch leave the seed.
   - Drawing: `strands` on the row publishes one word a node (the neighbour it joins, width and brightness),

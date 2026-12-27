@@ -12,7 +12,7 @@ const GROWTH_KEY = 8u; // growth_key() once these numbers belong to this grid; a
 const GROWTH_TICK = 9u; // slices since this growth began, from 1
 const GROWTH_LANDED = 10u; // the tick a tip reached the ground, 0 before
 const GROWTH_ROUND = 11u; // growths so far, which seeds the chances: every bolt is another, and Restart replays them
-const GROWTH_STRIKE = 12u; // the ground cell that was reached, + 1
+const GROWTH_STRIKE = 12u; // the ground cell that was reached, + 1; -1 once the next growth is asked for
 const GROWTH_PEAK = 13u; // the strongest field beside the growth in this slice, 0 to grow nothing
 const GROWTH_ORIGIN = 14u; // where growth left the seed, + 1; negative in the slice it does
 const GROWTH_FRAMES = 15u; // advances since the last landing
@@ -93,7 +93,13 @@ fn growth_draw(p: vec2u) -> vec2f {
   return (vec2f(v.xy >> vec2u(8u)) + 1.0) / 16777216.0;
 }
 
-// The clock: the next slice of this growth, or the first of a new one after the pause.
+// Whether growths follow each other by themselves.
+fn growth_storm() -> bool {
+  return ps.b.y > 0.0;
+}
+
+// The clock: the next slice of this growth, or the first of a new one after the pause or once one is asked for. Until
+// the first is, it stands.
 @compute @workgroup_size(1)
 fn growth_clock() {
   if (scalars[GROWTH_KEY] != growth_key()) {
@@ -106,7 +112,16 @@ fn growth_clock() {
     scalars[GROWTH_FRAMES] += 1.0;
   }
   let landed = scalars[GROWTH_LANDED];
-  if (landed > 0.0 && scalars[GROWTH_TICK] - landed >= ps.b.y && scalars[GROWTH_FRAMES] >= GROWTH_FLASH_FRAMES) {
+  let asked = slice.index == 0u && ps.a.y < 0.5 / GROWTH_RATE;
+  if (asked && landed > 0.0) {
+    scalars[GROWTH_STRIKE] = -1.0;
+  }
+  let over = scalars[GROWTH_STRIKE] < 0.0 || (growth_storm() && scalars[GROWTH_TICK] - landed >= ps.b.y);
+  let due = landed > 0.0 && over && scalars[GROWTH_FRAMES] >= GROWTH_FLASH_FRAMES;
+  if (!asked && !growth_storm() && scalars[GROWTH_TICK] == 0.0) {
+    return;
+  }
+  if (due || (asked && landed == 0.0 && scalars[GROWTH_TICK] > 0.0)) {
     scalars[GROWTH_TICK] = 0.0;
     scalars[GROWTH_LANDED] = 0.0;
     scalars[GROWTH_STRIKE] = 0.0;
@@ -328,8 +343,8 @@ fn growth_output(@builtin(global_invocation_id) id: vec3u) {
   let tick = scalars[GROWTH_TICK];
   let landed = scalars[GROWTH_LANDED];
   let since = (tick - landed) / GROWTH_RATE;
-  // All of it fades just before the next growth.
-  let left = select(1.0, smoothstep(0.0, 0.5, (landed + ps.b.y - tick) / GROWTH_RATE), landed > 0.0);
+  // All of it fades just before the next growth, if one comes by itself. The cloud flickers until the last has landed.
+  let left = select(1.0, smoothstep(0.0, 0.5, (landed + ps.b.y - tick) / GROWTH_RATE), landed > 0.0 && growth_storm());
   // A flash: a quick rise, a slow fall and an afterglow. Gentle motion takes a slower and weaker one.
   let gentle = ps.b.z > 0.0;
   let power = ps.b.x * select(1.0, 0.35, gentle);
@@ -359,7 +374,8 @@ fn growth_output(@builtin(global_invocation_id) id: vec3u) {
   let nodes = vec2f(ps.shape.nodes);
   let inset = min(vec2f(id.xy), nodes - 1.0 - vec2f(id.xy)) / nodes.y;
   let open_sky = smoothstep(0.0, 0.5, inset.x) * smoothstep(0.0, 0.14, f32(id.y) / nodes.y);
-  gridOutputs[at] = (0.34 * flash * phi * phi + 0.3 * power * growth_flicker(id.xy, phi)) * open_sky;
+  let flicker = select(growth_flicker(id.xy, phi), 0.0, landed > 0.0 && !growth_storm());
+  gridOutputs[at] = (0.34 * flash * phi * phi + 0.3 * power * flicker) * open_sky;
   gridOutputs[at + n] = 0.0;
   gridOutputs[at + 2u * n] = phi;
   gridOutputs[at + 3u * n] = light;

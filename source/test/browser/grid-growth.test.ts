@@ -96,5 +96,20 @@ test('a bolt strikes the rod wherever it stands, and Restart clears it', async (
     grid.advance(0, target.gpu, 0);
     expect(await read()).toEqual({ grown: 0, strike: undefined });
   }
+  // Without a storm nothing grows until it is asked for, and then once.
+  grid.update({ ...node, grid: { ...node.grid, params: { ...node.grid.params, storm: 0, pause: 1 } } });
+  const run = async (seconds: number) => {
+    for (let k = 0; k < 24 * seconds; k++) {
+      grid!.advance(5 * grid!.slice, target.gpu, 0);
+    }
+    return read();
+  };
+  expect(await run(1)).toEqual({ grown: 0, strike: undefined });
+  grid.trigger!('strike');
+  const first = await bolt(92);
+  expect(await run(6)).toEqual(first);
+  grid.trigger!('strike');
+  await run(0.3);
+  expect((await bolt(92)).grown).not.toBe(first.grown);
   expect(grid.halted).toBe(false);
 });
