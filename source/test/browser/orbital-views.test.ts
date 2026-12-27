@@ -38,7 +38,9 @@ const nodes = (node: FieldObjectDefinition): FieldObjectDefinition[] => [
 async function orbitalScene() {
   await page.viewport(1280, 900);
   const recipe = initialMainRecipe('orbital-superposition', 17);
-  recipe.workspace = { ...recipe.workspace, playback: { playing: false, speed: 1 } };
+  // The flat slice, which is what these tests read.
+  const { tilt: _, ...flat } = recipe.workspace.camera;
+  recipe.workspace = { ...recipe.workspace, camera: flat, playback: { playing: false, speed: 1 } };
   host = document.createElement('div');
   host.style.width = '100%';
   document.body.append(host);

@@ -588,7 +588,7 @@ function AnalyticDials({
       {orbital &&
         angles &&
         (['tilt', 'turn'] as const).map((angle) => {
-          const label = angle === 'tilt' ? 'Tilt' : 'Turn';
+          const label = angle === 'tilt' ? 'Lean the atom' : 'Turn the atom';
           return (
             <Numeric
               key={`${orbital.id}:${angle}`}
@@ -605,7 +605,7 @@ function AnalyticDials({
             />
           );
         })}
-      {!orbital && <small>Select an orbital to edit Tilt and Turn.</small>}
+      {!orbital && <small>Select an orbital to lean and turn its atom.</small>}
       <Numeric
         label='Brightness'
         note='View A'

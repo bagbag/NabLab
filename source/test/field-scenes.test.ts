@@ -357,6 +357,8 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     'orbital-superposition',
     'orbital-beat',
     'orbital-signed',
+    'orbital-4d',
+    'orbital-4s',
     'orbital-bonding',
     'orbital-antibonding',
     'optical-vortices',

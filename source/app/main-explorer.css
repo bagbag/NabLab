@@ -1363,6 +1363,39 @@ html {
   gap: 0.6rem;
 }
 
+.main-explorer .explorer-cloud-notes {
+  display: grid;
+  gap: 0.5rem;
+  line-height: 1.35;
+}
+
+.main-explorer .explorer-cloud-notes p {
+  margin: 0;
+}
+
+.main-explorer .explorer-cloud-notes .explorer-phase-key {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+}
+
+/* The hues of `hue` in field-cloud.wgsl: phase 0 to the right, growing anticlockwise. */
+.main-explorer .explorer-phase-key i {
+  flex: none;
+  width: 2.6rem;
+  height: 2.6rem;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 90deg,
+    oklch(0.74 0.135 65),
+    oklch(0.74 0.135 335),
+    oklch(0.74 0.135 245),
+    oklch(0.74 0.135 155),
+    oklch(0.74 0.135 65)
+  );
+  mask: radial-gradient(circle, transparent 0.75rem, black 0.8rem);
+}
+
 /* The toolbar, what the active tool adds, and alerts. */
 .main-explorer .explorer-top {
   display: flex;

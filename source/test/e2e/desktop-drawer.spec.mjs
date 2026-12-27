@@ -610,7 +610,7 @@ test('Orbital Setup applies single terms and coherent pair signs through the sam
   await pickScene(page, 'orbital-signed');
   await pickSetup(setup, 'complex/2p');
   await expect(setup).toHaveAttribute('value', 'complex/2p');
-  const tilt = scene.getByRole('spinbutton', { name: 'Tilt', exact: true });
+  const tilt = scene.getByRole('spinbutton', { name: 'Lean the atom', exact: true });
   await expect.poll(async () => Number((await tilt.inputValue()).replace(',', '.'))).toBeCloseTo(90);
   await tilt.fill('60');
   await tilt.press('Enter');

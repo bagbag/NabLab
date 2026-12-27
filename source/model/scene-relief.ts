@@ -40,6 +40,8 @@ const sceneClouds: Readonly<Record<string, number | undefined>> = {
   'orbital-beat': 0.42,
   'orbital-superposition': 1.45,
   'orbital-signed': 0.56,
+  'orbital-4d': 0.68,
+  'orbital-4s': 0.7,
   'orbital-bonding': 0.62,
   'orbital-antibonding': 0.62,
 };

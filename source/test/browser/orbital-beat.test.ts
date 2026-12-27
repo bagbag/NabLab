@@ -49,7 +49,7 @@ function meanDifference(a: Uint8ClampedArray, b: Uint8ClampedArray) {
   return sum / a.length;
 }
 
-test('Orbital beat opens from Browse and reshapes its native density during playback', async () => {
+test('The electron cloud opens from Browse and reshapes its native density during playback', async () => {
   await page.viewport(1280, 900);
   host = document.createElement('div');
   host.style.width = '100%';
@@ -60,7 +60,7 @@ test('Orbital beat opens from Browse and reshapes its native density during play
 
   await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser' });
-  await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('Orbital beat');
+  await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('Electron cloud of an atom');
   const card = () => host!.querySelector<HTMLButtonElement>('[data-scene-card="orbital-beat"]');
   await expect.poll(() => card()?.getAttribute('aria-pressed')).toBe('true');
   await page.elementLocator(card()!).click();
@@ -87,7 +87,7 @@ test('Orbital beat opens from Browse and reshapes its native density during play
     (node) => node.kind === 'complex-field' && node.producer.kind === 'orbital',
   );
   if (orbital?.kind !== 'complex-field' || orbital.producer.kind !== 'orbital') {
-    throw new Error('Orbital beat did not load its native orbital field');
+    throw new Error('The electron cloud did not load its native orbital field');
   }
   const producer = orbital.producer;
   expect(producer.terms.map(({ n, l, m }) => [n, l, m])).toEqual([

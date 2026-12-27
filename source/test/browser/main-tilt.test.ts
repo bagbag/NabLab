@@ -105,9 +105,13 @@ test('an orbital scene opens in the round, goes to the flat cut and back, and it
   await expect.element(button).toHaveAttribute('aria-pressed', 'true');
   expect(tilt()?.cloud).toMatchObject({ share: 0.8 });
   await expect.element(page.getByText(/8 times out of 10/)).toBeVisible();
+  // What sets only the flat slice comes back with it.
+  const slice = page.getByRole('group', { name: 'Look layers' });
+  expect(slice.elements()).toHaveLength(0);
 
   await button.click();
   await expect.poll(tilt).toBeUndefined();
+  await expect.element(slice).toBeVisible();
   await button.click();
   await expect.poll(() => tilt()?.pitch).toBeCloseTo(openingCloudTilt.pitch, 5);
   await page.getByRole('switch', { name: 'Cut open' }).click();

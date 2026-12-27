@@ -14,6 +14,7 @@ export const featuredSceneIds: readonly string[] = [
   'save-the-tower',
   'splash-dam-break',
   'light-prism',
+  'orbital-beat',
   'city-ground',
   'grid-elastic-earthquake',
   'grid-fluid-campfire',
@@ -103,6 +104,8 @@ export const sceneVersionGroups: readonly Readonly<Record<string, string>>[] = [
     'orbital-beat': '2p + 3d + 4f',
     'orbital-superposition': '1s + 2p',
     'orbital-signed': 'Turning 3d',
+    'orbital-4d': '4d',
+    'orbital-4s': '4s',
   },
   {
     'orbital-bonding': 'Bonding orbital',

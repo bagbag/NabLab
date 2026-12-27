@@ -165,6 +165,26 @@ const camp = airScale(2);
 /** A smoke channel on a table, half a metre to the unit: the cylinder is 7 cm across. */
 const smokeChannel = airScale(0.5);
 
+const singleOrbitalPlay: ScenePlay = {
+  sliders: [
+    {
+      label: 'Speed',
+      role: 'rate',
+      of: 'orbital-3d-wavefunction',
+      range: [1, 60],
+      scale: 'log',
+      ends: ['slow', 'fast'],
+    },
+    { label: 'Lean the atom', role: 'tilt', of: 'orbital-3d-wavefunction', unit: '°' },
+    {
+      label: 'Turn the atom',
+      role: 'turn',
+      of: 'orbital-3d-wavefunction',
+      range: [-179, 179],
+      unit: '°',
+    },
+  ],
+};
 /**
  * `carriesViews`: loading sets the workspace’s views, each with its output and Look, instead of keeping
  * yours (fx-4udlg); without it a scene's single view only supplies the output and Look the load rule applies.
@@ -238,14 +258,14 @@ export const fieldScenePresets = [
           scale: 'log',
           ends: ['slow', 'fast'],
         },
-        { label: 'Tilt', role: 'tilt', of: 'orbital-wavefunction', unit: '°' },
-        { label: 'Turn', role: 'turn', of: 'orbital-wavefunction', range: [-179, 179], unit: '°' },
+        { label: 'Lean the atom', role: 'tilt', of: 'orbital-wavefunction', unit: '°' },
+        { label: 'Turn the atom', role: 'turn', of: 'orbital-wavefunction', range: [-179, 179], unit: '°' },
       ],
     },
   },
   {
     id: 'orbital-beat',
-    name: 'Orbital beat',
+    name: 'Electron cloud of an atom',
     group: 'Complex fields',
     tryThis: 'Watch the electron cloud turn and change shape.',
     play: {
@@ -258,8 +278,14 @@ export const fieldScenePresets = [
           scale: 'log',
           ends: ['slow', 'fast'],
         },
-        { label: 'Tilt', role: 'tilt', of: 'orbital-beat-wavefunction', unit: '°' },
-        { label: 'Turn', role: 'turn', of: 'orbital-beat-wavefunction', range: [-179, 179], unit: '°' },
+        { label: 'Lean the atom', role: 'tilt', of: 'orbital-beat-wavefunction', unit: '°' },
+        {
+          label: 'Turn the atom',
+          role: 'turn',
+          of: 'orbital-beat-wavefunction',
+          range: [-179, 179],
+          unit: '°',
+        },
       ],
     },
   },
@@ -268,20 +294,21 @@ export const fieldScenePresets = [
     name: 'Turning 3d orbital',
     group: 'Complex fields',
     tryThis: 'Watch the lobes turn, then press Tilt to see the whole electron cloud.',
-    play: {
-      sliders: [
-        {
-          label: 'Speed',
-          role: 'rate',
-          of: 'orbital-3d-wavefunction',
-          range: [1, 60],
-          scale: 'log',
-          ends: ['slow', 'fast'],
-        },
-        { label: 'Tilt', role: 'tilt', of: 'orbital-3d-wavefunction', unit: '°' },
-        { label: 'Turn', role: 'turn', of: 'orbital-3d-wavefunction', range: [-179, 179], unit: '°' },
-      ],
-    },
+    play: singleOrbitalPlay,
+  },
+  {
+    id: 'orbital-4d',
+    name: 'Electron cloud: 4d',
+    group: 'Complex fields',
+    tryThis: 'Look into the cut: no electron where the colour flips.',
+    play: singleOrbitalPlay,
+  },
+  {
+    id: 'orbital-4s',
+    name: 'Electron cloud: 4s',
+    group: 'Complex fields',
+    tryThis: 'Look into the cut: four shells, one inside the other.',
+    play: singleOrbitalPlay,
   },
   {
     id: 'orbital-bonding',
@@ -1825,7 +1852,7 @@ function recommendedFieldLook(id: FieldSceneId): Look {
   const look = (patch: LookPatch) => patchLook(base, patch);
   return id.startsWith('grid-') || id.startsWith('water-')
     ? look({ scale: { palette: 'berlin' } })
-    : id === 'orbital-signed' || id === 'wave-chladni' || id === 'wave-doppler'
+    : id in singleOrbitals || id === 'wave-chladni' || id === 'wave-doppler'
       ? look({ scale: { palette: 'berlin' }, layers: { contours: { levels: {} } } })
       : id.startsWith('shape-')
         ? look({ scale: { palette: 'berlin' }, layers: { contours: { threshold: {}, levels: {} } } })
@@ -2013,6 +2040,15 @@ export function createFlowCylinderScene(seed = 17): FieldScene {
   );
 }
 
+/** An electron cloud opens in the round, where its shape shows; Tilt goes to the flat slice. */
+const inTheRound = (scene: FieldScene): FieldScene => ({
+  ...scene,
+  workspace: {
+    ...scene.workspace,
+    camera: { ...scene.workspace.camera, tilt: sceneTilt(scene.workspace) },
+  },
+});
+
 /** A normalized 1s/2p coherent orbital superposition whose relative phase evolves with scene time. */
 export function createCoherentOrbitalScene(seed = 17): FieldScene {
   validateSeed(seed);
@@ -2053,17 +2089,19 @@ export function createCoherentOrbitalScene(seed = 17): FieldScene {
       },
     },
   });
-  return recipe(
-    'orbital-superposition',
-    seed,
-    scalarAggregate,
-    // Fit follows the density's range; the typed bounds, the normalized 1s component's density at the nucleus,
-    // are a readable intensity reference when fit is off.
-    viewQuantities({ object: superposition.id, output: 'amplitude' }),
-    ['orbital-wavefunction'],
-    // Fit follows the density's range; the typed bounds, the normalized 1s component's density at the nucleus,
-    // are a readable intensity reference when fit is off.
-    phaseLook([0, 0.04 / Math.PI], true),
+  return inTheRound(
+    recipe(
+      'orbital-superposition',
+      seed,
+      scalarAggregate,
+      // Fit follows the density's range; the typed bounds, the normalized 1s component's density at the nucleus,
+      // are a readable intensity reference when fit is off.
+      viewQuantities({ object: superposition.id, output: 'amplitude' }),
+      ['orbital-wavefunction'],
+      // Fit follows the density's range; the typed bounds, the normalized 1s component's density at the nucleus,
+      // are a readable intensity reference when fit is off.
+      phaseLook([0, 0.04 / Math.PI], true),
+    ),
   );
 }
 
@@ -2116,20 +2154,16 @@ export function createOrbitalBeatScene(seed = 17): FieldScene {
       },
     },
   });
-  const scene = recipe(
-    'orbital-beat',
-    seed,
-    scalarAggregate,
-    viewQuantities({ object: superposition.id, output: 'amplitude' }),
-    ['orbital-beat-wavefunction'],
-    phaseLook([0, 0.04 / Math.PI], true),
+  return inTheRound(
+    recipe(
+      'orbital-beat',
+      seed,
+      scalarAggregate,
+      viewQuantities({ object: superposition.id, output: 'amplitude' }),
+      ['orbital-beat-wavefunction'],
+      phaseLook([0, 0.04 / Math.PI], true),
+    ),
   );
-  const { workspace } = scene;
-  // The cloud opens in the round, where its shape shows; Tilt goes to the flat cut.
-  return {
-    ...scene,
-    workspace: { ...workspace, camera: { ...workspace.camera, tilt: sceneTilt(workspace) } },
-  };
 }
 
 /**
@@ -2178,36 +2212,45 @@ export function createOpticalVorticesScene(seed = 17): FieldScene {
 /** Radians per world unit of the three waves; same-sign vortices sit 4π/(3k) = 1/12 of the scene apart. */
 export const opticalVortexWavenumber = 2 * Math.PI * 8;
 
+const singleOrbitals = {
+  // E₃ = −1/18 hartree, so the lobes turn at 18/36 = 0.5 rad per scene second.
+  'orbital-signed': { state: '3d', n: 3, l: 2, m: 2, bohr: 28, rate: 18, peak: 0.02 },
+  // One round of the phase takes 13 seconds.
+  'orbital-4d': { state: '4d', n: 4, l: 2, m: 0, bohr: 50, rate: 16, peak: 0.01 },
+  'orbital-4s': { state: '4s', n: 4, l: 0, m: 0, bohr: 50, rate: 16, peak: 0.004 },
+};
+type SingleOrbitalSceneId = keyof typeof singleOrbitals;
+
 /**
  * A 3d (m = 2) eigenstate's signed amplitude Re(ψ·e^(−iθ)) ∝ cos(2φ − Et − θ): four lobes of alternating sign
  * that turn at E/2 as its phase advances; the view's Reference phase θ turns them by hand.
  */
-export function createSignedOrbitalScene(seed = 17): FieldScene {
+export function createSignedOrbitalScene(seed = 17, id: SingleOrbitalSceneId = 'orbital-signed'): FieldScene {
   validateSeed(seed);
+  const { state, n, l, m, bohr, rate, peak } = singleOrbitals[id];
   const orbital = group(
     'orbital-3d',
-    '3d orbital',
+    `${state} orbital`,
     [
       {
         ...scalarObjectDefaults('orbital-3d-wavefunction'),
-        name: '3d (m = 2) wavefunction',
+        name: `${state} (m = ${m}) wavefunction`,
         frame: { ...identityFrame },
         motion: { mode: 'still' },
         kind: 'complex-field',
         producer: {
           kind: 'orbital',
-          terms: [{ n: 3, l: 2, m: 2, coefficient: [1, 0] }],
-          slice: { ...defaultOrbitalSlice, bohrPerLocalUnit: 28 },
+          terms: [{ n, l, m, coefficient: [1, 0] }],
+          slice: { ...defaultOrbitalSlice, bohrPerLocalUnit: bohr },
           orientation: copyAxes(identityOrbitalOrientation),
-          // E₃ = −1/18 hartree, so the lobes turn at 18/36 = 0.5 rad per scene second.
-          modelTimeRate: 18,
+          modelTimeRate: rate,
         },
       },
     ],
     { kind: 'coherent-amplitude', units: 'a0^-3/2' },
   );
   const signed = [{ op: 'signed-amplitude', referencePhase: 0 }] as const;
-  const scalarAggregate = group('orbital-3d-signed', '3d orbital signed amplitude', [orbital], {
+  const scalarAggregate = group('orbital-3d-signed', `${state} orbital signed amplitude`, [orbital], {
     kind: 'scalar',
     method: 'sum',
     units: 'a0^-3/2',
@@ -2215,18 +2258,19 @@ export function createSignedOrbitalScene(seed = 17): FieldScene {
     offset: 0,
     childOutputs: { [orbital.id]: { output: 'amplitude', derive: signed } },
   });
-  return recipe(
-    'orbital-signed',
+  const scene = recipe(
+    id,
     seed,
     scalarAggregate,
     // The view reads the orbital's own amplitude, so the Field tab offers its Reference phase.
     viewQuantities(
       { object: orbital.id, output: 'amplitude', derive: signed },
-      { ...defaultScalarPolicy(), threshold: 0, autoRule: 'zero', bounds: { min: -0.02, max: 0.02 } },
+      { ...defaultScalarPolicy(), threshold: 0, autoRule: 'zero', bounds: { min: -peak, max: peak } },
     ),
     ['orbital-3d-wavefunction'],
-    recommendedFieldLook('orbital-signed'),
+    recommendedFieldLook(id),
   );
+  return id === 'orbital-signed' ? scene : inTheRound(scene);
 }
 
 type BondingSceneId = 'orbital-bonding' | 'orbital-antibonding';
@@ -2266,17 +2310,19 @@ export function createBondingScene(id: BondingSceneId, seed = 17): FieldScene {
     offset: 0,
     childOutputs: { [orbitals.id]: { output: 'amplitude', derive: [{ op: 'density' }] } },
   });
-  return recipe(
-    id,
-    seed,
-    scalarAggregate,
-    // The in-phase peak at a nucleus is (1 + e^-1.5)² / π ≈ 0.48 a0^-3.
-    viewQuantities(
-      { object: scalarAggregate.id, output: 'value' },
-      { ...defaultScalarPolicy(), bounds: { min: 0, max: 0.5 } },
+  return inTheRound(
+    recipe(
+      id,
+      seed,
+      scalarAggregate,
+      // The in-phase peak at a nucleus is (1 + e^-1.5)² / π ≈ 0.48 a0^-3.
+      viewQuantities(
+        { object: scalarAggregate.id, output: 'value' },
+        { ...defaultScalarPolicy(), bounds: { min: 0, max: 0.5 } },
+      ),
+      ['bond-a', 'bond-b'],
+      recommendedFieldLook(id),
     ),
-    ['bond-a', 'bond-b'],
-    recommendedFieldLook(id),
   );
 }
 
@@ -2288,7 +2334,7 @@ type WaveSceneId = Exclude<
   | 'flow-cylinder'
   | 'orbital-superposition'
   | 'orbital-beat'
-  | 'orbital-signed'
+  | SingleOrbitalSceneId
   | 'optical-vortices'
   | BondingSceneId
   | 'shape-union'
@@ -6829,7 +6875,9 @@ function authoredFieldScene(id: FieldSceneId, seed: number): FieldScene {
     case 'orbital-beat':
       return createOrbitalBeatScene(seed);
     case 'orbital-signed':
-      return createSignedOrbitalScene(seed);
+    case 'orbital-4d':
+    case 'orbital-4s':
+      return createSignedOrbitalScene(seed, id);
     case 'orbital-bonding':
     case 'orbital-antibonding':
       return createBondingScene(id, seed);

@@ -786,8 +786,8 @@ export function familyPlay(document: FieldDocument, view: WorkspaceView): SceneP
   if (orbitals.length === 1 && orbitals[0].producer.kind === 'orbital') {
     const of = orbitals[0].id;
     sliders.push(
-      { label: 'Tilt', role: 'tilt', of, unit: '°' },
-      { label: 'Turn', role: 'turn', of, unit: '°' },
+      { label: 'Lean the atom', role: 'tilt', of, unit: '°' },
+      { label: 'Turn the atom', role: 'turn', of, unit: '°' },
     );
   }
   if (!grid) {
@@ -854,8 +854,8 @@ function objectSliders(document: FieldDocument, { node, path }: Placed): readonl
   if (node.kind === 'complex-field') {
     return node.producer.kind === 'orbital'
       ? [
-          { label: 'Tilt', role: 'tilt', of, unit: '°' },
-          { label: 'Turn', role: 'turn', of, unit: '°' },
+          { label: 'Lean the atom', role: 'tilt', of, unit: '°' },
+          { label: 'Turn the atom', role: 'turn', of, unit: '°' },
         ]
       : [rotation];
   }

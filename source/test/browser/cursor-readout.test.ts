@@ -156,8 +156,10 @@ async function mountSignedAmplitude() {
       output: 'amplitude',
       derive: [{ op: 'signed-amplitude', referencePhase: 0 }],
     };
+  // The pointer reads the flat slice.
+  const { tilt: _, ...flat } = recipe.workspace.camera;
   recipe.workspace = withViewLookChanges(
-    withSelectedOutput(recipe.workspace, [view.id], signedAmplitude),
+    withSelectedOutput({ ...recipe.workspace, camera: flat }, [view.id], signedAmplitude),
     [view.id],
     { frame: { legend: true, readout: true } },
   );

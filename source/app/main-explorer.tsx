@@ -1118,23 +1118,29 @@ function MainExplorer({
     openingTilt = sceneTilt(workspace),
     cloud = tilt?.cloud,
     orbitals = openingTilt?.cloud && cloudOrbitals(document),
-    // A single state keeps its shape.
-    steady = Array.isArray(orbitals) && orbitals.length === 1 && orbitals[0].producer.terms.length === 1,
     cloudMissing = typeof orbitals === 'string' ? orbitals : undefined;
   const flatOnly = (['arrows', 'analysis'] as const).filter(
     (kind) => !cloud && on(layerOf(overviewView.look, kind)),
   );
   const sceneControls = (tilt || phaseSwitch || twoBitFixture || couplerFixture || opticalFixture) && (
     <>
-      {tilt && (
+      {tilt && (!cloud || cloudMissing) && (
         <small>
           {cloudMissing ??
-            (cloud
-              ? `${chance(cloud.share)} the electron is inside this skin.${steady ? ' The cloud stands still; only its phase turns.' : ''} Colour is the phase of its wave: orange is opposite to blue, violet to green. Turn the cloud with the right mouse button or two fingers. The Show choices and palettes change only the flat view.`
-              : 'Heights are exaggerated. Turn the picture with the right mouse button or two fingers.')}
+            'Heights are exaggerated. Turn the picture with the right mouse button or two fingers.'}
           {flatOnly.length > 0 &&
             ` ${flatOnly.map((kind) => layerNames[kind]).join(' and ')} ${flatOnly.length > 1 || flatOnly[0] === 'arrows' ? 'show' : 'shows'} only in the flat view.`}
         </small>
+      )}
+      {cloud && !cloudMissing && (
+        <div class='explorer-cloud-notes'>
+          <p>{chance(cloud.share)} the electron is inside this skin.</p>
+          <p>Turn it with the right mouse button or two fingers.</p>
+          <p class='explorer-phase-key'>
+            <i aria-hidden='true' />
+            <span>Colour is the phase of its wave. Opposite colours cancel.</span>
+          </p>
+        </div>
       )}
       {cloud && !cloudMissing && (
         <label class='scene-card-switch'>
@@ -1260,6 +1266,7 @@ function MainExplorer({
       onPreview={controller.previewLook}
       onThreshold={setOverviewThreshold}
       onIntent={handleIntent}
+      cloud={!!cloud}
       onTryDrop={
         toolReason('touch') === null ? () => handleIntent({ kind: 'tool', tool: 'touch' }) : undefined
       }
@@ -2035,12 +2042,18 @@ function MainExplorer({
           onIntent={handleIntent}
         >
           <SoundSwitch sound={sound} />
-          <LookLayerChips
-            {...panelProps}
-            onOpenLayer={(kind) =>
-              openDrawerControl('look', `[aria-label="${layerNames[kind]} layer"] .explorer-block > summary`)
-            }
-          />
+          {/* The layers draw on the flat slice alone. */}
+          {!cloud && (
+            <LookLayerChips
+              {...panelProps}
+              onOpenLayer={(kind) =>
+                openDrawerControl(
+                  'look',
+                  `[aria-label="${layerNames[kind]} layer"] .explorer-block > summary`,
+                )
+              }
+            />
+          )}
         </PlaybackStrip>
       }
       aboveStrip={

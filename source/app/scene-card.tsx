@@ -58,6 +58,7 @@ export function SceneCard({
   onThreshold,
   onIntent,
   onTryDrop,
+  cloud,
   children,
 }: Readonly<{
   scene: Readonly<{ id: string; tryThis?: string; play?: ScenePlay }>;
@@ -71,6 +72,8 @@ export function SceneCard({
   onThreshold: (value: number) => void;
   onIntent: MainControlsCallback;
   onTryDrop?: () => void;
+  /** An electron cloud is shown in the round: what sets only the flat slice stays off the card. */
+  cloud?: boolean;
   children?: ComponentChildren;
 }>) {
   const { document, selection } = card;
@@ -113,6 +116,7 @@ export function SceneCard({
     resolveSlider({ label: role, role } as SceneSlider, document, view)?.value;
   const offered = ({ when }: Readonly<{ when?: SceneChoice['when'] }>) =>
     !when || valueOf(when.role) === when.value;
+  const flatOnly = ({ role }: SceneSlider) => ['tilt', 'turn', '@look.brightness'].includes(role);
   const switches = play.switches?.filter((item) => (!item.shakes || !calm) && offered(item));
   const choices = play.choices?.filter(offered);
   const grid = sceneGrid(document, view)?.id;
@@ -243,7 +247,7 @@ export function SceneCard({
         />
       )}
       {choices?.map(choice)}
-      {play.sliders.filter(offered).map(row)}
+      {play.sliders.filter((slider) => offered(slider) && !(cloud && flatOnly(slider))).map(row)}
       {!!switches?.length && (
         <div class='scene-card-switches'>{switches.map((item) => toggle(item, item.label))}</div>
       )}
@@ -267,13 +271,13 @@ export function SceneCard({
         <div class='scene-card-selected' role='group' aria-label={`Selected: ${selected.name}`}>
           <h3>Selected: {selected.name}</h3>
           {selected.onOff && toggle(selected.onOff, `${selected.name} on`)}
-          {selected.sliders.map(row)}
+          {selected.sliders.filter((slider) => !(cloud && flatOnly(slider))).map(row)}
           <button type='button' class='scene-card-link' onClick={card.openObjects}>
             Open in Objects ›
           </button>
         </div>
       )}
-      {showPresets.length > 0 && (
+      {showPresets.length > 0 && !cloud && (
         <div class='scene-card-looks'>
           <ViewPresetPicker
             compact
