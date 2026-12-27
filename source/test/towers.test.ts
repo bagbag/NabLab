@@ -178,6 +178,17 @@ describe('towers', () => {
     expect(down('bearings', { ...usual, bearings: 1 }).fell).toBe(true);
     expect(down('bearings', { ...usual, bearings: 8 }).bumps).toBeGreaterThan(0);
   });
+  it('what gives way at the foot brings the whole tower down, a top floor alone does not', () => {
+    const crushed = (storey: number) => {
+      const tower = createTower('plain');
+      tower.fallen[storey] = 0;
+      for (let t = 0; t < 8; t += towerStep) {
+        stepTower(tower, usual, { ground: 0, groundSpeed: 0, wind: 0 });
+      }
+      return tower.fallen.filter((down) => down >= 0).length;
+    };
+    expect([1, 5, storeys].map(crushed)).toEqual([storeys, storeys, 1]);
+  });
   it('as it opens, the wind brings down the plain tower and the one on held bearings, not the one with a weight', () => {
     const fell = (kind: TowerKind) =>
       run(kind, storm, { wind: params.wind / 3.6 }, 60).tower.fallen.some((fallen) => fallen >= 0);

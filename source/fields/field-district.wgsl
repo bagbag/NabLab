@@ -299,7 +299,7 @@ fn district_picture(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
   let gas = district_air(cell);
   let open_ = smoothstep(-0.5 * dot_, 0.5 * dot_, near.x);
   if (air.knife > 0.5) {
-    return vec4f(mix(vec3f(0.004), air_knife(gas.xy, pixel.xy), open_), 1.0);
+    return vec4f(mix(air_solid(), air_bare(gas, pixel.xy), open_), 1.0);
   }
   // What shows nowhere in a still town is worked out only where it does: it took most of the time of a picture.
   var harm = DistrictBreak(0.0, 0.0, 0.0, 0.0, vec2f(0.0));
@@ -470,7 +470,7 @@ fn district_wall_fragment(in: DistrictWall) -> @location(0) vec4f {
     discard;
   }
   if (air.knife > 0.5) {
-    return vec4f(vec3f(0.018), 0.0);
+    return vec4f(select(vec3f(0.018), 1.4 * air_solid(), air.knife > 2.5), 0.0);
   }
   let piece = floor((along + half_) / 0.092);
   let own = air_hash(vec2f(piece + 3.0, f32(in.house) + 11.0 + f32(in.side)));

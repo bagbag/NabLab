@@ -17,7 +17,7 @@
   z-index: 4;
   top: var(--clear-top);
   right: calc(var(--cover-right) + 0.5rem);
-  width: 9rem;
+  width: 11rem;
   margin: 0;
   padding: 0.55rem 0.85rem;
   border: 1px solid rgb(214 229 238 / 16%);
@@ -26,6 +26,15 @@
   color: #b3c4cd;
   font-size: 0.85rem;
   pointer-events: none;
+}
+
+/* Beside a scene's gauge, which has the corner. */
+.main-explorer:has(.push-gauge) .skin-legend[data-alone] {
+  right: calc(var(--cover-right) + 14rem);
+}
+
+.main-explorer:has(.boom-gauge) .skin-legend[data-alone] {
+  right: calc(var(--cover-right) + 21rem);
 }
 
 .main-explorer .skin-legend strong {
@@ -60,6 +69,14 @@
 
 .main-explorer .skin-legend[data-shown='speed'] i {
   background: linear-gradient(to right, #5c636e, #eb7519, #ffdb73);
+}
+
+.main-explorer .skin-legend[data-shown='cracks'] i {
+  background: linear-gradient(to right, #fff7bf, #ffb333, #f2454d, #9e40cc, #4080ff);
+}
+
+.main-explorer .skin-legend:is([data-shown='pressure'], [data-shown='tension']) i {
+  background: linear-gradient(to right, #89f3ff, #2774ed, #191f2f, #bd3c2c, #ff9b35, #ffeec4);
 }
 
 .main-explorer .skin-legend[data-shown='schlieren'] i {

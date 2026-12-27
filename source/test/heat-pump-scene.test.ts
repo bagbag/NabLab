@@ -183,8 +183,11 @@ test('each way to run it wrong brings its label, and setting it right takes the 
   expect(shown()).toBe('caught');
   // With so much propane the separator gets full.
   machine.set({ auto: 0, valve: 1, filling: 0.7 });
-  machine.seconds(40);
-  expect(shown()).toBe('liquid');
+  for (let k = 0; k < 60 && shown() !== 'locked'; k++) {
+    machine.seconds(1);
+  }
+  expect(shown()).toBe('locked');
+  expect(machine.circuit.pump.speed).toBe(0);
   expect(mistakeTexts[shown()!][0]).toBe('compressor');
   machine.set({ auto: 0, valve: 0.03 });
   machine.seconds(40);

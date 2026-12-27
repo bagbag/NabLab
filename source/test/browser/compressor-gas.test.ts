@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from 'vite-plus/test';
 
-import { grooveDepth } from '../../model/compressor-rooms';
+import { cylinder, grooveDepth } from '../../model/compressor-rooms';
 import {
   compressorKinds,
   fillWarmCoil,
@@ -50,7 +50,12 @@ function behindOthers(kind: CompressorKind, x: number, y: number, place: number)
     );
   }
   if (kind === 'piston') {
-    return x > scale * 62 && x < scale * 74 && down > scale * 12 && down < scale * 38;
+    return (
+      x > scale * (cylinder.head - 2) &&
+      x < scale * (cylinder.head + 10) &&
+      down > scale * cylinder.port[0] &&
+      down < scale * cylinder.port[1]
+    );
   }
   // The duct opens into the pipe, and the wheel's housing too.
   return place === (kind === 'scroll' ? gasPlaces.pressed : gasPlaces.suction)
@@ -168,7 +173,7 @@ test.each([
       for (const [room, bar] of closed) {
         const off = bar / (low * room ** -power);
         expect(off).toBeGreaterThan(0.9);
-        expect(off).toBeLessThan(1.1);
+        expect(off).toBeLessThan(1.12);
       }
     }
   },

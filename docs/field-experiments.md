@@ -1057,7 +1057,9 @@ value. There is no registry, plugin or general framework.
     and shades the landscape behind, dense air is misty and hot gas glows by its temperature, from white
     through red to smoke. The front and its echo from the ground join into a Mach stem, which is named beside
     its middle while it stands clear and in sight (`runtime/mach-stem.ts`). A chart follows the pressure at
-    the house (`runtime/push-gauge.ts`). The Schlieren, Mach and Pressure buttons draw those outputs. Each
+    the house (`runtime/push-gauge.ts`). The Schlieren and Mach buttons draw those outputs. Pressure is a
+    picture of its own (`air_push` in `fields/field-air.wgsl`), as in every scene that this file draws: orange
+    pushes, blue pulls and air at rest is dark, on one scale for the charge and for weak fronts far away. Each
     charge is heard at the microphone, which starts at the house, when its front gets there
     (`runtime/blast-charges.ts`, which foretells the time from a fit to the running scene, since a sound takes
     a second to work out; its front alone comes in a quarter of that). `model/blast-sound.ts` makes it and
@@ -1505,8 +1507,9 @@ value. There is no registry, plugin or general framework.
     panels, walls and the open share, each by its share of the energy, then through a small dry room. As the
     frame goes, so does the room. Losses by octave are those of 6 mm glass, 25 mm plaster and 150 mm concrete
     in the UFC Noise and Vibration Control Technical Guide (US Department of Defense, 14 May 2026; pages 119,
-    116, 114). Brick counts as concrete. Left out: what comes through the building's own frame, other storeys
-    and neighbours that stand between. Tests: `source/test/microphone.test.ts` (losses, room and places),
+    116, 114). Of the loss by which the room is quieter, half the decibels are heard, or nearly nothing would
+    be. Brick counts as concrete. Left out: what comes through the building's own frame, other storeys and
+    neighbours that stand between. Tests: `source/test/microphone.test.ts` (losses, room and places),
     `source/test/browser/main-city-sound.test.ts` (dragged while it is heard, a pane that breaks) and
     `source/test/browser/scene-sound.test.ts` (no click).
   - Scenes (`model/city-scenes.ts`): `city-collapse`, `city-big`, `city-ground`, `city-quake`. Tests:
@@ -1584,9 +1587,10 @@ value. There is no registry, plugin or general framework.
     soft enough that grains at the foot of a full box overlap by about 2 %. A step is 1.1 ms for each metre of
     a grain, which makes some 35 steps in a frame at 120 Hz with the grains the scene opens with.
   - The walls are lines with round ends (`sandWallsOf` in `model/sand.ts`). The hand moves the plate, the wall
-    on the right or a fist of its own with a limited force, so a jammed box stops it. Plate and wall stay
-    where they are let go. The fist grows out of nothing among the grains and pushes them aside gently; a tap
-    is a short one.
+    on the right or a fist of its own. It follows the mouse within about 0.02 s, with 20 times the force while
+    nothing pushes back, and less the more the sand does, so a jammed box stops it. Plate and wall stay where
+    they are let go. The fist grows out of nothing among the grains and pushes them aside gently; a tap is a
+    short one.
   - The sand settles for 2.4 s before the clock starts, and that state is kept for Refill. A silo's floor
     sinks by 0.12 m meanwhile: sand that is poured in slides down the walls as it packs and so hangs on them,
     which grains let go all at once do not.
@@ -1686,6 +1690,12 @@ value. There is no registry, plugin or general framework.
     stiffness and the skin pressed by twice that, so the two cancel. A plain pane is the same glass without
     it. Seen through, the two cancel as well, so the spots between crossed filters are only what uneven
     cooling left (`uneven`).
+  - Forces takes the colours once round at 100 N/mm², about five times what real glass of this thickness
+    needs, and leaves the weakest stress dark. At the real scale the echoes of the blow, which run to and fro
+    for long, coloured all of the pane. Push and pull (`skinView` tension) shows the mean stress in the core
+    with the colours of the air's pressure (`fields/push-colours.wgsl`): the toughened pane's hidden pull, and
+    how it lets go behind the cracks. Cracks colours each crack by the microsecond after the last blow at
+    which it opened; those of blows before it are grey.
   - A joint tears once it carries more than the glass bears: little at the scratched skin, much inside, least
     beside a crack, each by chance up to a quarter more or less. The chances are the same in every pane, so
     that two blows can be compared. Broken, the two cells only push each other, from the stress they had:
@@ -1774,8 +1784,10 @@ value. There is no registry, plugin or general framework.
     is chosen, and oil is not modelled. With the right filling the compressor gets no more than that after a
     switch, a start after hours of standing or with the valve fully open (without the separator it was up to
     half). With too much propane it fills to the pipe's end at 0.8 of its height after a switch, and up to two
-    thirds of what the compressor draws is liquid, for about ten seconds. With the valve fully open as well
-    that goes on. While nothing is drawn it takes no part.
+    thirds of what the compressor draws is liquid. Above 10% the rolling piston, the piston and the turbo
+    wheel stop, as liquid cannot be squeezed; a heater of 1.5 kW boils the separator down to 0.6 of its height
+    and they start again (`lock` in `model/heat-pump.ts`, all three chosen). With 0.7 kg that happens about
+    every 23 s. The scroll, whose spirals can give way, runs on. While nothing is drawn it takes no part.
   - Liquid that comes with the gas is seen as drops in the pipes, faster than the gas. In the picture the
     level rises only while drops fall in, about a second behind the model's, and what spills over is said and
     shown once it stands at the pipe's end there. The small rest that comes through the hole is not drawn in
@@ -1816,17 +1828,19 @@ value. There is no registry, plugin or general framework.
   - Plates, sentences, mistakes, the temperature curves and the pressure diagram (Show: Pressure) come from
     the calculated state (`model/heat-pump-scene.ts`), and the sentences hold as it runs: with the compressor
     off none says that something is squeezed. What goes wrong brings a label: more than 10% liquid in what the
-    compressor draws or in what leaves the cold coil (the separator is full, or catches it, which is told
-    without the warning's colour), gas more than 15 K above its boiling point, too little propane (gas reaches
-    the valve) or too much (more than 10 K subcooled), the compressor off, a stalled turbo wheel, more than 28
-    bar, gas too hot, and a pump that cannot bring the outlet. The stream of heat is 11 units wide for a kW,
-    in the compressor's power as well.
+    compressor draws (it stops, or the scroll runs on) or in what leaves the cold coil (the separator catches
+    it, which is told without the warning's colour), gas more than 15 K above its boiling point, too little
+    propane (gas reaches the valve) or too much (more than 10 K subcooled), the compressor off, a stalled
+    turbo wheel, more than 28 bar, gas too hot, and a pump that cannot bring the outlet. The stream of heat is
+    11 units wide for a kW, in the compressor's power as well.
   - The propane is drawn as parcels of 0.05 g, 7200 at the usual filling (`runtime/heat-pump-flow.ts`). The
     model's pieces own mass and heat; a parcel goes with the flow of its phase there, and boils or turns
     liquid as often as its piece does, in the warm coil as a drop on the cold wall. They keep within a few
-    parcels of each piece's mass. The warm coil's liquid is a shallow layer whose level the model gives; drops
-    and surges from the valve make waves on it that nothing else feels. `model/compressor-rooms.ts` gives what
-    moves in the compressor; the shader draws the metal from it and the gas runs into it.
+    parcels of each piece's mass. Gas spreads over the width of a coil or pipe and from dense places to thin
+    ones (`even`), so that no part of a pipe stands empty; it moves drawn parcels only, not mass or heat. The
+    warm coil's liquid is a shallow layer whose level the model gives; drops and surges from the valve make
+    waves on it that nothing else feels. `model/compressor-rooms.ts` gives what moves in the compressor; the
+    shader draws the metal from it and the gas runs into it.
   - The cold coil's liquid, in whichever coil that is, is a pool that boils (`fields/coil-pool.wgsl`, run by
     `runtime/coil-pool.ts`): some 50 000 particles in a straight channel of 1020 by 86 cells, moved as in
     `splash` (affine PIC/FLIP and the multigrid pressure solve) in slices of 1/120 s. A bubble is a disc in
@@ -1889,17 +1903,20 @@ value. There is no registry, plugin or general framework.
   - Metal has the hue of its own temperature and keeps its brightness (`warmed`), so that the propane, which
     shines, still reads: the compressor's from the model, a coil's by its pieces, a pipe's as warm as what
     streams in it.
-  - Gas is drawn alike everywhere: one colour by temperature and density (`gas_of`), and the same grains. In
-    the compressor they lie under the metal, whose pass runs a second time over them. There and in its pipes
-    each particle tints the gas round it, as warm as its own density makes it between the two pipes'
-    temperatures, and behind them each room has the mean of its own. A drawn turn stands for 80 real ones, for
-    the pipes at the compressor as well: gas is about 12 times slower in them than in the coils and changes
-    its pace inside the coils' ends.
+  - Gas is drawn alike everywhere: one colour by temperature and density (`gas_of`), and grains of the same
+    sizes and brightness, though those in the pipes are parcels and those at the valve and the compressor run
+    on the chip. In the compressor they lie under the metal, whose pass runs a second time over them. There
+    and in its pipes each particle tints the gas round it, as warm as its own density makes it between the two
+    pipes' temperatures, and behind them each room has the mean of its own. A drawn turn stands for 80 real
+    ones, for the pipes at the compressor as well: gas is about 12 times slower in them than in the coils and
+    changes its pace inside the coils' ends.
   - Four compressors (`compressor`, 0 to 3): a rolling piston, a piston whose dead space costs it gas as the
     pressures move apart, a scroll with a fixed built-in ratio that loses work on either side of it, and a
     turbo wheel that stalls when the pressure gets too high for its speed. The wheel is scaled from a propane
     prototype (MDPI IJTPP 10, 52). Its stall and recovery and the numbers of the piston and the scroll are
-    chosen as typical, not measured. The model reckons with the mean flow, not with its pulses.
+    chosen as typical, not measured. Both pipes come in behind the piston's head. The lower one ends wide:
+    with an end no wider than the bent pipe, gas was held up before the port and too little came in. The model
+    reckons with the mean flow, not with its pulses.
   - Not to scale: the warm coil's liquid stands as high as the square root of its share of the room, the cold
     coil's is drawn up to 3.5 times its volume, one wide channel stands for a stack of thin plates or pipes,
     the compressor turns 80 times slower (the turbo wheel 8400 times), and the marked drop slows down around
@@ -1924,6 +1941,11 @@ value. There is no registry, plugin or general framework.
     of Japan's building law). Beyond it stays bent and its joints tear, at 5% it gives way (FEMA 356, table
     C1-3: 2.5% badly bent, 5% about to fall), and the weight above, which always pushes a leaning storey on,
     brings the block down on it. The 70% of its resistance lost by then and how fast it comes down are chosen.
+  - What lands hard enough crushes the next storey as well, first the one below, then the one above (Bažant
+    and Zhou 2002): its columns fold over 0.5 m and hold three times the weight they bear meanwhile. So a
+    storey that gives way at the foot or in the middle brings the whole tower down in about 4 s, and a top
+    floor alone does not. The heap is a quarter as high and is drawn wider toward its foot. Towers do not tip
+    over.
   - The earthquake (`source` 0) is like Mexico City's in 1985, whose clay swayed in 2 s for half a minute (17%
     of gravity at the station SCT; Beck in Caltech's Engineering & Science): waves within 10% of `rhythm`,
     faint faster ones and a surge 3 to 5 times as slow, made from a fixed seed, not a record. `strength` is
@@ -1947,7 +1969,8 @@ value. There is no registry, plugin or general framework.
     gusts for which real ones are held are not in the model.
   - Drawn larger than life: all that moves aside 5 times (ground, towers, gap), the weight and its cables 2.5
     times, so that hitting an edge looks like it; the bearings and the weight themselves are about twice as
-    large. A fallen storey's block is kept within 3 m aside in the picture.
+    large. A fallen storey's block is kept within 3 m aside in the picture, and closer the more storeys lie in
+    the heap.
   - The chart's lines are the steady answer of the same chain to lasting, pure shaking of each rhythm, before
     anything bends for good (`steadyBend`); its dots are how far each top has just swung.
   - A hand leans a tower up to just below what bends it for good, slides it on its bearings or draws the
@@ -1958,8 +1981,9 @@ value. There is no registry, plugin or general framework.
     them give way, and the floors that come down strike by their energy. A sway that bends nothing is silent.
   - Scene (`model/tower-scene.ts`): `save-the-tower`. Tests: `source/test/towers.test.ts` (its own rhythm; Den
     Hartog's best weight within 9%, and a wrongly tuned one three times worse; the steps against the curves;
-    bearings in fast and slow shaking; the worst wind; who stands and who falls as it opens and badly set) and
-    `source/test/browser/save-the-tower.test.ts` (it waits, falls, and swings from a hand).
+    bearings in fast and slow shaking; the worst wind; who stands and who falls as it opens and badly set;
+    what brings all of it down) and `source/test/browser/save-the-tower.test.ts` (it waits, falls, and swings
+    from a hand).
 - <a id="magnetic-brake"></a>**Magnetic brake (shabx).** The row `brake` runs the magnet table's solver beside
   strips that conduct: three equal magnets fall between plastic, aluminium and copper.
   - In the metal ∇²A = κ ∂/∂t(A + A_magnets) with κ = μ0 × conductivity, one backward step an advance (at most

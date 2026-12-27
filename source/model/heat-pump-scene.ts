@@ -33,7 +33,7 @@ export const heatPumpSceneCatalogue = [
     name: 'How a heat pump works',
     group: 'Machines',
     description:
-      'Heat never goes from cold to warm by itself. A heat pump carries it there with propane, whose boiling point follows its pressure: at low pressure the cold air outside boils it, at high pressure the water for the house turns it liquid again. In summer it runs the other way round, as an air conditioner or a fridge does: a four-way valve over the compressor swaps the two pipes to the heat exchangers, so the water boils the propane and the hot air outside turns it liquid, while the compressor turns as before. The pressure of the squeezed gas pushes the valve’s slider, which a real machine does in a tenth of a second. Liquid that then comes back with the gas stays in the separator before the compressor, which could not squeeze it. Only gas is drawn off at its top, and a small hole in the bent pipe brings a little liquid and the oil back. With too much propane it gets full, and liquid spills over. All of it is calculated, for a machine of the size of a small house’s: the propane goes round as thousands of parcels of 0.05 g, which boil and turn liquid where heat passes. A valve in good order leaves the gas a few degrees above its boiling point, and the right filling leaves the liquid a few degrees below it: superheated and subcooled. Filling or emptying the machine takes about ten seconds here, a real one takes minutes. The metal is coloured by its own temperature: the compressor warms up in half a minute, as its metal holds a tenth of a real one’s heat. One channel of each heat exchanger is drawn, and much larger than it is: real ones are stacks of thin plates and long thin pipes. The liquid is drawn higher, in the cold coil up to 3.5 times its volume and pulled along at the calculated pace, the compressor with its pipes at least 80 times slower, and the marked parcel takes its time around it. The best possible COP is that of a perfect machine between the outside air and the water that leaves. The model agrees with real machines from −7 to 35 °C outside and with water up to 55 °C; beyond that it is a guess. Frost is left out: below about 5 °C outside a real one ices up and has to thaw itself now and then.',
+      'Heat never goes from cold to warm by itself. A heat pump carries it there with propane, whose boiling point follows its pressure: at low pressure the cold air outside boils it, at high pressure the water for the house turns it liquid again. In summer it runs the other way round, as an air conditioner or a fridge does: a four-way valve over the compressor swaps the two pipes to the heat exchangers, so the water boils the propane and the hot air outside turns it liquid, while the compressor turns as before. The pressure of the squeezed gas pushes the valve’s slider, which a real machine does in a tenth of a second. Liquid that then comes back with the gas stays in the separator before the compressor, which could not squeeze it. Only gas is drawn off at its top, and a small hole in the bent pipe brings a little liquid and the oil back. With too much propane it gets full, and liquid spills over: a compressor that cannot squeeze it stops until a heater has boiled it off. All of it is calculated, for a machine of the size of a small house’s: the propane goes round as thousands of parcels of 0.05 g, which boil and turn liquid where heat passes. A valve in good order leaves the gas a few degrees above its boiling point, and the right filling leaves the liquid a few degrees below it: superheated and subcooled. Filling or emptying the machine takes about ten seconds here, a real one takes minutes. The metal is coloured by its own temperature: the compressor warms up in half a minute, as its metal holds a tenth of a real one’s heat. One channel of each heat exchanger is drawn, and much larger than it is: real ones are stacks of thin plates and long thin pipes. The liquid is drawn higher, in the cold coil up to 3.5 times its volume and pulled along at the calculated pace, the compressor with its pipes at least 80 times slower, and the marked parcel takes its time around it. The best possible COP is that of a perfect machine between the outside air and the water that leaves. The model agrees with real machines from −7 to 35 °C outside and with water up to 55 °C; beyond that it is a guess. Frost is left out: below about 5 °C outside a real one ices up and has to thaw itself now and then.',
     tryThis: 'Switch to cooling and watch the valve over the compressor.',
     play: {
       choices: [
@@ -352,6 +352,7 @@ export type PumpPart = (typeof pumpParts)[number];
 /** What can be pointed at, and have a number and a sentence of its own. */
 export type PumpPlace = PumpPart | 'separator' | 'pump';
 export type PumpMistake =
+  | 'locked'
   | 'liquid'
   | 'caught'
   | 'little'
@@ -436,6 +437,9 @@ export function pumpMistake(
   if (params.speed < 1) {
     return reading.condenser.pressure / reading.evaporator.pressure < 1.15 ? 'even' : 'off';
   }
+  if (reading.locked) {
+    return 'locked';
+  }
   if (
     reading.compressor === 'turbo' &&
     // It shows on while the wheel starts again and is about to stall once more.
@@ -471,7 +475,14 @@ export function pumpMistake(
                     : undefined;
 }
 export const mistakeTexts: Readonly<Record<PumpMistake, readonly [part: PumpPlace, text: string]>> = {
-  liquid: ['compressor', 'The separator is full: liquid gets into the compressor, which cannot squeeze it.'],
+  locked: [
+    'compressor',
+    'Stopped: liquid got in, which cannot be squeezed. A heater boils it off, then it starts again. Less propane helps.',
+  ],
+  liquid: [
+    'compressor',
+    'Liquid gets into the compressor: a scroll’s spirals give way, any other would stop.',
+  ],
   caught: ['separator', 'Liquid comes back with the gas: the separator catches it before the compressor.'],
   little: ['valve', 'Too little propane: gas bubbles reach the valve, and the cold coil runs short.'],
   starved: [

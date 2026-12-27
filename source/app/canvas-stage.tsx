@@ -2389,6 +2389,14 @@ export function CanvasStage({
         shownNode?.kind === 'grid' &&
         shownNode.grid.solver === 'elastic' &&
         presentedLook?.frame?.skinView === 'forces' && <SkinLegend shown='forces' alone />}
+      {view &&
+        shownNode?.kind === 'grid' &&
+        shownNode.grid.solver === 'gas-dynamics' &&
+        presentedLook?.frame?.skinView === 'pressure' && <SkinLegend shown='pressure' alone />}
+      {view &&
+        shownNode?.kind === 'grid' &&
+        shownNode.grid.solver === 'glass' &&
+        presentedLook?.frame?.skinView && <SkinLegend shown={presentedLook.frame.skinView} alone />}
       {view && circuit && presented?.submitted.heatPump && (
         <HeatPumpInstrument
           key={circuit.id}

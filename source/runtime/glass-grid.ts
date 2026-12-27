@@ -27,8 +27,8 @@ export type GlassPicture = Readonly<{
   /** How many sides the cells have in all. */
   count: number;
   sounds: readonly SceneSounding[];
-  /** The last blow in millimetres, and the microseconds since. */
-  blow: Readonly<{ x: number; y: number; since: number }> | undefined;
+  /** The last blow in millimetres, when it fell on the pane's clock, and the microseconds since. */
+  blow: Readonly<{ x: number; y: number; start: number; since: number }> | undefined;
 }>;
 
 /** Microseconds a step, with cells of 0.34 mm; at 0.018 the smallest ones fly apart. */
@@ -265,9 +265,12 @@ export async function createGlassAdapter(
     // The push rises and falls once, as a hammer's does.
     const pushes = new Float32Array((slotStride / 4) * slotsPerSubmit);
     for (let k = 0; blow && !settling && k < slotsPerSubmit; k++) {
-      const share = (time + (k + 1) * glassStep - blow.start) / glassBlow.lasts;
-      pushes[(slotStride / 4) * k] =
-        share < 1 ? (glassBlow.force * blow.strength * Math.sin(Math.PI * share)) / spot : 0;
+      const at = time + (k + 1) * glassStep,
+        share = (at - blow.start) / glassBlow.lasts;
+      pushes.set(
+        [share < 1 ? (glassBlow.force * blow.strength * Math.sin(Math.PI * share)) / spot : 0, at],
+        (slotStride / 4) * k,
+      );
     }
     gpu.queue.writeBuffer(slots, 0, pushes);
   };
@@ -397,7 +400,7 @@ export async function createGlassAdapter(
         stress,
         count: pane.sides,
         sounds: listen.sounds,
-        blow: blow && { x: blow.x, y: blow.y, since: time - blow.start },
+        blow: blow && { x: blow.x, y: blow.y, start: blow.start, since: time - blow.start },
       };
     },
     fits: ({ grid, frame }) => {

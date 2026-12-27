@@ -9,7 +9,7 @@ struct View {
 }
 struct Storey {
   low: vec4f, high: vec4f, // the floor under and over it: x, y, lean; then the worst bend, 1 where it gives way, and how far it came down
-  own: vec4f, // tower, storey from 0, 0
+  own: vec4f, // tower, storey from 0, how much wider the heap under and over it is
 }
 struct Crash { at: vec2f, age: f32, seed: f32, size: f32, dust: f32, pad: vec2f, }
 struct Eddy { x: f32, side: f32, age: f32, top: f32, }
@@ -252,7 +252,7 @@ const HIGH = 4.0;
   let bend = v * v * (3.0 - 2.0 * v);
   let lean = mix(s.low.z, s.high.z, v);
   let mid = vec2f(mix(s.low.x, s.high.x, bend), mix(s.low.y, s.high.y, v));
-  let half = HALF * (1.0 + 0.12 * down * sin(3.1416 * v));
+  let half = HALF * (1.0 + down * (0.12 * sin(3.1416 * v) + mix(s.own.z, s.own.w, v)));
   // A little past the walls, whose edges then fade over a pixel.
   let past = u * (1.0 + 1.5 * pixel() / half);
   let world = mid + past * half * vec2f(cos(lean), -sin(lean));
@@ -364,16 +364,26 @@ fn splits(p: vec2f, seed: f32) -> f32 {
     let lumps = noise(q * 1.7 + own * 11.0);
     let grit = noise(q * 6.0 + own * 5.0);
     var heap = mix(vec3f(0.15, 0.125, 0.14), vec3f(0.50, 0.43, 0.41), smoothstep(0.3, 0.8, 0.5 * lumps + 0.5 * grit));
-    // Its posts have folded, each its own way.
-    let post = floor(q.x / 1.8);
-    let way = (hash(vec2f(post, own.x + 3.0)) - 0.5) * 2.4 * down;
-    let fold = abs((fract(q.x / 1.8) - 0.5) * 1.8 + way * (abs(p.y - 2.0) / 2.0 - 0.5));
-    heap = mix(heap, vec3f(0.58, 0.51, 0.50) * (0.7 + 0.5 * grit), inside(fold - 0.11));
+    // Some of its posts stick out of it, folded, each its own way.
+    let post = floor(q.x / 1.8 + 5.0 * hash(own + 2.0));
+    let odd = hash(vec2f(post, own.y + 20.0 * own.x));
+    let fold = abs((fract(q.x / 1.8 + 5.0 * hash(own + 2.0)) - 0.5) * 1.8 + (odd - 0.5) * 2.6 * down * (p.y / 4.0 - 0.5));
+    heap = mix(heap, vec3f(0.50, 0.44, 0.43) * (0.7 + 0.5 * grit), inside(fold - 0.09) * step(0.55, odd));
+    // Its floor broke into slabs that lie on it askew, lit from above.
+    let long = 2.1 + 1.3 * hash(own + 7.0);
+    let part = floor(q.x / long + own.y * 0.37);
+    let lies = hash(vec2f(part, own.y * 3.0 + 50.0 * own.x));
+    let off = (fract(q.x / long + own.y * 0.37) - 0.5) * long;
+    let slab = q.y - 0.75 + 0.5 * (lies - 0.5) - (lies - 0.5) * 0.7 * off * down;
+    let plate = max(abs(slab) - 0.16, abs(off) - 0.5 * long + 0.06 + 0.25 * lies);
+    heap = mix(heap * mix(1.0, 0.55, smoothstep(-0.5, -0.16, slab) * step(slab, -0.16)), mix(vec3f(0.36, 0.31, 0.32), vec3f(0.74, 0.60, 0.54), smoothstep(-0.05, 0.16, slab)) * (0.8 + 0.3 * grit), inside(plate));
     c = mix(c, heap, smoothstep(0.05, 0.6, down));
   }
   // The foot lies in the street's shade, the top in the last light.
   c *= mix(0.86, 1.06, smoothstep(0.0, 36.0, in.world.y));
-  let within = inside(abs(x) - HALF);
+  // What fell lies ragged at its sides.
+  let ragged = down * (0.5 + 1.6 * noise(vec2f(in.world.y * 1.1, 9.0 * own.x + 4.0 * sign(x))) * noise(vec2f(in.world.y * 3.7, 5.0 * sign(x))));
+  let within = inside(abs(x) - HALF + ragged);
   return vec4f(light_of(c) * within, within);
 }
 

@@ -12,7 +12,7 @@ fn bubble_air(@builtin(position) at: vec4f) -> @location(0) vec4f {
   let world = v_world(pixel);
   let gas = air_at(air_cell(world));
   if (air.knife > 0.5) {
-    return vec4f(air_knife(gas.xy, pixel), 1.0);
+    return vec4f(air_bare(gas, pixel), 1.0);
   }
   let corner = pixel / view.transform1.yz - vec2f(0.55, 0.5);
   // The lamp's light on frosted glass.

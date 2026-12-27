@@ -177,6 +177,8 @@ export type HeatPump = {
   slider: number;
   /** Of the turbo wheel: the gas it moves, as a share of what it is made for at this speed, and whether it has stalled. */
   wheel: { flow: number; stalled: boolean };
+  /** Whether liquid has stopped the compressor. */
+  locked: boolean;
   /** Which compressor stands in it, and °C of its metal. A new one is as cold as the air outside. */
   fitted: CompressorKind;
   metal: number;
@@ -220,6 +222,12 @@ export const heatPumpMachine = {
    * gas streams in when the four-way valve has just joined it to a coil of another pressure.
    */
   separator: { volume: 7.5e-4, opening: 0.8, hole: 0.07, fills: 0.3 },
+  /**
+   * Liquid cannot be squeezed: with more than this share of it in what it draws, the drive switches off, before a
+   * valve or the rod breaks. A heater of so many kW then boils the separator's liquid down to a `clears` of its height,
+   * and it starts again. A real one has some 50 W and takes hours: chosen, so that it is seen.
+   */
+  lock: { from: 0.1, heater: 1.5, clears: 0.6 },
   /** What the open valve lets through, in kg/s, for each root of density times pressure drop. */
   valve: 1.01e-3,
   /** Of a whole coil: from its wall to the air or water, and from the refrigerant while it boils or condenses, and as one phase. */
@@ -248,7 +256,7 @@ const machine = heatPumpMachine;
 export const otherCompressors = {
   /** A cylinder never empties: `dead` is the share of its stroke that stays, whose gas expands before new gas comes in. Its flaps take this many bar to open. */
   piston: { dead: 0.04, flaps: 0.2, efficiency: 0.63 },
-  /** The scroll's pockets shrink to a fixed share before they open. Squeezed too far or not far enough, work is lost. */
+  /** Liquid pushes its spirals apart and gets by: it is the only one that runs on. The scroll's pockets shrink to a fixed share before they open. Squeezed too far or not far enough, work is lost. */
   scroll: { shrinks: 2.2, leaks: 0.01, efficiency: 0.66 },
   /**
    * One wheel of 15 mm, scaled by the flow from a propane prototype of 24.5 mm with 240 000 turns a minute, 35 g/s and
@@ -310,6 +318,7 @@ export function restingHeatPump(
     valve: 0.3,
     slider: +!heating,
     wheel: { flow: 0, stalled: false },
+    locked: false,
     fitted,
     metal: outdoor,
   };
@@ -531,6 +540,7 @@ function stepCoil(
   liquidEnthalpy: number,
   dt: number,
   separator?: SeparatorState,
+  heater = 0,
 ) {
   const { conductance, metal } = machine;
   const cells = volumes.length;
@@ -584,7 +594,7 @@ function stepCoil(
     /** kJ in it, without the work of its pressure: a bar times a cubic metre is 100 kJ. */
     heat:
       separator.mass * separator.enthalpy +
-      dt * gas * gasEnthalpy -
+      dt * (gas * gasEnthalpy + heater) -
       (100 * separator.pressure * separator.mass) / propaneAt(separator.pressure, separator.enthalpy).density,
     /** What it holds now fills this much: joined to a coil of another pressure, it is not full at once. */
     volume:
@@ -696,6 +706,7 @@ export function stepHeatPump(pump: HeatPump, inputs: HeatPumpInputs, seconds: nu
   if (pump.fitted !== compressor) {
     pump.fitted = compressor;
     pump.metal = inputs.outdoor.temperature;
+    pump.locked = false;
   }
   for (let step = 0; step < steps; step++) {
     const { heating, hot, cold, boiled, suction, squeezed, gas, given, pressed, through, inlet } = ports(
@@ -711,7 +722,12 @@ export function stepHeatPump(pump: HeatPump, inputs: HeatPumpInputs, seconds: nu
         0,
         1,
       );
+    const { lock } = machine;
+    pump.locked = pump.locked
+      ? suction.level > lock.clears
+      : compressor !== 'scroll' && squeezed > 0 && 1 - suction.vapour > lock.from;
     const safe = Math.min(
+      +!pump.locked,
       clamp((31 - hot.pressure) / 3, 0, 1),
       clamp((cold.pressure - 0.9) / 0.4, 0, 1),
       cool,
@@ -775,7 +791,8 @@ export function stepHeatPump(pump: HeatPump, inputs: HeatPumpInputs, seconds: nu
       inlet,
       dt,
       // While nothing is drawn, the little gas that goes to and fro between them is left out.
-      squeezed > 0 ? pump.separator : undefined,
+      squeezed > 0 || pump.locked ? pump.separator : undefined,
+      pump.locked ? lock.heater : 0,
     );
     slide(pump, inputs.heating, hot.pressure - cold.pressure, dt);
   }
@@ -848,6 +865,8 @@ export function readHeatPump(pump: HeatPump, inputs: HeatPumpInputs) {
     subcooling: condenser.boiling - condenser.cells[machine.cells - 1].temperature,
     /** The share of liquid in what the compressor draws, which it cannot squeeze. */
     liquidDrawn: clamp(1 - suction.vapour, 0, 1),
+    /** Whether that has stopped it. */
+    locked: pump.locked,
     compressorFlow: squeezed,
     compressor: inputs.compressor ?? ('rolling' as const),
     /** °C of its metal. */

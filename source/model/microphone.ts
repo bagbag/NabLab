@@ -40,7 +40,7 @@ export const frontOf = (kind: CityKind): (typeof fronts)[number] =>
   kind === 'glass' || kind === 'panel' ? kind : 'wall';
 
 /**
- * Decibels that are lost through it, by octaves from 31 Hz up: a 6 mm pane, a 25 mm plaster panel and 150 mm of concrete.
+ * Decibels that are lost through it, of which half are heard as of every other difference (blast-sound.ts), by octaves from 31 Hz up: a 6 mm pane, a 25 mm plaster panel and 150 mm of concrete.
  * Noise and Vibration Control Technical Guide (US Department of Defense, UFC, 14 May 2026), pages 119, 116 and 114. Its
  * table C-29 has 8 to 16 dB for windows open over 5% of a front, which is what their share gives here.
  */
@@ -61,7 +61,7 @@ export function throughFront(of: (typeof fronts)[number], rate: number): Float32
     const f = (Math.min(i, size - i) * rate) / size,
       octave = Math.max(0, Math.min(losses.length - 1, Math.log2(Math.max(f, 1) / 31.25))),
       low = Math.min(losses.length - 2, Math.floor(octave));
-    re[i] = (-Math.LN10 / 20) * (losses[low] + (octave - low) * (losses[low + 1] - losses[low]));
+    re[i] = (-Math.LN10 / 40) * (losses[low] + (octave - low) * (losses[low + 1] - losses[low]));
   }
   fft(re, im, 1);
   for (let i = 0; i < size; i++) {

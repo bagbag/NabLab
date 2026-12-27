@@ -30,8 +30,8 @@ const NONE = 0xffffffffu;
 const UNITS = 256.0;
 /** Faster than anything here falls, squared, as bits: infinity and NaN lie above it. */
 const RUNAWAY = 0x461c4000u;
-const HAND_SPEED = 9.0;
-const WALL_SPEED = 4.0;
+const HAND_SPEED = 30.0;
+const WALL_SPEED = 10.0;
 
 fn metre(g: Grain) -> vec2i { return vec2i((g.metre << 16u) >> 16u, g.metre >> 16u); }
 fn place(g: Grain) -> vec2f { return vec2f(metre(g)) + g.off; }
@@ -139,10 +139,12 @@ fn move_wall(w: u32) {
   if (held) {
     let free = select(select(vec2f(1.0), vec2f(1.0, 0.0), w == SLIDE), vec2f(0.0, 1.0), w == PLATE);
     // Light, so that a wall leans on the sand with its force and does not ram it.
-    let heavy = select(15.0, 60.0, w == HAND);
-    let strong = select(2600.0, 900.0, w == HAND);
+    let heavy = select(15.0, 20.0, w == HAND);
+    let most = select(2600.0, 1200.0, w == HAND);
+    // Only sand holds it back: in the open it keeps to the pointer.
+    let strong = most * mix(20.0, 1.0, min(1.0, 5.0 * length(felt * free) / most));
     let way = (sand.hand.xy - wall.a) * free;
-    let want = way * min(12.0, select(WALL_SPEED, HAND_SPEED, w == HAND) / max(length(way), 1e-6));
+    let want = way * min(40.0, select(WALL_SPEED, HAND_SPEED, w == HAND) / max(length(way), 1e-6));
     let grip = (want - wall.vel) * 150.0 * heavy;
     wall.vel += (grip * min(1.0, strong / max(length(grip), 1e-6)) + felt * free) / heavy * sand.dt;
     var next = wall.a + wall.vel * sand.dt;

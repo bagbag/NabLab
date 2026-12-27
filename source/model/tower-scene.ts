@@ -154,6 +154,7 @@ export type DrawnFloor = Readonly<{ x: number; y: number; lean: number }>;
 export function drawnFloors({ kind, x, fallen }: Tower): readonly DrawnFloor[] {
   const { enlarged, at } = towerSite,
     { height, storeys } = towerBuild,
+    crushed = Math.max(1, fallen.filter((down) => down >= 0).length / 3),
     floors: DrawnFloor[] = [{ x: at[towerKinds.indexOf(kind)] + enlarged * x[0], y: 0, lean: 0 }];
   for (let i = 1; i <= storeys; i++) {
     const below = floors[i - 1],
@@ -161,11 +162,11 @@ export function drawnFloors({ kind, x, fallen }: Tower): readonly DrawnFloor[] {
       up = height - down,
       drift = enlarged * (x[i] - x[i - 1]),
       // Its rubble holds the block above within a few metres.
-      aside = fallen[i] < 0 ? drift : 3 * Math.tanh(drift / 3);
+      aside = fallen[i] < 0 ? drift : (3 / crushed) * Math.tanh(drift / 3);
     floors.push({
       x: below.x + aside + Math.sin(below.lean) * up,
       y: below.y + Math.cos(below.lean) * up,
-      lean: below.lean + (Math.sign(drift) * 0.045 * down) / crushedStorey,
+      lean: below.lean + (Math.tanh(4 * drift) * 0.045 * down) / crushedStorey / crushed,
     });
   }
   return floors;

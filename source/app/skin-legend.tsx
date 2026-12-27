@@ -9,8 +9,11 @@ const legends: Readonly<Partial<Record<Shown, readonly [name: string, from: stri
   movement: ['Movement ×20', 'back', 'out'],
   speed: ['Speed', 'rests', 'fast'],
   heat: ['Warmth', 'cool', 'fire'],
+  pressure: ['Air pressure', 'pulls', 'pushes'],
   schlieren: ['Air to the left', 'thinner', 'denser'],
   dust: ['Dust', 'none', 'thick'],
+  tension: ['Inside the glass', 'pulled', 'pressed'],
+  cracks: ['Cracks of this blow', 'first', 'last'],
 };
 
 /** The key of a view of a scene's own things; `alone` where no instrument of the scene holds it. */

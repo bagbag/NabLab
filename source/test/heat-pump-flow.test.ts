@@ -118,6 +118,22 @@ test('the drops behind the valve come in no rows', () => {
   expect(sum(spread) / sum(pieces.map(mean))).toBeLessThan(1.25);
 });
 
+test('the gas fills the pipe behind the cold coil from wall to wall', () => {
+  const machine = run(),
+    { lower, coil, fourWay } = cutaway,
+    lanes = Array<number>(4).fill(0);
+  machine.seconds(8);
+  for (let i = 0; i < machine.flow.count(); i++) {
+    const [x, y] = machine.flow.grains.subarray(grainFloats * i),
+      across = (y - lower + 19) / 38;
+    if (x > coil.right && x < fourWay.lower - 60 && across > 0 && across < 1) {
+      lanes[Math.floor(4 * across)]++;
+    }
+  }
+  expect(Math.min(...lanes)).toBeGreaterThan(40);
+  expect(Math.max(...lanes) / Math.min(...lanes)).toBeLessThan(1.6);
+});
+
 test('the liquid lies still at rest and sloshes when the valve is turned', () => {
   const still = run(resting);
   expect(still.flow.levels).toHaveLength(2 * levelColumns);

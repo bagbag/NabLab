@@ -367,7 +367,7 @@ const numbers: Readonly<Record<string, number | readonly number[]>> = {
   BORE: bore,
   HEAD: head,
   PLATE: plate,
-  PORT: scaled(12, 38),
+  PORT: scaled(...cylinder.port),
   SHELF: shelf,
   BETWEEN: between,
   ENDS_AT: endsAt,

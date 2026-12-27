@@ -95,14 +95,14 @@ fn blast_air(@builtin(position) at: vec4f) -> @location(0) vec4f {
     behind = mix(behind, soot, 0.93 * smoothstep(1.4, 1.8, gas.w));
     colour = behind + blast_glow(gas.w) + (0.7 + 1.5 * hidden) * blast_lit(world);
     if (air.knife > 0.5) {
-      colour = air_knife(gas.xy, pixel);
+      colour = air_bare(gas, pixel);
     }
   } else {
     // The ground, lit by what glows above it.
     colour = textureSampleLevel(airBackdrop, airLinear, pixel / view.transform1.yz, 0.0).rgb;
     colour += colour * 14.0 * blast_lit(vec2f(world.x, air.ground - 0.03)) * exp(7.0 * up);
     if (air.knife > 0.5) {
-      return vec4f(vec3f(0.004), 1.0);
+      return vec4f(air_solid(), 1.0);
     }
   }
   return vec4f(max(colour, vec3f(0.0)), 1.0);
@@ -153,7 +153,7 @@ fn blast_picture(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
   }
   if (air.knife > 0.5) {
     // Everything solid is a shadow.
-    colour = mix(clear, vec3f(0.004), solid);
+    colour = mix(clear, air_solid(), solid);
   }
   return vec4f(max(colour, vec3f(0.0)), 1.0);
 }

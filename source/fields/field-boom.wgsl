@@ -90,12 +90,12 @@ fn boom_air(@builtin(position) at: vec4f) -> @location(0) vec4f {
   let dot_ = length(v_world(pixel + vec2f(air.shrink.x, 0.0)) - world) * 0.75;
   let up = air.ground - world.y;
   if (up <= 0.0) {
-    return vec4f(select(boom_view(world, dot_), vec3f(0.004), air.knife > 0.5), 1.0);
+    return vec4f(select(boom_view(world, dot_), air_solid(), air.knife > 0.5), 1.0);
   }
   let cell = air_cell(world);
   let gas = air_at(cell);
   if (air.knife > 0.5) {
-    return vec4f(air_knife(gas.xy, pixel), 1.0);
+    return vec4f(air_bare(gas, pixel), 1.0);
   }
   // Far more than the eye would see.
   let bend = gas.xy / (0.012 + length(gas.xy));
@@ -129,7 +129,7 @@ fn boom_picture(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
     colour = mix(colour, vec3f(0.1, 0.11, 0.14), air_cover(wing, dot_));
     colour = mix(colour, vec3f(0.05, 0.12, 0.2), air_cover(cabin, dot_));
     if (shadow) {
-      colour = mix(colour, vec3f(0.004), air_cover(min(min(hull, fin), cabin), dot_));
+      colour = mix(colour, air_solid(), air_cover(min(min(hull, fin), cabin), dot_));
     }
   }
   return vec4f(max(colour, vec3f(0.0)), 1.0);

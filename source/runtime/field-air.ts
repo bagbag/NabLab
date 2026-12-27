@@ -11,6 +11,7 @@ import radarWgsl from '../fields/field-radar.wgsl?raw';
 import thunderWgsl from '../fields/field-thunder.wgsl?raw';
 import tubeWgsl from '../fields/field-tube.wgsl?raw';
 import fogWgsl from '../fields/fog.wgsl?raw';
+import pushColoursWgsl from '../fields/push-colours.wgsl?raw';
 import tiltPlaceWgsl from '../fields/tilt-place.wgsl?raw';
 import { districtSteps } from '../model/district-scene';
 import { reliefColumns } from '../model/view-tilt';
@@ -134,7 +135,9 @@ export async function createFieldAir(
       entries: [uniform, words, texture(10), sampler, texture(12), texture(13), texture(14)],
     });
   const bilinear = createSampler(shared.device, { magFilter: 'linear', minFilter: 'linear' });
-  const module = shared.device.createShader(`${viewWgsl}\n${fogWgsl}\n${airWgsl}\n${wgsl}`).gpu;
+  const module = shared.device.createShader(
+    `${viewWgsl}\n${fogWgsl}\n${pushColoursWgsl}\n${airWgsl}\n${wgsl}`,
+  ).gpu;
   const pipeline = (entryPoint: string, group: GPUBindGroupLayout, target: GPUColorTargetState) =>
     gpu.createRenderPipelineAsync({
       layout: gpu.createPipelineLayout({ bindGroupLayouts: [commonLayout, group] }),

@@ -21,11 +21,11 @@ function through(answer: Float32Array, f: number) {
   return sum / count;
 }
 
-test('glass, panels and walls take what the tables say', () => {
+test('glass, panels and walls take half the decibels of the tables', () => {
   for (const of of fronts) {
     const answer = throughFront(of, rate);
     lost[of].slice(1, 8).forEach((decibels, k) => {
-      expect(Math.abs(-10 * Math.log10(through(answer, 62.5 * 2 ** k)) - decibels)).toBeLessThan(2);
+      expect(Math.abs(-10 * Math.log10(through(answer, 62.5 * 2 ** k)) - decibels / 2)).toBeLessThan(1);
     });
   }
 });

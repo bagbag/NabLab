@@ -43,6 +43,23 @@ test('dead space costs a piston more gas than a scroll as the pressures move apa
   expect(drawn('piston')).toBeLessThan(drawn('scroll') - 0.05);
 });
 
+test.each(compressorKinds)(
+  'liquid stops a %s compressor until it has boiled off, but not a scroll',
+  (kind) => {
+    const { pump, inputs } = settled(kind, 5, 22),
+      flooded = { ...inputs, charge: 0.7, valve: 1 },
+      ran: boolean[] = [];
+    for (let k = 0; k < 60; k++) {
+      stepHeatPump(pump, flooded, 1);
+      expect(pump.locked && pump.speed > 0).toBe(false);
+      if (ran.at(-1) !== !pump.locked) {
+        ran.push(!pump.locked);
+      }
+    }
+    expect(ran.slice(0, 3)).toEqual(kind === 'scroll' ? [true] : [true, false, true]);
+  },
+);
+
 test('the turbo wheel stalls against too high a pressure, and runs again when it falls', () => {
   const { pump, inputs, reading } = settled('turbo', 5, 22);
   expect(pump.wheel.stalled).toBe(false);

@@ -199,7 +199,8 @@ fn back_line(p: vec2f) -> Line {
   if (!at_compressor(p)) { return Line(vec2f(1.0, 0.0), p.x - PORTS.y, 0.0); }
   let bend = 0.5 * (BENT.x - PORTS.x);
   let q = p - vec2f(PORTS.x + bend, BENT.z);
-  if (q.y < 0.0) { return Line(vec2f(1.0, 0.0), select(p.x - PORTS.x, p.x - BENT.x, q.x > 0.0), 0.0); }
+  // Its open leg is in the separator only.
+  if (q.y < 0.0) { return Line(vec2f(1.0, 0.0), p.x - select(PORTS.x, BENT.x, q.x > 0.0 && p.y > VESSEL.z), 0.0); }
   let r = max(length(q), 0.01);
   return Line(q / r, r - bend, 0.0);
 }
@@ -1032,34 +1033,35 @@ fn piston_machine(p: vec2f, housing: vec3f) -> vec3f {
     stuff = drawn_liquid(squeezed_gas(room.ways[BEHIND]), p.y, BORE, 60.0);
   }
   // The cylinder's walls and its head.
-  let sleeve = box(vec2f(p.x - 18.0, abs(p.y) - BORE - 5.0), vec2f(HEAD - 14.0, 5.0), 2.0);
+  let sleeve = box(vec2f(p.x - HEAD + 36.0, abs(p.y) - BORE - 5.0), vec2f(40.0, 5.0), 2.0);
   stuff = lay(stuff, metal(STEEL * 1.1, sleeve, vec2f(0.0, sign(p.y)), 5.0, p), within(sleeve));
   let shelf = max(max(HEAD - p.x, BORE + 10.0 - abs(p.y)), p.x - IN_PORT + select(PIPE.y, PIPE.x, upper) / COMPRESSOR_SCALE);
   stuff = lay(stuff, metal(STEEL, shelf, vec2f(-0.7, 0.7 * sign(p.y)), 5.0, p), within(shelf));
   let part = max(max(HEAD - p.x, p.x - HEAD - 8.0), -200.0);
-  let holes = 13.0 - abs(abs(p.y) - 25.0);
+  let ports = abs(abs(p.y) - 0.5 * (PORT.x + PORT.y)) - 0.5 * (PORT.y - PORT.x);
+  let holes = -ports;
   let head = max(part, holes);
   stuff = lay(stuff, metal(STEEL * 1.25, head, vec2f(-1.0, 0.0), 4.0, p.yx), within(head));
   let parts = max(abs(p.y) - 4.0, HEAD + 4.0 - p.x);
   stuff = lay(stuff, metal(STEEL * 1.2, parts, vec2f(0.0, sign(p.y)), 4.0, p), within(parts));
   // Flaps of spring steel, each held at one end: the inlet's bends into the cylinder, the outlet's away from it.
-  let bend_in = p.x - (HEAD - 2.0 - 12.0 * room.inlet * square(clamp((p.y - 12.0) / 26.0, 0.0, 1.0)));
-  let bend_out = p.x - (HEAD + 10.0 + 12.0 * room.outlet * square(clamp((-p.y - 12.0) / 26.0, 0.0, 1.0)));
-  stuff = lay(stuff, vec3f(0.93, 0.80, 0.48), within(max(abs(bend_in) - 1.7, abs(p.y - 25.0) - 13.0)));
-  stuff = lay(stuff, vec3f(0.93, 0.80, 0.48), within(max(abs(bend_out) - 1.7, abs(p.y + 25.0) - 13.0)));
-  // The piston, its rod and the crank.
-  let q = p - vec2f(view.crown - 14.0, 0.0);
-  let body = box(q, vec2f(14.0, BORE - 1.5), 3.0);
-  var steel = metal(vec3f(0.42, 0.47, 0.51), body, select(vec2f(0.0, sign(q.y)), vec2f(sign(q.x), 0.0), 14.0 - abs(q.x) < BORE - 1.5 - abs(q.y)), 5.0, p.yx);
+  let bend_in = p.x - (HEAD - 2.0 - 12.0 * room.inlet * square(clamp((p.y - PORT.x) / (PORT.y - PORT.x), 0.0, 1.0)));
+  let bend_out = p.x - (HEAD + 10.0 + 12.0 * room.outlet * square(clamp((-p.y - PORT.x) / (PORT.y - PORT.x), 0.0, 1.0)));
+  stuff = lay(stuff, vec3f(0.93, 0.80, 0.48), within(max(abs(bend_in) - 1.7, max(ports, -p.y))));
+  stuff = lay(stuff, vec3f(0.93, 0.80, 0.48), within(max(abs(bend_out) - 1.7, max(ports, p.y))));
+  // The crank's disc turns behind the piston's skirt; then the piston and its rod.
+  let shaft = vec2f(CRANK, 0.0);
+  let web = length(p - shaft) - THROW - 8.0;
+  stuff = lay(stuff, metal(vec3f(0.26, 0.30, 0.34), web, (p - shaft) / max(1.0, length(p - shaft)), 7.0, p), within(web));
+  let q = p - vec2f(view.crown - CROWN, 0.0);
+  let body = box(q, vec2f(CROWN, BORE - 1.5), 3.0);
+  var steel = metal(vec3f(0.42, 0.47, 0.51), body, select(vec2f(0.0, sign(q.y)), vec2f(sign(q.x), 0.0), CROWN - abs(q.x) < BORE - 1.5 - abs(q.y)), 5.0, p.yx);
   steel *= 1.0 - 0.5 * within(abs(abs(q.x - 5.0) - 3.0) - 0.8);
   stuff = lay(stuff, steel, within(body));
-  let shaft = vec2f(CRANK, 0.0);
   let big = shaft + THROW * vec2f(cos(touch), sin(touch));
-  let small = vec2f(view.crown - 14.0, 0.0);
+  let small = vec2f(view.crown - CROWN, 0.0);
   let long = small - big;
   let along = clamp(dot(p - big, long) / dot(long, long), 0.0, 1.0);
-  let web = length(p - shaft) - 36.0;
-  stuff = lay(stuff, metal(vec3f(0.26, 0.30, 0.34), web, (p - shaft) / max(1.0, length(p - shaft)), 7.0, p), within(web));
   let side = p - big - along * long;
   let rod = length(side) - mix(8.0, 5.5, along);
   stuff = lay(stuff, stuff * 0.45, within(rod - 2.0));
@@ -1164,7 +1166,7 @@ fn compressor_at(s: Part) -> vec4f {
     if (k != 0 && k != 7) { c = bolt(p - 121.0 * vec2f(cos(at), sin(at)), 6.5, c); }
   }
   // The pipes through the housing.
-  // The piston's end is wide, down to a shoulder round the bent pipe.
+  // The piston's end is wide, down to a shoulder round the bent pipe: its gas has to get round the head's edge.
   let low = select(PIPE.w, PIPE.y, p.y < CHAMBER + 9.0 && view.kind > 0.5 && view.kind < 1.5);
   let half = select(low, PIPE.x, p.y < 0.0) / COMPRESSOR_SCALE;
   let through = max(max(abs(p.x - port) - half, CHAMBER - 6.0 - r), 50.0 - abs(p.y));

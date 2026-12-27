@@ -8,7 +8,7 @@ struct Air {
   density: f32, // of the gas at rest
   pressure: f32,
   ground: f32, // its surface, in the world's y
-  knife: f32, // 1 for the knife-edge camera's picture, 2 where the view's own colours show the gas
+  knife: f32, // 1 for the knife-edge camera's picture, 2 where the view's own colours show the gas, 3 for its pressure
   shrink: vec2f, // the view's pixels in one of what lies behind
   things: array<vec4f, 12>, // what the picture says they are
 }
@@ -114,6 +114,15 @@ fn air_box(at: vec2f, half_: vec2f) -> f32 {
 fn air_cover(distance_: f32, dot_: f32) -> f32 {
   return 1.0 - smoothstep(-dot_, dot_, distance_);
 }
+
+// The pressure over that of the air at rest.
+fn air_push(pressure: f32) -> vec3f { return push_colours(pressure - 1.0, 0.4); }
+// The bare air and what stands in it, where a picture shows neither sky nor fire.
+fn air_bare(gas: vec4f, pixel: vec2f) -> vec3f {
+  if (air.knife > 2.5) { return air_push(gas.z); }
+  return air_knife(gas.xy, pixel);
+}
+fn air_solid() -> vec3f { return select(vec3f(0.004), vec3f(0.085, 0.09, 0.105), air.knife > 2.5); }
 
 // What a camera behind a knife edge sees: light that the gas bends one way passes the edge, light bent the other way is
 // stopped, so one side of a front is white and the other black.

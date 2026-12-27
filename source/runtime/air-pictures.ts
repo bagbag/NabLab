@@ -27,7 +27,7 @@ export type AirKind = (typeof airKinds)[keyof typeof airKinds];
 export const airKind = (appearance: ObjectAppearance | undefined): AirKind | undefined =>
   airKinds[appearance as keyof typeof airKinds];
 
-const airShows = ['gas', 'knife', 'field'] as const;
+const airShows = ['gas', 'knife', 'field', 'pressure'] as const;
 export type AirShows = (typeof airShows)[number];
 export const airShowsWord = (shows: AirShows) => airShows.indexOf(shows);
 /** What the picture of a gas shows while the view's Field shows `field`; undefined where the Field takes its place. */
@@ -43,7 +43,7 @@ export function airShown(
     return undefined;
   }
   if (!on(layerOf(look, 'field'))) {
-    return { kind, shows: 'gas' };
+    return { kind, shows: look.frame.skinView === 'pressure' ? 'pressure' : 'gas' };
   }
   if (field?.object === node.id && field.output === 'named' && field.name === 'schlieren') {
     return { kind, shows: 'knife' };
@@ -63,7 +63,7 @@ export type AirPicture = Readonly<{
   pressure: number;
   /** The world's y of the ground. */
   ground: number;
-  /** Its own colours, the grey of a knife-edge camera, or the view's colours in the vessel that holds it. */
+  /** Its own colours, the grey of a knife-edge camera, its pressure, or the view's colours in the vessel that holds it. */
   shows: AirShows;
   /** Scene seconds since Restart. */
   time: number;

@@ -31,9 +31,11 @@ const names: Readonly<Record<TowerKind, string>> = {
 };
 const long = (metres: number) =>
   metres < 0.995 ? `${Math.round(100 * metres)} cm` : `${metres.toFixed(1)} m`;
-const fares = ({ state, hit, sway }: TowerReading) =>
+const fares = ({ state, hit, sway, floors }: TowerReading) =>
   state === 'down'
-    ? 'A storey gave way'
+    ? floors.at(-1)!.y < 0.7 * towerBuild.storeys * towerBuild.height
+      ? 'Collapsed'
+      : 'A storey gave way'
     : hit
       ? 'Hit the edge of its pit'
       : sway < 0.005

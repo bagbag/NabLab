@@ -11,7 +11,7 @@ export const glassSceneCatalogue = [
     name: 'Glass under tension',
     group: 'Buildings',
     description:
-      'Toughened glass is cooled so fast that its skin stays pressed and its core pulled. A blow must first undo that push, so it holds more than a plain pane, but once a crack reaches the core, the frozen-in pull tears all of it to crumbs. Between crossed filters stress shows as colours; the spots are where the cooling was uneven. What breaks follows from stress, strength and small flaws. Only how fast the glass tears open is set, from the 1.5 km/s of cracks in real glass. At first time runs 100,000 times slower than real.',
+      'Toughened glass is cooled so fast that its skin stays pressed and its core pulled. A blow must first undo that push, so it holds more than a plain pane, but once a crack reaches the core, the frozen-in pull tears all of it to crumbs. Between crossed filters strong stress shows as colours; the faint spots are where the cooling was uneven. Push and pull shows the hidden pull in the core and how it lets go behind the cracks, Cracks the order in which they opened. What breaks follows from stress, strength and small flaws. Only how fast the glass tears open is set, from the 1.5 km/s of cracks in real glass. At first time runs 100,000 times slower than real.',
     tryThis: 'Click: a hammer blow. Then try the toughened pane, and hit harder.',
     play: {
       choices: [

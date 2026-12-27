@@ -2289,7 +2289,7 @@
         {
           "id": "pressure",
           "label": "Pressure",
-          "hint": "The brighter the orange, the harder it pushes.",
+          "hint": "Yellow air pushes hardest, blue air least.",
           "requires": "output:named:pressure",
           "look": {
             "layers": [
@@ -2325,8 +2325,9 @@
                   "name": "pressure",
                   "kind": "scalar"
                 },
-                "palette": "berlin",
-                "colorRange": "field"
+                "palette": "plasma",
+                "colorRange": "field",
+                "mapping": "log"
               }
             ]
           }
@@ -2940,6 +2941,18 @@
           "default": true,
           "hint": "Between crossed filters: more colours, more stress.",
           "look": { "layers": [], "frame": { "skinView": "forces", "readout": false } }
+        },
+        {
+          "id": "tension",
+          "label": "Push and pull",
+          "hint": "Inside the glass: blue is pulled, orange is pressed.",
+          "look": { "layers": [], "frame": { "skinView": "tension", "readout": false } }
+        },
+        {
+          "id": "cracks",
+          "label": "Cracks",
+          "hint": "Yellow cracked first, blue last; grey is older.",
+          "look": { "layers": [], "frame": { "skinView": "cracks", "readout": false } }
         },
         {
           "id": "clear",

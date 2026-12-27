@@ -134,7 +134,12 @@ export async function createFieldTowers(shared: WebGpuContext) {
         Math.min(1, each[2].heat / glows),
       ]);
       each.forEach(({ floors }, k) => {
-        const { worst, fallen } = towers[k];
+        const { worst, fallen } = towers[k],
+          /** What came down on it pushes a heap's foot apart. */
+          spread = (floor: number) =>
+            (0.7 * fallen.slice(floor + 1).reduce((sum, down) => sum + Math.max(0, down), 0)) /
+            crushedStorey /
+            storeys;
         for (let i = 1; i <= storeys; i++) {
           const low = floors[i - 1],
             high = floors[i];
@@ -150,8 +155,8 @@ export async function createFieldTowers(shared: WebGpuContext) {
               Math.max(0, fallen[i]) / crushedStorey,
               k,
               i - 1,
-              0,
-              0,
+              spread(i - 1),
+              spread(i),
             ],
             12 * (k * storeys + i - 1),
           );

@@ -221,6 +221,16 @@ type ShowRow = Readonly<{
 const middlingHeatFlow = 0.02;
 type InletLine = NonNullable<Extract<Look['layers'][number], { kind: 'ribbons' }>['line']>;
 
+/** The gases that fields/field-air.wgsl draws. */
+const gasPictures: readonly FieldObjectDefinition['appearance'][] = [
+  'blast-field',
+  'district',
+  'glass-tube',
+  'flight',
+  'boom-field',
+  'shock-tube-window',
+];
+
 /** Whether the scene draws its own bodies, which then stay in place of plain markers. */
 const hasSkin = (node: FieldObjectDefinition): boolean =>
   node.appearance !== undefined || (node.kind === 'group' && node.children.some(hasSkin));
@@ -371,7 +381,16 @@ function familyShows(family: ShowFamily, context: ShowContext, match?: string): 
     if (!preset.look) {
       return [];
     }
-    const lowered = lowerShowTemplate(preset.look, reference, inlet, hasSkin(object));
+    // A gas with a picture of its own shows there how it pushes and pulls: the field's colours know no pressure at rest.
+    const pushes =
+      family === 'gas-dynamics' &&
+      preset.id === 'pressure' &&
+      reference.look.frame?.objects === 'skins' &&
+      gasPictures.includes(object.appearance);
+    const template: ShowTemplate = pushes
+      ? { layers: [], frame: { skinView: 'pressure', readout: false } }
+      : preset.look;
+    const lowered = lowerShowTemplate(template, reference, inlet, hasSkin(object));
     if (!lowered) {
       return [];
     }
@@ -413,7 +432,7 @@ function familyShows(family: ShowFamily, context: ShowContext, match?: string): 
       {
         id: preset.id,
         label: preset.label,
-        hint: preset.hint,
+        hint: pushes ? 'Orange air pushes, blue air pulls, dark air is at rest.' : preset.hint,
         key: `${family}/${preset.id}`,
         look,
         lookId: 'custom',

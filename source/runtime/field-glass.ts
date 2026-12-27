@@ -1,5 +1,7 @@
 import glassWgsl from '../fields/field-glass.wgsl?raw';
 import fringesWgsl from '../fields/fringes.wgsl?raw';
+import pushColoursWgsl from '../fields/push-colours.wgsl?raw';
+import type { SkinView } from '../looks';
 import { glassPane, glassView } from '../model/glass-pane';
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import { composeSceneFormat } from './field-compose';
@@ -13,15 +15,23 @@ export type FieldGlass = GlassPicture &
     column: ViewPoint;
     row: ViewPoint;
     nodes: readonly [number, number];
-    /** Between crossed filters, where stress shows as colours. */
-    filters: boolean;
+    /** Its stress, what pushes and pulls in it or its cracks in place of the glass itself. */
+    shown: SkinView | undefined;
   }>;
+
+/** As `View.shown` in field-glass.wgsl counts them. */
+const views: readonly (SkinView | undefined)[] = [undefined, 'forces', 'tension', 'cracks'];
 
 /** Built on first use. */
 export async function createFieldGlass(shared: WebGpuContext) {
   const { gpu } = shared.device,
     { gpu: module } = shared.device.createShader(
-      [`const HALF = vec2f(${glassPane.wide}.0, ${glassPane.high}.0);`, glassWgsl, fringesWgsl].join('\n'),
+      [
+        `const HALF = vec2f(${glassPane.wide}.0, ${glassPane.high}.0);`,
+        glassWgsl,
+        fringesWgsl,
+        pushColoursWgsl,
+      ].join('\n'),
     ),
     // GPUShaderStage and GPUBufferUsage values as numbers: the globals are not in this build's types.
     layout = gpu.createBindGroupLayout({
@@ -54,7 +64,7 @@ export async function createFieldGlass(shared: WebGpuContext) {
     params = gpu.createBuffer({ size: 64, usage: 0x40 | 0x08 });
   let bound: Readonly<{ cells: GPUBuffer; group: GPUBindGroup }> | undefined,
     count = 0,
-    filters = false;
+    clear = true;
   shared.assertAlive();
   return {
     /** Writes what `draw` reads. */
@@ -68,7 +78,8 @@ export async function createFieldGlass(shared: WebGpuContext) {
         first = viewWorldToCss(view, glass.origin),
         { column, row, blow } = glass,
         across = [scale * perMm * column.x, scale * perMm * column.y];
-      ({ count, filters } = glass);
+      count = glass.count;
+      clear = !glass.shown;
       gpu.queue.writeBuffer(
         params,
         0,
@@ -85,7 +96,8 @@ export async function createFieldGlass(shared: WebGpuContext) {
           blow?.since ?? 0,
           blow ? 1 : 0,
           1 / Math.hypot(...across),
-          filters ? 1 : 0,
+          Math.max(0, views.indexOf(glass.shown)),
+          blow?.start ?? 0,
         ]),
       );
       if (bound?.cells !== glass.cells) {
@@ -106,7 +118,7 @@ export async function createFieldGlass(shared: WebGpuContext) {
       pass.setBindGroup(0, bound!.group);
       pass.setPipeline(sheet);
       pass.draw(3);
-      if (!filters) {
+      if (clear) {
         // Shards beside each other darken the mat once.
         pass.setPipeline(shadow);
         pass.draw(3, count);

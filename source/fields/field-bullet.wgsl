@@ -4,7 +4,7 @@
 @fragment
 fn bullet_air(@builtin(position) at: vec4f) -> @location(0) vec4f {
   let pixel = at.xy * air.shrink;
-  return vec4f(air_knife(air_at(air_cell(v_world(pixel))).xy, pixel) * vec3f(0.93, 1.0, 1.04), 1.0);
+  return vec4f(air_bare(air_at(air_cell(v_world(pixel))), pixel) * vec3f(0.93, 1.0, 1.04), 1.0);
 }
 @fragment
 fn bullet_picture(@builtin(position) pixel: vec4f) -> @location(0) vec4f {

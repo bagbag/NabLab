@@ -8,8 +8,16 @@ import { cutaway } from './heat-pump-scene';
  */
 const { chamber } = cutaway.compressor;
 const full = 2 * Math.PI;
-/** A crank and the cylinder to the right of it, from the housing's middle; `head` is where the cylinder ends. */
-export const cylinder = { crank: -58, throw: 26, rod: 78, crown: 14, head: 64, half: 46 } as const;
+/** A crank and the cylinder to the right of it, from the housing's middle; `head` is where the cylinder ends: both pipes come in behind it, through a port each, so far from the middle. */
+export const cylinder = {
+  crank: -66,
+  throw: 24,
+  rod: 58,
+  crown: 10,
+  head: 30,
+  half: 57,
+  port: [12, 38],
+} as const;
 /** Two spirals, each wound off a circle of radius `base` between these angles; one circles in the other without turning. `port` is the hole in the middle that the gas leaves by. */
 export const spirals = { base: 4, wall: 4.5, first: 2.95, last: 22.8, port: 12 } as const;
 /** How deep the groove is that leads the last gas of a rolling piston to the outlet, and how wide the chamber is where it is wider than usual: the circling spiral needs the room. */

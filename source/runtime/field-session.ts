@@ -2815,7 +2815,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       glass = block?.glass && {
         ...block.glass,
         ...blockAxes!,
-        filters: view.look.frame?.skinView === 'forces',
+        shown: view.look.frame?.skinView,
       };
     const magnetFrames =
       gridObject?.kind === 'grid' &&

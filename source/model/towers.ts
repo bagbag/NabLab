@@ -33,6 +33,14 @@ const footMass = 1.5 * towerBuild.mass,
   gravity = 9.81;
 /** Metres a storey comes down when it gives way. */
 export const crushedStorey = 0.72 * height;
+/**
+ * Metres over which a whole storey's columns fold, and how many times the weight they bear they hold meanwhile (steel:
+ * about three). What lands harder than that crushes the next storey as well, and so on (Bažant and Zhou 2002).
+ */
+const folds = 0.5,
+  spare = 3,
+  /** The share of its speed that a falling block keeps as the next storey starts to give way. */
+  keeps = 0.8;
 /** Vortices leave a square tower this often in the time the wind goes its width: EN 1991-1-4, figure E.1. */
 export const strouhal = 0.12;
 const airDensity = 1.25,
@@ -198,7 +206,10 @@ export function stepTower(
     const push =
       holds * first * ((broken ? 0 : hardening) * drift + (1 - hardening) * (drift - bent[i])) -
       (1 - down) * leaning[i] * drift +
-      ((2 * settings.damping) / own) * stiffness[i] * (broken ? 0.5 : 1) * (v[i] - v[i - 1]);
+      ((2 * settings.damping) / own) *
+        stiffness[i] *
+        (broken ? (down < 1 ? 0.5 : 12) : 1) *
+        (v[i] - v[i - 1]);
     f[i] -= push;
     f[i - 1] += push;
     worst[i] = Math.max(worst[i], Math.abs(drift) / height);
@@ -206,6 +217,24 @@ export function stepTower(
       if (down < 1) {
         falls[i] += 0.5 * gravity * dt;
         fallen[i] = Math.min(crushedStorey, fallen[i] + falls[i] * dt);
+        if (fallen[i] === crushedStorey) {
+          let [under, over] = [i - 1, i + 1];
+          while (fallen[under] >= 0) {
+            under--;
+          }
+          while (fallen[over] >= 0) {
+            over++;
+          }
+          const borne = (k: number) => storeys - k + 1,
+            next = [under, over].find(
+              (k) =>
+                k > 0 && k <= storeys && 0.5 * borne(i) * falls[i] ** 2 > spare * folds * gravity * borne(k),
+            );
+          if (next) {
+            fallen[next] = 0;
+            falls[next] = keeps * falls[i];
+          }
+        }
       }
     } else if (worst[i] > towerBuild.breaks) {
       fallen[i] = 0;

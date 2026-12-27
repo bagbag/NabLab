@@ -49,8 +49,8 @@ export function sceneEar(context: BaseAudioContext, output: AudioNode) {
       const indoors = room?.room ?? 0;
       outside.gain.setTargetAtTime(1 - indoors, at, eases);
       for (const of of [...fronts, 'open'] as const) {
-        // Shares are of the energy.
-        ways[of].gain.setTargetAtTime(room ? indoors * Math.sqrt(room[of]) : 0, at, eases);
+        // Shares are of the energy; half of their decibels count, as of all differences.
+        ways[of].gain.setTargetAtTime(room ? indoors * room[of] ** 0.25 : 0, at, eases);
       }
     },
   };

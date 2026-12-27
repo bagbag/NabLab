@@ -11,14 +11,14 @@ struct Params {
   nodes: vec2u,
   blow: vec2f, // where
 }
-struct Slot { push: f32, } // of the blow in this slice, over the glass's density
+struct Slot { push: f32, time: f32, } // of the blow in this slice, over the glass's density; the pane's clock
 struct Place { at: vec2f, area: f32, first: u32, }
 struct Side { corner: vec2f, joint: i32, cell: u32, }
 struct Joint { a: u32, b: u32, middle: vec2f, normal: vec2f, long: f32, side: f32, sound: f32, uneven: f32, }
 struct Cell { off: vec2f, vel: vec2f, turn: f32, spin: f32, cracked: f32, pad: f32, }
 /** What cell `a` feels of a joint; `b` feels the opposite force. `open` is the share that has torn, or once it is broken
- * minus the distance of the two cells at which they touch. */
-struct Bond { force: vec2f, turn_a: f32, turn_b: f32, open: f32, pad: f32, }
+ * minus the distance of the two cells at which they touch; `born` is when that was. */
+struct Bond { force: vec2f, turn_a: f32, turn_b: f32, open: f32, born: f32, }
 
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var<uniform> slot: Slot;
@@ -27,7 +27,7 @@ struct Bond { force: vec2f, turn_a: f32, turn_b: f32, open: f32, pad: f32, }
 @group(0) @binding(4) var<storage, read> joints: array<Joint>;
 @group(0) @binding(5) var<storage, read_write> cells: array<Cell>;
 @group(0) @binding(6) var<storage, read_write> bonds: array<Bond>;
-/** Per cell the stress through the whole pane, as xx, yy and xy. */
+/** Per cell the stress through the whole pane, as xx, yy and xy, and the mean pull in its core. */
 @group(0) @binding(7) var<storage, read_write> stress: array<vec4f>;
 /** The cell at each of the grid's nodes, or -1. */
 @group(0) @binding(8) var<storage, read> owners: array<i32>;
@@ -49,6 +49,7 @@ fn strained(k: u32, layer: u32) -> Strain {
   let b = cells[2u * joint.b + layer];
   var out: Strain;
   out.bond.open = bonds[2u * k + layer].open;
+  out.bond.born = bonds[2u * k + layer].born;
   let apart = places[joint.b].at - places[joint.a].at + b.off - a.off;
   if (out.bond.open < 0.0) {
     // Broken: the two only push each other.
@@ -102,8 +103,8 @@ fn strained(k: u32, layer: u32) -> Strain {
   var skin = strained(k, 1u);
   // A crack goes through the whole pane.
   if (core.breaks || skin.breaks) {
-    core.bond = Bond(core.bond.force, 0.0, 0.0, -core.contact, 0.0);
-    skin.bond = Bond(skin.bond.force, 0.0, 0.0, -skin.contact, 0.0);
+    core.bond = Bond(core.bond.force, 0.0, 0.0, -core.contact, slot.time);
+    skin.bond = Bond(skin.bond.force, 0.0, 0.0, -skin.contact, slot.time);
   }
   bonds[2u * k] = core.bond;
   bonds[2u * k + 1u] = skin.bond;
@@ -148,6 +149,7 @@ fn strained(k: u32, layer: u32) -> Strain {
   let i = id.x;
   if (i >= params.cells) { return; }
   var sum = vec3f(0.0);
+  var pull = 0.0;
   for (var s = places[i].first; s < places[i + 1u].first; s++) {
     let k = sides[s].joint;
     if (k < 0) { continue; }
@@ -155,11 +157,13 @@ fn strained(k: u32, layer: u32) -> Strain {
     for (var layer = 0u; layer < 2u; layer++) {
       let arm = joints[k].middle - places[i].at;
       let r = arm + swung(arm, cells[2u * i + layer].turn);
-      let f = sign * bonds[2u * u32(k) + layer].force * select(2.0, 1.0, layer == 1u) / 3.0;
+      let own = sign * bonds[2u * u32(k) + layer].force;
+      let f = own * select(2.0, 1.0, layer == 1u) / 3.0;
+      if (layer == 0u) { pull += 0.5 * dot(r, own); }
       sum += vec3f(r.x * f.x, r.y * f.y, 0.5 * (r.x * f.y + r.y * f.x));
     }
   }
-  stress[i] = vec4f(sum / places[i].area, 0.0);
+  stress[i] = vec4f(sum, pull) / places[i].area;
 }
 @compute @workgroup_size(8, 8) fn glass_publish(@builtin(global_invocation_id) id: vec3u) {
   if (any(id.xy >= params.nodes)) { return; }

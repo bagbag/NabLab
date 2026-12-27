@@ -39,7 +39,7 @@ test('a room muffles, a broken pane lets the sound in, and going from one to the
     },
     step = (i: number) => heard[i + 1] - heard[i];
   expect(most(0.1, 0.2)).toBeCloseTo(1, 2);
-  expect(most(0.42, 0.5)).toBeLessThan(0.2);
+  expect(most(0.42, 0.5)).toBeLessThan(0.35);
   expect(most(0.65, 0.75)).toBeGreaterThan(0.4);
   expect(most(0.95, 1)).toBeCloseTo(1, 1);
   expect(most(0.2, 1, step)).toBeLessThan(2 * most(0.1, 0.2, step));

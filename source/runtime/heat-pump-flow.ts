@@ -161,6 +161,17 @@ export const liquidHeight = (share: number) => Math.sqrt(Math.max(0, Math.min(1,
 /** A drawn turn of the compressor stands for this many. */
 export const slowed = 80;
 
+/**
+ * Gas pushes from where it is dense to where it is thin. It is counted in fields this long and a fifth of the pipe wide,
+ * from the four-way valve or the separator to the coil's other end. How fast it evens out is chosen: across a pipe in
+ * about a third of a second, along it in a second or two.
+ */
+const fieldLong = 14,
+  lanes = 5,
+  spreads = { across: 420, along: 1500 },
+  longest = Math.max(...gasPipes.map(({ length }) => length)),
+  fields = Math.ceil((longest + easing + coil.right - coil.left) / fieldLong) + 1;
+
 export type PumpDrop = Readonly<{ x: number; y: number; part: PumpPart; enthalpy: number; pressure: number }>;
 export type PumpFlow = Readonly<{
   grains: Float32Array<ArrayBuffer>;
@@ -236,6 +247,7 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
     owed = new Float64Array(2 * all),
     amiss = new Float64Array(2 * all),
     boiled = new Float64Array(2 * all),
+    crowd = new Float32Array(2 * fields * lanes),
     short = new Float64Array(all + 1);
   const run: [number, number, number, number] = [0, 0, 0, 0];
   /** The particles of gas in the compressor: the parcels that each of them carries, by their numbers. */
@@ -429,10 +441,12 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
   }
   /** The parcels of a particle go on in the pipe to the warm coil, so far past the port and beside its middle. */
   function leave(slot: number, now: HeatPumpReading, far: number, aside: number) {
+    // They lie as far apart as the gas about them.
+    const wide = Math.sqrt(carried[slot].length / close / order.tight);
     for (const i of carried[slot].splice(0)) {
       aboard--;
-      pipeIn(i, hot, far + 3 * (random() - 0.5) - gasPipes[hot].port, now.discharge.temperature);
-      height[i] = Math.max(0, Math.min(1, (1 - (aside + 3 * (random() - 0.5)) / (pipe.low - 5)) / 2));
+      pipeIn(i, hot, far + wide * (random() - 0.5) - gasPipes[hot].port, now.discharge.temperature);
+      height[i] = Math.max(0, Math.min(1, (1 - (aside + wide * (random() - 0.5)) / (pipe.low - 5)) / 2));
     }
     empty.push(slot);
     if (slot === marked) {
@@ -598,6 +612,7 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
   const put = (i: number, which: number, what: number, at: number, warmth: number) => {
     side[i] = which;
     kind[i] = what;
+    soaked[i] = 0;
     place[i] = at;
     height[i] = random();
     celsius[i] = warmth;
@@ -823,8 +838,63 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
     }
   }
 
+  /** It wanders across its layer. */
+  function wander(i: number, lively: number, seconds: number) {
+    drift[i] += -2.2 * drift[i] * seconds + lively * (random() - 0.5) * Math.sqrt(seconds);
+    height[i] += drift[i] * seconds;
+    if (height[i] < 0 || height[i] > 1) {
+      height[i] = Math.min(1, Math.abs(height[i]) < 1 ? Math.abs(height[i]) : 2 - height[i]);
+      drift[i] *= -0.6;
+    }
+  }
+  /** Gas in the coils and in their pipes to the compressor goes from where it is dense to where it is thin. */
+  function even(seconds: number) {
+    const loose = (i: number) => (kind[i] === eased && !soaked[i]) || (kind[i] === gas && place[i] < all - 1),
+      /** Between which two fields and lanes one is, and how far on to the second. */
+      spot = (i: number) => {
+        const far = kind[i] === eased ? hold[i] : easing + (place[i] - 1) * cellWidth,
+          u = Math.max(0, Math.min(fields - 1.001, (far + longest) / fieldLong - 0.5)),
+          v = Math.max(0, Math.min(lanes - 1.001, height[i] * lanes - 0.5)),
+          [m, n] = [Math.floor(u), Math.floor(v)];
+        return { far, at: (side[i] * fields + m) * lanes + n, f: u - m, g: v - n };
+      };
+    crowd.fill(0);
+    for (let i = 0; i < parcels; i++) {
+      if (loose(i)) {
+        const { at, f, g } = spot(i);
+        crowd[at] += (1 - f) * (1 - g);
+        crowd[at + 1] += (1 - f) * g;
+        crowd[at + lanes] += f * (1 - g);
+        crowd[at + lanes + 1] += f * g;
+      }
+    }
+    for (let i = 0; i < parcels; i++) {
+      if (!loose(i)) {
+        continue;
+      }
+      const { far, at, f, g } = spot(i),
+        [a, b, c, d] = [crowd[at], crowd[at + 1], crowd[at + lanes], crowd[at + lanes + 1]],
+        dense = (1 - f) * ((1 - g) * a + g * b) + f * ((1 - g) * c + g * d) + 1,
+        gap =
+          far < 0
+            ? 2 * (pipe.low - 5)
+            : Math.max(12, 2 * coil.half - levels[columnAt(side[i], coil.right - far)]),
+        lane = gap / lanes,
+        // No further than half a field at once.
+        across = (-spreads.across * seconds * ((1 - f) * (b - a) + f * (d - c))) / dense / lane,
+        along = (-spreads.along * seconds * ((1 - g) * (c - a) + g * (d - b))) / dense / fieldLong,
+        ends = side[i] === hot ? gasPipes[hot].port : gasPipes[side[i]].length;
+      height[i] = Math.max(0, Math.min(1, height[i] + Math.max(-lane / 2, Math.min(lane / 2, across)) / gap));
+      // Beyond the pipe's ends the gas is counted by others.
+      if (far < -fieldLong && far > fieldLong - ends) {
+        hold[i] = far + Math.max(-fieldLong / 2, Math.min(fieldLong / 2, along));
+      }
+    }
+  }
+
   function move(now: HeatPumpReading, speed: number, seconds: number) {
     fill(now);
+    even(seconds);
     const both = coils(now),
       // The coil that the liquid's valve sprays into.
       thin = +(both[0].pressure > both[1].pressure);
@@ -890,6 +960,9 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
         // The coil's own gas comes to its end the slower the closer it gets there.
         const pace = speeds[side[i]][1][1][0] * cellWidth * (1 - (2 * easing) / gives);
         ease(i, now, side[i] === hot ? pace : -pace, seconds);
+        if (kind[i] === eased && !soaked[i]) {
+          wander(i, speed > 0 ? 3.2 : 0, seconds);
+        }
         continue;
       }
       if (kind[i] === falls) {
@@ -1035,14 +1108,8 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
       if (kind[i] === liquid && i % liquidShown && place[i] < all - 1) {
         continue;
       }
-      // It wanders across its layer, gas more than liquid.
-      const lively = (kind[i] === gas ? 3.2 : 0.5) * Math.min(1, 4 * Math.abs(fast));
-      drift[i] += -2.2 * drift[i] * seconds + lively * (random() - 0.5) * breath;
-      height[i] += drift[i] * seconds;
-      if (height[i] < 0 || height[i] > 1) {
-        height[i] = Math.min(1, Math.abs(height[i]) < 1 ? Math.abs(height[i]) : 2 - height[i]);
-        drift[i] *= -0.6;
-      }
+      // Gas more than liquid.
+      wander(i, (kind[i] === gas ? 3.2 : 0.5) * Math.min(1, 4 * Math.abs(fast)), seconds);
     }
     amalgamate(bubbles, now, 0.55);
     amalgamate(drops, now, 1);
@@ -1155,10 +1222,11 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
             y[i],
             wayX * short,
             wayY * short,
-            0.6 + 0.8 * tone[i],
+            // As the chip draws the gas in the valve and the compressor.
+            0.5 + 0.6 * tone[i],
             grainKinds.gas,
             celsius[i],
-            0.33 * (0.5 + tone[i]),
+            0.08 + 0.55 * tone[i] ** 2,
           );
         }
         continue;

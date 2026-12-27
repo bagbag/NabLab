@@ -100,6 +100,8 @@ const constants = [
   `const BORE = ${cylinder.half}.0;`,
   `const CRANK = ${cylinder.crank}.0;`,
   `const THROW = ${cylinder.throw}.0;`,
+  `const CROWN = ${cylinder.crown}.0;`,
+  `const PORT = vec2f(${cylinder.port.map((at) => `${at}.0`).join(', ')});`,
   `const BASE = ${spirals.base.toFixed(2)};`,
   `const THICK = ${spirals.wall.toFixed(2)};`,
   `const FIRST = ${spirals.first};`,
