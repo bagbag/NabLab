@@ -1,8 +1,10 @@
+import { useEffect, useRef } from 'preact/hooks';
+
 import type { CompositionFrame } from '../composition';
 import type { GridFieldObject } from '../model/field-document';
-import { antennaUp, radarReach } from '../model/radar';
+import { antennaUp, beamWidth, farthestAim, radarReach } from '../model/radar';
 import { clearEdges, viewWorldToCss, type ViewTransform } from '../model/view-transform';
-import type { RadarReading } from '../runtime/radar-grid';
+import type { RadarBeam, RadarReading } from '../runtime/radar-grid';
 
 import './radar-instrument.css';
 
@@ -40,7 +42,217 @@ export function RadarRings({
   );
 }
 
-/** The radar's screen: how strong what comes back is over how far it has been, and nothing else of the scene. */
+/** How bright an echo is on the screen, from its strength: nothing up to `faint`, all there is from `bright`. */
+const [faint, bright] = [-50, -14];
+const glow = [
+  [0, 11, 22, 32],
+  [0.35, 112, 52, 16],
+  [0.75, 255, 154, 61],
+  [1, 255, 238, 214],
+] as const;
+function colour(level: number): string {
+  const share = Math.max(0, Math.min(1, (level - faint) / (bright - faint))),
+    to = Math.max(
+      1,
+      glow.findIndex(([from]) => from >= share),
+    ),
+    [a, b] = [glow[to - 1], glow[to]],
+    mix = (share - a[0]) / (b[0] - a[0]);
+  return `rgb(${[1, 2, 3].map((k) => Math.round(a[k] + mix * (b[k] - a[k]))).join(' ')})`;
+}
+
+/**
+ * The fan of everything the antenna heard, the same way up as the scene: each beam is a strip in its own direction, as
+ * bright as what came back from each distance, and it fades until the beam comes again.
+ */
+function RadarFan({
+  reading,
+  radius,
+  turn,
+}: {
+  reading: RadarReading | undefined;
+  radius: number;
+  /** Scene seconds from one beam to the next in the same direction. */
+  turn: number;
+}) {
+  const canvas = useRef<HTMLCanvasElement>(null),
+    strips = useRef<{ dpr: number; radius: number; of: WeakMap<RadarBeam, CanvasGradient> }>(undefined),
+    pad = 16,
+    width = 2 * radius * Math.sin(farthestAim) + 2 * pad,
+    height = radius + pad,
+    x = (far: number, aim: number) => width / 2 + (radius * far * Math.sin(aim)) / radarReach,
+    y = (far: number, aim: number) => height - 4 - (radius * far * Math.cos(aim)) / radarReach;
+  useEffect(() => {
+    const context = canvas.current?.getContext('2d');
+    if (!context) {
+      return;
+    }
+    const dpr = devicePixelRatio;
+    if (strips.current?.dpr !== dpr || strips.current.radius !== radius) {
+      strips.current = { dpr, radius, of: new WeakMap() };
+      context.canvas.width = Math.round(width * dpr);
+      context.canvas.height = Math.round(height * dpr);
+    }
+    context.setTransform(dpr, 0, 0, dpr, 0, 0);
+    context.clearRect(0, 0, width, height);
+    context.translate(width / 2, height - 4);
+    const wedge = (from: number, to: number) => {
+      context.beginPath();
+      context.moveTo(0, 0);
+      context.arc(0, 0, radius, from - Math.PI / 2, to - Math.PI / 2);
+      context.closePath();
+    };
+    const half = beamWidth / 2;
+    wedge(-farthestAim - half, farthestAim + half);
+    context.fillStyle = 'rgb(11 22 32)';
+    context.fill();
+    for (const beam of reading?.beams ?? []) {
+      let strip = strips.current.of.get(beam);
+      if (!strip) {
+        const { trace } = beam,
+          from = Math.ceil(trace.deafTo / trace.step);
+        strip = context.createRadialGradient(0, 0, 0, 0, 0, radius);
+        strip.addColorStop(0, colour(faint));
+        for (let k = from; k * trace.step <= radarReach && k < trace.levels.length; k++) {
+          strip.addColorStop((k * trace.step) / radarReach, colour(trace.levels[k]));
+        }
+        strips.current.of.set(beam, strip);
+      }
+      context.globalAlpha = 1 - 0.7 * Math.min(1, Math.max(0, reading!.now - beam.at) / turn);
+      context.fillStyle = strip;
+      wedge(beam.aim - half, beam.aim + half);
+      context.fill();
+    }
+    context.globalAlpha = 1;
+    context.lineWidth = 1;
+    context.strokeStyle = 'rgb(125 160 178 / 24%)';
+    for (const far of tens) {
+      context.beginPath();
+      context.arc(
+        0,
+        0,
+        (radius * far) / radarReach,
+        -farthestAim - half - Math.PI / 2,
+        farthestAim + half - Math.PI / 2,
+      );
+      context.stroke();
+    }
+    if (reading) {
+      context.strokeStyle = 'rgb(150 205 255 / 75%)';
+      context.lineWidth = 1.5;
+      context.beginPath();
+      context.moveTo(0, 0);
+      context.lineTo(radius * Math.sin(reading.pulse.aim), -radius * Math.cos(reading.pulse.aim));
+      context.stroke();
+    }
+  });
+  return (
+    <div class='radar-fan' style={`width: ${width}px; height: ${height}px`}>
+      <canvas ref={canvas} role='img' aria-label='Echoes by direction and distance' />
+      <svg viewBox={`0 0 ${width} ${height}`} aria-hidden='true'>
+        {[20, 40].map((far) => (
+          <text key={far} x={x(far, farthestAim + beamWidth) + 2} y={y(far, farthestAim + beamWidth) + 6}>
+            {far}
+          </text>
+        ))}
+      </svg>
+    </div>
+  );
+}
+
+/** How strong what comes back from one direction is over how far it has been. */
+function RadarChart({
+  reading,
+  width,
+  height,
+}: {
+  reading: RadarReading | undefined;
+  width: number;
+  height: number;
+}) {
+  const chart = { left: 46, right: width - 12, top: 10, bottom: height - 40 },
+    x = (far: number) => chart.left + ((chart.right - chart.left) * far) / radarReach,
+    y = (level: number) =>
+      chart.top + ((chart.bottom - chart.top) * Math.min(0, Math.max(floor, level))) / floor,
+    { trace, done } = reading ?? { trace: undefined, done: false },
+    echo = trace?.echo,
+    from = trace ? Math.ceil(trace.deafTo / trace.step) : 0,
+    heard =
+      trace && trace.levels.length > from
+        ? Math.min(trace.levels.length - 1, Math.floor(radarReach / trace.step))
+        : undefined;
+  return (
+    <svg
+      width={width}
+      height={height}
+      viewBox={`0 0 ${width} ${height}`}
+      role='img'
+      aria-label='Echo over distance'
+    >
+      {[0, -20, -40, floor].map((level) => (
+        <g key={level}>
+          <line x1={chart.left} x2={chart.right} y1={y(level)} y2={y(level)} />
+          <text x={chart.left - 8} y={y(level) + 4} text-anchor='end'>
+            {level ? `−${-level}` : '0 dB'}
+          </text>
+        </g>
+      ))}
+      {tens.map((far) => (
+        <g key={far}>
+          <line x1={x(far)} x2={x(far)} y1={chart.top} y2={chart.bottom} />
+          <text x={x(far)} y={chart.bottom + 18} text-anchor='middle'>
+            {far}
+          </text>
+        </g>
+      ))}
+      <text x={(chart.left + chart.right) / 2} y={chart.bottom + 35} text-anchor='middle'>
+        Distance in waves
+      </text>
+      {trace && (
+        <g class='deaf'>
+          <rect
+            x={chart.left}
+            y={chart.top}
+            width={x(trace.deafTo) - chart.left}
+            height={chart.bottom - chart.top}
+          />
+          <text
+            transform={`translate(${(chart.left + x(trace.deafTo)) / 2 + 4} ${(chart.top + chart.bottom) / 2}) rotate(-90)`}
+            text-anchor='middle'
+          >
+            sending
+          </text>
+        </g>
+      )}
+      {trace && heard !== undefined && (
+        <>
+          <path
+            d={`M${x(trace.deafTo)} ${chart.bottom}${Array.from(trace.levels.subarray(from, heard + 1), (level, k) => `L${x((from + k) * trace.step).toFixed(1)} ${y(level).toFixed(1)}`).join('')}L${x(heard * trace.step)} ${chart.bottom}`}
+          />
+          {!done && (
+            <line
+              class='now'
+              x1={x(heard * trace.step)}
+              x2={x(heard * trace.step)}
+              y1={chart.top}
+              y2={chart.bottom}
+            />
+          )}
+        </>
+      )}
+      {echo && (
+        <g class='echo'>
+          <circle cx={x(echo.distance)} cy={y(echo.level)} r='5' />
+          <text x={x(echo.distance) - 11} y={y(echo.level) + 5} text-anchor='end'>
+            {echo.level.toFixed(0).replace('-', '−')} dB
+          </text>
+        </g>
+      )}
+    </svg>
+  );
+}
+
+/** The radar's screen: what came back from every direction, and under it from the last one. Nothing else of the scene. */
 export function RadarInstrument({
   reading,
   grid,
@@ -52,91 +264,39 @@ export function RadarInstrument({
   frame: CompositionFrame;
   view: ViewTransform;
 }) {
-  const edge = viewWorldToCss(view, { x: frame.x + (grid.extent.width * frame.size) / 2, y: frame.y }).x,
-    width = Math.max(250, clearEdges(view.raster).right - edge - 24),
-    height = Math.min(0.8 * width, 520),
-    chart = { left: 46, right: width - 34, top: 16, bottom: height - 40 },
-    x = (far: number) => chart.left + ((chart.right - chart.left) * far) / radarReach,
-    y = (level: number) =>
-      chart.top + ((chart.bottom - chart.top) * Math.min(0, Math.max(floor, level))) / floor,
-    { trace, done } = reading === 'silent' ? { trace: undefined, done: false } : reading,
-    echo = trace?.echo,
-    from = trace ? Math.ceil(trace.deafTo / trace.step) : 0,
-    heard = trace && trace.levels.length > from ? trace.levels.length - 1 : undefined,
-    said = echo
-      ? `${echo.distance.toFixed(1)} waves away`
-      : done
-        ? 'No echo'
-        : trace
-          ? 'Listening'
+  const clear = clearEdges(view.raster),
+    edge = viewWorldToCss(view, { x: frame.x + (grid.extent.width * frame.size) / 2, y: frame.y }).x,
+    width = Math.max(190, clear.right - edge - 24),
+    inner = width - 28,
+    radius = Math.min((inner - 32) / (2 * Math.sin(farthestAim)), 0.52 * (clear.bottom - clear.top)),
+    // Under the fan, its words and the edges of the screen.
+    left = clear.bottom - clear.top - radius - 110,
+    height = Math.min(0.55 * width, 340, left),
+    heard = reading === 'silent' ? undefined : reading,
+    echo = heard?.trace.echo,
+    said = grid.params.sweep
+      ? 'Sweeping'
+      : echo
+        ? `${echo.distance.toFixed(1)} waves away`
+        : heard
+          ? heard.done
+            ? 'No echo'
+            : 'Listening'
           : 'No pulse sent yet';
   return (
-    <figure class='radar-screen' style={`width: ${width}px`} data-echo={echo?.distance.toFixed(2)}>
+    <figure
+      class='radar-screen'
+      style={`width: ${width}px`}
+      data-echo={echo?.distance.toFixed(2)}
+      data-level={echo?.level.toFixed(1)}
+      data-beams={heard?.beams.length ?? 0}
+    >
       <figcaption>
         <span>What the antenna hears</span>
         <output>{said}</output>
       </figcaption>
-      <svg width={width - 28} viewBox={`0 0 ${width} ${height}`} role='img' aria-label='Echo over distance'>
-        {[0, -20, -40, floor].map((level) => (
-          <g key={level}>
-            <line x1={chart.left} x2={chart.right} y1={y(level)} y2={y(level)} />
-            <text x={chart.left - 8} y={y(level) + 4} text-anchor='end'>
-              {level ? `−${-level}` : '0 dB'}
-            </text>
-          </g>
-        ))}
-        {tens.map((far) => (
-          <g key={far}>
-            <line x1={x(far)} x2={x(far)} y1={chart.top} y2={chart.bottom} />
-            <text x={x(far)} y={chart.bottom + 18} text-anchor='middle'>
-              {far}
-            </text>
-          </g>
-        ))}
-        <text x={(chart.left + chart.right) / 2} y={chart.bottom + 35} text-anchor='middle'>
-          Distance in waves
-        </text>
-        {trace && (
-          <g class='deaf'>
-            <rect
-              x={chart.left}
-              y={chart.top}
-              width={x(trace.deafTo) - chart.left}
-              height={chart.bottom - chart.top}
-            />
-            <text
-              transform={`translate(${(chart.left + x(trace.deafTo)) / 2 + 4} ${(chart.top + chart.bottom) / 2}) rotate(-90)`}
-              text-anchor='middle'
-            >
-              sending
-            </text>
-          </g>
-        )}
-        {trace && heard !== undefined && (
-          <>
-            <path
-              d={`M${x(trace.deafTo)} ${chart.bottom}${Array.from(trace.levels.subarray(from), (level, k) => `L${x((from + k) * trace.step).toFixed(1)} ${y(level).toFixed(1)}`).join('')}L${x(heard * trace.step)} ${chart.bottom}`}
-            />
-            {!done && (
-              <line
-                class='now'
-                x1={x(heard * trace.step)}
-                x2={x(heard * trace.step)}
-                y1={chart.top}
-                y2={chart.bottom}
-              />
-            )}
-          </>
-        )}
-        {echo && (
-          <g class='echo'>
-            <circle cx={x(echo.distance)} cy={y(echo.level)} r='5' />
-            <text x={x(echo.distance) - 11} y={y(echo.level) + 5} text-anchor='end'>
-              {echo.level.toFixed(0).replace('-', '−')} dB
-            </text>
-          </g>
-        )}
-      </svg>
+      <RadarFan reading={heard} radius={radius} turn={grid.params.turn} />
+      {height > 110 && <RadarChart reading={heard} width={inner} height={height} />}
     </figure>
   );
 }

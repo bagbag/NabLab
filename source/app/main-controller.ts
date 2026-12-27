@@ -143,7 +143,7 @@ import { barMagnet } from '../model/magnet-scenes';
 import { createPaintedPattern, resamplePaintedProducer } from '../model/painted-patterns';
 import { kindOf, typeOf } from '../model/quantity';
 import { quantumSetupOverview } from '../model/quantum-setup-preset';
-import { radarScreen } from '../model/radar-scene';
+import { radarAim, radarScreen } from '../model/radar-scene';
 import { scalarObjectDefaults } from '../model/scalar-document';
 import type { ProbePoint } from '../model/scalar-probes';
 import { mutateAmountPercent } from '../model/scalar-remix';
@@ -2357,7 +2357,31 @@ export class MainController {
       return true;
     }
     const target = this.rippleTarget(surface);
+    if (target?.node.grid.solver === 'radar') {
+      return this.aimRadar(target.node, point);
+    }
     return !!target && this.takesClicks(target.node) && this.dropRipple(surface, point);
+  }
+  /** Turns a radar's beam towards `point` and sends a pulse there; a sweep ends with that. */
+  private aimRadar({ id, frame, grid }: GridFieldObject, [x, y]: ProbePoint): boolean {
+    if (this.replacementPending.value) {
+      return false;
+    }
+    const value = radarAim(frame, grid, { x, y });
+    this.beginPropertyGesture('aim-radar', 'Beam');
+    const edited = this.edit(
+      [
+        { kind: 'patch-grid-parameter', target: id, parameter: 'aim', value },
+        { kind: 'patch-grid-parameter', target: id, parameter: 'sweep', value: 0 },
+      ],
+      'aim-radar',
+    );
+    this.endPropertyGesture();
+    edited.then(
+      () => this.triggerGrid(id, 'pulse'),
+      (error: unknown) => (this.error.value = error instanceof Error ? error.message : String(error)),
+    );
+    return true;
   }
   private rippleTarget(surface: FieldSurfaceId, drawn = true) {
     const target = this.shownGrid(surface, drawn);

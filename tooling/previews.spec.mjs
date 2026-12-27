@@ -8,7 +8,7 @@ const size = { width: 580, height: 356 };
 /** Scene seconds at which a scene shows what it is about; ownSeconds where the usual moment does not. */
 const usualSeconds = 4;
 const ownSeconds = {
-  'grid-radar': 2.9,
+  'grid-radar': 13,
   'kaleido-droplets': 8.8,
   'flow-garden': 1.2,
   'charge-merging': 2.4,
@@ -124,7 +124,7 @@ const starts = {
   'city-ground': click(0.5, 0.8),
   'city-quake': click(0.3, 0.92),
   'thunder-valley': click(0.42, 0.5),
-  'grid-radar': press('Send a pulse'),
+  'grid-radar': press('Sweep'),
   'grid-gas-box': press('Gate shut'),
   'grid-elastic-earthquake': press('Earthquake'),
   'grid-elastic-earth': press('Earthquake'),
@@ -170,7 +170,6 @@ const overlays = [
   '.flyby-instrument',
   '.pump',
   '.push-gauge',
-  '.radar-screen',
   '.sand-load',
   '.sand-grip',
   '.scene-reading',

@@ -2671,7 +2671,8 @@
       "dials": [
         { "label": "Pulse length", "role": "@grid.params.pulse" },
         { "label": "Emitters", "role": "@grid.params.emitters" },
-        { "label": "Speed of the waves", "role": "@grid.params.speed" }
+        { "label": "Speed of the waves", "role": "@grid.params.speed" },
+        { "label": "Time of a sweep", "role": "@grid.params.turn" }
       ],
       "compare": []
     },

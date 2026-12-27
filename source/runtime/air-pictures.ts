@@ -178,7 +178,7 @@ function bubbleThings(
   };
 }
 
-/** The middle of a radar's row, the length of a wave and the number of emitters; then the grid's middle and half sizes. */
+/** The middle of a radar's row, the length of a wave and the number of emitters; then the grid's middle and half sizes; then whether it sweeps. */
 function radarThings(
   { grid: { params, extent } }: GridFieldObject,
   { x, y, size }: CompositionFrame,
@@ -187,6 +187,7 @@ function radarThings(
   return [
     [x, y + (extent.height * size) / 2 - antennaUp * wave, wave, params.emitters],
     [x, y, (extent.width * size) / 2, (extent.height * size) / 2],
+    [params.sweep, 0, 0, 0],
   ];
 }
 

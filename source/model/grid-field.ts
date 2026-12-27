@@ -985,6 +985,9 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       { key: 'emitters', label: 'Emitters', min: 2, max: 16, initial: 12, integer: true },
       { key: 'pulse', label: 'Pulse length (waves)', min: 3, max: 12, initial: 5 },
       { key: 'bandWidth', label: 'Band width', min: 0.5, max: 4, initial: 1.5 },
+      { key: 'sweep', label: 'Sweep', min: 0, max: 1, initial: 0, integer: true },
+      // Scene seconds from the first beam to the last. The waves run as much faster as that takes.
+      { key: 'turn', label: 'Time of a sweep (s)', min: 5, max: 60, initial: 10 },
     ],
     // Metal where the input, a depth in world units, exceeds the level; index and loss as in the wave row.
     roles: [

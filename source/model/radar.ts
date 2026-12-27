@@ -13,6 +13,15 @@ export const mostEmitters = 16;
 export const plateHalf = (mostEmitters * antennaPitch) / 2 + 0.4;
 /** How long the radar listens: to the farthest corner that the picture's far edge throws nothing back from. */
 export const radarReach = 55;
+/** How far apart the beams of a sweep are: a row of twelve hears about this wide, there and back. */
+export const beamWidth = (5 * Math.PI) / 180;
+/** The farthest a row steers: beyond, it is too narrow for what it looks at. */
+export const farthestAim = Math.PI / 3;
+/** The directions of a sweep, from left to right. */
+export const sweepAims: readonly number[] = Array.from(
+  { length: Math.round((2 * farthestAim) / beamWidth) + 1 },
+  (_, k) => k * beamWidth - farthestAim,
+);
 /** What is weaker than this is not taken for an echo, in decibels against what was sent. */
 export const quietest = -50;
 

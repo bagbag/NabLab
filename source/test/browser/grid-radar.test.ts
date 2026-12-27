@@ -3,7 +3,7 @@
 // to either side, and what the grid's edges throw back is at least 20 dB weaker than an echo.
 import { afterEach, expect, test } from 'vite-plus/test';
 
-import { antennaBack, antennaUp, plateHalf } from '../../model/radar';
+import { antennaBack, antennaUp, plateHalf, sweepAims } from '../../model/radar';
 import { radarScene } from '../../model/radar-scene';
 import { createGridAdapter, type GridAdapter } from '../../runtime/grid-webgpu';
 import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
@@ -59,8 +59,8 @@ async function radar() {
     cells = definition.params.wavelength * definition.size,
     target = context.device.createBuffer({ size: 16 * nx * ny, usage: ['storage'] });
   grid.advance(0, target.gpu, 0);
-  /** What a pulse in this direction brings back. */
-  return async (metal: Metal, aim = 0) => {
+  /** Puts metal into the air and sets the radar. */
+  const set = (metal: Metal, params: Readonly<Record<string, number>>) => {
     const radar = grid!,
       behind: Metal = (x, y) => Math.abs(x) < plateHalf && y < -antennaBack && y > -antennaBack - thick,
       walls = Float32Array.from({ length: nx * ny }, (_, k) => {
@@ -69,30 +69,34 @@ async function radar() {
         return metal(x, y) || behind(x, y) ? 1 : -1;
       });
     context!.device.gpu.queue.writeBuffer(radar.inspect().medium, 0, walls);
-    // A click a long way off in that direction.
-    radar.poke(
-      [
-        {
-          x: 0.5 + Math.sin(aim * degree),
-          y: 1 - antennaUp * definition.params.wavelength - Math.cos(aim * degree),
-          amplitude: 1,
-        },
-      ],
-      { x: 0.5, y: 0.5, size: 1, rotation: 0 },
-    );
+    const { grid: air } = node;
+    radar.update({ ...node, grid: { ...air, params: { ...air.params, ...params } } });
+    return radar;
+  };
+  const run = async (metal: Metal, params: Readonly<Record<string, number>>, over: () => boolean) => {
+    const radar = set(metal, params);
+    radar.trigger!('pulse');
     // The first advance sends it and forgets the last one.
-    for (let k = 0; k < 400 && !(k && radar.radar?.done); k++) {
+    for (let k = 0; k < 400 && !(k && over()); k++) {
       radar.advance(0.05, target.gpu, 0);
       await context!.device.gpu.queue.onSubmittedWorkDone();
     }
     expect(radar.halted).toBe(false);
-    expect(radar.radar?.done).toBe(true);
-    return radar.radar!.trace;
+    expect(over()).toBe(true);
+    return radar.radar!;
+  };
+  return {
+    /** What a pulse in this direction brings back. */
+    send: async (metal: Metal, aim = 0) =>
+      (await run(metal, { aim, sweep: 0 }, () => !!grid!.radar?.done)).trace,
+    /** The beams of one sweep. */
+    sweep: async (metal: Metal) =>
+      (await run(metal, { sweep: 1 }, () => grid!.radar?.beams.length === sweepAims.length)).beams,
   };
 }
 
 test('an echo tells how far a thing is and which way it faces', async () => {
-  const send = await radar(),
+  const { send } = await radar(),
     half = 5 / 2,
     from = 40 + antennaBack;
   const echo = async (metal: Metal, aim?: number) => (await send(metal, aim)).echo;
@@ -122,5 +126,26 @@ test('an echo tells how far a thing is and which way it faces', async () => {
   const [straight, ...others] = corners;
   for (const found of others) {
     expect(straight!.level - found!.level).toBeLessThan(6);
+  }
+});
+
+test('a sweep finds each thing in its direction and at its distance', async () => {
+  const { sweep } = await radar(),
+    places = [
+      [-40, 30],
+      [5, 45],
+      [35, 24],
+    ] as const,
+    balls = places.map(([aim, far]) =>
+      at(far * Math.sin(aim * degree), far * Math.cos(aim * degree), -aim, ball),
+    ),
+    beams = await sweep((x, y) => balls.some((metal) => metal(x, y)));
+  for (const [aim, far] of places) {
+    const heard = beams.map(({ trace: { levels, step } }) =>
+        Math.max(...levels.subarray(Math.round((far - 2) / step), Math.round((far + 3) / step))),
+      ),
+      loudest = beams[heard.indexOf(Math.max(...heard))];
+    expect(Math.abs(loudest.aim / degree - aim)).toBeLessThan(5);
+    expect(Math.max(...heard)).toBeGreaterThan(-35);
   }
 });

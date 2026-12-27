@@ -1689,6 +1689,14 @@ value. There is no registry, plugin or general framework.
   - The picture (`fields/field-radar.wgsl`) splits the wave by its slopes in time and outwards into what runs
     away from the antenna, blue, and what runs back to it, orange. Weak waves are drawn stronger than they
     are.
+  - The switch Sweep (`sweep`) sends one beam after the other, 25 of them 5 degrees apart from 60 degrees left
+    to 60 degrees right: a row of 12 hears about 6 degrees wide, there and back. A straight row steers no
+    farther well, so the screen is a fan and no full circle. A beam needs about 1500 steps, so the waves run
+    some ten times faster in a sweep (`turn`, 10 s for all beams). Nobody can follow a wave then, so the
+    picture shows only how high the waves are, dimly, by the wave here and a quarter wave on.
+  - The screen (`app/radar-instrument.tsx`) lies the same way up as the scene. Each beam is a strip that fades
+    until the beam comes again. Under it stands the last beam as strength over distance.
+  - A click in the air turns the beam there, which moves its slider too, and sends a pulse. It ends a sweep.
   - The radar listens out to 55 waves. The far edge stands at 58, so what it throws back comes too late to be
     heard, and no better edge is needed.
   - Measured on the grid at 8 cells a wave, against what was sent: the 7-wave plate 40 waves away echoes with
