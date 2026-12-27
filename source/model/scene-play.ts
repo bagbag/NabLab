@@ -51,6 +51,8 @@ export type SceneSlider = Readonly<{
   range?: readonly [number, number];
   scale?: 'log';
   unit?: string;
+  /** Its value is the seconds of one swing: the frequency stands behind it. */
+  swing?: true;
   /** Shown value per role unit. */
   times?: number;
   ends?: readonly [string, string];

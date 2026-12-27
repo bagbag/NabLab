@@ -84,7 +84,7 @@ function SwayChart({
     falls = chartY(towerBuild.breaks * tall);
   return (
     <figure class='tower-chart' data-tower-chart>
-      <figcaption>How far the top sways, by rhythm</figcaption>
+      <figcaption>How far the top sways, by period</figcaption>
       <svg viewBox={`-34 -6 ${chart.width + 46} ${chart.height + 26}`} aria-hidden='true'>
         <rect class='tower-falls' x='0' y='0' width={chart.width} height={falls} />
         <rect class='tower-cracks' x='0' y={falls} width={chart.width} height={cracks - falls} />

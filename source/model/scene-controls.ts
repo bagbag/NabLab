@@ -949,5 +949,6 @@ export function sliderText(slider: SceneSlider, resolved: ResolvedSlider, value:
     : { unit: resolved.shown?.unit };
   const shown = own ? value * times : (resolved.shown?.of?.(value) ?? value);
   const text = String(Number(Math.abs(shown) >= 100 ? shown.toFixed(0) : shown.toPrecision(3)));
-  return unit === undefined ? text : unit === '°' ? `${text}°` : `${text} ${unit}`;
+  const full = unit === undefined ? text : unit === '°' ? `${text}°` : `${text} ${unit}`;
+  return slider.swing ? `${full} · ${Number((1 / value).toPrecision(2))} Hz` : full;
 }
