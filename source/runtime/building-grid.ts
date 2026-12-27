@@ -87,6 +87,8 @@ const near = 32,
     'const THROWN_FOR = 0.6;',
     `const BALLS = ${buildingBalls}u;`,
     `const PARKED = ${bodies.filter(({ parked }) => parked).length}u;`,
+    // From the middle of the largest piece to its corner.
+    `const LARGEST = ${Math.max(...buildingPieces().map(({ half }) => Math.hypot(...half)))};`,
   ].join('\n'),
   // What each kernel takes of the bindings: together they are more than a pass can hold.
   kernels = {
@@ -94,8 +96,8 @@ const near = 32,
     gather: [1, 2, 3, 4, 5, 6, 8, 10],
     move_: [1, 2, 8, 9],
     empty_: [7],
-    sort_: [1, 2, 3, 5, 7],
-    list_: [1, 2, 3, 5, 6, 7],
+    sort_: [1, 2, 3, 5, 7, 11],
+    list_: [1, 2, 3, 5, 6, 7, 11],
     aim: [1, 2, 10],
     shelter: [1, 2, 10],
     count_: [1, 2, 9],
@@ -329,7 +331,8 @@ export async function createBuildingAdapter(
     pushes = buffer(48 * joints, 0x84),
     links = buffer(4 * buildingLinks * count, 0x80, house.links),
     touches = buffer(16 * count * (near + 1), 0x84, noTouch),
-    bins = buffer(4 * (64 * 64 * 28 + count), 0x80),
+    bins = buffer(4 * 64 * 64 * 28, 0x80),
+    spots = buffer(16 * own, 0x80),
     sums = buffer(80 * count, 0x84),
     tally = buffer(4 * (stands + 2), 0x84),
     charge = buffer(32, 0xc4),
@@ -348,6 +351,7 @@ export async function createBuildingAdapter(
       8: sums,
       9: tally,
       10: charge,
+      11: spots,
     },
     groups = Object.fromEntries(
       kernelNames.map((name) => [

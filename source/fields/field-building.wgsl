@@ -145,10 +145,10 @@ struct Spot { own: vec3f, face: vec3f, u: vec3f, worn: f32, }
 /** Corner `v` of a box whose sides are sheets of `grid` by `grid`; edges where a joint broke are ragged. */
 fn corner(v: u32, i: u32, grid: u32) -> Spot {
   let h = built[i].half.xyz;
-  let side = v / (grid * grid * 6u);
-  let c = v % (grid * grid * 6u);
-  let q = c / 6u;
-  let uv = (vec2f(f32(q % grid), f32(q / grid)) + 0.5 * QUAD[c % 6u] + 0.5) / f32(grid) * 2.0 - 1.0;
+  let line = grid + 1u;
+  let side = v / (line * line);
+  let c = v % (line * line);
+  let uv = vec2f(f32(c % line), f32(c / line)) / f32(grid) * 2.0 - 1.0;
   let n = side / 2u;
   let s = select(-1.0, 1.0, side % 2u == 1u);
   var u = vec3f(0.0);
@@ -177,6 +177,18 @@ fn corner(v: u32, i: u32, grid: u32) -> Spot {
   if (built[i].look.w > 0.0 || (u32(pieces[i].at.w) & 7u) == SHARDS) { return NOWHERE; }
   return view.light[light_drawn.x] * vec4f(placed(i, corner(v, i, 1u).own), 1.0);
 }
+/** What hides dust: all that is drawn in all of a pixel's samples. */
+fn hides(v: u32, i: u32, grid: u32) -> vec4f {
+  if (hidden(i) || (u32(pieces[i].at.w) >> 3u != 0u) != (grid > 1u) || (shows() == FORCES && (u32(pieces[i].at.w) & 7u) != 0u)) { return NOWHERE; }
+  return view.eye * vec4f(placed(i, corner(v, i, grid).own), 1.0);
+}
+@vertex fn whole_hides(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> @builtin(position) vec4f { return hides(v, i, 1u); }
+@vertex fn broken_hides(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> @builtin(position) vec4f { return hides(v, i, SHEET); }
+@vertex fn thing_hides(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> @builtin(position) vec4f {
+  let o = thing_at(v, i);
+  return select(NOWHERE, view.eye * vec4f(o.at, 1.0), o.samples != 0u && in_the_way(things[i]) == 15u);
+}
+@vertex fn ground_hides(@builtin(vertex_index) v: u32) -> @builtin(position) vec4f { return view.eye * vec4f(QUAD[v] * 200.0, 0.0, 1.0); }
 fn load_at(i: u32, u: vec3f) -> vec4f {
   var out = vec4f(0.0);
   for (var a = 0u; a < 3u; a++) {
@@ -194,6 +206,8 @@ fn piece_out(v: u32, i: u32, grid: u32) -> Out {
   let c = corner(v, i, grid);
   let at = placed(i, c.own);
   let n = rot(pieces[i].turn, c.face);
+  // A side that faces away is not seen; a ragged one may still show a little round its edge.
+  if (dot(n, view.toward.xyz) < select(0.0, -0.5, grid > 1u)) { return Out(NOWHERE, vec3f(0.0), vec3f(0.0), vec3f(0.0), 0u, 0.0, 0.0, vec4f(0.0)); }
   // From a little inside the edge: right at it the piece beside it would be in the way.
   let sky = sky_at(placed(i, c.own - (1.0 - abs(c.face)) * c.u * 0.12), n);
   var load = vec4f(0.0);
@@ -299,11 +313,9 @@ fn step_up(edge: f32, x: f32) -> f32 { return select(0.0, 1.0, x >= edge); }
 fn step_line(storey: f32) -> f32 { return step_up(1.5, fract((storey + 0.5) * 0.5) * 4.0); }
 
 // The ground: a sheet whose corners know how much sky they see.
-const CELLS = 96u;
 struct Flat { @builtin(position) pos: vec4f, @location(0) at: vec3f, @location(1) sky: f32, }
 @vertex fn ground_vertex(@builtin(vertex_index) v: u32) -> Flat {
-  let q = v / 6u;
-  let g = vec2f(f32(q % CELLS), f32(q / CELLS)) + 0.5 * QUAD[v % 6u] + 0.5;
+  let g = vec2f(f32(v % (CELLS + 1u)), f32(v / (CELLS + 1u)));
   let past = select(vec2f(0.0), sign(g - 48.0) * 150.0, (g < vec2f(0.5)) | (g > vec2f(95.5)));
   let at = vec3f(g - 48.0 + past, 0.0);
   return Flat(view.eye * vec4f(at, 1.0), at, sky_at(at, vec3f(0.0, 0.0, 1.0)));
@@ -351,11 +363,9 @@ fn lamps(p: vec2f) -> vec3f {
 struct Scene { @builtin(position) pos: vec4f, @location(0) at: vec3f, @location(1) own: vec3f, @location(2) face: vec3f, @location(3) @interpolate(flat) i: u32, @location(4) sky: f32, @location(5) @interpolate(flat) samples: u32, }
 fn thing_at(v: u32, i: u32) -> Scene {
   let t = things[i];
-  let grid = 8u;
-  let side = v / (grid * grid * 6u);
-  let c = v % (grid * grid * 6u);
-  let q = c / 6u;
-  let uv = (vec2f(f32(q % grid), f32(q / grid)) + 0.5 * QUAD[c % 6u] + 0.5) / f32(grid) * 2.0 - 1.0;
+  let side = v / 81u;
+  let c = v % 81u;
+  let uv = vec2f(f32(c % 9u), f32(c / 9u)) / 4.0 - 1.0;
   let n = side / 2u;
   let s = select(-1.0, 1.0, side % 2u == 1u);
   var u = vec3f(0.0);
@@ -400,6 +410,8 @@ fn in_the_way(t: Thing) -> u32 {
 @vertex fn thing_vertex(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Scene {
   var o = thing_at(v, i);
   if (o.samples == 0u) { return o; }
+  let kind = things[i].at.w;
+  if (kind != CROWN && kind != BALL && dot(o.face, view.toward.xyz) < 0.0) { o.pos = NOWHERE; return o; }
   o.pos = view.eye * vec4f(o.at, 1.0);
   o.sky = sky_at(o.at, o.face);
   o.samples = in_the_way(things[i]);
@@ -511,14 +523,14 @@ const PUFF_LASTS = 5.0;
   let gone = Puff(NOWHERE, vec2f(0.0), vec4f(0.0), 0.0);
   if (k < joints) {
     let b = bonds[k];
-    if (b.state.x > 0.0 || b.a.w > 1.5 || seed > 0.6) { return gone; }
+    if (b.state.x > 0.0 || b.a.w > 1.5 || seed > 0.35) { return gone; }
     from_ = b.a.xyz;
     speed = 0.4 * b.b.xyz + 2.4 * r;
     born = b.state.w;
     size = 0.5 + 0.7 * fract(seed * 7.0);
   } else if (k < joints + u32(view.own.x)) {
     let s = sums[k - joints];
-    if (s.hard.x <= 6.0) { return gone; }
+    if (s.hard.x <= 10.0) { return gone; }
     from_ = s.fell.xyz;
     speed = vec3f(5.0 * r.xy, 0.6 + r.z);
     born = s.fell.w;
@@ -551,10 +563,23 @@ const PUFF_LASTS = 5.0;
 @fragment fn dust_fragment(in: Puff) -> @location(0) vec4f {
   let r = length(in.uv);
   if (r > 1.0) { discard; }
-  let n = rough(vec3f(in.uv * 1.9 + 13.0 * in.seed, in.seed * 9.0));
+  let n = textureSampleLevel(layer, smooth_, (in.uv * 1.9 + 32.0 * vec2f(in.seed, fract(in.seed * 9.0))) / 32.0, 0.0).x;
   let thin = select(0.35, 1.0, shows() == OWN);
   let a = thin * in.shade.w * smoothstep(1.0, 0.25, r + 0.75 * (n - 0.42));
   return vec4f(aside(tone(in.shade.xyz * (0.75 + 0.6 * n + 0.2 * in.uv.y))).rgb * a, a);
+}
+
+// The dust is soft and lies in many layers: it is drawn at half the picture's size, and all of it laid over once.
+// For a puff `layer` is a sheet of noise, worked out once, and for the picture it is the dust.
+@group(2) @binding(0) var layer: texture_2d<f32>;
+@group(2) @binding(1) var smooth_: sampler;
+const NOISE = 1024.0;
+@fragment fn noise_fragment(@builtin(position) pos: vec4f) -> @location(0) vec4f { return vec4f(rough(vec3f(pos.xy * 32.0 / NOISE, 5.0))); }
+@vertex fn veil_vertex(@builtin(vertex_index) v: u32) -> @builtin(position) vec4f { return vec4f(QUAD[v], 0.0, 1.0); }
+@fragment fn veil_fragment(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+  let seen = textureSampleLevel(layer, smooth_, 0.5 * pos.xy / vec2f(textureDimensions(layer)), 0.0);
+  if (seen.a == 0.0) { discard; }
+  return seen;
 }
 
 // What the sides of each piece bear, for Forces.

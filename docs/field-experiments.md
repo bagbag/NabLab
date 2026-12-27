@@ -1638,6 +1638,10 @@ value. There is no registry, plugin or general framework.
     tonne in all, which rubble, a ball or a charge pushes and turns over, but it does not bend. These boxes
     are too long for the bins of the neighbour search, so every piece looks at the cars, and at the rest once
     it is off the plot.
+  - **Speed.** In the heap a piece has 95 others in the bins round it, 19 of them near enough, 4 listed and 3
+    that touch. Each bin entry carries its place, so one read rules most out, and of a listed pair the faces
+    are asked before the 40 corners. The dust is drawn at half the picture's size behind a depth of its own,
+    with its noise worked out once.
   - **Ball** (`tool` 1). A click throws a steel ball, 1 m in radius at size 1, from the side of the eye and at
     most 16 m away, so that it is where the click was 0.6 s later, at about 27 m/s. It weighs what steel
     weighs, keeps about a fifth of its speed when it bounces, rolls on, and stays; the seventh takes the place

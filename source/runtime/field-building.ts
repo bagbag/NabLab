@@ -59,7 +59,16 @@ const sheet = 5,
     return matrix(row(across, reach, 0), row(up, reach, 0), row(way, -1 / 220, 0.5));
   },
   viewFloats = 16 + 16 + 20 * lights,
-  drawnVertices = (grid: number) => 36 * grid * grid;
+  /** Squares on the ground, along each side. */
+  cells = 96,
+  /** The two triangles of each square of `sides` sheets, whose corners the squares share. */
+  sheets = (sides: number, grid: number) =>
+    Array.from({ length: sides * grid * grid }, (_, q) => {
+      const line = grid + 1,
+        inside = q % (grid * grid),
+        at = Math.floor(q / (grid * grid)) * line * line + Math.floor(inside / grid) * line + (inside % grid);
+      return [at, at + 1, at + line, at + line, at + 1, at + line + 1];
+    }).flat();
 
 /** Where metres of the house are in a view's picture, from -1 to 1, and the way to the eye. */
 export function buildingEye(
@@ -130,6 +139,7 @@ export async function createFieldBuilding(shared: WebGpuContext) {
       [
         `const LINKS = ${buildingLinks}u;`,
         `const SHEET = ${sheet}u;`,
+        `const CELLS = ${cells}u;`,
         `const STOREYS = ${buildingStoreys}.0;`,
         `const PANE_SHARDS = ${paneShards}u;`,
         ...streetKinds.map((kind, k) => `const ${kind.toUpperCase()} = ${k}.0;`),
@@ -171,38 +181,61 @@ export async function createFieldBuilding(shared: WebGpuContext) {
     }),
     over = { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } as const,
     lit = gpu.createPipelineLayout({ bindGroupLayouts: [sceneLayout, shadeLayout] }),
-    pipeline = (vertex: string, fragment: string, solid = true) =>
+    veilLayout = gpu.createBindGroupLayout({
+      entries: [
+        { binding: 0, visibility: 2, texture: {} },
+        { binding: 1, visibility: 2, sampler: {} },
+      ],
+    }),
+    pipeline = (vertex: string, fragment: string, solid = true, samples = 4) =>
       gpu.createRenderPipelineAsync({
-        layout: lit,
+        layout:
+          fragment === 'veil_fragment' || fragment === 'dust_fragment'
+            ? gpu.createPipelineLayout({ bindGroupLayouts: [sceneLayout, shadeLayout, veilLayout] })
+            : lit,
         vertex: { module, entryPoint: vertex },
         fragment: {
           module,
           entryPoint: fragment,
           targets: [{ format: composeSceneFormat, ...(!solid && { blend: { color: over, alpha: over } }) }],
         },
-        depthStencil: { format: 'depth24plus', depthWriteEnabled: solid, depthCompare: 'less' },
-        multisample: { count: 4 },
+        depthStencil: {
+          format: 'depth24plus',
+          depthWriteEnabled: solid,
+          depthCompare: fragment === 'veil_fragment' ? 'always' : 'less',
+        },
+        multisample: { count: samples },
       }),
-    shade = (vertex: string) =>
+    shade = (vertex: string, format: GPUTextureFormat = 'depth32float') =>
       gpu.createRenderPipelineAsync({
         layout: gpu.createPipelineLayout({ bindGroupLayouts: [sceneLayout] }),
         vertex: { module, entryPoint: vertex },
-        depthStencil: { format: 'depth32float', depthWriteEnabled: true, depthCompare: 'less' },
+        depthStencil: { format, depthWriteEnabled: true, depthCompare: 'less' },
       }),
-    [ground, thing, whole, broken, shard, dust, pieceShade, thingShade, bear] = await Promise.all([
-      pipeline('ground_vertex', 'ground_fragment'),
-      pipeline('thing_vertex', 'thing_fragment'),
-      pipeline('whole_vertex', 'piece_fragment'),
-      pipeline('broken_vertex', 'piece_fragment'),
-      pipeline('shard_vertex', 'shard_fragment'),
-      pipeline('dust_vertex', 'dust_fragment', false),
-      shade('piece_shade'),
-      shade('thing_shade'),
-      gpu.createComputePipelineAsync({
-        layout: gpu.createPipelineLayout({ bindGroupLayouts: [bearLayout] }),
-        compute: { module, entryPoint: 'bear' },
-      }),
-    ]),
+    [noise, ground, thing, whole, broken, shard, dust, veil, pieceShade, thingShade, bear, ...hides] =
+      await Promise.all([
+        gpu.createRenderPipelineAsync({
+          layout: 'auto',
+          vertex: { module, entryPoint: 'veil_vertex' },
+          fragment: { module, entryPoint: 'noise_fragment', targets: [{ format: 'r8unorm' }] },
+        }),
+        pipeline('ground_vertex', 'ground_fragment'),
+        pipeline('thing_vertex', 'thing_fragment'),
+        pipeline('whole_vertex', 'piece_fragment'),
+        pipeline('broken_vertex', 'piece_fragment'),
+        pipeline('shard_vertex', 'shard_fragment'),
+        pipeline('dust_vertex', 'dust_fragment', false, 1),
+        pipeline('veil_vertex', 'veil_fragment', false),
+        shade('piece_shade'),
+        shade('thing_shade'),
+        gpu.createComputePipelineAsync({
+          layout: gpu.createPipelineLayout({ bindGroupLayouts: [bearLayout] }),
+          compute: { module, entryPoint: 'bear' },
+        }),
+        ...['whole_hides', 'broken_hides', 'thing_hides', 'ground_hides'].map((vertex) =>
+          shade(vertex, 'depth24plus'),
+        ),
+      ]),
     owned: (GPUBuffer | GPUTexture)[] = [],
     own = <T extends GPUBuffer | GPUTexture>(item: T) => {
       owned.push(item);
@@ -210,6 +243,38 @@ export async function createFieldBuilding(shared: WebGpuContext) {
     },
     uniform = own(gpu.createBuffer({ size: 4 * viewFloats, usage: 0x40 | 0x08 })),
     which = own(gpu.createBuffer({ size: 256 * lights, usage: 0x40 | 0x08 })),
+    shapes = [sheets(6, 1), sheets(6, sheet), sheets(6, 8), sheets(1, cells)].map((corners) => {
+      const buffer = own(gpu.createBuffer({ size: 4 * corners.length, usage: 0x10 | 0x08 }));
+      gpu.queue.writeBuffer(buffer, 0, new Uint32Array(corners));
+      return { buffer, corners: corners.length };
+    }),
+    [box, ragged, round, plain] = shapes,
+    drawShape = (
+      pass: GPURenderPassEncoder,
+      item: GPURenderPipeline,
+      { buffer, corners }: (typeof shapes)[number],
+      instances: number,
+    ) => {
+      pass.setPipeline(item);
+      pass.setIndexBuffer(buffer, 'uint32');
+      pass.drawIndexed(corners, instances);
+    },
+    smooth = gpu.createSampler({
+      magFilter: 'linear',
+      minFilter: 'linear',
+      addressModeU: 'mirror-repeat',
+      addressModeV: 'mirror-repeat',
+    }),
+    layerOf = (texture: GPUTexture) =>
+      gpu.createBindGroup({
+        layout: veilLayout,
+        entries: [
+          { binding: 0, resource: texture.createView() },
+          { binding: 1, resource: smooth },
+        ],
+      }),
+    noises = own(gpu.createTexture({ size: [1024, 1024], format: 'r8unorm', usage: 0x14 })),
+    puffs = layerOf(noises),
     street = own(gpu.createBuffer({ size: 48 * things.length, usage: 0x80 | 0x08 })),
     shades = own(
       gpu.createTexture({
@@ -233,6 +298,14 @@ export async function createFieldBuilding(shared: WebGpuContext) {
     }),
     lightNumbers = [...ways.flatMap(lightMatrix), ...ways.flatMap((way) => [...way, 0])];
   shared.assertAlive();
+  const encoder = gpu.createCommandEncoder(),
+    once = encoder.beginRenderPass({
+      colorAttachments: [{ view: noises.createView(), loadOp: 'clear', storeOp: 'store' }],
+    });
+  once.setPipeline(noise);
+  once.draw(6);
+  once.end();
+  shared.submit(encoder);
   ways.forEach((_, k) => gpu.queue.writeBuffer(which, 256 * k, new Uint32Array([k])));
   gpu.queue.writeBuffer(
     street,
@@ -253,7 +326,10 @@ export async function createFieldBuilding(shared: WebGpuContext) {
   let bound:
       | Readonly<{ pieces: GPUBuffer; loads: GPUBuffer; scene: GPUBindGroup; bears: GPUBindGroup }>
       | undefined,
-    targets: Readonly<{ width: number; height: number; colour: GPUTexture; depth: GPUTexture }> | undefined,
+    targets:
+      | (Readonly<{ width: number; height: number; veils: GPUBindGroup }> &
+          Readonly<Record<'colour' | 'depth' | 'dusty' | 'behind', GPUTexture>>)
+      | undefined,
     drawn: FieldBuilding | undefined,
     shaded = -1,
     turn = 0,
@@ -348,10 +424,8 @@ export async function createFieldBuilding(shared: WebGpuContext) {
           },
         });
         pass.setBindGroup(0, bound.scene, [256 * layer]);
-        pass.setPipeline(pieceShade);
-        pass.draw(drawnVertices(1), count);
-        pass.setPipeline(thingShade);
-        pass.draw(drawnVertices(8), things.length);
+        drawShape(pass, pieceShade, box, count);
+        drawShape(pass, thingShade, round, things.length);
         pass.end();
       }
     },
@@ -367,42 +441,87 @@ export async function createFieldBuilding(shared: WebGpuContext) {
         shared.deferCleanup(() => {
           old?.colour.destroy();
           old?.depth.destroy();
+          old?.dusty.destroy();
+          old?.behind.destroy();
         });
         const made = (format: GPUTextureFormat) =>
-          gpu.createTexture({ size: [width, height], format, usage: 0x10, sampleCount: 4 });
-        targets = { width, height, colour: made(composeSceneFormat), depth: made('depth24plus') };
+            gpu.createTexture({ size: [width, height], format, usage: 0x10, sampleCount: 4 }),
+          half = (format: GPUTextureFormat) =>
+            gpu.createTexture({ size: [(width + 1) >> 1, (height + 1) >> 1], format, usage: 0x14 }),
+          dusty = half(composeSceneFormat);
+        targets = {
+          width,
+          height,
+          colour: made(composeSceneFormat),
+          depth: made('depth24plus'),
+          dusty,
+          behind: half('depth24plus'),
+          veils: layerOf(dusty),
+        };
       }
-      const { count, joints, panes } = drawn!,
-        pass = encoder.beginRenderPass({
-          colorAttachments: [
-            {
-              view: targets.colour.createView(),
-              resolveTarget: target,
-              loadOp: 'clear',
-              storeOp: 'discard',
+      const { count, joints, panes, time } = drawn!,
+        dusts = time > 0;
+      if (dusts) {
+        const behind = targets.behind.createView(),
+          hiding = encoder.beginRenderPass({
+            colorAttachments: [],
+            depthStencilAttachment: {
+              view: behind,
+              depthLoadOp: 'clear',
+              depthClearValue: 1,
+              depthStoreOp: 'store',
             },
+          });
+        hiding.setBindGroup(0, bound!.scene, [0]);
+        drawShape(hiding, hides[0], box, count);
+        drawShape(hiding, hides[1], ragged, count);
+        drawShape(hiding, hides[2], round, things.length);
+        hiding.setPipeline(hides[3]);
+        hiding.draw(6);
+        hiding.end();
+        const pass = encoder.beginRenderPass({
+          colorAttachments: [
+            { view: targets.dusty.createView(), loadOp: 'clear', clearValue: [0, 0, 0, 0], storeOp: 'store' },
           ],
-          depthStencilAttachment: {
-            view: targets.depth.createView(),
-            depthLoadOp: 'clear',
-            depthClearValue: 1,
-            depthStoreOp: 'discard',
-          },
-          timestampWrites,
+          depthStencilAttachment: { view: behind, depthReadOnly: true },
         });
+        pass.setBindGroup(0, bound!.scene, [0]);
+        pass.setBindGroup(1, shadeGroup);
+        // A puff for each joint and each piece, then the ball of a charge.
+        pass.setBindGroup(2, puffs);
+        pass.setPipeline(dust);
+        pass.draw(6, joints + count + 40);
+        pass.end();
+      }
+      const pass = encoder.beginRenderPass({
+        colorAttachments: [
+          {
+            view: targets.colour.createView(),
+            resolveTarget: target,
+            loadOp: 'clear',
+            storeOp: 'discard',
+          },
+        ],
+        depthStencilAttachment: {
+          view: targets.depth.createView(),
+          depthLoadOp: 'clear',
+          depthClearValue: 1,
+          depthStoreOp: 'discard',
+        },
+        timestampWrites,
+      });
       pass.setBindGroup(0, bound!.scene, [0]);
       pass.setBindGroup(1, shadeGroup);
-      for (const [item, vertices, instances] of [
-        [whole, drawnVertices(1), count],
-        [broken, drawnVertices(sheet), count],
-        [thing, drawnVertices(8), things.length],
-        [ground, 6 * 96 * 96, 1],
-        [shard, 3, paneShards * (count - panes)],
-        // A puff for each joint and each piece, then the ball of a charge.
-        [dust, 6, joints + count + 40],
-      ] as const) {
-        pass.setPipeline(item);
-        pass.draw(vertices, instances);
+      drawShape(pass, whole, box, count);
+      drawShape(pass, broken, ragged, count);
+      drawShape(pass, thing, round, things.length);
+      drawShape(pass, ground, plain, 1);
+      pass.setPipeline(shard);
+      pass.draw(3, paneShards * (count - panes));
+      if (dusts) {
+        pass.setPipeline(veil);
+        pass.setBindGroup(2, targets.veils);
+        pass.draw(6);
       }
       pass.end();
     },

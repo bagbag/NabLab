@@ -31,6 +31,7 @@ struct Push { force: vec4f, one: vec4f, two: vec4f, }
 // `blown`: how fast a pane that bursts is thrown, and in w whether it does. `fell`: the last hard landing, where and when, with its energy.
 struct Sum { force: vec4f, turning: vec4f, blown: vec4f, fell: vec4f, hard: vec4f, }
 struct Touch { slide: vec3f, other: u32, }
+struct Spot { at: vec3f, next: u32, }
 struct Charge { at: vec4f, when: f32, }
 @group(0) @binding(0) var<uniform> now: Step;
 @group(0) @binding(1) var<storage, read_write> pieces: array<Piece>;
@@ -45,6 +46,8 @@ struct Charge { at: vec4f, when: f32, }
 // By quarters of the ground and by kinds the joints that broke and the energy that landed, then what stands, and the fastest speed.
 @group(0) @binding(9) var<storage, read_write> tally: array<atomic<u32>>;
 @group(0) @binding(10) var<storage, read_write> charge: Charge;
+// Where each piece in a bin is, and the next one there: most are ruled out by this alone.
+@group(0) @binding(11) var<storage, read_write> spots: array<Spot>;
 
 const NEAR = 32u;
 const NONE = 0xffffffffu;
@@ -200,10 +203,9 @@ fn knob(k: u32, h: vec3f) -> vec3f {
   let e = k - 8u; let u = f32(e & 1u)*2.0 - 1.0; let v = f32((e >> 1u) & 1u)*2.0 - 1.0;
   switch (e >> 2u) { case 0u: { return h*vec3f(0.0, u, v); } case 1u: { return h*vec3f(u, 0.0, v); } default: { return h*vec3f(u, v, 0.0); } }
 }
-// How far apart two boxes are along the faces of both; below 0 none of the six ways parts them.
-fn apart(v: vec3f, qa: vec4f, ha: vec3f, qb: vec4f, hb: vec3f) -> f32 {
-  let A = mat3x3f(rot(qa, vec3f(1.0, 0.0, 0.0)), rot(qa, vec3f(0.0, 1.0, 0.0)), rot(qa, vec3f(0.0, 0.0, 1.0)));
-  let B = mat3x3f(rot(qb, vec3f(1.0, 0.0, 0.0)), rot(qb, vec3f(0.0, 1.0, 0.0)), rot(qb, vec3f(0.0, 0.0, 1.0)));
+fn axes(q: vec4f) -> mat3x3f { return mat3x3f(rot(q, vec3f(1.0, 0.0, 0.0)), rot(q, vec3f(0.0, 1.0, 0.0)), rot(q, vec3f(0.0, 0.0, 1.0))); }
+// How far apart two boxes with the axes A and B are along the faces of both; below 0 none of the six ways parts them.
+fn apart(v: vec3f, A: mat3x3f, ha: vec3f, B: mat3x3f, hb: vec3f) -> f32 {
   let R = transpose(A)*B; let r = mat3x3f(abs(R[0]), abs(R[1]), abs(R[2]));
   let a = abs(v*A) - ha - r*hb; let b = abs(v*B) - hb - ha*r;
   return max(max(a.x, max(a.y, a.z)), max(b.x, max(b.y, b.z)));
@@ -214,12 +216,10 @@ fn held(spin: vec3f, n: vec3f, push: f32, grip: f32) -> vec3f {
   return -clamp(grip*0.25*twist, -0.18*push, 0.18*push)*n - roll*min(grip*0.1, 0.05*push/max(l, 1e-6));
 }
 struct Cross { n: vec3f, over: f32, at: vec3f, part: f32, }
-// Two edges that cross: neither has a corner in the other. n away from the other, `at` from the middle of a.
-fn crossing(v: vec3f, qa: vec4f, ha: vec3f, qb: vec4f, hb: vec3f) -> Cross {
-  let A = mat3x3f(rot(qa, vec3f(1.0, 0.0, 0.0)), rot(qa, vec3f(0.0, 1.0, 0.0)), rot(qa, vec3f(0.0, 0.0, 1.0)));
-  let B = mat3x3f(rot(qb, vec3f(1.0, 0.0, 0.0)), rot(qb, vec3f(0.0, 1.0, 0.0)), rot(qb, vec3f(0.0, 0.0, 1.0)));
-  var best = Cross(vec3f(0.0), -apart(v, qa, ha, qb, hb), vec3f(0.0), 0.0); let faces = best.over;
-  if (faces <= 0.0) { return Cross(vec3f(0.0), 0.0, vec3f(0.0), 0.0); }
+// Two edges that cross: neither has a corner in the other. n away from the other, `at` from the middle of a, `faces` how
+// deep the boxes lie in each other by their faces.
+fn crossing(v: vec3f, A: mat3x3f, ha: vec3f, B: mat3x3f, hb: vec3f, faces: f32) -> Cross {
+  var best = Cross(vec3f(0.0), faces, vec3f(0.0), 0.0);
   var ea = 0u; var eb = 0u; var found = false;
   for (var i = 0u; i < 3u; i++) { for (var j = 0u; j < 3u; j++) {
     var n = cross(A[i], B[j]); let l = length(n); if (l < 0.1) { continue; } n /= l; if (dot(n, v) > 0.0) { n = -n; }
@@ -248,17 +248,20 @@ fn gather(@builtin(global_invocation_id) id: vec3u) {
     let b = u32(abs(l) - 1); if (bonds[b].state.x == 0.0) { continue; }
     if (l > 0) { F += pushes[b].force.xyz; T += pushes[b].one.xyz; } else { F -= pushes[b].force.xyz; T += pushes[b].two.xyz; }
   }
-  let h = own.half.xyz*LOOSE; let r = round_of(h); let ih = h - r;
+  let h = own.half.xyz*LOOSE; let r = round_of(h); let ih = h - r; let A = axes(p.turn);
   {
   for (var k = 0u; k < NEAR; k++) {
     let slot = i*NEAR + k; let t = touches[slot]; if (t.other == NONE) { break; }
     let o = pieces[t.other]; let O = built[t.other]; let oh = O.half.xyz*LOOSE; let v = between(i, t.other);
     let far = length(own.half.xyz) + length(O.half.xyz);
-    if (dot(v, v) > far*far) { if (any(t.slide != vec3f(0.0))) { touches[slot].slide = vec3f(0.0); } continue; }
+    let other_ball = kind_of(o) == BALL; let balls = ball || other_ball;
+    // Most listed pieces are near and do not touch: the boxes' faces tell, before the forty corners are asked.
+    let B = axes(o.turn);
+    var faces = 1.0; if (!balls && dot(v, v) <= far*far) { faces = -apart(v, A, h, B, oh); }
+    if (dot(v, v) > far*far || faces <= 0.0) { if (any(t.slide != vec3f(0.0))) { touches[slot].slide = vec3f(0.0); } continue; }
     let lm = min(m, O.half.w); let hard = HARD*lm; let ease = EASE*lm;
     var push = vec3f(0.0); var turn = vec3f(0.0); var spot = vec3f(0.0); var weight = 0.0; var n_ = 0.0;
     let or = round_of(oh); let oih = oh - or;
-    let other_ball = kind_of(o) == BALL; let balls = ball || other_ball;
     if (balls) {
       var n = -normalize(v); var over = h.x + oh.x - length(v); var at = -n*(h.x - 0.5*over);
       if (!other_ball) { let s = box(back(o.turn, -v), oh); n = rot(o.turn, s.xyz); over = h.x - s.w; at = -n*(h.x - 0.5*over); }
@@ -269,21 +272,23 @@ fn gather(@builtin(global_invocation_id) id: vec3u) {
         push = f*n; turn = cross(at, push); weight = f + 1e-6; spot = weight*at; n_ = 1.0; deep = max(deep, over); stored += hard*over*over;
       }
     }
+    // Each one's corners as the other sees them.
+    let mine = transpose(B)*A; let there = v*B; let its = transpose(mine); let here = v*A;
     for (var c = 0u; c < 40u && !balls; c++) {
       var at: vec3f; var n: vec3f; var over: f32; // n away from the other
       if (c < 20u) {
-        let w = rot(p.turn, knob(c, ih)); let s = box(back(o.turn, w - v), oh); over = r - s.w; if (over <= 0.0) { continue; }
-        n = rot(o.turn, s.xyz); at = w - n*(r - 0.5*over);
+        let w = knob(c, ih); let s = box(mine*w - there, oh); over = r - s.w; if (over <= 0.0) { continue; }
+        n = B*s.xyz; at = A*w - n*(r - 0.5*over);
       } else {
-        let w = v + rot(o.turn, knob(c - 20u, oih)); let s = box(back(p.turn, w), h); over = or - s.w; if (over <= 0.0) { continue; }
-        n = -rot(p.turn, s.xyz); at = w + n*(or - 0.5*over);
+        let w = knob(c - 20u, oih); let s = box(its*w + here, h); over = or - s.w; if (over <= 0.0) { continue; }
+        n = -(A*s.xyz); at = v + B*w + n*(or - 0.5*over);
       }
       let rv = p.vel.xyz + cross(p.spin.xyz, at) - o.vel.xyz - cross(o.spin.xyz, at - v);
       let f = max(0.0, hard*over - ease*dot(rv, n));
       push += f*n; turn += cross(at, f*n); spot += (f + 1e-6)*at; weight += f + 1e-6; n_ += 1.0; deep = max(deep, over); stored += 0.25*hard*over*over;
     }
-    let x = crossing(v, p.turn, h, o.turn, oh);
-    if (x.over > 0.0 && !balls) {
+    var x = Cross(vec3f(0.0), 0.0, vec3f(0.0), 0.0); if (!balls) { x = crossing(v, A, h, B, oh, faces); }
+    if (x.over > 0.0) {
       let rv = p.vel.xyz + cross(p.spin.xyz, x.at) - o.vel.xyz - cross(o.spin.xyz, x.at - v);
       let f = x.part*max(0.0, 4.0*(hard*x.over - ease*dot(rv, x.n)));
       push += f*x.n; turn += cross(x.at, f*x.n); spot += (f + 1e-6)*x.at; weight += f + 1e-6; n_ += 1.0; deep = max(deep, x.over); stored += x.part*hard*x.over*x.over;
@@ -422,7 +427,10 @@ fn sort_(@builtin(global_invocation_id) id: vec3u) {
   pieces[i].vel.w = lost;
   pieces[i].at.w = f32(kind | (open << 3u));
   // What is too long for a bin is looked at by all.
-  if (!fixed(i) && i < now.house) { atomicStore(&bins[ALL + i], atomicExchange(&bins[slot_of(bin(place(i)))], i)); }
+  if (!fixed(i) && i < now.house) {
+    let at = place(i);
+    spots[i] = Spot(at, atomicExchange(&bins[slot_of(bin(at))], i));
+  }
 }
 /** Whether two pieces can touch before the next search: no joint holds them together, and one of them lost a joint or both came
  * closer: the middle of a broken column still has all its joints. */
@@ -430,7 +438,7 @@ fn meets(i: u32, p: Piece, j: u32) -> bool {
   let o = pieces[j]; let moved = p.at.xyz - o.at.xyz; if (kind_of(o) == SHARDS || (p.vel.w + o.vel.w <= 0.0 && dot(moved, moved) < 0.01)) { return false; }
   let v = between(i, j); let far = length(built[i].half.xyz) + length(built[j].half.xyz) + 0.2; if (dot(v, v) >= far*far) { return false; }
   let soon = min(0.2, 0.01 + 10.0*now.dt*length(o.vel.xyz - p.vel.xyz) + 6.0*now.dt*(length(p.spin.xyz) + length(o.spin.xyz)));
-  if (apart(v, p.turn, built[i].half.xyz, o.turn, built[j].half.xyz) >= soon) { return false; }
+  if (apart(v, axes(p.turn), built[i].half.xyz, axes(o.turn), built[j].half.xyz) >= soon) { return false; }
   for (var k = 0u; k < LINKS; k++) { let l = links[i*LINKS + k]; if (l == 0) { break; } let e = bonds[u32(abs(l) - 1)]; if (e.state.x > 0.0 && (e.ends.x == j || e.ends.y == j)) { return false; } }
   return true;
 }
@@ -445,19 +453,19 @@ fn list_(@builtin(global_invocation_id) id: vec3u) {
   if (kind_of(p) == SHARDS || scenery(i)) { touches[i*NEAR] = Touch(vec3f(0.0), NONE); return; }
   var old: array<Touch, NEAR>; for (var k = 0u; k < NEAR; k++) { old[k] = touches[i*NEAR + k]; if (old[k].other == NONE) { break; } }
   var filled = 0u;
-  if (i < now.house) {
-    let c = bin(place(i));
-    for (var z = max(c.z - 1, 0); z <= min(c.z + 1, BINS.z - 1); z++) { for (var y = max(c.y - 1, 0); y <= min(c.y + 1, BINS.y - 1); y++) { for (var x = max(c.x - 1, 0); x <= min(c.x + 1, BINS.x - 1); x++) {
-      var j = atomicLoad(&bins[slot_of(vec3i(x, y, z))]);
-      for (var guard = 0u; j != NONE && guard < 64u && filled < NEAR; guard++) {
-        if (j != i && meets(i, p, j)) { touches[i*NEAR + filled] = Touch(slid(&old, j), j); filled++; }
-        j = atomicLoad(&bins[ALL + j]);
-      }
-    } } }
-  }
-  // Balls and cars look at everything, and all look at them; the rest of the street begins where the plot ends.
-  let last = select(now.count, now.house + BALLS + PARKED, all(abs(place(i).xy) < vec2f(12.0)));
-  for (var j = select(0u, now.house, i < now.house); j < last && filled < NEAR; j++) {
+  let at = place(i); let reach = length(built[i].half.xyz) + LARGEST + 0.2;
+  let low = bin(at - reach); let high = bin(at + reach);
+  for (var z = low.z; z <= high.z; z++) { for (var y = low.y; y <= high.y; y++) { for (var x = low.x; x <= high.x; x++) {
+    var j = atomicLoad(&bins[slot_of(vec3i(x, y, z))]);
+    for (var guard = 0u; j != NONE && guard < 64u && filled < NEAR; guard++) {
+      let spot = spots[j]; let v = spot.at - at;
+      if (dot(v, v) < reach*reach && j != i && meets(i, p, j)) { touches[i*NEAR + filled] = Touch(slid(&old, j), j); filled++; }
+      j = spot.next;
+    }
+  } } }
+  // Balls and cars are looked at by all; the rest of the street begins where the plot ends.
+  let last = select(now.count, now.house + BALLS + PARKED, all(abs(at.xy) < vec2f(12.0)));
+  for (var j = now.house; j < last && filled < NEAR; j++) {
     if (j != i && meets(i, p, j)) { touches[i*NEAR + filled] = Touch(slid(&old, j), j); filled++; }
   }
   if (filled < NEAR) { touches[i*NEAR + filled] = Touch(vec3f(0.0), NONE); }
