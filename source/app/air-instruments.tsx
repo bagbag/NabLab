@@ -1,5 +1,5 @@
 import type { CompositionFrame } from '../composition';
-import { districtMetres, districtSteps, gaugeHigh } from '../model/district-scene';
+import { districtListener, districtMetres, districtSteps, gaugeHigh } from '../model/district-scene';
 import type { GridFieldObject } from '../model/field-document';
 import { tubeLayout, tubeSolution } from '../model/gas-tube-scene';
 import { surfacePole } from '../model/view-tilt';
@@ -312,6 +312,14 @@ function PeakInstruments({
             <text class='air-gauge-name' x={x + 23} y={y - 5}>
               {name}
             </text>
+            {id === districtListener && (
+              // An ear: here one listens.
+              <path
+                class='air-gauge-ear'
+                transform={`translate(${x + 30 + 7.8 * name.length} ${y - 17})`}
+                d='M1 5.5a4.5 4.5 0 0 1 9 0c0 3.4-3.2 3.6-3.4 6.2-.2 2.2-3.4 2.4-3.8.2M3.6 5.6a2 2 0 0 1 3.9 0c0 1.4-1.6 1.6-1.6 3'
+              />
+            )}
             <text class='air-gauge-value' x={x + 23} y={y + 13}>
               <tspan fill={step?.colour ?? '#fff8ea'} data-peak>
                 {reading}

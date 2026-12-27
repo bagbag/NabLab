@@ -51,3 +51,10 @@
   stroke: #fff8ea;
   stroke-width: 2.5;
 }
+
+.main-explorer .air-instruments .air-gauge-ear {
+  fill: none;
+  stroke: #fff8ea;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}

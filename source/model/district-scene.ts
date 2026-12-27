@@ -8,6 +8,8 @@ import { scalarObjectDefaults } from './scalar-document';
 const gaugeWay = 0.4;
 /** How far a gauge's head stands over the roofs before it in the tilted view. */
 export const gaugeHigh = 0.07;
+/** The gauge at which one listens: it stands in the open, in sight of the first charge. */
+export const districtListener = 'gauge-square';
 /** World units to metres: the narrow street is 3.3 m wide. */
 export const districtMetres = 55;
 /**

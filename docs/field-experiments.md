@@ -1063,7 +1063,23 @@ value. There is no registry, plugin or general framework.
       damage reaches farther here than it would around such a charge.
     - Tilt gives the picture its own heights, roofs, trees and rubble, and stands walls with windows on them
       (`stand` in `runtime/field-air.ts`). Each gauge stands on a pole there, faint where a house hides it
-      (`surfacePole` in `model/view-tilt.ts`). The blast makes no sound here yet.
+      (`surfacePole` in `model/view-tilt.ts`).
+    - One listens at the gauge on the square, which has an ear in the picture (`districtListener`): it stands
+      in the open and sees the first charge. The bang comes when the pressure at this gauge jumps in the
+      simulation, about 0.2 scene seconds late, as it must first be worked out, and its strength is that jump,
+      so the houses and the way round them count (`model/district-sound.ts`, `runtime/peak-gauges.ts`). At the
+      same distance the street is louder than the square, and behind the hall it is softer, later and duller.
+      The grid is too coarse to show which tones a corner keeps out, so the bang is made duller the weaker its
+      front is than over open ground; how much is chosen. The straight line only gives the side and that
+      comparison.
+    - Later jumps are what the houses send back: at most two for each charge, softer (10 dB more than the
+      pressure says, since the houses here have no roofs to pass over) and dull.
+    - Panes, tiles and walls sound when the pressure before them passes a step of damage, read every 0.1 s for
+      each room's width of wall, after the way to the listener at the scene's speed of sound and never before
+      the bang. This way is straight, also through houses. What breaks and lands is the falling city's sound
+      (`model/rubble-sound.ts`); how much of it a wall gives is chosen. A gauge in a house, or none, hears
+      nothing. Many clicks in a row make each bang softer, and the damage of all of them shares one sound for
+      each quarter second. Test: `source/test/district-sound.test.ts`.
   - Tests: `gas-district.test.ts`: the street against the square and the hall for two charges, the kept
     pressure at two frame rates, and the gauges. `gas-blast-wave.test.ts`: the Mach stem, the front's radius
     against the point explosion solution, and charges set off through each other.

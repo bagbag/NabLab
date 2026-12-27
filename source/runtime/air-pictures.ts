@@ -325,9 +325,11 @@ function cellWord({ x, y }: AirPicture, worldX: number, worldY: number): number 
 /** The word of the latest front in the cell at the listener's ears, `things[1]`. */
 export const listenerWord = (air: AirPicture): number =>
   air.words[0] + air.x[3] * air.y[3] + cellWord(air, air.things[1][0], air.things[1][1]);
-/** The words of the highest pressure so far at a town's gauges, whose plane is the third after the pressure's. */
-export const peakWords = (air: AirPicture): readonly number[] =>
-  (air.gauges ?? []).map(({ x, y }) => air.words[1] + 3 * air.x[3] * air.y[3] + cellWord(air, x, y));
+/** The words of the pressure at a place in a town and of the highest there so far, whose plane is the third after it. */
+export function townWords(air: AirPicture, { x, y }: ViewPoint): readonly [now: number, highest: number] {
+  const word = air.words[1] + cellWord(air, x, y);
+  return [word, word + 3 * air.x[3] * air.y[3]];
+}
 
 /** The pressure's words just outside the house, half up its two sides. */
 export function houseGaugeWords({ x, y, words, things }: AirPicture): readonly number[] {

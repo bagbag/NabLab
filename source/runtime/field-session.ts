@@ -29,6 +29,8 @@ import { createWindListener, fanSounds, roomAirSounds } from '../model/air-sound
 import { analysisCellCap, analysisLattice, drawnSamples } from '../model/analysis-lattice';
 import { fullFan } from '../model/chip-scene';
 import { cityQuake, cityShakesSoil } from '../model/city-block';
+import { districtListener } from '../model/district-scene';
+import { createDistrictListener } from '../model/district-sound';
 import {
   fieldOutputAvailable,
   hasWetShoreline,
@@ -217,7 +219,7 @@ import { ObjectTrailHistory, trailSliceSamples, type ObjectTrail } from './objec
 import { createOpticalHalfAdderReader, type OpticalHalfAdderReadout } from './optical-half-adder-read';
 import { createOpticalTwoBitAdder, type OpticalTwoBitReadout } from './optical-two-bit-adder';
 import { createPanGauge, type PanReading } from './pan-gauge';
-import { createPeakGauges, type PeakGauge } from './peak-gauges';
+import { createPeakGauges, createWallGauges, type PeakGauge } from './peak-gauges';
 import { createPlaneSum, type PlaneSum } from './plane-sum';
 import { createPresentationReads } from './presentation-read';
 import { createPushGauge, type PushTrace } from './push-gauge';
@@ -3426,6 +3428,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
   };
   let boomGauge: ReturnType<typeof createBoomGauge> | undefined;
   const blastSounds = createBlastListener(),
+    districtSounds = createDistrictListener(),
     citySounds = createCityListener(),
     tubeSounds = createTubeListener(tubeListener),
     shockSounds = createShockListener(),
@@ -3448,6 +3451,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     fireEar: ReturnType<typeof createFireEar> | undefined,
     cityRoom: ReturnType<typeof createCityRoom> | undefined;
   let peakGauges: ReturnType<typeof createPeakGauges> | undefined,
+    wallGauges: ReturnType<typeof createWallGauges> | undefined,
     pushGauge: ReturnType<typeof createPushGauge> | undefined,
     thunderGauge: ReturnType<typeof createPushGauge> | undefined,
     stemFinder: ReturnType<typeof createMachStemFinder> | undefined,
@@ -3991,13 +3995,36 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             ),
           };
         }
-        let peaks: FieldSubmittedView['peaks'];
+        let peaks: FieldSubmittedView['peaks'], district: SceneHearing | undefined;
         if (presenting && air?.kind === 'district' && gridOutputs && grid?.kind === 'grid') {
-          const { params } = grid.grid;
+          const { params } = grid.grid,
+            { since, charges = [] } = grids.get(grid.id)!,
+            { at, gauges } = await (peakGauges ??= createPeakGauges(context!)).read(
+              air,
+              gridOutputs.gpu,
+              since,
+              exact,
+            ),
+            listener = gauges.find(({ id }) => id === districtListener);
+          district = {
+            now: since,
+            sounds: districtSounds({
+              since,
+              charges,
+              sound: Math.sqrt((gasGamma * air.pressure) / air.density),
+              gauge: listener?.push === undefined ? undefined : { ...listener, at },
+              walls: (wallGauges ??= createWallGauges(context!))(
+                air,
+                gridOutputs.gpu,
+                since,
+                charges.at(-1)?.at ?? -Infinity,
+              ),
+            }),
+          };
           peaks = {
-            gauges: await (peakGauges ??= createPeakGauges(context!)).read(air, gridOutputs.gpu, exact),
+            gauges,
             // Before the first one, where that will be.
-            from: grids.get(grid.id)?.charges?.at(-1) ?? {
+            from: charges.at(-1) ?? {
               x: grid.frame.x + params.burstX,
               y: grid.frame.y + params.burstY,
             },
@@ -4095,6 +4122,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               ...(crank && { crankTurns: crank.turns }),
               ...(push && { push }),
               ...(peaks && { peaks }),
+              ...(district && { hearing: district }),
               ...(boom && { boom, hearing: { now: current.state.time, sounds: boom.sounds } }),
               ...(stems && { stems }),
               ...(heard && { thunder: heard }),

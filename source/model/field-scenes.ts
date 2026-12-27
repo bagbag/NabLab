@@ -1490,7 +1490,8 @@ export const fieldScenePresets = [
     group: 'Gas dynamics grid',
     description:
       'A charge goes off in an invented district. A narrow street holds the wave together, an open square lets it spread, and a large house shelters what lies behind it.',
-    tryThis: 'Set it off and compare the three gauges. Then click elsewhere, or drag a gauge.',
+    tryThis:
+      'Set it off, or click anywhere, and compare the gauges. You listen at the one with the ear: drag it behind the hall.',
     play: {
       events: [{ buttons: [{ label: 'Set it off', event: startEvent }] }],
       sliders: [

@@ -14,7 +14,12 @@ export type Blast = Readonly<{
   size: number;
   /** In a building its walls muffle it; from under the ground only a deep thump comes out. */
   within?: 'building' | 'ground';
+  /** Where its strength on arrival is known, as it arrives and `heardLead` after the sound begins: that, over the usual, and the hertz above which houses in between keep it out. */
+  heard?: Readonly<{ loud: number; below?: number }>;
 }>;
+
+/** Seconds of silence ahead of a blast whose start is known only as it comes: none of its crack is lost if it begins late. */
+export const heardLead = 0.06;
 
 /** Pressure to loudspeaker: about as loud as a thunder near by. The page's limit rounds the crack. */
 export const loudness = 2.5;
@@ -95,9 +100,9 @@ function building(wave: Float64Array, rate: number, chance: Draws) {
   return re.subarray(0, wave.length).map((v) => v / size);
 }
 
-/** What the ground lets through: its deep tones. */
-function buried(wave: Float64Array, rate: number) {
-  const ease = 1 - Math.exp((-2 * Math.PI * 70) / rate);
+/** The tones of a wave below `hertz`. */
+function deep(wave: Float64Array, hertz: number, rate: number) {
+  const ease = 1 - Math.exp((-2 * Math.PI * hertz) / rate);
   let once = 0,
     twice = 0;
   return wave.map((value) => {
@@ -143,15 +148,17 @@ function push({ size, metres, within }: Blast, rate: number, seconds: number) {
       (0.8 * Math.exp(-t / lasts) + 0.2 * Math.exp(-t / (2.5 * lasts))) *
       Math.min(1, (n - i) / rate);
   }
-  return within === 'building' ? building(out, rate, chance) : within ? buried(out, rate) : out;
+  return within === 'building' ? building(out, rate, chance) : within ? deep(out, 70, rate) : out;
 }
 
 /** What a blast sends to someone, before anything throws it back: `seconds` of it. */
 export function blastWave(blast: Blast, rate: number, seconds: number): Float64Array {
   // Half of every difference in decibels, up to about the loudest one can bear.
-  const peak = (100 * blast.size) / blast.metres,
-    gain = loudness * Math.sqrt(peak / (peak + 1));
-  return push(blast, rate, seconds).map((value) => gain * value);
+  const { size, metres, heard } = blast,
+    peak = (100 * size) / metres,
+    gain = loudness * (heard?.loud ?? Math.sqrt(peak / (peak + 1))),
+    wave = push(blast, rate, seconds);
+  return (heard?.below ? deep(wave, heard.below, rate) : wave).map((value) => gain * value);
 }
 
 /** A blast at both ears, `rate` samples a second, from its front on; `soon` leaves the echoes out. */

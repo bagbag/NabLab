@@ -3,7 +3,7 @@
  * are drawn by chance from how many joints broke and how much energy landed: single heavy hits that stand out, under them
  * the soft roar of all the rest, and some small pieces that trickle.
  */
-import { blastWave, loudness, murmur, type Blast } from './blast-sound';
+import { blastWave, heardLead, loudness, murmur, type Blast } from './blast-sound';
 import { cityKinds, cityView, type CityKind } from './city-block';
 import type { MicrophonePlace } from './microphone';
 import { draws, once, put, type Draws } from './sound-tools';
@@ -23,6 +23,8 @@ export type Rubble = Readonly<{
   landed: readonly number[];
   /** Another for each moment, so that no two are alike. */
   seed: number;
+  /** How loud it is, 1 as in the falling city. */
+  loud?: number;
 }>;
 
 type Material = 'concrete' | 'brick' | 'steel' | 'glass';
@@ -230,7 +232,7 @@ export function streetSounds(rate: number) {
       : cityListener;
     return placeOf(`${away} ${inTown ? 'town' : 'land'}`)((send) => {
       if ('metres' in what) {
-        send(blastWave(what, rate, ringSeconds), what.side, 0, 1);
+        send(blastWave(what, rate, ringSeconds), what.side, what.heard ? heardLead * rate : 0, 1);
       } else {
         fall(what, send, from);
       }
@@ -238,7 +240,7 @@ export function streetSounds(rate: number) {
   };
 
   function fall(what: Rubble, send: Send, from?: MicrophonePlace) {
-    const { seconds, broken, landed, seed } = what,
+    const { seconds, broken, landed, seed, loud: share = 1 } = what,
       chance = draws(seed),
       nearest = from && nearestQuarter(from, (k) => amountOf(broken, k) + amountOf(landed, k) > 0),
       /** A wave from `x` metres to the right of the middle: from the middle in front all of the street is as far away. */
@@ -248,7 +250,7 @@ export function streetSounds(rate: number) {
           wave,
           from ? (x - from.x) / metres : x / Math.hypot(x, cityListener),
           from ? at + (Math.max(0, metres - nearest!) / soundSpeed) * rate : at,
-          from ? gain * nearer(metres) : gain,
+          share * (from ? gain * nearer(metres) : gain),
           speed,
         );
       },
@@ -295,7 +297,7 @@ export function streetSounds(rate: number) {
           bed.map((value, i) => value * Math.sin((Math.PI * i) / bed.length)),
           side,
           0,
-          0.28 * loud * (from ? nearer(meanMetres(from, what)) : 1),
+          share * 0.28 * loud * (from ? nearer(meanMetres(from, what)) : 1),
         );
       }
     }

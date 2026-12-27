@@ -61,6 +61,8 @@ const scenes: readonly (readonly [
   ['save-the-tower', () => press('Shake'), (of) => of.kind === 'bridge' || of.kind === 'rubble'],
   ['grid-gas-dynamics-sod', () => press('Burst the diaphragm'), (of) => of.kind === 'tube'],
   ['splash-dam-break', () => press('Let the water go'), loud],
+  ['grid-gas-district', () => press('Set it off'), (of) => of.kind === 'charge'],
+  ['grid-gas-district', () => press('Set it off'), (of) => of.kind === 'rubble'],
   ['grid-gas-shock-bubble', () => press('Send a shock'), (of) => of.kind === 'tube'],
   ['magnet-table', (controller) => bring(controller, ['magnet-b', 'iron']), (of) => of.kind === 'knock'],
   ['magnet-brake', () => press('Let go'), (of) => of.kind === 'knock' && of.of.energy > 3],
