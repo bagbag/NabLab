@@ -2931,7 +2931,7 @@
         {
           "id": "pressure",
           "label": "Pressure",
-          "hint": "Its way round, by pressure and by the heat in it.",
+          "hint": "Colour is pressure: it builds until the outlet opens.",
           "look": { "layers": [], "frame": { "skinView": "pressure" } }
         },
         {

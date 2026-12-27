@@ -2746,7 +2746,11 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     };
     const city = block?.city && { ...block.city, ...blockAxes!, shown: view.look.frame?.skinView },
       bridge = block?.bridge && { ...block.bridge, ...blockAxes!, shown: view.look.frame?.skinView },
-      heatPump = block?.heatPump && { ...block.heatPump, ...blockAxes! },
+      heatPump = block?.heatPump && {
+        ...block.heatPump,
+        ...blockAxes!,
+        byPressure: view.look.frame?.skinView === 'pressure',
+      },
       towers = block?.towers && { ...block.towers, ...blockAxes! },
       sand = block?.sand && { ...block.sand, ...blockAxes!, shown: view.look.frame?.skinView },
       glass = block?.glass && {

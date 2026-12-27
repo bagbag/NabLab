@@ -81,6 +81,7 @@ export async function createHeatPumpAdapter(
       warm: inputs.indoor.temperature,
       mistake,
       drop: flow.drop(),
+      indicator: flow.indicator(),
     };
   };
   const begin = () => {

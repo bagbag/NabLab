@@ -19,9 +19,11 @@ const words = 12,
   neighbours = 64,
   /** Those that have left are told so many at a time. */
   most = 64,
-  roomBytes = 32 + 16 * most,
-  tallyWords = 27,
-  handed = 25,
+  /** The rooms before those that have left. */
+  roomFloats = 8 + gasPlaces.all,
+  roomBytes = 4 * roomFloats + 16 * most,
+  handed = 18,
+  tallyWords = 20 + 2 * gasPlaces.all,
   span = 17,
   corner = [pipes.mouth - span, -pipes.high - 40],
   grid = [
@@ -57,6 +59,7 @@ const table = (name: string, values: readonly number[]) =>
     metalWgsl,
     `const NEAR = ${neighbours}u;`,
     `const TOLD = ${most}u;`,
+    `const PLACES = ${gasPlaces.all}u;`,
     `const MOST_CARRIED = ${mostCarried}.0;`,
     `const SPAN = ${span}.0;`,
     `const CORNER = vec2f(${corner.join(', ')});`,
@@ -68,14 +71,17 @@ const table = (name: string, values: readonly number[]) =>
     // Spring steel follows in about this many seconds, and gas takes a wheel's speed at this rate, 1/s.
     'const SPRINGS = 0.055;',
     'const GRIP = 40.0;',
+    // Gas takes the speed of what is round it at this rate, 1/s: else what rushes in shakes on for a whole turn.
+    'const CALMS = 25.0;',
     `const TRAIL = ${trail};`,
-    'const HAZE = 4.0;',
+    'const STREAK = 4.0;',
+    'const HAZE = 5.0;',
     `const FINE = ${fine}.0;`,
     table('BEHIND_WALL', behindWall),
     table('WALL_PUSH', wallPush),
   ].join('\n');
 
-const kernels = ['gate', 'empty', 'bin', 'list', 'gather', 'move', 'scale', 'show'] as const;
+const kernels = ['gate', 'empty', 'bin', 'list', 'gather', 'move', 'scale', 'show', 'rooms'] as const;
 type Kernel = (typeof kernels)[number];
 async function buildGasKernels(context: WebGpuContext) {
   const { gpu } = context.device,
@@ -156,6 +162,9 @@ export type GasNews = Readonly<{
   ago: number;
   left: readonly Readonly<{ slot: number; x: number; y: number }>[];
   drop?: Readonly<{ x: number; y: number; squeezed: number; place: number }>;
+  /** Where the metal stood, and how far the gas in each place was squeezed, 0 as before the compressor and 1 as behind it. */
+  turn: number;
+  ways: ArrayLike<number>;
 }>;
 /** What draws the gas (runtime/field-heat-pump.ts). */
 export type GasPicture = Readonly<{ grains: GPUBuffer; room: GPUBuffer; count: number }>;
@@ -195,7 +204,7 @@ export async function createCompressorGas(context: WebGpuContext) {
     grains = storage(32 * 3 * mostParticles),
     room = storage(roomBytes),
     others = [
-      storage(16 * mostParticles),
+      storage(24 * mostParticles),
       storage(4 * (grid[0] * grid[1] + mostParticles)),
       storage(4 * neighbours * mostParticles),
     ],
@@ -274,6 +283,7 @@ export async function createCompressorGas(context: WebGpuContext) {
     }
     dispatch('scale', 1);
     dispatch('show');
+    dispatch('rooms', 1);
     pass.end();
     clock += seconds;
     const reads = !reading && !loops;
@@ -307,9 +317,11 @@ export async function createCompressorGas(context: WebGpuContext) {
         news = {
           at,
           left: Array.from({ length: many }, (_, k) => {
-            const [slot, x, y] = f.subarray(8 + 4 * k);
+            const [slot, x, y] = f.subarray(roomFloats + 4 * k);
             return { slot, x, y };
           }),
+          turn: f[7],
+          ways: f.slice(8, roomFloats),
           drop: f[2] ? { x: f[0], y: f[1], squeezed: f[3], place: f[4] } : undefined,
         };
       },
@@ -330,7 +342,7 @@ export async function createCompressorGas(context: WebGpuContext) {
       }
       gpu.queue.writeBuffer(particles, 0, data);
       gpu.queue.writeBuffer(machine, 0, new Uint8Array(machine.size));
-      gpu.queue.writeBuffer(tally, 0, new Uint32Array(tallyWords).fill(0xffffffff, 15, 17));
+      gpu.queue.writeBuffer(tally, 0, new Uint32Array(tallyWords).fill(0xffffffff, 10, 12));
       for (let k = 30 * settling; k > 0; k--) {
         run({ ...order, turn: before(order, k / 30) }, 1 / 30, true);
       }

@@ -10,9 +10,10 @@ import {
   wheel,
 } from '../model/compressor-rooms';
 import { compressorKinds, heatPumpMachine } from '../model/heat-pump';
-import { behindValve, cutaway, heatColours } from '../model/heat-pump-scene';
+import { behindValve, cutaway, heatColours, pressureColours } from '../model/heat-pump-scene';
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import type { GasPicture } from './compressor-gas';
+import { gasPlaces } from './compressor-metal';
 import { composeSceneFormat } from './field-compose';
 import { grainFloats, levelColumns, liquidHeight, mostGrains } from './heat-pump-flow';
 import type { HeatPumpPicture } from './heat-pump-grid';
@@ -20,7 +21,14 @@ import type { WebGpuContext } from './webgpu-context';
 
 /** A machine to draw: its first node in the world and the steps to the next one along x and y. */
 export type FieldHeatPump = HeatPumpPicture &
-  Readonly<{ origin: ViewPoint; column: ViewPoint; row: ViewPoint; nodes: readonly [number, number] }>;
+  Readonly<{
+    origin: ViewPoint;
+    column: ViewPoint;
+    row: ViewPoint;
+    nodes: readonly [number, number];
+    /** Propane's colour is its pressure, else its temperature. */
+    byPressure: boolean;
+  }>;
 
 const { coil, valve, compressor, pipe, warm, cold, casing, water, fans, heat } = cutaway,
   { cells } = heatPumpMachine,
@@ -28,6 +36,13 @@ const { coil, valve, compressor, pipe, warm, cold, casing, water, fans, heat } =
   airs = 420,
   vector = (...values: readonly number[]) =>
     `vec${values.length}f(${values.map((value) => value.toFixed(3)).join(', ')})`;
+const colours = (name: string, stops: readonly (readonly [number, number, number, number])[]) =>
+  `const ${name}_COUNT = ${stops.length};
+const ${name} = array<vec4f, ${stops.length}>(${stops
+    .map(
+      ([at, ...rgb]) => `vec4f(${at.toFixed(3)}, ${rgb.map((part) => (part / 255).toFixed(4)).join(', ')})`,
+    )
+    .join(', ')});`;
 const constants = [
   `const CELLS = ${2 * cells};`,
   `const COLUMNS = ${levelColumns};`,
@@ -79,13 +94,13 @@ const constants = [
   `const ROOM = ${vector(...wheel.housing)};`,
   `const LEAVES = ${wheel.outlet};`,
   `const PIPE = ${vector(pipe.high, pipe.low, pipe.corner)};`,
-  `const HEAT_COUNT = ${heatColours.length};`,
-  `const HEAT = array<vec4f, ${heatColours.length}>(${heatColours
-    .map(
-      ([celsius, ...rgb]) =>
-        `vec4f(${celsius.toFixed(1)}, ${rgb.map((part) => (part / 255).toFixed(4)).join(', ')})`,
-    )
-    .join(', ')});`,
+  `const PLACES = ${gasPlaces.all}u;`,
+  colours('HEAT', heatColours),
+  // By its logarithm.
+  colours(
+    'PRESSURE',
+    pressureColours.map(([bar, ...rgb]) => [Math.log(bar), ...rgb] as const),
+  ),
 ].join('\n');
 const headFloats = 40;
 
@@ -163,7 +178,10 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
   shared.assertAlive();
   return {
     /** Writes what `draw` reads. */
-    prepare({ state, flow, gas: pressed, nodes, column, row, origin }: FieldHeatPump, view: ViewTransform) {
+    prepare(
+      { state, flow, gas: pressed, nodes, column, row, origin, byPressure }: FieldHeatPump,
+      view: ViewTransform,
+    ) {
       if (drawn?.gas !== pressed) {
         drawn = { gas: pressed, own: grouped(grains, pressed), pressed: grouped(pressed.grains, pressed) };
       }
@@ -201,9 +219,9 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
         behindValve(state.reading).temperature,
         condenser.pipes.valve.temperature,
         circledTo(turns),
-        gas.tight,
-        0,
-        0,
+        +byPressure,
+        Math.log(gas.low),
+        Math.log(gas.high),
         filled(condenser.pipes.compressor, condenser),
         filled(condenser.pipes.valve, condenser),
         filled(evaporator.pipes.valve, evaporator),

@@ -14,10 +14,12 @@ import {
   heatColour,
   mistakeTexts,
   partSentence,
+  pressureColour,
   pumpBalance,
   pumpPlates,
   pumpRange,
   type CurvePoint,
+  type IndicatorPoint,
   type PumpPart,
   type PumpPlate,
   type PumpState,
@@ -42,7 +44,9 @@ const { coil, warm, cold, valve, compressor, water, casing, bottle, width, heigh
   leastOpen = 0.02,
   middleX = (coil.left + coil.right) / 2,
   arcRadius = compressor.scale * compressor.housing + 12;
-const diagram = { x: 450, y: 390, wide: 930, high: 200, side: 16, top: 26, bottom: 24 };
+const diagram = { x: 450, y: 390, wide: 694, high: 200, side: 16, top: 26, bottom: 24 };
+/** Beside it, next to the compressor. */
+const indicator = { x: 1156, wide: 224, left: 26, right: 16, top: 30, bottom: 28 };
 const dot = (enthalpy: number, pressure: number) => {
   const { x, y } = diagramPlace(enthalpy, pressure);
   return {
@@ -82,10 +86,10 @@ const DiagramGround = memo(() => (
     <text x={diagram.wide - 12} y={diagram.high - 8} text-anchor='end'>
       heat in it →
     </text>
-    <text x={90} y={90}>
+    <text x={60} y={90}>
       liquid
     </text>
-    <text x={375} y={diagram.high - 34} text-anchor='middle'>
+    <text x={280} y={diagram.high - 34} text-anchor='middle'>
       liquid and gas
     </text>
     <text x={diagram.wide - 12} y={diagram.high - 34} text-anchor='end'>
@@ -237,6 +241,80 @@ function Curve({
         text-anchor='middle'
       >
         {medium} {degrees(came)} → {degrees(leaves)}
+      </text>
+    </svg>
+  );
+}
+
+/** What happens in the compressor: pressure over the room that is left, as the drawn gas goes through it. */
+function Indicator({ state: { reading, indicator: drawn } }: { state: PumpState }) {
+  const { x, wide, left, right, top, bottom } = indicator,
+    { high } = diagram,
+    [low, most] = [reading.evaporator.pressure, reading.condenser.pressure],
+    turbo = reading.compressor === 'turbo',
+    peak = Math.max(...drawn.line.map(([, bar]) => bar), 0),
+    // In steps, so that the scale stands still from turn to turn.
+    ends = Math.max(1.5 * most, 2 * low, (Math.ceil((4 * peak) / most) / 4) * most),
+    at = ([share, bar]: IndicatorPoint) => ({
+      x: left + share * (wide - left - right),
+      y: high - bottom - (bar / ends) * (high - top - bottom),
+    }),
+    place = (point: IndicatorPoint) => {
+      const { x, y } = at(point);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    },
+    // A closed room without losses, up to where the outlet opens.
+    power =
+      Math.log(most / low) / Math.log(Math.max(1.01, reading.discharge.density / reading.suctionDensity)),
+    opens = (low / most) ** (1 / power),
+    ideal = Array.from({ length: 13 }, (_, k): IndicatorPoint => {
+      const share = 1 - (k / 12) * (1 - opens);
+      return [share, low * share ** -power];
+    });
+  return (
+    <svg
+      class='pump-diagram pump-indicator'
+      viewBox={`0 0 ${wide} ${high}`}
+      style={{ '--x': x, '--y': diagram.y, '--w': wide, '--h': high }}
+      aria-hidden='true'
+    >
+      <linearGradient id='pump-bars' x1='0' y1='1' x2='0' y2='0'>
+        {[0, 0.2, 0.4, 0.6, 0.8, 1].map((share) => (
+          <stop key={share} offset={share} stop-color={pressureColour(Math.max(1, share * ends))} />
+        ))}
+      </linearGradient>
+      <rect x={12} y={top} width={6} height={high - top - bottom} rx={3} fill='url(#pump-bars)' />
+      <text x={12} y={18}>
+        in the compressor
+      </text>
+      {[low, most].map((bar, k) => {
+        const { y } = at([0, bar]);
+        return (
+          (k === 0 || most > 1.3 * low) && (
+            <g key={k}>
+              <line x1={left} x2={wide - right} y1={y} y2={y} style={{ stroke: pressureColour(bar) }} />
+              {/* Where the line does not run. */}
+              <text
+                x={turbo && k ? left + 6 : wide - right}
+                y={k ? y - 7 : y + 24}
+                text-anchor={turbo && k ? 'start' : 'end'}
+              >
+                {bar.toFixed(1)} bar
+              </text>
+            </g>
+          )
+        );
+      })}
+      {!turbo && drawn.line.length > 0 && most > 1.3 * low && (
+        <polyline class='pump-ideal' points={ideal.map(place).join(' ')} />
+      )}
+      <polyline points={drawn.line.map(place).join(' ')} />
+      {drawn.now.map((point, k) => {
+        const { x, y } = at(point);
+        return <circle key={k} cx={x} cy={y} r={5} style={{ fill: pressureColour(point[1]) }} />;
+      })}
+      <text x={left} y={high - 8}>
+        {turbo ? 'from hub to rim →' : 'room →'}
       </text>
     </svg>
   );
@@ -527,6 +605,7 @@ export function HeatPumpInstrument({
           </small>
         </span>
       </p>
+      {pressure && <Indicator state={state} />}
       {pressure ? (
         <svg
           class='pump-diagram'
@@ -545,7 +624,17 @@ export function HeatPumpInstrument({
               ['condenser', 2, 3],
             ] as const
           ).map(([of, from, to]) => (
-            <g key={of} class='pump-way' data-part={of} {...point(of)}>
+            <g
+              key={of}
+              class='pump-way'
+              data-part={of}
+              style={
+                of === 'evaporator' || of === 'condenser'
+                  ? { '--way': pressureColour(reading[of].pressure) }
+                  : undefined
+              }
+              {...point(of)}
+            >
               <line {...way(from, to)} />
               <line class='pump-reach' {...way(from, to)} />
             </g>

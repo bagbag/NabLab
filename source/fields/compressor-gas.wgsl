@@ -18,7 +18,7 @@ struct Particle {
   place: u32,
   carries: u32,
 }
-struct Push { a: vec2f, dense: f32, own: f32, }
+struct Push { a: vec2f, dense: f32, own: f32, drag: vec2f, } // drag: how much faster those round it go
 /** Where the metal is at a turn, and how fast it comes. */
 struct Metal { touch: f32, spin: f32, crown: f32, comes: f32, middle: vec2f, drifts: vec2f, }
 struct Machine {
@@ -30,7 +30,8 @@ struct Machine {
 struct Grain { at: vec2f, way: vec2f, size: f32, kind: f32, celsius: f32, seen: f32, }
 struct Room {
   drop: vec2f, held: f32, squeezed: f32, // the one to follow, if it is in here
-  place: f32, inlet: f32, outlet: f32, pressing: f32,
+  place: f32, inlet: f32, outlet: f32, turn: f32, // where the metal stood then
+  ways: array<f32, PLACES>, // how far the gas in each place is squeezed; a turbo's from POCKET on by rings from its hub out
   told: array<vec4f, TOLD>, // those that have left: their number and place
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
@@ -56,17 +57,17 @@ const LEFT = 100u;
 const ROLLING = 0u;
 const PISTON = 1u;
 const SCROLL = 2u;
-// What is summed up over all particles, by place: how many, how dense, and how many of them count for that.
-const COUNT = 0u;
-const DENSE = 5u;
-const MANY = 10u;
+// What is summed up over all particles, by place: how dense, and how many count for that.
+const DENSE = 0u;
+const MANY = 5u;
 // The nearest to the warm coil, twice; how full the pipe is there; then how dense both pipes are.
-const FIRST = 15u;
-const TAIL = 17u;
-const ENDS = 19u;
-const PRESSES = 23u;
-const HANDED = 25u;
-const MISSED = 26u;
+const FIRST = 10u;
+const TAIL = 12u;
+const ENDS = 14u;
+const HANDED = 18u;
+const MISSED = 19u;
+// For each of the PLACES how far its gas is squeezed, then how many there are.
+const WAYS = 20u;
 const UNIT = 65536.0;
 
 fn round_of(angle: f32) -> f32 { return select(angle, angle + FULL, angle < 0.0); }
@@ -82,14 +83,17 @@ fn stop(b: ptr<function, Body>, n: vec2f, comes: f32) { (*b).v += max(0.0, comes
 /** What the walls hide of a particle's surroundings, their push, and the nearest one. */
 struct Felt { reach: f32, hidden: f32, push: vec2f, wall: f32, way: vec2f, gap: f32, }
 /** Metal at this distance, which pushes along n. */
-fn feel(f: ptr<function, Felt>, distance: f32, n: vec2f) {
+fn feel(f: ptr<function, Felt>, distance: f32, n: vec2f) { feel_part(f, distance, n, 1.0); }
+/** Metal of which only a part is there, beside an opening. */
+fn feel_part(f: ptr<function, Felt>, distance: f32, n: vec2f, solid: f32) {
   let h = (*f).reach;
   if (distance >= h) { return; }
   let k = max(0.0, distance) / h * FINE;
   let i = u32(k);
   let part = k - f32(i);
-  (*f).hidden += mix(BEHIND_WALL[i], BEHIND_WALL[i + 1u], part);
-  (*f).push += mix(WALL_PUSH[i], WALL_PUSH[i + 1u], part) / h * n;
+  (*f).hidden += solid * mix(BEHIND_WALL[i], BEHIND_WALL[i + 1u], part);
+  (*f).push += solid * mix(WALL_PUSH[i], WALL_PUSH[i + 1u], part) / h * n;
+  if (solid < 0.5) { return; }
   // No particle's middle comes near metal: between two walls they lie closer than they fill the gap.
   if (dot((*f).way, n) < -0.5) { (*f).gap = min((*f).gap, (*f).wall + distance); }
   if (distance < (*f).wall) { (*f).wall = distance; (*f).way = n; }
@@ -150,12 +154,6 @@ fn swing(open: f32, wants: bool) -> f32 { return clamp(open + select(-1.0, 1.0, 
 
 // ---------------------------------------------------------------- a rolling piston
 
-/** Room between the roller and the wall from where they touch to this angle on. */
-fn room_to(angle: f32) -> f32 {
-  let u = ARM * sin(angle);
-  return 0.5 * ((CHAMBER * CHAMBER - ROLLER * ROLLER) * angle - 0.5 * ARM * ARM * sin(2.0 * angle)
-    - u * sqrt(ROLLER * ROLLER - u * u) - ROLLER * ROLLER * asin(u / ROLLER));
-}
 fn lifted(m: Metal, round: f32) -> bool { return machine.outlet > 0.0 && round > m.touch; }
 fn keep_rolling(b: ptr<function, Body>, m: Metal) {
   if ((*b).place == SUCTION || (*b).place == PRESSED) {
@@ -260,6 +258,8 @@ fn crown_at(turn: f32) -> f32 {
   return CRANK + THROW * cos(angle) + sqrt(ROD * ROD - u * u);
 }
 fn in_port(down: f32) -> bool { return down > PORT.x && down < PORT.y; }
+/** How much of the head a particle feels there with a flap so far open: were it all or nothing, it would be kicked at each edge. */
+fn head_at(down: f32, open: f32) -> f32 { return 1.0 - open * smoothstep(-4.0, 4.0, min(down - PORT.x, PORT.y - down)); }
 /** The right-hand wall of the rooms behind the head. */
 fn wall_at(place: u32, y: f32) -> f32 { return max(PIPE_X + half_of(place), sqrt(max(0.0, CHAMBER * CHAMBER - y * y))); }
 fn keep_piston(b: ptr<function, Body>, m: Metal) {
@@ -339,7 +339,6 @@ fn feel_piston(f: ptr<function, Felt>, b: Body, m: Metal) {
   let out = vec2f(0.0, side);
   let right = vec2f(1.0, 0.0);
   if (b.place != BEHIND && down > ENDS_AT) { feel_pipe(f, b); return; }
-  let ported = in_port(down);
   if (b.place == BEHIND) {
     feel(f, x - m.crown, right);
     if (x > HEAD) {
@@ -348,10 +347,13 @@ fn feel_piston(f: ptr<function, Felt>, b: Body, m: Metal) {
     } else {
       feel(f, BORE - down, -out);
     }
-    if (!ported) {
-      feel(f, HEAD - x, -right);
-    } else if (select(machine.inlet, machine.outlet, side < 0.0) == 0.0) {
-      feel(f, select(HEAD, PLATE, side < 0.0) - x, -right);
+    if (side > 0.0) {
+      feel_part(f, HEAD - x, -right, head_at(down, machine.inlet));
+    } else if (in_port(down)) {
+      // The outlet's flap lies behind the port.
+      feel_part(f, PLATE - x, -right, 1.0 - machine.outlet);
+    } else {
+      feel_part(f, HEAD - x, -right, head_at(down, machine.outlet));
     }
     return;
   }
@@ -360,14 +362,16 @@ fn feel_piston(f: ptr<function, Felt>, b: Body, m: Metal) {
   if (x < PLATE && down < SHELF) {
     feel(f, down - PORT.x, out);
     feel(f, PORT.y - down, -out);
-    if (machine.inlet == 0.0) { feel(f, x - HEAD, right); }
+    if (b.place == SUCTION) { feel_part(f, x - HEAD, right, 1.0 - machine.inlet); }
   } else if (down > SHELF) {
     feel(f, x - PIPE_X + half_of(b.place), right);
     if (x < PLATE) { feel(f, down - SHELF, out); }
-  } else if (!ported || (b.place == PRESSED && machine.outlet == 0.0)) {
-    feel(f, x - PLATE, right);
-  } else if (b.place == SUCTION && machine.inlet == 0.0) {
-    feel(f, x - HEAD, right);
+  } else if (b.place == PRESSED) {
+    feel_part(f, x - PLATE, right, head_at(down, machine.outlet));
+  } else if (in_port(down)) {
+    feel_part(f, x - HEAD, right, 1.0 - machine.inlet);
+  } else {
+    feel_part(f, x - PLATE, right, head_at(down, 1.0));
   }
 }
 
@@ -406,11 +410,12 @@ fn lies(p: vec2f, m: Metal) -> Lies {
   let own = select(l.at, l.at + FULL, l.inner);
   let touch = m.touch + select(-0.25, 0.25, l.inner) * FULL;
   let number = floor((own - touch) / FULL);
-  let middle = touch + FULL * (number + 0.5);
+  // Both of a pair close and open at once: the inner one lies half a turn further out along the standing spiral.
+  let middle = touch + FULL * (number + select(0.5, 0.0, l.inner));
   let outside = l.at + 0.5 * FULL > SPIRAL.y || (!(l.low_there && l.high_there) && own > 0.5 * (SPIRAL.x + SPIRAL.y));
   if (!outside && (middle - 0.5 * FULL < SPIRAL.x || !l.low_there || !l.high_there)) {
     l.place = AHEAD;
-  } else if (outside || middle + 0.5 * FULL > SPIRAL.y) {
+  } else if (outside || middle + FULL > SPIRAL.y) {
     l.place = BEHIND;
   } else {
     l.place = POCKET + 2u * u32(number + 4.0) + u32(l.inner);
@@ -423,7 +428,8 @@ fn keep_scroll(b: ptr<function, Body>, m: Metal) {
       keep_in_pipe(b);
       return;
     }
-    if (keep_in_duct(b, -1.0) >= 0.0) { return; }
+    // Behind the plate the pipe's end is as wide as the port in it.
+    if (length((*b).at) < SCROLL_PORT || keep_in_duct(b, -1.0) >= 0.0) { return; }
     (*b).place = AHEAD;
   }
   var r = length((*b).at);
@@ -437,8 +443,7 @@ fn keep_scroll(b: ptr<function, Body>, m: Metal) {
   }
   let l = lies((*b).at, m);
   (*b).place = l.place;
-  let p = (*b).at;
-  if (r < SCROLL_PORT && p.x * DUCT.x - p.y * DUCT.y > 0.0 && abs(p.x * DUCT.y + p.y * DUCT.x) < DUCT_HALF - NEAR_METAL) {
+  if (length((*b).at) < SCROLL_PORT) {
     (*b).place = PRESSED;
     return;
   }
@@ -473,7 +478,7 @@ fn keep_scroll(b: ptr<function, Body>, m: Metal) {
 fn feel_scroll(f: ptr<function, Felt>, b: Body, m: Metal) {
   let r = max(length(b.at), 1e-6);
   if (b.place == PRESSED) {
-    if (b.at.y < -DUCT_OUT) { feel_pipe(f, b); } else { feel_duct(f, b.at, -1.0); }
+    if (b.at.y < -DUCT_OUT) { feel_pipe(f, b); } else if (r > SCROLL_PORT) { feel_duct(f, b.at, -1.0); }
     return;
   }
   if (r > WIDE) {
@@ -598,19 +603,29 @@ fn feel_metal(b: Body, m: Metal, reach: f32) -> Felt {
   }
   return f;
 }
-/** Whether there is metal between two places. */
-fn parted(a: u32, b: u32) -> bool {
-  if (a == b) { return false; }
-  let low = min(a, b);
-  let high = max(a, b);
+/** Whether there is metal between two. */
+fn parted(a: Particle, b: Particle) -> bool {
+  if (a.place == b.place) { return false; }
+  let low = min(a.place, b.place);
+  let high = max(a.place, b.place);
   switch frame.kind {
     // The roller or the vane, or the flap.
     case ROLLING: { return select(low != SUCTION, low != AHEAD || machine.outlet == 0.0, high == PRESSED); }
     case PISTON: {
-      if (low == SUCTION && high == BEHIND) { return machine.inlet == 0.0; }
-      return low != BEHIND || high != PRESSED || machine.outlet == 0.0;
+      if ((low == SUCTION && high == PRESSED) || select(machine.outlet, machine.inlet, low == SUCTION) == 0.0) { return true; }
+      // They meet through the port, not through the head beside it.
+      return !in_port(0.5 * abs(a.at.y + b.at.y));
     }
-    case SCROLL: { return !((low == SUCTION && high == BEHIND) || (low == AHEAD && high == PRESSED)); }
+    case SCROLL: {
+      if (low == AHEAD && high == PRESSED) {
+        // The plate lies between the spirals and the pipe behind them, all but its port. On the pipe's side what is in
+        // the port meets the pipe's gas, on the others the spirals': both at once would hold it back.
+        let p = select(b.at, a.at, a.place == AHEAD);
+        let over_duct = p.x * DUCT.x - p.y * DUCT.y > 0.0 && abs(p.x * DUCT.y + p.y * DUCT.x) < DUCT_HALF;
+        return over_duct || length(select(a.at, b.at, b.place == PRESSED)) > SCROLL_PORT;
+      }
+      return low != SUCTION || high != BEHIND;
+    }
     // The pipe that brings gas lies behind the machine.
     default: { return low == SUCTION; }
   }
@@ -621,15 +636,14 @@ fn parted(a: u32, b: u32) -> bool {
 /** Lets the flaps follow the pressure on their two sides. */
 fn flaps(dense: array<f32, 5>, turn: f32) {
   if (frame.kind == ROLLING) {
-    let ahead = CHAMBER_ROOM - room_to(FULL * turn) + OUT_EDGES.x * (CHAMBER + 0.5 * GROOVE) * GROOVE;
     // It lifts when the room's pressure is above the pipe's, and falls back when it is well below.
-    let wants = turn < 1.0 - OUT_EDGES.x / FULL && turn > 0.2 && summed(COUNT + AHEAD) / ahead > dense[PRESSED] * select(1.0, 0.88, machine.wants == 1u);
+    let wants = turn < 1.0 - OUT_EDGES.x / FULL && turn > 0.2 && dense[AHEAD] > dense[PRESSED] * select(1.0, 0.88, machine.wants == 1u);
     machine.wants = u32(wants);
     machine.outlet = swing(machine.outlet, wants);
     machine.inlet = 1.0;
   } else if (frame.kind == PISTON) {
     // Springs pull both shut, before gas goes back.
-    let draws = dense[BEHIND] < dense[SUCTION] * select(0.88, 0.94, machine.draws == 1u);
+    let draws = dense[BEHIND] < dense[SUCTION] * select(0.94, 0.97, machine.draws == 1u);
     let lifts = dense[BEHIND] > dense[PRESSED] * select(1.02, 0.85, machine.lifts == 1u);
     machine.draws = u32(draws);
     machine.lifts = u32(lifts);
@@ -683,7 +697,7 @@ fn gas_gate() {
   flaps(dense, turn);
   let_go();
   for (var k = 0u; k < FIRST; k++) { atomicStore(&tally[k], 0u); }
-  for (var k = TAIL; k < PRESSES; k++) { atomicStore(&tally[k], 0u); }
+  for (var k = TAIL; k < HANDED; k++) { atomicStore(&tally[k], 0u); }
 }
 
 fn bin(p: vec2f) -> vec2i { return clamp(vec2i(floor((p - CORNER) / SPAN)), vec2i(0), GRID - 1); }
@@ -740,6 +754,8 @@ fn gas_gather(@builtin(global_invocation_id) id: vec3u) {
   let thick = THICKNESS * machine.sound;
   var dense = 2.2281692 / (g.reach * g.reach);
   var a = vec2f(0.0);
+  var drag = vec2f(0.0);
+  var weight = 0.0;
   for (var k = i * NEAR; k < (i + 1u) * NEAR; k++) {
     let j = lists[k];
     if (j == NONE) { break; }
@@ -749,13 +765,15 @@ fn gas_gather(@builtin(global_invocation_id) id: vec3u) {
     if (d.x == 0.0) { d.x = select(0.01, -0.01, i < j); }
     let h = 0.5 * (g.reach + o.reach);
     let far = dot(d, d);
-    if (far >= h * h || o.place >= LEFT || parted(g.place, o.place)) { continue; }
+    if (far >= h * h || o.place >= LEFT || parted(g, o)) { continue; }
     let r = sqrt(far) + 1e-3;
     let q = r / h;
     let rest = 1.0 - q;
     let thrice = rest * rest * rest;
     let each = 1.0 / (h * h);
     dense += 2.2281692 * thrice * rest * (4.0 * q + 1.0) * each;
+    drag += rest * (o.v - g.v);
+    weight += rest;
     // Two at one spot are pushed as hard as at a quarter of their reach, where it is hardest: they would stay a pair.
     let steep = select(0.10546875, q * thrice, q > 0.25);
     a += 44.563384 * steep * each * (1.0 / g.dense + 1.0 / o.dense) * (firm - thick * dot(g.v - o.v, d) / r) / (h * r) * d;
@@ -763,7 +781,7 @@ fn gas_gather(@builtin(global_invocation_id) id: vec3u) {
   let f = feel_metal(Body(g.at, g.v, g.place, g.at.y), machine.now, g.reach);
   dense /= 1.0 - min(0.75, f.hidden);
   let own = dense * select(1.0, max(0.2, 1.0 - 2.0 * NEAR_METAL / f.gap), f.gap < 1e8);
-  pushes[i] = Push(a + 2.0 * firm * f.push, dense, own);
+  pushes[i] = Push(a + 2.0 * firm * f.push, dense, own, drag / max(weight, 1.0));
 }
 
 @compute @workgroup_size(64)
@@ -776,7 +794,7 @@ fn gas_move(@builtin(global_invocation_id) id: vec3u) {
   let push = pushes[i];
   // It comes to rest with the machine.
   let slows = 1.0 - select(1.5, 8.0, frame.turns == 0.0) * frame.dt;
-  var b = Body(g.at, (g.v + push.a * frame.dt) * slows, g.place, g.at.y);
+  var b = Body(g.at, (g.v + push.a * frame.dt + push.drag * min(0.5, CALMS * frame.dt)) * slows, g.place, g.at.y);
   if (frame.kind > SCROLL) { drive_turbo(&b, machine.then); }
   b.v *= min(1.0, machine.sound / max(length(b.v), 1e-6));
   b.at += b.v * frame.dt;
@@ -790,7 +808,6 @@ fn gas_move(@builtin(global_invocation_id) id: vec3u) {
   let where_ = min(4u, g.place);
   let dense = u32(min(4.0, g.dense) * UNIT);
   let piped = g.place == SUCTION || g.place == PRESSED;
-  atomicAdd(&tally[COUNT + where_], 1u);
   // Of a pipe only what is near the compressor.
   if (!piped || abs(g.at.y) < 130.0) {
     atomicAdd(&tally[DENSE + where_], dense);
@@ -815,11 +832,35 @@ fn gas_scale() {
   let ease = select(min(1.0, 2.0 * frame.seconds), 1.0, start);
   if (summed(ENDS + 2u) > 0.0) { machine.from_ = mix(machine.from_, log(summed(ENDS) / UNIT / summed(ENDS + 2u)), ease); }
   if (summed(ENDS + 3u) > 0.0) { machine.to_ = mix(machine.to_, log(summed(ENDS + 1u) / UNIT / summed(ENDS + 3u)), ease); }
-  if (summed(PRESSES + 1u) > 0.0) { room.pressing = clamp(summed(PRESSES) / UNIT / summed(PRESSES + 1u) - 1.0, 0.0, 1.0); }
   room.inlet = machine.inlet;
   room.outlet = machine.outlet;
   room.held = 0.0;
-  for (var k = PRESSES; k <= HANDED; k++) { atomicStore(&tally[k], 0u); }
+  atomicStore(&tally[HANDED], 0u);
+  for (var k = 0u; k < 2u * PLACES; k++) { atomicStore(&tally[WAYS + k], 0u); }
+}
+/** How dense it is about a particle, on a logarithmic scale: single ones shake, and what lies round them evens that out. */
+fn dense_about(i: u32) -> f32 {
+  let g = particles[i];
+  var sum = log(g.own);
+  var weight = 1.0;
+  for (var k = i * NEAR; k < (i + 1u) * NEAR; k++) {
+    let j = lists[k];
+    if (j == NONE) { break; }
+    let o = particles[j];
+    let d = o.at - g.at;
+    let part = 1.0 - dot(d, d) / (g.reach * g.reach);
+    if (part <= 0.0 || o.place >= LEFT || parted(g, o)) { continue; }
+    sum += part * part * log(o.own);
+    weight += part * part;
+  }
+  return sum / weight;
+}
+/** The place that a particle counts for in `ways`. */
+fn way_place(g: Particle) -> u32 {
+  if (frame.kind > SCROLL && g.place == BEHIND) {
+    return POCKET + u32(clamp((length(g.at) - HUB) / (HOUSING.y - HUB), 0.0, 0.999) * f32(PLACES - POCKET));
+  }
+  return min(g.place, PLACES - 1u);
 }
 fn stray(k: u32) -> f32 { return fract(sin(12.9898 * f32(k % 4099u)) * 43758.547); }
 /** Each tints the gas round it, and its first two parcels are streaks. */
@@ -835,14 +876,14 @@ fn gas_show(@builtin(global_invocation_id) id: vec3u) {
     let n = atomicAdd(&tally[HANDED], 1u);
     if (n < TOLD) { room.told[n] = vec4f(f32(i), g.at, 0.0); }
   } else {
-    g.squeezed += ((log(g.own) - machine.from_) / max(0.2, machine.to_ - machine.from_) - g.squeezed) * min(1.0, 12.0 * frame.seconds);
+    // Slower than this it would lag behind the metal.
+    g.squeezed += ((dense_about(i) - machine.from_) / max(0.2, machine.to_ - machine.from_) - g.squeezed) * min(1.0, 90.0 * frame.seconds);
     g.pace += (g.v - g.pace) * min(1.0, 20.0 * frame.seconds);
     particles[i].squeezed = g.squeezed;
     particles[i].pace = g.pace;
-  }
-  if (g.place == select(BEHIND, AHEAD, frame.kind == ROLLING)) {
-    atomicAdd(&tally[PRESSES], u32(clamp(1.0 + g.squeezed, 0.0, 4.0) * UNIT));
-    atomicAdd(&tally[PRESSES + 1u], 1u);
+    let place = way_place(g);
+    atomicAdd(&tally[WAYS + place], u32(clamp(1.0 + g.squeezed, 0.0, 4.0) * UNIT));
+    atomicAdd(&tally[WAYS + PLACES + place], 1u);
   }
   // On its way in it is as cool as it comes, however it surges; the coil takes it as warm as the model says.
   let warmed = select(clamp(g.squeezed, 0.0, 1.0), 0.0, g.place == SUCTION);
@@ -855,12 +896,21 @@ fn gas_show(@builtin(global_invocation_id) id: vec3u) {
     room.squeezed = warmed;
     room.place = f32(g.place);
   }
-  grains[i] = Grain(at, vec2f(0.0), min(18.0, 1.5 * apart), HAZE, celsius, warmed);
+  grains[i] = Grain(at, vec2f(0.0), min(18.0, 1.5 * apart), HAZE, celsius, g.squeezed);
   let trail = min(TRAIL, 1.6 * apart / max(1.0, length(g.pace)));
   let about = FULL * stray(3u * i);
   for (var n = 0u; n < min(2u, g.carries); n++) {
     let own = stray(3u * i + 1u + n);
     let off = select(0.0, 0.25 * apart, g.carries > 1u) * select(1.0, -1.0, n == 1u);
-    grains[frame.slots + 2u * i + n] = Grain(at + off * vec2f(cos(about), sin(about)), g.pace * trail, 0.5 + 0.6 * own, 0.0, celsius, 0.08 + 0.55 * own * own);
+    grains[frame.slots + 2u * i + n] = Grain(at + off * vec2f(cos(about), sin(about)), g.pace * trail, 0.5 + 0.6 * own, STREAK, celsius, 0.08 + 0.55 * own * own);
+  }
+}
+/** What the picture's rooms and the processor get to know of all of them. */
+@compute @workgroup_size(1)
+fn gas_rooms() {
+  room.turn = fract(frame.turn + f32(machine.step) * frame.turns);
+  for (var k = 0u; k < PLACES; k++) {
+    let many = summed(WAYS + PLACES + k);
+    if (many > 0.0) { room.ways[k] = summed(WAYS + k) / UNIT / many - 1.0; }
   }
 }

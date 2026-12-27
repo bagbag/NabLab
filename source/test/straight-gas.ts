@@ -1,5 +1,5 @@
 import type { CompressorGas, GasOrder } from '../runtime/compressor-gas';
-import { pipes } from '../runtime/compressor-metal';
+import { gasPlaces, pipes } from '../runtime/compressor-metal';
 
 /** Stands in for the gas on the graphics chip: what comes into the compressor leaves it in the same order, as fast as the machine asks. */
 export function straightGas(): CompressorGas {
@@ -33,7 +33,13 @@ export function straightGas(): CompressorGas {
       const told = left;
       left = [];
       const drop = { x: 0, y: 0, squeezed: 0.5, place: 1 };
-      return { ago: 0, left: told, drop: queue.some(({ slot }) => slot === marked) ? drop : undefined };
+      return {
+        ago: 0,
+        left: told,
+        turn: 0,
+        ways: Array<number>(gasPlaces.all).fill(0.5),
+        drop: queue.some(({ slot }) => slot === marked) ? drop : undefined,
+      };
     },
     inspect() {
       throw Error('It has no buffers');

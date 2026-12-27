@@ -203,15 +203,32 @@ export const heatColours: readonly (readonly [celsius: number, red: number, gree
     [110, 196, 36, 56],
     [260, 255, 64, 110],
   ];
-export function heatColour(celsius: number): string {
-  const k = heatColours.findIndex(([at]) => at > celsius);
+/** What a pressure in bar looks like in the Pressure view: brighter is higher, in hues that neither heat nor cold has. */
+export const pressureColours: typeof heatColours = [
+  [1, 14, 52, 70],
+  [2.5, 14, 86, 98],
+  [5, 24, 124, 116],
+  [9, 60, 176, 124],
+  [14, 138, 222, 118],
+  [22, 212, 246, 140],
+  [36, 252, 255, 214],
+];
+export const heatColour = (celsius: number) => colourAt(heatColours, celsius);
+export const pressureColour = (bar: number) => colourAt(pressureColours, bar);
+function colourAt(stops: typeof heatColours, value: number): string {
+  const k = stops.findIndex(([at]) => at > value);
   if (k <= 0) {
-    return `rgb(${heatColours.at(k)!.slice(1).join(' ')})`;
+    return `rgb(${stops.at(k)!.slice(1).join(' ')})`;
   }
-  const [low, high] = [heatColours[k - 1], heatColours[k]],
-    share = (celsius - low[0]) / (high[0] - low[0]);
+  const [low, high] = [stops[k - 1], stops[k]],
+    share = (value - low[0]) / (high[0] - low[0]);
   return `rgb(${[1, 2, 3].map((i) => Math.round(low[i] + share * (high[i] - low[i]))).join(' ')})`;
 }
+
+/** A share of the full room, or of the way from a turbo's hub outward, and the bar there. */
+export type IndicatorPoint = readonly [share: number, bar: number];
+/** Pressure over room in the compressor, as its gas has gone through it in the last turns, and where it is now. */
+export type PumpIndicator = Readonly<{ line: readonly IndicatorPoint[]; now: readonly IndicatorPoint[] }>;
 
 export const pumpParts = ['valve', 'evaporator', 'compressor', 'condenser'] as const;
 /** The four parts in the order a drop passes them, from the valve on. */
@@ -245,6 +262,7 @@ export type PumpState = Readonly<{
   mistake: PumpMistake | undefined;
   /** The drop to follow. */
   drop: Readonly<{ x: number; y: number; part: PumpPart; enthalpy: number; pressure: number }>;
+  indicator: PumpIndicator;
 }>;
 
 /** What lies in the pipe behind the valve: what came through, or what stands in the coil's end once nothing comes. */

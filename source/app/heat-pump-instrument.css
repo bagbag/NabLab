@@ -404,16 +404,32 @@
   --way: #d5dfe6;
 }
 
-.main-explorer .pump-way[data-part='evaporator'] {
-  --way: #4fa0ee;
-}
-
 .main-explorer .pump-way[data-part='compressor'] {
   --way: #ffd35c;
 }
 
-.main-explorer .pump-way[data-part='condenser'] {
-  --way: #f58a48;
+.main-explorer .pump-indicator line {
+  stroke-width: 2;
+  opacity: 0.75;
+}
+
+.main-explorer .pump-indicator polyline {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 3.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.main-explorer .pump-indicator .pump-ideal {
+  stroke: #a9bac5;
+  stroke-width: 2;
+  stroke-dasharray: 4 6;
+}
+
+.main-explorer .pump-indicator circle {
+  stroke: #fff;
+  stroke-width: 2.5;
 }
 
 .main-explorer .pump-dot {

@@ -25,8 +25,8 @@ const chamber = at.scale * at.chamber,
   roller = at.scale * at.piston,
   arm = chamber - roller;
 
-/** Where a particle is: in the pipe it came by, in a room of the compressor or in the pipe it leaves by. From `pocket` on each of a scroll's pockets counts for itself. */
-export const gasPlaces = { suction: 0, behind: 1, ahead: 2, pressed: 3, pocket: 4 } as const;
+/** Where a particle is: in the pipe it came by, in a room of the compressor or in the pipe it leaves by. From `pocket` on each of a scroll's pockets counts for itself; `all` are how many there can be. */
+export const gasPlaces = { suction: 0, behind: 1, ahead: 2, pressed: 3, pocket: 4, all: 20 } as const;
 const { suction, behind, ahead, pressed, pocket } = gasPlaces;
 
 /** Whether a place lies in one of the pipes, past the compressor. */
@@ -90,14 +90,15 @@ function liesIn(x: number, y: number, turn: number) {
     own = inner ? winds + full : winds,
     touch = -full * turn + (inner ? 0.5 : -0.5) * Math.PI,
     number = Math.floor((own - touch) / full),
-    middle = touch + full * (number + 0.5),
+    // Both of a pair close and open at once: the inner one lies half a turn further out along the standing spiral.
+    middle = touch + full * (number + (inner ? 0 : 0.5)),
     outside = winds + Math.PI > last || (!(lowThere && highThere) && own > (first + last) / 2);
   return {
     free: !(lowThere && out < low + near) && !(highThere && out > high - near),
     place:
       !outside && (middle - Math.PI < first || !lowThere || !highThere)
         ? ahead
-        : outside || middle + Math.PI > last
+        : outside || middle + full > last
           ? behind
           : pocket + 2 * (number + 4) + +inner,
   };
@@ -172,6 +173,66 @@ const kinds: Readonly<Record<CompressorKind, CompressorRooms>> = {
   },
 };
 export const roomsOf = (kind: CompressorKind) => kinds[kind];
+/** Square units between the roller and the wall from where they touch to this angle on. */
+function roomTo(angle: number) {
+  const across = arm * Math.sin(angle);
+  return (
+    ((chamber ** 2 - roller ** 2) * angle -
+      0.5 * arm ** 2 * Math.sin(2 * angle) -
+      across * Math.sqrt(roller ** 2 - across ** 2) -
+      roller ** 2 * Math.asin(across / roller)) /
+    2
+  );
+}
+export type WorkingRoom = Readonly<{
+  /** The places whose gas is in it. */
+  places: readonly number[];
+  /** What is left of its room, 1 when it closes. */
+  room: number;
+  /** Drawn turns since it began to take gas in, or a scroll's since it closed. */
+  since: number;
+}>;
+/** The rooms that take gas in and squeeze it, as the metal stands. A turbo has none. */
+export function workingRooms(kind: CompressorKind, turn: number): readonly WorkingRoom[] {
+  switch (kind) {
+    case 'rolling': {
+      const room = roomTo(full * turn) / chamberRoom;
+      return [
+        { places: [behind], room, since: turn },
+        { places: [ahead], room: 1 - room, since: 1 + turn },
+      ];
+    }
+    case 'piston':
+      return [
+        {
+          places: [behind],
+          room: (cylinder.head - crownAt(turn)) / (cylinder.head - crownAt(0.5)),
+          since: turn,
+        },
+      ];
+    case 'scroll': {
+      // By how far along the spirals the middle of a pair of pockets lies.
+      const { first, last } = spirals,
+        closes = last - full,
+        opens = first + Math.PI,
+        rooms: WorkingRoom[] = [];
+      for (let number = 4; number > -4; number--) {
+        const middle = full * (number + 0.25 - turn);
+        if (middle <= closes && middle > opens - full) {
+          const place = pocket + 2 * (number + 4);
+          rooms.push({
+            places: middle > opens ? [place, place + 1] : [ahead],
+            room: (middle + Math.PI) / (closes + Math.PI),
+            since: (closes - middle) / full,
+          });
+        }
+      }
+      return rooms;
+    }
+    case 'turbo':
+      return [];
+  }
+}
 /** Where gas can be there; undefined in metal. */
 export function placeAt(kind: CompressorKind, x: number, y: number, turn: number) {
   const { wall, inside } = kinds[kind],
@@ -203,7 +264,6 @@ const numbers: Readonly<Record<string, number | readonly number[]>> = {
   CHAMBER: chamber,
   ROLLER: roller,
   ARM: arm,
-  CHAMBER_ROOM: chamberRoom,
   VANE: vane,
   FITS: fits,
   IN_EDGES: edges(pipes.halfLow),

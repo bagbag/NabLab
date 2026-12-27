@@ -59,7 +59,7 @@ async function readAll(from: GPUBuffer) {
 }
 
 test.each(compressorKinds)(
-  'gas goes through a %s compressor: none is lost or in the metal, and it is as dense as the model says',
+  'gas goes through a %s compressor: none is lost or in the metal, and it is squeezed as the model says',
   async (compressor) => {
     context = await createWebGpuContext();
     gas = await createCompressorGas(context);
@@ -124,7 +124,7 @@ test.each(compressorKinds)(
           !nearRoom(x, y),
       );
     expect(hit).toEqual([]);
-    expect(new Uint32Array(await readAll(gas.inspect().tally))[26]).toBe(0);
+    expect(new Uint32Array(await readAll(gas.inspect().tally))[19]).toBe(0);
     const close =
         (reading.suctionDensity * slowed * heatPumpMachine.stroke) / (parcelMass * roomsOf(compressor).room),
       denser = reading.discharge.density / reading.suctionDensity,
@@ -139,6 +139,21 @@ test.each(compressorKinds)(
     expect(cold).toBeLessThan(1.25);
     expect(hot).toBeGreaterThan(0.8);
     expect(hot).toBeLessThan(1.25);
+    // The turbo has no room that closes.
+    if (compressor !== 'turbo') {
+      const { pressure: low } = reading.evaporator,
+        power = Math.log(reading.condenser.pressure / low) / Math.log(denser),
+        // Closed, and squeezed far enough to tell it from the gas that comes in.
+        closed = flow
+          .indicator()
+          .line.filter(([room, bar]) => room > (compressor === 'scroll' ? 0.7 : 0.5) && bar > 1.1 * low);
+      expect(closed.length).toBeGreaterThan(3);
+      for (const [room, bar] of closed) {
+        const off = bar / (low * room ** -power);
+        expect(off).toBeGreaterThan(0.75);
+        expect(off).toBeLessThan(1.25);
+      }
+    }
   },
   60_000,
 );

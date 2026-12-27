@@ -1556,12 +1556,26 @@ value. There is no registry, plugin or general framework.
     keeps its place in the buffer, and only the flow knows its parcels: one that has left coasts on at the
     pipe's pace until the flow has taken it over, so none is lost, doubled or swapped
     (`source/test/browser/compressor-gas.test.ts` checks that, that none is in the metal, and both pipes'
-    density against the model). While a scene opens the gas finds its places in a closed loop.
+    density and the closed room's pressure against the model). The cold coil's gas hurries when the drawn
+    compressor has got less than the model's drew. While a scene opens the gas finds its places in a closed
+    loop.
+  - In the Pressure view propane is coloured by pressure (`pressureColours`), in the compressor by each
+    particle's own: its density against both pipes', between their two pressures. A closed room follows the
+    model's curve within about 10%, the piston's cylinder up to 13% below it, as it fills a little less. That
+    is measured from the drawn pipes, whose own density is the scale's two ends: the rolling piston's suction
+    pipe is about a fifth denser than the model's, since its chamber fills at a lower pressure than the pipe
+    has. While the outlet is open the gas goes above the warm coil's pressure, by up to 40% with the starting
+    values and to more than twice it in the rolling piston with a radiator: more than in a real machine, since
+    it is drawn so much slower. The indicator diagram beside it is pressure over room, read from the same
+    particles, and dashed the model's curve; for the turbo wheel, which closes no room, it is pressure from
+    the hub outward. The drawn scroll's pockets shrink to 0.69 of their room before they open to the middle,
+    the model's to 0.45: the rest of the squeezing happens there.
   - Gas is drawn alike everywhere: one colour by temperature and density (`gas_of`), and the same grains. In
     the compressor they lie under the metal, whose pass runs a second time over them. There and in its pipes
     each particle tints the gas round it, as warm as its own density makes it between the two pipes'
-    temperatures. A drawn turn stands for 80 real ones, for the pipes at the compressor as well: gas is about
-    12 times slower in them than in the coils and changes its pace inside the coils' ends.
+    temperatures, and behind them each room has the mean of its own. A drawn turn stands for 80 real ones, for
+    the pipes at the compressor as well: gas is about 12 times slower in them than in the coils and changes
+    its pace inside the coils' ends.
   - Four compressors (`compressor`, 0 to 3): a rolling piston, a piston whose dead space costs it gas as the
     pressures move apart, a scroll with a fixed built-in ratio that loses work on either side of it, and a
     turbo wheel that stalls when the pressure gets too high for its speed. The wheel is scaled from a propane

@@ -1,6 +1,6 @@
 import { roomGas } from '../model/compressor-rooms';
 import { heatPumpMachine, type HeatPumpReading } from '../model/heat-pump';
-import { cutaway, type PumpPart } from '../model/heat-pump-scene';
+import { cutaway, type IndicatorPoint, type PumpIndicator, type PumpPart } from '../model/heat-pump-scene';
 import {
   evenGas,
   mostCarried,
@@ -9,7 +9,7 @@ import {
   type GasNews,
   type GasOrder,
 } from './compressor-gas';
-import { pipes as rooms, roomsOf } from './compressor-metal';
+import { gasPlaces, pipes as rooms, roomsOf, workingRooms } from './compressor-metal';
 
 /**
  * The propane as parcels of equal mass that go round the loop. The model's cells own mass and heat: a parcel moves with
@@ -22,7 +22,10 @@ const between = 9000;
 const roomOfOne = 40;
 /** Units inside each coil's end on which the gas changes its pace, and along which the coil's own gas makes room for it. */
 const easing = 97,
-  gives = 340;
+  gives = 340,
+  /** So many parcels the cold coil's gas makes up for at most. */
+  mostLag = 30;
+const traceSteps = 60;
 const parcels = Math.round(heatPumpMachine.mostCharge / parcelMass) + between;
 /** The compressor is drawn far slower than it turns, and its gas with it: its streaks show a longer time than the pipes'. */
 const roomTrail = 0.09;
@@ -129,6 +132,7 @@ export type PumpFlow = Readonly<{
   inCompressor: () => number;
   fans: () => number;
   drop: () => PumpDrop;
+  indicator: () => PumpIndicator;
   /** Parcels by what they are, for whoever checks them against the model. */
   census: () => Readonly<{ liquid: number[]; gas: number[]; bubbles: number; drops: number }>;
   /** From now on the graphics chip moves the gas in the compressor. Until then as much leaves it as comes, at once. */
@@ -190,10 +194,15 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
     chip: CompressorGas | undefined,
     empty: number[] = [],
     aboard = 0,
+    /** Parcels that the compressor has drawn in the model and that have not come into the drawn one yet. */
+    lags = 0,
     /** Which of them has the one to follow. */
     marked = -1,
     oldest = 0,
     bundle = 1;
+  /** Pressure over room by `traceSteps` places of a turn, and at the moment that was read last. */
+  let trace: (IndicatorPoint | undefined)[] = [],
+    traced: readonly IndicatorPoint[] = [];
   let time = 0,
     turns = 0.3,
     count = 0,
@@ -259,6 +268,8 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
     empty = [];
     aboard = 0;
     marked = -1;
+    trace = [];
+    traced = [];
     ask(now, speed);
     const all = evenGas(fitted, order);
     let last = parcels;
@@ -325,9 +336,30 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
         }
       }
       inPress = news.drop ?? inPress;
+      indicate(now, news);
       order = { ...order, marked };
     }
     chip?.run(order, seconds);
+    lags = Math.max(-mostLag, Math.min(mostLag, lags + order.leaves * seconds));
+  }
+  function indicate(now: HeatPumpReading, { turn, ways }: GasNews) {
+    const { low, high } = roomGas(now),
+      bar = (way: number) => low * (high / low) ** way;
+    if (fitted === 'turbo') {
+      const rings = Array.from(ways).slice(gasPlaces.pocket);
+      trace = rings.map((way, k) => [(k + 0.5) / rings.length, bar(way)]);
+      return;
+    }
+    traced = workingRooms(fitted, turn).map(({ places, room, since }) => {
+      const k = Math.floor(since * traceSteps),
+        now = bar(places.reduce((sum, place) => sum + ways[place], 0) / places.length),
+        before = trace[k]?.[1] ?? now;
+      return (trace[k] = [room, before + 0.5 * (now - before)]);
+    });
+    // Once it stands, its last turn tells nothing of the gas any more.
+    if (!order.rate) {
+      trace = [];
+    }
   }
   /** What is known of the one to follow while it is in the compressor. */
   let inPress: GasNews['drop'];
@@ -347,6 +379,7 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
     const them = waiting.splice(0, mostCarried);
     carried[slot].push(...them);
     aboard += them.length;
+    lags -= them.length;
     if (them.includes(0)) {
       marked = slot;
       inPress = undefined;
@@ -626,15 +659,19 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
       }
       // A parcel more or less is only their coarseness.
       const lack = short.map((mass) => Math.sign(mass) * Math.max(0, Math.abs(mass) - 1.5 * parcelMass));
-      const of = (flow: readonly number[], mass: readonly number[]) =>
+      const of = (flow: readonly number[], mass: readonly number[], late: number) =>
         mass.map((kilograms, k) => {
           const least = Math.max(kilograms, 0.7 * parcelMass),
             whole = Math.max(stock.liquid[k] + stock.gas[k], parcelMass);
           return [0, 1].map((n) =>
-            Math.max(-45, Math.min(45, flow[k + n] / least - (2.5 * lack[k + n]) / whole)),
+            Math.max(-45, Math.min(45, flow[k + n] / least - (2.5 * (lack[k + n] + late)) / whole)),
           );
         });
-      return [of(stock.liquidFlow, stock.liquid), of(stock.gasFlow, stock.gas)];
+      return [
+        of(stock.liquidFlow, stock.liquid, 0),
+        // The cold coil's gas hurries on when the compressor has got less than it draws.
+        of(stock.gasFlow, stock.gas, which * lags * parcelMass),
+      ];
     });
     first = (first + 977) % parcels;
     const bubbles: number[] = [],
@@ -1076,6 +1113,7 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
     inCompressor: () => parcelMass * (aboard + waiting.length),
     fans: () => (0.8 * time) % 1,
     drop: () => shown,
+    indicator: () => ({ line: trace.filter((point) => point !== undefined), now: traced }),
     census: () => ({
       liquid: [...counted[0]].map((many) => many * parcelMass),
       gas: [...counted[1]].map((many) => many * parcelMass),
