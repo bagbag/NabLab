@@ -1,4 +1,4 @@
-import { cityKinds, cityView } from '../model/city-block';
+import { cityKinds } from '../model/city-block';
 import { frontOf, type MicrophonePlace, type Room } from '../model/microphone';
 import type { CityPicture } from './city-grid';
 import type { GridAdapter } from './grid-webgpu';
@@ -83,9 +83,13 @@ export function createCityRoom(context: WebGpuContext) {
     room: Room | undefined,
     asked = -Infinity,
     pending = false;
-  return (grid: GridAdapter, { block, buildings }: CityPicture, place: MicrophonePlace | undefined) => {
+  return (
+    grid: GridAdapter,
+    { block, buildings, street, width }: CityPicture,
+    place: MicrophonePlace | undefined,
+  ) => {
     const { since } = grid,
-      x = place && place.x + cityView.width / 2,
+      x = place && place.x + width / 2,
       house =
         place &&
         place.away < 5 &&
@@ -98,8 +102,9 @@ export function createCityRoom(context: WebGpuContext) {
     if (of?.key !== key || of.block !== block || since < asked) {
       const from = Math.max(house.left, Math.min(house.right - wide, x! - wide / 2)),
         to = Math.min(house.right, from + wide),
-        low = Math.max(0, Math.min(house.height - tall, place.y - tall / 2)),
-        high = Math.min(house.height, low + tall),
+        // The pieces are counted from the rock, the soil under the street.
+        low = street + Math.max(0, Math.min(house.height - tall, place.y - tall / 2)),
+        high = Math.min(street + house.height, low + tall),
         pieces: number[] = [];
       for (let i = 0; i < block.gas; i++) {
         if (

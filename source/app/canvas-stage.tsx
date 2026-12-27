@@ -709,7 +709,9 @@ export function CanvasStage({
       currentTool,
       replacementPending,
       surfaceView?.camera,
-      surfaceView?.raster,
+      // Not what the panels cover: a gesture keeps the view it began with, and a bar that grows by a pixel must not end it.
+      surfaceView?.raster.cssWidth,
+      surfaceView?.raster.cssHeight,
     ]);
   const spatialContextKey = contextKeyFor(activeWorkspace.selection);
   const latestSpatialContext = useRef(spatialContextKey);

@@ -1102,9 +1102,11 @@ value. There is no registry, plugin or general framework.
     - Panes, tiles and walls sound when the pressure before them passes a step of damage, read every 0.1 s for
       each room's width of wall, after the way to the listener at the scene's speed of sound and never before
       the bang. This way is straight, also through houses. What breaks and lands is the falling city's sound
-      (`model/rubble-sound.ts`); how much of it a wall gives is chosen. A gauge in a house, or none, hears
-      nothing. Many clicks in a row make each bang softer, and the damage of all of them shares one sound for
-      each quarter second. Test: `source/test/district-sound.test.ts`.
+      (`model/rubble-sound.ts`); how much of it a wall gives is chosen. A gauge in a house hears what reaches
+      the nearest side of it (`outsideOf`), through the walls and shut windows of a room
+      ([microphone](#microphone)); without a gauge nothing is heard. Many clicks in a row make each bang
+      softer, and the damage of all of them shares one sound for each quarter second. Test:
+      `source/test/district-sound.test.ts`.
   - Tests: `gas-district.test.ts`: the street against the square and the hall for two charges, the kept
     pressure at two frame rates, and the gauges. `gas-blast-wave.test.ts`: the Mach stem, the front's radius
     against the point explosion solution, and charges set off through each other.
@@ -1313,8 +1315,7 @@ value. There is no registry, plugin or general framework.
     drawn over it (`night` in `fields/field-city.wgsl`). It keeps the first street's distances round the ball
     and the sling, 88 m further right. `streetWidth` is what the solver, the air, the dust and the picture
     take their size from; a metre is as long in the picture as in the other streets. A drag there moves the
-    view, so nothing is cut by a swipe, and a click under the street sets the charge off on it. It has no
-    microphone.
+    view, so nothing is cut by a swipe, and a click under the street sets the charge off on it.
   - In the whole city houses sleep (`sleeps` in `fields/city.wgsl`): their joints and pieces are left out of
     every step and of the search for neighbours, and they keep their places and forces. They are still drawn
     and counted.
@@ -1494,13 +1495,15 @@ value. There is no registry, plugin or general framework.
     without shape. One that would come late is left out. Slow motion spreads the hits out and keeps their
     tone.
   - In front of the whole city one stands before the middle of the picture (`beforePicture`), so what falls in
-    the middle is heard there; zooming in brings nobody nearer.
-  - A microphone in `city-collapse` can be dragged (`model/microphone.ts`); where it starts, the street sounds
-    as without one. Under the street's line it stands in front, 8 m off at the line and 250 m at the lowest.
-    Each quarter of the street is then heard from its own distance: later, softer (half of the difference in
-    decibels, and nearer than 115 m a third for what falls, so a loudspeaker can play both ends) and, by the
-    air's loss, duller. Only what starts after a drag is heard from the new place; what already sounds runs
-    on.
+    the middle is heard there; zooming in brings nobody nearer. That holds until the microphone is dragged.
+  - A microphone in each of the four city scenes can be dragged (`model/microphone.ts`); where it starts, the
+    street sounds as without one. Under the street's line it stands in front, 8 m off at the line and 250 m at
+    the lowest, spread over the ground that the picture has below it: 1.7 m, on soil down into the rock, and
+    as much of the picture for the long street. The ground's rumble gets softer with distance too, but no
+    later. Each quarter of the street is then heard from its own distance: later, softer (half of the
+    difference in decibels, and nearer than 115 m a third for what falls, so a loudspeaker can play both ends)
+    and, by the air's loss, duller. Only what starts after a drag is heard from the new place; what already
+    sounds runs on.
   - Over a building it hangs in a room there. `runtime/city-room.ts` reads back which pieces of the front
     round it, 5 × 3.5 m, are still within a metre of their place in it (one that only leans keeps its panes,
     and is left behind from 2 to 4 m on), and `app/scene-ear.ts` sends all sound through what is left: panes,
@@ -1510,7 +1513,8 @@ value. There is no registry, plugin or general framework.
     116, 114). Of the loss by which the room is quieter, half the decibels are heard, or nearly nothing would
     be. Brick counts as concrete. Left out: what comes through the building's own frame, other storeys and
     neighbours that stand between. Tests: `source/test/microphone.test.ts` (losses, room and places),
-    `source/test/browser/main-city-sound.test.ts` (dragged while it is heard, a pane that breaks) and
+    `source/test/browser/main-city-sound.test.ts` (dragged while it is heard, a pane that breaks, houses of
+    other streets), `source/test/microphone-scenes.test.ts` (where it starts and how far it goes) and
     `source/test/browser/scene-sound.test.ts` (no click).
   - Scenes (`model/city-scenes.ts`): `city-collapse`, `city-big`, `city-ground`, `city-quake`. Tests:
     `source/test/city-street.test.ts` (every street's buildings stand apart, with room for the ball),
@@ -2245,8 +2249,11 @@ value. There is no registry, plugin or general framework.
     frame.
   - <a id="microphone"></a>One microphone (`microphoneAt` in `model/microphone.ts`, drawn by
     `app/scene-microphone.tsx`) can be dragged in the scenes that are heard from a place outdoors: both
-    thunders, Blast wave, Sonic boom and Falling city. `model/microphone-object.ts` says how far it goes in
-    each. Where it starts, a scene sounds as it did before there was one.
+    thunders, Blast wave, Sonic boom, Falling city, Big city, Ground that gives way and Earthquake under the
+    street. `model/microphone-object.ts` says how far it goes in each. Where it starts, a scene sounds as it
+    did before there was one. City from above has its gauge with the ear instead. Falling building has none:
+    one stands 115 m off there, far outside its 90 × 54 m of street, on the side from which the camera looks.
+    Earthquake town has none: what is heard there has no place of the listener.
     - Farther off a sound comes later, softer and duller by its own rule. Over a crest, a wall or a roof its
       way gets longer and it loses high tones (`model/crest.ts`, for land and houses alike). Blast wave
       started behind its wall with a sound as clear as without it; that stays, so only what is more in the way

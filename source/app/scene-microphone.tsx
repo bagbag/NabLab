@@ -22,7 +22,7 @@ export function SceneMicrophone({
   view: ViewTransform;
 }) {
   const { x, y } = viewWorldToCss(view, at),
-    away = city && (placeInCity(at, city.frame)?.away ?? cityListener);
+    away = city && (placeInCity(at, city)?.away ?? cityListener);
   return (
     <div
       class='scene-microphone'

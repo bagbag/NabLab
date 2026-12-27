@@ -24,14 +24,15 @@ export type DistrictLook = Readonly<{
 
 /** World units between two places before a wall: one room of `district_break` in fields/field-district.wgsl. */
 const room = 0.046;
+/** World units before a wall at which one outside it stands. */
+export const beforeWall = 0.0045;
 /** Places before the walls of houses given by their middle and half sizes. */
 export function districtWalls(houses: readonly (readonly number[])[]): readonly Place[] {
-  const before = 0.0045;
   return houses.flatMap(([x, y, wide, deep]) =>
     wide > 0
       ? [wide, deep].flatMap((half, k) => {
           const count = Math.max(1, Math.round((2 * half) / room)),
-            off = (k ? wide : deep) + before;
+            off = (k ? wide : deep) + beforeWall;
           return Array.from({ length: count }, (_, i) => ((2 * i + 1) / count - 1) * half).flatMap((along) =>
             [-off, off].map((out) => (k ? { x: x + out, y: y + along } : { x: x + along, y: y + out })),
           );

@@ -1,10 +1,10 @@
 /**
  * A microphone that is dragged through a street: where it stands, and what a room lets it hear. In front of the street it
- * stands on the ground before it, the lower in the picture the farther away. Over a building it hangs in the room there.
+ * stands on the ground before it, drawn below the street, the lower the farther away. Over a building it hangs in the room there.
  */
 import { manyEchoes } from './blast-sound';
-import { cityView, type CityKind } from './city-block';
-import type { FieldObjectDefinition } from './field-document';
+import { cityView, soilDepth, streetWidth, type CityKind } from './city-block';
+import type { FieldObjectDefinition, GridFieldObject } from './field-document';
 import { cityListener } from './rubble-sound';
 import { scalarObjectDefaults } from './scalar-document';
 import { draws, fft } from './sound-tools';
@@ -12,18 +12,27 @@ import { draws, fft } from './sound-tools';
 /** In metres: to the right of the middle of the street, up from it, and before it. */
 export type MicrophonePlace = Readonly<{ x: number; y: number; away: number }>;
 
-/** What a microphone in front can stand off, and the metres of ground this is spread over: as many as the panels leave clear. */
-const reach = [8, 250] as const,
-  strip = 1.7;
+/** What a microphone in front can stand off. */
+const reach = [8, 250] as const;
+/**
+ * A city's street as the microphone sees it: the metres of soil under it, and the metres of ground below it over which
+ * the places in front are spread, all that is drawn there, and as many in the picture for a longer street.
+ */
+function streetShape(params: Readonly<Record<string, number>>) {
+  const soil = params.ground ? soilDepth : 0;
+  return { soil, strip: ((cityView.ground + soil - 0.3) * streetWidth(params)) / cityView.width };
+}
 /** Metres in front of the street of one drawn so far above its line, or 0 for one in the picture. */
-const awayAt = (up: number) => (up < 0 ? reach[0] * (reach[1] / reach[0]) ** Math.min(1, -up / strip) : 0);
+const awayAt = (up: number, strip: number) =>
+  up < 0 ? reach[0] * (reach[1] / reach[0]) ** Math.min(1, -up / strip) : 0;
 /** How far under the street's line the one is drawn that hears it as it always was heard. */
-export const microphoneHome = (strip * Math.log(cityListener / reach[0])) / Math.log(reach[1] / reach[0]);
+export const microphoneHome = (strip: number) =>
+  (strip * Math.log(cityListener / reach[0])) / Math.log(reach[1] / reach[0]);
 
 /** Where it stands that is drawn `x` to the right and `up` of the street's middle, or nothing for the place where it starts. */
-export function microphonePlace(x: number, up: number): MicrophonePlace | undefined {
-  const away = awayAt(up);
-  return Math.abs(x) < 1 && Math.abs(up + microphoneHome) < 0.2
+export function microphonePlace(x: number, up: number, strip: number): MicrophonePlace | undefined {
+  const away = awayAt(up, strip);
+  return Math.abs(x) < 1 && Math.abs(up + microphoneHome(strip)) < 0.12 * strip
     ? undefined
     : // One in the street hangs a little before it, and in a room as far behind its front.
       { x, y: away ? 2 : Math.max(0, up), away: away || 4 };
@@ -92,13 +101,24 @@ export function dryRoom(rate: number): readonly Float32Array<ArrayBuffer>[] {
 }
 
 type Frame = Readonly<{ x: number; y: number; size: number }>;
-/** Metres up from the line of the street of a grid at `grid` that `y` of the world is. */
-const upAt = (y: number, grid: Frame) =>
-  ((grid.y - y) * cityView.width) / grid.size + cityView.height / 2 - cityView.ground;
+type CityGrid = Readonly<{ frame: Frame; grid: Pick<GridFieldObject['grid'], 'params'> }>;
+/** Metres up from the line 2 m over the bottom of a grid at `frame` that `y` of the world is: the street, or the rock under its soil. */
+const upAt = (y: number, frame: Frame) =>
+  ((frame.y - y) * cityView.width) / frame.size + cityView.height / 2 - cityView.ground;
+/** The y of the world that is so many metres over a city's street. */
+const worldAt = (up: number, { frame, grid: { params } }: CityGrid) =>
+  frame.y +
+  ((cityView.height / 2 - cityView.ground - streetShape(params).soil - up) * frame.size) / cityView.width;
 
-/** Where a microphone drawn in the world at `at` stands in the street of a grid there. */
-export const placeInCity = (at: Omit<Frame, 'size'>, grid: Frame) =>
-  microphonePlace(((at.x - grid.x) * cityView.width) / grid.size, upAt(at.y, grid));
+/** Where a microphone drawn in the world at `at` stands in the street of a city there. */
+export function placeInCity(at: Omit<Frame, 'size'>, { frame, grid: { params } }: CityGrid) {
+  const { soil, strip } = streetShape(params);
+  return microphonePlace(((at.x - frame.x) * cityView.width) / frame.size, upAt(at.y, frame) - soil, strip);
+}
+/** The y of the world at which a city's microphone starts, and the lowest it can be drawn at: the farthest place in front. */
+export const cityHome = (city: CityGrid) =>
+  worldAt(-microphoneHome(streetShape(city.grid.params).strip), city);
+export const cityFloor = (city: CityGrid) => worldAt(-streetShape(city.grid.params).strip, city);
 
 /** In front of a whole city one stands before the middle of the picture, from which zooming in takes nobody nearer. */
 export const beforePicture = (x: number, grid: Frame, width: number): MicrophonePlace => ({
@@ -106,10 +126,6 @@ export const beforePicture = (x: number, grid: Frame, width: number): Microphone
   y: 2,
   away: cityListener,
 });
-
-/** The lowest y of the world that a microphone in a city can be drawn at: the farthest place in front. */
-export const cityFloor = (grid: Frame): number =>
-  grid.y + ((strip + cityView.height / 2 - cityView.ground) * grid.size) / cityView.width;
 
 /** The microphone of a scene; what is heard at the place it starts from is what the scene sounded like without one. */
 export const microphoneAt = (x: number, y: number): FieldObjectDefinition => ({
@@ -125,7 +141,7 @@ export const microphoneAt = (x: number, y: number): FieldObjectDefinition => ({
 });
 
 /** A room of a small house with walls of brick and its windows shut, a seventh of its front. */
-const cottage: Room = { glass: 0.15, panel: 0, wall: 0.85, open: 0, room: 1 };
+export const cottage: Room = { glass: 0.15, panel: 0, wall: 0.85, open: 0, room: 1 };
 /** The room round a microphone at a place of the world, if it hangs in a house: the middle of its walls, half as wide and half as high. */
 export function houseRoom(
   at: Readonly<{ x: number; y: number }>,

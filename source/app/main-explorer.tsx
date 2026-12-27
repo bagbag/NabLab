@@ -342,7 +342,7 @@ function MainExplorer({
       computed(() => controller.committed.value?.time),
       computed(() => {
         const speed = controller.reachedSpeed.value;
-        return speed === null ? null : Math.round(speed);
+        return speed === null ? null : Number(speed.toPrecision(speed < 10 ? 1 : 2));
       }),
     ],
     [controller],
@@ -2061,6 +2061,7 @@ function MainExplorer({
           time={clock}
           fps={controller.fps}
           reachedSpeed={reachedSpeed}
+          slowedTo={controller.slowedTo}
           boost={{
             speed: controller.boost.value,
             press: () => controller.boostPress(),

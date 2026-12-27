@@ -174,6 +174,7 @@ function mount(
           time: signal(undefined),
           fps: signal(null),
           reachedSpeed: signal(null),
+          slowedTo: signal(null),
           boost: { speed: null, press() {}, release() {}, cancel() {} },
           busy: false,
           onIntent,

@@ -156,6 +156,7 @@ import { planMorph, type MorphShowing, type MorphStep } from '../model/scene-mor
 import { startEvent } from '../model/scene-play';
 import { copySceneCallout, decorKinds, type DecorKind } from '../model/scene-presentation';
 import { needsFlat, sceneTilt } from '../model/scene-relief';
+import { SlowMotion } from '../model/slow-motion';
 import type { FieldSymmetry } from '../model/symmetry';
 import { setMoon, tidalSystem } from '../model/tide';
 import { tiltEye, tiltedView, tiltPitchLimit, type TiltedCloud, type ViewTilt } from '../model/view-tilt';
@@ -967,6 +968,8 @@ export class MainController {
   readonly fps = signal<number | 'idle' | null>(null);
   /** Scene seconds taken per real second over the last 2 s, when clearly under Speed (any cause); null otherwise. */
   readonly reachedSpeed = signal<number | null>(null);
+  /** The Speed it is slowed to so that the picture stays smooth, else null. */
+  readonly slowedTo = signal<number | null>(null);
   readonly drawMs = signal<number | null>(null);
   readonly updateMs = signal<number | null>(null);
   /** Each update stage's mean over the same window; an update where a stage did not run counts 0 for it. */
@@ -1133,6 +1136,10 @@ export class MainController {
   private readonly commands = new FieldCommandQueue();
   /** Simulated time owed to the scene: playing adds each frame's share, Step adds 1/60 s, and an advance takes all of it. */
   private pendingSeconds = 0;
+  private readonly slowMotion = new SlowMotion();
+  /** When the last picture of a playing scene was, and until when the note about slow motion stays. */
+  private playedAt?: number;
+  private slowNoteUntil = 0;
   /** Scene seconds each advance took, stamped with the frame that took them; the window behind `reachedSpeed`. */
   private recentAdvances: { at: number; seconds: number }[] = [];
   private draining = false;
@@ -4188,11 +4195,14 @@ export class MainController {
         rate = this.speed * ((this.committed.value?.time ?? 0) < lead ? LEAD_FACTOR : 1);
       this.pendingSeconds = Math.min(
         MAX_SCENE_SECONDS_PER_FRAME,
-        MAX_FRAME_SECONDS * rate,
-        this.pendingSeconds + elapsed * rate,
+        this.slowMotion.covers(MAX_FRAME_SECONDS) * rate,
+        this.pendingSeconds + this.slowMotion.covers(elapsed) * rate,
       );
       this.reachedSpeed.value = this.measureReachedSpeed(now, this.speed);
+      this.noteSlowMotion(now);
     } else {
+      this.playedAt = undefined;
+      this.slowedTo.value = null;
       this.recentAdvances.length = 0;
       this.reachedSpeed.value = null;
     }
@@ -4204,6 +4214,16 @@ export class MainController {
       this.fps.value = 'idle';
     }
     return this.drain();
+  }
+  /** Said for at least a second, as nobody can read a flash. */
+  private noteSlowMotion(now: number) {
+    const { share } = this.slowMotion;
+    if (share < REACHED_SHOWN_BELOW) {
+      this.slowNoteUntil = now + 1000;
+      this.slowedTo.value = Number((this.speed * share).toPrecision(1));
+    } else if (now > this.slowNoteUntil) {
+      this.slowedTo.value = null;
+    }
   }
   /** Scene seconds taken per real second over the readout window, when that is clearly under Speed. */
   private measureReachedSpeed(now: number, speed: number): number | null {
@@ -4402,6 +4422,7 @@ export class MainController {
     const { document, workspace, revision } = replacement;
     this.acceptedGlide = undefined;
     this.keyboardInspectedObject.value = undefined;
+    this.slowMotion.reset();
     // A replacement recreates every grid at rest.
     this.haltedGrids.value = new Set();
     this.startedAgain.value = undefined;
@@ -4909,6 +4930,7 @@ export class MainController {
       if (this.pendingRestartTime && !held) {
         const mode = this.pendingRestartTime;
         this.pendingRestartTime = undefined;
+        this.slowMotion.reset();
         const result = await this.session.restartTime(mode);
         this.assertExecutionOpen();
         this.accept(result, this.document.value, this.acceptedWorkspace, this.acceptedWorkspaceRevision);
@@ -4924,7 +4946,12 @@ export class MainController {
       if (this.pendingSeconds > 0) {
         const seconds = this.pendingSeconds;
         this.pendingSeconds = 0;
-        this.recentAdvances.push({ at: this.lastFrame ?? 0, seconds });
+        const at = this.lastFrame ?? 0;
+        this.recentAdvances.push({ at, seconds });
+        if (this.playedAt !== undefined) {
+          this.slowMotion.picture((at - this.playedAt) / 1000);
+        }
+        this.playedAt = at;
         const launch = this.pendingLaunch;
         this.pendingLaunch = {};
         const result = await this.session.advance(seconds, undefined, {

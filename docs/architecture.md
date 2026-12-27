@@ -1280,13 +1280,16 @@ any of them lives. Particles and ribbons draw between their last two fixed steps
 (fx-ay9ht), one step behind, so they glide at any refresh rate and Speed. Speed is a number field from 0.1 to
 100 that reads "(reaching N×)" beside its value when the scene time taken per real second over the last 2 s is
 under 90% of it. A stall clears that window, so it reads as nothing, and the readout never shows below 10
-frames per second. Fast-forward is tap for burst, hold to boost (fx-2k31, fx-rr1zr): the B key boosts at
-press; a release before the hold threshold (0.4 s) continues as a 5 s burst, a release after it stops, and a
-press during a burst ends it at release. The boost sets Speed to 100 on the one Speed control, held by the
-controller and never in the workspace, so a saved scene or link never carries it. Threshold and burst duration
-are browser-kept app settings (`source/fast-forward.ts`, like `display.ts`), shown under Display on the Look
-tab. Blur ends a press still down and starts no burst, but a running burst runs out its time; dragging Speed
-ends the boost. Its button placement goes to the GUI revision round.
+frames per second. Where a frame takes longer than 1/30 s, scene time slows until it does not, down to a
+quarter of Speed (`model/slow-motion.ts`), with a note over the bar; a scene that gets no more frames by it,
+as in a browser that limits them itself, has its Speed back after about a second. Fast-forward is tap for
+burst, hold to boost (fx-2k31, fx-rr1zr): the B key boosts at press; a release before the hold threshold (0.4
+s) continues as a 5 s burst, a release after it stops, and a press during a burst ends it at release. The
+boost sets Speed to 100 on the one Speed control, held by the controller and never in the workspace, so a
+saved scene or link never carries it. Threshold and burst duration are browser-kept app settings
+(`source/fast-forward.ts`, like `display.ts`), shown under Display on the Look tab. Blur ends a press still
+down and starts no burst, but a running burst runs out its time; dragging Speed ends the boost. Its button
+placement goes to the GUI revision round.
 
 Catch-up is bounded, not reported: wall time per frame clamps at 0.1 s, so a stalled or hidden tab resumes
 without catching up (user, 2026-11-07; the playground rule outranks the earlier reporting rule). Disable

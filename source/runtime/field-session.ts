@@ -103,7 +103,7 @@ import { squareLattice, type Lattice } from '../model/lattice';
 import type { LoopProbe } from '../model/loop-probe';
 import { prepareLoopProbe, type LoopProbePlan } from '../model/loop-probe-plan';
 import { brakeTrack } from '../model/magnet-scenes';
-import { beforePicture, houseRoom, placeInCity } from '../model/microphone';
+import { beforePicture, cottage, houseRoom, placeInCity } from '../model/microphone';
 import { microphonePlaced } from '../model/microphone-object';
 import { quakeGround, townForces, townNeighbour, townSurface, type TownFelt } from '../model/quake-ground';
 import { createShaking, createTownListener, rumbleSounds } from '../model/quake-sound';
@@ -139,7 +139,7 @@ import type { BridgeCrossing } from './bridge-grid';
 import type { ChainReadout } from './chain-reaction';
 import type { CityPicture, CityStanding } from './city-grid';
 import { createCityRoom } from './city-room';
-import { createCityListener } from './city-sounds';
+import { cityRumble, createCityListener } from './city-sounds';
 import { createDirectionalCouplerReader, type DirectionalCouplerReading } from './directional-coupler-read';
 import {
   advanceEmitterHistory,
@@ -3653,7 +3653,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     const { since } = adapter,
       frames = framesOf(current),
       microphone = microphonePlaced(current.document.root),
-      place = microphone && placeInCity(microphone, frames.get(grid.id)!),
+      place = microphone && placeInCity(microphone, { ...grid, frame: frames.get(grid.id)! }),
       room = (cityRoom ??= createCityRoom(context!))(adapter, city, place),
       [fault] = city.faults,
       moves = fault && city.time < fault.start + cityQuake.rings,
@@ -3668,10 +3668,11 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       sounds: citySounds(
         city,
         since,
-        wholeCity(grid.grid.params) ? beforePicture(camera.x, grid.frame, city.width) : place,
+        // Not dragged, in a whole city one stands before the middle of the picture.
+        place ?? (wholeCity(grid.grid.params) ? beforePicture(camera.x, grid.frame, city.width) : undefined),
       ),
       ...(cityShakesSoil(grid.grid.params) && {
-        steady: rumbleSounds(cityShaking(since, shares)),
+        steady: cityRumble(cityShaking(since, shares), place),
       }),
       ...(room && { room }),
     };
@@ -4054,14 +4055,19 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               since,
               exact,
             ),
-            listener = gauges.find(({ id }) => id === districtListener);
+            listener = gauges.find(({ id }) => id === districtListener),
+            // In a house one hears, through its walls, what reaches the outside of them.
+            gauge =
+              listener?.push !== undefined
+                ? listener
+                : listener?.outside && { ...listener, ...listener.outside };
           district = {
             now: since,
             sounds: districtSounds({
               since,
               charges,
               sound: Math.sqrt((gasGamma * air.pressure) / air.density),
-              gauge: listener?.push === undefined ? undefined : { ...listener, at },
+              gauge: gauge && { ...gauge, at },
               walls: (wallGauges ??= createWallGauges(context!))(
                 air,
                 gridOutputs.gpu,
@@ -4069,6 +4075,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
                 charges.at(-1)?.at ?? -Infinity,
               ),
             }),
+            ...(listener?.outside && { room: cottage }),
           };
           peaks = {
             gauges,
@@ -5428,7 +5435,11 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     drawnLookPreview = preview;
     const started = performance.now(),
       drawErrors = await renderViews(preview);
-    return { views: takeSubmittedViews(), drawErrors, drawMs: performance.now() - started };
+    return {
+      views: takeSubmittedViews(),
+      drawErrors,
+      drawMs: performance.now() - started,
+    };
   }
   function idleControlKeys() {
     for (const key of controlsStale) {

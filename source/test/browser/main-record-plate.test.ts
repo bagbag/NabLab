@@ -49,8 +49,9 @@ async function steady(controller: MainController) {
   try {
     await frame(0);
     await button('Play').click();
-    for (let i = 1; i <= 15; i++) {
-      await frame(i * 62.5);
+    // Fast enough that the scene does not go into slow motion.
+    for (let i = 1; i <= 30; i++) {
+      await frame(i * 31.25);
     }
     await button('Pause').click();
   } finally {

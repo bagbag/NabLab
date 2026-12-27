@@ -2,7 +2,7 @@ import type { Look } from '../looks';
 import { cityView, streetWidth } from './city-block';
 import type { FieldObjectDefinition, GridFieldObject } from './field-document';
 import { defaultGridDefinition } from './grid-field';
-import { microphoneAt, microphoneHome } from './microphone';
+import { cityHome, microphoneAt } from './microphone';
 import { scalarObjectDefaults } from './scalar-document';
 import type { ScenePlay } from './scene-play';
 
@@ -91,7 +91,7 @@ export const citySceneCatalogue = [
     group: 'Buildings',
     description:
       'Sixteen invented buildings in one street, each built its own way: a chimney and silos, a cooling tower, thin flats, offices, old houses, a castle, and two high-rises over them all. All of it is computed, with the air between, but a house that nothing moves sleeps until a wave, a body or a neighbour reaches it.',
-    tryThis: 'Click at the foot of the tallest tower. Scroll to look closer.',
+    tryThis: 'Click at the foot of the tallest tower. Drag the microphone indoors.',
     play: {
       choices: [
         {
@@ -134,7 +134,7 @@ export const citySceneCatalogue = [
     group: 'Buildings',
     description:
       'Four invented houses, each on a foundation of its own in ten metres of soil on rock. The soil is grains that rub and stick a little, and nothing holds the houses but the ground under them.',
-    tryThis: 'Swipe: dig. Click in the ground: a charge.',
+    tryThis: 'Swipe to dig, click in the ground for a charge. Drag the microphone indoors.',
     play: {
       choices: [
         {
@@ -166,7 +166,7 @@ export const citySceneCatalogue = [
     group: 'Buildings',
     description:
       'A fault breaks through the rock along a line and leaves a step in it. Its waves run up through ten metres of soil into five invented houses: blue squeezes the rock, orange shears it. Rock, soil and houses are all computed. The waves are some twenty times slower than real ones, so that you can see which house they reach first, and time is slowed as well.',
-    tryThis: 'Click in the ground: an earthquake starts there.',
+    tryThis: 'Click in the ground for an earthquake. Drag the microphone indoors.',
     play: {
       sliders: [
         {
@@ -201,17 +201,15 @@ export function citySceneParts(id: CitySceneId): Readonly<{
 }> {
   const city = defaultGridDefinition('city'),
     params = { ...city.params, ...settings[id] },
-    width = streetWidth(params);
+    width = streetWidth(params),
+    frame = { x: 0.5, y: 0.5, size: 1, rotation: 0 };
   return {
-    others:
-      id === 'city-collapse'
-        ? [microphoneAt(0.5, 0.5 + (cityView.height / 2 - cityView.ground + microphoneHome) / cityView.width)]
-        : [],
+    others: [microphoneAt(0.5, cityHome({ frame, grid: { params } }))],
     grid: {
       ...scalarObjectDefaults(`${id}-grid`),
       name: 'City block',
       appearance: 'city-block',
-      frame: { x: 0.5, y: 0.5, size: 1, rotation: 0 },
+      frame,
       motion: { mode: 'still' },
       kind: 'grid',
       grid: {

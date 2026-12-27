@@ -79,7 +79,7 @@ function meanMetres(from: MicrophonePlace, { broken, landed, width }: Rubble) {
  * How much louder it is from so many metres than from the middle in front. Farther off, half of the difference in
  * decibels; nearer, a third of it, or all that lands would run into the limit of the loudspeaker.
  */
-const nearer = (metres: number) => (cityListener / metres) ** (metres > cityListener ? 0.5 : 0.3);
+export const nearer = (metres: number) => (cityListener / metres) ** (metres > cityListener ? 0.5 : 0.3);
 /** Units of energy a second that land in the thick of a collapse. */
 const thick = 60_000;
 /** Pressure to loudspeaker, of what lands in the thick of it. */

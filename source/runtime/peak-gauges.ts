@@ -1,13 +1,37 @@
-import { districtWalls, type DistrictLook } from '../model/district-sound';
+import { beforeWall, districtWalls, type DistrictLook } from '../model/district-sound';
 import { townWords, type AirPicture } from './air-pictures';
 import { readWords } from './read-words';
 import type { WebGpuContext } from './webgpu-context';
 
+type Pressure = Readonly<{ push: number; peak: number }>;
 /**
  * A gauge in a town: where it stands, the pressure there now and the highest so far over the air's own, undefined in a house.
+ * One in a house has both of the nearest place `outside` its walls.
  */
 export type PeakGauge = Readonly<{ id: string; name: string; x: number; y: number }> &
-  (Readonly<{ push: number; peak: number }> | Readonly<{ push?: undefined; peak?: undefined }>);
+  (
+    | (Pressure & Readonly<{ outside?: undefined }>)
+    | Readonly<{
+        push?: undefined;
+        peak?: undefined;
+        outside?: Pressure & Readonly<{ x: number; y: number }>;
+      }>
+  );
+
+/** The nearest place outside the house that holds a place, or nothing for one in the open. */
+export function outsideOf(
+  { x, y }: Readonly<{ x: number; y: number }>,
+  houses: AirPicture['things'],
+): Readonly<{ x: number; y: number }> | undefined {
+  const house = houses.find(([cx, cy, wide, deep]) => Math.abs(x - cx) < wide && Math.abs(y - cy) < deep);
+  if (!house) {
+    return undefined;
+  }
+  const [cx, cy, wide, deep] = house;
+  return wide - Math.abs(x - cx) < deep - Math.abs(y - cy)
+    ? { x: cx + (x < cx ? -1 : 1) * (wide + beforeWall), y }
+    : { x, y: cy + (y < cy ? -1 : 1) * (deep + beforeWall) };
+}
 
 /** Follows the gauges of a town without holding up a frame for them. */
 export function createPeakGauges(context: WebGpuContext) {
@@ -23,25 +47,23 @@ export function createPeakGauges(context: WebGpuContext) {
       if (exact) {
         await pending;
       }
+      const outside = gauges.map((gauge) => outsideOf(gauge, things));
       pending ??= readWords(
         context,
         source,
-        gauges.flatMap((gauge) => townWords(air, gauge).map((word) => ({ word, count: 1 }))),
+        gauges.flatMap((gauge, k) =>
+          townWords(air, { ...gauge, ...outside[k] }).map((word) => ({ word, count: 1 })),
+        ),
       )
         .then((values) => {
           latest = {
             at: since,
             gauges: gauges.map((gauge, k) => {
-              const indoors = things.some(
-                ([x, y, wide, deep]) => Math.abs(gauge.x - x) < wide && Math.abs(gauge.y - y) < deep,
-              );
-              return indoors
-                ? gauge
-                : {
-                    ...gauge,
-                    push: values[2 * k] / pressure - 1,
-                    peak: Math.max(0, values[2 * k + 1] / pressure - 1),
-                  };
+              const read = {
+                push: values[2 * k] / pressure - 1,
+                peak: Math.max(0, values[2 * k + 1] / pressure - 1),
+              };
+              return outside[k] ? { ...gauge, outside: { ...outside[k], ...read } } : { ...gauge, ...read };
             }),
           };
         })

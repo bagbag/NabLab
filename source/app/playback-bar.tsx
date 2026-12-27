@@ -111,11 +111,27 @@ function FrameRate({ fps }: { fps: ReadonlySignal<number | 'idle' | null> }) {
   );
 }
 
+/** Said where time runs slower than asked, as that changes what is seen. */
+function SlowMotionNote({ to }: { to: ReadonlySignal<number | null> }) {
+  return (
+    to.value !== null && (
+      <span
+        class='explorer-slow-motion'
+        role='status'
+        title='Drawing this in full speed is too much for this computer'
+      >
+        Slow motion {to.value}× <small>so the picture stays smooth</small>
+      </span>
+    )
+  );
+}
+
 export function PlaybackStrip({
   workspace,
   time,
   fps,
   reachedSpeed: reached,
+  slowedTo,
   boost,
   busy,
   onIntent: emit,
@@ -126,6 +142,7 @@ export function PlaybackStrip({
     fps: ReadonlySignal<number | 'idle' | null>;
     /** Whole scene seconds per real second while clearly under Speed, else null. */
     reachedSpeed: ReadonlySignal<number | null>;
+    slowedTo: ReadonlySignal<number | null>;
     boost: {
       speed: number | null;
       press: () => void;
@@ -142,6 +159,7 @@ export function PlaybackStrip({
     <section class='main-controls explorer-playback' aria-label='Speed and picture'>
       <Clock time={time} loop={loop} />
       <FrameRate fps={fps} />
+      <SlowMotionNote to={slowedTo} />
       <div class='explorer-speeds' role='group' aria-label='Speed'>
         <span class='explorer-strip-title' aria-hidden='true'>
           Speed
@@ -163,7 +181,9 @@ export function PlaybackStrip({
             {boost.speed === null ? `${speed}×` : `${boost.speed}× boost`}
           </span>
         )}
-        {boost.speed === null && reachedSpeed !== null && <small>(reaching {reachedSpeed}×)</small>}
+        {boost.speed === null && reachedSpeed !== null && slowedTo.value === null && (
+          <small>(reaching {reachedSpeed}×)</small>
+        )}
       </div>
       {children}
       <ContextPopover label='More playback' tool={workspace.tool} anchor='More' mountOnOpen>

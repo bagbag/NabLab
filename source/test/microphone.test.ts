@@ -41,10 +41,13 @@ test('a small room gives back as much as comes in and is soon silent', () => {
 });
 
 test('the microphone starts where the street always was heard from, and stands farther off the lower it is', () => {
-  expect(microphonePlace(0, -microphoneHome)).toBeUndefined();
-  const away = (up: number) => microphonePlace(10, up)!.away;
-  expect(Math.abs(away(-microphoneHome) - cityListener)).toBeLessThan(0.5);
+  // Falling city's street: 1.7 m of ground to spread the places in front over.
+  const strip = 1.7,
+    home = microphoneHome(strip),
+    away = (up: number) => microphonePlace(10, up, strip)!.away;
+  expect(microphonePlace(0, -home, strip)).toBeUndefined();
+  expect(Math.abs(away(-home) - cityListener)).toBeLessThan(0.5);
   expect(away(-0.5)).toBeLessThan(away(-1));
   expect(away(-1.6)).toBeGreaterThan(cityListener);
-  expect(microphonePlace(10, 12)).toMatchObject({ x: 10, y: 12 });
+  expect(microphonePlace(10, 12, strip)).toMatchObject({ x: 10, y: 12 });
 });

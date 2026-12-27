@@ -1,6 +1,7 @@
 import { cityKinds, cityPiece } from '../model/city-block';
 import type { MicrophonePlace } from '../model/microphone';
-import { cityListener, nearestQuarter } from '../model/rubble-sound';
+import { rumbleSounds } from '../model/quake-sound';
+import { cityListener, nearer, nearestQuarter } from '../model/rubble-sound';
 import type { SceneSounding } from '../model/scene-hearing';
 import { soundSpeed } from '../model/surroundings';
 import { landedUnits, type CityCharge, type CityHeard, type CityPicture } from './city-grid';
@@ -18,6 +19,13 @@ const soonest = 0.1;
 const heardSeconds = 8;
 /** What an upright charge of so much strength is like: metres from it at which its front is as strong as the air's pressure. */
 const sizeOf = (strength: number) => 0.07 * Math.sqrt(strength);
+
+/** The ground's rumble under a street: farther off softer, as all else is. */
+export const cityRumble = (shaking: readonly number[], from?: MicrophonePlace) =>
+  rumbleSounds(shaking).map((one) => ({
+    ...one,
+    level: one.level * (from ? nearer(Math.max(6, from.away)) : 1),
+  }));
 
 /**
  * What someone in front of the street hears of it, in scene seconds since the Restart: each charge, and what breaks and
@@ -45,7 +53,7 @@ export function createCityListener() {
       const { x, y, strength } = charge,
         aside = x - width / 2 - (from?.x ?? 0),
         metres = from
-          ? Math.max(4, Math.hypot(aside, y - from.y, from.away))
+          ? Math.max(4, Math.hypot(aside, y - city.street - from.y, from.away))
           : Math.hypot(aside, cityListener),
         inside = buildings.some(
           ({ left, right, height }, b) =>

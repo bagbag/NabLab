@@ -1,4 +1,4 @@
-import type { FieldGroupDefinition, FieldObjectDefinition } from './field-document';
+import type { FieldGroupDefinition, FieldObjectDefinition, GridFieldObject } from './field-document';
 import { blastGround } from './gas-blast-scene';
 import { boomGround, boomListens } from './gas-boom-scene';
 import { stormFloor } from './growth-scenes';
@@ -15,14 +15,10 @@ export const microphoneOf = (root: FieldGroupDefinition): FieldObjectDefinition 
 const reach: Partial<
   Record<
     ObjectAppearance,
-    (
-      root: FieldGroupDefinition,
-      grid: FieldObjectDefinition,
-      x: number,
-    ) => Readonly<{ high?: number; low: number }>
+    (root: FieldGroupDefinition, grid: GridFieldObject, x: number) => Readonly<{ high?: number; low: number }>
   >
 > = {
-  'city-block': (_, { frame }) => ({ low: cityFloor(frame) }),
+  'city-block': (_, grid) => ({ low: cityFloor(grid) }),
   'storm-valley': (root, _, x) => ({ low: valleyFloor(root, x) }),
   'growth-scene': () => ({ low: stormFloor }),
   'blast-field': () => ({ low: blastGround }),

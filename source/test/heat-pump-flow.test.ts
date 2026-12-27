@@ -9,6 +9,7 @@ import {
   type HeatPumpInputs,
 } from '../model/heat-pump';
 import { coilsOf, cutaway } from '../model/heat-pump-scene';
+import { gasPlaces } from '../runtime/compressor-metal';
 import { createPumpFlow, grainFloats, grainKinds, levelColumns } from '../runtime/heat-pump-flow';
 import { straightGas } from './straight-gas';
 
@@ -23,13 +24,13 @@ stepHeatPump(running, usual, 150);
 const resting = structuredClone(running);
 stepHeatPump(resting, off, 600);
 /** The machine after minutes of running, or of rest, and the picture's parcels with it. */
-function run(settled = running) {
+function run(settled = running, gas = straightGas()) {
   const pump = structuredClone(settled);
   // The same numbers every time.
   let next = 1;
   const random = () => (next = (next * 16807) % 2147483647) / 2147483647;
   const flow = createPumpFlow(readHeatPump(pump, usual), random);
-  flow.start(straightGas());
+  flow.start(gas);
   return {
     flow,
     read: (inputs = usual) => readHeatPump(pump, inputs),
@@ -149,4 +150,22 @@ test('the liquid lies still at rest and sloshes when the valve is turned', () =>
   expect(sum(again.flow.levels.slice(levelColumns, levelColumns + 30))).toBeGreaterThan(
     1.3 * sum(calm.slice(0, 30)),
   );
+});
+
+test('the pressure drawn in the compressor stays near what the machine has while it is turned round', () => {
+  // Rooms with twice as much gas in them as comes in.
+  const gas = straightGas(),
+    machine = run(running, {
+      ...gas,
+      news: () => ({ ...gas.news()!, holds: Array<number>(gasPlaces.all).fill(1200) }),
+    });
+  machine.seconds(3);
+  // The pressures of both sides meet on the way.
+  for (let k = 0; k < 60; k++) {
+    machine.seconds(0.1, summer);
+    const { evaporator, condenser } = machine.read(summer);
+    for (const [, bar] of machine.flow.indicator().line) {
+      expect(bar).toBeLessThan(3 * Math.max(evaporator.pressure, condenser.pressure));
+    }
+  }
 });

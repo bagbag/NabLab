@@ -655,6 +655,44 @@ test('playing steps by elapsed time: each frame advances its share at any frame 
   expect(boundary.time - start).toBeCloseTo((120 * 16.67) / 2000, 9);
 });
 
+/** Frames that slower time does not make faster, until the scene has its Speed back (model/slow-motion.ts). */
+async function pastSlowMotion(now: number) {
+  for (let frame = 0; frame < 60; frame++) {
+    await tick((now += 50));
+  }
+  return now;
+}
+
+test('a scene whose frames get slower with its time runs in slow motion and says so', async () => {
+  const controller = await setup();
+  let now = 1000;
+  await tick(now);
+  controller.handle({ kind: 'playing', value: true });
+  controller.handle({ kind: 'speed', value: 1 });
+  await tick(now);
+  const run = async (seconds: number, worked: number) => {
+    const from = now,
+      start = boundary.time;
+    let pictures = 0;
+    for (let last = 0.016; now < from + 1000 * seconds; pictures++) {
+      const before = boundary.time;
+      await tick((now += 1000 * last));
+      last = Math.max(1 / 60, 0.008 + worked * (boundary.time - before));
+    }
+    return { speed: (boundary.time - start) / seconds, pictures: pictures / seconds };
+  };
+  await run(2, 0.3);
+  expect(controller.slowedTo.value).toBeNull();
+  await run(2, 2);
+  const heavy = await run(2, 2);
+  expect(heavy.pictures).toBeGreaterThan(27);
+  expect(controller.slowedTo.value).toBeCloseTo(heavy.speed, 0);
+  expect(controller.slowedTo.value).toBeLessThan(0.8);
+  await run(4, 0.3);
+  expect(controller.slowedTo.value).toBeNull();
+  controller.handle({ kind: 'playing', value: false });
+});
+
 test('speed stays true below the cap: 20 fps at Speed 3 simulates 3 s per wall second', async () => {
   const controller = await setup();
   let now = 1000;
@@ -662,6 +700,7 @@ test('speed stays true below the cap: 20 fps at Speed 3 simulates 3 s per wall s
   controller.handle({ kind: 'playing', value: true });
   controller.handle({ kind: 'speed', value: 3 });
   await tick(now);
+  now = await pastSlowMotion(now);
   const start = boundary.time;
   for (let frame = 0; frame < 20; frame++) {
     now += 50;
@@ -687,6 +726,7 @@ test('the scene-time cap holds a frame to 2 s and the readout shows the rate rea
   expect(boundary.time - start).toBeCloseTo(300, 4);
   expect(controller.reachedSpeed.value).toBeNull();
   // 20 fps owes 5 s a frame: the cap carries 2 s, which is 40 scene seconds per wall second.
+  now = await pastSlowMotion(now);
   start = boundary.time;
   for (let frame = 0; frame < 60; frame++) {
     now += 50;
@@ -726,6 +766,7 @@ test('a stall shows no reached rate, while steady 20 fps at Speed 100 does', asy
   controller.handle({ kind: 'playing', value: true });
   controller.handle({ kind: 'speed', value: 100 });
   await tick(now);
+  now = await pastSlowMotion(now);
   for (let frame = 0; frame < 60; frame++) {
     now += 50;
     await tick(now);

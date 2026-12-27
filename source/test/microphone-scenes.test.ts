@@ -4,10 +4,12 @@ import { blastWave } from '../model/blast-sound';
 import type { FieldDocument } from '../model/field-document';
 import { createFieldScene } from '../model/field-scenes';
 import { blastGround, blastMicrophone } from '../model/gas-blast-scene';
-import { houseRoom } from '../model/microphone';
+import { houseRoom, placeInCity } from '../model/microphone';
 import { microphoneMove, microphoneOf } from '../model/microphone-object';
 import type { AirPicture } from '../runtime/air-pictures';
 import { createBlastListener } from '../runtime/blast-charges';
+import { cityRumble } from '../runtime/city-sounds';
+import { outsideOf } from '../runtime/peak-gauges';
 
 const wall = [0.9, blastGround - 0.075, 0.015, 0.075] as const,
   house = [1.13, blastGround - 0.056, 0.09, 0.056] as const,
@@ -73,6 +75,9 @@ test('a microphone stays above the land and on its way, and the rest goes where 
     'grid-gas-blast-wave',
     'grid-gas-sonic-boom',
     'city-collapse',
+    'city-big',
+    'city-ground',
+    'city-quake',
   ] as const) {
     const { root, to, stays } = scene(id);
     expect(Math.abs(stays.x) + Math.abs(stays.y)).toBeLessThan(1e-9);
@@ -83,4 +88,36 @@ test('a microphone stays above the land and on its way, and the rest goes where 
   expect(scene('thunder-valley').to(0.5 + 1560 / 2000, 0.8)[1]).toBeLessThan(0.45);
   // Past the jet's town only up and down.
   expect(scene('grid-gas-sonic-boom').to(0.9, 0.7)[0]).toBe(0.5);
+});
+
+test('in every city the microphone starts where the street always was heard from', () => {
+  for (const id of ['city-collapse', 'city-big', 'city-ground', 'city-quake'] as const) {
+    const { root }: FieldDocument = createFieldScene(id).document,
+      grid = root.children.find(({ appearance }) => appearance === 'city-block')!,
+      { frame } = microphoneOf(root)!;
+    if (grid.kind !== 'grid') {
+      throw Error('no city');
+    }
+    expect(placeInCity(frame, grid)).toBeUndefined();
+    // High over the street it hangs in the air there.
+    expect(placeInCity({ x: frame.x, y: 0.5 }, grid)).toMatchObject({ away: 4 });
+    // Dragged to the bottom, it is as far off as it gets.
+    const move = microphoneMove(root, microphoneOf(root)!.id, { x: 0, y: 5 });
+    expect(placeInCity({ x: frame.x, y: frame.y + move.y }, grid)!.away).toBeCloseTo(250, 6);
+  }
+});
+
+test('the ground rumbles softer farther off, and as ever where the microphone starts', () => {
+  const [start] = cityRumble([1, 1]),
+    [far] = cityRumble([1, 1], { x: 0, y: 2, away: 250 }),
+    [near] = cityRumble([1, 1], { x: 0, y: 2, away: 20 });
+  expect(far.level).toBeLessThan(start.level);
+  expect(near.level).toBeGreaterThan(start.level);
+});
+
+test('in a house of the town one hears what reaches the nearest side of it', () => {
+  const houses = [[0.5, 0.5, 0.2, 0.1] as const];
+  expect(outsideOf({ x: 0.5, y: 0.45 }, houses)!.y).toBeLessThan(0.4);
+  expect(outsideOf({ x: 0.69, y: 0.5 }, houses)!.x).toBeGreaterThan(0.7);
+  expect(outsideOf({ x: 0.2, y: 0.5 }, houses)).toBeUndefined();
 });

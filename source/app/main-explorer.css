@@ -1673,6 +1673,19 @@ html {
   white-space: nowrap;
 }
 
+/* Over the bar, so that nothing in it moves. */
+.main-explorer .explorer-slow-motion {
+  position: absolute;
+  bottom: calc(100% + 0.5rem);
+  left: 0;
+  padding: 0.35rem 0.8rem;
+  border-radius: 0.6rem;
+  background: #ffc46b;
+  color: #1b1408;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 /* Narrower, it would push More into a second line. */
 @media (width < 1500px) {
   .main-explorer .explorer-fps {

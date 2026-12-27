@@ -1,12 +1,14 @@
 // The sounds of the falling city in the running app: its charge first, then what breaks and lands, moment by moment.
 import { afterEach, expect, test } from 'vite-plus/test';
+import { page } from 'vite-plus/test/browser';
 
 import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
 import type { Blast } from '../../model/blast-sound';
+import { cityBlock, cityView, soilDepth, soils, soilStreet, streetWidth } from '../../model/city-block';
 import type { Rubble } from '../../model/rubble-sound';
 import type { SceneSounding, StreetRecipe } from '../../model/scene-hearing';
-import { viewWorldToCss } from '../../model/view-transform';
+import { viewWorldToCss, type ViewPoint } from '../../model/view-transform';
 import { applied } from '../fixtures/frame-pump';
 
 let mounted: ReturnType<typeof mountMainExplorer> | undefined;
@@ -15,6 +17,36 @@ afterEach(() => {
   mounted?.dispose();
   host.remove();
 });
+
+/** Drags what stands at a place of the world to another. */
+async function drag(from: ViewPoint, to: ViewPoint) {
+  const { view } = mounted!.controller.presentedScene(0)!,
+    stage = host.querySelector<HTMLElement>('[aria-label^="Field canvas"]')!,
+    { left, top } = stage.getBoundingClientRect(),
+    fire = (type: string, share: number) => {
+      const css = viewWorldToCss(view, {
+        x: from.x + share * (to.x - from.x),
+        y: from.y + share * (to.y - from.y),
+      });
+      stage.dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: true,
+          pointerId: 7,
+          button: 0,
+          clientX: left + css.x,
+          clientY: top + css.y,
+        }),
+      );
+    };
+  fire('pointerdown', 0);
+  for (const share of [0.3, 0.7, 1]) {
+    fire('pointermove', share);
+    // A bar that changes its height meanwhile, as the first press does to the sound's part of it, does not end the drag.
+    host.querySelector<HTMLElement>('.explorer-playback')!.style.paddingTop = `${20 * share}px`;
+    await new Promise((done) => setTimeout(done, 150));
+  }
+  fire('pointerup', 1);
+}
 
 test('a charge in the city is heard, then what breaks and lands', { timeout: 90_000 }, async () => {
   document.body.append(host);
@@ -127,5 +159,60 @@ test(
     await expect.poll(blasts, { timeout: 20_000 }).toEqual(['ground']);
     expect(controller.dropRipple(surface, [0.5, 0.34])).toBe(true);
     await expect.poll(blasts, { timeout: 20_000 }).toEqual(['ground', undefined]);
+  },
+);
+
+test.for([
+  // Into the offices of the long street, and into the first house on the soil.
+  ['city-big', cityBlock(1, 6).buildings[7], 6, 0],
+  ['city-ground', soilStreet(1, soils[1]).buildings[0], 0, soilDepth],
+] as const)(
+  'in %s the microphone is dragged into a house away from the middle',
+  { timeout: 60_000 },
+  async ([scene, { left, right }, street, soil]) => {
+    await page.viewport(1280, 900);
+    document.body.append(host);
+    mounted = mountMainExplorer(host, initialMainRecipe(scene));
+    const { controller } = mounted;
+    await controller.ready;
+    await applied(controller);
+    await expect.poll(() => controller.hearing?.now ?? 0, { timeout: 20_000 }).toBeGreaterThan(0.3);
+    expect(controller.hearing!.room).toBeUndefined();
+    const start = controller.acceptedView.document.root.children.find(
+        ({ appearance }) => appearance === 'microphone',
+      )!.frame,
+      // Two metres over the street.
+      house = {
+        x: 0.5 + ((left + right) / 2 - streetWidth({ street, ground: soil }) / 2) / cityView.width,
+        y: 0.5 + (cityView.height / 2 - cityView.ground - soil - 2) / cityView.width,
+      };
+    await drag(start, house);
+    await expect.poll(() => controller.hearing!.room?.room ?? 0, { timeout: 20_000 }).toBeGreaterThan(0.5);
+    // Its windows, which soil or an empty place would not have.
+    await new Promise((done) => setTimeout(done, 500));
+    expect(controller.hearing!.room!.glass).toBeGreaterThan(0.02);
+    expect(host.querySelector('[data-microphone]')!.textContent).toBe('Indoors');
+  },
+);
+
+test(
+  'a gauge of the town that listens in a house hears the charge through its walls',
+  { timeout: 60_000 },
+  async () => {
+    document.body.append(host);
+    mounted = mountMainExplorer(host, initialMainRecipe('grid-gas-district'));
+    const { controller } = mounted;
+    await controller.ready;
+    await applied(controller);
+    await expect.poll(() => controller.committed.value?.time ?? 0, { timeout: 20_000 }).toBeGreaterThan(0.3);
+    expect(controller.hearing!.room).toBeUndefined();
+    // From the square into the town hall.
+    await drag({ x: 0.88, y: 0.5 }, { x: 0.6, y: 0.27 });
+    await expect.poll(() => controller.hearing!.room?.room, { timeout: 20_000 }).toBe(1);
+    expect(host.querySelector('[data-peak-gauge="gauge-square"]')!.textContent).toContain('in a house');
+    [...host.querySelectorAll('button')]
+      .find(({ textContent }) => textContent?.trim() === 'Set it off')!
+      .click();
+    await expect.poll(() => controller.hearing!.sounds.length, { timeout: 20_000 }).toBeGreaterThan(0);
   },
 );
