@@ -3,7 +3,6 @@ import { page } from 'vite-plus/test/browser';
 
 import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
-import { displayDefaults } from '../../display';
 import type { FieldAggregate, FieldGroupDefinition } from '../../model/field-document';
 import { fieldRefKey, type FieldRef } from '../../model/field-output';
 import { decodeFieldRecipe, encodeFieldRecipe } from '../../model/field-recipe';
@@ -114,12 +113,10 @@ test('Liquid drops opens from Browse and its native Gravity poses carry the join
   await page.viewport(1440, 900);
   host = document.createElement('div');
   document.body.append(host);
-  mounted = mountMainExplorer(host, initialMainRecipe());
+  mounted = mountMainExplorer(host, initialMainRecipe(), { getItem: () => null, setItem: () => {} });
   const { controller } = mounted;
   await controller.ready;
   await expect.poll(() => controller.available.value).toBe(true);
-  // The checks count on the opening fade; an earlier test file in the same browser may have saved it as off.
-  controller.setDisplay({ ...controller.display.value, morphSeconds: displayDefaults.morphSeconds });
   await page.getByRole('button', { name: 'All scenes', exact: true }).click();
   const browser = page.getByRole('dialog', { name: 'Scene browser', exact: true });
   await browser.getByRole('searchbox', { name: 'Search scenes' }).fill('Liquid drops');

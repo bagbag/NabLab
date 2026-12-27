@@ -55,20 +55,25 @@ const cases = [
   },
 ] as const;
 
+// Test files share the browser's storage: a setting changed here must not reach another file.
 function mount(host: HTMLDivElement, scene: ReturnType<typeof createFieldScene>, samples = 64) {
-  return mountMainExplorer(host, {
-    ...scene,
-    workspace: withViewSamples(
-      {
-        ...scene.workspace,
-        camera: { x: 0.5, y: 0.5, zoom: 1 },
-        playback: { ...scene.workspace.playback, playing: false },
-        probes: { point: null, line: null, recording: false },
-      },
-      [0],
-      samples,
-    ),
-  });
+  return mountMainExplorer(
+    host,
+    {
+      ...scene,
+      workspace: withViewSamples(
+        {
+          ...scene.workspace,
+          camera: { x: 0.5, y: 0.5, zoom: 1 },
+          playback: { ...scene.workspace.playback, playing: false },
+          probes: { point: null, line: null, recording: false },
+        },
+        [0],
+        samples,
+      ),
+    },
+    { getItem: () => null, setItem: () => {} },
+  );
 }
 
 async function draw(controller: MainController, host: HTMLElement, vertices: Vertices) {

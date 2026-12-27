@@ -37,7 +37,7 @@ async function mount(morphSeconds = 0.5) {
   host = document.createElement('div');
   host.style.width = '100%';
   document.body.append(host);
-  mounted = mountMainExplorer(host, initial);
+  mounted = mountMainExplorer(host, initial, { getItem: () => null, setItem: () => {} });
   const controller = mounted.controller;
   await controller.ready;
   controller.setDisplay({ ...controller.display.value, morphSeconds });
@@ -309,7 +309,10 @@ test('startup shows no dissolve, with the default Morph time', async () => {
   host = document.createElement('div');
   host.style.width = '100%';
   document.body.append(host);
-  mounted = mountMainExplorer(host, initialMainRecipe('droplets'));
+  mounted = mountMainExplorer(host, initialMainRecipe('droplets'), {
+    getItem: () => null,
+    setItem: () => {},
+  });
   const controller = mounted.controller;
   controller.setDisplay({ ...controller.display.value, morphSeconds: 1.6 });
   const watch = watchOverlay();
