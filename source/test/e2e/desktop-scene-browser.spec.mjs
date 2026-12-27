@@ -212,7 +212,7 @@ test('Bad scenes and variants leave the shelves but stay one search or button aw
 
   await browse.click();
   await expect(shelves.getByRole('button', { name: /^Featured/ })).toHaveAttribute('aria-expanded', 'true');
-  await expect(card('city-collapse')).toHaveAttribute('aria-pressed', 'true');
+  await expect(card('building-fall')).toHaveAttribute('aria-pressed', 'true');
   await shelves.getByRole('button', { name: /^Simulations/ }).click();
   await expect(card('city-collapse')).toHaveCount(1);
   await expect(card('grid-fluid-cylinder')).toContainText('3 VERSIONS');
