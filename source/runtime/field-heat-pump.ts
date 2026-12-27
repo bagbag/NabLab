@@ -1,10 +1,10 @@
 import pumpWgsl from '../fields/field-heat-pump.wgsl?raw';
 import {
+  chamberAt,
   circledTo,
   crownAt,
   cylinder,
-  cylinderAt,
-  flapLifts,
+  grooveDepth,
   roomGas,
   spirals,
   wheel,
@@ -58,6 +58,8 @@ const constants = [
   `const COMPRESSOR_SCALE = ${compressor.scale};`,
   `const IN_PORT = ${((compressor.pipe - compressor.x) / compressor.scale).toFixed(3)};`,
   `const CHAMBER = ${compressor.chamber}.0;`,
+  `const WIDER = ${chamberAt.scroll - compressor.chamber}.0;`,
+  `const GROOVE = ${grooveDepth}.0;`,
   `const HOUSING = ${compressor.housing}.0;`,
   `const PISTON = ${compressor.piston}.0;`,
   `const PORT = ${compressor.pipe}.0;`,
@@ -167,17 +169,6 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
         turns = flow.turns(),
         turn = turns % 1,
         gas = roomGas(state.reading),
-        inCylinder = cylinderAt(turn, gas),
-        // The room ahead of the rolling piston, or the cylinder.
-        tightness =
-          gas.kind === 'piston'
-            ? inCylinder.dense
-            : Math.min(
-                gas.tight,
-                1 / Math.max(1e-3, 1 - turn + Math.sin(2 * Math.PI * turn) / (2 * Math.PI)),
-              ),
-        packed = Math.min(1, Math.log(tightness) / Math.log(gas.tight)),
-        lifts = flapLifts(gas),
         filled = ({ density }: { density: number }, { liquidDensity, gasDensity }: typeof condenser) =>
           liquidHeight((density - gasDensity) / (liquidDensity - gasDensity));
       words.set([
@@ -190,11 +181,11 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
         width,
         height,
         turn,
-        packed,
+        flow.pressing(),
         Math.min(1, Math.abs(valveFlow) / 0.008),
         state.valve,
         gas.suction,
-        lifts,
+        0,
         discharge.temperature,
         liquidDrawn,
         state.drop.x,
@@ -205,8 +196,7 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
         circledTo(turns),
         gas.tight,
         crownAt(turn),
-        +inCylinder.inlet,
-        +(gas.kind === 'rolling' ? turn > lifts : inCylinder.outlet),
+        ...flow.flaps(),
         0,
         0,
         filled(condenser.pipes.compressor, condenser),

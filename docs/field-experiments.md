@@ -1485,13 +1485,22 @@ value. There is no registry, plugin or general framework.
     liquid as often as its piece does: as a bubble at a warm place of the wall, as a drop on the cold one.
     They keep within a few parcels of each piece's mass. The liquid's surface is a shallow layer whose level
     the model gives; bubbles, drops and surges from the valve make waves on it that nothing else feels.
-    `model/compressor-rooms.ts` gives what moves in the compressor and the way of its gas from one pipe
-    through the rooms to the other; the shader draws the metal from the same numbers.
+    `model/compressor-rooms.ts` gives what moves in the compressor; the shader draws the metal from it and the
+    gas runs into it.
+  - The gas from the cold coil's pipe through the compressor to the warm coil's is one set of particles
+    (`runtime/compressor-gas.ts`), each a few of the loop's parcels by their numbers, as many as give it 40
+    square units of room. They push each other apart by their pressure (smoothed particles, pressure in
+    proportion to density) and are pushed by the moving metal (`runtime/compressor-metal.ts`, one part per
+    kind). Suction, squeezing, the flaps' opening, gushes and back-flow follow from that. The turbo wheel's
+    blades push as hard as the pressure that the model says they build, as the picture turns too slowly to
+    throw gas outward. The model gives how much comes and goes and both ends of the scale; nothing goes back
+    to it. No parcel is lost or swapped and none is in the metal, over 200 turns when it was built and over a
+    few in the test; a turn moves the model's gas to a tenth (`source/test/compressor-gas.test.ts`).
   - Gas is drawn alike everywhere: one colour by temperature and density (`gas_of`), and the same grains. In
-    the compressor they lie under the metal, whose pass runs a second time over them. A drawn turn stands for
-    80, so gas is slower there than in the pipes, and its streaks show a longer time to match. A rolling
-    piston and a piston let it out in gushes that die down along the hot pipe: drawn, as the model has only
-    the mean flow.
+    the compressor they lie under the metal, whose pass runs a second time over them. There and in its pipes
+    each particle tints the gas round it, as warm as its own density makes it between the two pipes'
+    temperatures. A drawn turn stands for 80 real ones, for the pipes at the compressor as well: gas is about
+    12 times slower in them than in the coils and changes its pace inside the coils' ends.
   - Four compressors (`compressor`, 0 to 3): a rolling piston, a piston whose dead space costs it gas as the
     pressures move apart, a scroll with a fixed built-in ratio that loses work on either side of it, and a
     turbo wheel that stalls when the pressure gets too high for its speed. The wheel is scaled from a propane
