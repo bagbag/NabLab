@@ -12,6 +12,7 @@ import {
 import { compressorKinds, heatPumpMachine } from '../model/heat-pump';
 import { behindValve, cutaway, heatColours } from '../model/heat-pump-scene';
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
+import type { GasPicture } from './compressor-gas';
 import { composeSceneFormat } from './field-compose';
 import { grainFloats, levelColumns, liquidHeight, mostGrains } from './heat-pump-flow';
 import type { HeatPumpPicture } from './heat-pump-grid';
@@ -86,7 +87,7 @@ const constants = [
     )
     .join(', ')});`,
 ].join('\n');
-const headFloats = 44;
+const headFloats = 40;
 
 /** Built on first use. */
 export async function createFieldHeatPump(shared: WebGpuContext) {
@@ -98,6 +99,7 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
         { binding: 0, visibility: 3, buffer: { type: 'uniform' } },
         { binding: 1, visibility: 3, buffer: { type: 'read-only-storage' } },
         { binding: 2, visibility: 3, buffer: { type: 'read-only-storage' } },
+        { binding: 3, visibility: 3, buffer: { type: 'read-only-storage' } },
       ],
     }),
     blend = { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } as const,
@@ -149,16 +151,22 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
     params = gpu.createBuffer({ size: words.byteLength, usage: 0x40 | 0x08 }),
     grains = gpu.createBuffer({ size: 4 * grainFloats * mostGrains, usage: 0x80 | 0x08 }),
     levels = gpu.createBuffer({ size: 4 * 2 * levelColumns, usage: 0x80 | 0x08 }),
-    group = gpu.createBindGroup({
-      layout,
-      entries: [params, grains, levels].map((buffer, binding) => ({ binding, resource: { buffer } })),
-    });
+    grouped = (from: GPUBuffer, { room }: GasPicture) =>
+      gpu.createBindGroup({
+        layout,
+        entries: [params, from, levels, room].map((buffer, binding) => ({ binding, resource: { buffer } })),
+      });
   let count = 0,
-    wet = false;
+    wet = false,
+    /** With the coils' grains, and with those of the gas in the compressor. */
+    drawn: Readonly<{ gas: GasPicture; own: GPUBindGroup; pressed: GPUBindGroup }> | undefined;
   shared.assertAlive();
   return {
     /** Writes what `draw` reads. */
-    prepare({ state, flow, nodes, column, row, origin }: FieldHeatPump, view: ViewTransform) {
+    prepare({ state, flow, gas: pressed, nodes, column, row, origin }: FieldHeatPump, view: ViewTransform) {
+      if (drawn?.gas !== pressed) {
+        drawn = { gas: pressed, own: grouped(grains, pressed), pressed: grouped(pressed.grains, pressed) };
+      }
       const { width, height, cssWidth } = view.raster,
         dense = width / cssWidth,
         scale = dense * view.pixelsPerWorld,
@@ -181,22 +189,19 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
         width,
         height,
         turn,
-        flow.pressing(),
+        crownAt(turn),
         Math.min(1, Math.abs(valveFlow) / 0.008),
         state.valve,
         gas.suction,
-        0,
         discharge.temperature,
         liquidDrawn,
+        compressorKinds.indexOf(gas.kind),
         state.drop.x,
         state.drop.y,
         behindValve(state.reading).temperature,
         condenser.pipes.valve.temperature,
-        compressorKinds.indexOf(gas.kind),
         circledTo(turns),
         gas.tight,
-        crownAt(turn),
-        ...flow.flaps(),
         0,
         0,
         filled(condenser.pipes.compressor, condenser),
@@ -234,8 +239,11 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
       gpu.queue.writeBuffer(grains, 0, flow.grains, 0, grainFloats * count);
     },
     draw(pass: GPURenderPassEncoder) {
-      pass.setBindGroup(0, group);
-      for (const [what, vertices, instances] of [
+      if (!drawn) {
+        return;
+      }
+      pass.setBindGroup(0, drawn.own);
+      for (const [what, vertices, instances, bound = drawn.own] of [
         [sheet, 3, 1],
         [box, 4, 1],
         [fins, 4, 2],
@@ -248,6 +256,7 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
         [body, 4, 1],
         [squeezer, 4, 1],
         [grain, 4, count],
+        [grain, 4, drawn.gas.count, drawn.pressed],
         // What of the compressor lies in front of its gas.
         [metal, 4, 1],
         [glass, 4, 2],
@@ -255,6 +264,7 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
       ] as const) {
         if (instances) {
           pass.setPipeline(what);
+          pass.setBindGroup(0, bound);
           pass.draw(vertices, instances);
         }
       }

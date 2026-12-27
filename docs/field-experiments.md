@@ -1528,15 +1528,19 @@ value. There is no registry, plugin or general framework.
     the model gives; bubbles, drops and surges from the valve make waves on it that nothing else feels.
     `model/compressor-rooms.ts` gives what moves in the compressor; the shader draws the metal from it and the
     gas runs into it.
-  - The gas from the cold coil's pipe through the compressor to the warm coil's is one set of particles
-    (`runtime/compressor-gas.ts`), each a few of the loop's parcels by their numbers, as many as give it 40
-    square units of room. They push each other apart by their pressure (smoothed particles, pressure in
-    proportion to density) and are pushed by the moving metal (`runtime/compressor-metal.ts`, one part per
-    kind). Suction, squeezing, the flaps' opening, gushes and back-flow follow from that. The turbo wheel's
-    blades push as hard as the pressure that the model says they build, as the picture turns too slowly to
-    throw gas outward. The model gives how much comes and goes and both ends of the scale; nothing goes back
-    to it. No parcel is lost or swapped and none is in the metal, over 200 turns when it was built and over a
-    few in the test; a turn moves the model's gas to a tenth (`source/test/compressor-gas.test.ts`).
+  - The gas from the cold coil's pipe through the compressor to the warm coil's is one set of particles on the
+    graphics chip (`fields/compressor-gas.wgsl`, run by `runtime/compressor-gas.ts`), each a few of the loop's
+    parcels, as many as give it 40 square units of room. They push each other apart by their pressure
+    (smoothed particles, pressure in proportion to density) and are pushed by the moving metal, with a part of
+    its own for each kind and its measures from `runtime/compressor-metal.ts`. Suction, squeezing, the flaps'
+    opening, gushes and back-flow follow from that. The turbo wheel's blades push as hard as the pressure that
+    the model says they build, as the picture turns too slowly to throw gas outward. The model gives how much
+    comes and goes and both ends of the scale; nothing goes back to it. The picture reads the particles where
+    they are; the processor learns a few frames late who has left and where the marked drop is. A particle
+    keeps its place in the buffer, and only the flow knows its parcels: one that has left coasts on at the
+    pipe's pace until the flow has taken it over, so none is lost, doubled or swapped
+    (`source/test/browser/compressor-gas.test.ts` checks that, that none is in the metal, and both pipes'
+    density against the model). While a scene opens the gas finds its places in a closed loop.
   - Gas is drawn alike everywhere: one colour by temperature and density (`gas_of`), and the same grains. In
     the compressor they lie under the metal, whose pass runs a second time over them. There and in its pipes
     each particle tints the gas round it, as warm as its own density makes it between the two pipes'

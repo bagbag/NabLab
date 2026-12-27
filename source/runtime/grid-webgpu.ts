@@ -26,6 +26,7 @@ import { createBridgeAdapter, type BridgePicture } from './bridge-grid';
 import { createChainReaction, type ChainReaction, type ChainSettings } from './chain-reaction';
 import { cityKernelsOf, createCityAdapter, type CityPicture } from './city-grid';
 import { emitterWaveforms, wrapWaveTime } from './complex-plan';
+import { gasKernelsOf } from './compressor-gas';
 import type { FieldAtoms } from './field-atoms';
 import { pruneWgsl } from './field-wgsl';
 import { stepFraction, takeFixedSteps } from './fixed-steps';
@@ -1184,29 +1185,32 @@ function solverSetsOf(context: WebGpuContext) {
 export function gridSolverReady(context: WebGpuContext, solver: GridSolver): boolean {
   return (
     solver === 'bridge' ||
-    solver === 'heat-pump' ||
     solver === 'towers' ||
     (solver === 'city'
       ? cityKernelsOf(context).ready
-      : solver === 'sand'
-        ? sandKernelsOf(context).ready
-        : solver === 'glass'
-          ? glassKernelsOf(context).ready
-          : solverSetsOf(context).ready(solver))
+      : solver === 'heat-pump'
+        ? gasKernelsOf(context).ready
+        : solver === 'sand'
+          ? sandKernelsOf(context).ready
+          : solver === 'glass'
+            ? glassKernelsOf(context).ready
+            : solverSetsOf(context).ready(solver))
   );
 }
 /** Compiles a solver's pipelines ahead of the update that creates the first grid of it; rejects if the driver refuses one. */
 export async function compileGridSolver(context: WebGpuContext, solver: GridSolver): Promise<void> {
-  if (solver === 'bridge' || solver === 'heat-pump' || solver === 'towers') {
+  if (solver === 'bridge' || solver === 'towers') {
     return;
   }
   await (solver === 'city'
     ? cityKernelsOf(context).kernels
-    : solver === 'sand'
-      ? sandKernelsOf(context).kernels
-      : solver === 'glass'
-        ? glassKernelsOf(context).kernels
-        : solverSetsOf(context).get(solver));
+    : solver === 'heat-pump'
+      ? gasKernelsOf(context).kernels
+      : solver === 'sand'
+        ? sandKernelsOf(context).kernels
+        : solver === 'glass'
+          ? glassKernelsOf(context).kernels
+          : solverSetsOf(context).get(solver));
 }
 
 /**

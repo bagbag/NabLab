@@ -22,6 +22,7 @@ import {
 import { resolveChoice, resolveSlider, setsItself, type SceneControlChange } from '../model/scene-controls';
 import { createHeatPumpAdapter } from '../runtime/heat-pump-grid';
 import type { WebGpuContext } from '../runtime/webgpu-context';
+import { straightGas } from './straight-gas';
 
 const scene = createFieldScene('fridge-cycle'),
   circuit = (from: typeof scene.document): GridFieldObject =>
@@ -30,17 +31,18 @@ const scene = createFieldScene('fridge-cycle'),
 type Params = Readonly<Record<string, number>>;
 const changed = (params: Params) => ({ ...opened.grid.params, ...params });
 // Of the GPU the adapter only takes a place to write its temperatures to.
-function run(params: Params = {}) {
+async function run(params: Params = {}) {
   let written = new Float32Array();
   const gpu = {
       queue: {
         writeBuffer: (_: unknown, __: number, values: Float32Array<ArrayBuffer>) => (written = values),
       },
     },
-    adapter = createHeatPumpAdapter({ device: { gpu } } as unknown as WebGpuContext, {
-      ...opened,
-      grid: { ...opened.grid, params: changed(params) },
-    });
+    adapter = await createHeatPumpAdapter(
+      { device: { gpu } } as unknown as WebGpuContext,
+      { ...opened, grid: { ...opened.grid, params: changed(params) } },
+      straightGas(),
+    );
   return {
     adapter,
     state: () => adapter.heatPump!.state,
@@ -81,8 +83,8 @@ const water = { heats: 0, waterIn: 30, waterOut: 35 };
 const plate = (state: PumpState, what: string) =>
   pumpPlates(state).find((each) => each.what === what || each.value.startsWith(what))!.value;
 
-test('it opens as it runs, and what it takes in and what drives it is what it gives off', () => {
-  const { state, adapter, written } = run(),
+test('it opens as it runs, and what it takes in and what drives it is what it gives off', async () => {
+  const { state, adapter, written } = await run(),
     balance = pumpBalance(state().reading);
   expect(balance.settled).toBe(true);
   expect(balance.out).toBeCloseTo(balance.into + balance.drive, 6);
@@ -133,23 +135,26 @@ test.each([
   ['warm', 0],
   ['cold', 0],
   ['warm', 2],
-] as const)('the propane is never on the wrong side of what passes it: %s side, heats %i', (which, heats) => {
-  const machine = run({ heats });
-  const { propane, passing, wet, dry } = coilCurve(machine.state(), which === 'warm'),
-    at = (points: readonly CurvePoint[], share: number) => {
-      const k = Math.max(
-          1,
-          points.findIndex(([place]) => place >= share),
-        ),
-        [a, b] = [points[k - 1], points[k]];
-      return a[1] + ((share - a[0]) / (b[0] - a[0] || 1)) * (b[1] - a[1]);
-    };
-  for (let share = 0.1; share < 0.95; share += 0.05) {
-    const over = at(propane, share) - at(passing, share);
-    expect(which === 'warm' ? over : -over).toBeGreaterThan(0);
-  }
-  expect(wet).toBeLessThan(dry);
-});
+] as const)(
+  'the propane is never on the wrong side of what passes it: %s side, heats %i',
+  async (which, heats) => {
+    const machine = await run({ heats });
+    const { propane, passing, wet, dry } = coilCurve(machine.state(), which === 'warm'),
+      at = (points: readonly CurvePoint[], share: number) => {
+        const k = Math.max(
+            1,
+            points.findIndex(([place]) => place >= share),
+          ),
+          [a, b] = [points[k - 1], points[k]];
+        return a[1] + ((share - a[0]) / (b[0] - a[0] || 1)) * (b[1] - a[1]);
+      };
+    for (let share = 0.1; share < 0.95; share += 0.05) {
+      const over = at(propane, share) - at(passing, share);
+      expect(which === 'warm' ? over : -over).toBeGreaterThan(0);
+    }
+    expect(wet).toBeLessThan(dry);
+  },
+);
 
 test('each way to run it wrong brings its label, and setting it right takes the label away', () => {
   const machine = bench(),
@@ -275,11 +280,11 @@ test('asking for an outlet gives the pump back to itself after a hand was on it'
   });
 });
 
-test('the marked drop goes round through all four parts, and stops with the machine', () => {
+test('the marked drop goes round through all four parts, and stops with the machine', async () => {
   // The same numbers every time.
   let next = 1;
   vi.spyOn(Math, 'random').mockImplementation(() => (next = (next * 16807) % 2147483647) / 2147483647);
-  const machine = run(),
+  const machine = await run(),
     parts: string[] = [];
   // A round takes about half a minute, most of it as liquid in the warm coil.
   for (let k = 0; k < 60; k++) {

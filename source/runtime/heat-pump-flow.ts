@@ -1,7 +1,15 @@
 import { roomGas } from '../model/compressor-rooms';
 import { heatPumpMachine, type HeatPumpReading } from '../model/heat-pump';
 import { cutaway, type PumpPart } from '../model/heat-pump-scene';
-import { createCompressorGas, mostCarried } from './compressor-gas';
+import {
+  evenGas,
+  mostCarried,
+  mostParticles,
+  type CompressorGas,
+  type GasNews,
+  type GasOrder,
+} from './compressor-gas';
+import { pipes as rooms, roomsOf } from './compressor-metal';
 
 /**
  * The propane as parcels of equal mass that go round the loop. The model's cells own mass and heat: a parcel moves with
@@ -15,17 +23,16 @@ const roomOfOne = 40;
 /** Units inside each coil's end on which the gas changes its pace, and along which the coil's own gas makes room for it. */
 const easing = 97,
   gives = 340;
-const mostParticles = 2500;
 const parcels = Math.round(heatPumpMachine.mostCharge / parcelMass) + between;
 /** The compressor is drawn far slower than it turns, and its gas with it: its streaks show a longer time than the pipes'. */
 const roomTrail = 0.09;
 /** What is drawn: eight floats a grain. */
 export const grainFloats = 8;
-export const mostGrains = parcels + mostParticles;
+export const mostGrains = parcels;
 /** A parcel of gas is drawn as this many fine grains in the room it takes, and of the liquid one parcel in so many. */
 const grainsOfGas = 3,
   liquidShown = 48;
-export const grainKinds = { gas: 0, bubble: 1, droplet: 2, liquid: 3, haze: 4 } as const;
+export const grainKinds = { gas: 0, bubble: 1, droplet: 2, liquid: 3 } as const;
 /** As a grain, or `inside` another bubble or drop that took it in, `held` in the compressor or not in the machine. */
 const liquid = 0,
   gas = 1,
@@ -120,14 +127,12 @@ export type PumpFlow = Readonly<{
   run: () => readonly [number, number, number, number];
   /** kg in the drawn compressor and its two pipes. */
   inCompressor: () => number;
-  /** How far the compressor's inlet and outlet stand open, 0 to 1. */
-  flaps: () => readonly [number, number];
-  /** How far the gas is squeezed in the room that a rolling or a sliding piston makes smaller, 0 to 1. */
-  pressing: () => number;
   fans: () => number;
   drop: () => PumpDrop;
   /** Parcels by what they are, for whoever checks them against the model. */
   census: () => Readonly<{ liquid: number[]; gas: number[]; bubbles: number; drops: number }>;
+  /** From now on the graphics chip moves the gas in the compressor. Until then as much leaves it as comes, at once. */
+  start: (gas: CompressorGas) => void;
   /** `litres` of water a minute go past the warm coil. */
   advance(reading: HeatPumpReading, speed: number, opening: number, seconds: number, litres?: number): void;
 }>;
@@ -179,9 +184,16 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
     boiled = new Float64Array(2 * all),
     short = new Float64Array(all + 1);
   const run: [number, number, number, number] = [0, 0, 0, 0];
+  /** The particles of gas in the compressor: the parcels that each of them carries, by their numbers. */
+  const carried: number[][] = Array.from({ length: mostParticles }, () => []);
   let fitted = reading.compressor,
-    particles = createCompressorGas(fitted, mostParticles, random);
-  let bundle = 1;
+    chip: CompressorGas | undefined,
+    empty: number[] = [],
+    aboard = 0,
+    /** Which of them has the one to follow. */
+    marked = -1,
+    oldest = 0,
+    bundle = 1;
   let time = 0,
     turns = 0.3,
     count = 0,
@@ -210,67 +222,144 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
     put(0, 0, liquid, all - 1.2, reading.condenser.stock.temperature[all - 1]);
   };
   /** Those at the cold coil's end, until they are enough for a particle. */
-  let waiting: number[] = [];
-  /** The gas in the compressor and its pipes: `held` there, it is moved by its own pressure and the metal alone. */
-  function press(now: HeatPumpReading, speed: number, seconds: number) {
-    if (now.compressor !== fitted) {
-      // Another one is put in, with what it holds.
-      particles.empty((i) => (kind[i] = bottled));
-      fitted = now.compressor;
-      particles = createCompressorGas(fitted, mostParticles, random);
-    }
+  const waiting: number[] = [];
+  const used = () => (aboard ? mostParticles - empty.length : 0);
+  /** What the gas is asked to do in this frame. */
+  let order: GasOrder;
+  const ask = (now: HeatPumpReading, speed: number) => {
     // Parcels to a square unit: the chamber takes in a drawn turn what the machine's does in that time.
-    const close = (now.suctionDensity * slowed * heatPumpMachine.stroke) / (parcelMass * particles.room),
-      { tight } = roomGas(now);
-    // More to each where liquid crowds them, for the work's sake.
-    bundle = Math.min(mostCarried, Math.ceil(roomOfOne * close * Math.max(1, particles.count() / 1200)));
-    if (!particles.count()) {
-      let last = parcels;
-      particles.fill(turns % 1, close / bundle, tight, () => {
-        const them: number[] = [];
-        while (them.length < bundle && --last > 0) {
-          if (kind[last] === bottled) {
-            kind[last] = held;
-            them.push(last);
-          }
-        }
-        return them;
-      });
+    const close =
+        (now.suctionDensity * slowed * heatPumpMachine.stroke) / (parcelMass * roomsOf(fitted).room),
+      { tight, suction, discharge } = roomGas(now),
+      leaves = now.compressorFlow / parcelMass,
+      paceIn = (half: number) => leaves / close / (2 * (half - 5));
+    // More to each where liquid crowds them.
+    bundle = Math.min(mostCarried, Math.ceil(roomOfOne * close * Math.max(1, used() / 1200)));
+    const each = aboard ? aboard / used() : bundle;
+    order = {
+      turn: turns % 1,
+      rate: speed / slowed,
+      usual: close / each,
+      tight,
+      flow: leaves / each,
+      leaves,
+      streams: paceIn(pipe.low),
+      coast: paceIn(pipe.high) / tight,
+      suction,
+      discharge,
+      marked,
+    };
+  };
+  /** The compressor is filled anew, with parcels that were not in the machine. */
+  function refill(now: HeatPumpReading, speed: number) {
+    for (const them of carried) {
+      them.splice(0).forEach((i) => (kind[i] = bottled));
     }
-    particles.advance(
-      turns % 1,
-      (speed / slowed) * seconds,
-      seconds,
-      {
-        usual: (close * particles.count()) / Math.max(1, particles.carried()),
-        tight,
-        flow: now.compressorFlow / parcelMass,
-      },
-      (i, down) => {
-        // What was drawn as liquid may leave it wet.
-        const { stock } = now.condenser;
-        if (random() * stock.liquidFlow[1] > (1 - random()) * stock.gasFlow[1]) {
-          put(i, 0, liquid, 1, now.discharge.temperature);
-          return;
+    fitted = now.compressor;
+    empty = [];
+    aboard = 0;
+    marked = -1;
+    ask(now, speed);
+    const all = evenGas(fitted, order);
+    let last = parcels;
+    for (let slot = mostParticles - 1; slot >= 0; slot--) {
+      const them = carried[slot];
+      while (slot < all.length && them.length < bundle && --last > 0) {
+        if (kind[last] === bottled) {
+          kind[last] = held;
+          them.push(last);
         }
-        put(i, 0, eased, 1, now.discharge.temperature);
-        // Somewhere on the way of this frame, so that a slow one makes no crowd.
-        hold[i] = random() * paceAt(now, 0) * seconds;
-        height[i] = (1 - (down + 3 * (random() - 0.5)) / (pipe.high - 5)) / 2;
-      },
+      }
+      if (!them.length) {
+        empty.push(slot);
+      }
+      aboard += them.length;
+    }
+    if (kind[0] === bottled) {
+      // The one to follow was in the compressor that was taken out: it is in this one now.
+      marked = carried.findIndex((them) => them.length);
+      kind[carried[marked][0]] = bottled;
+      carried[marked][0] = 0;
+      kind[0] = held;
+    }
+    order = { ...order, marked };
+    chip?.fill(
+      fitted,
+      carried.map((them, slot) => ({ ...(all[slot] ?? all[0]), carries: them.length })),
+      order,
     );
   }
+  /** The parcels of a particle go on in the warm coil, so far inside its end and below its pipe's middle. */
+  function leave(slot: number, now: HeatPumpReading, far: number, down: number) {
+    const { stock } = now.condenser;
+    for (const i of carried[slot].splice(0)) {
+      aboard--;
+      // What was drawn as liquid may leave it wet.
+      if (random() * stock.liquidFlow[1] > (1 - random()) * stock.gasFlow[1]) {
+        put(i, 0, liquid, 1, now.discharge.temperature);
+        continue;
+      }
+      put(i, 0, eased, 1, now.discharge.temperature);
+      hold[i] = Math.max(0, far + 3 * (random() - 0.5));
+      height[i] = Math.max(0, Math.min(1, (1 - (down + 3 * (random() - 0.5)) / (pipe.high - 5)) / 2));
+    }
+    empty.push(slot);
+    if (slot === marked) {
+      marked = -1;
+    }
+  }
+  /** The gas in the compressor and its pipes: `held` there, it is moved by its own pressure and the metal alone. */
+  function press(now: HeatPumpReading, speed: number, seconds: number) {
+    if (now.compressor !== fitted || !aboard) {
+      refill(now, speed);
+    }
+    ask(now, speed);
+    const news = chip?.news();
+    if (news) {
+      for (const { slot, x: px, y: py } of news.left) {
+        // It may have been told twice.
+        if (carried[slot].length) {
+          // It went on at the pipe's pace since it was read.
+          leave(slot, now, rooms.mouth - px + order.coast * news.ago, py + rooms.high);
+          chip!.free(slot);
+        }
+      }
+      inPress = news.drop ?? inPress;
+      order = { ...order, marked };
+    }
+    chip?.run(order, seconds);
+  }
+  /** What is known of the one to follow while it is in the compressor. */
+  let inPress: GasNews['drop'];
+  /** Those that wait come into the compressor's pipe as one particle. */
+  function enter(now: HeatPumpReading, down: number, along: number) {
+    if (!chip) {
+      // As many leave as come.
+      do {
+        oldest = (oldest + 1) % mostParticles;
+      } while (!carried[oldest].length);
+      leave(oldest, now, random() * along, (2 * random() - 1) * (pipe.high - 5));
+    }
+    const slot = empty.pop();
+    if (slot === undefined) {
+      return;
+    }
+    const them = waiting.splice(0, mostCarried);
+    carried[slot].push(...them);
+    aboard += them.length;
+    if (them.includes(0)) {
+      marked = slot;
+      inPress = undefined;
+    }
+    chip?.enter(slot, rooms.low + down, random() * along, order, them.length);
+  }
   /** Units a second in the pipe at a coil's end. */
-  const paceAt = (now: HeatPumpReading, which: number) =>
-    (now.compressorFlow * particles.count()) /
-    Math.max(1, particles.carried()) /
-    (parcelMass * 2 * ((which ? pipe.low : pipe.high) - 5)) /
-    (particles.usual() * (which ? 1 : roomGas(now).tight));
+  const paceAt = (which: number) => (which ? order.streams : order.coast);
   /** Gas slows down inside the cold coil's end to the pace of the pipe, and gathers pace in the warm one's. */
   function ease(i: number, now: HeatPumpReading, coilPace: number, seconds: number) {
     const which = side[i],
       far = Math.max(0, hold[i] / easing),
-      pace = paceAt(now, which);
+      pace = paceAt(which);
     hold[i] += (which ? -1 : 1) * (pace + far * (Math.max(0, coilPace) - pace)) * seconds;
     if (which === 0 && hold[i] >= easing) {
       kind[i] = gas;
@@ -279,8 +368,7 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
       kind[i] = held;
       waiting.push(i);
       if (waiting.length >= bundle) {
-        particles.enter(waiting, (1 - 2 * height[i]) * (pipe.low - 5), pace * seconds);
-        waiting = [];
+        enter(now, (1 - 2 * height[i]) * (pipe.low - 5), pace * seconds);
       }
     }
   }
@@ -592,7 +680,12 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
           kind[i] = gas;
           age[i] = 0;
         }
-      } else if (kind[i] === gas && asked < -parcelMass) {
+      } else if (
+        kind[i] === gas &&
+        asked < -parcelMass &&
+        // Only to set the count right none turns liquid where the model has only gas: it would lie there for good.
+        (owed[cell] < -0.5 * parcelMass || both[which].stock.liquid[k] > parcelMass)
+      ) {
         const real = owed[cell] < -0.5 * parcelMass;
         (real ? owed : amiss)[cell] += parcelMass;
         if (real) {
@@ -922,59 +1015,18 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
         );
       }
     }
-    const rooms = roomGas(now);
-    {
-      const { x: px, y: py, paceX: vx, paceY: down, id, squeezed, dense, carries, place: where } = particles,
-        // On its way in it is as cool as it comes, however it surges; the coil takes it as warm as the model says.
-        warmed = (n: number) => (where[n] ? Math.max(0, Math.min(1, squeezed[n])) : 0),
-        celsiusOf = (n: number) => rooms.suction + warmed(n) * (rooms.discharge - rooms.suction);
-      // Each tints the gas round it.
-      for (let n = 0; n < particles.count(); n++) {
-        add(
-          compressor.x + px[n],
-          compressor.y + py[n],
-          0,
-          0,
-          Math.min(18, 1.5 / Math.sqrt(dense[n])),
-          grainKinds.haze,
-          celsiusOf(n),
-          warmed(n),
-        );
-      }
-      for (let n = 0; n < particles.count(); n++) {
-        const apart = 1 / Math.sqrt(dense[n]),
-          each = Math.min(roomTrail, (1.6 * apart) / Math.max(1, Math.hypot(vx[n], down[n])));
-        // The parcels of one side by side; more than two would only fill the gaps.
-        for (let m = 0; m < Math.min(2, carries[n]); m++) {
-          const own = tone[id[mostCarried * n + m]],
-            turned = 2 * Math.PI * tone[id[mostCarried * n]] + m * Math.PI,
-            off = carries[n] > 1 ? 0.25 * apart : 0;
-          add(
-            compressor.x + px[n] + off * Math.cos(turned),
-            compressor.y + py[n] + off * Math.sin(turned),
-            vx[n] * each,
-            down[n] * each,
-            0.5 + 0.6 * own,
-            grainKinds.gas,
-            celsiusOf(n),
-            0.08 + 0.55 * own * own,
-          );
-        }
-      }
-    }
     count = at / grainFloats;
   }
 
   function follow(now: HeatPumpReading, seconds: number) {
     if (kind[0] === held) {
-      const { low, high } = roomGas(now),
-        there = particles.find(0);
-      if (there >= 0) {
-        const squeezed = particles.place[there] ? Math.max(0, Math.min(1, particles.squeezed[there])) : 0;
+      const { low, high } = roomGas(now);
+      if (inPress) {
+        const { squeezed } = inPress;
         shown = {
-          x: compressor.x + particles.x[there],
-          y: compressor.y + particles.y[there],
-          part: particles.place[there] ? 'compressor' : 'evaporator',
+          x: inPress.x,
+          y: inPress.y,
+          part: inPress.place ? 'compressor' : 'evaporator',
           enthalpy: now.suction + squeezed * (now.discharge.enthalpy - now.suction),
           pressure: low * (high / low) ** squeezed,
         };
@@ -1021,9 +1073,7 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
     count: () => count,
     turns: () => turns,
     run: () => run,
-    inCompressor: () => parcelMass * (particles.carried() + waiting.length),
-    flaps: () => particles.open(),
-    pressing: () => Math.max(0, Math.min(1, particles.pressing())),
+    inCompressor: () => parcelMass * (aboard + waiting.length),
     fans: () => (0.8 * time) % 1,
     drop: () => shown,
     census: () => ({
@@ -1032,6 +1082,10 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
       bubbles: kind.reduce((sum, what) => sum + +(what === bubble), 0),
       drops: kind.reduce((sum, what) => sum + +(what === drop), 0),
     }),
+    start(gas) {
+      chip = gas;
+      aboard = 0;
+    },
     advance(now, speed, opening, seconds, litres = 0) {
       // Drawn in the flow's own proportion: as fast as the eye can follow at the fastest.
       run[0] += 14 * litres * seconds;

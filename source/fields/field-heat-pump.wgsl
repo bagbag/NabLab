@@ -2,15 +2,14 @@
 // sees them and leave through `light_of`, as the picture is linear.
 struct View {
   across: vec2f, down: vec2f, origin: vec2f, raster: vec2f, // pixels: a unit right, a unit down, the machine's corner
-  turn: f32, packed: f32, spray: f32, opening: f32, // turns of the piston; how far its gas is squeezed; the valve
-  suction: f32, unused: f32, discharge: f32, liquid: f32, // °C before and behind the compressor; share of liquid drawn
+  turn: f32, crown: f32, spray: f32, opening: f32, // turns of the piston, and where its crown is; the valve
+  suction: f32, discharge: f32, liquid: f32, kind: f32, // °C before and behind the compressor; share of liquid drawn; which compressor: rolling, piston, scroll, turbo
   drop: vec2f, flash: f32, supply: f32, // °C behind and before the valve
-  kind: f32, circled: f32, tight: f32, crown: f32, // which compressor: rolling, piston, scroll, turbo; the angle its scroll has come to; how much denser the gas leaves; the piston's crown
-  flaps: vec2f, apart: vec2f, // the inlet's and the outlet's, 0 shut to 1 open
+  circled: f32, tight: f32, spare: vec2f, // the angle that a scroll has come to; how much denser the gas leaves
   fill: vec4f, // how much of the pipes is liquid: from the compressor, to the valve, from the valve, to the compressor
   kilowatts: vec4f, // of heat: from the cold side, of the compressor, to the warm side; and the electricity
   run: vec4f, // units that the water, the air and the heat have come, and turns of the water pump
-  water: f32, fans: f32, spare: vec2f, // 1 where the warm side heats water; turns of the fans
+  water: f32, fans: f32, outdoor: f32, indoor: f32, // 1 where the warm side heats water; turns of the fans; °C of what comes in on both sides
   cells: array<vec4f, CELLS>, // °C, vapour, kW from the air, °C of the metal; the warm coil first
   passed: array<vec4f, CELLS>, // °C of the water or air that has passed each cell, and the kW of all cells on its left
 }
@@ -18,6 +17,10 @@ struct Grain { at: vec2f, way: vec2f, size: f32, kind: f32, celsius: f32, seen: 
 @group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(1) var<storage, read> grains: array<Grain>;
 @group(0) @binding(2) var<storage, read> levels: array<f32>; // the liquid over each coil's floor, by column
+// The gas in the compressor, as it is on the graphics chip (compressor-gas.wgsl): the one to follow if it is in there, how far
+// inlet and outlet stand open, 0 to 1, and how far the gas is squeezed in the room that a piston makes smaller.
+struct Room { drop: vec2f, held: f32, squeezed: f32, place: f32, inlet: f32, outlet: f32, pressing: f32, }
+@group(0) @binding(3) var<storage, read> room: Room;
 
 const ROUND = 6.2831853;
 fn light_of(c: vec3f) -> vec3f { return pow(max(c, vec3f(0.0)), vec3f(2.2)); }
@@ -316,12 +319,12 @@ fn air_way(from_x: f32, far: f32, y: f32) -> vec2f {
   var head = air_way(from_x, far, y);
   var tail = air_way(from_x, far, max(begin, y - long * select(1.0, 0.45, y > CASE.w)));
   let through = clamp((y - 665.0) / 150.0, 0.0, 1.0);
-  var celsius = mix(view.spare.x, passed_at(from_x, 1).x, through);
+  var celsius = mix(view.outdoor, passed_at(from_x, 1).x, through);
   if (upper) {
     // The same way upside down, past the warm side.
     let flip = 620.0 + 310.0;
     head = vec2f(head.x, flip - head.y); tail = vec2f(tail.x, flip - tail.y);
-    celsius = mix(view.spare.y, passed_at(from_x, 0).x, through);
+    celsius = mix(view.indoor, passed_at(from_x, 0).x, through);
   }
   let d = head - tail;
   let size = max(length(d), 0.01);
@@ -674,13 +677,13 @@ fn rolling_piston(p: vec2f, housing: vec3f) -> vec3f {
   // Gas comes in behind the piston and is squeezed ahead of it.
   let centre = (CHAMBER - PISTON) * vec2f(cos(touch), sin(touch));
     bare = 1.0;
-    var stuff = drawn_liquid(squeezed_gas(select(0.0, view.packed, around > touch)), p.y, CHAMBER, 70.0);
+    var stuff = drawn_liquid(squeezed_gas(select(0.0, room.pressing, around > touch)), p.y, CHAMBER, 70.0);
     stuff *= 0.7 + 0.3 * smoothstep(0.0, 14.0, -chamber);
     // The outlet's flap of spring steel is part of the wall until it lifts.
     let along = clamp((-angle - 0.36) / 0.82, 0.0, 1.0);
     c = mix(c, stuff, within(chamber));
     if (angle < -0.34 && angle > -1.2) {
-      c = lay(c, vec3f(0.93, 0.80, 0.48), within(abs(r - CHAMBER - 1.5 - 9.0 * view.flaps.y * along * along) - 1.9));
+      c = lay(c, vec3f(0.93, 0.80, 0.48), within(abs(r - CHAMBER - 1.5 - 9.0 * room.outlet * along * along) - 1.9));
     }
     // The vane that parts the two rooms: it slides on the piston.
     let edge = centre.x + sqrt(max(0.0, PISTON * PISTON - centre.y * centre.y));
@@ -717,7 +720,7 @@ fn piston_machine(p: vec2f, housing: vec3f) -> vec3f {
   if (p.x > HEAD) { bare = 1.0; stuff = select(drawn_liquid(squeezed_gas(0.0), p.y, CHAMBER, 50.0), squeezed_gas(1.0), upper); }
   if (p.x > view.crown && p.x < HEAD && abs(p.y) < BORE) {
     bare = 1.0;
-    stuff = drawn_liquid(squeezed_gas(view.packed), p.y, BORE, 60.0);
+    stuff = drawn_liquid(squeezed_gas(room.pressing), p.y, BORE, 60.0);
   }
   // The cylinder's walls and its head.
   let sleeve = box(vec2f(p.x - 18.0, abs(p.y) - BORE - 5.0), vec2f(HEAD - 14.0, 5.0), 2.0);
@@ -731,8 +734,8 @@ fn piston_machine(p: vec2f, housing: vec3f) -> vec3f {
   let parts = max(abs(p.y) - 4.0, HEAD + 4.0 - p.x);
   stuff = lay(stuff, metal(STEEL * 1.2, parts, vec2f(0.0, sign(p.y)), 4.0, p), within(parts));
   // Flaps of spring steel, each held at one end: the inlet's bends into the cylinder, the outlet's away from it.
-  let bend_in = p.x - (HEAD - 2.0 - 12.0 * view.flaps.x * square(clamp((p.y - 12.0) / 26.0, 0.0, 1.0)));
-  let bend_out = p.x - (HEAD + 10.0 + 12.0 * view.flaps.y * square(clamp((-p.y - 12.0) / 26.0, 0.0, 1.0)));
+  let bend_in = p.x - (HEAD - 2.0 - 12.0 * room.inlet * square(clamp((p.y - 12.0) / 26.0, 0.0, 1.0)));
+  let bend_out = p.x - (HEAD + 10.0 + 12.0 * room.outlet * square(clamp((-p.y - 12.0) / 26.0, 0.0, 1.0)));
   stuff = lay(stuff, vec3f(0.93, 0.80, 0.48), within(max(abs(bend_in) - 1.7, abs(p.y - 25.0) - 13.0)));
   stuff = lay(stuff, vec3f(0.93, 0.80, 0.48), within(max(abs(bend_out) - 1.7, abs(p.y + 25.0) - 13.0)));
   // The piston, its rod and the crank.
@@ -955,12 +958,13 @@ fn soft_grain(s: Speck, grain: Grain, off: f32) -> vec4f {
   return over(c, grain.seen * within(d) * 0.95);
 }
 
+fn followed() -> vec2f { return select(view.drop, room.drop, room.held > 0.5); }
 @vertex fn drop_vertex(@builtin(vertex_index) k: u32) -> Part {
-  return quad(k, view.drop - 46.0, view.drop + 46.0, 0u);
+  return quad(k, followed() - 46.0, followed() + 46.0, 0u);
 }
 /** The drop to follow. */
 @fragment fn drop_fragment(s: Part) -> @location(0) vec4f {
-  let p = s.p - view.drop;
+  let p = s.p - followed();
   let r = length(p);
   let glow = 0.5 * exp(-square(r / 19.0));
   let ring = within(abs(r - 15.0) - 1.7);

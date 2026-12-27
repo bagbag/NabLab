@@ -13,12 +13,13 @@ import {
   type PumpMistake,
   type PumpState,
 } from '../model/heat-pump-scene';
+import { createCompressorGas, type CompressorGas, type GasPicture } from './compressor-gas';
 import type { GridAdapter } from './grid-webgpu';
 import { createPumpFlow, type PumpFlow } from './heat-pump-flow';
 import type { WebGpuContext } from './webgpu-context';
 
 /** What draws the machine (runtime/field-heat-pump.ts) and its readings. Borrowed until the grid's next advance. */
-export type HeatPumpPicture = Readonly<{ state: PumpState; flow: PumpFlow }>;
+export type HeatPumpPicture = Readonly<{ state: PumpState; flow: PumpFlow; gas: GasPicture }>;
 
 const slice = 0.02;
 
@@ -33,11 +34,17 @@ function runningCircuit(params: GridFieldObject['grid']['params']): Circuit {
 }
 
 /**
- * A heat pump as a grid: a few dozen numbers, which the CPU moves in a fraction of a frame. The grid's nodes publish
- * the temperature in °C of what the picture shows there: propane, or the air around it.
+ * A heat pump as a grid: a few dozen numbers, which the CPU moves in a fraction of a frame, and the gas in its
+ * compressor, which the graphics chip moves. The grid's nodes publish the temperature in °C of what the picture shows
+ * there: propane, or the air around it.
  */
-export function createHeatPumpAdapter(context: WebGpuContext, node: GridFieldObject): GridAdapter {
-  const { gpu } = context.device;
+export async function createHeatPumpAdapter(
+  context: WebGpuContext,
+  node: GridFieldObject,
+  given?: CompressorGas,
+): Promise<GridAdapter> {
+  const { gpu } = context.device,
+    gas = given ?? (await createCompressorGas(context));
   let current = node,
     disposed = false,
     time = 0,
@@ -84,6 +91,7 @@ export function createHeatPumpAdapter(context: WebGpuContext, node: GridFieldObj
     for (let k = 0; k < 90; k++) {
       show(1 / 30);
     }
+    flow.start(gas);
   };
   begin();
   const alive = () => {
@@ -177,7 +185,7 @@ export function createHeatPumpAdapter(context: WebGpuContext, node: GridFieldObj
     chain: undefined,
     atoms: undefined,
     get heatPump() {
-      return { state, flow };
+      return { state, flow, gas: gas.picture };
     },
     fits: (next) => next.grid.solver === 'heat-pump',
     update(next) {
@@ -218,10 +226,22 @@ export function createHeatPumpAdapter(context: WebGpuContext, node: GridFieldObj
     },
     body: () => undefined,
     inspect() {
-      throw Error('A heat pump keeps no state on the GPU');
+      alive();
+      const { particles, tally, machine } = gas.inspect();
+      return {
+        current: particles,
+        previous: gas.picture.grains,
+        third: machine,
+        meanSquare: gas.picture.room,
+        medium: tally,
+        mediumStride: 0,
+      };
     },
     dispose() {
-      disposed = true;
+      if (!disposed) {
+        disposed = true;
+        gas.dispose();
+      }
     },
   };
 }

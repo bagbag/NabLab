@@ -1,20 +1,46 @@
-import type { CompressorKind } from '../model/heat-pump';
-import { gasPlaces, metalOf, near, pipes, type Body } from './compressor-metal';
+import gasWgsl from '../fields/compressor-gas.wgsl?raw';
+import { compressorKinds, type CompressorKind } from '../model/heat-pump';
+import { gasPlaces, metalWgsl, near, pipes, placeAt, roomsOf } from './compressor-metal';
+import type { WebGpuContext } from './webgpu-context';
 
 /**
- * The gas from the cold coil's pipe through the compressor to the warm coil's, as particles that push each other apart
- * by their pressure and are pushed by the moving metal: nothing else moves them. Each carries a few parcels of the loop,
- * by their numbers there. Lengths are the machine's units from the compressor's middle, densities particles to a square
- * unit.
+ * The gas from the cold coil's pipe through the compressor to the warm coil's: the graphics chip moves its particles
+ * (fields/compressor-gas.wgsl). A particle keeps its place in the buffer from the cold coil to the warm one, and whose
+ * parcels it carries is known only to the flow (heat-pump-flow.ts), which puts it in and takes it out.
  */
-const { suction, pressed } = gasPlaces;
-const lengthOf = (dx: number, dy: number) => Math.sqrt(dx * dx + dy * dy);
-/** A smooth hill about a particle, 1 wide and with a volume of 1, and how steep it is, over the distance. */
+export const mostParticles = 2500;
+/** The most parcels that one carries. */
+export const mostCarried = 16;
+/** Sent on into the warm coil, and no particle at all: in the buffer, beside the places in the machine. */
+const none = 101;
+const words = 12,
+  bytes = 4 * words,
+  /** Neighbours a particle; at its widest it has about twenty. */
+  neighbours = 64,
+  /** Those that have left are told so many at a time. */
+  most = 64,
+  roomBytes = 32 + 16 * most,
+  tallyWords = 27,
+  handed = 25,
+  span = 17,
+  corner = [pipes.mouth - span, -pipes.high - 40],
+  grid = [
+    Math.ceil((pipes.x + 50 - corner[0]) / span) + 1,
+    Math.ceil((pipes.low + 40 - corner[1]) / span) + 1,
+  ],
+  /** Steps between two searches for neighbours. */
+  search = 3,
+  /** Gas as thin as this, in particles to a square unit, is as stiff as it is asked to be. */
+  thin = 0.055,
+  /** The compressor is drawn far slower than it turns: its gas shows a longer streak than the pipes'. */
+  trail = 0.09;
+
+/** A smooth hill about a particle, 1 wide and with a volume of 1. */
 const hill = (q: number) => (7 / Math.PI) * (1 - q) ** 4 * (4 * q + 1);
 /** By the distance from a wall: how much of the hill lies behind it, and how hard gas as dense there would push. */
-const fine = 64;
-const behindWall = new Float64Array(fine + 2),
-  wallPush = new Float64Array(fine + 2);
+const fine = 64,
+  behindWall = Array<number>(fine + 2).fill(0),
+  wallPush = Array<number>(fine + 2).fill(0);
 for (let k = 0; k <= fine; k++) {
   const d = k / fine,
     reach = Math.sqrt(1 - d * d);
@@ -25,475 +51,313 @@ for (let k = 0; k <= fine; k++) {
 for (let k = fine - 1; k >= 0; k--) {
   behindWall[k] = behindWall[k + 1] + (wallPush[k] + wallPush[k + 1]) / 2 / fine;
 }
+const table = (name: string, values: readonly number[]) =>
+    `const ${name} = array<f32, ${values.length}>(${values.map((value) => value.toFixed(6)).join(', ')});`,
+  constants = [
+    metalWgsl,
+    `const NEAR = ${neighbours}u;`,
+    `const TOLD = ${most}u;`,
+    `const MOST_CARRIED = ${mostCarried}.0;`,
+    `const SPAN = ${span}.0;`,
+    `const CORNER = vec2f(${corner.join(', ')});`,
+    `const GRID = vec2i(${grid.join(', ')});`,
+    `const THIN = ${thin};`,
+    // Times as dense as squeezed gas: up from there a particle's reach shrinks no more. In narrow gaps it only seems denser.
+    'const DENSEST = 2.5;',
+    'const THICKNESS = 0.4;',
+    // Spring steel follows in about this many seconds, and gas takes a wheel's speed at this rate, 1/s.
+    'const SPRINGS = 0.055;',
+    'const GRIP = 40.0;',
+    `const TRAIL = ${trail};`,
+    'const HAZE = 4.0;',
+    `const FINE = ${fine}.0;`,
+    table('BEHIND_WALL', behindWall),
+    table('WALL_PUSH', wallPush),
+  ].join('\n');
 
-export type CompressorGas = ReturnType<typeof createCompressorGas>;
-/** Times as dense as squeezed gas: up from there a particle's reach shrinks no more. In narrow gaps it only seems denser. */
-const densest = 2.5;
-/** The most parcels that one carries. */
-export const mostCarried = 16;
-
-export function createCompressorGas(kind: CompressorKind, most: number, random: () => number = Math.random) {
-  const metal = metalOf(kind);
-  const x = new Float64Array(most),
-    y = new Float64Array(most),
-    vx = new Float64Array(most),
-    vy = new Float64Array(most),
-    /** Its speed over the last twentieth of a second: waves that only shake it are not in there. */
-    paceX = new Float64Array(most),
-    paceY = new Float64Array(most),
-    ax = new Float64Array(most),
-    ay = new Float64Array(most),
-    dense = new Float64Array(most),
-    summed = new Float64Array(most),
-    /** How dense it is where it is, with the room at the walls that no middle of a particle comes to. */
-    own = new Float64Array(most),
-    reach = new Float64Array(most),
-    thin = new Float64Array(most),
-    /** 0 as dense as in the pipe it comes by, 1 as in the one it leaves by, on a logarithmic scale. */
-    squeezed = new Float64Array(most),
-    /** The parcels that it carries, and how many. */
-    id = new Int32Array(mostCarried * most),
-    carries = new Uint8Array(most),
-    place = new Uint8Array(most),
-    next = new Int32Array(most);
-  const mostPairs = 24 * most,
-    pairA = new Int32Array(mostPairs),
-    pairB = new Int32Array(mostPairs);
-  const span = 17,
-    left = pipes.mouth - span,
-    top = -pipes.high - 40,
-    right = pipes.x + 50,
-    across = Math.ceil((right - left) / span) + 1,
-    down = Math.ceil((pipes.low + 40 - top) / span) + 1,
-    heads = new Int32Array(across * down + 2),
-    order = new Int32Array(most),
-    spare = new Float64Array(most),
-    spareId = new Int32Array(mostCarried * most);
-  const cellOf = (i: number) =>
-    Math.max(0, Math.min(down - 1, Math.floor((y[i] - top) / span))) * across +
-    Math.max(0, Math.min(across - 1, Math.floor((x[i] - left) / span)));
-  const there = new Float64Array(5),
-    means = new Float64Array(5),
-    sums = new Float64Array(10);
-  const ends = new Float64Array(4),
-    scale: number[] = [];
-  let count = 0,
-    pressing = 0,
-    aboard = 0,
-    /** How dense gas comes in, and how fast. */
-    normal = 0.04,
-    streams = 100,
-    crowded = 0,
-    leaving = 0;
-
-  const add = (
-    which: readonly number[],
-    px: number,
-    py: number,
-    speed: number,
-    where: number,
-    tight: number,
-  ) => {
-    if (count === most) {
-      return false;
-    }
-    x[count] = px;
-    y[count] = py;
-    vx[count] = paceX[count] = speed;
-    vy[count] = paceY[count] = 0;
-    id.set(which, mostCarried * count);
-    carries[count] = which.length;
-    aboard += which.length;
-    place[count] = where;
-    squeezed[count] = where === pressed ? 1 : 0;
-    dense[count] = own[count] = tight;
-    count++;
-    return true;
-  };
-  const drop = (i: number) => {
-    aboard -= carries[i];
-    count--;
-    for (const list of [x, y, vx, vy, paceX, paceY, dense, own, squeezed, carries, place]) {
-      list[i] = list[count];
-    }
-    id.copyWithin(mostCarried * i, mostCarried * count, mostCarried * (count + 1));
-  };
-
-  /** What the walls hide of a particle's surroundings, and their push. */
-  const walled = new Float64Array(3);
-  /** A wall at this distance, gas being pushed along (nx, ny). */
-  function byWall(distance: number, nx: number, ny: number, h: number) {
-    const k = (Math.max(0, distance) / h) * fine,
-      n = Math.floor(k),
-      f = k - n,
-      push = (wallPush[n] + f * (wallPush[n + 1] - wallPush[n])) / h;
-    walled[0] += behindWall[n] + f * (behindWall[n + 1] - behindWall[n]);
-    walled[1] += push * nx;
-    walled[2] += push * ny;
-  }
-
-  const body: Body = { x: 0, y: 0, vx: 0, vy: 0, place: 0, oldY: 0 };
-  let reaches = 1;
-  /** The nearest wall that it feels, how far and which way off. */
-  let wall = Infinity,
-    wallX = 0,
-    wallY = 0,
-    /** No particle's middle comes near metal: between two walls they lie closer than they fill the gap. */
-    gap = Infinity;
-  const feel = (distance: number, nx: number, ny: number) => {
-    if (distance >= reaches) {
-      return;
-    }
-    byWall(distance, nx, ny, reaches);
-    if (wallX * nx + wallY * ny < -0.5) {
-      gap = Math.min(gap, wall + distance);
-    }
-    if (distance < wall) {
-      wall = distance;
-      wallX = nx;
-      wallY = ny;
-    }
-  };
-  let pairs = 0;
-  /** Finds who is near whom, a little further than they reach: it holds for a few steps. */
-  function meet(usual: number, tight: number) {
-    const widest = Math.min(span / 1.12, 2.2 / Math.sqrt(usual)),
-      // In a narrow channel it would take the walls for ever denser gas.
-      least = 2.2 / Math.sqrt(densest * tight * usual);
-    // In the order of where they are, so that neighbours lie side by side in memory too.
-    heads.fill(0);
-    for (let i = 0; i < count; i++) {
-      next[i] = cellOf(i);
-      heads[next[i] + 1]++;
-    }
-    for (let cell = 0; cell < across * down; cell++) {
-      heads[cell + 1] += heads[cell];
-    }
-    for (let i = 0; i < count; i++) {
-      order[heads[next[i]]++] = i;
-    }
-    for (let cell = across * down; cell > 0; cell--) {
-      heads[cell] = heads[cell - 1];
-    }
-    heads[0] = 0;
-    for (let i = 0; i < count; i++) {
-      for (let n = 0; n < carries[order[i]]; n++) {
-        spareId[mostCarried * i + n] = id[mostCarried * order[i] + n];
-      }
-    }
-    id.set(spareId.subarray(0, mostCarried * count));
-    for (const list of [x, y, vx, vy, paceX, paceY, dense, own, squeezed, carries, place]) {
-      for (let i = 0; i < count; i++) {
-        spare[i] = list[order[i]];
-      }
-      for (let i = 0; i < count; i++) {
-        list[i] = spare[i];
-      }
-    }
-    for (let i = 0; i < count; i++) {
-      reach[i] = Math.max(least, Math.min(widest, 2.2 / Math.sqrt(dense[i])));
-    }
-    pairs = 0;
-    for (let row = 0; row < down; row++) {
-      for (let column = 0; column < across; column++) {
-        const cell = row * across + column;
-        for (let i = heads[cell]; i < heads[cell + 1]; i++) {
-          const px = x[i],
-            py = y[i],
-            own = reach[i];
-          // The rest of its own cell and the next one, then the three below.
-          for (let n = 0; n < 2; n++) {
-            const from = n ? (row + 1 < down ? heads[cell + across - +(column > 0)] : 0) : i + 1,
-              to = n
-                ? row + 1 < down
-                  ? heads[cell + across + 1 + +(column + 1 < across)]
-                  : 0
-                : heads[cell + 1 + +(column + 1 < across)];
-            for (let j = from; j < to; j++) {
-              const dx = px - x[j],
-                dy = py - y[j],
-                h = 0.56 * (own + reach[j]);
-              if (dx * dx + dy * dy < h * h && pairs < mostPairs) {
-                pairA[pairs] = i;
-                pairB[pairs++] = j;
-              }
-            }
-          }
-        }
-      }
-    }
-  }
-  function step(turn: number, turns: number, dt: number, sound: number) {
-    metal.set(turn, turns / dt);
-    const firm = sound * sound,
-      thick = 0.4 * sound;
-    for (let i = 0; i < count; i++) {
-      summed[i] = 7 / Math.PI / (reach[i] * reach[i]);
-      ax[i] = ay[i] = 0;
-      thin[i] = 1 / dense[i];
-    }
-    // Pushes by how dense it was a step ago, and sums up how dense it is now.
-    for (let n = 0; n < pairs; n++) {
-      const i = pairA[n],
-        j = pairB[n],
-        // The tip of a narrow gap puts several at the same point.
-        dx = x[i] - x[j] || 0.01,
-        dy = y[i] - y[j],
-        h = 0.5 * (reach[i] + reach[j]),
-        far = dx * dx + dy * dy;
-      if (far >= h * h || (place[i] !== place[j] && metal.parted(place[i], place[j]))) {
-        continue;
-      }
-      const r = Math.sqrt(far) + 1e-3,
-        q = r / h,
-        rest = 1 - q,
-        thrice = rest * rest * rest,
-        each = 1 / (h * h),
-        w = 2.228169 * thrice * rest * (4 * q + 1) * each,
-        parting = ((vx[i] - vx[j]) * dx + (vy[i] - vy[j]) * dy) / r,
-        // Two at one spot are pushed as hard as at a quarter of their reach, where it is hardest: they would stay a pair.
-        steep = q > 0.25 ? q * thrice : 0.10546875,
-        push = (44.56338 * steep * each * (thin[i] + thin[j]) * (firm - thick * parting)) / (h * r),
-        px = push * dx,
-        py = push * dy;
-      summed[i] += w;
-      summed[j] += w;
-      ax[i] += px;
-      ay[i] += py;
-      ax[j] -= px;
-      ay[j] -= py;
-    }
-    for (let i = 0; i < count; i++) {
-      walled[0] = walled[1] = walled[2] = 0;
-      reaches = reach[i];
-      body.x = x[i];
-      body.y = y[i];
-      body.place = place[i];
-      wall = gap = Infinity;
-      wallX = wallY = 0;
-      metal.feel(body, feel);
-      dense[i] = summed[i] / (1 - Math.min(0.75, walled[0]));
-      own[i] = dense[i] * (gap < Infinity ? Math.max(0.2, 1 - (2 * near) / gap) : 1);
-      ax[i] += 2 * firm * walled[1];
-      ay[i] += 2 * firm * walled[2];
-    }
-    metal.set((turn + turns) % 1, turns / dt);
-    // It comes to rest with the machine.
-    const slows = 1 - (turns ? 1.5 : 8) * dt;
-    for (let i = 0; i < count; i++) {
-      body.x = x[i];
-      body.y = body.oldY = y[i];
-      body.vx = (vx[i] + ax[i] * dt) * slows;
-      body.vy = (vy[i] + ay[i] * dt) * slows;
-      body.place = place[i];
-      metal.drive?.(body, dt);
-      const fast = lengthOf(body.vx, body.vy);
-      if (fast > sound) {
-        body.vx *= sound / fast;
-        body.vy *= sound / fast;
-      }
-      body.x += body.vx * dt;
-      body.y += body.vy * dt;
-      metal.keep(body);
-      x[i] = body.x;
-      y[i] = body.y;
-      vx[i] = body.vx;
-      vy[i] = body.vy;
-      place[i] = body.place;
-    }
-  }
-
+const kernels = ['gate', 'empty', 'bin', 'list', 'gather', 'move', 'scale', 'show'] as const;
+type Kernel = (typeof kernels)[number];
+async function buildGasKernels(context: WebGpuContext) {
+  const { gpu } = context.device,
+    // GPUShaderStage.COMPUTE as a number: the globals are not in this build's types.
+    layout = gpu.createBindGroupLayout({
+      entries: Array.from({ length: 9 }, (_, binding) => ({
+        binding,
+        visibility: 4,
+        buffer: { type: binding ? 'storage' : 'uniform' },
+      })),
+    }),
+    module = context.device.createShader(`${constants}\n${gasWgsl}`).gpu,
+    pipelines = await Promise.all(
+      kernels.map((name) =>
+        gpu.createComputePipelineAsync({
+          layout: gpu.createPipelineLayout({ bindGroupLayouts: [layout] }),
+          compute: { module, entryPoint: `gas_${name}` },
+        }),
+      ),
+    );
   return {
-    x,
-    y,
-    paceX,
-    paceY,
-    id,
-    carries,
-    place,
-    dense,
-    squeezed,
-    /** How far the room is squeezed that the metal makes smaller. */
-    pressing: () => pressing,
-    count: () => count,
-    /** How dense gas comes in. */
-    usual: () => normal,
-    /** Where the one with this number is in the lists, or -1. */
-    find(which: number) {
-      for (let i = 0; i < count; i++) {
-        for (let n = 0; n < carries[i]; n++) {
-          if (id[mostCarried * i + n] === which) {
-            return i;
-          }
+    layout,
+    pipelines: Object.fromEntries(kernels.map((name, k) => [name, pipelines[k]])) as Record<
+      Kernel,
+      GPUComputePipeline
+    >,
+  };
+}
+const compiled = new WeakMap<
+  WebGpuContext,
+  { ready: boolean; kernels: ReturnType<typeof buildGasKernels> }
+>();
+/** The gas's pipelines, built once a context. */
+export function gasKernelsOf(context: WebGpuContext) {
+  let entry = compiled.get(context);
+  if (!entry) {
+    const made = { ready: false, kernels: buildGasKernels(context) };
+    made.kernels.then(
+      () => (made.ready = true),
+      () => compiled.delete(context),
+    );
+    compiled.set(context, made);
+    entry = made;
+  }
+  return entry;
+}
+
+export type GasParticle = Readonly<{
+  x: number;
+  y: number;
+  speed: number;
+  dense: number;
+  place: number;
+  carries: number;
+}>;
+/** What the gas is asked to do: densities in particles to a square unit, paces in units a second. */
+export type GasOrder = Readonly<{
+  turn: number;
+  /** Turns a second. */
+  rate: number;
+  /** How dense gas comes in, and times how much denser it leaves. */
+  usual: number;
+  tight: number;
+  /** Particles and parcels a second. */
+  flow: number;
+  leaves: number;
+  /** The paces in the pipes, at the cold coil and at the warm one. */
+  streams: number;
+  coast: number;
+  /** °C in the two pipes. */
+  suction: number;
+  discharge: number;
+  /** The particle that carries the parcel to follow, or -1. */
+  marked: number;
+}>;
+/** As the chip had it when it was read; `ago` are the seconds of gas since then. */
+export type GasNews = Readonly<{
+  ago: number;
+  left: readonly Readonly<{ slot: number; x: number; y: number }>[];
+  drop?: Readonly<{ x: number; y: number; squeezed: number; place: number }>;
+}>;
+/** What draws the gas (runtime/field-heat-pump.ts). */
+export type GasPicture = Readonly<{ grains: GPUBuffer; room: GPUBuffer; count: number }>;
+export type CompressorGas = Awaited<ReturnType<typeof createCompressorGas>>;
+
+/** Seconds that gas which was laid evenly gets to find its places. */
+const settling = 2;
+const before = ({ turn, rate }: GasOrder, seconds: number) => (((turn - rate * seconds) % 1) + 1) % 1;
+/** Gas laid evenly in both pipes and the compressor, for `fill`. */
+export function evenGas(kind: CompressorKind, order: GasOrder): Omit<GasParticle, 'carries'>[] {
+  const turn = before(order, settling),
+    all: Omit<GasParticle, 'carries'>[] = [];
+  for (const hot of [false, true]) {
+    const dense = order.usual * (hot ? order.tight : 1),
+      apart = 1 / Math.sqrt(dense);
+    for (let y = -pipes.high - 40; y < pipes.low + 30; y += apart) {
+      for (let x = pipes.mouth; x < pipes.x + 50; x += apart) {
+        const place = placeAt(kind, x, y, turn);
+        if (place !== undefined && (place === gasPlaces.pressed) === hot && all.length < mostParticles) {
+          all.push({ x, y, speed: 0, dense, place });
         }
       }
-      return -1;
+    }
+  }
+  return all;
+}
+
+export async function createCompressorGas(context: WebGpuContext) {
+  const { gpu } = context.device,
+    set = await gasKernelsOf(context).kernels,
+    // Usage numbers for the same reason: uniform 0x40, storage 0x80, to copy into 0x08, from 0x04, to read 0x01.
+    storage = (size: number) => gpu.createBuffer({ size, usage: 0x80 | 0x08 | 0x04 }),
+    frame = gpu.createBuffer({ size: 80, usage: 0x40 | 0x08 }),
+    particles = storage(bytes * mostParticles),
+    machine = storage(112),
+    tally = storage(4 * tallyWords),
+    grains = storage(32 * 3 * mostParticles),
+    room = storage(roomBytes),
+    others = [
+      storage(16 * mostParticles),
+      storage(4 * (grid[0] * grid[1] + mostParticles)),
+      storage(4 * neighbours * mostParticles),
+    ],
+    [pushes, bins, lists] = others,
+    staging = gpu.createBuffer({ size: roomBytes + 4 * tallyWords, usage: 0x01 | 0x08 }),
+    buffers = [frame, particles, pushes, machine, bins, lists, tally, grains, room],
+    group = gpu.createBindGroup({
+      layout: set.layout,
+      entries: buffers.map((buffer, binding) => ({ binding, resource: { buffer } })),
+    });
+  let kind: CompressorKind = 'rolling',
+    /** Seconds of gas so far, and how often it was filled anew. */
+    clock = 0,
+    fills = 0,
+    reading = false,
+    news: (Omit<GasNews, 'ago'> & { at: number }) | undefined,
+    disposed = false;
+  const record = ({ x, y, speed, dense, place, carries }: GasParticle, into: ArrayBuffer, slot: number) => {
+    new Float32Array(into, bytes * slot, 10).set([
+      x,
+      y,
+      speed,
+      0,
+      speed,
+      0,
+      dense,
+      dense,
+      0,
+      place === gasPlaces.pressed ? 1 : 0,
+    ]);
+    new Uint32Array(into, bytes * slot + 40, 2).set([place, carries]);
+  };
+  const run = (order: GasOrder, seconds: number, loops = false) => {
+    const { rate } = order,
+      firm = roomsOf(kind).stiff * Math.max(700, (950 * rate) / 0.75),
+      steps = Math.max(1, Math.ceil((firm * Math.sqrt(thin) * seconds) / 0.66)),
+      data = new ArrayBuffer(80);
+    new Uint32Array(data).set([compressorKinds.indexOf(kind), mostParticles, +loops, order.marked]);
+    new Float32Array(data, 16).set([
+      order.turn,
+      (rate * seconds) / steps,
+      rate,
+      seconds / steps,
+      seconds,
+      order.usual,
+      order.tight,
+      order.flow,
+      firm,
+      order.coast,
+      order.streams,
+      order.leaves,
+      order.suction,
+      order.discharge,
+    ]);
+    gpu.queue.writeBuffer(frame, 0, data);
+    // The frame's own count of steps starts anew.
+    gpu.queue.writeBuffer(machine, 0, new Uint32Array(1));
+    const encoder = gpu.createCommandEncoder(),
+      pass = encoder.beginComputePass({
+        timestampWrites: context.profiling.timestampWrites(encoder, 'grid.steps'),
+      }),
+      dispatch = (name: Kernel, groups = Math.ceil(mostParticles / 64)) => {
+        pass.setPipeline(set.pipelines[name]);
+        pass.dispatchWorkgroups(groups);
+      };
+    pass.setBindGroup(0, group);
+    for (let k = 0; k < steps; k++) {
+      dispatch('gate', 1);
+      if (k % search === 0) {
+        dispatch('empty', Math.ceil((grid[0] * grid[1]) / 256));
+        dispatch('bin');
+        dispatch('list');
+      }
+      dispatch('gather');
+      dispatch('move');
+    }
+    dispatch('scale', 1);
+    dispatch('show');
+    pass.end();
+    clock += seconds;
+    const reads = !reading && !loops;
+    if (reads) {
+      encoder.copyBufferToBuffer(room, 0, staging, 0, roomBytes);
+      encoder.copyBufferToBuffer(tally, 0, staging, roomBytes, 4 * tallyWords);
+    }
+    context.submit(encoder);
+    if (reads) {
+      read();
+    }
+  };
+  /** Takes what the chip tells, a few frames late. */
+  const read = () => {
+    const issued = fills,
+      at = clock;
+    reading = true;
+    staging.mapAsync(0x01).then(
+      () => {
+        reading = false;
+        if (disposed) {
+          return;
+        }
+        const copy = staging.getMappedRange().slice(0);
+        staging.unmap();
+        if (issued !== fills) {
+          return;
+        }
+        const f = new Float32Array(copy),
+          many = Math.min(most, new Uint32Array(copy, roomBytes)[handed]);
+        news = {
+          at,
+          left: Array.from({ length: many }, (_, k) => {
+            const [slot, x, y] = f.subarray(8 + 4 * k);
+            return { slot, x, y };
+          }),
+          drop: f[2] ? { x: f[0], y: f[1], squeezed: f[3], place: f[4] } : undefined,
+        };
+      },
+      // Disposal destroys the staging buffer under a pending read.
+      () => (reading = false),
+    );
+  };
+  return {
+    picture: { grains, room, count: 3 * mostParticles } satisfies GasPicture,
+    /** Puts in another compressor with these particles, and lets them find their places while it turns. */
+    fill(next: CompressorKind, all: readonly GasParticle[], order: GasOrder) {
+      kind = next;
+      fills++;
+      news = undefined;
+      const data = new ArrayBuffer(bytes * mostParticles);
+      for (let slot = 0; slot < mostParticles; slot++) {
+        record(all[slot].carries ? all[slot] : { ...all[slot], place: none }, data, slot);
+      }
+      gpu.queue.writeBuffer(particles, 0, data);
+      gpu.queue.writeBuffer(machine, 0, new Uint8Array(machine.size));
+      gpu.queue.writeBuffer(tally, 0, new Uint32Array(tallyWords).fill(0xffffffff, 15, 17));
+      for (let k = 30 * settling; k > 0; k--) {
+        run({ ...order, turn: before(order, k / 30) }, 1 / 30, true);
+      }
     },
-    /** How many parcels are in it. */
-    carried: () => aboard,
-    /** Lets all of them go. */
-    empty(left: (which: number) => void) {
-      for (let i = 0; i < count; i++) {
-        for (let n = 0; n < carries[i]; n++) {
-          left(id[mostCarried * i + n]);
-        }
-      }
-      count = aboard = 0;
-    },
-    /** Square units that a turn takes in, and how far the inlet and the outlet stand open. */
-    metal,
-    room: metal.room,
-    open: metal.open,
-    /** Fills the pipes and the chamber evenly; `name` gives each its parcels or none. */
-    fill(turn: number, usual: number, tight: number, name: () => readonly number[]) {
-      metal.set(turn, 0);
-      for (const hot of [false, true]) {
-        const much = hot ? usual * tight : usual,
-          grid = 1 / Math.sqrt(much);
-        for (let py = top; py < pipes.low + 30; py += grid) {
-          for (let px = left; px < right; px += grid) {
-            const there = metal.placeAt(px, py);
-            if (there === undefined || (there === pressed) !== hot) {
-              continue;
-            }
-            const which = name();
-            if (!which.length) {
-              return;
-            }
-            add(which, px, py, 0, there, much);
-          }
-        }
-      }
-    },
-    /** One comes from the cold coil with its parcels, `down` from the pipe's middle or where there is room; false if there is none for more. */
-    enter(which: readonly number[], down = 0, along = 0) {
-      let best = 0,
-        widest = -1;
-      for (let k = 0; k < 6 && widest < 25; k++) {
-        const free = pipes.halfLow - 2,
-          py = pipes.low + (k ? (2 * random() - 1) * free : Math.max(-free, Math.min(free, down)));
-        let clear = 1e9;
-        for (let i = 0; i < count; i++) {
-          if (x[i] < pipes.mouth + 12 && place[i] === suction) {
-            clear = Math.min(clear, (x[i] - pipes.mouth - 2) ** 2 + (y[i] - py) ** 2);
-          }
-        }
-        if (clear > widest) {
-          widest = clear;
-          best = py;
-        }
-      }
-      return add(which, pipes.mouth + near + random() * along, best, streams, suction, normal);
-    },
-    /**
-     * The metal turns from `turn` by `turns`. The gas comes as dense as `usual` and is pressed until it is `tight` times
-     * denser; `flow` parcels a second go on into the warm coil, more or fewer as the pipe is too full or too empty.
-     */
-    advance(
-      turn: number,
-      turns: number,
-      seconds: number,
-      { usual, tight, flow }: Readonly<{ usual: number; tight: number; flow: number }>,
-      left: (which: number, down: number) => void,
-    ) {
-      const each = Math.max(1, aboard / Math.max(1, count));
-      normal = usual;
-      streams = flow / each / (usual * 2 * pipes.halfLow);
-      // As stiff as it has to be to fill its rooms evenly while the metal moves, and in as many steps as that takes. Where
-      // liquid is drawn it is crowded: softer then, for the work's sake.
-      const crowd = Math.min(Math.max(usual * tight, crowded), densest * tight * usual),
-        sound =
-          metal.stiff *
-          Math.max(700, (950 * (turns / seconds)) / 0.75) *
-          Math.min(1, Math.sqrt(0.055 / crowd)),
-        steps = Math.max(1, Math.ceil((sound * seconds * Math.sqrt(crowd)) / 0.66)),
-        dt = seconds / steps;
-      for (let k = 0; k < steps; k++) {
-        const now = (turn + (k * turns) / steps) % 1;
-        there.fill(0);
-        sums.fill(0);
-        for (let i = 0; i < count; i++) {
-          const where = Math.min(4, place[i]);
-          there[where]++;
-          // Of a pipe only what is near the compressor.
-          if ((where !== suction && where !== pressed) || Math.abs(y[i]) < 130) {
-            sums[where] += dense[i];
-            sums[5 + where]++;
-          }
-        }
-        crowded = 0;
-        for (let where = 0; where < 5; where++) {
-          const many = sums[5 + where];
-          means[where] = many ? sums[where] / many : where === pressed ? usual * tight : usual;
-          if (many > 12) {
-            crowded = Math.max(crowded, means[where]);
-          }
-        }
-        metal.set(now, turns / seconds);
-        metal.flaps({ flow: flow / each, usual, sound, count: there, dense: means }, dt);
-        if (k % 3 === 0) {
-          meet(usual, tight);
-        }
-        step(now, turns / steps, dt, sound);
-      }
-      let last = 0,
-        tail = 0;
-      for (let i = 0; i < count; i++) {
-        if (place[i] === pressed && x[i] < pipes.x - pipes.corner) {
-          tail += dense[i];
-          last++;
-        }
-        if ((place[i] === suction || place[i] === pressed) && Math.abs(y[i]) > 80) {
-          ends[place[i] === suction ? 0 : 1] += own[i];
-          ends[place[i] === suction ? 2 : 3]++;
-        }
-      }
-      // The two pipes are the ends of the scale: what the model says there holds.
-      for (const k of [0, 1]) {
-        if (ends[2 + k]) {
-          const now = Math.log(ends[k] / ends[2 + k]);
-          scale[k] = scale[k] === undefined ? now : scale[k] + (now - scale[k]) * Math.min(1, 2 * seconds);
-        }
-      }
-      ends.fill(0);
-      const [from = Math.log(usual), to = from + Math.log(tight)] = scale,
-        eased = Math.min(1, 12 * seconds);
-      let sum = 0,
-        many = 0;
-      for (let i = 0; i < count; i++) {
-        paceX[i] += (vx[i] - paceX[i]) * Math.min(1, 20 * seconds);
-        paceY[i] += (vy[i] - paceY[i]) * Math.min(1, 20 * seconds);
-        squeezed[i] += ((Math.log(own[i]) - from) / Math.max(0.2, to - from) - squeezed[i]) * eased;
-        if (place[i] === metal.squeezes) {
-          sum += squeezed[i];
-          many++;
-        }
-      }
-      if (many) {
-        pressing = sum / many;
-      }
-      const fullness = last ? tail / last / (usual * tight) : 0;
-      // A coil takes them as evenly as the pipe lets it: a third more or less than usual to fill or empty it.
-      leaving = Math.min(
-        2 * mostCarried,
-        leaving + seconds * (flow * Math.min(1.35, fullness ** 2) + 60 * Math.max(0, fullness - 1.15)),
+    /** One comes from the cold coil. */
+    enter(slot: number, y: number, along: number, { usual, streams }: GasOrder, carries: number) {
+      const data = new ArrayBuffer(bytes);
+      record(
+        { x: pipes.mouth + near + along, y, speed: streams, dense: usual, place: gasPlaces.suction, carries },
+        data,
+        0,
       );
-      while (leaving >= 1) {
-        let first = -1;
-        for (let i = 0; i < count; i++) {
-          if (place[i] === pressed && x[i] < pipes.mouth + 12 && (first < 0 || x[i] < x[first])) {
-            first = i;
-          }
-        }
-        if (first < 0) {
-          break;
-        }
-        leaving -= carries[first];
-        for (let n = 0; n < carries[first]; n++) {
-          left(id[mostCarried * first + n], y[first] + pipes.high);
-        }
-        drop(first);
-      }
+      gpu.queue.writeBuffer(particles, bytes * slot, data);
+    },
+    /** The warm coil has taken it over. */
+    free: (slot: number) => gpu.queue.writeBuffer(particles, bytes * slot + 40, new Uint32Array([none, 0])),
+    run: (order: GasOrder, seconds: number) => run(order, seconds),
+    /** What has been read since the last call. */
+    news(): GasNews | undefined {
+      const last = news;
+      news = undefined;
+      return last && { ...last, ago: clock - last.at };
+    },
+    inspect: () => ({ particles, tally, machine }),
+    dispose() {
+      disposed = true;
+      context.deferCleanup(() => [...buffers, staging].forEach((buffer) => buffer.destroy()));
     },
   };
 }

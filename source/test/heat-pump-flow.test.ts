@@ -7,8 +7,8 @@ import {
   stepHeatPump,
   type HeatPumpInputs,
 } from '../model/heat-pump';
-import { chamberRoom, pipes } from '../runtime/compressor-metal';
 import { createPumpFlow, levelColumns } from '../runtime/heat-pump-flow';
+import { straightGas } from './straight-gas';
 
 const air = (temperature: number) => ({ temperature, flow: 1, medium: 'air' }) as const;
 const usual: HeatPumpInputs = { outdoor: air(5), indoor: air(22), heating: true, speed: 60 };
@@ -26,6 +26,7 @@ function run(rested?: HeatPumpInputs) {
   let next = 1;
   const random = () => (next = (next * 16807) % 2147483647) / 2147483647;
   const flow = createPumpFlow(readHeatPump(pump, usual), random);
+  flow.start(straightGas());
   return {
     flow,
     read: (inputs = usual) => readHeatPump(pump, inputs),
@@ -63,16 +64,6 @@ test('the parcels are where the model has its propane, as liquid and as gas, als
     // All of them together, those pipes left out, are the model's propane to a few parcels.
     const kept = (mass: number, k: number) => (k % condenser.stock.gas.length ? mass : 0);
     expect(Math.abs(sum(there.map(kept)) - sum(liquid.map(kept)) - sum(gas.map(kept)))).toBeLessThan(0.001);
-    if (inputs === usual) {
-      // The pipes at the compressor and its chamber hold gas as dense as the model's, on 80 times the room in time.
-      const { suctionDensity, discharge } = machine.read(inputs),
-        area = (half: number, down: number) => 2 * half * (pipes.x - pipes.mouth + down - 85),
-        held =
-          suctionDensity * (area(pipes.halfLow, pipes.low) + chamberRoom) +
-          discharge.density * area(pipes.halfHigh, pipes.high),
-        close = (80 * heatPumpMachine.stroke) / chamberRoom;
-      expect(Math.abs(machine.flow.inCompressor() / (held * close) - 1)).toBeLessThan(0.15);
-    }
     const asGas = sum([...condenser.stock.gas, ...evaporator.stock.gas]);
     expect(Math.abs(sum(gas) / asGas - 1)).toBeLessThan(0.2);
   }

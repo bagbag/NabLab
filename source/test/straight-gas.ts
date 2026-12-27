@@ -1,0 +1,43 @@
+import type { CompressorGas, GasOrder } from '../runtime/compressor-gas';
+import { pipes } from '../runtime/compressor-metal';
+
+/** Stands in for the gas on the graphics chip: what comes into the compressor leaves it in the same order, as fast as the machine asks. */
+export function straightGas(): CompressorGas {
+  let queue: { slot: number; carries: number }[] = [],
+    left: { slot: number; x: number; y: number }[] = [],
+    due = 0,
+    usual = 1,
+    marked = -1;
+  return {
+    picture: { grains: {} as GPUBuffer, room: {} as GPUBuffer, count: 0 },
+    fill(_, all) {
+      queue = all.map(({ carries }, slot) => ({ slot, carries })).filter(({ carries }) => carries);
+      left = [];
+      usual = queue.length;
+    },
+    enter: (slot, _, __, ___, carries) => void queue.push({ slot, carries }),
+    free: () => undefined,
+    run({ leaves, marked: now }: GasOrder, seconds) {
+      marked = now;
+      // The emptier it is, the slower they leave.
+      for (
+        due += leaves * seconds * Math.min(1.35, (queue.length / usual) ** 2);
+        queue.length && due >= queue[0].carries;
+      ) {
+        const { slot, carries } = queue.shift()!;
+        due -= carries;
+        left.push({ slot, x: pipes.mouth, y: -pipes.high });
+      }
+    },
+    news() {
+      const told = left;
+      left = [];
+      const drop = { x: 0, y: 0, squeezed: 0.5, place: 1 };
+      return { ago: 0, left: told, drop: queue.some(({ slot }) => slot === marked) ? drop : undefined };
+    },
+    inspect() {
+      throw Error('It has no buffers');
+    },
+    dispose: () => undefined,
+  };
+}
