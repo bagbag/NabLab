@@ -212,7 +212,8 @@ test('a shut room keeps its water, in its air or on a pane colder than the dew p
   const { after, exchange } = await dampHouse(-20, 7);
   const cold = await after(8);
   expect(cold.film / cold.full).toBeGreaterThan(0.002);
-  expect((cold.full - cold.air) / cold.film).toBeCloseTo(1, 2); // Dry air takes the water back.
+  expect((cold.full - cold.air) / cold.film).toBeCloseTo(1, 2);
+  // Dry air takes the water back.
   exchange(1, cold.film);
   const aired = await after(20);
   expect(aired.film / cold.film).toBeLessThan(0.05);

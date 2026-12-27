@@ -11,7 +11,7 @@ import {
 } from '../model/house-scene';
 import { viewWorldToCss, type ViewTransform } from '../model/view-transform';
 
-const { stove, chimney } = houseLayout;
+const { stove } = houseLayout;
 
 /** What a click opens, shuts or lights in a house: its windows and doors, the chimney's flap, the stove, the shower and the pot. */
 export function HouseOpenings({
@@ -65,7 +65,7 @@ export function HouseOpenings({
       )}
       {grip(
         stoveFire,
-        [stove.left, chimney.left, stove.bottom, stove.top],
+        [stove.left, stove.pipe[0], 0, stove.top],
         lit ? 'Put the fire out' : 'Light the fire',
         () => onSwitch(stoveFire, !lit),
       )}

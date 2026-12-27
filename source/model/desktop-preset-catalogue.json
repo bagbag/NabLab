@@ -3001,7 +3001,7 @@
         {
           "id": "warmth",
           "label": "Warmth",
-          "hint": "Blue air is cold, orange air is warm.",
+          "hint": "Blue is cold, orange is warm.",
           "look": {
             "layers": [
               {
@@ -3033,7 +3033,7 @@
         {
           "id": "humidity",
           "label": "Humidity",
-          "hint": "Sand is dry, blue is damp: cold faces get wet.",
+          "hint": "Sand is dry, blue is damp.",
           "look": {
             "layers": [
               {

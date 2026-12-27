@@ -29,12 +29,16 @@ export const houseLayout = {
     { floor: 2.75, ceiling: 5.25 },
   ],
   stairs: [4.75, 6.25],
-  roof: { left: -0.4, right: 10.4, eaves: 5.5, ridge: 8.6 },
-  chimney: { left: 10.25, right: 11, flue: [10.5, 10.75], from: 2.75, top: 9.25 },
-  stove: { left: 9.5, bottom: 2.75, top: 3.75, fire: [9.75, 10.5, 3, 3.5] },
+  roof: { left: -0.4, right: 11.4, eaves: 5.5, ridge: 8.6 },
+  /**
+   * The stove stands in the kitchen, lower than the window, and its pipe leaves the house under the sill. The chimney
+   * stands clear of the wall: in section one on the wall, or in the house, would shut the window off from the open air.
+   */
+  chimney: { left: 12, right: 12.75, flue: [12.25, 12.5], top: 9.25 },
+  stove: { left: 9.5, top: 1, fire: [9.75, 10.5, 0.25, 0.75], pipe: [10.5, 12.25, 0.25, 0.75] },
   /** Where steam rises: the shower's water and the pot on the hob. */
   shower: [7.1, 7.475, 3.5, 4.5],
-  pot: [9.225, 9.6, 1.125, 1.25],
+  pot: [7.225, 7.6, 1.125, 1.25],
   /** Doors end this far above the floor, wider than a real one's gap, so that a few cells of air pass. */
   underDoor: 0.125,
   /**
@@ -42,14 +46,14 @@ export const houseLayout = {
    * and out in living room and bedroom; stale air goes from kitchen and bath through the roof farther along.
    */
   unit: {
-    box: [3.7, 6.3, 5.78, 7.6],
+    box: [4.2, 6.8, 5.78, 7.6],
     ports: {
       living: [0.75, 1, 2.375, 2.5],
       bedroom: [0.75, 1, 5.125, 5.25],
       kitchen: [10, 10.25, 2.375, 2.5],
       bath: [9.25, 9.5, 5.125, 5.25],
-      intake: [3, 3.25, 7.875, 8.125],
-      exhaust: [6.75, 7, 7.875, 8.125],
+      intake: [3.5, 3.75, 7.875, 8.125],
+      exhaust: [7.25, 7.5, 7.875, 8.125],
     },
   },
 } as const;
@@ -59,7 +63,7 @@ export const houseRooms = [
   { id: 'living', name: 'Living room', air: [0.25, 4.5, 0, 2.5] },
   { id: 'kitchen', name: 'Kitchen', air: [6.5, 10.75, 0, 2.5] },
   { id: 'bedroom', name: 'Bedroom', air: [0.25, 4.5, 2.75, 5.25] },
-  { id: 'bath', name: 'Bath', air: [6.5, 9.5, 2.75, 5.25] },
+  { id: 'bath', name: 'Bath', air: [6.5, 10.75, 2.75, 5.25] },
 ] as const satisfies readonly Readonly<{ id: string; name: string; air: Metres }>[];
 /** All its air, the stairwell included, in m² of the picture. */
 export const houseArea = 10.5 * 5;
@@ -85,7 +89,7 @@ export const houseColdFaces = [
 /** What steams by a click, each a setting of the grid. */
 export const houseSteam = [
   { id: 'shower', name: 'shower', at: [7, 8.35, 2.8, 4.75] },
-  { id: 'pot', name: 'pot', at: [9.1, 9.7, 0.85, 1.3] },
+  { id: 'pot', name: 'pot', at: [7.1, 7.7, 0.85, 1.3] },
 ] as const satisfies readonly Readonly<{ id: string; name: string; at: Metres }>[];
 
 /** What opens and shuts, each an obstacle that is there while it is shut. */
@@ -97,7 +101,7 @@ export const houseOpenings = [
   { id: 'door-kitchen', kind: 'door', name: 'Kitchen door', gap: [6.25, 6.5, 0, 2] },
   { id: 'door-bedroom', kind: 'door', name: 'Bedroom door', gap: [4.5, 4.75, 2.75, 4.75] },
   { id: 'door-bath', kind: 'door', name: 'Bath door', gap: [6.25, 6.5, 2.75, 4.75] },
-  { id: 'chimney-flap', kind: 'flap', name: 'Chimney flap', gap: [10.5, 10.75, 4, 4.25] },
+  { id: 'chimney-flap', kind: 'flap', name: 'Chimney flap', gap: [12.25, 12.5, 3, 3.25] },
 ] as const satisfies readonly Readonly<{ id: string; kind: string; name: string; gap: Metres }>[];
 export type HouseOpening = (typeof houseOpenings)[number];
 export const stoveFire = 'stove-fire';
@@ -152,19 +156,21 @@ const wallPieces = (id: string, name: string, x: readonly [number, number], from
 };
 const { roof, chimney, stove } = houseLayout;
 const [flueLeft, flueRight] = chimney.flue;
+const [pipeStart, , pipeLow, pipeHigh] = stove.pipe;
 const shell = [
   ...wallPieces('wall-left', 'Outer wall, left', [0, 0.25], 0, 5.5),
-  ...wallPieces('wall-right', 'Outer wall, right', [10.75, 11], 0, 2.75),
+  ...wallPieces('wall-right', 'Outer wall, right', [10.75, 11], stove.top, 5.5),
   ...wallPieces('wall-stairs-left', 'Wall of the stairwell, left', [4.5, 4.75], 0, 5.25),
   ...wallPieces('wall-stairs-right', 'Wall of the stairwell, right', [6.25, 6.5], 0, 5.25),
   piece('floor-left', 'Floor, left', 'box', [0, 4.75, 2.5, 2.75]),
   piece('floor-right', 'Floor, right', 'box', [6.25, 11, 2.5, 2.75]),
-  piece('ceiling', 'Ceiling', 'box', [0, chimney.left + 0.125, 5.25, 5.5]),
+  piece('ceiling', 'Ceiling', 'box', [0, 11, 5.25, 5.5]),
   piece('roof', 'Roof', 'triangle', [roof.left, roof.right, roof.eaves, roof.ridge]),
-  piece('chimney-left', 'Chimney, left', 'box', [chimney.left, flueLeft, 3.5, chimney.top]),
-  piece('chimney-right', 'Chimney, right', 'box', [flueRight, chimney.right, chimney.from, chimney.top]),
-  piece('stove-top', 'Stove, top', 'box', [stove.left, chimney.left, 3.5, stove.top]),
-  piece('stove-bottom', 'Stove, bottom', 'box', [stove.left, flueRight, stove.bottom, 3]),
+  piece('chimney-left', 'Chimney, left', 'box', [chimney.left, flueLeft, pipeHigh, chimney.top]),
+  piece('chimney-right', 'Chimney, right', 'box', [flueRight, chimney.right, 0, chimney.top]),
+  piece('stove-top', 'Stove and its pipe, top', 'box', [stove.left, flueLeft, pipeHigh, stove.top]),
+  piece('stove-bottom', 'Stove, bottom', 'box', [stove.left, pipeStart, 0, stove.fire[2]]),
+  piece('chimney-foot', 'Foot of the chimney', 'box', [pipeStart, flueRight, 0, pipeLow]),
 ];
 
 const allShut = houseOpenings.filter(({ kind }) => kind !== 'door').map(({ id }) => id);
@@ -203,7 +209,7 @@ const machine = {
     '@grid.params.fan': 120,
     '@grid.params.recovery': 1,
   },
-  tryThis: `Fresh air enters left, stale air leaves right, ${unitPace} times too fast. Switch the heat recovery off: more heat is lost.`,
+  tryThis: `Fresh air enters left, stale leaves right, ${unitPace} times too fast. Switch heat recovery off: more heat is lost.`,
 };
 const starts = [
   start(
@@ -255,6 +261,7 @@ export const houseSceneCatalogue = {
     ...shell.map(({ id }) => id),
     ...allThings,
     'indoors-house',
+    'indoors-pipe',
     'indoors-chimney',
     'wind-strip',
   ],
@@ -304,7 +311,8 @@ export function houseScene(): HeatScene {
   ]);
   const indoors = union('house-indoors', 'Indoors', [
     piece('indoors-house', 'Rooms', 'box', [0, 11, -1, 5.25]),
-    piece('indoors-chimney', 'Inside the chimney', 'box', [chimney.left, chimney.right, 5, chimney.top]),
+    piece('indoors-pipe', 'Inside the pipe', 'box', [11, chimney.right, 0, stove.top]),
+    piece('indoors-chimney', 'Inside the chimney', 'box', [chimney.left, chimney.right, 0, chimney.top]),
   ]);
   const fire = union('house-fire', 'Stove', [
     { ...piece(stoveFire, 'Fire', 'box', stove.fire), enabled: false },

@@ -41,7 +41,11 @@ export function createHouseGauge(nx: number, ny: number, size: number) {
     }
     return found;
   };
-  const rooms = houseRooms.map(({ air }) => nodes(air));
+  // The stove stands in a room but holds none of its air.
+  const stove = new Set(
+    nodes([houseLayout.stove.left, houseLayout.stove.pipe[0] + 0.25, 0, houseLayout.stove.top]),
+  );
+  const rooms = houseRooms.map(({ air }) => nodes(air).filter((node) => !stove.has(node)));
   const drawn = [...nodes(houseLayout.unit.ports.kitchen), ...nodes(houseLayout.unit.ports.bath)];
   // The wall's first cells behind each line.
   const faces = houseColdFaces.map(({ line: [from, to, low, high], into: [right, up] }) => {
@@ -53,7 +57,8 @@ export function createHouseGauge(nx: number, ny: number, size: number) {
       high + Math.max(0, -up) * cell,
     ]);
   });
-  // What comes in is counted on a line through the middle of each window, and down the chimney's flue.
+  // What comes in is counted on a line through the middle of each window, and down the chimney's flue. A window is seen
+  // to let air in and out at once; what sinks in the flue beside smoke that rises turns before it reaches a room.
   const windows = houseOpenings
     .filter(({ kind }) => kind === 'window')
     .map(({ gap: [from, to, low, high] }) => ({
@@ -70,7 +75,11 @@ export function createHouseGauge(nx: number, ny: number, size: number) {
         (sum, { inward, line }) =>
           sum + line.reduce((part, node) => part + Math.max(0, inward * planes[2 * node]), 0),
         0,
-      ) + flue.reduce((sum, node) => sum + Math.max(0, planes[2 * node + 1]), 0);
+      ) +
+      Math.max(
+        0,
+        flue.reduce((sum, node) => sum + planes[2 * node + 1], 0),
+      );
     const now = (3600 * inflow * houseMetres) / cells / houseArea;
     // Gusts and swirls in a window come and go within a second or two.
     changes = changes === undefined ? now : changes + 0.25 * (now - changes);

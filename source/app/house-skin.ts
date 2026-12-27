@@ -71,7 +71,7 @@ export function shownReading(
 const { ports } = houseLayout.unit;
 /** The plates' gaps, by turns with fresh air that comes down and stale air that rises. */
 export const unitLanes = Array.from({ length: 8 }, (_, k) => ({
-  x: 3.95 + 0.3 * k,
+  x: 4.45 + 0.3 * k,
   ...(k % 2 === 0 ? { fresh: true, low: 6.02, high: 7.34 } : { fresh: false, low: 6.3, high: 7.08 }),
 }));
 type Points = readonly (readonly [x: number, up: number])[];
@@ -84,20 +84,20 @@ export const unitDucts: readonly Readonly<{
   {
     from: 'outside',
     points: [
-      [3.125, 8.05],
-      [3.125, 7.42],
-      [3.75, 7.42],
+      [3.625, 8.05],
+      [3.625, 7.42],
+      [4.25, 7.42],
     ],
-    header: [3.78, 6.22, 7.3, 7.54],
+    header: [4.28, 6.72, 7.3, 7.54],
   },
   {
     from: 'supply',
     points: [
-      [3.75, 5.94],
+      [4.25, 5.94],
       [0.875, 5.94],
       [0.875, 5.24],
     ],
-    header: [3.78, 6.22, 5.84, 6.06],
+    header: [4.28, 6.72, 5.84, 6.06],
   },
   {
     from: 'supply',
@@ -115,20 +115,20 @@ export const unitDucts: readonly Readonly<{
       [10.125, 2.625],
       [9.375, 2.625],
       [9.375, 5.94],
-      [6.5, 5.94],
-      [6.5, 6.23],
-      [6.25, 6.23],
+      [7, 5.94],
+      [7, 6.23],
+      [6.75, 6.23],
     ],
-    header: [3.78, 6.22, 6.12, 6.34],
+    header: [4.28, 6.72, 6.12, 6.34],
   },
   {
     from: 'exhaust',
     points: [
-      [6.25, 7.16],
-      [6.875, 7.16],
-      [6.875, 8.05],
+      [6.75, 7.16],
+      [7.375, 7.16],
+      [7.375, 8.05],
     ],
-    header: [3.78, 6.22, 7.04, 7.26],
+    header: [4.28, 6.72, 7.04, 7.26],
   },
 ];
 /** The color of air in the temperature view, 0 to 40 °C. */
@@ -198,13 +198,14 @@ export function paintHouse(context: CanvasRenderingContext2D, skin: HouseSkin, v
   context.translate(skin.x, skin.y);
   context.scale(unit, unit);
 
-  // The rooms, the stairwell and the flue show the air; all else is painted over it.
+  // The rooms, the stairwell, the stove's pipe and the flue show the air; all else is painted over it.
   context.save();
   context.beginPath();
   context.rect(-reach, -reach, 2 * reach, 2 * reach);
   const air = ([left, right, from, to]: Metres) => context.rect(left, -to, right - left, to - from);
   air([wall, width - wall, storeys[0].floor, storeys[1].ceiling]);
-  air([...chimney.flue, storeys[1].ceiling, chimney.top]);
+  air([width - wall, stove.pipe[1], stove.pipe[2], stove.pipe[3]]);
+  air([...chimney.flue, stove.pipe[2], chimney.top]);
   for (const { id, kind, gap } of houseOpenings) {
     if (kind === 'window' && isOpen(id)) {
       air(gap);
@@ -265,7 +266,7 @@ export function paintHouse(context: CanvasRenderingContext2D, skin: HouseSkin, v
     rect(mix([233, 240, 244], [104, 146, 96]), -reach, reach, -0.14, 0);
     for (const [x, size] of [
       [-3.4, 1],
-      [13.6, 1.25],
+      [14.6, 1.25],
       [-7, 1.4],
       [18, 1.1],
     ]) {
@@ -390,14 +391,14 @@ export function paintHouse(context: CanvasRenderingContext2D, skin: HouseSkin, v
     }
     rect('#a98562', left, right, eaves + 1.55, eaves + 1.69);
     context.restore();
-    // The roof itself, tiled, over the eaves at the left and up to the chimney at the right.
+    // The roof itself, tiled, over the eaves.
     const slope = (ridge - eaves) / (middle - left);
     const thick = 0.24;
     path('#8f4a38', [
       [left - 0.12, eaves - 0.12 * slope],
       [middle, ridge],
-      [right - 0.1, eaves + 0.1 * slope],
-      [right - 0.1, eaves + 0.1 * slope + thick],
+      [right + 0.12, eaves - 0.12 * slope],
+      [right + 0.12, eaves - 0.12 * slope + thick],
       [middle, ridge + thick],
       [left - 0.12, eaves - 0.12 * slope + thick],
     ]);
@@ -405,13 +406,11 @@ export function paintHouse(context: CanvasRenderingContext2D, skin: HouseSkin, v
       const share = k / 26;
       for (const side of [-1, 1]) {
         const x = middle + side * share * (middle - left + 0.05);
-        if (x < right - 0.15) {
-          const up = ridge - Math.abs(x - middle) * slope;
-          line('rgba(60,24,16,.4)', 0.025, [
-            [x, up + 0.02],
-            [x, up + thick],
-          ]);
-        }
+        const up = ridge - Math.abs(x - middle) * slope;
+        line('rgba(60,24,16,.4)', 0.025, [
+          [x, up + 0.02],
+          [x, up + thick],
+        ]);
       }
     }
     round('#7c3d2d', middle - 0.17, middle + 0.17, ridge + 0.06, ridge + 0.34, 0.08);
@@ -489,38 +488,41 @@ export function paintHouse(context: CanvasRenderingContext2D, skin: HouseSkin, v
   }
 
   function paintKitchen() {
-    // The counter with sink and hob, a shelf, and a table with a stool.
-    round('#e9ecea', 9.05, 10.72, 0.08, 0.84, 0.03);
-    rect(dark, 9.1, 10.72, 0, 0.08);
-    rect(wood, 9, 10.74, 0.84, 0.9);
-    for (const x of [9.6, 10.16]) {
+    // The counter with hob and sink, and a shelf.
+    round('#e9ecea', 7.05, 8.72, 0.08, 0.84, 0.03);
+    rect(dark, 7.1, 8.72, 0, 0.08);
+    rect(wood, 7, 8.76, 0.84, 0.9);
+    for (const x of [7.6, 8.16]) {
       rect('#c4cdcf', x, x + 0.015, 0.12, 0.8);
       rect('#8d989d', x - 0.16, x - 0.05, 0.68, 0.7);
     }
     line('#8d989d', 0.035, [
-      [10.35, 0.9],
-      [10.35, 1.14],
-      [10.2, 1.14],
-      [10.2, 1.06],
+      [8.35, 0.9],
+      [8.35, 1.14],
+      [8.2, 1.14],
+      [8.2, 1.06],
     ]);
-    round('#a4503c', 9.22, 9.56, 0.92, 1.1, 0.03);
-    rect('#a4503c', 9.12, 9.66, 1.04, 1.07);
-    rect('#8d6d4f', 8.9, 10.1, 1.72, 1.77);
+    round('#a4503c', 7.22, 7.56, 0.92, 1.1, 0.03);
+    rect('#a4503c', 7.12, 7.66, 1.04, 1.07);
+    rect('#8d6d4f', 7.3, 8.6, 1.72, 1.77);
     for (const [x, high, color] of [
-      [9, 0.2, '#e0b56b'],
-      [9.2, 0.26, '#6b93a0'],
-      [9.42, 0.18, white],
-      [9.62, 0.24, '#a4503c'],
-      [9.84, 0.2, '#e0b56b'],
+      [7.4, 0.2, '#e0b56b'],
+      [7.6, 0.26, '#6b93a0'],
+      [7.82, 0.18, white],
+      [8.02, 0.24, '#a4503c'],
+      [8.24, 0.2, '#e0b56b'],
     ] as const) {
       round(color, x, x + 0.14, 1.77, 1.77 + high, 0.02);
     }
-    rect('#a98562', 7.05, 8.35, 0.7, 0.76);
-    rect('#8d6d4f', 7.15, 7.22, 0, 0.7);
-    rect('#8d6d4f', 8.18, 8.25, 0, 0.7);
-    round('#c9603c', 7.5, 7.88, 0.76, 0.86, 0.05);
-    oval('#e0b56b', 7.62, 0.89, 0.07, 0.07);
-    oval('#7fa05e', 7.76, 0.89, 0.07, 0.07);
+    // Firewood, stacked.
+    for (const [x, up] of [
+      [9.02, 0.07],
+      [9.17, 0.07],
+      [9.095, 0.2],
+    ]) {
+      oval('#8d6d4f', x, up, 0.072, 0.072);
+      oval('#d9b98c', x, up, 0.05, 0.05);
+    }
   }
 
   function paintBedroom() {
@@ -548,11 +550,11 @@ export function paintHouse(context: CanvasRenderingContext2D, skin: HouseSkin, v
     // Tiles half way up, a tub with its shower and a basin under a mirror.
     context.save();
     context.globalAlpha = 0.3;
-    for (let x = wall + stairs[1]; x < 9.5; x += 0.25) {
+    for (let x = wall + stairs[1]; x < width - wall; x += 0.25) {
       rect(white, x, x + 0.018, floor, floor + 1.2);
     }
     for (let up = floor; up <= floor + 1.2; up += 0.25) {
-      rect(white, wall + stairs[1], 9.5, up, up + 0.018);
+      rect(white, wall + stairs[1], width - wall, up, up + 0.018);
     }
     context.restore();
     round('#c3ced1', 7, 8.34, floor + 0.08, floor + 0.62, 0.2);
@@ -573,9 +575,9 @@ export function paintHouse(context: CanvasRenderingContext2D, skin: HouseSkin, v
       [7.42, floor + 1.87],
       [7.18, floor + 1.87],
     ]);
-    round(white, 8.62, 9.1, floor + 0.68, floor + 0.86, 0.06);
-    rect('#dfe5e6', 8.8, 8.92, floor, floor + 0.7);
-    oval('#dfeaf0', 8.86, floor + 1.4, 0.2, 0.27);
+    round(white, 9.76, 10.24, floor + 0.68, floor + 0.86, 0.06);
+    rect('#dfe5e6', 9.94, 10.06, floor, floor + 0.7);
+    oval('#dfeaf0', 10, floor + 1.4, 0.2, 0.27);
     context.strokeStyle = wood;
     context.lineWidth = 0.035;
     context.stroke();
@@ -593,13 +595,15 @@ export function paintHouse(context: CanvasRenderingContext2D, skin: HouseSkin, v
           context.rect(gap[0] - 2 * over, -gap[3], gap[1] - gap[0] + 4 * over, gap[3] - gap[2]);
         }
       }
+      const [, , low, high] = stove.pipe;
+      context.rect(width - wall - 2 * over, -(high - over), wall + 4 * over, high - low - over);
     });
     rect(masonry, 0, wall + over, -0.02, roof.eaves);
-    rect(masonry, width - wall - over, width, -0.02, chimney.from);
+    rect(masonry, width - wall - over, width, -0.02, roof.eaves);
     rect(masonry, left - wall - over, left + over, 0, storeys[1].ceiling);
     rect(masonry, right - over, right + wall + over, 0, storeys[1].ceiling);
     context.restore();
-    rect(masonry, 0, chimney.left + 0.2, storeys[1].ceiling - over, roof.eaves);
+    rect(masonry, 0, width, storeys[1].ceiling - over, roof.eaves);
     for (const [from, to] of [
       [wall, left - wall],
       [right + wall, width - wall],
@@ -614,8 +618,9 @@ export function paintHouse(context: CanvasRenderingContext2D, skin: HouseSkin, v
   }
 
   function paintStove() {
-    const { left, bottom, top, fire } = stove;
+    const { left, top, fire } = stove;
     const [, , low, high] = fire;
+    const right = width - wall;
     const iron = '#2f3a42';
     if (skin.fire) {
       // Only a glow: the hot air itself is the field's.
@@ -624,7 +629,7 @@ export function paintHouse(context: CanvasRenderingContext2D, skin: HouseSkin, v
       glow.addColorStop(1, 'rgba(255,110,30,0)');
       context.save();
       context.beginPath();
-      context.rect(left, -high, chimney.flue[0] - left, high - low);
+      context.rect(left, -high, right - left, high - low);
       context.clip();
       context.fillStyle = glow;
       context.fillRect(left, -high, 1.2, high - low);
@@ -656,24 +661,25 @@ export function paintHouse(context: CanvasRenderingContext2D, skin: HouseSkin, v
       context.fill();
       context.restore();
     }
-    round(iron, left, chimney.left + 0.02, bottom + 0.06, low, 0.03);
-    round(iron, left - 0.05, chimney.left + 0.02, high, top, 0.04);
-    rect(iron, left + 0.05, left + 0.13, bottom, bottom + 0.08);
-    rect(iron, left + 0.6, left + 0.68, bottom, bottom + 0.08);
+    round(iron, left, right + 0.02, 0, low + 0.01, 0.03);
+    round(iron, left - 0.05, right + 0.02, high - 0.016, top + 0.016, 0.04);
     // Its door stands open.
     round('#46545e', left - 0.06, left - 0.01, low, high, 0.02);
     round('#c4cdcf', left - 0.09, left - 0.06, low + 0.2, low + 0.32, 0.01);
   }
 
   function paintChimney() {
-    const { left, right, flue, from, top } = chimney;
+    const { left, right, flue, top } = chimney;
+    const [, , low, high] = stove.pipe;
     const brick = '#9c5a45';
     const parts: readonly Metres[] = [
-      [left, flue[0] + 0.016, stove.fire[3], top],
-      [flue[1] - 0.016, right, from, top],
-      [flue[0] - 0.01, flue[1] + 0.01, from, stove.fire[2]],
-      [left, flue[0], from, stove.fire[2]],
+      [left, flue[0] + 0.016, high - 0.016, top],
+      [flue[1] - 0.016, right, 0, top],
+      [width, flue[1], 0, low + 0.01],
+      [width, left, high - 0.016, stove.top],
     ];
+    // An anchor to the house.
+    rect('#7d8d97', width, left, 4.5, 4.56);
     for (const part of parts) {
       rect(brick, ...part);
     }
@@ -683,14 +689,15 @@ export function paintHouse(context: CanvasRenderingContext2D, skin: HouseSkin, v
       context.rect(a, -d, b - a, d - c);
     }
     context.clip();
-    for (let row = 0; from + row * 0.125 < top; row++) {
-      const up = from + row * 0.125;
-      rect('rgba(240,215,195,.35)', left, right, up, up + 0.014);
-      for (let x = left + (row % 2 ? 0.125 : 0); x < right; x += 0.25) {
+    for (let row = 0; row * 0.125 < top; row++) {
+      const up = row * 0.125;
+      rect('rgba(240,215,195,.35)', width, right, up, up + 0.014);
+      for (let x = width + (row % 2 ? 0.125 : 0); x < right; x += 0.25) {
         rect('rgba(240,215,195,.35)', x, x + 0.014, up, up + 0.125);
       }
     }
     context.restore();
+    rect(dark, width, left, stove.top, stove.top + 0.05);
     rect(dark, left - 0.07, flue[0], top - 0.02, top + 0.1);
     rect(dark, flue[1], right + 0.07, top - 0.02, top + 0.1);
   }
@@ -797,11 +804,11 @@ export function paintHouse(context: CanvasRenderingContext2D, skin: HouseSkin, v
       }
     }
     if (skin.steam.includes('pot')) {
-      rect('#ff9d3c', 9.26, 9.52, 0.895, 0.93);
+      rect('#ff9d3c', 7.26, 7.52, 0.895, 0.93);
       for (const [x, tall] of [
-        [9.29, 0.34],
-        [9.4, 0.46],
-        [9.51, 0.36],
+        [7.29, 0.34],
+        [7.4, 0.46],
+        [7.51, 0.36],
       ]) {
         context.strokeStyle = 'rgba(255,255,255,.75)';
         context.lineWidth = 0.03;
@@ -889,7 +896,7 @@ export function paintHouse(context: CanvasRenderingContext2D, skin: HouseSkin, v
         ? `${celsius} °C`
         : `${skin.shown === 'humidity' ? `${humidity} % humid, ` : ''}${fresh} % fresh`;
     const { rooms, shown } = skin,
-      aside = 13;
+      aside = -1.75;
     if (
       shown === 'humidity' &&
       (skin.wet?.[houseColdFaces.findIndex(({ id }) => id === 'corner')] ?? 0) >= 0.5
@@ -902,10 +909,10 @@ export function paintHouse(context: CanvasRenderingContext2D, skin: HouseSkin, v
     });
     if (skin.unit) {
       const { supply, extract, exhaust, lost, window } = skin.unit;
-      words(1.7, 8.15, 'Outside', `${Math.round(skin.outside)} °C`, 'center');
-      words(8.35, 8.15, 'Exhaust', `${exhaust} °C`, 'center');
-      words(2.4, 6.45, 'Supply', `${supply} °C`, 'center');
-      words(7.6, 6.45, 'Extract', `${extract} °C`, 'center');
+      words(2.2, 8.15, 'Outside', `${Math.round(skin.outside)} °C`, 'center');
+      words(8.85, 8.15, 'Exhaust', `${exhaust} °C`, 'center');
+      words(2.9, 6.45, 'Supply', `${supply} °C`, 'center');
+      words(8.1, 6.45, 'Extract', `${extract} °C`, 'center');
       words(aside, 4.25, 'Heat lost', `${lost} W`, 'center');
       words(aside, 3.7, 'Through a window', `${window} W`, 'center');
     } else {
