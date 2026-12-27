@@ -151,32 +151,33 @@ async function cooler(load: number, wind: number, fins: keyof typeof chipLayout.
       [0.5 + (chip[0] + chip[2]) / 2 + cell / 2, 0.5 + (chip[1] + chip[3]) / 2 + cell / 2] as const,
       ...edge.map(({ x, y }) => [0.5 + x * cell, 0.5 + y * cell] as const),
     ];
-    for (let k = 0; k < 10; k++) {
-      await session.advance(4);
+    const read = async (commit: Awaited<ReturnType<typeof session.advance>>, output: string) => {
+      const { descriptor } = commit.outputs.find(({ descriptor: { ref } }) => ref.output === output)!;
+      const result = await session.observe(
+        {
+          view: 0,
+          kind: 'samples',
+          // The view follows the velocity and is coloured by the temperature.
+          ...(output === 'value' && { source: 'drawn' as const }),
+          output: descriptor.ref,
+          latticeId: descriptor.lattice.id,
+          policyRevision: 0,
+          geometryRevision: 0,
+          points,
+        },
+        commit.generation.document,
+      );
+      return result.kind === 'samples' ? result.samples.map(({ components }) => components) : [];
+    };
+    // A reading waits for the GPU. Without one, all the work queues up there and the files beside this one stand still.
+    for (let k = 0; k < 40; k++) {
+      await read(await session.advance(1), 'velocity');
     }
     const seconds = 12;
     let [warmth, carried] = [0, 0];
     for (let k = 0; k < seconds; k++) {
       const commit = await session.advance(1);
-      const read = async (output: string) => {
-        const { descriptor } = commit.outputs.find(({ descriptor: { ref } }) => ref.output === output)!;
-        const result = await session.observe(
-          {
-            view: 0,
-            kind: 'samples',
-            // The view follows the velocity and is coloured by the temperature.
-            ...(output === 'value' && { source: 'drawn' as const }),
-            output: descriptor.ref,
-            latticeId: descriptor.lattice.id,
-            policyRevision: 0,
-            geometryRevision: 0,
-            points,
-          },
-          commit.generation.document,
-        );
-        return result.kind === 'samples' ? result.samples.map(({ components }) => components) : [];
-      };
-      const [warm, flow] = [await read('value'), await read('velocity')];
+      const [warm, flow] = [await read(commit, 'value'), await read(commit, 'velocity')];
       warmth += warm[0][0];
       edge.forEach(({ out }, i) => {
         const [u, v] = flow[i + 1];

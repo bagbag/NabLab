@@ -99,7 +99,7 @@ export function ViewPresetPicker({
       {!mixed && edited ? ' · edited' : ''}
     </small>
   );
-  const list = compact && tight && common.length > 2;
+  const list = compact && tight;
   const choices = (
     <>
       {compact && !list && <span>Show</span>}

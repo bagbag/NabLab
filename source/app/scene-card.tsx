@@ -221,7 +221,7 @@ export function SceneCard({
         // Never disabled: disabling while the scene loads would drop keyboard focus from the row.
         <PresetChoices
           label='Versions'
-          list={(tight && versions.length > 2) || undefined}
+          list={tight || undefined}
           choices={versions}
           active={scene.id}
           pick={(id) => {

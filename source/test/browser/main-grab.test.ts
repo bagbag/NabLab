@@ -70,6 +70,8 @@ async function drag(from: Point, by: Point, options: PointerEventInit = {}, surf
   fire('pointerdown', from, options, surface);
   fire('pointermove', to, options, surface);
   fire('pointerup', to, options, surface);
+  // Else the app keeps reading the value under the pointer, and a busy GPU leaves a test's own reading no turn.
+  fire('pointerleave', to, options, surface);
   await applied(mounted!.controller);
 }
 const undo = async () => {
@@ -342,11 +344,11 @@ test('Undo and Redo of a dragged seed restart its grid from where the seed then 
   await drag(at(from.x, from.y), { x: 0, y: 90 });
   await expect.poll(() => frameOf('seed-b').y).toBeGreaterThan(from.y + 0.05);
   const to = frameOf('seed-b');
-  await expect.poll(() => pattern(to), { timeout: 5000 }).toEqual([false, true]);
+  await expect.poll(() => pattern(to)).toEqual([false, true]);
   await undo();
-  await expect.poll(() => pattern(to), { timeout: 5000 }).toEqual([true, false]);
+  await expect.poll(() => pattern(to)).toEqual([true, false]);
   controller.redo();
-  await expect.poll(() => pattern(to), { timeout: 5000 }).toEqual([false, true]);
+  await expect.poll(() => pattern(to)).toEqual([false, true]);
 });
 
 test('the prism dragged out of the beam takes its rainbow along, and Undo brings it back', async () => {
