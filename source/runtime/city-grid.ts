@@ -295,7 +295,7 @@ function createCityState(
   const n = block.count,
     // Bins a little wider than two pieces that touch, over the ground a piece can reach.
     cell = Math.max(1.3 * block.side, block.ground ? soilGrain + 0.3 * block.side : 0),
-    bins = [Math.ceil((width + 66) / cell), Math.ceil(80 / cell)] as const,
+    bins = [Math.ceil((width + 66) / cell), Math.ceil((sleeps ? 125 : 80) / cell)] as const,
     owned: GPUBuffer[] = [];
   const buffer = (size: number, data?: ArrayBuffer) => {
     const made = gpu.createBuffer({ size, usage: 0x80 | 0x08 | 0x04 });

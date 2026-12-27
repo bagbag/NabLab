@@ -90,8 +90,8 @@ export const citySceneCatalogue = [
     name: 'Big city',
     group: 'Buildings',
     description:
-      'Seventeen invented buildings in one street, each built its own way: a chimney and silos, a cooling tower, thin flats, offices, old houses, towers of glass and steel, and a castle. All of it is computed, with the air between, but a house that nothing moves sleeps until a wave, a body or a neighbour reaches it.',
-    tryThis: 'Click at the foot of a tower. Scroll to look closer.',
+      'Sixteen invented buildings in one street, each built its own way: a chimney and silos, a cooling tower, thin flats, offices, old houses, a castle, and two high-rises over them all. All of it is computed, with the air between, but a house that nothing moves sleeps until a wave, a body or a neighbour reaches it.',
+    tryThis: 'Click at the foot of the tallest tower. Scroll to look closer.',
     play: {
       choices: [
         {

@@ -10,6 +10,7 @@ const legends: Readonly<Partial<Record<Shown, readonly [name: string, from: stri
   speed: ['Speed', 'rests', 'fast'],
   heat: ['Warmth', 'cool', 'fire'],
   schlieren: ['Air to the left', 'thinner', 'denser'],
+  dust: ['Dust', 'none', 'thick'],
 };
 
 /** The key of a view of a scene's own things; `alone` where no instrument of the scene holds it. */

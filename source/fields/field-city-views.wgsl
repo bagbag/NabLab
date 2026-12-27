@@ -6,6 +6,7 @@ const FORCES = 1u;
 const MOVEMENT = 2u;
 const HEAT = 3u;
 const SCHLIEREN = 4u;
+const DUST = 6u;
 /** All that stands before the light of a schlieren picture. */
 const SILHOUETTE = vec4f(0.004, 0.004, 0.004, 1.0);
 fn shows() -> u32 { return u32(view.look.x); }
@@ -123,6 +124,8 @@ fn piece_seen(c: vec3f, kind: u32, lit: f32, rounds: f32, step: f32, tone: f32) 
       return vec3f(0.10, 0.12, 0.15) + 0.22 * grey(c) + fringes(rounds, step) * select(0.85, 0.3, kind == 2u);
     }
     case MOVEMENT: { return moving(tone) * select(0.70 + 0.95 * grey(c), 0.30 + 0.6 * grey(c), kind == 2u); }
+    // Dim, so that the dust stands out, and yet there while there is none.
+    case DUST: { return vec3f(0.07, 0.08, 0.10) + vec3f(0.20, 0.22, 0.25) * grey(c); }
     case HEAT: {
       // Concrete, steel, glass that mirrors the cold sky, brick, thin panels, stone and grain.
       var rest = array(0.20, 0.17, 0.10, 0.23, 0.19, 0.21, 0.24);
@@ -131,6 +134,8 @@ fn piece_seen(c: vec3f, kind: u32, lit: f32, rounds: f32, step: f32, tone: f32) 
     default: { return c; }
   }
 }
+/** Soil and rock keep their own colours in every view but the dust, where they are dimmer than the houses. */
+fn buried_seen(c: vec3f) -> vec3f { return select(c, vec3f(0.035, 0.04, 0.05) + vec3f(0.17, 0.18, 0.20) * grey(c), shows() == DUST); }
 struct Built { @builtin(position) at: vec4f, @location(0) local: vec2f, @location(1) @interpolate(flat) trim: vec3f, }
 /** A shadow of a piece where it was built, behind the enlarged movement, trimmed as the piece is. */
 @vertex fn built_vertex(@builtin(vertex_index) k: u32, @builtin(instance_index) i: u32) -> Built {

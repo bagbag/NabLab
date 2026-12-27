@@ -6528,7 +6528,7 @@ function createBuiltScene(
     'save-the-tower': { x: 0.565, y: 0.47, zoom: 1.76 },
     'fridge-cycle': { x: 0.4924, y: 0.5, zoom: 1.74 },
     'city-collapse': { x: 0.5, y: 0.5, zoom: 1.5 },
-    'city-big': { x: 0.31, y: 0.29, zoom: 0.53 },
+    'city-big': { x: 0.5, y: -0.1, zoom: 0.5 },
     'city-ground': { x: 0.43, y: 0.555, zoom: 1.75 },
     'city-quake': { x: 0.49, y: 0.59, zoom: 1.65 },
     'sand-chains': { x: 0.5, y: 0.5, zoom: 1.5 },

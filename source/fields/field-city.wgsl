@@ -6,7 +6,7 @@ struct View {
   pulses: array<vec4f, CHARGES>, // x, y, strength, start of the last charges, the newest first
   gas: vec4f, // the first piece of a buried charge's gas and its start, then where the soil's grains end on the left and right
   look: vec4f, // which view (fields/field-city-views.wgsl), how fast the ground moves aside, 1 with hills behind the street, and where the sling stands
-  crane: vec2f, pad: vec2f, // how far right of its place it stands
+  crane: vec2f, wide: f32, pad: f32, // how far right of its place it stands, and 1 over a whole city, whose sky is higher
   faults: array<vec4f, QUAKES>, // where each slipped first in the rock, how strongly (0 without one) and how many seconds ago, the newest first
 }
 struct Piece { off: vec2f, vel: vec2f, angle: f32, spin: f32, metre: i32, info: u32, }
@@ -25,6 +25,9 @@ struct Fixture { links: vec4i, cell: vec4f, home: vec2f, tough: vec2f, pane: vec
 // How the rock moves: `look` in city-rock.wgsl.
 @group(0) @binding(12) var rock: texture_2d<f32>;
 
+/** Where the moon stands over a whole city, in metres. */
+const MOON = vec2f(143.0, 128.0);
+const MOON_RADIUS = 3.6;
 fn dust_cells() -> vec2i { return vec2i(textureDimensions(air)); }
 fn light_of(c: vec3f) -> vec3f { return pow(max(c, vec3f(0.0)), vec3f(2.2)); }
 fn hash(p: vec3f) -> f32 { return fract(sin(dot(p, vec3f(12.9898, 78.233, 37.719))) * 43758.5453); }
@@ -63,10 +66,32 @@ fn unseen(world: vec2f) -> bool {
 }
 
 fn sky(world: vec2f) -> vec3f {
-  let h = clamp(world.y / 60.0, 0.0, 1.0);
+  let h = clamp(world.y / mix(60.0, 95.0, view.wide), 0.0, 1.0);
   var c = mix(vec3f(0.80, 0.46, 0.30), vec3f(0.29, 0.24, 0.36), smoothstep(0.0, 0.42, h));
   c = mix(c, vec3f(0.07, 0.09, 0.18), smoothstep(0.3, 1.0, h));
   return c;
+}
+/** What a whole city has in its sky: a moon, stars above the haze and thin clouds, lit from below by what is left of the day. */
+fn night(c: vec3f, world: vec2f) -> vec3f {
+  let up = smoothstep(45.0, 120.0, world.y);
+  let cell = floor(world / 3.0);
+  let at = (cell + 0.2 + 0.6 * vec2f(hash(vec3f(cell, 1.0)), hash(vec3f(cell, 2.0)))) * 3.0;
+  let luck = hash(vec3f(cell, 3.0));
+  // A star is as large as a pixel or two, however near the camera is.
+  let far_off = distance(world, at) * length(view.across) / max(view.raster.y / 1100.0, 0.7);
+  let star = step(0.8, luck) * (0.12 + 0.88 * pow((luck - 0.8) / 0.2, 4.0)) * smoothstep(1.5, 0.4, far_off) * up;
+  let way = world - MOON;
+  let off = length(way);
+  let edge = 1.0 / length(view.across);
+  let disc = smoothstep(MOON_RADIUS + edge, MOON_RADIUS - edge, off);
+  let seas = noise(way * 0.42 + 7.3) * 0.7 + noise(way.yx * 0.9 + 3.6) * 0.3;
+  let drift = vec2f(world.x * 0.017, world.y * 0.075);
+  let bank = noise(drift + 5.0) * 0.55 + noise(drift * vec2f(2.7, 2.1) + 11.0) * 0.3 + noise(drift * vec2f(7.0, 4.3) + 23.0) * 0.15;
+  let cloud = smoothstep(0.5, 0.82, bank) * smoothstep(30.0, 60.0, world.y);
+  var out = c + 0.75 * vec3f(0.85, 0.90, 1.0) * star * (1.0 - disc);
+  out += vec3f(0.09, 0.09, 0.10) * exp(-max(off - MOON_RADIUS, 0.0) / 7.0) * (1.0 - disc);
+  out = mix(out, vec3f(0.74, 0.72, 0.67) * (1.0 - 0.14 * smoothstep(0.35, 0.7, seas)), disc);
+  return mix(out, mix(vec3f(0.44, 0.30, 0.33), vec3f(0.17, 0.18, 0.28), smoothstep(35.0, 110.0, world.y)), 0.5 * cloud);
 }
 /** Small gabled houses far off. */
 fn roofs(world: vec2f) -> f32 {
@@ -101,7 +126,7 @@ fn glow(world: vec2f) -> vec3f {
   let here = textureSampleLevel(air, smooth_clamp, (world - vec2f(DUST_LEFT, 0.0)) / (DUST_CELL * vec2f(dust_cells())), 0.0);
   var light = here.w * vec3f(1.0, 0.62, 0.28);
   // The other views keep of a charge only its front, which the air shows, and a dim ball.
-  if (shows() != OWN) { return vec3f(0.16 * min(here.z, 1.0)); }
+  if (shows() != OWN) { return vec3f(select(0.16, 0.0, shows() == DUST) * min(here.z, 1.0)); }
   if (here.z > 0.02 && world.y > 0.0) {
     // Lobes too fine for the grid, which go with the air: two layers take turns, each starting afresh while unseen.
     let turn = view.time / 0.5;
@@ -178,7 +203,7 @@ fn earth(place: vec2f, deep: f32) -> vec3f {
     let crack = abs(noise(at * vec2f(0.5, 1.3) + 20.0) - 0.5);
     var c = vec3f(0.25, 0.235, 0.25) * (0.75 + 0.4 * noise(at * vec2f(0.9, 3.0)) + 0.12 * noise(at * 8.0));
     c *= mix(0.55, 1.0, smoothstep(0.0, 0.03, crack)) * mix(1.0, 0.5, smoothstep(0.0, 3.0, -at.y));
-    return vec4f(light_of(waving(c, in.world, seen)), 1.0);
+    return vec4f(light_of(buried_seen(waving(c, in.world, seen))), 1.0);
   }
   if (in.world.y < 0.0) {
     let deep = -in.world.y;
@@ -202,10 +227,11 @@ fn earth(place: vec2f, deep: f32) -> vec3f {
     let deep = view.street - in.world.y;
     let past = in.world.x < view.gas.z || in.world.x > view.gas.w;
     let c = earth(in.world, deep) * mix(1.0, 0.62, smoothstep(0.0, 11.0, deep));
-    return vec4f(light_of(select(ground_seen(0.65 * c, in.world) + 0.25 * glow(in.world), c, past)), 1.0);
+    return vec4f(light_of(select(ground_seen(0.65 * c, in.world) + 0.25 * glow(in.world), buried_seen(c), past)), 1.0);
   }
   let over = in.world - vec2f(0.0, view.street);
   var c = sky(over);
+  if (view.wide > 0.0) { c = night(c, over); }
   var back = far(over, 7.0, 26.0, 3.0);
   var front = far(over + vec2f(3.0, 0.0), 11.0, 17.0, 7.0);
   if (view.look.z > 0.0) {
@@ -379,7 +405,7 @@ fn shard_of(place: vec2f, pane: vec4f) -> vec2f {
     var c = mix(vec3f(0.27, 0.215, 0.185) * (0.7 + 0.8 * curl), vec3f(0.78, 0.27, 0.08), smoothstep(0.08, 0.35, heat));
     c = mix(c, vec3f(1.05, 0.62, 0.18), smoothstep(0.35, 0.7, heat));
     c = mix(c, vec3f(1.25, 1.1, 0.75), smoothstep(0.7, 1.1, heat));
-    return vec4f(light_of(c), 1.0);
+    return vec4f(light_of(buried_seen(c)), 1.0);
   }
   if (kind == SOIL) {
     // Each grain carries the picture of the place it came from, in finer crumbs once it has moved.
@@ -394,7 +420,7 @@ fn shard_of(place: vec2f, pane: vec4f) -> vec2f {
     // What still lies where it was laid gets no light under its top, so the dust above throws no shadow there.
     let deep = view.street - in.world.y;
     c = mix(shaded(c, in.world), c, (1.0 - moved) * smoothstep(0.1, 1.2, deep)) * mix(1.0, 0.62, smoothstep(0.0, 11.0, deep));
-    c = mix(c, SHEARED * (0.35 + 1.3 * c), 0.8 * in.pane.w);
+    c = buried_seen(mix(c, SHEARED * (0.35 + 1.3 * c), 0.8 * in.pane.w));
     return vec4f(light_of(c + 0.35 * c * min(glow(in.world), vec3f(6.0))), 1.0);
   }
   // Slopes and curves trim the pieces at their edge.
@@ -555,7 +581,9 @@ fn foggy(world: vec2f) -> vec4f {
   // How much of it stands before the sun.
   var before = 0.0;
   for (var k = 1.0; k < 4.0; k += 1.0) { before += k / 6.0 * fog_at(world + k * k * vec2f(-0.7, 0.35)); }
-  let cover = fog_cover(grams, 0.3);
+  // Over a whole city it thins out where the air ends, not at an edge.
+  let end = DUST_CELL * f32(dust_cells().y) - AIR_GROUND * DUST_CELL;
+  let cover = fog_cover(grams, 0.3) * mix(1.0, smoothstep(end, 0.75 * end, world.y), view.wide);
   let c = vec3f(0.56, 0.51, 0.60) + vec3f(0.36, 0.25, 0.14) * exp(-0.6 * before);
   return vec4f(light_of(c + 0.4 * min(glow(world), vec3f(2.0))) * cover, cover);
 }
@@ -563,6 +591,11 @@ fn foggy(world: vec2f) -> vec4f {
   if (shows() == SCHLIEREN) { discard; }
   let uv = (in.world - vec2f(DUST_LEFT, 0.0)) / (DUST_CELL * vec2f(dust_cells()));
   let here = textureSampleLevel(haze, smooth_clamp, uv, 0.0);
+  if (shows() == DUST) {
+    let thick = 1.0 - exp(-0.3 * here.x);
+    let cover = smoothstep(0.0, 0.12, thick);
+    return vec4f(light_of(palette(0.12 + 0.88 * thick)) * cover, cover);
+  }
   // The blast bends the light of the sky: its front is a bright and a dark line.
   let bent = clamp(0.8 * dot(textureSampleLevel(blast, smooth_clamp, uv + vec2f(0.0, AIR_GROUND / f32(dust_cells().y)), 0.0).xy, vec2f(-0.6, 0.8)), -0.35, 0.35);
   let sheen = vec4f(max(bent, 0.0) * vec3f(0.75, 0.85, 1.0), max(-bent, 0.0));

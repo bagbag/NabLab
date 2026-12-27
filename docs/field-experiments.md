@@ -1285,8 +1285,8 @@ value. There is no registry, plugin or general framework.
     magnets and iron snap together along the line of symmetry and lie still, iron alone and wood never move;
     pulling off and taking along by hand).
 - <a id="city-block"></a>**City block.** The row `city` (`runtime/city-grid.ts`, `fields/city.wgsl`) breaks
-  streets of invented buildings (`model/city-block.ts`) seen from the side: up to five in 78 m, or seventeen
-  in the 250 m of a whole city. Its state is pieces, not nodes, so it has an adapter of its own beside
+  streets of invented buildings (`model/city-block.ts`) seen from the side: up to five in 78 m, or sixteen in
+  the 250 m of a whole city. Its state is pieces, not nodes, so it has an adapter of its own beside
   `createGridAdapter`; the grid only publishes the dust.
   - `street` picks one of `cityStreets`: a city, the same with a steel tower, an old town, a factory, a
     skyline, a castle and a whole city. Each has its own place for the charge at the foot and its own one cut:
@@ -1298,13 +1298,19 @@ value. There is no registry, plugin or general framework.
   - The crane stands past the end of every street, at 78 m, and reaches over it. The ball hangs 4 m beside the
     tall building, which ends at 36 m; nothing else as high as the ball stands within 10 m of it. Each street
     has its own free metre for the mast of the sling (`sling`); in the city that is the open car park.
-  - The whole city (`street` 6, without soil) has a building of nearly every kind, and of the thin flats, the
-    gabled houses and the brick chimneys two that differ. The viaduct, the factory hall and the castle's walls
-    are left out: they are low and wide and show little for their many pieces. It keeps the first street's
-    distances round the ball and the sling, 88 m further right. `streetWidth` is what the solver, the air, the
-    dust and the picture take their size from; a metre is as long in the picture as in the other streets. A
-    drag there moves the view, so nothing is cut by a swipe, and a click under the street sets the charge off
-    on it. It has no microphone.
+  - The whole city (`street` 6, without soil) has a building of nearly every kind and two gabled houses that
+    differ. Only here stand two high-rises, about twice as high as the towers of the other streets.
+    `steppedTower` (98 m) stands on a hall of four columns, 1 m thick, as those of half a metre buckle under
+    it. A charge at its foot breaks one or two, and it falls to that side; with a fifth column in the middle
+    it took 10 s to tip. The concrete core of `sailTower` (78 m) stands where the curve of its roof leaves the
+    tower in balance; further to the side it leaned and swung by a metre. At its foot the core stands on two
+    legs, as no charge here breaks 4 m of concrete. The viaduct, the factory hall and the castle's walls are
+    left out: they are low and wide and show little for their many pieces. A moon, stars and thin clouds are
+    drawn over it (`night` in `fields/field-city.wgsl`). It keeps the first street's distances round the ball
+    and the sling, 88 m further right. `streetWidth` is what the solver, the air, the dust and the picture
+    take their size from; a metre is as long in the picture as in the other streets. A drag there moves the
+    view, so nothing is cut by a swipe, and a click under the street sets the charge off on it. It has no
+    microphone.
   - In the whole city houses sleep (`sleeps` in `fields/city.wgsl`): their joints and pieces are left out of
     every step and of the search for neighbours, and they keep their places and forces. They are still drawn
     and counted.
@@ -1414,12 +1420,13 @@ value. There is no registry, plugin or general framework.
     its own colours, so its scene has no Heat. Heat shows the fire's air and `warmth`, which each piece takes
     from the fire and the light at its sides and from bending steel; the still temperatures are made up.
     Corners average the pieces that still hold together, so no seam shows. Schlieren shows `look` of
-    `fields/city-air.wgsl` in the style of Blast wave; once the air rests it is an even grey. Forces is there
-    too for the bridge (a beam's load and bending, near breaking after 2.4 rounds) and for the ground of the
-    two earthquake scenes (the strain of its displacement times its stiffness), with the colours of
-    `fields/fringes.wgsl`. The town lies close to the break and carries more, so a round there stands for 2.6
-    times the load it does inside the Earth. The town's buildings keep only a sway and no forces inside, so
-    they stay as they are.
+    `fields/city-air.wgsl` in the style of Blast wave; once the air rests it is an even grey. Dust shows only
+    the dust, from dark to bright in fixed steps, over dim buildings and soil, so that it is dark while there
+    is none. Forces is there too for the bridge (a beam's load and bending, near breaking after 2.4 rounds)
+    and for the ground of the two earthquake scenes (the strain of its displacement times its stiffness), with
+    the colours of `fields/fringes.wgsl`. The town lies close to the break and carries more, so a round there
+    stands for 2.6 times the load it does inside the Earth. The town's buildings keep only a sway and no
+    forces inside, so they stay as they are.
   - Crumbs and sparks (`fields/city-crumbs.wgsl`, `runtime/city-crumbs.ts`) are only drawn. Each joint throws
     up to two when it breaks, and most cracks in glass none; they fall, drift with the air and bounce off the
     street, the soil and the rubble, but not off each other or standing walls, and the city does not feel
@@ -1517,7 +1524,8 @@ value. There is no registry, plugin or general framework.
     the other, on soft ground and on firm; the weakest leaves the street standing, the strongest does not; a
     fault leaves a step along its line and the rock beside it keeps its place; what fell never counts as
     standing again; in the whole city all houses sleep until a charge, the far castle still does when the wave
-    is under way, and it stands and sleeps again after the office block has come down).
+    is under way, and it stands and sleeps again after the office block has come down; the high-rises stand,
+    and the taller one falls by a charge at its foot).
 - <a id="bridge"></a>**Bridge and trucks (rsdav).** The row `bridge` (`runtime/bridge-grid.ts`, picture in
   `runtime/field-bridge.ts` and `fields/field-bridge.wgsl`) breaks a bridge the user draws. Its state is
   beams, not nodes, so it has an adapter of its own; the grid only carries how hard each beam works.

@@ -2799,23 +2799,8 @@
         {
           "id": "dust",
           "label": "Dust",
-          "hint": "Only the dust: the brighter, the thicker.",
-          "look": {
-            "layers": [
-              {
-                "kind": "field",
-                "draw": "palette",
-                "quantity": { "from": "subject-object", "output": "value" }
-              }
-            ],
-            "scales": [
-              {
-                "quantity": { "from": "subject-object", "output": "value" },
-                "palette": "inferno",
-                "colorRange": "field"
-              }
-            ]
-          }
+          "hint": "Only the dust: bright where thick, none at first.",
+          "look": { "layers": [], "frame": { "skinView": "dust" } }
         }
       ],
       "setups": [

@@ -881,15 +881,20 @@ test('in a whole city the houses sleep until something reaches them, and again o
   click(adapter, 114.75, 1);
   await run(0.1, 60);
   const woken = await asleep(adapter);
-  expect([woken[7], ...woken.slice(15)]).toEqual([false, true, true]);
+  expect([woken[7], ...woken.slice(14)]).toEqual([false, true, true]);
   // The block comes down. The castle, which the wave woke, sleeps again and stands.
   await run(12, 60);
   const { each } = await standing(),
     late = await asleep(adapter);
   expect(each[7]).toBeLessThan(0.7);
-  expect(late.slice(15)).toEqual([true, true]);
-  expect(each.slice(15)).toEqual([1, 1]);
+  expect(late.slice(14)).toEqual([true, true]);
+  expect(each.slice(14)).toEqual([1, 1]);
+  // Both high-rises stand on their own, and the taller one falls when its foot goes.
+  expect([each[5], each[12]].every((share) => share > 0.98)).toBe(true);
   adapter.restart(0);
   await run(0.1, 60);
   expect((await asleep(adapter)).every(Boolean)).toBe(true);
+  click(adapter, 177, 2);
+  await run(10, 60);
+  expect((await standing()).each[12]).toBeLessThan(0.3);
 });

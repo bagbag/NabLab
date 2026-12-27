@@ -792,6 +792,78 @@ export const stemTower = (left: number): Plan => {
   };
 };
 
+/**
+ * A high-rise of narrow bays that steps back three times under a mast. It stands on a hall whose columns are twice as far
+ * apart, so its foot is where it is weakest.
+ */
+export const steppedTower = (left: number): Plan => {
+  const bay = 4,
+    storey = 7,
+    columns = 8 * bay + 1,
+    hall = 2 * storey,
+    top = 26 * storey,
+    mast = top + 14,
+    middle = (columns - 1) / 2,
+    floors = framed('concrete', bay, storey, (c, r) => (r < 2 ? 'panel' : 'glass')),
+    // Half as wide as it is at a height, in bays.
+    half = (r: number) => (r < 10 * storey ? 4 : r < 18 * storey ? 3 : r < 24 * storey ? 2 : 1) * bay;
+  return {
+    left,
+    columns,
+    rows: mast,
+    cell: (c, r) => {
+      const off = Math.abs(c - middle);
+      if (r >= top) {
+        return off < 1.5 ? 'steel' : undefined;
+      }
+      if (off > half(r)) {
+        return undefined;
+      }
+      if (r < hall) {
+        // Thinner ones would buckle under it.
+        return r >= hall - 2 || (off > 1 && (off + 1) % (2 * bay) < 2) ? 'concrete' : undefined;
+      }
+      return floors.cell(c, r);
+    },
+    chunk: (c, r) => (r >= top ? 200_000 + Math.floor((r - top) / 4) : floors.chunk(c, r)),
+  };
+};
+
+/** A slim tower of steel and glass on a concrete core, whose roof falls away to one side in a curve. */
+export const sailTower = (left: number): Plan => {
+  const columns = 23,
+    storey = 6,
+    rows = 26 * storey,
+    // So that it does not lean, though the curve takes weight off one side.
+    core = (c: number) => c >= 6 && c < 14,
+    wide = columns * cityPiece,
+    // Where the curve begins, and how far up and across it goes.
+    low = 48,
+    high = rows * cityPiece - low,
+    across = wide - 3;
+  return {
+    left,
+    columns,
+    rows,
+    outside: (x, y) =>
+      y < low || x < 3 ? x - wide : (Math.hypot((x - 3) / across, (y - low) / high) - 1) * across,
+    cell: (c, r) => {
+      if (core(c)) {
+        // On two legs, as nothing here breaks four metres of concrete.
+        return r < 2 * storey && c >= 8 && c < 12 ? undefined : 'concrete';
+      }
+      if (r % storey === storey - 1 || c === 0 || c === columns - 1) {
+        return 'steel';
+      }
+      return r < storey ? 'panel' : 'glass';
+    },
+    chunk: (c, r) =>
+      core(c)
+        ? walls(c, r)
+        : 100_000 + 10 * Math.floor(r / storey) + (c < 6 ? 0 : 1) + (r % storey === storey - 1 ? 2 : 0),
+  };
+};
+
 /** Two towers joined by a bridge high up. The left one stands on two legs. */
 export const linkedTowers = (left: number): Plan => {
   const wide = 17,
@@ -1000,25 +1072,24 @@ export const cityStreets: readonly Street[] = [
     cut: { from: [31.5, 1.5], to: [35.2, 1.5], strength: 500 },
   },
   {
-    // The works, thin flats and offices, the old houses in the middle, new towers, and a castle at the end.
+    // The works, flats and offices, the old houses in the middle, and a castle at the end. Two high-rises stand over them.
     plans: [
-      smokestack(4, 84),
-      silos(11, 3),
-      coolingTower(27),
-      linkedTowers(46),
-      slabHouse(74, 9),
-      slabHouse(82.5, 7),
+      smokestack(3, 84),
+      silos(9.5, 3),
+      coolingTower(25),
+      linkedTowers(43),
+      slabHouse(69.5, 9),
+      sailTower(77),
       carPark(90.5),
       officeTower(105.5),
       gableHouse(128, 15, 24, 1.7, 'brick'),
       bellTower(139),
       brickHouse(151),
       gableHouse(167, 15, 18, 1.3),
-      glassTower(178),
-      stemTower(194),
-      chimney(207),
+      steppedTower(178.5),
+      stemTower(200),
       keep(214),
-      gatehouse(228),
+      gatehouse(229),
     ],
     width: 250,
     crane: 88,

@@ -139,6 +139,8 @@ export async function createFieldCity(shared: WebGpuContext) {
           city.country ? 1 : 0,
           city.sling,
           city.crane,
+          0,
+          city.width > cityView.width ? 1 : 0,
         ],
         24,
       );

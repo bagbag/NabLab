@@ -66,6 +66,10 @@
   background: linear-gradient(to right, #1a1a1a, #bbb, #fff);
 }
 
+.main-explorer .skin-legend[data-shown='dust'] i {
+  background: linear-gradient(to right, #12141a, #57106e, #bc3754, #f98e09, #fcffa4);
+}
+
 .main-explorer .skin-legend[data-shown='heat'] i {
   background: linear-gradient(to right, #1b0c41, #781c6d, #bc3754, #ed6925, #fbb61a, #fcffa4);
 }
