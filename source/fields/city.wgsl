@@ -10,6 +10,7 @@ struct City {
   ball: vec4f, // that body's radius, the density of all, whether it hangs on the chain; and whether the air of a charge still pushes
   bins: vec4f, // their side, how many across and up, and the first piece of gas
   gas: vec4f, // of a charge in the ground: mass and stiffness of a piece, start (below 0 without one), the street's height
+  street: vec4f, // how wide it is, 1 where its houses sleep, how wide a quarter of it is for what is heard, and how far right the crane stands
 }
 // The place is a whole metre and the rest of it, so that single precision resolves the sag of a standing wall.
 struct Piece { off: vec2f, vel: vec2f, angle: f32, spin: f32, metre: i32, info: u32, }
@@ -39,7 +40,7 @@ struct Touch { other: u32, slide: f32, roll: f32, glue: f32, }
 @group(0) @binding(8) var<storage, read_write> stirred: array<atomic<i32>>;
 // Whether a piece ran away, then the pieces of each building still in place, then what pushes and turns each body, then
 // how long the last slice of the air was, then what is heard: by quarters of the street and by kinds the joints that
-// broke and the energy that landed. Those two run on until Restart. Last how the top of the rock moves (city-rock.wgsl).
+// broke and the energy that landed. Those two run on until Restart. Then how the houses sleep, and last how the top of the rock moves (city-rock.wgsl).
 @group(0) @binding(9) var<storage, read_write> tally: array<atomic<u32>>;
 @group(0) @binding(10) var air: texture_2d<f32>; // city-air.wgsl
 
@@ -55,7 +56,6 @@ const GAS_SPEED = 60.0;
 /** The hole a charge in the ground makes for itself, and how long its gas stays hot. */
 const CHAMBER = 0.9;
 const GAS_LIFE = 3.0;
-const PUSHED = 6u;
 const PUSH_UNITS = 256.0;
 // The bits of 1500 squared: nothing real here moves that fast, and infinity and NaN lie above it.
 const RUNAWAY = 0x4a095440u;
@@ -86,15 +86,70 @@ fn rock_at(x: f32) -> vec4f {
 fn rock_words(speed: u32, way: u32) -> vec4f {
   return bitcast<vec4f>(vec4u(atomicLoad(&tally[speed]), atomicLoad(&tally[speed + 1u]), atomicLoad(&tally[way]), atomicLoad(&tally[way + 1u])));
 }
+fn stir_cells() -> vec2i { return vec2i(textureDimensions(air)) / 2; }
 fn stiff(i: u32, p: Piece) -> f32 { return STIFF[kind(p)] * select(1.0, fixtures[i].tough.y, soil(p)); }
 fn bond_alive(i: i32, side: u32) -> bool { return i >= 0 && bonds[2u * u32(max(i, 0)) + side].alive > 0.0; }
+
+// In a wide street a house sleeps that has been still for a while: nothing works on its pieces, and they keep their places and
+// forces. Each has a word in the tally, until when on the city's clock it is awake.
+/** Still is when none of its pieces has gone farther than this in metres within AWAKE. Rubble at rest trembles at some cm/s in its place. */
+const STILL = 0.003;
+/** What air must press to wake a house: 200 Pa over concrete's density. */
+const PRESSES = 0.08;
+fn now() -> f32 { return city.time + f32(slice.x) * city.dt; }
+fn words_of(i: u32) -> u32 { return SLEEP + u32(fixtures[i].cell.z); }
+fn sleeps(i: u32) -> bool {
+  return city.street.y > 0.0 && city.breaking > 0.0 && ground_speed() == 0.0 && bitcast<f32>(atomicLoad(&tally[words_of(i)])) <= now();
+}
+// Times are never below 0, so their bits keep their order.
+fn wake(i: u32) { atomicMax(&tally[words_of(i)], bitcast<u32>(now() + AWAKE)); }
+/** What touches stays awake as long as each other: a sleeper would hold up like a rock what leans on it. */
+fn stay_with(i: u32, other: u32) {
+  let own = words_of(i);
+  let theirs = words_of(other);
+  if (city.street.y > 0.0 && own != theirs) { atomicMax(&tally[own], atomicLoad(&tally[theirs])); }
+}
+/** Whether something reaches a sleeping piece: a heavy body, or the air of a charge. */
+fn roused(p: Piece) -> bool {
+  if (whole(p) >= 4u && COVER[kind(p)] == 1.0) { return false; }
+  for (var b = 0u; b < u32(city.bodies); b++) {
+    let body = pieces[city.count + b];
+    let v = apart(p, body);
+    let reach = radius(p) + body_radius(body) + 0.3;
+    // Not one in the sling, or none.
+    if (bitcast<f32>(body.info) > 0.0 && dot(v, v) < reach * reach) { return true; }
+  }
+  if (city.ball.w == 0.0) { return false; }
+  let at = place(p);
+  return pressed(at) > PRESSES || (COVER[kind(p)] < 1.0 && along_the_front(at) > PRESSES);
+}
+// Of the groups of 64 pieces those that are worked on in a slice, listed behind the words of the houses. `worked` counts them
+// for the dispatches: two groups of joints, then one of pieces, for each.
+@group(1) @binding(0) var<storage, read_write> worked: array<atomic<u32>, 6>;
+fn listed(k: u32) -> u32 {
+  if (city.street.y == 0.0) { return k; }
+  return atomicLoad(&tally[SLEEP + HOUSES + k]);
+}
+@compute @workgroup_size(1)
+fn city_clear() {
+  for (var k = 0u; k < 6u; k++) { atomicStore(&worked[k], select(1u, 0u, k % 3u == 0u)); }
+}
+@compute @workgroup_size(64)
+fn city_roll(@builtin(global_invocation_id) id: vec3u) {
+  let first = 64u * id.x;
+  if (first >= city.count + BODIES) { return; }
+  // The heavy bodies come last and never sleep. No house has so few pieces that a third one lies between.
+  if (first + 63u < city.count && sleeps(first) && sleeps(first + 63u)) { return; }
+  atomicStore(&tally[SLEEP + HOUSES + atomicAdd(&worked[3], 1u)], id.x);
+  atomicAdd(&worked[0], 2u);
+}
 fn wrap(v: f32) -> f32 { return v - 6.2831853 * round(v / 6.2831853); }
 fn dust_add(p: vec2f, amount: f32) {
   let c = vec2i(floor((p - vec2f(DUST_LEFT, 0.0)) / STIR_CELL));
-  if (all(c >= vec2i(0)) && all(c < STIR)) { atomicAdd(&stirred[STIRRED * (c.y * STIR.x + c.x) + 3], i32(amount * 1024.0)); }
+  if (all(c >= vec2i(0)) && all(c < stir_cells())) { atomicAdd(&stirred[STIRRED * (c.y * stir_cells().x + c.x) + 3], i32(amount * 1024.0)); }
 }
 
-fn heard_at(x: f32, k: u32) -> u32 { return HEARD + 2u * (KINDS * u32(clamp(x / QUARTER, 0.0, QUARTERS - 1.0)) + k); }
+fn heard_at(x: f32, k: u32) -> u32 { return HEARD + 2u * (KINDS * u32(clamp(x / city.street.z, 0.0, QUARTERS - 1.0)) + k); }
 /** A joint broke: heard as the weaker of its two pieces. */
 fn snap(a: Piece, b: Piece) {
   let k = select(kind(b), kind(a), PULL[kind(a)] < PULL[kind(b)]);
@@ -102,9 +157,9 @@ fn snap(a: Piece, b: Piece) {
 }
 
 @compute @workgroup_size(64)
-fn city_bonds(@builtin(global_invocation_id) id: vec3u) {
-  let b = id.x;
-  if (b >= 2u * city.count) { return; }
+fn city_bonds(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) local: u32) {
+  let b = 64u * (2u * listed(group.x >> 1u) + (group.x & 1u)) + local;
+  if (b >= 2u * city.count || sleeps(b >> 1u)) { return; }
   forces[b] = vec4f(0.0);
   var bond = bonds[b];
   if (bond.alive == 0.0) { return; }
@@ -243,15 +298,18 @@ fn blown_off(p: vec2f, vel: vec2f) -> vec2f {
   return max(0.0, min(12.0, along_the_front(p) / 40.0) - dot(vel, way) / r) / 0.005 * way / r;
 }
 
-/** Whether the blast breaks a pane or a thin wall, which takes it on its whole side. */
-fn blows(k: u32, p: vec2f, luck: f32) -> bool {
-  if (COVER[k] == 1.0) { return false; }
+/** How far the air on any side of a piece is off its pressure at rest. */
+fn pressed(p: vec2f) -> f32 {
   let far = 0.5 * city.side + 0.6 * AIR_CELL;
-  let most = max(
+  return max(
     max(abs(air_at(p + vec2f(far, 0.0)).x), abs(air_at(p - vec2f(far, 0.0)).x)),
     max(abs(air_at(p + vec2f(0.0, far)).x), abs(air_at(p - vec2f(0.0, far)).x)),
   );
-  return max(most, along_the_front(p)) * (1.0 - COVER[k]) > ACROSS * luck * PULL[k];
+}
+/** Whether the blast breaks a pane or a thin wall, which takes it on its whole side. */
+fn blows(k: u32, p: vec2f, luck: f32) -> bool {
+  if (COVER[k] == 1.0) { return false; }
+  return max(pressed(p), along_the_front(p)) * (1.0 - COVER[k]) > ACROSS * luck * PULL[k];
 }
 
 fn pushed_at(i: u32) -> u32 { return u32(bins_of().x * bins_of().y) + city.count + 2u * i; }
@@ -275,8 +333,8 @@ fn blow(i: u32, p: Piece) {
 }
 
 @compute @workgroup_size(64)
-fn city_gather(@builtin(global_invocation_id) id: vec3u) {
-  let i = id.x;
+fn city_gather(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) local: u32) {
+  let i = 64u * listed(group.x) + local;
   if (i >= city.count) {
     if (i < city.count + BODIES) { gather_body(i); }
     return;
@@ -284,6 +342,7 @@ fn city_gather(@builtin(global_invocation_id) id: vec3u) {
   let p = pieces[i];
   if ((p.info & (FIXED | GONE)) != 0u) { return; }
   if (gas(i)) { blow(i, p); return; }
+  if (sleeps(i)) { return; }
   let link = fixtures[i].links;
   let d = side_of(p);
   let m = mass(p);
@@ -383,6 +442,7 @@ fn city_gather(@builtin(global_invocation_id) id: vec3u) {
   forces[2u * city.count + i] = vec4f(sum, 0.0);
 }
 
+fn crane_tip() -> vec2f { return CRANE + vec2f(city.street.w, 0.0); }
 /** What the ground and other bodies do to a heavy body. */
 fn gather_body(i: u32) {
   let b = pieces[i];
@@ -453,7 +513,7 @@ fn move_body(i: u32) {
   }
   b.vel += pull * city.dt;
   if (chained) {
-    let out = (vec2f(metre(b)) - CRANE) + b.off;
+    let out = (vec2f(metre(b)) - crane_tip()) + b.off;
     let far = length(out);
     if (far >= CHAIN) { b.vel -= max(0.0, dot(b.vel, out)) / (far * far) * out; }
   } else {
@@ -462,7 +522,7 @@ fn move_body(i: u32) {
   }
   b.off += b.vel * city.dt;
   if (chained) {
-    let next = (vec2f(metre(b)) - CRANE) + b.off;
+    let next = (vec2f(metre(b)) - crane_tip()) + b.off;
     let over = length(next);
     if (over > CHAIN) { b.off -= next * (1.0 - CHAIN / over); }
   }
@@ -474,8 +534,8 @@ fn move_body(i: u32) {
 }
 
 @compute @workgroup_size(64)
-fn city_move(@builtin(global_invocation_id) id: vec3u) {
-  let i = id.x;
+fn city_move(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) local: u32) {
+  let i = 64u * listed(group.x) + local;
   if (i >= city.count) {
     if (i < city.count + BODIES) { move_body(i); }
     return;
@@ -497,7 +557,7 @@ fn city_move(@builtin(global_invocation_id) id: vec3u) {
       pieces[i] = p;
     }
   }
-  if ((p.info & (FIXED | GONE)) != 0u) { return; }
+  if ((p.info & (FIXED | GONE)) != 0u || sleeps(i)) { return; }
   let d = side_of(p);
   let m = select(mass(p), city.gas.x, gas(i));
   var f = forces[2u * city.count + i];
@@ -529,7 +589,7 @@ fn city_move(@builtin(global_invocation_id) id: vec3u) {
     let at = metre(p) + vec2i(step);
     p.metre = (at.x & 0xffff) | (at.y << 16u);
     // Out of the bins to the side: it does not come back.
-    if (at.x < -30 || at.x > 108 || at.y > 300) { p.info |= GONE; p.vel = vec2f(0.0); }
+    if (at.x < -30 || at.x > i32(city.street.x) + 30 || at.y > 300) { p.info |= GONE; p.vel = vec2f(0.0); }
   }
   pieces[i] = p;
 }
@@ -548,12 +608,19 @@ fn city_bin(@builtin(global_invocation_id) id: vec3u) {
   let i = id.x;
   if (i >= city.count) { return; }
   var p = pieces[i];
-  let link = fixtures[i].links;
-  let held = u32(bond_alive(i32(i), 0u)) + u32(bond_alive(i32(i), 1u)) + u32(bond_alive(link.z, 0u)) + u32(bond_alive(link.w, 1u));
-  p.info = (p.info & ~0x70u) | (held << 4u);
-  pieces[i].info = p.info;
+  if (sleeps(i)) {
+    if ((p.info & (FIXED | GONE)) == 0u) {
+      if (roused(p)) { wake(i); }
+      else if (any(vec3f(p.vel, p.spin) != vec3f(0.0))) { pieces[i].vel = vec2f(0.0); pieces[i].spin = 0.0; }
+    }
+  } else {
+    let link = fixtures[i].links;
+    let held = u32(bond_alive(i32(i), 0u)) + u32(bond_alive(i32(i), 1u)) + u32(bond_alive(link.z, 0u)) + u32(bond_alive(link.w, 1u));
+    p.info = (p.info & ~0x70u) | (held << 4u);
+    pieces[i].info = p.info;
+  }
   // Loose soil leans on the soil that is held at the far edges.
-  if (held < 4u && (p.info & GONE) == 0u && !gas(i) && ((p.info & FIXED) == 0u || soil(p))) {
+  if (whole(p) < 4u && (p.info & GONE) == 0u && !gas(i) && ((p.info & FIXED) == 0u || soil(p))) {
     let c = bin(place(p));
     atomicStore(&bins[u32(bins_of().x * bins_of().y) + i], atomicExchange(&bins[c.y * bins_of().x + c.x], i));
   }
@@ -564,7 +631,7 @@ fn city_list(@builtin(global_invocation_id) id: vec3u) {
   let i = id.x;
   if (i >= city.count) { return; }
   let p = pieces[i];
-  if (whole(p) >= 4u || (p.info & (FIXED | GONE)) != 0u) { return; }
+  if (whole(p) >= 4u || (p.info & (FIXED | GONE)) != 0u || sleeps(i)) { return; }
   var old: array<Touch, NEAR>;
   for (var k = 0u; k < NEAR; k++) { old[k] = touches[i * NEAR + k]; if (old[k].other == NONE) { break; } }
   let r = radius(p);
@@ -579,6 +646,8 @@ fn city_list(@builtin(global_invocation_id) id: vec3u) {
           let v = apart(p, q);
           let reach = r + radius(q) + 0.3 * city.side;
           if (dot(v, v) < reach * reach) {
+            // Before they touch, so that a sleeper has looked for its own neighbours by then.
+            stay_with(j, i);
             var made = Touch(j, 0.0, 0.0, 0.0);
             for (var k = 0u; k < NEAR; k++) {
               if (old[k].other == NONE) { break; }
@@ -605,6 +674,7 @@ fn city_knock(@builtin(global_invocation_id) id: vec3u) {
   let near = city.knock.xy + way * clamp(dot(at - city.knock.xy, way) / max(dot(way, way), 1e-6), 0.0, 1.0);
   if ((p.info & (FIXED | GONE)) == 0u && distance(at, near) < KNOCK) {
     pieces[id.x].info |= GONE;
+    wake(id.x);
     dust_add(at, 8.0 * city.side * city.side * DUSTY[kind(p)]);
   }
 }
@@ -653,13 +723,23 @@ fn city_stir(@builtin(global_invocation_id) id: vec3u) {
     return;
   }
   let own = fixtures[id.x];
+  if (city.street.y > 0.0) {
+    // Behind the forces, where it was when it last went that far.
+    let mark = 3u * city.count + BODIES + id.x;
+    let was = forces[mark];
+    if (was.w == 0.0 || distance(at, was.xy) > STILL) {
+      forces[mark] = vec4f(at, 0.0, 1.0);
+      // The first mark is only where it stood.
+      if (was.w > 0.0) { wake(id.x); }
+    }
+  }
   let stands = all(abs(at - own.home) < vec2f(2.0, 1.0));
   if (stands && !soil(p)) { atomicAdd(&tally[1u + u32(own.cell.z)], 1u); }
   let r = radius(p);
   let share = min(1.0, 4.0 * r * r / (STIR_CELL * STIR_CELL)) * 1024.0;
   let c = vec2i(floor((at - vec2f(DUST_LEFT, 0.0)) / STIR_CELL));
-  if (all(c >= vec2i(0)) && all(c < STIR)) {
-    let slot = STIRRED * (c.y * STIR.x + c.x);
+  if (all(c >= vec2i(0)) && all(c < stir_cells())) {
+    let slot = STIRRED * (c.y * stir_cells().x + c.x);
     atomicAdd(&stirred[slot], i32(share));
     atomicAdd(&stirred[slot + 1], i32(share * p.vel.x));
     atomicAdd(&stirred[slot + 2], i32(share * p.vel.y));

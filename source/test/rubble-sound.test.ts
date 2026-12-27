@@ -49,3 +49,17 @@ test(
     expect(shrill(near)).toBeGreaterThan(1.1 * shrill(far));
   },
 );
+
+test('four times as much that falls in a whole city is hardly louder than in one street', () => {
+  const rate = 12000,
+    all = (share: number) => Array<number>(cityQuarters * cityKinds.length).fill(share),
+    loud = (width: number, share: number) =>
+      Math.hypot(
+        ...streetSounds(rate)(
+          { seconds: 0.25, broken: all(share), landed: all(5 * share), width, seed: 1 },
+          true,
+          true,
+        ).ears.map((ear) => Math.sqrt(ear.reduce((sum, v) => sum + v ** 2, 0))),
+      );
+  expect(loud(250, 4000)).toBeLessThan(1.15 * loud(78, 1000));
+});

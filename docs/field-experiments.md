@@ -1264,18 +1264,43 @@ value. There is no registry, plugin or general framework.
     magnets and iron snap together along the line of symmetry and lie still, iron alone and wood never move;
     pulling off and taking along by hand).
 - <a id="city-block"></a>**City block.** The row `city` (`runtime/city-grid.ts`, `fields/city.wgsl`) breaks
-  streets of up to five invented buildings (`model/city-block.ts`) seen from the side. Its state is pieces,
-  not nodes, so it has an adapter of its own beside `createGridAdapter`; the grid only publishes the dust.
+  streets of invented buildings (`model/city-block.ts`) seen from the side: up to five in 78 m, or seventeen
+  in the 250 m of a whole city. Its state is pieces, not nodes, so it has an adapter of its own beside
+  `createGridAdapter`; the grid only publishes the dust.
   - `street` picks one of `cityStreets`: a city, the same with a steel tower, an old town, a factory, a
-    skyline and a castle. Each has its own place for the charge at the foot and its own one cut: two columns
-    of the city's tower on the side of its neighbours, so that it topples into them and the row goes down on
-    every try (with one column it is a toss-up, as the touches add up in no fixed order); the keystones of the
-    middle arch, after which its neighbours push the piers over; a notch in the tall chimney, which falls
-    across the silos; most of the stem of the skyline's tower, which falls across the thin blocks; the foot of
-    the keep, which falls on the gate.
+    skyline, a castle and a whole city. Each has its own place for the charge at the foot and its own one cut:
+    two columns of the city's tower on the side of its neighbours, so that it topples into them and the row
+    goes down on every try (with one column it is a toss-up, as the touches add up in no fixed order); the
+    keystones of the middle arch, after which its neighbours push the piers over; a notch in the tall chimney,
+    which falls across the silos; most of the stem of the skyline's tower, which falls across the thin blocks;
+    the foot of the keep, which falls on the gate.
   - The crane stands past the end of every street, at 78 m, and reaches over it. The ball hangs 4 m beside the
     tall building, which ends at 36 m; nothing else as high as the ball stands within 10 m of it. Each street
     has its own free metre for the mast of the sling (`sling`); in the city that is the open car park.
+  - The whole city (`street` 6, without soil) has a building of nearly every kind, and of the thin flats, the
+    gabled houses and the brick chimneys two that differ. The viaduct, the factory hall and the castle's walls
+    are left out: they are low and wide and show little for their many pieces. It keeps the first street's
+    distances round the ball and the sling, 88 m further right. `streetWidth` is what the solver, the air, the
+    dust and the picture take their size from; a metre is as long in the picture as in the other streets. A
+    drag there moves the view, so nothing is cut by a swipe, and a click under the street sets the charge off
+    on it. It has no microphone.
+  - In the whole city houses sleep (`sleeps` in `fields/city.wgsl`): their joints and pieces are left out of
+    every step and of the search for neighbours, and they keep their places and forces. They are still drawn
+    and counted.
+    - A house falls asleep once none of its pieces has gone farther than 3 mm within 1 s of the city's clock.
+      How fast they are does not tell: rubble at rest trembles at some cm/s in its place. All houses sleep
+      before the first charge, and about half do again 3 s after one. What has come down sleeps when it is at
+      rest, which can take over a minute: a tower that still sways by millimetres keeps the heap that touches
+      it awake.
+    - It wakes when a charge goes off near it (within 22 m at size 1, further by the cube root of the size),
+      when the air at one of its pieces is 200 Pa off, when the ball or a stone comes within 0.3 m, or when a
+      piece of a house that is awake comes near enough to touch. Houses that touch stay awake together. A
+      charge wakes its surroundings before its wave arrives, as walls that still slept would hold the blast
+      in. While the ground shakes nothing sleeps.
+    - A ball or a stone that lies within 0.3 m of a house keeps it awake.
+    - In four pairs of runs (two charges, the ball and a stone), free to sleep and kept awake, the same houses
+      fell. A collapse is chaotic, and so few runs do not rule out a difference of up to about 20 points in
+      how often a tower falls.
   - Pieces of 0.25 m (`detail` 2, up to 32 000) or 0.5 m (`detail` 1, a quarter as many) sit on a square
     lattice, joined right and up by short beams that pull, shear and bend, yield (steel, reinforced concrete)
     and break at stress limits. Loose pieces touch as discs with friction and rolling resistance. Lengths are
@@ -1300,17 +1325,18 @@ value. There is no registry, plugin or general framework.
     buttons Foot, One cut (with a small charge) and Air, the earthquake by its own; each can be pressed again.
     They are events (`trigger`), not settings. Each of the `cityStreets` holds its own places.
   - A charge is a disc of hot dense gas in the air of the street (`runtime/city-air.ts`,
-    `fields/city-air.wgsl`): 480 by 240 cells of 0.25 m that take the slice of `gas-dynamics` as it is, for
-    one city second after a charge. Before and after that the air costs nothing. It takes three steps to a
-    slice of the pieces for the first 0.25 s, then one (two at `detail` 1), as wind and sound are slow enough
-    by then; fewer steps from the start let other buildings fall. Groups of 8 by 8 cells at rest sleep until
-    air moves beside them. What stands and lies, soil too, fills the cells it covers by more than half,
-    renewed every other slice; a pane or an infill panel does so until it breaks, and a cell that opens holds
-    air at rest, or every broken pane would add a push. Each free side of a piece feels the pressure before
-    it, so echoes, shelter, corners and suction are the gas's own. Loose pieces feel the wind too, but not the
-    suction, which acts on all their sides alike: they fly on, while a wall that hides its own back is pulled.
-    Walls push back on the air only by standing in it, not by moving, and no side is pushed as if it fled
-    faster than sound. A charge in the ground pushes with its own gas and leaves this air alone.
+    `fields/city-air.wgsl`): 480 by 240 cells of 0.25 m, or over the whole city as many as its width takes and
+    120 m high, that take the slice of `gas-dynamics` as it is, for one city second after a charge. Before and
+    after that the air costs nothing. It takes three steps to a slice of the pieces for the first 0.25 s, then
+    one (two at `detail` 1), as wind and sound are slow enough by then; fewer steps from the start let other
+    buildings fall. Groups of 8 by 8 cells at rest sleep until air moves beside them. What stands and lies,
+    soil too, fills the cells it covers by more than half, renewed every other slice; a pane or an infill
+    panel does so until it breaks, and a cell that opens holds air at rest, or every broken pane would add a
+    push. Each free side of a piece feels the pressure before it, so echoes, shelter, corners and suction are
+    the gas's own. Loose pieces feel the wind too, but not the suction, which acts on all their sides alike:
+    they fly on, while a wall that hides its own back is pulled. Walls push back on the air only by standing
+    in it, not by moving, and no side is pushed as if it fled faster than sound. A charge in the ground pushes
+    with its own gas and leaves this air alone.
   - Fog in that air (`fields/fog.wgsl`, `humidity`) as in Blast wave, with the same 15 ms, kept in `look`. A
     charge of size 1 cools little air: at 80 % there is no fog, at 95 % a thin one for a tenth of a second.
     Size 4 in the open cools it to -26 °C and makes a cloud of over a thousand m². So it starts at 95 %.
@@ -1428,12 +1454,13 @@ value. There is no registry, plugin or general framework.
     of a charge in the air moves only the soil's top metre.
   - It is heard from 115 m in front (`runtime/city-sounds.ts`). A charge is a blast (`model/blast-sound.ts`),
     muffled in a house and only a deep thump in the ground. For the rest the solver keeps two running totals
-    by quarter of the street and kind of piece: joints broken, and energy lost by pieces stopped at over 300
-    m/s² (counted on the piece's own motion, so once however much it lands on). What they grow by in 0.25 s
-    becomes one sound (`model/rubble-sound.ts`), never heard before the charge that caused it: at most three
-    heavy hits, a soft roar under them and a few small pieces. Ten thousand equal knocks a second, as at
-    first, were a noise without shape. One that would come late is left out. Slow motion spreads the hits out
-    and keeps their tone.
+    by quarter of the street (20 m, or 63 m of the whole city) and kind of piece: joints broken, and energy
+    lost by pieces stopped at over 300 m/s² (counted on the piece's own motion, so once however much it lands
+    on). What they grow by in 0.25 s becomes one sound (`model/rubble-sound.ts`), never heard before the
+    charge that caused it: at most three heavy hits, a soft roar under them and a few small pieces, so that a
+    whole city is hardly louder than a street. Ten thousand equal knocks a second, as at first, were a noise
+    without shape. One that would come late is left out. Slow motion spreads the hits out and keeps their
+    tone.
   - A microphone in `city-collapse` can be dragged (`model/microphone.ts`); where it starts, the street sounds
     as without one. Under the street's line it stands in front, 8 m off at the line and 250 m at the lowest.
     Each quarter of the street is then heard from its own distance: later, softer (half of the difference in
@@ -1450,7 +1477,9 @@ value. There is no registry, plugin or general framework.
     and neighbours that stand between. Tests: `source/test/microphone.test.ts` (losses, room and places),
     `source/test/browser/main-city-sound.test.ts` (dragged while it is heard, a pane that breaks) and
     `source/test/browser/scene-sound.test.ts` (no click).
-  - Scenes (`model/city-scenes.ts`): `city-collapse`, `city-ground`, `city-quake`. Tests:
+  - Scenes (`model/city-scenes.ts`): `city-collapse`, `city-big`, `city-ground`, `city-quake`. Tests:
+    `source/test/city-street.test.ts` (every street's buildings stand apart, with room for the ball),
+    `source/test/rubble-sound.test.ts` (a whole city is hardly louder than a street) and
     `source/test/browser/city-grid.test.ts` (a beam held at both ends sags within 5% of the formula at both
     details; the city stands still by itself and gains no energy as it falls; the other streets stand still at
     both details and fall by their one cut; the dust settles instead of blowing away; a loose heap comes to
@@ -1464,7 +1493,8 @@ value. There is no registry, plugin or general framework.
     click under the street sets the charge off on it; an earthquake under the street reaches one house after
     the other, on soft ground and on firm; the weakest leaves the street standing, the strongest does not; a
     fault leaves a step along its line and the rock beside it keeps its place; what fell never counts as
-    standing again).
+    standing again; in the whole city all houses sleep until a charge, the far castle still does when the wave
+    is under way, and it stands and sleeps again after the office block has come down).
 - <a id="bridge"></a>**Bridge and trucks (rsdav).** The row `bridge` (`runtime/bridge-grid.ts`, picture in
   `runtime/field-bridge.ts` and `fields/field-bridge.wgsl`) breaks a bridge the user draws. Its state is
   beams, not nodes, so it has an adapter of its own; the grid only carries how hard each beam works.

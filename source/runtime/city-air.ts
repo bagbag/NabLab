@@ -2,14 +2,19 @@ import cityAirWgsl from '../fields/city-air.wgsl?raw';
 import fogWgsl from '../fields/fog.wgsl?raw';
 import gridCommonWgsl from '../fields/grid-common.wgsl?raw';
 import gasDynamicsWgsl from '../fields/grid-gas-dynamics.wgsl?raw';
-import { cityBodies, cityPiece, soilEdges, type CityBlock } from '../model/city-block';
+import { cityBodies, cityMost, cityPiece, cityView, soilEdges, type CityBlock } from '../model/city-block';
 import type { WebGpuContext } from './webgpu-context';
 
-/** Cells of the air, their side in metres, where they begin, and how many rows lie in the ground. */
-const cells = [480, 240] as const,
-  cell = 0.25,
+/** The side of the air's cells in metres, where they begin, and how many rows lie in the ground. */
+const cell = 0.25,
   left = -21,
   inGround = 2;
+/**
+ * Cells over a street so many metres wide, and as far past its right end as before its left one. They end 60 m up, or 120
+ * over a whole city, whose picture shows that much sky.
+ */
+export const cityCells = (width: number) =>
+  [16 * Math.ceil((width - 2 * left) / cell / 16), width > cityView.width ? 480 : 240] as const;
 /** Air at rest, over concrete's density: density, and pressure in m²/s². */
 const rest = { density: 1.2 / 2400, pressure: 101325 / 2400 };
 /** What a charge is before it bursts: its radius in metres, its density, and its pressure over its strength. */
@@ -39,7 +44,7 @@ export const cityAirConstantsWgsl = [
   `const AIR_FASTEST = 600.0;`,
   `const AIR_DENSITY = ${rest.density};`,
   // The word behind the bodies' in the tally: how much of its time the gas's last step took.
-  `const AIR_PACE = ${6 + 3 * cityBodies}u;`,
+  `const AIR_PACE = ${1 + cityMost + 3 * cityBodies}u;`,
 ].join('\n');
 
 const kernels = ['air_pace', 'air_step', 'air_cover', 'air_walls', 'air_charge', 'air_look'] as const;
@@ -113,7 +118,12 @@ export async function createCityAirKernels(context: WebGpuContext, constants: st
 export type CityAirKernels = Awaited<ReturnType<typeof createCityAirKernels>>;
 
 /** The air of one street. It rests, and costs nothing, until a charge goes off. */
-export function createCityAir(gpu: GPUDevice, set: CityAirKernels, tally: GPUBuffer) {
+export function createCityAir(
+  gpu: GPUDevice,
+  set: CityAirKernels,
+  tally: GPUBuffer,
+  cells: ReturnType<typeof cityCells>,
+) {
   const count = cells[0] * cells[1],
     owned: (GPUBuffer | GPUTexture)[] = [],
     buffer = (size: number, usage = 0x80 | 0x08) => {

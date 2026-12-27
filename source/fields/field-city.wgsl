@@ -6,6 +6,7 @@ struct View {
   pulses: array<vec4f, CHARGES>, // x, y, strength, start of the last charges, the newest first
   gas: vec4f, // the first piece of a buried charge's gas and its start, then where the soil's grains end on the left and right
   look: vec4f, // which view (fields/field-city-views.wgsl), how fast the ground moves aside, 1 with hills behind the street, and where the sling stands
+  crane: vec2f, pad: vec2f, // how far right of its place it stands
   faults: array<vec4f, QUAKES>, // where each slipped first in the rock, how strongly (0 without one) and how many seconds ago, the newest first
 }
 struct Piece { off: vec2f, vel: vec2f, angle: f32, spin: f32, metre: i32, info: u32, }
@@ -24,10 +25,11 @@ struct Fixture { links: vec4i, cell: vec4f, home: vec2f, tough: vec2f, pane: vec
 // How the rock moves: `look` in city-rock.wgsl.
 @group(0) @binding(12) var rock: texture_2d<f32>;
 
+fn dust_cells() -> vec2i { return vec2i(textureDimensions(air)); }
 fn light_of(c: vec3f) -> vec3f { return pow(max(c, vec3f(0.0)), vec3f(2.2)); }
 fn hash(p: vec3f) -> f32 { return fract(sin(dot(p, vec3f(12.9898, 78.233, 37.719))) * 43758.5453); }
 
-fn hazy(world: vec2f) -> vec3f { return textureSampleLevel(haze, smooth_clamp, (world - vec2f(DUST_LEFT, 0.0)) / (DUST_CELL * vec2f(DUST)), 0.0).xyz; }
+fn hazy(world: vec2f) -> vec3f { return textureSampleLevel(haze, smooth_clamp, (world - vec2f(DUST_LEFT, 0.0)) / (DUST_CELL * vec2f(dust_cells())), 0.0).xyz; }
 /** The shadow that dust throws on what stands behind it: the sun's warm share goes first, then the sky's. */
 fn shaded(c: vec3f, world: vec2f) -> vec3f {
   let light = hazy(world).yz;
@@ -43,6 +45,11 @@ fn placed(world: vec2f) -> vec4f {
   let pixel = view.origin + world.x * view.across + world.y * view.up;
   return vec4f(pixel / view.raster * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0);
 }
+/** Whether nothing within 2 m of a place is in the picture. */
+fn unseen(world: vec2f) -> bool {
+  let past = abs(placed(world).xy) - 1.0;
+  return any(past * view.raster > vec2f(4.0 * length(view.across)));
+}
 @vertex fn sheet_vertex(@builtin(vertex_index) k: u32) -> Sheet {
   let uv = vec2f(f32((k << 1u) & 2u), f32(k & 2u));
   let away = uv * view.raster - view.origin;
@@ -51,7 +58,7 @@ fn placed(world: vec2f) -> vec4f {
     vec2f(away.x * view.up.y - away.y * view.up.x, away.y * view.across.x - away.x * view.across.y) / area);
 }
 @vertex fn dust_vertex(@builtin(vertex_index) k: u32) -> Sheet {
-  let world = vec2f(DUST_LEFT, 0.0) + vec2f(f32(k & 1u), f32(k >> 1u)) * DUST_CELL * vec2f(DUST);
+  let world = vec2f(DUST_LEFT, 0.0) + vec2f(f32(k & 1u), f32(k >> 1u)) * DUST_CELL * vec2f(dust_cells());
   return Sheet(placed(world), world);
 }
 
@@ -91,7 +98,7 @@ fn lobes(p: vec2f, t: f32) -> f32 {
 /** The fire of the charges, whose heat the air carries (fields/city-dust.wgsl), and what light they throw. */
 fn glow(world: vec2f) -> vec3f {
   if (view.pulses[0].z <= 0.0 || view.time - view.pulses[0].w > 9.0 || shows() == HEAT) { return vec3f(0.0); }
-  let here = textureSampleLevel(air, smooth_clamp, (world - vec2f(DUST_LEFT, 0.0)) / (DUST_CELL * vec2f(DUST)), 0.0);
+  let here = textureSampleLevel(air, smooth_clamp, (world - vec2f(DUST_LEFT, 0.0)) / (DUST_CELL * vec2f(dust_cells())), 0.0);
   var light = here.w * vec3f(1.0, 0.62, 0.28);
   // The other views keep of a charge only its front, which the air shows, and a dim ball.
   if (shows() != OWN) { return vec3f(0.16 * min(here.z, 1.0)); }
@@ -240,6 +247,9 @@ fn torn(kind: u32, other: i32) -> bool { return other >= 0 && (kind == 2u || (ki
   var out: Chunk;
   out.at = vec4f(2.0, 2.0, 0.0, 1.0);
   if ((p.info & 128u) != 0u || ((p.info & 8u) != 0u && kind != SOIL)) { return out; }
+  let middle = vec2f(vec2i((p.metre << 16u) >> 16u, p.metre >> 16u)) + p.off;
+  // Most of a whole city is outside the picture of one house. Movement draws pieces elsewhere.
+  if (shows() != MOVEMENT && unseen(middle)) { return out; }
   let q = vec2f(f32(k & 1u), f32(k >> 1u)) * 2.0 - 1.0;
   // Half a piece, and a hair more where it joins on, so that no seam shows.
   // Grains of soil reach over the gaps between them.
@@ -272,7 +282,7 @@ fn torn(kind: u32, other: i32) -> bool { return other >= 0 && (kind == 2u || (ki
   let angle = p.angle + select(0.0, 6.2832 * luck.x, splinter);
   let c = cos(angle);
   let s = sin(angle);
-  let mid = vec2f(vec2i((p.metre << 16u) >> 16u, p.metre >> 16u)) + p.off + select(vec2f(0.0), (luck - 0.5) * view.side, splinter);
+  let mid = middle + select(vec2f(0.0), (luck - 0.5) * view.side, splinter);
   let local = q * shape;
   let world = mid + vec2f(c * local.x - s * local.y, s * local.x + c * local.y);
   let more = told(i32(i), q);
@@ -469,7 +479,7 @@ fn shard_of(place: vec2f, pane: vec4f) -> vec2f {
   return vec4f(light_of(c + 0.35 * c * min(glow(in.world), vec3f(6.0))), 1.0);
 }
 
-fn heaped(world: vec2f) -> vec2f { return textureSampleLevel(heap, smooth_clamp, (world - vec2f(DUST_LEFT, 0.0)) / (DUST_CELL * vec2f(DUST)), 0.0).xy; }
+fn heaped(world: vec2f) -> vec2f { return textureSampleLevel(heap, smooth_clamp, (world - vec2f(DUST_LEFT, 0.0)) / (DUST_CELL * vec2f(dust_cells())), 0.0).xy; }
 /** Fine rubble between the fallen pieces, so that a heap is solid. */
 @fragment fn heap_fragment(in: Sheet) -> @location(0) vec4f {
   if (shows() == SCHLIEREN) { discard; }
@@ -536,7 +546,7 @@ fn puffs(p: vec2f) -> f32 {
   return 0.5 * noise(p * 0.55) + 0.3 * noise(p * 1.35 + 17.0) + 0.2 * noise(p * 3.1 + 5.0);
 }
 fn fog_at(world: vec2f) -> f32 {
-  return textureSampleLevel(blast, smooth_clamp, (world - vec2f(DUST_LEFT, -AIR_GROUND * DUST_CELL)) / (DUST_CELL * vec2f(DUST)), 0.0).z;
+  return textureSampleLevel(blast, smooth_clamp, (world - vec2f(DUST_LEFT, -AIR_GROUND * DUST_CELL)) / (DUST_CELL * vec2f(dust_cells())), 0.0).z;
 }
 /** The cloud where a blast has thinned and cooled the air, in the light of the low sun, the dusk and the fire. */
 fn foggy(world: vec2f) -> vec4f {
@@ -551,10 +561,10 @@ fn foggy(world: vec2f) -> vec4f {
 }
 @fragment fn dust_fragment(in: Sheet) -> @location(0) vec4f {
   if (shows() == SCHLIEREN) { discard; }
-  let uv = (in.world - vec2f(DUST_LEFT, 0.0)) / (DUST_CELL * vec2f(DUST));
+  let uv = (in.world - vec2f(DUST_LEFT, 0.0)) / (DUST_CELL * vec2f(dust_cells()));
   let here = textureSampleLevel(haze, smooth_clamp, uv, 0.0);
   // The blast bends the light of the sky: its front is a bright and a dark line.
-  let bent = clamp(0.8 * dot(textureSampleLevel(blast, smooth_clamp, uv + vec2f(0.0, AIR_GROUND / f32(DUST.y)), 0.0).xy, vec2f(-0.6, 0.8)), -0.35, 0.35);
+  let bent = clamp(0.8 * dot(textureSampleLevel(blast, smooth_clamp, uv + vec2f(0.0, AIR_GROUND / f32(dust_cells().y)), 0.0).xy, vec2f(-0.6, 0.8)), -0.35, 0.35);
   let sheen = vec4f(max(bent, 0.0) * vec3f(0.75, 0.85, 1.0), max(-bent, 0.0));
   let cloud = select(vec4f(0.0), foggy(in.world), shows() == OWN);
   let clear = sheen * (1.0 - cloud.a) + cloud;

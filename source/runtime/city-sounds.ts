@@ -1,4 +1,4 @@
-import { cityKinds, cityPiece, cityView } from '../model/city-block';
+import { cityKinds, cityPiece } from '../model/city-block';
 import type { MicrophonePlace } from '../model/microphone';
 import { cityListener, nearestQuarter } from '../model/rubble-sound';
 import type { SceneSounding } from '../model/scene-hearing';
@@ -32,7 +32,7 @@ export function createCityListener() {
     seed = 0;
   /** `from` is where one listens, if not from the middle in front. */
   return (city: CityPicture, since: number, from?: MicrophonePlace): readonly SceneSounding[] => {
-    const { charges, buried, heard, standing, buildings, country, side } = city,
+    const { charges, buried, heard, standing, buildings, country, side, width } = city,
       town = !country,
       more: SceneSounding[] = [];
     if (last && (!heard || heard.at < last.at)) {
@@ -43,7 +43,7 @@ export function createCityListener() {
     const all = [...charges, ...(buried ? [buried] : [])];
     for (const charge of all.filter((one) => !known.includes(one))) {
       const { x, y, strength } = charge,
-        aside = x - cityView.width / 2 - (from?.x ?? 0),
+        aside = x - width / 2 - (from?.x ?? 0),
         metres = from
           ? Math.max(4, Math.hypot(aside, y - from.y, from.away))
           : Math.hypot(aside, cityListener),
@@ -80,10 +80,13 @@ export function createCityListener() {
         seconds = heard.at - at;
       last = heard;
       const way = from
-        ? nearestQuarter(from, (k) =>
-            [broken, landed].some((amounts) =>
-              amounts.slice(k * cityKinds.length, (k + 1) * cityKinds.length).some((amount) => amount > 0),
-            ),
+        ? nearestQuarter(
+            from,
+            (k) =>
+              [broken, landed].some((amounts) =>
+                amounts.slice(k * cityKinds.length, (k + 1) * cityKinds.length).some((amount) => amount > 0),
+              ),
+            width,
           ) / soundSpeed
         : late;
       if (Math.max(...broken) > quiet || landed.reduce((sum, units) => sum + units, 0) > quiet) {
@@ -98,6 +101,7 @@ export function createCityListener() {
               seconds: Math.min(seconds, 3 * momentSeconds),
               broken,
               landed,
+              width,
               seed: ++seed,
             },
           },

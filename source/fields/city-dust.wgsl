@@ -18,8 +18,10 @@ struct Air { dt: f32, offset: u32, nodes: vec2u, scale: f32, ground: f32, time: 
 @group(0) @binding(10) var blast: texture_2d<f32>;
 @group(1) @binding(0) var<storage, read_write> outputs: array<f32>;
 
-fn at(c: vec2i) -> i32 { return c.y * DUST.x + c.x; }
-fn flow(c: vec2i) -> vec2f { return textureLoad(source, clamp(c, vec2i(0), DUST - 1), 0).xy; }
+fn dust_cells() -> vec2i { return vec2i(textureDimensions(source)); }
+fn stir_cells() -> vec2i { return dust_cells() / 2; }
+fn at(c: vec2i) -> i32 { return c.y * dust_cells().x + c.x; }
+fn flow(c: vec2i) -> vec2f { return textureLoad(source, clamp(c, vec2i(0), dust_cells() - 1), 0).xy; }
 fn curl(c: vec2i) -> f32 {
   return 0.5 * (flow(c + vec2i(1, 0)).y - flow(c - vec2i(1, 0)).y - flow(c + vec2i(0, 1)).x + flow(c - vec2i(0, 1)).x);
 }
@@ -46,8 +48,8 @@ fn fiery(p: vec2f) -> bool {
 }
 fn middle(c: vec2i) -> vec2f { return (vec2f(c) + 0.5) * DUST_CELL + vec2f(DUST_LEFT, 0.0); }
 fn stir_slot(p: vec2f) -> i32 {
-  let q = clamp(vec2i(floor((p - vec2f(DUST_LEFT, 0.0)) / STIR_CELL)), vec2i(0), STIR - 1);
-  return STIRRED * (q.y * STIR.x + q.x);
+  let q = clamp(vec2i(floor((p - vec2f(DUST_LEFT, 0.0)) / STIR_CELL)), vec2i(0), stir_cells() - 1);
+  return STIRRED * (q.y * stir_cells().x + q.x);
 }
 fn solid(p: vec2f) -> bool { return p.y > 0.0 && stirred[stir_slot(p) + 6] > 600; }
 /** How many metres of wall lie between two places, but for the first and last `spare`. */
@@ -82,8 +84,8 @@ fn spline(f: f32) -> vec4f {
 @compute @workgroup_size(8, 8)
 fn dust_carry(@builtin(global_invocation_id) id: vec3u) {
   let c = vec2i(id.xy);
-  if (any(c >= DUST)) { return; }
-  let size = vec2f(DUST);
+  if (any(c >= dust_cells())) { return; }
+  let size = vec2f(dust_cells());
   let here = textureLoad(source, c, 0);
   // Where the air came from, by the speed halfway there.
   let half_way = textureSampleLevel(source, smooth_clamp, (vec2f(c) + 0.5 - 0.5 * here.xy * air.dt / DUST_CELL) / size, 0.0).xy;
@@ -110,8 +112,8 @@ fn dust_carry(@builtin(global_invocation_id) id: vec3u) {
   var fallen = vec2f(0.0);
   var stops = 0.0;
   for (var k = 0; k < 16; k++) {
-    let q = clamp(vec2i(corner) + vec2i(k & 3, k >> 2u) - 1, vec2i(0), STIR - 1);
-    let slot = STIRRED * (q.y * STIR.x + q.x);
+    let q = clamp(vec2i(corner) + vec2i(k & 3, k >> 2u) - 1, vec2i(0), stir_cells() - 1);
+    let slot = STIRRED * (q.y * stir_cells().x + q.x);
     let share = wx[k & 3] * wy[k >> 2u] / 1024.0;
     fallen += share * vec2f(f32(stirred[slot + 4]), f32(stirred[slot + 5]));
     stops += share * f32(stirred[slot + 6]);
@@ -198,7 +200,7 @@ fn swelling(p: vec2f, heat: f32) -> f32 {
 @compute @workgroup_size(8, 8)
 fn dust_gap(@builtin(global_invocation_id) id: vec3u) {
   let c = vec2i(id.xy);
-  if (any(c >= DUST)) { return; }
+  if (any(c >= dust_cells())) { return; }
   // The ground sends back what comes down.
   let below = select(flow(c - vec2i(0, 1)).y, -flow(c).y, c.y == 0);
   let p = middle(c);
@@ -214,12 +216,12 @@ fn dust_gap(@builtin(global_invocation_id) id: vec3u) {
 const WALL = 1e9;
 fn held(c: vec2i, own: f32) -> f32 {
   if (c.y < 0) { return own; }
-  if (c.x < 0 || c.x >= DUST.x || c.y >= DUST.y) { return 0.0; }
+  if (c.x < 0 || c.x >= dust_cells().x || c.y >= dust_cells().y) { return 0.0; }
   let there = press[at(c)];
   return select(there.x, own, there.y == WALL);
 }
 fn relax(c: vec2i) {
-  if (any(c >= DUST)) { return; }
+  if (any(c >= dust_cells())) { return; }
   let own = press[at(c)];
   if (own.y == WALL) { return; }
   let around = held(c + vec2i(1, 0), own.x) + held(c - vec2i(1, 0), own.x) + held(c + vec2i(0, 1), own.x) + held(c - vec2i(0, 1), own.x);
@@ -248,7 +250,7 @@ fn flash(p: vec2f) -> f32 {
 @compute @workgroup_size(8, 8)
 fn dust_part(@builtin(global_invocation_id) id: vec3u) {
   let c = vec2i(id.xy);
-  if (any(c >= DUST)) { return; }
+  if (any(c >= dust_cells())) { return; }
   let there = press[at(c)];
   let own = there.x;
   let push = 0.5 * vec2f(held(c + vec2i(1, 0), own) - held(c - vec2i(1, 0), own), held(c + vec2i(0, 1), own) - held(c - vec2i(0, 1), own));
@@ -257,13 +259,13 @@ fn dust_part(@builtin(global_invocation_id) id: vec3u) {
   textureStore(to, c, vec4f(air_now, was.z, mix(was.w, flash(middle(c)), 0.2)));
 }
 
-fn hazy(c: vec2i) -> f32 { return textureLoad(haze, clamp(c, vec2i(0), DUST - 1), 0).x; }
+fn hazy(c: vec2i) -> f32 { return textureLoad(haze, clamp(c, vec2i(0), dust_cells() - 1), 0).x; }
 /** The flow at a cell, without the part that swings from one cell to the next: the pressure cannot see that one. */
 fn steady(p: vec2f) -> vec2f {
   var sum = vec2f(0.0);
   for (var k = 0; k < 4; k++) {
     let side = vec2f(f32(k & 1), f32(k >> 1u)) - 0.5;
-    sum += textureSampleLevel(source, smooth_clamp, (p + side) / vec2f(DUST), 0.0).xy;
+    sum += textureSampleLevel(source, smooth_clamp, (p + side) / vec2f(dust_cells()), 0.0).xy;
   }
   return 0.25 * sum;
 }
@@ -280,8 +282,8 @@ fn noise(p: vec2f) -> f32 {
 @compute @workgroup_size(8, 8)
 fn dust_drift(@builtin(global_invocation_id) id: vec3u) {
   let c = vec2i(id.xy);
-  if (any(c >= DUST)) { return; }
-  let size = vec2f(DUST);
+  if (any(c >= dust_cells())) { return; }
+  let size = vec2f(dust_cells());
   let step = air.dt / DUST_CELL;
   let half_way = textureSampleLevel(source, smooth_clamp, (vec2f(c) + 0.5 - 0.5 * step * flow(c)) / size, 0.0).xy;
   let wind = textureSampleLevel(blast, smooth_clamp, (vec2f(c) + 0.5 + vec2f(0.0, AIR_GROUND)) / size, 0.0).yz;
@@ -294,8 +296,8 @@ fn dust_drift(@builtin(global_invocation_id) id: vec3u) {
   let wy = spline(p.y - corner.y);
   var filled = 0.0;
   for (var k = 0; k < 16; k++) {
-    let q = clamp(vec2i(corner) + vec2i(k & 3, k >> 2u) - 1, vec2i(0), STIR - 1);
-    let slot = STIRRED * (q.y * STIR.x + q.x);
+    let q = clamp(vec2i(corner) + vec2i(k & 3, k >> 2u) - 1, vec2i(0), stir_cells() - 1);
+    let slot = STIRRED * (q.y * stir_cells().x + q.x);
     let share = wx[k & 3] * wy[k >> 2u] / 1024.0;
     dust += 2.6 * share * f32(stirred[slot + 3]);
     filled += share * f32(stirred[slot]);
@@ -315,21 +317,21 @@ fn dust_shine(@builtin(global_invocation_id) id: vec3u) {
   let long = DUST_CELL * length(vec2f(way)) / f32(max(way.x, 1));
   let wide = max(way.x, 1);
   var above = 0.0;
-  for (var down = 0; down < DUST.y; down++) {
+  for (var down = 0; down < dust_cells().y; down++) {
     // Rays start along the top edge, and beside it for those that slant in.
-    let first = i32(id.x) * wide - max(way.x, 0) * DUST.y + way.x * down;
+    let first = i32(id.x) * wide - max(way.x, 0) * dust_cells().y + way.x * down;
     for (var k = 0; k < wide; k++) {
-      let c = vec2i(first + k, DUST.y - 1 - down);
-      if (c.x < 0 || c.x >= DUST.x) { continue; }
+      let c = vec2i(first + k, dust_cells().y - 1 - down);
+      if (c.x < 0 || c.x >= dust_cells().x) { continue; }
       // Light that dust throws aside partly comes back within some metres.
       above = above * exp(-0.06 * long) + hazy(c) * long;
-      rays[4 * (c.y * DUST.x + c.x) + i32(id.y)] = above;
+      rays[4 * (c.y * dust_cells().x + c.x) + i32(id.y)] = above;
     }
   }
 }
 fn ray(c: vec2i, k: i32) -> f32 {
-  let q = clamp(c, vec2i(0), DUST - 1);
-  return rays[4 * (q.y * DUST.x + q.x) + k];
+  let q = clamp(c, vec2i(0), dust_cells() - 1);
+  return rays[4 * (q.y * dust_cells().x + q.x) + k];
 }
 /** Light left after so much dust: part of it goes far, thrown from grain to grain. */
 fn through(dust: f32) -> f32 { return 0.55 * exp(-0.22 * dust) + 0.45 * exp(-0.045 * dust); }
@@ -357,7 +359,7 @@ fn billows(p: vec2f) -> f32 {
 @compute @workgroup_size(8, 8)
 fn dust_shade(@builtin(global_invocation_id) id: vec3u) {
   let c = vec2i(id.xy);
-  if (any(c >= DUST)) { return; }
+  if (any(c >= dust_cells())) { return; }
   var sky = 0.0;
   var sun = 0.0;
   for (var k = -2; k <= 2; k++) {
@@ -384,6 +386,6 @@ fn dust_shade(@builtin(global_invocation_id) id: vec3u) {
 fn dust_publish(@builtin(global_invocation_id) id: vec3u) {
   if (any(id.xy >= air.nodes)) { return; }
   let metre = vec2f((f32(id.x) + 0.5) * air.scale, (f32(air.nodes.y) - f32(id.y) - 0.5) * air.scale - air.ground);
-  let uv = (metre - vec2f(DUST_LEFT, 0.0)) / (DUST_CELL * vec2f(DUST));
+  let uv = (metre - vec2f(DUST_LEFT, 0.0)) / (DUST_CELL * vec2f(dust_cells()));
   outputs[air.offset + id.y * air.nodes.x + id.x] = select(textureSampleLevel(haze, smooth_clamp, uv, 0.0).x, 0.0, metre.y < 0.0);
 }

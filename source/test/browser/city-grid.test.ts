@@ -27,7 +27,7 @@ import { citySceneCatalogue } from '../../model/city-scenes';
 import type { GridFieldObject } from '../../model/field-document';
 import { defaultGridDefinition } from '../../model/grid-field';
 import { scalarObjectDefaults } from '../../model/scalar-document';
-import { createCityAdapter } from '../../runtime/city-grid';
+import { citySleepFrom, createCityAdapter } from '../../runtime/city-grid';
 import { rockTopBytes } from '../../runtime/city-rock';
 import type { GridAdapter } from '../../runtime/grid-webgpu';
 import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
@@ -844,4 +844,52 @@ test('a wall on the other side of a charge sends its blast back, which pushes ha
   }
   expect(pushed[0]).toBeGreaterThan(10);
   expect(pushed[1] / pushed[0]).toBeGreaterThan(1.3);
+});
+
+/** Which houses of a street sleep, by the word the solver keeps of each in front of the rock's. */
+async function sleepers(adapter: GridAdapter, houses: number) {
+  const { third } = adapter.inspect(),
+    { gpu } = context.device,
+    size = 4 * houses,
+    staging = context.device.createBuffer({ size, usage: ['copy_dst', 'copy_src'] }),
+    encoder = gpu.createCommandEncoder();
+  encoder.copyBufferToBuffer(third, citySleepFrom, staging.gpu, 0, size);
+  gpu.queue.submit([encoder.finish()]);
+  const until = new Float32Array(await staging.read(size));
+  staging.destroy();
+  return Array.from({ length: houses }, (_, b) => until[b] <= adapter.time);
+}
+
+test('in a whole city the houses sleep until something reaches them, and again once they are still', async () => {
+  const street = 6,
+    block = cityBlock(1, street),
+    houses = block.buildings.length,
+    asleep = (adapter: GridAdapter) => sleepers(adapter, houses),
+    // The app's own pace and pictures.
+    slow = { street, pace: 0.5, strength: 3 },
+    click = (adapter: GridAdapter, x: number, y: number) =>
+      adapter.poke([{ x: 0.5 + (x - 125) / 250, y: 0.5 - (y - 123) / 250, amplitude: 1 }], {
+        x: 0.5,
+        y: 0.5,
+        size: 1,
+        rotation: 0,
+      });
+  const { adapter, run, standing } = await open(block, slow);
+  await run(0.5, 60);
+  expect((await asleep(adapter)).every(Boolean)).toBe(true);
+  // A charge wakes the office block beside it at once, and its wave has not come to the castle yet.
+  click(adapter, 114.75, 1);
+  await run(0.1, 60);
+  const woken = await asleep(adapter);
+  expect([woken[7], ...woken.slice(15)]).toEqual([false, true, true]);
+  // The block comes down. The castle, which the wave woke, sleeps again and stands.
+  await run(12, 60);
+  const { each } = await standing(),
+    late = await asleep(adapter);
+  expect(each[7]).toBeLessThan(0.7);
+  expect(late.slice(15)).toEqual([true, true]);
+  expect(each.slice(15)).toEqual([1, 1]);
+  adapter.restart(0);
+  await run(0.1, 60);
+  expect((await asleep(adapter)).every(Boolean)).toBe(true);
 });

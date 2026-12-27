@@ -82,18 +82,19 @@ fn chain_bar(k: i32) -> Bar {
   let p = body(0u);
   let r = body_radius(p);
   let middle = body_middle(p);
-  let up = normalize(CRANE - middle);
+  let top = CRANE + view.crane;
+  let up = normalize(top - middle);
   if (k > LINKS) { return Bar(middle - 0.01 * up, middle, r, BALL, DARK); }
   let hook = middle + up * (r + 0.35);
   if (k == LINKS) { return Bar(middle + up * r, hook, 0.3, RING, DARK * 1.6); }
   // With slack in it the chain hangs in an arc of about its own length.
   let long = CHAIN - r - 0.35;
-  let far = distance(CRANE, hook);
+  let far = distance(top, hook);
   let slack = max(0.0, long - far - 0.02);
   let sag = min(sqrt(0.375 * far * slack), 0.5 * sqrt(max(0.0, long * long - far * far)));
   let u = vec2f(f32(k), f32(k + 1)) / f32(LINKS);
   let drop = 4.0 * sag * u * (1.0 - u);
-  return Bar(mix(CRANE, hook, u.x) - vec2f(0.0, drop.x), mix(CRANE, hook, u.y) - vec2f(0.0, drop.y),
+  return Bar(mix(top, hook, u.x) - vec2f(0.0, drop.x), mix(top, hook, u.y) - vec2f(0.0, drop.y),
     select(0.07, 0.17, (k & 1) == 1), select(SOLID, RING, (k & 1) == 1), vec3f(0.27, 0.26, 0.28));
 }
 
@@ -104,7 +105,7 @@ struct Rig {
 }
 @vertex fn crane_vertex(@builtin(vertex_index) k: u32, @builtin(instance_index) i: u32) -> Rig {
   var bar: Bar;
-  if (i32(i) < CRANE_PARTS) { bar = crane_bar(i32(i)); }
+  if (i32(i) < CRANE_PARTS) { bar = crane_bar(i32(i)); bar.a += view.crane; bar.b += view.crane; }
   else if (i32(i) < SLING_PARTS) { bar = chain_bar(i32(i) - CRANE_PARTS); }
   else { bar = sling_bar(i32(i) - SLING_PARTS); }
   let pixel = 1.0 / length(view.across);

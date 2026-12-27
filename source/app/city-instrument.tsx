@@ -2,7 +2,7 @@ import { useSignal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 
 import type { SkinView } from '../looks';
-import { cityOutlines, citySling, cityStreets, cityView, throwPath } from '../model/city-block';
+import { cityOutlines, citySling, cityStreets, cityView, streetWidth, throwPath } from '../model/city-block';
 import type { FieldObjectDefinition, GridFieldObject } from '../model/field-document';
 import { placeInCity } from '../model/microphone';
 import { cityListener } from '../model/rubble-sound';
@@ -32,10 +32,15 @@ export function CityInstrument({
 }) {
   const { each, all } = standing,
     outlines = cityOutlines(street, ground),
-    high = Math.max(...outlines.map(({ height }) => height));
+    high = Math.max(...outlines.map(({ height }) => height)),
+    width = streetWidth({ street, ground });
   return (
     <div class='city-standing'>
-      <svg viewBox={`0 ${-high} 78 ${high}`} aria-hidden='true'>
+      <svg
+        viewBox={`0 ${-high} ${width} ${high}`}
+        style={{ width: `${5 * Math.sqrt(width / cityView.width)}rem` }}
+        aria-hidden='true'
+      >
         {outlines.map(({ left, width, height }, k) => {
           const stands = height * (each[k] ?? 1);
           return (
@@ -68,11 +73,14 @@ export function CityGrip({
   const used = useSignal(false),
     held = useSignal(false),
     { sling } = cityStreets[grid.grid.params.street],
-    metre = grid.frame.size / cityView.width,
+    { extent } = grid.grid,
+    width = streetWidth(grid.grid.params),
+    height = (width * extent.height) / extent.width,
+    metre = (grid.frame.size * extent.width) / width,
     cssOf = (at: Readonly<{ x: number; y: number }>) =>
       viewWorldToCss(view, {
-        x: grid.frame.x + (at.x - cityView.width / 2) * metre,
-        y: grid.frame.y - (at.y + cityView.ground - cityView.height / 2) * metre,
+        x: grid.frame.x + (at.x - width / 2) * metre,
+        y: grid.frame.y - (at.y + cityView.ground - height / 2) * metre,
       }),
     middle = cssOf(ball),
     // Easy to catch as it swings, even a small one.

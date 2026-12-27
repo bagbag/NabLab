@@ -25,7 +25,7 @@ export type FieldCity = CityPicture &
   }>;
 
 /** `View` in fields/field-city.wgsl. */
-const viewBytes = 128 + 16 * cityQuake.faults;
+const viewBytes = 144 + 16 * cityQuake.faults;
 /** The bars of fields/field-city-crane.wgsl, as [first, how many]: what stands behind the pieces and what is before them. */
 const bars = {
   ball: { behind: [0, 46], before: [46, 49] },
@@ -107,7 +107,7 @@ export async function createFieldCity(shared: WebGpuContext) {
         dense = width / cssWidth,
         scale = dense * view.pixelsPerWorld,
         // Nodes a metre, and the street's left end at ground height in nodes.
-        perMetre = city.nodes[0] / cityView.width,
+        perMetre = city.nodes[0] / city.width,
         left = -0.5,
         ground = city.nodes[1] - 0.5 - cityView.ground * perMetre,
         first = viewWorldToCss(view, city.origin),
@@ -138,11 +138,12 @@ export async function createFieldCity(shared: WebGpuContext) {
           city.groundSpeed,
           city.country ? 1 : 0,
           city.sling,
+          city.crane,
         ],
         24,
       );
       city.faults.forEach(({ x, y, strength, start }, k) =>
-        values.set([x, y, strength, city.time - start], 32 + 4 * k),
+        values.set([x, y, strength, city.time - start], 36 + 4 * k),
       );
       gpu.queue.writeBuffer(params, 0, values);
       count = city.count;

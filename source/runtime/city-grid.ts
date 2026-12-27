@@ -7,6 +7,7 @@ import {
   cityGravity,
   cityKinds,
   cityMaterials,
+  cityMost,
   cityPiece,
   cityQuake,
   cityShake,
@@ -15,6 +16,7 @@ import {
   cityStiffness,
   cityStreets,
   cityView,
+  streetWidth,
   type CityBlock,
   type CityMaterial,
   faultDepth,
@@ -28,8 +30,8 @@ import {
 } from '../model/city-block';
 import type { GridFieldObject } from '../model/field-document';
 import { gridLattice, type GridDefinition } from '../model/grid-field';
-import { cityQuarters, quarterMetres } from '../model/rubble-sound';
-import { cityAirConstantsWgsl, createCityAir, createCityAirKernels } from './city-air';
+import { cityQuarters, quarterOf } from '../model/rubble-sound';
+import { cityAirConstantsWgsl, cityCells, createCityAir, createCityAirKernels } from './city-air';
 import { createCityCrumbs, createCrumbKernel, crumbsPerJoint } from './city-crumbs';
 import {
   cityRockConstantsWgsl,
@@ -90,8 +92,11 @@ export type CityPicture = Readonly<{
   groundSpeed: number;
   /** Hills behind the street, not a skyline. */
   country: boolean;
-  /** Where the sling stands. */
+  /** Where the sling stands, and how far right of its place the crane. */
   sling: number;
+  crane: number;
+  /** Metres of street. */
+  width: number;
   /** The wrecking ball or the stone in the sling: its place and speed now, carried on from the last read. */
   ball:
     | Readonly<{ x: number; y: number; vx: number; vy: number; radius: number; stone: boolean }>
@@ -103,21 +108,22 @@ const near = 12,
   rebuild = 8,
   slotsPerSubmit = 128,
   slotStride = 256,
-  dust = [480, 240] as const,
   dustCell = 0.25,
   dustLeft = -21,
   sweeps = 14,
-  paramBytes = 144,
+  paramBytes = 160,
   /** Sums a cell of what stirs the air: filled, its push along x and y, dust, fallen, of that brick, filled by what stops fire. */
   stirred = 7,
   /** So many charges can burn at once. */
   burning = 3,
   /** What the read takes of the tally: a runaway and what stands of each building. The body held comes behind it. */
-  readBytes = 24,
+  readBytes = 4 * (1 + cityMost),
   /** Where the tally keeps what is heard, behind the bodies and the word of the air, and how long that is. */
   heardFrom = readBytes + 12 * cityBodies + 4,
-  heardBytes = 4 * 2 * cityKinds.length * cityQuarters,
-  rockTopAt = heardFrom + heardBytes;
+  heardBytes = 4 * 2 * cityKinds.length * cityQuarters;
+/** Then a word of each building's sleep (`words_of` in fields/city.wgsl), and which groups of 64 pieces are worked on. */
+export const citySleepFrom = heardFrom + heardBytes;
+const rockTopAt = citySleepFrom + 4 * cityMost + 4 * 2048;
 /** Parts of a unit in which the energy that landed is counted. */
 export const landedUnits = 256;
 /** The longest slice in seconds that stays stable with 0.5 m pieces is 0.6 ms in a collapse, and it goes as their side. */
@@ -126,6 +132,8 @@ const sliceSeconds = (side: number) => 0.0004 * (side / cityPiece);
 const mostSeconds = 0.02;
 /** Slower than this a body would crawl after the hand, so time never does while one is held. */
 const handPace = 0.4;
+/** City seconds that a house stays awake after it moved. */
+const awakeSeconds = 1;
 /** What wrecks the city, in the order of the row's `tool`. */
 const tools = { charge: 0, ball: 1, stone: 2, shake: 3 };
 /** City seconds from letting a stone go until the next one waits in the sling. */
@@ -152,17 +160,18 @@ export const cityConstantsWgsl = [
   `const SLING_PULL = ${citySling.pull}.0;`,
   `const BODIES = ${cityBodies}u;`,
   `const HEARD = ${heardFrom / 4}u;`,
+  `const PUSHED = ${readBytes / 4}u;`,
+  `const SLEEP = ${citySleepFrom / 4}u;`,
+  `const AWAKE = ${awakeSeconds}.0;`,
+  `const HOUSES = ${cityMost}u;`,
   `const KINDS = ${cityKinds.length}u;`,
   `const LANDED_UNITS = ${landedUnits}.0;`,
   `const QUARTERS = ${cityQuarters}.0;`,
-  `const QUARTER = ${quarterMetres}.0;`,
   `const SOIL = ${cityKinds.indexOf('soil')}u;`,
   `const SOIL_GRAIN = ${soilGrain};`,
   `const PANE_SHARDS = ${paneShards}.0;`,
-  `const DUST = vec2i(${dust.join(', ')});`,
   `const DUST_CELL = ${dustCell};`,
   `const DUST_LEFT = ${dustLeft}.0;`,
-  `const STIR = vec2i(${dust[0] / 2}, ${dust[1] / 2});`,
   `const STIR_CELL = ${2 * dustCell};`,
   `const STIRRED = ${stirred};`,
   `const CRUMBS = ${crumbsPerJoint}u;`,
@@ -171,6 +180,8 @@ export const cityConstantsWgsl = [
 ].join('\n');
 
 const kernels = ['bonds', 'gather', 'move', 'empty', 'bin', 'list', 'knock', 'fire', 'stir'] as const;
+/** What finds the pieces of houses that are awake. */
+const rollKernels = ['clear', 'roll'] as const;
 const airKernels = ['carry', 'gap', 'even', 'odd', 'part', 'drift', 'shine', 'shade', 'publish'] as const;
 
 /** At size 1 a charge by hand, and what the gas of one in the ground has to give, in m⁴/s². */
@@ -211,7 +222,15 @@ async function buildCityKernels(context: WebGpuContext) {
         entry(10, { texture: {} }),
       ],
     }),
-    outputLayout = gpu.createBindGroupLayout({ entries: [buffer(0, 'storage')] });
+    outputLayout = gpu.createBindGroupLayout({ entries: [buffer(0, 'storage')] }),
+    rollLayout = gpu.createBindGroupLayout({
+      entries: [
+        buffer(0, 'uniform'),
+        entry(1, { buffer: { type: 'uniform', hasDynamicOffset: true, minBindingSize: 16 } }),
+        buffer(3, 'read-only-storage'),
+        buffer(9, 'storage'),
+      ],
+    });
   const pipelines = async <Name extends string>(
     names: readonly Name[],
     prefix: string,
@@ -235,14 +254,15 @@ async function buildCityKernels(context: WebGpuContext) {
       ),
     ) as Record<Name, GPUComputePipeline>;
   };
-  const [city, air, crumbs, gas, rock] = await Promise.all([
+  const [city, rolls, air, crumbs, gas, rock] = await Promise.all([
     pipelines(kernels, 'city', `${cityAirConstantsWgsl}\n${cityWgsl}`, [layout]),
+    pipelines(rollKernels, 'city', `${cityAirConstantsWgsl}\n${cityWgsl}`, [rollLayout, outputLayout]),
     pipelines(airKernels, 'dust', `${cityAirConstantsWgsl}\n${dustWgsl}`, [airLayout, outputLayout]),
     createCrumbKernel(context, cityConstantsWgsl),
     createCityAirKernels(context, cityConstantsWgsl),
     createCityRockKernels(context, cityConstantsWgsl),
   ]);
-  return { layout, airLayout, outputLayout, city, air, crumbs, gas, rock };
+  return { layout, airLayout, outputLayout, rollLayout, city, rolls, air, crumbs, gas, rock };
 }
 type CityKernels = Awaited<ReturnType<typeof buildCityKernels>>;
 
@@ -269,11 +289,13 @@ function createCityState(
   block: CityBlock,
   uniforms: Uniforms,
   wind: GPUTextureView,
+  width: number,
+  sleeps: boolean,
 ) {
   const n = block.count,
     // Bins a little wider than two pieces that touch, over the ground a piece can reach.
     cell = Math.max(1.3 * block.side, block.ground ? soilGrain + 0.3 * block.side : 0),
-    bins = [Math.ceil(144 / cell), Math.ceil(80 / cell)] as const,
+    bins = [Math.ceil((width + 66) / cell), Math.ceil(80 / cell)] as const,
     owned: GPUBuffer[] = [];
   const buffer = (size: number, data?: ArrayBuffer) => {
     const made = gpu.createBuffer({ size, usage: 0x80 | 0x08 | 0x04 });
@@ -331,7 +353,8 @@ function createCityState(
     fixtures = buffer(64 * n, fixtureData),
     bonds = buffer(32 * n, bondData.buffer),
     touches = buffer(touchData.byteLength, touchData.buffer),
-    forceBytes = 48 * n + 16 * cityBodies,
+    // Then the marks by which houses fall asleep.
+    forceBytes = 48 * n + 16 * cityBodies + (sleeps ? 16 * n : 0),
     forces = buffer(forceBytes),
     untouched = buffer(touchData.byteLength, touchData.buffer),
     atRest = buffer(pieceData.byteLength + 32 * n + forceBytes),
@@ -353,9 +376,28 @@ function createCityState(
         ].map((item, k) => ({ binding: k + 2, resource: { buffer: item } })),
         { binding: 10, resource: wind },
       ],
-    });
+    }),
+    // How many groups the kernels of a slice take, which the GPU counts itself.
+    worked = gpu.createBuffer({ size: 24, usage: 0x80 | 0x100 }),
+    rollGroups = [
+      gpu.createBindGroup({
+        layout: set.rollLayout,
+        entries: [
+          { binding: 0, resource: { buffer: uniforms.params } },
+          { binding: 1, resource: { buffer: uniforms.slots, size: 16 } },
+          { binding: 3, resource: { buffer: fixtures } },
+          { binding: 9, resource: { buffer: uniforms.tally } },
+        ],
+      }),
+      gpu.createBindGroup({
+        layout: set.outputLayout,
+        entries: [{ binding: 0, resource: { buffer: worked } }],
+      }),
+    ] as const;
+  owned.push(worked);
   return {
     block,
+    sleeps,
     pieces,
     fixtures,
     bonds,
@@ -368,11 +410,24 @@ function createCityState(
     run(pass: GPUComputePassEncoder, name: (typeof kernels)[number], slot = 0) {
       pass.setPipeline(set.city[name]);
       pass.setBindGroup(0, group, [slotStride * slot]);
+      if (sleeps && (name === 'bonds' || name === 'gather' || name === 'move')) {
+        pass.dispatchWorkgroupsIndirect(worked, name === 'bonds' ? 0 : 12);
+        return;
+      }
       pass.dispatchWorkgroups(
         name === 'empty'
           ? Math.ceil((bins[0] * bins[1]) / 256)
           : Math.ceil((name === 'bonds' ? 2 * n : n + cityBodies) / 64),
       );
+    },
+    /** Lists the pieces that are awake, for the slices until something else can wake. */
+    roll(pass: GPUComputePassEncoder, slot: number) {
+      for (const name of rollKernels) {
+        pass.setPipeline(set.rolls[name]);
+        pass.setBindGroup(0, rollGroups[0], [slotStride * slot]);
+        pass.setBindGroup(1, rollGroups[1]);
+        pass.dispatchWorkgroups(name === 'clear' ? 1 : Math.ceil((n + cityBodies) / 64 ** 2));
+      }
     },
     keep(encoder: GPUCommandEncoder) {
       encoder.copyBufferToBuffer(pieces, 0, atRest, 0, pieceData.byteLength);
@@ -410,7 +465,9 @@ export async function createCityAdapter(
   blocks: (definition: GridDefinition) => CityBlock = blockOf,
 ): Promise<GridAdapter> {
   const gpu = context.device.gpu,
-    set = await cityKernelsOf(context).kernels;
+    set = await cityKernelsOf(context).kernels,
+    width = streetWidth(node.grid.params),
+    dust = cityCells(width);
   let current = node,
     disposed = false,
     halted = false,
@@ -477,7 +534,7 @@ export async function createCityAdapter(
     hazeViews = hazes.map((item) => item.createView()),
     rays = own(gpu.createBuffer({ size: 16 * dust[0] * dust[1], usage: 0x80 })),
     sampler = gpu.createSampler({ magFilter: 'linear', minFilter: 'linear' }),
-    wind = createCityAir(gpu, set.gas, uniforms.tally),
+    wind = createCityAir(gpu, set.gas, uniforms.tally, dust),
     rock = createCityRock(gpu, set.rock, uniforms.tally, rockTopAt),
     airGroups = [0, 1].map((k) =>
       gpu.createBindGroup({
@@ -505,7 +562,9 @@ export async function createCityAdapter(
   gpu.queue.writeBuffer(uniforms.slots, 0, slotWords);
   const build = (definition: GridDefinition) => {
     const block = blocks(definition),
-      made = createCityState(gpu, set, block, uniforms, wind.wind);
+      { params } = definition,
+      sleeps = !params.ground && !!cityStreets[params.street].sleeps,
+      made = createCityState(gpu, set, block, uniforms, wind.wind, width, sleeps);
     wind.bind(made.pieces, block, made.slice);
     rock.bind(made.slice);
     return made;
@@ -534,7 +593,7 @@ export async function createCityAdapter(
     const { nx, ny } = gridLattice(current.grid, current.frame);
     return [nx, ny];
   };
-  const cellMetres = () => cityView.width / nodes()[0];
+  const cellMetres = () => width / nodes()[0];
   const toMetres = (poke: Readonly<{ x: number; y: number }>, world: Parameters<GridAdapter['poke']>[1]) => {
     const c = Math.cos(world.rotation),
       s = Math.sin(world.rotation),
@@ -542,7 +601,7 @@ export async function createCityAdapter(
       dy = (poke.y - world.y) / world.size,
       metres = cellMetres() * current.grid.size;
     return {
-      x: cityView.width / 2 + (c * dx + s * dy) * metres,
+      x: width / 2 + (c * dx + s * dy) * metres,
       y: (nodes()[1] * cellMetres()) / 2 - cityView.ground - (c * dy - s * dx) * metres,
     };
   };
@@ -584,6 +643,7 @@ export async function createCityAdapter(
     );
     const heavy = buried ? (2 * buried.strength) / ((block.count - block.gas) * gasSpeed ** 2) : 0;
     f.set([...state.bins, heavy, 2e5 * heavy, buried?.start ?? -1, block.ground], 28);
+    f.set([width, state.sleeps ? 1 : 0, quarterOf(width), street().crane ?? 0], 36);
     gpu.queue.writeBuffer(uniforms.params, 0, bytes);
   };
   const street = () => cityStreets[current.grid.params.street];
@@ -591,7 +651,9 @@ export async function createCityAdapter(
   /** Where the active body waits: the ball under the crane, a stone in the sling. */
   const place = () => {
     const stone = current.grid.params.tool === tools.stone,
-      [x, y] = stone ? [street().sling, citySling.y] : [cityCrane.x, cityCrane.y - cityCrane.chain];
+      [x, y] = stone
+        ? [street().sling, citySling.y]
+        : [cityCrane.x + (street().crane ?? 0), cityCrane.y - cityCrane.chain];
     hangs = { x, y, vx: 0, vy: 0, at: time };
     hand = stone ? { x, y } : undefined;
     taken = false;
@@ -690,6 +752,9 @@ export async function createCityAdapter(
           state.run(pass, 'empty', k);
           state.run(pass, 'bin', k);
           state.run(pass, 'list', k);
+        }
+        if (state.sleeps && (due || k === 0)) {
+          state.roll(pass, k);
         }
         if (blowing) {
           wind.run(pass, state.taken);
@@ -798,6 +863,18 @@ export async function createCityAdapter(
     charge = { x, y, strength: strength * current.grid.params.strength, start: time };
     wind.setOff(charge);
   };
+  /**
+   * All near a charge wakes with it, before its wave arrives: walls that still slept would hold the blast in, and it would
+   * push harder on the rest.
+   */
+  const wakeRound = ({ x, strength }: CityCharge) => {
+    const reach = 21 * Math.cbrt(strength / 1000);
+    state.block.buildings.forEach(({ left, right }, b) => {
+      if (state.sleeps && left - x < reach && x - right < reach) {
+        gpu.queue.writeBuffer(uniforms.tally, citySleepFrom + 4 * b, new Float32Array([time + awakeSeconds]));
+      }
+    });
+  };
   const events: Readonly<Record<string, () => void>> = {
     foot: () => setOff(street().foot),
     cut() {
@@ -871,6 +948,8 @@ export async function createCityAdapter(
         groundSpeed,
         country: !!street().country,
         sling: street().sling,
+        crane: street().crane ?? 0,
+        width,
         ball: bodies
           ? {
               ...(flying ? { x: street().sling, y: citySling.y, vx: 0, vy: 0 } : bodyNow()),
@@ -880,7 +959,7 @@ export async function createCityAdapter(
           : undefined,
       };
     },
-    fits: (next) => next.grid.solver === 'city',
+    fits: ({ grid }) => grid.solver === 'city' && streetWidth(grid.params) === width,
     update(next) {
       alive();
       const before = current.grid.params,
@@ -943,6 +1022,7 @@ export async function createCityAdapter(
       }
       if (charge && charge !== fires[0]) {
         fires = [charge, ...fires].slice(0, burning);
+        wakeRound(charge);
       }
       since += seconds;
       const { pace } = current.grid.params;
@@ -1062,7 +1142,7 @@ export async function createCityAdapter(
             }
             const read = staging.getMappedRange().slice(0);
             staging.unmap();
-            const [ran, ...still] = new Uint32Array(read, 0, 6),
+            const [ran, ...still] = new Uint32Array(read, 0, 1 + cityMost),
               [x, y, vx, vy] = new Float32Array(read, readBytes, 4),
               [metre] = new Int32Array(read, readBytes + 24, 1);
             if (issued !== restarts) {

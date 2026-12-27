@@ -13,7 +13,8 @@ import { openLand, soundPlace, soundSpeed, town, type Ears, type Send } from './
 export const cityListener = 115;
 /** The street is counted by quarters of so many metres, as `heard_at` in fields/city.wgsl does. */
 export const cityQuarters = 4;
-export const quarterMetres = 20;
+export const quarterOf = (width: number) => Math.ceil(width / cityQuarters);
+export const quarterMetres = quarterOf(cityView.width);
 /** What happened within `seconds`. */
 export type Rubble = Readonly<{
   seconds: number;
@@ -21,6 +22,8 @@ export type Rubble = Readonly<{
   broken: readonly number[];
   /** Energy over concrete's density and per metre of depth, in the same order. */
   landed: readonly number[];
+  /** Metres of the street that the quarters are of, if not `cityView.width`. */
+  width?: number;
   /** Another for each moment, so that no two are alike. */
   seed: number;
   /** How loud it is, 1 as in the falling city. */
@@ -42,28 +45,33 @@ const voices: Readonly<Record<CityKind, readonly [of: Material, broken: number, 
 /** Metres from a place to what breaks `x` to the right of the middle of the street, at any height. */
 const streetMetres = (from: MicrophonePlace, x: number) =>
   Math.hypot(x - from.x, Math.max(0, from.y - 12), Math.max(6, from.away));
+/** Metres to the right of the middle of a street at which a quarter of it begins, or a share of the way through. */
+const quarterAt = (k: number, width: number = cityView.width) => quarterOf(width) * k - width / 2;
 const amountOf = (amounts: readonly number[], quarter: number) =>
   amounts
     .slice(quarter * cityKinds.length, (quarter + 1) * cityKinds.length)
     .reduce((sum, own) => sum + own, 0);
 /** Metres from a place to the nearest quarter of the street in which something happens. */
-export const nearestQuarter = (from: MicrophonePlace, happens: (quarter: number) => boolean) =>
+export const nearestQuarter = (
+  from: MicrophonePlace,
+  happens: (quarter: number) => boolean,
+  width?: number,
+) =>
   Math.min(
     ...Array.from({ length: cityQuarters }, (_, k) => {
-      const left = quarterMetres * k - cityView.width / 2;
       return happens(k)
-        ? streetMetres(from, Math.max(left, Math.min(left + quarterMetres, from.x)))
+        ? streetMetres(from, Math.max(quarterAt(k, width), Math.min(quarterAt(k + 1, width), from.x)))
         : Infinity;
     }),
   );
 /** Metres from a place to what happens in a moment, by how much of it happens where. */
-function meanMetres(from: MicrophonePlace, { broken, landed }: Rubble) {
+function meanMetres(from: MicrophonePlace, { broken, landed, width }: Rubble) {
   let all = 0,
     sum = 0;
   for (let k = 0; k < cityQuarters; k++) {
     const amount = amountOf(broken, k) + amountOf(landed, k);
     all += amount;
-    sum += amount * streetMetres(from, quarterMetres * (k + 0.5) - cityView.width / 2);
+    sum += amount * streetMetres(from, quarterAt(k + 0.5, width));
   }
   return all ? sum / all : from.away;
 }
@@ -240,9 +248,9 @@ export function streetSounds(rate: number) {
   };
 
   function fall(what: Rubble, send: Send, from?: MicrophonePlace) {
-    const { seconds, broken, landed, seed, loud: share = 1 } = what,
+    const { seconds, broken, landed, width, seed, loud: share = 1 } = what,
       chance = draws(seed),
-      nearest = from && nearestQuarter(from, (k) => amountOf(broken, k) + amountOf(landed, k) > 0),
+      nearest = from && nearestQuarter(from, (k) => amountOf(broken, k) + amountOf(landed, k) > 0, width),
       /** A wave from `x` metres to the right of the middle: from the middle in front all of the street is as far away. */
       sendFrom = (wave: Float64Array, x: number, at: number, gain: number, speed?: number) => {
         const metres = from ? streetMetres(from, x) : cityListener;
@@ -268,7 +276,7 @@ export function streetSounds(rate: number) {
                 0,
                 parts.findIndex((part) => (left -= part) < 0),
               ),
-              x = quarterMetres * (Math.floor(at / cityKinds.length) + chance.even()) - cityView.width / 2;
+              x = quarterAt(Math.floor(at / cityKinds.length) + chance.even(), width);
             return { of: voices[cityKinds[at % cityKinds.length]][0], x };
           },
         };

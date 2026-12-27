@@ -32,7 +32,7 @@ import {
   type LookReference,
 } from '../looks';
 import { analyticSetupOverview } from '../model/analytic-setup-preset';
-import { cityShakesSoil } from '../model/city-block';
+import { cityShakesSoil, wholeCity } from '../model/city-block';
 import {
   defaultOrbitalModelTimeRate,
   newOrbitalScale,
@@ -2329,7 +2329,8 @@ export class MainController {
       (node?.grid.solver === 'two-liquids' ||
         node?.grid.solver === 'fluid' ||
         node?.grid.solver === 'house' ||
-        node?.grid.solver === 'city') &&
+        // Along a whole city a drag moves the view.
+        (node?.grid.solver === 'city' && !wholeCity(node.grid.params))) &&
       !!commit &&
       !this.replacementPending.value &&
       this.pointFitsGrid(document, node, commit, point)
@@ -2480,7 +2481,10 @@ export class MainController {
     }
     return { node, output: shown.output };
   }
-  /** A fault slips deeper in the rock than its grid shows. */
+  /**
+   * A fault slips deeper in the rock than its grid shows, and in a whole city, which is small in the picture, a click under
+   * the street sets a charge off on it.
+   */
   private takesPoke(
     document: FieldDocument,
     node: GridFieldObject,
@@ -2488,7 +2492,7 @@ export class MainController {
     point: ProbePoint,
   ): boolean {
     return (
-      (node.grid.solver === 'city' && cityShakesSoil(node.grid.params)) ||
+      (node.grid.solver === 'city' && (cityShakesSoil(node.grid.params) || wholeCity(node.grid.params))) ||
       this.pointFitsGrid(document, node, commit, point)
     );
   }

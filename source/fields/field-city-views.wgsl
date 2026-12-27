@@ -157,7 +157,7 @@ fn else_seen(c: vec3f, warm: f32) -> vec3f {
 /** The air as a camera with a knife edge sees it, as in Blast wave (`air_knife` in field-air.wgsl). */
 fn knife_edge(world: vec2f, pixel: vec2f) -> vec4f {
   if (world.y < 0.0 || (world.y < view.street && (world.x < view.gas.z || world.x > view.gas.w))) { return SILHOUETTE; }
-  let uv = (world - vec2f(DUST_LEFT, -AIR_GROUND * DUST_CELL)) / (DUST_CELL * vec2f(DUST));
+  let uv = (world - vec2f(DUST_LEFT, -AIR_GROUND * DUST_CELL)) / (DUST_CELL * vec2f(dust_cells()));
   let across = dot(textureSampleLevel(blast, smooth_clamp, uv, 0.0).xy, vec2f(-0.86, 0.5));
   let tone = 0.55 + 0.45 * across / (0.018 + abs(across));
   let grain = 0.03 * (hash(vec3f(floor(pixel), 1.0)) - 0.5);
@@ -166,7 +166,7 @@ fn knife_edge(world: vec2f, pixel: vec2f) -> vec4f {
 }
 /** Warmth of the air at a place, from a charge's fire down to its last smoke. */
 fn air_warmth(world: vec2f) -> f32 {
-  let heat = textureSampleLevel(air, smooth_clamp, (world - vec2f(DUST_LEFT, 0.0)) / (DUST_CELL * vec2f(DUST)), 0.0).z;
+  let heat = textureSampleLevel(air, smooth_clamp, (world - vec2f(DUST_LEFT, 0.0)) / (DUST_CELL * vec2f(dust_cells())), 0.0).z;
   return select(0.0, pow(max(heat, 0.0), 0.45), world.y > 0.0);
 }
 /** The sky and the street below in the view that is on. */

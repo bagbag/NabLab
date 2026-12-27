@@ -117,7 +117,7 @@ export const cityMaterials: Readonly<Record<CityKind, CityMaterial>> = {
   },
 };
 
-/** Metres: the side of a coarse piece, and the stretch of street the picture is made for, with the ground's height in it. */
+/** Metres: the side of a coarse piece, and the stretch of a common street in its picture, with the ground's height in it. */
 export const cityPiece = 0.5;
 export const cityView = { width: 78, height: 49, ground: 2 } as const;
 /** Concrete's stiffness over its density, m²/s²: sound runs at 450 m/s in it, a ninth of the real speed. */
@@ -920,8 +920,14 @@ export const gatehouse = (left: number): Plan => {
 
 type Hit = Readonly<{ x: number; y: number; strength: number }>;
 type Street = Readonly<{
-  /** From left to right, no more than five. */
+  /** From left to right, no more than `cityMost`. */
   plans: readonly Plan[];
+  /** Metres of street, where that is not `cityView.width`. */
+  width?: number;
+  /** How far right of its place in the other streets the crane stands, in whole metres. */
+  crane?: number;
+  /** Houses that nothing moves are left out of the work until something reaches them. */
+  sleeps?: true;
   /** Hills behind it, not a skyline. */
   country?: true;
   /** Where its sling stands, in whole metres. */
@@ -935,6 +941,8 @@ type Street = Readonly<{
   /** What the one cut takes out, and how hard a charge goes with it. */
   cut: Readonly<{ from: readonly [number, number]; to: readonly [number, number]; strength: number }>;
 }>;
+/** The most buildings of a street. */
+export const cityMost = 20;
 const cityWith = (frame: CityKind): Street => ({
   plans: [carPark(1), officeTower(17.5, frame), brickHouse(40), glassTower(56.5), chimney(73)],
   sling: 7,
@@ -946,6 +954,7 @@ const cityWith = (frame: CityKind): Street => ({
 /**
  * All leave room for the ball and the stones: the tall building ends at 36 m, 4 m from the ball, and nothing else as high
  * as the ball stands within 10 m of it; the sling's mast stands in a gap or, in the city, in the open car park; and the crane comes after 78 m.
+ * The last one, a whole city, keeps to that 88 m further right, and its crane stands behind a low house.
  */
 export const cityStreets: readonly Street[] = [
   cityWith('concrete'),
@@ -990,7 +999,41 @@ export const cityStreets: readonly Street[] = [
     // The keep's foot on the side of the gate.
     cut: { from: [31.5, 1.5], to: [35.2, 1.5], strength: 500 },
   },
+  {
+    // The works, thin flats and offices, the old houses in the middle, new towers, and a castle at the end.
+    plans: [
+      smokestack(4, 84),
+      silos(11, 3),
+      coolingTower(27),
+      linkedTowers(46),
+      slabHouse(74, 9),
+      slabHouse(82.5, 7),
+      carPark(90.5),
+      officeTower(105.5),
+      gableHouse(128, 15, 24, 1.7, 'brick'),
+      bellTower(139),
+      brickHouse(151),
+      gableHouse(167, 15, 18, 1.3),
+      glassTower(178),
+      stemTower(194),
+      chimney(207),
+      keep(214),
+      gatehouse(228),
+    ],
+    width: 250,
+    crane: 88,
+    sleeps: true,
+    sling: 97,
+    foot: { x: 114.75, y: 2, strength: 2900 },
+    air: { x: 137, y: 34, strength: 14000 },
+    // The same two columns as in the first street.
+    cut: { from: [119, 1.7], to: [124, 1.7], strength: 300 },
+  },
 ];
+/** Metres of street that a city's grid spans. */
+export const streetWidth = ({ street, ground }: Readonly<Record<string, number>>) =>
+  (!ground && cityStreets[street].width) || cityView.width;
+export const wholeCity = (params: Readonly<Record<string, number>>) => streetWidth(params) > cityView.width;
 export const cityBlock = (split = 1, street = 0) => buildCity(cityStreets[street].plans, split);
 /** What the soil is like: how well it sticks, in m²/s² like the stresses, and its stiffness over that of `cityMaterials`. */
 export type Soil = Readonly<{ sticks: number; stiff: number }>;

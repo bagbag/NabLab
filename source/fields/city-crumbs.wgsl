@@ -18,6 +18,7 @@ struct Crumb { at: vec2f, vel: vec2f, age: f32, heat: f32, pad: vec2f, }
 // Per piece: 0 is the evening's air, 1 a fire.
 @group(0) @binding(9) var<storage, read_write> warmth: array<f32>;
 
+fn dust_cells() -> vec2i { return vec2i(textureDimensions(air)); }
 /** Three chances of a crumb's own. */
 fn chances(i: u32) -> vec3f {
   var v = vec3u(i, i ^ 0x9e3779b9u, i + 77u) * 1664525u + 1013904223u;
@@ -28,7 +29,7 @@ fn chances(i: u32) -> vec3f {
 }
 fn place(p: Piece) -> vec2f { return vec2f(vec2i((p.metre << 16u) >> 16u, p.metre >> 16u)) + p.off; }
 fn seen(map: texture_2d<f32>, p: vec2f) -> vec3f {
-  return textureSampleLevel(map, smooth_clamp, (p - vec2f(DUST_LEFT, 0.0)) / (DUST_CELL * vec2f(DUST)), 0.0).xyz;
+  return textureSampleLevel(map, smooth_clamp, (p - vec2f(DUST_LEFT, 0.0)) / (DUST_CELL * vec2f(dust_cells())), 0.0).xyz;
 }
 /** How much rubble or soil fills a place. */
 fn filled(p: vec2f) -> f32 { let there = seen(heap, p); return there.x + there.z; }
@@ -40,7 +41,7 @@ fn warmed(i: u32) -> f32 {
   var light = 0.0;
   for (var k = 0; k < 4; k++) {
     let way = select(vec2f(0.4, 0.0), vec2f(0.0, 0.4), (k & 1) == 1) * select(1.0, -1.0, k > 1);
-    let here = textureSampleLevel(air, smooth_clamp, (p + way - vec2f(DUST_LEFT, 0.0)) / (DUST_CELL * vec2f(DUST)), 0.0);
+    let here = textureSampleLevel(air, smooth_clamp, (p + way - vec2f(DUST_LEFT, 0.0)) / (DUST_CELL * vec2f(dust_cells())), 0.0);
     hot = max(hot, here.z);
     light = max(light, here.w);
   }

@@ -1,5 +1,5 @@
 import type { Look } from '../looks';
-import { cityView } from './city-block';
+import { cityView, streetWidth } from './city-block';
 import type { FieldObjectDefinition, GridFieldObject } from './field-document';
 import { defaultGridDefinition } from './grid-field';
 import { microphoneHome } from './microphone';
@@ -86,6 +86,49 @@ export const citySceneCatalogue = [
     } satisfies ScenePlay,
   },
   {
+    id: 'city-big',
+    name: 'Big city',
+    group: 'Buildings',
+    description:
+      'Seventeen invented buildings in one street, each built its own way: a chimney and silos, a cooling tower, thin flats, offices, old houses, towers of glass and steel, and a castle. All of it is computed, with the air between, but a house that nothing moves sleeps until a wave, a body or a neighbour reaches it.',
+    tryThis: 'Click at the foot of a tower. Scroll to look closer.',
+    play: {
+      choices: [
+        {
+          label: 'Wreck it with',
+          role: '@grid.params.tool',
+          options: [
+            { label: 'Charge', value: 0, sets: { '@grid.params.pace': 0.5 } },
+            {
+              label: 'Ball',
+              value: 1,
+              sets: { '@grid.params.pace': 0.7 },
+              tryThis: 'Pull the ball back and let go. Click: a charge.',
+            },
+            {
+              label: 'Stone',
+              value: 2,
+              sets: { '@grid.params.pace': 0.5 },
+              tryThis: 'Pull the stone back, aim and let go. Click: a charge.',
+            },
+          ],
+        },
+      ],
+      sliders: [
+        {
+          label: 'Size',
+          role: '@grid.params.strength',
+          range: [0.25, 4],
+          scale: 'log',
+          ends: ['small', 'big'],
+        },
+        { label: 'Time', role: '@grid.params.pace', range: [0.05, 1], scale: 'log', ends: ['slow', 'real'] },
+        { label: 'Humidity', role: '@grid.params.humidity', range: [0, 0.98], times: 100, unit: '%' },
+      ],
+      again: 'Replay',
+    } satisfies ScenePlay,
+  },
+  {
     id: 'city-ground',
     name: 'Ground that gives way',
     group: 'Buildings',
@@ -145,6 +188,7 @@ export type CitySceneId = (typeof citySceneCatalogue)[number]['id'];
 /** What a scene changes of the city's own settings. */
 const settings: Readonly<Record<CitySceneId, Readonly<Record<string, number>>>> = {
   'city-collapse': {},
+  'city-big': { street: 6, strength: 3, pace: 0.5 },
   'city-ground': { ground: 2, strength: 2.7 },
   'city-quake': { ground: 3, tool: 3, street: 1, strength: 2.6, pace: 0.6 },
 };
@@ -155,7 +199,9 @@ export function citySceneParts(id: CitySceneId): Readonly<{
   grid: GridFieldObject;
   look: Look;
 }> {
-  const city = defaultGridDefinition('city');
+  const city = defaultGridDefinition('city'),
+    params = { ...city.params, ...settings[id] },
+    width = streetWidth(params);
   return {
     others:
       id === 'city-collapse'
@@ -187,9 +233,10 @@ export function citySceneParts(id: CitySceneId): Readonly<{
       kind: 'grid',
       grid: {
         ...city,
-        params: { ...city.params, ...settings[id] },
+        params,
         size: 2 * cityView.width,
-        extent: { width: 1, height: cityView.height / cityView.width },
+        // A metre is as long in every scene.
+        extent: { width: width / cityView.width, height: cityView.height / cityView.width },
       },
     },
     look: { layers: [], frame: { objects: 'skins' } },

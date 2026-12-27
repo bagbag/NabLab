@@ -72,6 +72,7 @@ const ownSeconds = {
   'grid-lbm-car': 8,
   'grid-lbm-spinning-ball': 11,
   'city-collapse': 3,
+  'city-big': 4,
   'city-ground': 3,
   'city-quake': 3,
   'bridge-trucks': 9,
@@ -128,6 +129,7 @@ const strikeHard = async (page) => {
 const starts = {
   'house-airing': press('Up the stairs'),
   'city-collapse': click(0.42, 0.62),
+  'city-big': click(0.47, 0.75),
   'city-ground': click(0.5, 0.8),
   'city-quake': click(0.3, 0.92),
   'thunder-valley': click(0.42, 0.5),
