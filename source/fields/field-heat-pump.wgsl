@@ -3,7 +3,7 @@
 struct View {
   across: vec2f, down: vec2f, origin: vec2f, raster: vec2f, // pixels: a unit right, a unit down, the machine's corner
   turn: f32, packed: f32, spray: f32, opening: f32, // turns of the piston; how far its gas is squeezed; the valve
-  suction: f32, squeezed: f32, discharge: f32, liquid: f32, // °C in the compressor's rooms; share of liquid drawn
+  suction: f32, lifts: f32, discharge: f32, liquid: f32, // °C before and behind the compressor; the turn at which its outlet's flap lifts, 1 for none; share of liquid drawn
   drop: vec2f, flash: f32, supply: f32, // °C behind and before the valve
   kind: f32, circled: f32, tight: f32, crown: f32, // which compressor: rolling, piston, scroll, turbo; the angle its scroll has come to; how much denser the gas leaves; the piston's crown
   flaps: vec2f, apart: vec2f, // the inlet's and the outlet's, 0 shut to 1 open
@@ -56,7 +56,19 @@ fn heat_colour(celsius: f32) -> vec3f {
   }
   return HEAT[HEAT_COUNT - 1].yzw;
 }
-fn gas_of(celsius: f32) -> vec3f { return mix(vec3f(0.03, 0.045, 0.06), heat_colour(celsius), 0.36); }
+/** Gas, wherever it is: 0 as thin as behind the valve, 1 as dense as before it. */
+fn gas_of(celsius: f32, dense: f32) -> vec3f { return mix(vec3f(0.03, 0.045, 0.06), heat_colour(celsius), 0.34 + 0.08 * dense); }
+/** What fills a pipe, as round as that: `t` is how far out from its middle, -1 to 1, and `lit` how far that is towards the light. */
+fn in_pipe(stuff: vec3f, t: f32, lit: f32) -> vec3f {
+  return stuff * (1.0 - 0.55 * t * t * t * t) + 0.16 * exp(-square((lit - 0.55) / 0.16));
+}
+/** The gushes that leave a compressor with a flap run up its pipe and die down: how much of one is here. */
+fn gush_at(p: vec2f) -> f32 {
+  if (view.lifts > 0.99 || p.x < COIL.y || p.y > COMPRESSOR.y) { return 0.0; }
+  let far = COMPRESSOR.y - CHAMBER * COMPRESSOR_SCALE - p.y + max(0.0, PORT - PIPE.x - p.x);
+  let turn = fract(view.turn - far / 420.0);
+  return smoothstep(view.lifts - 0.02, view.lifts + 0.07, turn) * smoothstep(1.0, 0.93, turn) * exp(-max(far, 0.0) / 230.0);
+}
 fn liquid_of(celsius: f32) -> vec3f { return heat_colour(celsius) * vec3f(0.84, 0.78, 0.82); }
 /** Dark metal, lit from the upper left: `d` is the distance to its edge, `n` the way out there. */
 fn metal(base: vec3f, d: f32, n: vec2f, wide: f32, p: vec2f) -> vec3f {
@@ -449,18 +461,17 @@ fn water_light(along: f32, across: f32, seed: f32) -> f32 {
   let inside = within(away - half);
   let celsius = select(select(view.suction, view.discharge, upper), select(view.flash, view.supply, upper), left);
   let fill = select(select(view.fill.w, view.fill.x, upper), select(view.fill.z, view.fill.y, upper), left);
-  var stuff = mix(gas_of(celsius), liquid_of(celsius), fill);
+  let dense = select(0.0, 1.0, upper);
+  var stuff = mix(gas_of(celsius, dense) * (1.0 + 0.45 * gush_at(s.p)), liquid_of(celsius), fill);
   if (left && !upper) {
     // The liquid's surface in the coil runs on into the pipe that feeds it.
     let level = s.p.y - (COLD + HALF - level_at(COIL.x, 1));
     let near = smoothstep(VALVE.x + 20.0, COIL.x - 8.0, s.p.x);
-    stuff = mix(stuff, mix(gas_of(celsius), liquid_of(celsius), within(-level)), near);
+    stuff = mix(stuff, mix(gas_of(celsius, 0.0), liquid_of(celsius), within(-level)), near);
     stuff = mix(stuff, vec3f(0.85, 0.95, 1.0), 0.6 * near * within(abs(level) - 1.2));
   }
   let t = d / half;
-  stuff *= 1.0 - 0.55 * t * t * t * t;
-  stuff += 0.16 * exp(-square((dot(n, vec2f(-0.6, -0.8)) * t - 0.55) / 0.16));
-  c = mix(c, stuff, inside);
+  c = mix(c, in_pipe(stuff, t, dot(n, vec2f(-0.6, -0.8)) * t), inside);
   c *= 1.0 - 0.55 * within(abs(away - half) - 1.1);
   return over(c, cover);
 }
@@ -528,7 +539,7 @@ fn water_light(along: f32, across: f32, seed: f32) -> f32 {
   if (inner < 1.0) {
     let height = level_at(s.p.x, i32(s.which));
     let t = p.y / HALF;
-    var stuff = gas_of(state.x) * (1.12 - 0.5 * t * t);
+    var stuff = gas_of(state.x, select(1.0, 0.0, s.which == 1u)) * (1.12 - 0.5 * t * t);
     let depth = p.y - HALF + height;
     var liquid = liquid_of(state.x) * (0.94 - 0.42 * smoothstep(0.0, 1.5 * HALF, depth));
     liquid += 0.10 * exp(-max(depth, 0.0) / 7.0);
@@ -612,7 +623,7 @@ fn water_light(along: f32, across: f32, seed: f32) -> f32 {
   let channel = max(max(-half - p.x, p.x - to), abs(p.y) - 79.0);
   let tip = 12.0 - 1.5 - 32.0 * open;
   let below = smoothstep(-4.0, 6.0, p.y);
-  var stuff = mix(liquid_of(view.supply), mix(gas_of(view.flash), liquid_of(view.flash), 0.45), below);
+  var stuff = mix(liquid_of(view.supply), mix(gas_of(view.flash, 0.0), liquid_of(view.flash), 0.45), below);
   stuff *= 1.0 - 0.45 * pow(abs(p.x) / half, 4.0);
   // The jet through the gap.
   let gap = 0.5 * (tip + 12.0);
@@ -630,17 +641,21 @@ fn water_light(along: f32, across: f32, seed: f32) -> f32 {
 @vertex fn compressor_vertex(@builtin(vertex_index) k: u32) -> Part {
   return quad(k, COMPRESSOR - COMPRESSOR_SCALE * (HOUSING + 6.0), COMPRESSOR + COMPRESSOR_SCALE * (HOUSING + 6.0), 0u);
 }
-/** Gas in a room, brighter the more it is squeezed. */
-fn squeezed_gas(way: f32) -> vec3f {
-  let celsius = mix(view.suction, view.discharge, way);
-  return gas_of(celsius) * 1.1 + heat_colour(celsius) * 0.34 * way;
+/** How much of the compressor's gas is open to see: its grains are drawn there, under the metal. */
+var<private> bare: f32 = 0.0;
+/** Puts something over the gas. */
+fn lay(under: vec3f, c: vec3f, a: f32) -> vec3f {
+  bare *= 1.0 - a;
+  return mix(under, c, a);
 }
+/** Gas in a room, so far on its way from what comes in to what goes out. */
+fn squeezed_gas(way: f32) -> vec3f { return gas_of(mix(view.suction, view.discharge, way), way); }
 /** The liquid that it draws lies at the bottom. */
 fn drawn_liquid(stuff: vec3f, y: f32, floor_at: f32, high: f32) -> vec3f {
   if (view.liquid <= 0.02) { return stuff; }
   let level = floor_at - high * sqrt(view.liquid);
-  let wet = mix(stuff, liquid_of(view.suction), within(level - y));
-  return mix(wet, vec3f(0.85, 0.93, 1.0), 0.7 * within(abs(y - level) - 1.3));
+  let wet = lay(stuff, liquid_of(view.suction), within(level - y));
+  return lay(wet, vec3f(0.85, 0.93, 1.0), 0.7 * within(abs(y - level) - 1.3));
 }
 /** A pipe behind the machine between its middle and the pipe at its edge, `up` to the outlet or down to the inlet. */
 fn duct_behind(p: vec2f, under: vec3f, up: bool) -> vec3f {
@@ -660,23 +675,25 @@ fn rolling_piston(p: vec2f, housing: vec3f) -> vec3f {
   let around = select(angle, angle + ROUND, angle < 0.0);
   // Gas comes in behind the piston and is squeezed ahead of it.
   let centre = (CHAMBER - PISTON) * vec2f(cos(touch), sin(touch));
-    let ahead = around > touch;
-    let celsius = select(view.suction, view.squeezed, ahead);
-    var stuff = gas_of(celsius) * (1.25 - 0.35 * r / CHAMBER);
-    if (ahead) { stuff += heat_colour(celsius) * 0.34 * view.packed; }
-    stuff = drawn_liquid(stuff, p.y, CHAMBER, 70.0);
+    bare = 1.0;
+    var stuff = drawn_liquid(squeezed_gas(select(0.0, view.packed, around > touch)), p.y, CHAMBER, 70.0);
     stuff *= 0.7 + 0.3 * smoothstep(0.0, 14.0, -chamber);
+    // The outlet's flap of spring steel is part of the wall until it lifts.
+    let along = clamp((-angle - 0.36) / 0.82, 0.0, 1.0);
     c = mix(c, stuff, within(chamber));
+    if (angle < -0.34 && angle > -1.2) {
+      c = lay(c, vec3f(0.93, 0.80, 0.48), within(abs(chamber - 1.5 - 9.0 * view.flaps.y * along * along) - 1.9));
+    }
     // The vane that parts the two rooms: it slides on the piston.
     let edge = centre.x + sqrt(max(0.0, PISTON * PISTON - centre.y * centre.y));
     let vane = max(abs(p.y) - 6.0, edge - 2.0 - p.x);
-    c = mix(c, vec3f(0.62, 0.67, 0.71) * (1.0 - 0.05 * p.y), within(vane));
+    c = lay(c, vec3f(0.62, 0.67, 0.71) * (1.0 - 0.05 * p.y), within(vane));
     // The piston rolls along the wall.
     let q = p - centre;
     let away_from = length(q);
     let pd = away_from - PISTON;
     let pn = q / max(away_from, 0.001);
-    c = mix(c, c * 0.45, within(length(q - vec2f(2.0, 5.0)) - PISTON - 1.0) * (1.0 - within(pd)));
+    c = lay(c, c * 0.45, within(length(q - vec2f(2.0, 5.0)) - PISTON - 1.0) * (1.0 - within(pd)));
     var steel = metal(vec3f(0.40, 0.45, 0.49), pd, pn, 9.0, vec2f(atan2(q.y, q.x) * 40.0, away_from));
     steel *= 1.0 + 0.16 * cos(2.0 * atan2(q.y, q.x) + 1.1);
     steel *= 1.0 - 0.5 * within(abs(away_from - 45.0) - 1.0);
@@ -684,13 +701,13 @@ fn rolling_piston(p: vec2f, housing: vec3f) -> vec3f {
     // The shaft turns in the middle and carries it with an eccentric disc.
     let cam = away_from - 40.0;
     steel = mix(steel, metal(vec3f(0.33, 0.37, 0.41), cam, pn, 7.0, q * 3.0), within(cam));
-    c = mix(c, steel, within(pd));
+    c = lay(c, steel, within(pd));
     let shaft = r - 17.0;
-    c = mix(c, c * 0.5, within(shaft - 2.5));
-    c = mix(c, metal(vec3f(0.60, 0.65, 0.69), shaft, n, 6.0, p * 4.0), within(shaft));
+    c = lay(c, c * 0.5, within(shaft - 2.5));
+    c = lay(c, metal(vec3f(0.60, 0.65, 0.69), shaft, n, 6.0, p * 4.0), within(shaft));
     let spoke = vec2f(cos(touch), sin(touch));
     let key = box(vec2f(dot(p, spoke) - 13.0, p.x * spoke.y - p.y * spoke.x), vec2f(5.0, 3.5), 1.0);
-    c = mix(c, vec3f(0.13, 0.15, 0.17), within(key));
+    c = lay(c, vec3f(0.13, 0.15, 0.17), within(key));
   return c;
 }
 fn piston_machine(p: vec2f, housing: vec3f) -> vec3f {
@@ -699,46 +716,47 @@ fn piston_machine(p: vec2f, housing: vec3f) -> vec3f {
   // The crank's room, and behind the head the two rooms of the pipes.
   var stuff = DARK * (0.55 + 0.25 * smoothstep(0.0, -60.0, round));
   let upper = p.y < 0.0;
-  if (p.x > HEAD) { stuff = select(drawn_liquid(squeezed_gas(0.0), p.y, CHAMBER, 50.0), squeezed_gas(1.0), upper); }
+  if (p.x > HEAD) { bare = 1.0; stuff = select(drawn_liquid(squeezed_gas(0.0), p.y, CHAMBER, 50.0), squeezed_gas(1.0), upper); }
   if (p.x > view.crown && p.x < HEAD && abs(p.y) < BORE) {
+    bare = 1.0;
     stuff = drawn_liquid(squeezed_gas(view.packed), p.y, BORE, 60.0);
   }
   // The cylinder's walls and its head.
   let sleeve = box(vec2f(p.x - 18.0, abs(p.y) - BORE - 5.0), vec2f(HEAD - 14.0, 5.0), 2.0);
-  stuff = mix(stuff, metal(STEEL * 1.1, sleeve, vec2f(0.0, sign(p.y)), 5.0, p), within(sleeve));
+  stuff = lay(stuff, metal(STEEL * 1.1, sleeve, vec2f(0.0, sign(p.y)), 5.0, p), within(sleeve));
   let part = max(max(HEAD - p.x, p.x - HEAD - 8.0), -200.0);
   let holes = 9.0 - abs(abs(p.y) - 24.0);
   let head = max(part, holes);
-  stuff = mix(stuff, metal(STEEL * 1.25, head, vec2f(-1.0, 0.0), 4.0, p.yx), within(head));
+  stuff = lay(stuff, metal(STEEL * 1.25, head, vec2f(-1.0, 0.0), 4.0, p.yx), within(head));
   let parts = max(abs(p.y) - 4.0, HEAD + 4.0 - p.x);
-  stuff = mix(stuff, metal(STEEL * 1.2, parts, vec2f(0.0, sign(p.y)), 4.0, p), within(parts));
+  stuff = lay(stuff, metal(STEEL * 1.2, parts, vec2f(0.0, sign(p.y)), 4.0, p), within(parts));
   // Flaps of spring steel, each held at one end: the inlet's bends into the cylinder, the outlet's away from it.
   let bend_in = p.x - (HEAD - 2.0 - 12.0 * view.flaps.x * square(clamp((p.y - 12.0) / 26.0, 0.0, 1.0)));
   let bend_out = p.x - (HEAD + 10.0 + 12.0 * view.flaps.y * square(clamp((-p.y - 12.0) / 26.0, 0.0, 1.0)));
-  stuff = mix(stuff, vec3f(0.93, 0.80, 0.48), within(max(abs(bend_in) - 1.7, abs(p.y - 25.0) - 13.0)));
-  stuff = mix(stuff, vec3f(0.93, 0.80, 0.48), within(max(abs(bend_out) - 1.7, abs(p.y + 25.0) - 13.0)));
+  stuff = lay(stuff, vec3f(0.93, 0.80, 0.48), within(max(abs(bend_in) - 1.7, abs(p.y - 25.0) - 13.0)));
+  stuff = lay(stuff, vec3f(0.93, 0.80, 0.48), within(max(abs(bend_out) - 1.7, abs(p.y + 25.0) - 13.0)));
   // The piston, its rod and the crank.
   let q = p - vec2f(view.crown - 14.0, 0.0);
   let body = box(q, vec2f(14.0, BORE - 1.5), 3.0);
   var steel = metal(vec3f(0.42, 0.47, 0.51), body, select(vec2f(0.0, sign(q.y)), vec2f(sign(q.x), 0.0), 14.0 - abs(q.x) < BORE - 1.5 - abs(q.y)), 5.0, p.yx);
   steel *= 1.0 - 0.5 * within(abs(abs(q.x - 5.0) - 3.0) - 0.8);
-  stuff = mix(stuff, steel, within(body));
+  stuff = lay(stuff, steel, within(body));
   let shaft = vec2f(CRANK, 0.0);
   let big = shaft + THROW * vec2f(cos(touch), sin(touch));
   let small = vec2f(view.crown - 14.0, 0.0);
   let long = small - big;
   let along = clamp(dot(p - big, long) / dot(long, long), 0.0, 1.0);
   let web = length(p - shaft) - 36.0;
-  stuff = mix(stuff, metal(vec3f(0.26, 0.30, 0.34), web, (p - shaft) / max(1.0, length(p - shaft)), 7.0, p), within(web));
+  stuff = lay(stuff, metal(vec3f(0.26, 0.30, 0.34), web, (p - shaft) / max(1.0, length(p - shaft)), 7.0, p), within(web));
   let side = p - big - along * long;
   let rod = length(side) - mix(8.0, 5.5, along);
-  stuff = mix(stuff, stuff * 0.45, within(rod - 2.0));
-  stuff = mix(stuff, metal(vec3f(0.56, 0.61, 0.65), rod, side / max(0.1, length(side)), 5.0, p), within(rod));
+  stuff = lay(stuff, stuff * 0.45, within(rod - 2.0));
+  stuff = lay(stuff, metal(vec3f(0.56, 0.61, 0.65), rod, side / max(0.1, length(side)), 5.0, p), within(rod));
   for (var k = 0; k < 3; k++) {
     let at = select(select(shaft, big, k == 1), small, k == 2);
     let pin = length(p - at) - select(6.0, 11.0, k == 0);
     if (k == 0 && length(p - big) < 14.0) { continue; }
-    stuff = mix(stuff, metal(vec3f(0.62, 0.67, 0.71), pin, (p - at) / max(0.1, length(p - at)), 5.0, p), within(pin));
+    stuff = lay(stuff, metal(vec3f(0.62, 0.67, 0.71), pin, (p - at) / max(0.1, length(p - at)), 5.0, p), within(pin));
   }
   return mix(housing, stuff, within(round));
 }
@@ -767,6 +785,7 @@ fn scroll_machine(p: vec2f, housing: vec3f) -> vec3f {
   var way = clamp(log((LAST - 0.5 * ROUND) / max(middle, 0.1)) / log(view.tight), 0.0, 1.0);
   if (middle - 0.5 * ROUND < FIRST || length(p) < BASE * FIRST) { way = 1.0; }
   if (middle + 0.5 * ROUND > LAST) { way = 0.0; }
+  bare = 1.0;
   var stuff = squeezed_gas(way);
   if (way == 0.0) { stuff = drawn_liquid(stuff, p.y, CHAMBER, 50.0); }
   let port = length(p) - 8.0;
@@ -776,8 +795,8 @@ fn scroll_machine(p: vec2f, housing: vec3f) -> vec3f {
     let s = select(still, moving, k == 1);
     let d = spiral_wall(s);
     let lean = select(1.0, -1.0, k == 1) * sign(s.y) * vec2f(sin(s.x), -cos(s.x));
-    stuff = mix(stuff, stuff * 0.5, within(d - 1.6));
-    stuff = mix(stuff, metal(select(vec3f(0.44, 0.49, 0.53), vec3f(0.72, 0.55, 0.30), k == 1), d, lean, 3.0, p * 2.0), within(d));
+    stuff = lay(stuff, stuff * 0.5, within(d - 1.6));
+    stuff = lay(stuff, metal(select(vec3f(0.44, 0.49, 0.53), vec3f(0.72, 0.55, 0.30), k == 1), d, lean, 3.0, p * 2.0), within(d));
   }
   return mix(housing, duct_behind(p, stuff, true), within(round));
 }
@@ -790,6 +809,7 @@ fn turbo_machine(p: vec2f, housing: vec3f) -> vec3f {
   let outlet = max(max(abs(p.x - IN_PORT) - PIPE.x / COMPRESSOR_SCALE, p.y + 50.0), r - CHAMBER);
   let inside = min(wall, outlet);
   let way = select(0.5 * square(max(0.0, (r - EYE) / (RIM - EYE))), 0.5 + 0.5 * min(1.0, (r - RIM) / 18.0), r > RIM);
+  bare = 1.0;
   var stuff = drawn_liquid(squeezed_gas(way), p.y, 96.0, 40.0);
   stuff *= 0.75 + 0.25 * smoothstep(0.0, 10.0, -inside);
   // The wheel: its disc, and blades that lean back against the way it turns.
@@ -799,16 +819,18 @@ fn turbo_machine(p: vec2f, housing: vec3f) -> vec3f {
   let step_of = ROUND / BLADES;
   let off = (fract(lies / step_of + 0.5) - 0.5) * step_of * r / sqrt(1.0 + LEAN * LEAN);
   let blade = max(abs(off) - 2.3, max(r - RIM, EYE - r));
-  stuff = mix(stuff, stuff * 0.5, within(blade - 1.5));
-  stuff = mix(stuff, metal(vec3f(0.60, 0.65, 0.69), blade, sign(off) * vec2f(-p.y, p.x) / max(r, 1.0), 2.5, p * 2.0), within(blade));
+  stuff = lay(stuff, stuff * 0.5, within(blade - 1.5));
+  stuff = lay(stuff, metal(vec3f(0.60, 0.65, 0.69), blade, sign(off) * vec2f(-p.y, p.x) / max(r, 1.0), 2.5, p * 2.0), within(blade));
   stuff = mix(stuff, vec3f(0.7, 0.75, 0.8), 0.5 * within(abs(disc) - 1.0));
   let hub = r - 8.0;
   stuff = duct_behind(p, stuff, false);
-  stuff = mix(stuff, metal(vec3f(0.60, 0.65, 0.69), hub, p / max(r, 0.1), 5.0, p * 4.0), within(hub));
+  stuff = lay(stuff, metal(vec3f(0.60, 0.65, 0.69), hub, p / max(r, 0.1), 5.0, p * 4.0), within(hub));
   let edge = metal(STEEL * 0.95, inside, p / max(r, 0.1), 5.0, p);
+  bare *= within(inside);
   return mix(housing, mix(edge, stuff, within(inside)), within(r - CHAMBER));
 }
-@fragment fn compressor_fragment(s: Part) -> @location(0) vec4f {
+/** The compressor, and in `bare` where its gas is. */
+fn compressor_at(s: Part) -> vec4f {
   measure = COMPRESSOR_SCALE;
   let p = (s.p - COMPRESSOR) / COMPRESSOR_SCALE;
   let r = length(p);
@@ -828,18 +850,32 @@ fn turbo_machine(p: vec2f, housing: vec3f) -> vec3f {
   // The pipes through the housing.
   let half = select(PIPE.y, PIPE.x, p.y < 0.0) / COMPRESSOR_SCALE;
   let through = max(max(abs(p.x - port) - half, CHAMBER - 6.0 - r), 50.0 - abs(p.y));
-  let duct_gas = select(mix(gas_of(view.suction), liquid_of(view.suction), view.liquid), gas_of(view.discharge), p.y < 0.0);
-  c = mix(c, duct_gas * (1.0 - 0.5 * pow(abs(p.x - port) / half, 4.0)), within(through) * step(0.0, p.x));
+  let up = p.y < 0.0;
+  let t = (p.x - port) / half;
+  let duct_gas = mix(squeezed_gas(select(0.0, 1.0, up)) * (1.0 + 0.45 * gush_at(s.p)), liquid_of(select(view.suction, view.discharge, up)), select(view.fill.w, view.fill.x, up));
+  let duct = within(through) * step(0.0, p.x);
+  c = mix(c, in_pipe(duct_gas, t, -0.6 * t), duct);
   c *= 1.0 - 0.5 * within(abs(through) - 1.1) * step(CHAMBER, r) * step(0.0, p.x);
   let chamber = r - CHAMBER;
   if (chamber < 1.0) {
+    bare = 0.0;
     if (view.kind < 0.5) { c = rolling_piston(p, c); }
     else if (view.kind < 1.5) { c = piston_machine(p, c); }
     else if (view.kind < 2.5) { c = scroll_machine(p, c); }
     else { c = turbo_machine(p, c); }
   }
-  c *= 1.0 - 0.55 * within(abs(chamber) - 1.3) * (1.0 - within(through) * step(0.0, p.x));
-  return over(c, a);
+  c *= 1.0 - 0.55 * within(abs(chamber) - 1.3) * (1.0 - duct);
+  bare = mix(duct, bare, within(chamber));
+  return vec4f(c, a);
+}
+@fragment fn compressor_fragment(s: Part) -> @location(0) vec4f {
+  let c = compressor_at(s);
+  return over(c.rgb, c.a);
+}
+/** Once more what lies in front of the gas, over its grains. */
+@fragment fn metal_fragment(s: Part) -> @location(0) vec4f {
+  let c = compressor_at(s);
+  return over(c.rgb, c.a * (1.0 - bare));
 }
 
 struct Speck { @builtin(position) at: vec4f, @location(0) q: vec2f, @location(1) @interpolate(flat) long: f32, @location(2) @interpolate(flat) i: u32, @location(3) p: vec2f, }
@@ -869,11 +905,13 @@ fn soft_grain(s: Speck, grain: Grain, off: f32) -> vec4f {
   } else {
     let half = select(PIPE.y, PIPE.x, upper);
     there = smoothstep(half, half - 6.0, abs(loop_edge(s.p, s.p.x < COIL.x)));
+    // In the compressor its metal bounds the gas.
+    if (gas && length(s.p - COMPRESSOR) < HOUSING * COMPRESSOR_SCALE) { there = 1.0; }
   }
   let hue = heat_colour(grain.celsius);
   if (gas) {
     let tail = smoothstep(-s.long - grain.size, s.long, s.q.x);
-    return over(mix(hue, vec3f(1.0), 0.5), grain.seen * there * within(off - grain.size) * (0.1 + 0.9 * tail) * smoothstep(s.long + grain.size, 0.5 * s.long, s.q.x));
+    return over(mix(hue, vec3f(1.0), 0.5), grain.seen * (1.0 + 0.8 * gush_at(s.p)) * there * within(off - grain.size) * (0.1 + 0.9 * tail) * smoothstep(s.long + grain.size, 0.5 * s.long, s.q.x));
   }
   // A few threads show how the liquid moves.
   let ends = 1.0 - square(s.q.x / (s.long + grain.size));
@@ -885,7 +923,6 @@ fn soft_grain(s: Speck, grain: Grain, off: f32) -> vec4f {
   let along = clamp(s.q.x, -s.long, s.long);
   let off = length(s.q - vec2f(along, 0.0));
   if (grain.kind < 0.5 || abs(grain.kind - 3.0) < 0.5) { return soft_grain(s, grain, off); }
-  if (grain.kind > 3.5) { return over(mix(hue, vec3f(1.0), 0.45), grain.seen * within(off - grain.size)); }
   if (grain.kind < 1.5) {
     // Gas in liquid: bright at its rim, with the light of the upper left in it.
     let d = off - grain.size;

@@ -1484,8 +1484,13 @@ value. There is no registry, plugin or general framework.
     liquid as often as its piece does: as a bubble at a warm place of the wall, as a drop on the cold one.
     They keep within a few parcels of each piece's mass. The liquid's surface is a shallow layer whose level
     the model gives; bubbles, drops and surges from the valve make waves on it that nothing else feels.
-    `model/compressor-rooms.ts` gives what moves in the compressor and where its gas is; the shader draws the
-    metal from the same numbers.
+    `model/compressor-rooms.ts` gives what moves in the compressor and the way of its gas from one pipe
+    through the rooms to the other; the shader draws the metal from the same numbers.
+  - Gas is drawn alike everywhere: one colour by temperature and density (`gas_of`), and the same grains. In
+    the compressor they lie under the metal, whose pass runs a second time over them. A drawn turn stands for
+    80, so gas is slower there than in the pipes, and its streaks show a longer time to match. A rolling
+    piston and a piston let it out in gushes that die down along the hot pipe: drawn, as the model has only
+    the mean flow.
   - Four compressors (`compressor`, 0 to 3): a rolling piston, a piston whose dead space costs it gas as the
     pressures move apart, a scroll with a fixed built-in ratio that loses work on either side of it, and a
     turbo wheel that stalls when the pressure gets too high for its speed. The wheel is scaled from a propane

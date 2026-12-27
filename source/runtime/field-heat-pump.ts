@@ -1,5 +1,14 @@
 import pumpWgsl from '../fields/field-heat-pump.wgsl?raw';
-import { circledTo, crownAt, cylinder, cylinderAt, roomGas, spirals, wheel } from '../model/compressor-rooms';
+import {
+  circledTo,
+  crownAt,
+  cylinder,
+  cylinderAt,
+  flapLifts,
+  roomGas,
+  spirals,
+  wheel,
+} from '../model/compressor-rooms';
 import { compressorKinds, heatPumpMachine } from '../model/heat-pump';
 import { behindValve, cutaway, heatColours } from '../model/heat-pump-scene';
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
@@ -101,23 +110,39 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
         },
         primitive: { topology },
       });
-  const [sheet, box, fins, air, stream, water, tubes, coils, fan, body, squeezer, grain, glass, marker] =
-    await Promise.all([
-      pipeline('sheet', 'sheet', 'triangle-list'),
-      pipeline('casing'),
-      pipeline('coil', 'fin'),
-      pipeline('air'),
-      pipeline('heat'),
-      pipeline('water'),
-      pipeline('pipe'),
-      pipeline('coil'),
-      pipeline('fan'),
-      pipeline('valve'),
-      pipeline('compressor'),
-      pipeline('grain'),
-      pipeline('coil', 'glass'),
-      pipeline('drop'),
-    ]);
+  const [
+    sheet,
+    box,
+    fins,
+    air,
+    stream,
+    water,
+    tubes,
+    coils,
+    fan,
+    body,
+    squeezer,
+    grain,
+    metal,
+    glass,
+    marker,
+  ] = await Promise.all([
+    pipeline('sheet', 'sheet', 'triangle-list'),
+    pipeline('casing'),
+    pipeline('coil', 'fin'),
+    pipeline('air'),
+    pipeline('heat'),
+    pipeline('water'),
+    pipeline('pipe'),
+    pipeline('coil'),
+    pipeline('fan'),
+    pipeline('valve'),
+    pipeline('compressor'),
+    pipeline('grain'),
+    pipeline('compressor', 'metal'),
+    pipeline('coil', 'glass'),
+    pipeline('drop'),
+  ]);
   const words = new Float32Array(headFloats + 16 * cells),
     params = gpu.createBuffer({ size: words.byteLength, usage: 0x40 | 0x08 }),
     grains = gpu.createBuffer({ size: 4 * grainFloats * mostGrains, usage: 0x80 | 0x08 }),
@@ -152,6 +177,7 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
                 1 / Math.max(1e-3, 1 - turn + Math.sin(2 * Math.PI * turn) / (2 * Math.PI)),
               ),
         packed = Math.min(1, Math.log(tightness) / Math.log(gas.tight)),
+        lifts = flapLifts(gas),
         filled = ({ density }: { density: number }, { liquidDensity, gasDensity }: typeof condenser) =>
           liquidHeight((density - gasDensity) / (liquidDensity - gasDensity));
       words.set([
@@ -168,7 +194,7 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
         Math.min(1, Math.abs(valveFlow) / 0.008),
         state.valve,
         gas.suction,
-        gas.suction + packed * (gas.discharge - gas.suction),
+        lifts,
         discharge.temperature,
         liquidDrawn,
         state.drop.x,
@@ -180,7 +206,7 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
         gas.tight,
         crownAt(turn),
         +inCylinder.inlet,
-        +inCylinder.outlet,
+        +(gas.kind === 'rolling' ? turn > lifts : inCylinder.outlet),
         0,
         0,
         filled(condenser.pipes.compressor, condenser),
@@ -232,6 +258,8 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
         [body, 4, 1],
         [squeezer, 4, 1],
         [grain, 4, count],
+        // What of the compressor lies in front of its gas.
+        [metal, 4, 1],
         [glass, 4, 2],
         [marker, 4, 1],
       ] as const) {

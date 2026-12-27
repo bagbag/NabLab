@@ -14,6 +14,7 @@ import {
   pumpBalance,
   pumpMistake,
   pumpPlates,
+  runCircuit,
   settledCircuit,
   type CurvePoint,
   type PumpState,
@@ -26,21 +27,25 @@ const scene = createFieldScene('fridge-cycle'),
   circuit = (from: typeof scene.document): GridFieldObject =>
     sceneGrids(from).find(({ node }) => node.grid.solver === 'heat-pump')!.node,
   opened = circuit(scene.document);
+type Params = Readonly<Record<string, number>>;
+const changed = (params: Params) => ({ ...opened.grid.params, ...params });
 // Of the GPU the adapter only takes a place to write its temperatures to.
-function run() {
+function run(params: Params = {}) {
   let written = new Float32Array();
   const gpu = {
       queue: {
         writeBuffer: (_: unknown, __: number, values: Float32Array<ArrayBuffer>) => (written = values),
       },
     },
-    adapter = createHeatPumpAdapter({ device: { gpu } } as unknown as WebGpuContext, opened);
+    adapter = createHeatPumpAdapter({ device: { gpu } } as unknown as WebGpuContext, {
+      ...opened,
+      grid: { ...opened.grid, params: changed(params) },
+    });
   return {
     adapter,
     state: () => adapter.heatPump!.state,
     written: () => written,
-    set: (params: Readonly<Record<string, number>>) =>
-      adapter.update({ ...opened, grid: { ...opened.grid, params: { ...opened.grid.params, ...params } } }),
+    set: (params: Params) => adapter.update({ ...opened, grid: { ...opened.grid, params: changed(params) } }),
     seconds: (count: number) => {
       for (let k = 0; k < 20 * count; k++) {
         adapter.advance(1 / 20, {} as GPUBuffer, 0);
@@ -49,8 +54,30 @@ function run() {
   };
 }
 
+/** The machine after minutes with these settings, without its picture, which takes most of the time. */
+function bench(params: Params = {}) {
+  let all = changed(params),
+    wrong: ReturnType<typeof pumpMistake>;
+  const circuit = settledCircuit(all),
+    reading = () => readHeatPump(circuit.pump, circuitInputs(all, circuit.litres));
+  const look = () => (wrong = pumpMistake(reading(), circuit, all, wrong));
+  look();
+  return {
+    circuit,
+    reading,
+    wrong: () => wrong,
+    propane: () => circuit.pump.indoor.mass + circuit.pump.outdoor.mass,
+    set: (next: Params) => void (all = changed(next)),
+    seconds: (count: number) => {
+      for (let k = 0; k < 2 * count; k++) {
+        runCircuit(circuit, all, 0.5);
+        look();
+      }
+    },
+  };
+}
+
 const water = { heats: 0, waterIn: 30, waterOut: 35 };
-const changed = (params: Readonly<Record<string, number>>) => ({ ...opened.grid.params, ...params });
 const plate = (state: PumpState, what: string) =>
   pumpPlates(state).find((each) => each.what === what || each.value.startsWith(what))!.value;
 
@@ -79,33 +106,27 @@ test('it opens as it runs, and what it takes in and what drives it is what it gi
 });
 
 test('the pump finds the flow for the water that is asked for, or says that it cannot', () => {
-  const circuit = (params: Readonly<Record<string, number>>) => {
-    const all = changed(params),
-      settled = settledCircuit(all),
-      reading = readHeatPump(settled.pump, circuitInputs(all, settled.litres));
-    return { litres: settled.litres, reading, wrong: pumpMistake(reading, settled, all, undefined) };
-  };
-  const [floor, radiator] = [water, { heats: 1, waterIn: 47, waterOut: 55 }].map(circuit);
-  expect(floor.reading.leaving.indoor).toBeCloseTo(35, 0);
-  expect(radiator.reading.leaving.indoor).toBeCloseTo(55, 0);
-  expect(radiator.reading.efficiency).toBeLessThan(0.75 * floor.reading.efficiency);
+  const [floor, radiator] = [water, { heats: 1, waterIn: 47, waterOut: 55 }].map(bench);
+  expect(floor.reading().leaving.indoor).toBeCloseTo(35, 0);
+  expect(radiator.reading().leaving.indoor).toBeCloseTo(55, 0);
+  expect(radiator.reading().efficiency).toBeLessThan(0.75 * floor.reading().efficiency);
   // From one end of what it can do to the other.
-  expect(circuit({ waterIn: 20, waterOut: 60 }).wrong).toBe('slowest');
-  expect(circuit({ waterIn: 30, waterOut: 31 }).wrong).toBe('fastest');
-  const [little, much] = [5, 30].map((flow) => circuit({ pump: 0, flow }));
-  expect(little.reading.leaving.indoor).toBeGreaterThan(much.reading.leaving.indoor + 8);
-  expect(little.wrong).toBeUndefined();
+  expect(bench({ waterIn: 20, waterOut: 60 }).wrong()).toBe('slowest');
+  expect(bench({ waterIn: 30, waterOut: 31 }).wrong()).toBe('fastest');
+  const [little, much] = [5, 30].map((flow) => bench({ pump: 0, flow }));
+  expect(little.reading().leaving.indoor).toBeGreaterThan(much.reading().leaving.indoor + 8);
+  expect(little.wrong()).toBeUndefined();
 });
 
 test('while it changes it says what it keeps, and its efficiency waits', () => {
-  const machine = run();
+  const machine = bench();
   machine.set({ heats: 1, waterIn: 47, waterOut: 55 });
   machine.seconds(4);
-  const soon = pumpBalance(machine.state().reading);
+  const soon = pumpBalance(machine.reading());
   expect(soon.settled).toBe(false);
   expect(soon.keeps).toBeGreaterThan(1);
   machine.seconds(50);
-  expect(pumpBalance(machine.state().reading).settled).toBe(true);
+  expect(pumpBalance(machine.reading()).settled).toBe(true);
 });
 
 test.each([
@@ -113,9 +134,7 @@ test.each([
   ['cold', 0],
   ['warm', 2],
 ] as const)('the propane is never on the wrong side of what passes it: %s side, heats %i', (which, heats) => {
-  const machine = run();
-  machine.set({ heats });
-  machine.seconds(60);
+  const machine = run({ heats });
   const { propane, passing, wet, dry } = coilCurve(machine.state(), which === 'warm'),
     at = (points: readonly CurvePoint[], share: number) => {
       const k = Math.max(
@@ -133,8 +152,8 @@ test.each([
 });
 
 test('each way to run it wrong brings its label, and setting it right takes the label away', () => {
-  const machine = run(),
-    shown = () => machine.state().mistake;
+  const machine = bench(),
+    shown = machine.wrong;
   machine.seconds(1);
   expect(shown()).toBeUndefined();
   machine.set({ auto: 0, valve: 1 });
@@ -150,7 +169,7 @@ test('each way to run it wrong brings its label, and setting it right takes the 
   machine.set({ waterIn: 47, waterOut: 55, cold: -15, speed: 90 });
   machine.seconds(90);
   expect(shown()).toBe('hot');
-  expect(machine.state().speed).toBeLessThan(85);
+  expect(machine.circuit.pump.speed).toBeLessThan(85);
   machine.set({ speed: 0 });
   machine.seconds(15);
   expect(shown()).toBe('off');
@@ -162,62 +181,49 @@ test('each way to run it wrong brings its label, and setting it right takes the 
   machine.set({});
   machine.seconds(90);
   expect(shown()).toBeUndefined();
-}, 90_000);
-
-const stood = (params: Readonly<Record<string, number>>) => {
-  const all = changed(params),
-    settled = settledCircuit(all),
-    reading = readHeatPump(settled.pump, circuitInputs(all, settled.litres));
-  return { reading, wrong: pumpMistake(reading, settled, all, undefined) };
-};
+});
 
 test('the right filling is best, and more of it subcools more', () => {
-  const [little, right, much] = [0.12, 0.36, 0.7].map((filling) => stood({ filling }));
-  expect([little.wrong, right.wrong, much.wrong]).toEqual(['little', undefined, 'much']);
-  expect(right.reading.efficiency).toBeGreaterThan(1.15 * little.reading.efficiency);
-  expect(right.reading.efficiency).toBeGreaterThan(1.15 * much.reading.efficiency);
-  expect(little.reading.subcooling).toBeLessThan(1);
-  expect(right.reading.subcooling).toBeGreaterThan(4);
-  expect(much.reading.subcooling).toBeGreaterThan(right.reading.subcooling + 10);
-  expect(much.reading.condenser.pressure).toBeGreaterThan(right.reading.condenser.pressure + 3);
-}, 30_000);
+  const [little, right, much] = [0.12, 0.36, 0.7].map((filling) => bench({ filling }));
+  expect([little, right, much].map(({ wrong }) => wrong())).toEqual(['little', undefined, 'much']);
+  expect(right.reading().efficiency).toBeGreaterThan(1.15 * little.reading().efficiency);
+  expect(right.reading().efficiency).toBeGreaterThan(1.15 * much.reading().efficiency);
+  expect(little.reading().subcooling).toBeLessThan(1);
+  expect(right.reading().subcooling).toBeGreaterThan(4);
+  expect(much.reading().subcooling).toBeGreaterThan(right.reading().subcooling + 10);
+  expect(much.reading().condenser.pressure).toBeGreaterThan(right.reading().condenser.pressure + 3);
+});
 
 test('the valve holds the superheat that is asked for, which costs heat, and without any liquid gets through', () => {
-  const [none, usual, more, most] = [0, 5, 10, 20].map((superheat) => stood({ superheat }));
-  expect(none.wrong).toBe('liquid');
-  expect(most.wrong).toBe('starved');
-  expect(more.reading.superheat).toBeCloseTo(10, 0);
-  expect(usual.reading.efficiency).toBeGreaterThan(more.reading.efficiency);
-  expect(more.reading.efficiency).toBeGreaterThan(most.reading.efficiency);
-}, 30_000);
+  const [none, usual, more, most] = [0, 5, 10, 20].map((superheat) => bench({ superheat }));
+  expect(none.wrong()).toBe('liquid');
+  expect(most.wrong()).toBe('starved');
+  expect(more.reading().superheat).toBeCloseTo(10, 0);
+  expect(usual.reading().efficiency).toBeGreaterThan(more.reading().efficiency);
+  expect(more.reading().efficiency).toBeGreaterThan(most.reading().efficiency);
+});
 
 test.each([
   ['floor', {}],
   ['radiator, up to the pressure limit', { heats: 1, waterIn: 47, waterOut: 55 }],
   ['turbo wheel, up to a stall', { compressor: 3 }],
-])(
-  'filled or emptied as it runs it comes back to the same: %s',
-  (_, params) => {
-    const machine = run();
-    machine.set(params);
+])('filled or emptied as it runs it comes back to the same: %s', (_, params) => {
+  const machine = bench(params);
+  const { efficiency } = machine.reading();
+  for (const filling of [0.12, 0.7]) {
+    machine.set({ ...params, filling });
+    machine.seconds(4);
+    // It takes its time.
+    expect(Math.abs(machine.propane() - filling)).toBeGreaterThan(0.05);
     machine.seconds(60);
-    const { efficiency } = machine.state().reading;
-    for (const filling of [0.12, 0.7]) {
-      machine.set({ ...params, filling });
-      machine.seconds(4);
-      // It takes its time.
-      expect(Math.abs(machine.state().propane - filling)).toBeGreaterThan(0.05);
-      machine.seconds(60);
-      expect(machine.state().propane).toBeCloseTo(filling, 4);
-      expect(machine.state().mistake).toBeDefined();
-      machine.set(params);
-      machine.seconds(80);
-      expect(machine.state().mistake).toBeUndefined();
-      expect(machine.state().reading.efficiency).toBeCloseTo(efficiency, 1);
-    }
-  },
-  60_000,
-);
+    expect(machine.propane()).toBeCloseTo(filling, 4);
+    expect(machine.wrong()).toBeDefined();
+    machine.set(params);
+    machine.seconds(80);
+    expect(machine.wrong()).toBeUndefined();
+    expect(machine.reading().efficiency).toBeCloseTo(efficiency, 1);
+  }
+});
 
 const view = scene.workspace.viewState.views[0],
   { choices, sliders } = heatPumpSceneCatalogue[0].play;
@@ -276,7 +282,7 @@ test('the marked drop goes round through all four parts, and stops with the mach
   const machine = run(),
     parts: string[] = [];
   // A round takes about half a minute, most of it as liquid in the warm coil.
-  for (let k = 0; k < 100; k++) {
+  for (let k = 0; k < 60; k++) {
     machine.seconds(1);
     const { part } = machine.state().drop;
     if (parts.at(-1) !== part) {
@@ -288,9 +294,10 @@ test('the marked drop goes round through all four parts, and stops with the mach
   expect(parts.length).toBeGreaterThan(5);
   parts.forEach((part, k) => expect(part).toBe(order[(first + k) % 4]));
   machine.set({ speed: 0 });
-  machine.seconds(120);
+  machine.seconds(90);
+  expect(machine.state().mistake).toBe('even');
   const { x, y } = machine.state().drop;
   machine.seconds(2);
   expect(Math.hypot(machine.state().drop.x - x, machine.state().drop.y - y)).toBeLessThan(2);
   vi.restoreAllMocks();
-}, 30_000);
+});

@@ -59,7 +59,7 @@ test('the parcels are where the model has its propane, as liquid and as gas, als
     const asGas = sum([...condenser.stock.gas, ...evaporator.stock.gas]);
     expect(Math.abs(sum(gas) / asGas - 1)).toBeLessThan(0.2);
   }
-}, 30_000);
+});
 
 test('bubbles come with the heat that boils, and none without', () => {
   const machine = run();
@@ -75,7 +75,7 @@ test('bubbles come with the heat that boils, and none without', () => {
   const still = run(off);
   still.seconds(3, off);
   expect(still.flow.census().bubbles).toBe(0);
-}, 30_000);
+});
 
 test('the liquid lies still at rest and sloshes when the valve is turned', () => {
   const still = run(off);
@@ -92,4 +92,4 @@ test('the liquid lies still at rest and sloshes when the valve is turned', () =>
   expect(sum(again.flow.levels.slice(levelColumns, levelColumns + 30))).toBeGreaterThan(
     1.3 * sum(calm.slice(0, 30)),
   );
-}, 30_000);
+});

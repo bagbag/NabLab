@@ -32,24 +32,24 @@ export function roomGas({ evaporator, condenser, discharge, suctionDensity, comp
     tight,
   };
 }
-export type Spot = Readonly<{ x: number; y: number; squeezed: number }>;
+/** `seen` is below 1 where it comes from a pipe or goes into one, and behind the machine. */
+export type Spot = Readonly<{ x: number; y: number; squeezed: number; seen: number }>;
 /** A place in the machine, for one given from the compressor's middle in its own measure. */
-export const spot = (right: number, down: number, squeezed: number): Spot => ({
+export const spot = (right: number, down: number, squeezed: number, seen = 1): Spot => ({
   x: x + scale * right,
   y: y + scale * down,
   squeezed,
+  seen,
 });
 /** Of the way from the low pressure to the high one, on a logarithmic scale, for gas so much denser than at the inlet. */
 const way = ({ tight }: RoomGas, dense: number) =>
   clamp(Math.log(Math.max(1, dense)) / Math.log(tight), 0, 1);
-
-/** The share of a rolling piston's chamber between where it touches the wall and this angle from there on. */
-const share = (angle: number) => (angle - Math.sin(angle)) / full;
-function angleOf(part: number) {
-  let [low, high] = [0, full];
-  for (let k = 0; k < 12; k++) {
+/** Where in 0 to 1 something that only rises comes to `target`. */
+function reaches(rises: (at: number) => number, target: number) {
+  let [low, high] = [0, 1];
+  for (let k = 0; k < 14; k++) {
     const middle = (low + high) / 2;
-    if (share(middle) < part) {
+    if (rises(middle) < target) {
       low = middle;
     } else {
       high = middle;
@@ -57,23 +57,99 @@ function angleOf(part: number) {
   }
   return (low + high) / 2;
 }
+
+type Point = readonly [number, number];
+/** Where the pipes' own gas ends (runtime/heat-pump-flow.ts): between there and the rooms it is the compressor's. */
+const pipeAt = (cutaway.compressor.pipe - x) / scale,
+  pipeEnd = 100;
+/** How far gas goes in a turn between a pipe and a room. */
+const rushes = 700;
+export const lengthOf = (route: readonly Point[]) =>
+  route.slice(1).reduce((sum, [px, py], k) => sum + Math.hypot(px - route[k][0], py - route[k][1]), 0);
+const mix = (from: Point, to: Point, part: number): Point => [
+  from[0] + part * (to[0] - from[0]),
+  from[1] + part * (to[1] - from[1]),
+];
+/** Gas `far` along its way in or out, a line with corners. `across` is its place in the pipe. */
+export function onWay(route: readonly Point[], far: number, out: boolean, across: number, behind: boolean) {
+  const long = lengthOf(route),
+    // How far from the pipe.
+    off = out ? long - far : far,
+    wide = ((out ? cutaway.pipe.high : cutaway.pipe.low) - 5) / scale;
+  let left = far,
+    k = 1;
+  while (k < route.length - 1 && left > lengthOf(route.slice(k - 1, k + 1))) {
+    left -= lengthOf(route.slice(k - 1, k + 1));
+    k++;
+  }
+  const [px, py] = mix(
+    route[k - 1],
+    route[k],
+    clamp(left / Math.max(1e-6, lengthOf(route.slice(k - 1, k + 1))), 0, 1),
+  );
+  return spot(
+    // As wide as the pipe there, and gathered towards the room.
+    px + (2 * across - 1) * (7 + (wide - 7) * clamp(1 - off / 60, 0, 1)),
+    py,
+    +out,
+    // The pipe's own gas fades there.
+    clamp(off / 30, 0, 1) * (behind ? 0.55 : 1),
+  );
+}
+
+/**
+ * How gas that takes this `part` of a turn's room goes through a compressor: when it comes into a room and out of it, in
+ * turns from the start of the one that draws it, where it is between, and its ways from and to the pipes.
+ */
+type Passage = Readonly<{
+  enters: number;
+  leaves: number;
+  /** Undefined where the metal leaves no room. */
+  at: (turn: number) => Readonly<{ place: Point; squeezed: number }> | undefined;
+  from: readonly Point[];
+  to: readonly Point[];
+}>;
+
+/** The share of a rolling piston's chamber between where it touches the wall and this part of a round from there on. */
+const share = (round: number) => round - Math.sin(full * round) / full;
+/** Where the rolling piston's chamber opens to its pipes, below its vane and above. */
+const mouth = (side: 1 | -1): Point => [
+  0.92 * chamber * Math.cos(0.32),
+  side * 0.92 * chamber * Math.sin(0.32),
+];
 /**
  * The rolling piston parts the chamber in two rooms with its vane. Gas fills the one behind it for a turn and is
  * squeezed ahead of it in the next, until its pressure lifts the outlet's flap. What came in first leaves first.
  */
-function rolling(part: number, across: number, turn: number, ahead: boolean, gas: RoomGas): Spot | undefined {
-  const behind = share(full * turn),
-    dense = Math.min(gas.tight, 1 / Math.max(1e-3, 1 - behind)),
-    left = Math.min(1, (1 - behind) * dense);
-  if (ahead ? part <= 1 - left : part >= behind) {
-    return;
-  }
-  const away = angleOf(ahead ? ((1 - part) * (1 - behind)) / left : part),
-    angle = full * turn + (ahead ? away : -away),
-    eccentric = chamber - piston,
-    inner = eccentric * Math.cos(away) + Math.sqrt(piston ** 2 - (eccentric * Math.sin(away)) ** 2),
-    out = inner + (0.12 + 0.76 * across) * (chamber - inner);
-  return spot(out * Math.cos(angle), out * Math.sin(angle), ahead ? way(gas, dense) : 0);
+function rolling(part: number, across: number, gas: RoomGas): Passage {
+  const enters = reaches(share, part),
+    leaves = 1 + reaches(share, 1 - (1 - part) / gas.tight);
+  return {
+    enters,
+    leaves,
+    at: (since) => {
+      const ahead = since >= 1,
+        turn = since % 1,
+        behind = share(turn),
+        dense = Math.min(gas.tight, 1 / Math.max(1e-3, 1 - behind)),
+        left = Math.max(1e-3, Math.min(1, (1 - behind) * dense)),
+        away = full * reaches(share, ahead ? ((1 - part) * (1 - behind)) / left : part),
+        angle = full * turn + (ahead ? away : -away),
+        eccentric = chamber - piston,
+        inner = eccentric * Math.cos(away) + Math.sqrt(piston ** 2 - (eccentric * Math.sin(away)) ** 2),
+        out = inner + (0.12 + 0.76 * across) * (chamber - inner),
+        place: Point = [out * Math.cos(angle), out * Math.sin(angle)];
+      return {
+        // It spreads from the inlet and gathers at the outlet.
+        place: ahead
+          ? mix(mouth(-1), place, clamp((leaves - since) / 0.08, 0, 1))
+          : mix(mouth(1), place, clamp((since - enters) / 0.12, 0, 1)),
+        squeezed: ahead ? way(gas, dense) : 0,
+      };
+    },
+    from: [[pipeAt, pipeEnd], mouth(1)],
+    to: [mouth(-1), [pipeAt, -pipeEnd]],
+  };
 }
 
 /** The piston's crown at a turn, from the housing's middle; it is nearest to the head at 0. */
@@ -108,23 +184,52 @@ export function cylinderAt(turn: number, gas: RoomGas) {
     outlet: dense >= gas.tight,
   };
 }
-function pistonGas(part: number, across: number, turn: number, gas: RoomGas): Spot | undefined {
-  const { dense, came, left } = cylinderAt(turn, gas);
-  if (part >= came || part > left) {
-    return;
-  }
-  const { head, half } = cylinder,
-    crown = crownAt(turn),
-    deep = (part * 61.8) % 1,
+/** The turn at which the piston on its way back has left this much room. */
+const opensTo = (room: number) => {
+  const nearest = crownAt(0);
+  return (
+    0.5 *
+    reaches(
+      (half) => otherCompressors.piston.dead + (nearest - crownAt(half / 2)) / (nearest - crownAt(0.5)),
+      room,
+    )
+  );
+};
+function pistonGas(part: number, across: number, gas: RoomGas): Passage {
+  const { dead } = otherCompressors.piston,
+    stayed = dead * gas.tight,
+    room = stayed + part * Math.max(0, 1 + dead - stayed),
+    enters = opensTo(room),
+    leaves = 1 - opensTo(room / gas.tight),
+    { head, half } = cylinder,
     // It comes in at the lower flap and goes to the upper one.
-    fresh = turn < 0.5 ? clamp((came - part) / 0.2, 0, 1) : 1,
-    leaving = turn < 0.5 ? 0 : clamp(1 - (left - part) / 0.12, 0, 1) * (left < 1 ? 1 : 0),
-    spreadX = crown + 3 + (head - crown - 6) * deep,
-    spreadY = (2 * across - 1) * (half - 4),
-    from = head - 3 + (spreadX - head + 3) * fresh,
-    height = 24 + (spreadY - 24) * fresh;
-  return spot(from + (head - 3 - from) * leaving, height + (-24 - height) * leaving, way(gas, dense));
+    [inlet, outlet] = [1, -1].map((side): Point => [head - 3, 24 * side]);
+  return {
+    enters,
+    leaves,
+    at: (turn) => {
+      const crown = crownAt(turn),
+        place: Point = [crown + 3 + (head - crown - 6) * ((part * 61.8) % 1), (2 * across - 1) * (half - 4)];
+      return {
+        place: mix(
+          outlet,
+          mix(inlet, place, clamp((turn - enters) / 0.1, 0, 1)),
+          clamp((leaves - turn) / 0.05, 0, 1),
+        ),
+        squeezed: way(gas, cylinderAt(turn, gas).dense),
+      };
+    },
+    from: [[pipeAt, pipeEnd], [head + 20, 42], inlet],
+    to: [outlet, [head + 20, -42], [pipeAt, -pipeEnd]],
+  };
 }
+/** The turn at which the outlet's flap lifts and gas leaves in a gush; 1 where it leaves evenly, as from a scroll or a wheel. */
+export const flapLifts = (gas: RoomGas) =>
+  gas.kind === 'rolling'
+    ? reaches(share, 1 - 1 / gas.tight)
+    : gas.kind === 'piston'
+      ? 1 - opensTo((1 + otherCompressors.piston.dead) / gas.tight)
+      : 1;
 
 /** The angle that the circling spiral has come to: its rooms move inwards. */
 export const circledTo = (turns: number) => -full * (turns % 1);
@@ -133,92 +238,100 @@ function pocketDensity(middle: number) {
   const { first, last } = spirals;
   return middle + Math.PI > last ? 1 : middle - Math.PI < first ? Infinity : (last - Math.PI) / middle;
 }
-/** Gas in a scroll: `outside` of the standing spiral or inside of it, at an angle `middle` of its pocket and `part` along it. */
-function scrollGas(
-  turns: number,
-  outside: boolean,
-  middle: number,
-  part: number,
-  across: number,
-  gas: RoomGas,
-): Spot | undefined {
+/** Gas in a scroll, half of it on each side of the standing spiral. In its pocket it winds inwards by a round each turn. */
+function scrollGas(part: number, across: number, gas: RoomGas): Passage {
   const { base, wall, first, last } = spirals,
-    at = middle + full * (part - 0.5);
-  if (at > last || at < first) {
-    return;
-  }
-  const circled = circledTo(turns),
-    [sin, cos] = [Math.sin(at), Math.cos(at)],
-    along = sin * Math.cos(circled) - cos * Math.sin(circled),
-    gap = circling * (outside ? 1 + along : 1 - along),
-    out = (outside ? 1 : -1) * (wall / 2 + gap * (0.15 + 0.7 * across));
-  if (
-    gap < 3 ||
-    Math.hypot(base * (cos + at * sin) + out * sin, base * (sin - at * cos) - out * cos) > chamber - 3
-  ) {
-    return;
-  }
-  return spot(
-    base * (cos + at * sin) + out * sin,
-    base * (sin - at * cos) - out * cos,
-    way(gas, pocketDensity(middle)),
-  );
+    outside = part < 0.5,
+    enters = (2 * part) % 1,
+    start = Math.atan2(pipeEnd, pipeAt),
+    end = Math.atan2(-Math.cos(last), Math.sin(last));
+  return {
+    enters,
+    leaves: enters + (last - first) / full,
+    at: (turn) => {
+      const at = last - full * (turn - enters),
+        circled = circledTo(turn),
+        [sin, cos] = [Math.sin(at), Math.cos(at)],
+        along = sin * Math.cos(circled) - cos * Math.sin(circled),
+        gap = circling * (outside ? 1 + along : 1 - along),
+        out = (outside ? 1 : -1) * (wall / 2 + gap * (0.15 + 0.7 * across)),
+        right = base * (cos + at * sin) + out * sin,
+        down = base * (sin - at * cos) - out * cos,
+        // The chamber's wall holds it in.
+        held = Math.min(1, (chamber - 4) / Math.hypot(right, down)),
+        touch = circled + (outside ? -0.5 : 0.5) * Math.PI,
+        middle = touch + full * (Math.floor((at - touch) / full) + 0.5);
+      return gap < 3
+        ? undefined
+        : { place: [held * right, held * down], squeezed: way(gas, pocketDensity(middle)) };
+    },
+    // Along the wall to the standing spiral's end, where both sides are open.
+    from: [
+      [pipeAt, pipeEnd],
+      ...[0, 0.25, 0.5, 0.75, 1].map((k): Point => {
+        const angle = start + k * (end - start);
+        return [(chamber - 5) * Math.cos(angle), (chamber - 5) * Math.sin(angle)];
+      }),
+    ],
+    // From the middle to the outlet behind the spirals.
+    to: [
+      [0, 0],
+      [pipeAt, -66],
+      [pipeAt, -pipeEnd],
+    ],
+  };
 }
-/** The middle of a side's pocket, `inward` pockets from the outermost whole one. */
-const pocketAt = (turns: number, outside: boolean, inward: number) => {
-  const touch = circledTo(turns) + (outside ? -0.5 : 0.5) * Math.PI,
-    outermost = Math.floor((spirals.last - touch) / full);
-  return touch + full * (outermost - inward) + Math.PI;
-};
+/** The turbo wheel's gas comes into its eye from behind it, and leaves where the housing is widest. Between, it has no rooms: runtime/heat-pump-flow.ts moves it. */
+export const wheelWays = {
+  from: [
+    [pipeAt, pipeEnd],
+    [pipeAt, 66],
+    [0, 0],
+  ],
+  to: [
+    [pipeAt, -58],
+    [pipeAt, -pipeEnd],
+  ],
+} as const satisfies Record<string, readonly Point[]>;
 
-/** Every place at which gas that comes in as this `part` of a turn's is now, 0 to 1. The turbo wheel's gas has no rooms (runtime/heat-pump-flow.ts). */
-export function roomSpots(part: number, across: number, turns: number, gas: RoomGas): readonly Spot[] {
-  const turn = turns % 1,
-    spots =
-      gas.kind === 'rolling'
-        ? [rolling(part, across, turn, false, gas), rolling(part, across, turn, true, gas)]
-        : gas.kind === 'piston'
-          ? [pistonGas(part, across, turn, gas)]
-          : gas.kind === 'scroll'
-            ? [0, 1, 2, 3].map((inward) =>
-                // Half of it goes along each side.
-                scrollGas(
-                  turns,
-                  part < 0.5,
-                  pocketAt(turns, part < 0.5, inward),
-                  (2 * part) % 1,
-                  across,
-                  gas,
-                ),
-              )
-            : [];
-  return spots.filter((spot) => spot !== undefined);
-}
-
-/** Where gas is that came to the inlet when the compressor had made `since` turns: not in yet, at a spot, or out again. */
-export function passage(since: number, turns: number, gas: RoomGas): Spot | 'waits' | 'out' {
-  const part = 0.3;
-  if (gas.kind === 'scroll') {
-    const now = pocketAt(turns, true, 0),
-      // Its pocket winds inwards by a full turn each turn.
-      middle = spirals.last - 0.4 - full * (turns - since),
-      nearest = now + full * Math.round((middle - now) / full);
-    return nearest < spirals.first
-      ? 'out'
-      : (scrollGas(turns, true, nearest, 0.5, 0.5, gas) ?? (turns - since > 1 ? 'out' : 'waits'));
-  }
-  const enters =
-      gas.kind === 'rolling'
-        ? angleOf(part) / full
-        : [...Array(50).keys()].map((k) => k / 100).find((turn) => cylinderAt(turn, gas).came > part)!,
-    first = Math.ceil(since - enters),
-    turn = turns - first;
+const passageOf = (part: number, across: number, gas: RoomGas) =>
+  (gas.kind === 'piston' ? pistonGas : gas.kind === 'scroll' ? scrollGas : rolling)(part, across, gas);
+function placeOn({ enters, leaves, at, from, to }: Passage, turn: number, across: number, gas: RoomGas) {
   if (turn < enters) {
-    return 'waits';
+    const far = lengthOf(from) - (enters - turn) * rushes;
+    return far < 0 ? 'waits' : onWay(from, far, false, across, false);
   }
-  return (
-    (gas.kind === 'rolling'
-      ? turn < 2 && rolling(part, 0.5, turn % 1, turn >= 1, gas)
-      : turn < 1 && pistonGas(part, 0.5, turn, gas)) || 'out'
-  );
+  if (turn < leaves) {
+    const here = at(turn);
+    return here && spot(...here.place, here.squeezed);
+  }
+  const far = (turn - leaves) * rushes;
+  return far > lengthOf(to) ? 'out' : onWay(to, far, true, across, gas.kind === 'scroll');
+}
+/** A spot, and how far gas there goes in a turn. */
+export type MovingSpot = Spot & Readonly<{ wayX: number; wayY: number }>;
+/** Every place at which gas that takes this `part` of a turn's room, 0 to 1, is now between the two pipes. */
+export function roomSpots(part: number, across: number, turns: number, gas: RoomGas): readonly MovingSpot[] {
+  const passage = passageOf(part, across, gas),
+    ago = 0.01,
+    spots: MovingSpot[] = [];
+  for (
+    let start = Math.ceil(turns - passage.leaves - lengthOf(passage.to) / rushes);
+    start <= turns - passage.enters + lengthOf(passage.from) / rushes;
+    start++
+  ) {
+    const [now, then] = [turns, turns - ago].map((at) => placeOn(passage, at - start, across, gas));
+    if (typeof now === 'object') {
+      const from = typeof then === 'object' ? then : now;
+      spots.push({ ...now, wayX: (now.x - from.x) / ago, wayY: (now.y - from.y) / ago });
+    }
+  }
+  return spots;
+}
+
+/** Where gas is that came to the compressor's pipe when it had made `since` turns: not in yet, at a spot, or out again. */
+export function passage(since: number, turns: number, gas: RoomGas): Spot | 'waits' | 'out' {
+  const way = passageOf(0.3, 0.5, gas),
+    first = Math.ceil(since - way.enters + lengthOf(way.from) / rushes);
+  return placeOn(way, turns - first, 0.5, gas) ?? 'waits';
 }

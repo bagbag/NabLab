@@ -1,6 +1,6 @@
 import { expect, test } from 'vite-plus/test';
 
-import { roomGas, roomSpots } from '../model/compressor-rooms';
+import { passage, roomGas, roomSpots, type Spot } from '../model/compressor-rooms';
 import {
   compressorKinds,
   readHeatPump,
@@ -69,7 +69,7 @@ test('the gas drawn in a compressor is inside it, cool where it comes in and squ
       for (let part = 0.05; part < 1; part += 0.1) {
         for (const spot of roomSpots(part, 0.5, turns, gas)) {
           expect(Math.hypot(spot.x - compressor.x, spot.y - compressor.y)).toBeLessThan(
-            compressor.scale * compressor.chamber,
+            compressor.scale * compressor.housing,
           );
           squeezed.push(spot.squeezed);
         }
@@ -81,3 +81,24 @@ test('the gas drawn in a compressor is inside it, cool where it comes in and squ
     expect(ratio(reading)).toBeGreaterThan(2);
   }
 });
+
+test.each(['rolling', 'piston', 'scroll'] as const)(
+  'gas goes from one pipe through a %s compressor to the other without a jump',
+  (kind) => {
+    const { compressor } = cutaway,
+      gas = roomGas(settled(kind, 5, 22).reading),
+      way: Spot[] = [];
+    for (let turns = 0; turns < 5; turns += 0.01) {
+      const here = passage(0.4, turns, gas);
+      if (typeof here === 'object') {
+        way.push(here);
+      }
+    }
+    const [first, last] = [way[0], way.at(-1)!];
+    expect(first.x).toBeCloseTo(compressor.pipe, -1);
+    expect(first.y).toBeGreaterThan(compressor.y + 60);
+    expect(last.x).toBeCloseTo(compressor.pipe, -1);
+    expect(last.y).toBeLessThan(compressor.y - 60);
+    way.slice(1).forEach(({ x, y }, k) => expect(Math.hypot(x - way[k].x, y - way[k].y)).toBeLessThan(25));
+  },
+);

@@ -1,4 +1,16 @@
-import { passage, roomGas, roomSpots, spot as spotAt, wheel, type RoomGas } from '../model/compressor-rooms';
+import {
+  lengthOf,
+  onWay,
+  passage,
+  roomGas,
+  roomSpots,
+  spot as spotAt,
+  wheel,
+  wheelWays,
+  type MovingSpot,
+  type RoomGas,
+  type Spot,
+} from '../model/compressor-rooms';
 import { heatPumpMachine, type HeatPumpReading } from '../model/heat-pump';
 import { cutaway, type PumpPart } from '../model/heat-pump-scene';
 
@@ -8,15 +20,21 @@ import { cutaway, type PumpPart } from '../model/heat-pump-scene';
  */
 const parcelMass = 5e-5;
 const parcels = Math.round(heatPumpMachine.mostCharge / parcelMass);
-/** The gas that a turn of the compressor draws, as this many specks. */
-const chamberSpecks = 110;
+/**
+ * Square units that a turn of each compressor fills with gas from its pipe. It is drawn as densely as there, but its
+ * streaks are shorter: so there are more of them.
+ */
+const drawnRoom = { rolling: 9100, piston: 2400, scroll: 4400, turbo: 9000 } as const,
+  shorter = 2;
+/** The compressor is drawn far slower than it turns, and its gas with it: its streaks show a longer time than the pipes'. */
+const roomTrail = 0.09;
 /** What is drawn: eight floats a grain. */
 export const grainFloats = 8;
 export const mostGrains = parcels;
 /** A parcel of gas is drawn as this many fine grains in the room it takes, and of the liquid one parcel in so many. */
 const grainsOfGas = 3,
   liquidShown = 48;
-export const grainKinds = { gas: 0, bubble: 1, droplet: 2, liquid: 3, speck: 4 } as const;
+export const grainKinds = { gas: 0, bubble: 1, droplet: 2, liquid: 3 } as const;
 /** As a grain, or `inside` another bubble or drop that took it in, `held` in the compressor or not in the machine. */
 const liquid = 0,
   gas = 1,
@@ -161,11 +179,14 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
     amiss = new Float64Array(2 * all),
     boiled = new Float64Array(2 * all),
     short = new Float64Array(all + 1);
-  /** Gas in the turbo wheel: how far out, at which angle, and as which share of the way to the high pressure. */
-  const thrown = Array.from({ length: 2 * chamberSpecks }, (_, n) => ({
+  /** Gas in the turbo wheel: how far out and at which angle, and how far along a way from or to a pipe while it is there. */
+  const thrown = Array.from({ length: 260 }, () => ({
+    on: undefined as keyof typeof wheelWays | undefined,
+    far: 0,
     out: wheel.eye + (wheel.housing[1] - wheel.eye) * random(),
     angle: 2 * Math.PI * random(),
-    n,
+    wayX: 0,
+    wayY: 0,
   }));
   const run: [number, number, number, number] = [0, 0, 0, 0];
   let time = 0,
@@ -472,7 +493,8 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
       let which = side[i];
       const k = Math.max(0, Math.min(all - 1, Math.floor(place[i]))),
         cell = which * all + k,
-        asked = owed[cell] + amiss[cell];
+        // In a machine at rest the one to follow stays what it is: it would jump only to set the count right.
+        asked = owed[cell] + (i || speed > 0 ? amiss[cell] : 0);
       if (kind[i] === liquid && asked > parcelMass) {
         const real = owed[cell] > 0.5 * parcelMass;
         (real ? owed : amiss)[cell] -= parcelMass;
@@ -560,7 +582,7 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
           if (i === 0) {
             kind[i] = held;
             since = turns;
-            Object.assign(thrown[0], { out: wheel.eye, angle: 2 });
+            Object.assign(thrown[0], { on: 'from', far: 0 });
             continue;
           }
         } else {
@@ -627,7 +649,7 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
     }
   }
 
-  function draw(now: HeatPumpReading, opening: number, seconds: number) {
+  function draw(now: HeatPumpReading, speed: number, opening: number, seconds: number) {
     let at = 0;
     const add = (
       px: number,
@@ -729,6 +751,12 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
         // Its way along the coil; how the surface below lifts it is no wind.
         wayY *= 0.12;
       }
+      if (jumped && k < 1 && now.compressorFlow > 2e-3) {
+        // It has only just come out of the compressor, or a slow frame took it far: it streams all the same.
+        const on = which ? -most : most;
+        wayX = on * acrossY;
+        wayY = -on * acrossX;
+      }
       const long = Math.hypot(wayX, wayY);
       if (long > most) {
         wayX *= most / long;
@@ -777,52 +805,101 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
         );
       }
     }
+    // The same grains as in the pipes, from one to the other.
     const gas = roomGas(now),
-      put = ({ x: px, y: py, squeezed }: Readonly<{ x: number; y: number; squeezed: number }>) =>
-        add(px, py, 0, 0, 1.6, grainKinds.speck, gas.suction + squeezed * (gas.discharge - gas.suction), 0.8);
+      many = Math.round(
+        Math.min(
+          400,
+          (shorter * grainsOfGas * drawnRoom[gas.kind] * now.suctionDensity) / (parcelMass * room),
+        ),
+      ),
+      put = (n: number, { x: px, y: py, squeezed, seen, wayX, wayY }: MovingSpot, trail: number) => {
+        // A streak is straight, its way round is not.
+        const each = Math.min(trail, 34 / Math.max(1, Math.hypot(wayX, wayY)));
+        add(
+          px,
+          py,
+          wayX * each,
+          wayY * each,
+          0.6 + 0.8 * tone[parcels - 1 - n],
+          grainKinds.gas,
+          gas.suction + squeezed * (gas.discharge - gas.suction),
+          seen * (0.3 + 0.06 * squeezed) * (0.5 + tone[n]),
+        );
+      };
     if (gas.kind === 'turbo') {
-      thrown.forEach((speck) => put(thrownAt(speck)));
+      // It has no rooms that squeeze its gas together, so it shows more of it.
+      thrown.forEach((speck, n) => {
+        const here = thrownAt(speck, tone[n]);
+        put(
+          n,
+          { ...here, seen: here.seen * (1 + here.squeezed), wayX: speck.wayX, wayY: speck.wayY },
+          roomTrail,
+        );
+      });
     } else {
-      for (let n = 0; n < chamberSpecks; n++) {
-        roomSpots((n + 0.5) / chamberSpecks, tone[n], turns, gas).forEach(put);
+      for (let n = 0; n < many; n++) {
+        // Even over the turn, and each at its place whatever their number.
+        roomSpots((0.618034 * (n + 0.5)) % 1, tone[n], turns, gas).forEach((here) =>
+          put(n, here, (roomTrail * speed) / slowed),
+        );
       }
     }
     count = at / grainFloats;
   }
 
   /** Half of the pressure comes from the wheel, the other half as the gas slows down round it. */
-  const thrownAt = ({ out, angle }: (typeof thrown)[number]) =>
-    spotAt(
-      out * Math.cos(angle),
-      out * Math.sin(angle),
-      out < wheel.rim
-        ? 0.5 * ((out - wheel.eye) / (wheel.rim - wheel.eye)) ** 2
-        : 0.5 + 0.5 * Math.min(1, (out - wheel.rim) / 18),
-    );
+  const thrownAt = ({ on, far, out, angle }: (typeof thrown)[number], across: number): Spot =>
+    on
+      ? onWay(wheelWays[on], far, on === 'to', across, on === 'from')
+      : spotAt(
+          out * Math.cos(angle),
+          out * Math.sin(angle),
+          out < wheel.rim
+            ? 0.5 * Math.max(0, (out - wheel.eye) / (wheel.rim - wheel.eye)) ** 2
+            : 0.5 + 0.5 * Math.min(1, (out - wheel.rim) / 18),
+        );
   /** The blades take the gas round and lean it back; past them it goes on turning, ever slower. */
   function throwGas(now: HeatPumpReading, spun: number, seconds: number) {
     const { eye, rim, lean, housing, outlet } = wheel,
       // It crosses the wheel at about a quarter of the rim's speed when it runs at its best.
-      outward = (0.25 * now.wheel.flow * spun * 2 * Math.PI * rim) / Math.max(1e-6, seconds);
-    for (const speck of thrown) {
-      const { out } = speck;
-      const slower = out < rim ? 1 : 0.7 * (rim / out) ** 2;
-      speck.angle -= 2 * Math.PI * spun * slower - (out < rim ? (lean * outward * seconds) / out : 0);
-      const round = ((((outlet - speck.angle) / (2 * Math.PI)) % 1) + 1) % 1,
-        // They fill the room round the wheel, not only its wall.
-        wall = housing[0] + round * (housing[1] - housing[0]) - 3 - (housing[0] - rim - 5) * tone[speck.n];
-      speck.out = Math.min(
-        wall,
-        out + ((outward * rim) / Math.max(rim, out)) * seconds * (0.8 + 0.4 * tone[speck.n]),
-      );
-      if (now.wheel.flow > 0.1 && out >= rim + 8 && round > 0.93) {
-        speck.out = eye * (0.3 + 0.7 * random());
-        speck.angle = 2 * Math.PI * random();
-        if (speck.n === 0 && kind[0] === held) {
-          leave();
+      outward = 0.25 * now.wheel.flow * spun * 2 * Math.PI * rim;
+    thrown.forEach((speck, n) => {
+      const before = thrownAt(speck, tone[n]);
+      if (speck.on) {
+        speck.far += 4 * outward;
+        if (speck.far > lengthOf(wheelWays[speck.on])) {
+          if (speck.on === 'from') {
+            speck.on = undefined;
+            speck.out = eye * (0.3 + 0.7 * random());
+            speck.angle = 2 * Math.PI * random();
+          } else {
+            speck.on = 'from';
+            speck.far = 0;
+            if (n === 0 && kind[0] === held) {
+              leave();
+            }
+          }
+          speck.wayX = speck.wayY = 0;
+          return;
+        }
+      } else {
+        const { out } = speck,
+          slower = out < rim ? 1 : 0.7 * (rim / out) ** 2;
+        speck.angle -= 2 * Math.PI * spun * slower - (out < rim ? (lean * outward) / out : 0);
+        const round = ((((outlet - speck.angle) / (2 * Math.PI)) % 1) + 1) % 1,
+          // They fill the room round the wheel, not only its wall.
+          wall = housing[0] + round * (housing[1] - housing[0]) - 3 - (housing[0] - rim - 5) * tone[n];
+        speck.out = Math.min(wall, out + ((outward * rim) / Math.max(rim, out)) * (0.8 + 0.4 * tone[n]));
+        if (now.wheel.flow > 0.1 && out >= rim + 8 && round > 0.93) {
+          speck.on = 'to';
+          speck.far = 0;
         }
       }
-    }
+      const after = thrownAt(speck, tone[n]);
+      speck.wayX = (after.x - before.x) / Math.max(0.004, seconds);
+      speck.wayY = (after.y - before.y) / Math.max(0.004, seconds);
+    });
   }
   const leave = () => {
     kind[0] = gas;
@@ -834,7 +911,7 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
   function follow(now: HeatPumpReading, seconds: number) {
     if (kind[0] === held) {
       const room: RoomGas = roomGas(now),
-        spot = room.kind === 'turbo' ? thrownAt(thrown[0]) : passage(since, turns, room);
+        spot = room.kind === 'turbo' ? thrownAt(thrown[0], 0.5) : passage(since, turns, room);
       if (spot === 'out') {
         leave();
       } else if (spot !== 'waits') {
@@ -911,7 +988,7 @@ export function createPumpFlow(reading: HeatPumpReading, random: () => number = 
       slosh(now, seconds);
       time += seconds;
       move(now, speed, seconds);
-      draw(now, opening, seconds);
+      draw(now, speed, opening, seconds);
       follow(now, seconds);
     },
   };
