@@ -1,5 +1,5 @@
 import type { MainWorkspace } from './field-workspace';
-import type { SceneRelief } from './view-tilt';
+import { openingCloudTilt, openingTilt, type SceneRelief, type ViewTilt } from './view-tilt';
 
 const potential: SceneRelief = { around: '#0f1724', scale: 0.22, limit: 0.13, light: 0.5, lines: 0.05 };
 const sea: SceneRelief = { around: '#123641', scale: 3.5, limit: 0.1, light: 0.25 };
@@ -34,6 +34,26 @@ const sceneReliefs: Readonly<Record<string, SceneRelief | undefined>> = {
   'quantum-double-slit': packet,
   'quantum-scars': packet,
 };
+
+/** The orbital scenes, whose Tilt button shows the electron cloud in the round, and how far it reaches in world units. */
+const sceneClouds: Readonly<Record<string, number | undefined>> = {
+  'orbital-beat': 0.42,
+  'orbital-superposition': 1.45,
+  'orbital-signed': 0.56,
+  'orbital-bonding': 0.62,
+  'orbital-antibonding': 0.62,
+};
+
+/** How the open scene lies once tilted: a cloud, a relief, or nothing where it has no tilted view. */
+export function sceneTilt({ viewState }: Pick<MainWorkspace, 'viewState'>): ViewTilt | undefined {
+  const { provenance } = viewState,
+    reach = provenance.kind === 'preset' ? sceneClouds[provenance.id] : undefined,
+    { share, ...view } = openingCloudTilt;
+  return reach ? { ...view, cloud: { reach, share } } : sceneRelief({ viewState }) && openingTilt;
+}
+/** Tools that work on the flat picture alone: their handles and brush lie flat on the window, and nothing is read inside a cloud. */
+export const needsFlat = ({ camera: { tilt } }: Pick<MainWorkspace, 'camera'>, tool: MainWorkspace['tool']) =>
+  !!tilt && (tilt.cloud ? tool !== 'pan' : tool === 'edit' || tool === 'paint');
 
 /** The surface the open scene can be tilted into. */
 export function sceneRelief({ viewState: { provenance } }: Pick<MainWorkspace, 'viewState'>) {

@@ -3,8 +3,9 @@ import { page, userEvent } from 'vite-plus/test/browser';
 
 import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
+import { createRecipeFragment, decodeExplorerRecipeFragment } from '../../model/recipe-link';
 import { moonStart, tidalSystem } from '../../model/tide';
-import { openingTilt } from '../../model/view-tilt';
+import { openingCloudTilt, openingTilt } from '../../model/view-tilt';
 import { createViewTransform, viewWorldToCss, type ViewPoint } from '../../model/view-transform';
 import { applied } from '../fixtures/frame-pump';
 
@@ -84,4 +85,45 @@ test('a click in the tilted view lands on the surface under it, and a double cli
   await userEvent.dblClick(stage, { position: { x: 640, y: 640 } });
   await expect.poll(() => camera().tilt).toBeUndefined();
   expect(controller.error.value).toBe('');
+}, 60_000);
+
+test('an orbital scene opens in the round, goes to the flat cut and back, and its link keeps the side it is seen from', async () => {
+  await page.viewport(1280, 900);
+  const initial = initialMainRecipe('orbital-beat');
+  host = document.createElement('div');
+  host.style.width = '100%';
+  document.body.append(host);
+  mounted = mountMainExplorer(host, {
+    ...initial,
+    workspace: { ...initial.workspace, playback: { playing: false, speed: 1 } },
+  });
+  let { controller } = mounted;
+  await controller.ready;
+  await applied(controller);
+  const button = page.getByRole('button', { name: 'Tilt', exact: true }),
+    tilt = () => controller.workspace.value.camera.tilt;
+  await expect.element(button).toHaveAttribute('aria-pressed', 'true');
+  expect(tilt()?.cloud).toMatchObject({ share: 0.8 });
+  await expect.element(page.getByText(/8 times out of 10/)).toBeVisible();
+
+  await button.click();
+  await expect.poll(tilt).toBeUndefined();
+  await button.click();
+  await expect.poll(() => tilt()?.pitch).toBeCloseTo(openingCloudTilt.pitch, 5);
+  await page.getByRole('switch', { name: 'Cut open' }).click();
+  controller.changeTilt(({ cloud }) => ({ turn: 1, cloud: { ...cloud!, share: 0.6 } }));
+  const kept = tilt();
+  expect(kept?.cloud).toEqual({ reach: kept!.cloud!.reach, share: 0.6, whole: true });
+  await applied(controller);
+  expect(controller.error.value).toBe('');
+
+  const { document: scene, workspace } = controller.acceptedView,
+    link = await decodeExplorerRecipeFragment(await createRecipeFragment(scene, workspace));
+  mounted.dispose();
+  mounted = mountMainExplorer(host, link!);
+  ({ controller } = mounted);
+  await controller.ready;
+  await applied(controller);
+  expect(tilt()).toEqual(kept);
+  await expect.element(page.getByText(/6 times out of 10/)).toBeVisible();
 }, 60_000);

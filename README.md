@@ -271,6 +271,11 @@ Hand, Probe, Line, Loop, Inspect and Drop work where the pointer meets the surfa
 Arrows and the Analysis marks need the flat view. Heights are exaggerated by a fixed amount for each scene;
 **Tilted height** in Physics changes it. Links and reloads keep the tilt.
 
+In the orbital scenes **Tilt** shows the atom's electron cloud in the round. Its skin holds a share of the
+electron, 80 % to begin with: you would find the electron inside it 8 times out of 10. **Electron inside the
+skin** in Physics changes the share, and **Cut open** on the card closes the quarter that is cut out. Color is
+the phase of the wave. Hand works there; the other tools, contours and marks need the flat view.
+
 Zoom with the wheel, or with the controls under More; Fit there shows the whole field. **Back to full view**
 appears above the strip once the camera has left the scene's opening view. Numbered object badges show with
 Edit and while the Objects panel is open. Sample labels stay centered at their true coordinates and are
@@ -429,7 +434,7 @@ Scenes for the newer families, each opening with its recommended Look:
 - **Turning 3d orbital** (Complex fields): a 3d (m = 2) orbital in signed amplitude; its four lobes alternate
   sign and turn as the phase advances, and Reference phase turns them by hand. Moving orbital superposition
   shows phase × density with fit. **Orbital beat** combines normalized 2p, 3d and 4f states; their different
-  energies reshape the fitted phase × density cloud during playback.
+  energies reshape the cloud during playback. It opens in the round; Tilt goes to the flat slice.
 - **Bonding orbital** and **Antibonding orbital** (Complex fields): two hydrogen 1s orbitals 1.5 a0 apart,
   summed as amplitudes and shown as density. In phase the charge piles between the nuclei; with opposite signs
   a node opens there. Drag a nucleus, or flip a coefficient's sign.

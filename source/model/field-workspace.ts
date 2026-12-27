@@ -55,8 +55,8 @@ import {
 import { loopVerticesValid, type LoopProbe } from './loop-probe';
 import { fieldDraws, isQuantityStep, kindOf, typeOf } from './quantity';
 import { validateProbePoint, type ProbePoint } from './scalar-probes';
-import { sceneRelief } from './scene-relief';
-import { tiltHeightRange, tiltPitchLimit } from './view-tilt';
+import { sceneTilt } from './scene-relief';
+import { cloudShareRange, tiltHeightRange, tiltPitchLimit } from './view-tilt';
 import { viewCenterLimit, viewZoomRange, type ViewCamera } from './view-transform';
 
 /** How art draws a scalar view's threshold line: per-pixel field lines, or real marching squares segments. */
@@ -1378,13 +1378,23 @@ export function validateMainWorkspace(workspace: MainWorkspace): void {
   between(workspace.camera.zoom, viewZoomRange.min, viewZoomRange.max);
   optional(workspace.camera.tilt, (tilt) => {
     requireRecord(tilt);
-    only(tilt, ['turn', 'pitch', 'height']);
+    only(tilt, ['turn', 'pitch', 'height', 'cloud']);
     between(tilt.turn, -Math.PI, Math.PI);
     between(tilt.pitch, 0, tiltPitchLimit);
     between(tilt.height, tiltHeightRange.min, tiltHeightRange.max);
-    if (!sceneRelief(workspace)) {
-      throw Error('This scene has no tilted view');
+    const own = sceneTilt(workspace);
+    if (!own || !own.cloud !== !tilt.cloud) {
+      throw Error('This scene has no such tilted view');
     }
+    optional(tilt.cloud, (cloud) => {
+      requireRecord(cloud);
+      only(cloud, ['reach', 'share', 'whole', 'opened']);
+      if (cloud.reach !== own.cloud!.reach || (cloud.whole !== undefined && cloud.whole !== true)) {
+        throw Error('Invalid electron cloud');
+      }
+      between(cloud.share, cloudShareRange.min, cloudShareRange.max);
+      optional(cloud.opened, (opened) => between(opened, 0, 1));
+    });
   });
   requireRecord(workspace.playback);
   boolean(workspace.playback.playing);

@@ -153,10 +153,10 @@ import type { SceneHearing } from '../model/scene-hearing';
 import { planMorph, type MorphShowing, type MorphStep } from '../model/scene-morph';
 import { startEvent } from '../model/scene-play';
 import { copySceneCallout, decorKinds, type DecorKind } from '../model/scene-presentation';
-import { sceneRelief } from '../model/scene-relief';
+import { needsFlat, sceneTilt } from '../model/scene-relief';
 import type { FieldSymmetry } from '../model/symmetry';
 import { setMoon, tidalSystem } from '../model/tide';
-import { openingTilt, tiltedView, tiltPitchLimit, type ViewTilt } from '../model/view-tilt';
+import { tiltedView, tiltPitchLimit, type TiltedCloud, type ViewTilt } from '../model/view-tilt';
 import {
   createViewTransform,
   measuredViewRaster,
@@ -565,6 +565,10 @@ export function sceneOpening(
 type OpeningView = Readonly<{ camera: MainWorkspace['camera']; frame: ViewFrame }>;
 /** How long the picture takes to lie down or get up. */
 const tiltMoveMs = 600;
+const openCloud = (cloud: TiltedCloud): TiltedCloud => {
+  const { opened: _, ...open } = cloud;
+  return open;
+};
 /** The camera a scene opens with, and how far its running grids (else the scene square) reach from it. */
 function openingView(document: FieldDocument, { camera }: MainWorkspace): OpeningView {
   const frames = spatialWorldFrames(document.root, createSpatialState(document.root));
@@ -1549,22 +1553,26 @@ export class MainController {
       carriedViewLoads,
     };
   }
-  /** Lays the picture down as a relief, or lifts it back up to the flat view, with a short move. */
+  /** Lays the picture down as a relief, or opens it into a cloud, or goes back to the flat view, with a short move. */
   setTilted(on: boolean) {
-    const { camera, tool } = this.workspace.value;
-    if (
-      this.replacementPending.value ||
-      (on ? camera.tilt || !sceneRelief(this.workspace.value) : !camera.tilt)
-    ) {
+    const { camera, tool } = this.workspace.value,
+      opening = sceneTilt(this.workspace.value);
+    if (this.replacementPending.value || !opening || on === !!camera.tilt) {
       return;
     }
     this.finishGlideForCameraInput();
-    if (on && (tool === 'edit' || tool === 'paint')) {
-      // Their handles and brush lie flat on the window.
+    if (needsFlat({ camera: { ...camera, tilt: opening } }, tool)) {
       this.handle({ kind: 'tool', tool: 'pan' });
     }
-    const from = camera.tilt ?? { ...openingTilt, turn: 0, pitch: 0 },
-      to = on ? openingTilt : { ...from, turn: 0, pitch: 0 },
+    const flat = (tilt: ViewTilt): ViewTilt => ({
+        ...tilt,
+        turn: 0,
+        pitch: 0,
+        ...(tilt.cloud && { cloud: { ...tilt.cloud, opened: 0 } }),
+      }),
+      from = camera.tilt ?? flat(opening),
+      to = on ? opening : flat(from),
+      openedAt = ({ cloud }: ViewTilt) => cloud?.opened ?? 1,
       milliseconds = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : tiltMoveMs,
       started = performance.now();
     let last = from;
@@ -1581,6 +1589,12 @@ export class MainController {
         ...from,
         turn: from.turn + (to.turn - from.turn) * eased,
         pitch: from.pitch + (to.pitch - from.pitch) * eased,
+        ...(from.cloud && {
+          cloud:
+            on && t === 1
+              ? opening.cloud
+              : { ...from.cloud, opened: openedAt(from) + (openedAt(to) - openedAt(from)) * eased },
+        }),
       };
       this.updateWorkspace({ ...workspace, camera: t === 1 && !on ? flat : { ...flat, tilt: last } });
       if (t < 1) {
@@ -1606,6 +1620,8 @@ export class MainController {
           turn: Math.atan2(Math.sin(next.turn), Math.cos(next.turn)),
           pitch: Math.max(0, Math.min(tiltPitchLimit, next.pitch)),
           height: next.height,
+          // A hand on it ends its opening.
+          ...(next.cloud && { cloud: openCloud(next.cloud) }),
         },
       },
     });

@@ -50,6 +50,8 @@ export function CursorReadout({
   const enabled =
     !quiet &&
     !!view &&
+    // In an electron cloud the pointer is over a skin, not over the plane that is read.
+    !view.camera.tilt?.cloud &&
     (tool === 'pan' || tool === 'inspect') &&
     shown?.look.frame?.readout === true &&
     choices.some((quantity) => !phaseUnavailable(quantity)) &&
@@ -135,7 +137,9 @@ export function CursorReadout({
   const endX = maxX ?? bounds.width;
   const widthHint = rows.length > 1 ? 260 : 190;
   const showRows =
-    rows.length > 0 && (rows.length > 1 || first?.value != null) && (!wipe || endX - minX >= widthHint);
+    rows.length > 0 &&
+    (rows.length > 1 || first?.value != null || (tool === 'inspect' && first?.value === null)) &&
+    (!wipe || endX - minX >= widthHint);
   if (wipe ? endX - minX < 25 : !showRows) {
     return null;
   }
@@ -182,7 +186,11 @@ export function CursorReadout({
             <div key={key} data-side={side} data-reading={key} data-value={value}>
               {rows.length > 1 && <span>{labelOf(quantity)} · </span>}
               {value == null ? (
-                'Unavailable'
+                rows.length > 1 ? (
+                  'Unavailable'
+                ) : (
+                  'No value here'
+                )
               ) : (
                 <>
                   <strong>

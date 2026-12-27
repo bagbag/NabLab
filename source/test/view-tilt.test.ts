@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
-import { levelView, onSheet, reliefGrid, surfaceMark, tiltedView, type ReliefMap } from '../model/view-tilt';
+import {
+  levelView,
+  onSheet,
+  reliefGrid,
+  surfaceMark,
+  tiltedView,
+  tiltFit,
+  type ReliefMap,
+} from '../model/view-tilt';
 import { createViewTransform, viewCssToWorld, viewWorldToCss } from '../model/view-transform';
 
 const raster = { cssWidth: 1200, cssHeight: 800, width: 2400, height: 1600 };
@@ -92,4 +100,13 @@ describe('the tilted view', () => {
       9,
     );
   });
+});
+
+it('shows a cloud at one size from every side, grown out of the flat picture', () => {
+  const fit = (turn: number, pitch: number, opened?: number) =>
+    tiltFit(flat, { turn, pitch, height: 1, cloud: { reach: 0.4, share: 0.8, opened } });
+  expect(fit(-0.5, 1)).toBeCloseTo(fit(2, 0.2), 9);
+  expect(fit(0, 0, 0)).toBe(1);
+  // The reach takes 0.4 of the shorter side at zoom 1.
+  expect(fit(0, 1) * flat.pixelsPerWorld * 0.4).toBeCloseTo(0.4 * raster.cssHeight * camera.zoom, 6);
 });

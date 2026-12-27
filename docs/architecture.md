@@ -77,6 +77,13 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
   scenes a mark over a hollow stands at the level of rest, in the middle of its opening (`surfaceMark`). Four
   samples a pixel smooth the outlines; where the browser offers it their memory exists only during the pass.
   X-ray marks and arrows are drawn after encoding, flat on the window, so a tilted view leaves them out.
+- **Electron clouds.** In the orbital scenes `camera.tilt.cloud` replaces the relief. The skin is the surface
+  of equal density that holds the chosen share of the electron: `model/orbital-cloud.ts` weighs sample points
+  of the sum of states and takes the level from them, every frame, since a sum changes shape.
+  `fields/field-cloud.wgsl` walks each ray through the exact states (`complexComputeWgsl`, the same as the
+  flat slice), at half the pixels on dense screens; the cut faces and their edges are worked out at full
+  resolution. `runtime/field-cloud.ts` walks again only when the view or the states change. The orbitals must
+  add up as amplitudes in one group without mirror lines (`cloudOrbitals`), else the button says why not.
 - <a id="view"></a>**Zoom 1.** Scales the scene from the window's shorter side with extra field at the sides
   and no visible box (fx-re4.3). Zoom runs 0.25 to 32; zooming out stays, since panning reaches the same areas
   and removing it would save little (fx-rba). The controls float over the stage, and the scene stays clear of

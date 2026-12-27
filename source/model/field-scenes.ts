@@ -123,6 +123,7 @@ import {
   type DecorProp,
   type ObjectAppearance,
 } from './scene-presentation';
+import { sceneTilt } from './scene-relief';
 import { seaScene, seaSceneCatalogue, type SeaSceneId } from './sea-scenes';
 import { thunderScene, thunderSceneCatalogue, thunderSceneId } from './thunder-scene';
 import { moonPieces, nearestMoon, pieceMass, tidePlanetRadius } from './tide';
@@ -246,7 +247,7 @@ export const fieldScenePresets = [
     id: 'orbital-beat',
     name: 'Orbital beat',
     group: 'Complex fields',
-    tryThis: 'Watch the electron cloud change shape. Tilt it to look from another side.',
+    tryThis: 'Watch the electron cloud turn and change shape.',
     play: {
       sliders: [
         {
@@ -266,7 +267,7 @@ export const fieldScenePresets = [
     id: 'orbital-signed',
     name: 'Turning 3d orbital',
     group: 'Complex fields',
-    tryThis: 'Tilt the electron cloud and watch its lobes change.',
+    tryThis: 'Watch the lobes turn, then press Tilt to see the whole electron cloud.',
     play: {
       sliders: [
         {
@@ -2114,7 +2115,7 @@ export function createOrbitalBeatScene(seed = 17): FieldScene {
       },
     },
   });
-  return recipe(
+  const scene = recipe(
     'orbital-beat',
     seed,
     scalarAggregate,
@@ -2122,6 +2123,12 @@ export function createOrbitalBeatScene(seed = 17): FieldScene {
     ['orbital-beat-wavefunction'],
     phaseLook([0, 0.04 / Math.PI], true),
   );
+  const { workspace } = scene;
+  // The cloud opens in the round, where its shape shows; Tilt goes to the flat cut.
+  return {
+    ...scene,
+    workspace: { ...workspace, camera: { ...workspace.camera, tilt: sceneTilt(workspace) } },
+  };
 }
 
 /**

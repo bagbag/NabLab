@@ -53,6 +53,7 @@ import { createFieldBridge, type FieldBridge } from './field-bridge';
 import { createFieldCaustics, type FieldCaustics, type PoolFloor } from './field-caustics';
 import { createFieldChain, type FieldChain } from './field-chain';
 import { createFieldCity, type FieldCity } from './field-city';
+import { createFieldCloud, type FieldCloud } from './field-cloud';
 import { composeGlow, composeSceneFormat, createFieldCompose, type FieldCompose } from './field-compose';
 import { createFieldFilings, type FieldFilings } from './field-filings';
 import { createFieldGlass, type FieldGlass } from './field-glass';
@@ -219,6 +220,8 @@ export type FieldViewRequest = Readonly<{
   flow?: Readonly<{ appearance: FlowAppearance }>;
   /** Where the camera is tilted: the heights to lay the picture on, and whether to wait until they can be read. */
   relief?: SceneRelief & Readonly<{ exact: boolean }>;
+  /** Where the camera is tilted into an electron cloud: what it is made of. */
+  cloud?: FieldCloud;
   camera: ViewCamera;
   raster: ViewRaster;
 }>;
@@ -1416,6 +1419,7 @@ export async function createFieldWebGpuView(
     airArt.forEach((art) => art.dispose());
     chainArt?.dispose();
     tiltArt?.dispose();
+    cloudArt?.dispose();
     particles?.dispose();
     particles = undefined;
     rings?.dispose();
@@ -1547,6 +1551,8 @@ export async function createFieldWebGpuView(
   let particles: FieldParticles | undefined;
   // Built by the first tilted frame.
   let tiltArt: Awaited<ReturnType<typeof createFieldTilt>> | undefined;
+  // Built by the first frame of an electron cloud.
+  let cloudArt: Awaited<ReturnType<typeof createFieldCloud>> | undefined;
   // Stands for the maps of real water where none is drawn.
   const blank = shared.device
     .createTexture({ kind: '2d', size: [1, 1], format: 'rgba8unorm', usage: ['texture_binding'] })
@@ -1784,6 +1790,9 @@ export async function createFieldWebGpuView(
           if (relief.exact) {
             await tiltArt.read();
           }
+        }
+        if (request.cloud) {
+          cloudArt ??= await createFieldCloud(shared);
         }
         const { waterGridBase, params } = request.analyticDisplay.preparation,
           // Real water, and the coast under every other Look.
@@ -2299,7 +2308,11 @@ export async function createFieldWebGpuView(
           );
         }
         // A tilted picture is drawn flat first and then laid on its surface.
-        const scene = relief ? tiltArt!.flat(width, height) : compose!.scene(width, height);
+        const scene = relief
+          ? tiltArt!.flat(width, height)
+          : request.cloud
+            ? cloudArt!.flat(prepared.transform)
+            : compose!.scene(width, height);
         const art = encoder.beginRenderPass({
           colorAttachments: [{ view: scene, loadOp: 'clear', storeOp: 'store' }],
           timestampWrites: shared.profiling.timestampWrites(encoder, `view.render.${surface}`),
@@ -2395,6 +2408,11 @@ export async function createFieldWebGpuView(
             shared.profiling.timestampWrites(encoder, `view.tilt.${surface}`),
           );
         }
+        if (request.cloud) {
+          cloudArt!.draw(encoder, compose!.scene(width, height), prepared.transform, request.cloud, (pass) =>
+            shared.profiling.timestampWrites(encoder, `view.${pass}.${surface}`),
+          );
+        }
         compose!.encode(
           encoder,
           renderTarget,
@@ -2419,7 +2437,7 @@ export async function createFieldWebGpuView(
           prepared.look.overlays.points ||
           prepared.look.overlays.criticalPoints === true ||
           prepared.look.overlays.phaseSingularities === true;
-        const overlays = !relief && (lattice || prepared.gradient || drawFlowArrows);
+        const overlays = !relief && !request.cloud && (lattice || prepared.gradient || drawFlowArrows);
         if (overlays) {
           const pass = encoder.beginRenderPass({
             colorAttachments: [{ view: renderTarget.createView(), loadOp: 'load', storeOp: 'store' }],

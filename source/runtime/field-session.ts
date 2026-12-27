@@ -132,6 +132,7 @@ import {
   type EmitterHistory,
 } from './emitter-history';
 import { createEmitterTableFill, type EmitterTableFill } from './emitter-table';
+import { fieldCloud } from './field-cloud';
 import { pointContributions, type FieldPointContributions } from './field-contributions';
 import { FIELD_GPU_SAMPLE_ABI, fieldGpuKindCode, type FieldGpuSample } from './field-gpu-layout';
 import {
@@ -2925,7 +2926,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       look.shading === 'heatmap' &&
       quantities.field?.object === gridObject.id &&
       quantities.field.output === 'value';
-    const relief = tiltedRelief(workspace);
+    const relief = tiltedRelief(workspace),
+      cloud = workspace.camera.tilt?.cloud && fieldCloud(current.document, drawnSpatialState(current.state));
     const request: FieldViewRequest = {
       surface: id,
       ...(!viewCapture && surface.requestedCovered && surface.displayedCovered && { computeOnly: true }),
@@ -2990,6 +2992,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         : {}),
       ...pass,
       ...(relief && { relief: { ...relief, exact: !!viewCapture || !workspace.playback.playing } }),
+      ...(cloud && { cloud }),
       camera: workspace.camera,
       raster,
     };

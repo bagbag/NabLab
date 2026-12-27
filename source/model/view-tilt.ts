@@ -1,9 +1,23 @@
 import { viewWorldToCss, type ViewPoint, type ViewRaster, type ViewTransform } from './view-transform';
 
 /** How the picture lies in the tilted view, kept with the camera. Angles are radians; `height` multiplies the scene's own. */
-export type ViewTilt = Readonly<{ turn: number; pitch: number; height: number }>;
+export type ViewTilt = Readonly<{ turn: number; pitch: number; height: number; cloud?: TiltedCloud }>;
+/** An atom's electron cloud, which a tilted orbital scene shows in the round instead of a relief. */
+export type TiltedCloud = Readonly<{
+  /** World units from the middle that the view shows at zoom 1, the scene's own (`scene-relief.ts`). */
+  reach: number;
+  /** How much of the electron the skin holds, of 1. */
+  share: number;
+  /** Nothing is cut out of it. */
+  whole?: true;
+  /** While it moves from the flat picture into the round or back: how far it is, below 1. */
+  opened?: number;
+}>;
+export const cloudShareRange = Object.freeze({ min: 0.3, max: 0.98 });
 /** The picture as it lies once tilted: turned a little, so that it reads as a surface at once. */
 export const openingTilt: ViewTilt = Object.freeze({ turn: -0.14, pitch: 0.8, height: 1 });
+/** An atom stands higher above the eye's level than a sheet: its cut faces the viewer. */
+export const openingCloudTilt = Object.freeze({ turn: -0.55, pitch: 1.05, height: 1, share: 0.8 });
 /** At the steepest the surface is still seen from above. */
 export const tiltPitchLimit = 1.2;
 export const tiltHeightRange = Object.freeze({ min: 0, max: 1.5 });
@@ -55,10 +69,25 @@ export type TiltedSurface = Readonly<{
 /** The corners of a tilted picture may reach this much past the window, so that a sheet turned a little fills its width. */
 const overhang = 1.18;
 
+/** Of the window's shorter side, how much the cloud's reach takes from the middle. */
+const cloudRoom = 0.4;
+
+/** How much larger than the flat picture the tilted one is drawn. */
 export function tiltFit(
-  { raster, center }: Pick<ViewTransform, 'raster' | 'center'>,
+  {
+    raster,
+    center,
+    camera,
+    pixelsPerWorld,
+  }: Pick<ViewTransform, 'raster' | 'center' | 'camera' | 'pixelsPerWorld'>,
   tilt: ViewTilt,
 ): number {
+  if (tilt.cloud) {
+    // The same from every side, so nothing swells while it turns; on the way from flat it grows into it.
+    const { reach, opened = 1 } = tilt.cloud,
+      short = Math.min(raster.cssWidth, raster.cssHeight);
+    return ((cloudRoom * short * camera.zoom) / (reach * pixelsPerWorld)) ** opened;
+  }
   const [cos, sin, flat] = [Math.cos(tilt.turn), Math.sin(tilt.turn), Math.cos(tilt.pitch)];
   // Flat it is drawn at its own size; it comes nearer while it tips.
   let reach = overhang + (1 - overhang) * Math.min(1, 1.5 * Math.sin(tilt.pitch));
@@ -74,6 +103,35 @@ export function tiltFit(
     }
   }
   return overhang / reach;
+}
+
+/**
+ * The outward sides of the quarter taken out of a cloud, along its axis. It opens toward the first view, a little to
+ * the left, so that one of its two faces lies broad before the eye.
+ */
+export function cloudCut(axis: readonly [number, number, number]) {
+  type Vector = readonly [number, number, number];
+  const { turn, pitch } = openingCloudTilt,
+    mix = (a: Vector, x: number, b: Vector, y: number) =>
+      a.map((v, i) => v * x + b[i] * y) as unknown as Vector,
+    dot = (a: Vector, b: Vector) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
+    across = (from: Vector) => {
+      const rest = mix(from, 1, axis, -dot(from, axis));
+      return mix(rest, 1 / (Math.hypot(...rest) || 1), rest, 0);
+    },
+    eye: Vector = [Math.sin(turn) * Math.sin(pitch), Math.cos(turn) * Math.sin(pitch), Math.cos(pitch)],
+    right: Vector = [Math.cos(turn), -Math.sin(turn), 0],
+    down: Vector = [Math.sin(turn) * Math.cos(pitch), Math.cos(turn) * Math.cos(pitch), -Math.sin(pitch)],
+    // An axis that points at the eye shows its cut from the end; then the quarter opens downward.
+    toward = across(Math.abs(dot(eye, axis)) < 0.95 ? eye : down),
+    cross: Vector = [
+      axis[1] * toward[2] - axis[2] * toward[1],
+      axis[2] * toward[0] - axis[0] * toward[2],
+      axis[0] * toward[1] - axis[1] * toward[0],
+    ],
+    aside = dot(cross, right) < 0 ? mix(cross, -1, cross, 0) : cross,
+    side = (angle: number) => mix(toward, Math.cos(angle), aside, Math.sin(angle));
+  return [side(Math.PI / 4 - 0.35), side(-Math.PI / 4 - 0.35)] as const;
 }
 
 /** Lays a flat view on the surface its camera's tilt asks for; without a tilt it stays as it is. */

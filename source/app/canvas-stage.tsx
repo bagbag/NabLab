@@ -2436,7 +2436,7 @@ export function CanvasStage({
           }
         />
       )}
-      {view && (
+      {view && !view.camera.tilt?.cloud && (
         <ProbeGeometryOverlay
           controller={controller}
           surface={surface}

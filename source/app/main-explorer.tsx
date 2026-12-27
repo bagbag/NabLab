@@ -29,10 +29,11 @@ import type { LoopProbe } from '../model/loop-probe';
 import { machZehnderPhaseSwitch } from '../model/mach-zehnder-phase-switch';
 import { opticalHalfAdderFixture } from '../model/optical-half-adder';
 import { opticalTwoBitAdderFixture } from '../model/optical-two-bit-adder';
+import { cloudOrbitals } from '../model/orbital-cloud';
 import { quantumSetupOverview } from '../model/quantum-setup-preset';
 import { defaultProbeLine, defaultProbePoint } from '../model/scalar-probes';
-import { sceneRelief } from '../model/scene-relief';
-import { tiltHeightRange } from '../model/view-tilt';
+import { needsFlat as toolNeedsFlat, sceneTilt } from '../model/scene-relief';
+import { cloudShareRange, tiltHeightRange } from '../model/view-tilt';
 import { waveOverviewGrid, waveSetupOverview } from '../model/wave-setup-preset';
 import { airShown } from '../runtime/air-pictures';
 import {
@@ -112,6 +113,13 @@ import { FieldHistogram, PointContributions } from './xray-panels';
 import './main-explorer.css';
 
 const sceneCardStorageKey = 'nablab:scene-card';
+
+const percent = (share: number) => `${Math.round(100 * share)} %`;
+/** A share as a person would try it out: 8 times out of 10. */
+const chance = (share: number) => {
+  const of100 = Math.round(100 * share);
+  return of100 % 10 ? `${of100} times out of 100` : `${of100 / 10} times out of 10`;
+};
 
 function readSceneCard() {
   try {
@@ -603,9 +611,7 @@ function MainExplorer({
         (node === subject || inputs.some((input) => input?.object === node.id)),
     );
   })();
-  /** The handles and the brush lie flat on the window. */
-  const needsFlat = (tool: MainWorkspace['tool']) =>
-    workspace.camera.tilt !== undefined && (tool === 'edit' || tool === 'paint');
+  const needsFlat = (tool: MainWorkspace['tool']) => toolNeedsFlat(workspace, tool);
   const toolReason = (tool: MainWorkspace['tool']) => {
     if (needsFlat(tool)) {
       return 'Works in the flat view.';
@@ -1108,16 +1114,40 @@ function MainExplorer({
   const readOverviewThreshold = (quantity: FieldRef) =>
     policyOf(activeView(controller.displayWorkspace, overviewView.id) ?? overviewView, quantity);
   const cardShown = cardOpen.value && !zen.value;
-  const { tilt } = workspace.camera;
-  const flatOnly = (['arrows', 'analysis'] as const).filter((kind) => on(layerOf(overviewView.look, kind)));
+  const { tilt } = workspace.camera,
+    openingTilt = sceneTilt(workspace),
+    cloud = tilt?.cloud,
+    orbitals = openingTilt?.cloud && cloudOrbitals(document),
+    // A single state keeps its shape.
+    steady = Array.isArray(orbitals) && orbitals.length === 1 && orbitals[0].producer.terms.length === 1,
+    cloudMissing = typeof orbitals === 'string' ? orbitals : undefined;
+  const flatOnly = (['arrows', 'analysis'] as const).filter(
+    (kind) => !cloud && on(layerOf(overviewView.look, kind)),
+  );
   const sceneControls = (tilt || phaseSwitch || twoBitFixture || couplerFixture || opticalFixture) && (
     <>
       {tilt && (
         <small>
-          Heights are exaggerated. Turn the picture with the right mouse button or two fingers.
+          {cloudMissing ??
+            (cloud
+              ? `${chance(cloud.share)} the electron is inside this skin.${steady ? ' The cloud stands still; only its phase turns.' : ''} Colour is the phase of its wave: orange is opposite to blue, violet to green. Turn the cloud with the right mouse button or two fingers. The Show choices and palettes change only the flat view.`
+              : 'Heights are exaggerated. Turn the picture with the right mouse button or two fingers.')}
           {flatOnly.length > 0 &&
             ` ${flatOnly.map((kind) => layerNames[kind]).join(' and ')} ${flatOnly.length > 1 || flatOnly[0] === 'arrows' ? 'show' : 'shows'} only in the flat view.`}
         </small>
+      )}
+      {cloud && !cloudMissing && (
+        <label class='scene-card-switch'>
+          <span>Cut open</span>
+          <input
+            type='checkbox'
+            role='switch'
+            checked={!cloud.whole}
+            onChange={({ currentTarget: { checked } }) =>
+              controller.changeTilt(() => ({ cloud: { ...cloud, whole: checked ? undefined : true } }))
+            }
+          />
+        </label>
       )}
       {phaseSwitch && (
         <section class='explorer-mach-zehnder-phase-switch' aria-label='Mach–Zehnder input phase'>
@@ -1398,15 +1428,28 @@ function MainExplorer({
           {tilt && (
             <section class='main-controls mc-group' aria-label='Tilted view'>
               <div class='explorer-scene-setup'>
-                <Numeric
-                  label='Tilted height'
-                  note='1 is the exaggeration this scene opens with'
-                  value={tilt.height}
-                  min={tiltHeightRange.min}
-                  max={tiltHeightRange.max}
-                  slider
-                  change={(height) => controller.changeTilt(() => ({ height }))}
-                />
+                {cloud ? (
+                  <Numeric
+                    label='Electron inside the skin'
+                    note='A larger share takes in the thin outer parts of the cloud'
+                    value={cloud.share}
+                    min={cloudShareRange.min}
+                    max={cloudShareRange.max}
+                    slider
+                    readout={percent}
+                    change={(share) => controller.changeTilt(() => ({ cloud: { ...cloud, share } }))}
+                  />
+                ) : (
+                  <Numeric
+                    label='Tilted height'
+                    note='1 is the exaggeration this scene opens with'
+                    value={tilt.height}
+                    min={tiltHeightRange.min}
+                    max={tiltHeightRange.max}
+                    slider
+                    change={(height) => controller.changeTilt(() => ({ height }))}
+                  />
+                )}
               </div>
             </section>
           )}
@@ -1900,15 +1943,16 @@ function MainExplorer({
           paintable={!!paintedField}
           busy={busy}
         >
-          {sceneRelief(workspace) && (
+          {openingTilt && (
             <button
               type='button'
               aria-pressed={!!workspace.camera.tilt}
-              disabled={busy}
+              disabled={busy || (!tilt && !!cloudMissing)}
               title={
-                workspace.camera.tilt
+                tilt
                   ? 'Back to flat (or double-click an empty spot)'
-                  : 'See the picture as a relief. Turn it with the right mouse button.'
+                  : (cloudMissing ??
+                    `See ${openingTilt.cloud ? 'the electron cloud in the round' : 'the picture as a relief'}. Turn it with the right mouse button.`)
               }
               onClick={() => controller.setTilted(!workspace.camera.tilt)}
             >
