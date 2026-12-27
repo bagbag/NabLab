@@ -213,7 +213,7 @@
 
 .main-explorer .pump-bottle text {
   fill: #fff;
-  font-size: 15px;
+  font-size: var(--bottle-letters);
   font-weight: 600;
   paint-order: stroke;
   stroke: rgb(16 28 36 / 80%);
@@ -319,15 +319,11 @@
 
 .main-explorer .pump-curve text {
   fill: #fff;
-  font-size: 16px;
+  font-size: var(--letters);
   font-weight: 550;
   paint-order: stroke;
   stroke: rgb(16 28 36 / 80%);
   stroke-width: 4px;
-}
-
-.main-explorer .pump[data-small] .pump-curve text {
-  font-size: 22px;
 }
 
 .main-explorer .pump-curve text.pump-end {
@@ -346,7 +342,7 @@
 
 .main-explorer .pump-diagram text {
   fill: #a9bac5;
-  font-size: 16px;
+  font-size: var(--diagram-letters);
   paint-order: stroke;
   stroke: rgb(14 23 31 / 85%);
   stroke-width: 4px;
@@ -447,4 +443,53 @@
   cursor: ns-resize;
   pointer-events: auto;
   touch-action: none;
+}
+
+.main-explorer .pump-warmth {
+  position: absolute;
+  left: calc(var(--x) * var(--u));
+  top: calc(var(--y) * var(--u));
+  translate: -50% -50%;
+  font-size: max(16px, calc(26 * var(--u)));
+  font-weight: 650;
+  text-shadow:
+    0 0 5px rgb(12 22 29 / 85%),
+    0 1px 2px rgb(12 22 29 / 90%);
+  white-space: nowrap;
+}
+
+.main-explorer .pump-tank {
+  position: absolute;
+  left: calc(var(--x) * var(--u));
+  top: calc(var(--y) * var(--u));
+  display: grid;
+  justify-items: center;
+  gap: calc(8 * var(--u));
+  width: calc(400 * var(--u));
+  translate: -50% 0;
+  color: #b9c8d0;
+  font-size: max(12px, calc(15 * var(--u)));
+  text-align: center;
+  text-wrap: balance;
+}
+
+.main-explorer .pump-tank button {
+  padding: 0.25em 1em;
+  border: 1px solid #8fd8c0;
+  border-radius: 1em;
+  background: rgb(18 31 40 / 93%);
+  color: #d6f5ea;
+  font: inherit;
+  font-size: max(13px, calc(17 * var(--u)));
+  font-weight: 600;
+  pointer-events: auto;
+}
+
+.main-explorer .pump-tank button[aria-pressed='true'] {
+  background: #8fd8c0;
+  color: #10201b;
+}
+
+.main-explorer .pump-grip.pump-tap {
+  cursor: pointer;
 }

@@ -31,9 +31,11 @@ export const tone = (from: string, hertz: number, strength: number, side = 0): T
 /**
  * The mean square of a wave over its last `turn` seconds, from what a grid keeps: a mean that fades within `fades` seconds,
  * and so lags behind a pulse that has passed. `kept` are its readings, the newest last; before the first there was nothing.
+ * Readings `at` another place than the one before, of a dragged microphone, differ by the place and not by time: the
+ * step between them does not count as a change.
  */
 export function lately(
-  kept: readonly Readonly<{ time: number; push: number }>[],
+  kept: readonly Readonly<{ time: number; push: number; at?: number }>[],
   turn: number,
   fades: number,
 ): number {
@@ -42,11 +44,42 @@ export function lately(
   if (!last || !span.length) {
     return 0;
   }
-  const before = span[0] === kept[0] ? 0 : span[0].push,
-    sum = span
-      .slice(1)
-      .reduce((all, { time, push }, k) => all + ((push + span[k].push) / 2) * (time - span[k].time), 0);
-  return Math.max(0, (fades * (last.push - before) + sum) / turn);
+  let change = span[0] === kept[0] ? span[0].push : 0,
+    sum = 0;
+  span.slice(1).forEach(({ time, push, at }, k) => {
+    sum += ((push + span[k].push) / 2) * (time - span[k].time);
+    change += at === span[k].at ? push - span[k].push : 0;
+  });
+  return Math.max(0, (fades * change + sum) / turn);
+}
+
+/** Where the scenes' microphones start: there they are heard as they were before they could be dragged. */
+export const toneMicrophones = {
+  openAir: { x: 0.625, y: 0.5 },
+  twoSpeakers: { x: 0.5, y: 0.75 },
+  passing: { x: 0.5, y: 0.66 },
+} as const;
+
+/** World units from its start over which a grid's waves take their side from the speakers: at the start they are centred. */
+const leans = 0.1;
+
+/** How far to the side the waves of `speakers` are heard at `at`: that of each, the more the stronger and nearer it is. */
+export function aside(
+  at: Readonly<{ x: number; y: number }>,
+  speakers: readonly Readonly<{ x: number; y: number; strength: number }>[],
+  home: Readonly<{ x: number; y: number }>,
+): number {
+  let side = 0,
+    all = 0;
+  for (const { x, y, strength } of speakers) {
+    const away = Math.max(1e-6, Math.hypot(x - at.x, y - at.y)),
+      much = strength / Math.sqrt(away);
+    side += (much * (x - at.x)) / away;
+    all += much;
+  }
+  // As far to the side as a moving source is heard (passingTone).
+  // Adding 0 makes a -0 at the start the 0 it is.
+  return all ? ((0.7 * side) / all) * Math.min(1, Math.hypot(at.x - home.x, at.y - home.y) / leans) + 0 : 0;
 }
 
 /** What a source sounds like that moves along `samples`, `sinceStart` scene seconds into its signal: a wave that it sent as it came nearer is higher. */

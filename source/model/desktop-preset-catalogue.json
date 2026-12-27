@@ -3055,6 +3055,35 @@
       "dials": [],
       "compare": []
     },
+    "tree": {
+      "label": "Tree",
+      "matches": ["grid:tree"],
+      "fallback": "scalar",
+      "views": [
+        {
+          "id": "storm",
+          "label": "Storm",
+          "hint": "The tree at dusk, the ground cut open.",
+          "default": true,
+          "look": { "layers": [], "frame": { "readout": false } }
+        },
+        {
+          "id": "forces",
+          "label": "Forces",
+          "hint": "More colour rounds, more load, down to the roots.",
+          "look": { "layers": [], "frame": { "skinView": "forces", "readout": false } }
+        },
+        {
+          "id": "wind",
+          "label": "Wind",
+          "hint": "The crown holds up the blue air. Yellow air is free.",
+          "look": { "layers": [], "frame": { "skinView": "wind", "readout": false } }
+        }
+      ],
+      "setups": [],
+      "dials": [],
+      "compare": []
+    },
     "house": {
       "label": "House air",
       "matches": ["grid:house"],

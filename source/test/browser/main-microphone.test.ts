@@ -106,3 +106,75 @@ test('under the jet it goes up and runs on with the town', async () => {
   const { x } = at();
   await expect.poll(() => at().x, { timeout: 20_000 }).toBeGreaterThan(x + 20);
 });
+
+/** The tone at the microphone now. */
+const toneOf = ({ controller }: Awaited<ReturnType<typeof open>>) => {
+  const now = controller.hearing?.steady?.[0];
+  return now && 'hertz' in now ? now : { hertz: 0, level: 0, side: 0 };
+};
+/** The loudest it gets until the scene's clock has run that much further. */
+async function loudestFor(scene: Awaited<ReturnType<typeof open>>, seconds: number) {
+  const until = scene.controller.committed.value!.time + seconds;
+  let most = 0;
+  await expect
+    .poll(
+      () => {
+        most = Math.max(most, toneOf(scene).level);
+        return scene.controller.committed.value!.time;
+      },
+      { timeout: 30_000, interval: 30 },
+    )
+    .toBeGreaterThan(until);
+  return most;
+}
+
+test(
+  'between two speakers there is a quiet place where the picture is dark',
+  { timeout: 60_000 },
+  async () => {
+    const scene = await open('grid-sound-two-speakers');
+    await expect.poll(() => scene.controller.committed.value!.time, { timeout: 30_000 }).toBeGreaterThan(9);
+    const middle = toneOf(scene);
+    expect(middle.level).toBeGreaterThan(0.02);
+    expect(middle.side).toBe(0);
+    // Half a wave farther from the left speaker than from the right one.
+    await scene.drag(0.75, 0.75);
+    await loudestFor(scene, 3);
+    expect(toneOf(scene).level).toBeLessThan(0.4 * middle.level);
+    expect(toneOf(scene).side).toBeLessThan(0);
+    expect(toneOf(scene).hertz).toBe(middle.hertz);
+    await scene.drag(0.5, 0.75);
+    await expect.poll(() => toneOf(scene).level, { timeout: 30_000 }).toBeGreaterThan(0.8 * middle.level);
+    // One speaker switched off moves nobody.
+    document.querySelector<HTMLElement>('[aria-label="Right speaker"]')!.click();
+    await expect.poll(() => toneOf(scene).level).not.toBe(middle.level);
+    await loudestFor(scene, 3);
+    // Dragged back to the start, to a rounded pixel.
+    expect(toneOf(scene).side).toBeCloseTo(0, 3);
+  },
+);
+
+test('farther from the speaker in open air its pulse is softer', { timeout: 60_000 }, async () => {
+  const scene = await open('grid-sound-open-air');
+  // Two pulses each.
+  const near = await loudestFor(scene, 12);
+  expect(toneOf(scene).side).toBe(0);
+  await scene.drag(1.6, 0.5);
+  await loudestFor(scene, 2);
+  const far = await loudestFor(scene, 12);
+  expect(far).toBeGreaterThan(0);
+  expect(far).toBeLessThan(0.8 * near);
+  expect(toneOf(scene).side).toBeLessThan(0);
+});
+
+test('the passing source is higher at the end it heads for', { timeout: 60_000 }, async () => {
+  const scene = await open('wave-doppler'),
+    base = 65 * (0.25 / 0.06),
+    off = () => toneOf(scene).hertz - base;
+  await scene.drag(0.05, 0.5);
+  await expect.poll(() => toneOf(scene).side > 0 && Math.abs(off()) > 40, { timeout: 30_000 }).toBe(true);
+  const left = off();
+  await scene.drag(0.95, 0.5);
+  await expect.poll(() => toneOf(scene).side).toBeLessThan(0);
+  await expect.poll(() => off() * left).toBeLessThan(0);
+});

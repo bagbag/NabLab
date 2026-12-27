@@ -78,6 +78,7 @@ import {
   machZehnderWavelength,
 } from './mach-zehnder-phase-switch';
 import { magnetSceneCatalogue, magnetTable, type MagnetSceneId } from './magnet-scenes';
+import { microphoneAt } from './microphone';
 import { nuclearSceneCatalogue, nucleiSheet, type NuclearSceneId } from './nuclear-scenes';
 import {
   opticalHalfAdderCalibration,
@@ -132,8 +133,9 @@ import { sceneTilt } from './scene-relief';
 import { seaScene, seaSceneCatalogue, type SeaSceneId } from './sea-scenes';
 import { thunderScene, thunderSceneCatalogue, thunderSceneId } from './thunder-scene';
 import { moonPieces, nearestMoon, pieceMass, tidePlanetRadius } from './tide';
-import { pitches } from './tone-sound';
+import { pitches, toneMicrophones } from './tone-sound';
 import { towerSceneCatalogue, towerSceneParts, type TowerSceneId } from './tower-scene';
+import { treeSceneCatalogue, treeSceneParts, type TreeSceneId } from './tree-scene';
 import { vesselSceneCatalogue, vesselSceneParts, type VesselSceneId } from './vessel-scenes';
 import type { ViewPoint } from './view-transform';
 import { centimetres, floorLine } from './water-lens';
@@ -503,7 +505,7 @@ export const fieldScenePresets = [
     group: 'Wave patterns',
     description:
       'A steady point source follows a bounded, subsonic path. The retarded wavefronts bunch ahead of it and spread behind. The tone is what reaches the microphone, 65 times as high as in the picture so that you can hear it.',
-    tryThis: 'Listen to the pitch drop as the source passes the microphone. Its waves bunch up ahead of it.',
+    tryThis: 'Hear the pitch drop as the source passes. Drag the microphone too.',
     play: {
       sliders: [
         {
@@ -702,7 +704,7 @@ export const fieldScenePresets = [
     group: 'Wave grid',
     description:
       'A speaker sends a pulse with a 686 Hz peak through uniform air to a microphone half a metre away. At 343 m/s the trip takes 1.46 ms. This scene slows it to about one second, but you hear the sound at its real pitch as it passes the microphone.',
-    tryThis: 'Watch the sound reach the microphone. Then drag the speaker.',
+    tryThis: 'Watch the pulse arrive. Then drag the microphone or the speaker.',
     play: {
       sliders: [
         {
@@ -723,8 +725,7 @@ export const fieldScenePresets = [
     group: 'Wave grid',
     description:
       'Two 686 Hz speakers reinforce each other at the microphone, which starts equally far from both. Reverse one speaker and the pressure waves cancel where the distances are equal. The colors show relative mean-square pressure, and you hear what reaches the microphone at its real pitch.',
-    tryThis:
-      'Drag a speaker to move the dark, quiet lines. Flip the right speaker and the middle goes quiet.',
+    tryThis: 'Drag the microphone over the dark lines. Then flip the right speaker.',
     play: {
       sliders: [
         {
@@ -1535,6 +1536,7 @@ export const fieldScenePresets = [
   ...citySceneCatalogue,
   ...bridgeSceneCatalogue,
   ...towerSceneCatalogue,
+  ...treeSceneCatalogue,
   ...buildingSceneCatalogue,
   ...glassSceneCatalogue,
   ...plasticSceneCatalogue,
@@ -2411,6 +2413,7 @@ type WaveSceneId = Exclude<
   | CitySceneId
   | BridgeSceneId
   | TowerSceneId
+  | TreeSceneId
   | GlassSceneId
   | PlasticSceneId
   | BuildingSceneId
@@ -2538,6 +2541,15 @@ function sourceGroup(id: string, name: string, members: readonly Member[]): Fiel
  * Open-space wave scenes: coherent members summed as amplitudes, shown as the signed real part (moving crests) or
  * the density |u|² (coverage, where interference leaves its dead spots). No grid: emitters show their exact field.
  */
+/** A scene with a microphone that can be dragged; its waves are heard there (runtime/tone-ear.ts). */
+function withMicrophone(scene: FieldScene, { x, y }: Readonly<{ x: number; y: number }>): FieldScene {
+  const { root } = scene.document;
+  return {
+    ...scene,
+    document: { ...scene.document, root: { ...root, children: [...root.children, microphoneAt(x, y)] } },
+  };
+}
+
 /** Says where someone listens to the waves of a scene (runtime/tone-ear.ts). */
 const microphone = (point: Readonly<{ x: number; y: number }>): readonly SceneCallout[] => [
   { id: 'microphone', text: 'Microphone', anchor: { kind: 'world', point } },
@@ -2786,7 +2798,7 @@ export function createWaveScene(id: WaveSceneId, seed = 17): FieldScene {
         },
         start = orbitalPosition(orbit),
         dopplerWavelength = 0.06;
-      return waveScene(
+      const scene = waveScene(
         id,
         seed,
         [
@@ -2800,8 +2812,8 @@ export function createWaveScene(id: WaveSceneId, seed = 17): FieldScene {
           },
         ],
         'signed',
-        { x: 0.5, y: 0.66 },
       );
+      return withMicrophone(scene, toneMicrophones.passing);
     }
     case 'wave-chladni': {
       // The idealized plate mode cos(mπx)cos(nπy) − cos(nπx)cos(mπy) from Ideal plane waves, four per product; sand
@@ -3353,10 +3365,7 @@ function createOpenAirSoundScene(seed: number): FieldScene {
     },
   );
   return {
-    document: {
-      ...scene.document,
-      callouts: microphone({ x: 0.625, y: 0.5 }),
-    },
+    document: withMicrophone(scene, toneMicrophones.openAir).document,
     workspace: {
       ...scene.workspace,
       camera: { x: 0.5, y: 0.5, zoom: 0.4 },
@@ -3392,10 +3401,7 @@ function createTwoSpeakerSoundScene(seed: number): FieldScene {
     },
   );
   return {
-    document: {
-      ...scene.document,
-      callouts: microphone({ x: 0.5, y: 0.75 }),
-    },
+    document: withMicrophone(scene, toneMicrophones.twoSpeakers).document,
     workspace: {
       ...scene.workspace,
       camera: { x: 0.5, y: 0.5, zoom: 0.4 },
@@ -6494,6 +6500,7 @@ function createBuiltScene(
     | CitySceneId
     | BridgeSceneId
     | TowerSceneId
+    | TreeSceneId
     | HeatPumpSceneId
     | SandSceneId
     | GlassSceneId
@@ -6507,17 +6514,19 @@ function createBuiltScene(
       ? bridgeSceneParts(id)
       : id === 'save-the-tower'
         ? towerSceneParts(id)
-        : id === 'fridge-cycle'
-          ? heatPumpSceneParts(id)
-          : id === 'sand-chains'
-            ? sandSceneParts(id)
-            : id === 'glass-tension'
-              ? glassSceneParts(id)
-              : id === 'force-lab'
-                ? plasticSceneParts(id)
-                : id === 'building-fall'
-                  ? buildingSceneParts(id)
-                  : citySceneParts(id);
+        : id === 'tree-storm'
+          ? treeSceneParts(id)
+          : id === 'fridge-cycle'
+            ? heatPumpSceneParts(id)
+            : id === 'sand-chains'
+              ? sandSceneParts(id)
+              : id === 'glass-tension'
+                ? glassSceneParts(id)
+                : id === 'force-lab'
+                  ? plasticSceneParts(id)
+                  : id === 'building-fall'
+                    ? buildingSceneParts(id)
+                    : citySceneParts(id);
   const { grid, look } = parts;
   const scene = sceneRecipe(
     id,
@@ -6532,6 +6541,7 @@ function createBuiltScene(
   const camera = {
     'bridge-trucks': { x: 0.48, y: 0.545, zoom: 2.4 },
     'save-the-tower': { x: 0.565, y: 0.47, zoom: 1.76 },
+    'tree-storm': { x: 0.526, y: 0.55, zoom: 2.8 },
     'fridge-cycle': { x: 0.4924, y: 0.5, zoom: 1.74 },
     'city-collapse': { x: 0.5, y: 0.5, zoom: 1.5 },
     'city-big': { x: 0.5, y: -0.1, zoom: 0.5 },
@@ -6811,6 +6821,7 @@ function authoredFieldScene(id: FieldSceneId, seed: number): FieldScene {
     case 'city-quake':
     case 'bridge-trucks':
     case 'save-the-tower':
+    case 'tree-storm':
     case 'glass-tension':
     case 'force-lab':
     case 'building-fall':

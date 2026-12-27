@@ -1818,13 +1818,13 @@ value. There is no registry, plugin or general framework.
     with `auto` (1: it keeps the gas `superheat` kelvin above its boiling point), `filling` (kg of propane,
     0.10 to 0.70; a change goes through a bottle at the upper coil's pipe, about 0.03 kg a second), `cools`
     (1: asked to cool), `outside` (the outside air in °C), `indoors` (0 and 1 water for a floor or for
-    radiators, which are fan coils when it cools and differ only in what the card sets; 2 air), `waterIn` and
-    `waterOut`, `flow` (litres a minute, 3 to 40) with `pump` (1: the pump finds the flow for the wanted
-    outlet), and `room` (the room's air). Heating and Cooling set the weather and the water with them: 7 °C
-    outside and 30 to 35 °C, or 32 °C and 23 to 18 °C for a cooled floor; a fan coil gets 12 to 7 °C. A hand
-    on the valve or the pump in the picture sets `auto` or `pump` to 0 in the same edit; asking for an outlet
-    gives the pump back to itself. Water out stays at least 1 K above Water in, or below it when it cools
-    (`field-edits.ts`).
+    radiators, which are fan coils when it cools and differ only in what the card sets; 2 air; 3 a buffer
+    tank, below), `waterIn` and `waterOut`, `flow` (litres a minute, 3 to 40) with `pump` (1: the pump finds
+    the flow for the wanted outlet), and `room` (the room's air). Heating and Cooling set the weather and the
+    water with them: 7 °C outside and 30 to 35 °C, or 32 °C and 23 to 18 °C for a cooled floor; a fan coil
+    gets 12 to 7 °C. A hand on the valve or the pump in the picture sets `auto` or `pump` to 0 in the same
+    edit; asking for an outlet gives the pump back to itself. Water out stays at least 1 K above Water in, or
+    below it when it cools (`field-edits.ts`).
   - It opens settled, as after minutes of running with its settings, and so does Replay. While it changes, the
     heat that goes out is not what comes in: the metal and the propane keep some or give it back (`stored` in
     `model/heat-pump.ts`), which the picture says instead of a COP. The nodes publish the temperature in °C of
@@ -1871,7 +1871,8 @@ value. There is no registry, plugin or general framework.
   - The warm coil was tried with the same pool and stays a drawn layer. What turned liquid as a film on the
     ceiling and as drops that hung, let go and fell in came out right (within 1% of the model, shares within
     0.104), but not its full end: the liquid packed at the outlet, 70 g where the model has 51, the pipe did
-    not fill to the ceiling, and the correction had to carry 2.7 times as much as came through.
+    not fill to the ceiling, and the correction had to carry 2.7 times as much as came through. The outlet's
+    given pace packed it; with a pressure outlet it fills, but the gas must push too.
   - The gas from the four-way valve through the compressor and back into the valve is one set of particles on
     the graphics chip (`fields/compressor-gas.wgsl`, run by `runtime/compressor-gas.ts`), each a few of the
     loop's parcels, as many as give it 40 square units of room. They push each other apart by their pressure
@@ -1927,12 +1928,33 @@ value. There is no registry, plugin or general framework.
     it. How fast liquid runs level is chosen, not measured.
   - The submitted view's `heatPump` holds the compressor's speed and the heat that boils the propane, which is
     what a sound would follow.
+  - A **buffer tank** (`indoors` 3, `fields/heat-tank.wgsl`, run by `runtime/heat-tank.ts`) is the fourth
+    thing to heat. It is real water: a slice of 0.48 by 1.28 m in 96 by 256 cells, 100 litres, moved by its
+    weight and held together by the pressure solver of the other grids. Its layers are nobody's rule. Nothing
+    in it is corrected afterwards: heat goes from cell to cell, so what the machine gives is what the water
+    gains and the tap takes, within 2%, tested against these kernels.
+    - The machine draws at the bottom and its pump lifts the water by 8 K a way round. The kernel adds the
+      machine's heat to the water that it draws just then, as what it tells the model comes a few frames late.
+      The first water in the tank has 15 °C, the cold water 10 °C, and the open tap (`tap`) draws 20 litres a
+      minute.
+    - The warm water comes in through an upright pipe with slots, at the highest row that is no warmer than
+      it. Let in at the top, it stirs the warm water there as soon as the tap has made it colder, and the tap
+      runs cool long before the cold arrives; let in at half height, it mixes the tank.
+    - Its time runs 20 times faster than the machine's, and the scene says so. Water warms faster there than
+      the machine can settle, so its metal always stores heat or gives some back. The COP beside the tank
+      therefore counts what the propane brings to the warm side, the heat out of the air and the electricity,
+      and the line under it says what the metal does with it. The other choices show the heat into the water.
+    - Left alone the tank warms until the pressure limit slows the machine, in a trial with stirred water at
+      about 75 °C after six minutes. A turbo wheel stalls at about 38 °C.
+    - The picture shows a wider piece of the machine's plane (`stageOf`), and all else stays where it is.
+      Cooling has no tank: it goes on with a floor.
   - Scene (`model/heat-pump-scene.ts`): `fridge-cycle`. Tests: `source/test/heat-pump.test.ts` (the model),
     `source/test/compressors.test.ts` (the four kinds), `source/test/heat-pump-flow.test.ts` (the parcels
     against it), `source/test/browser/coil-pool.test.ts` (the pool against it, also switched off and started
-    flooded) and `source/test/heat-pump-scene.test.ts` (the balance, the pump's search and its limits, the
-    curves, each mistake and its label, the card's settings and Undo, the switch to cooling, the drop's way
-    round).
+    flooded), `source/test/browser/heat-tank.test.ts` (the tank's water beside the machine: heat, layers, tap)
+    and `source/test/heat-pump-scene.test.ts` (the balance, the tank with a stirred stand-in for its water,
+    the pump's search and its limits, the curves, each mistake and its label, the card's settings and Undo,
+    the switch to cooling, the drop's way round).
 - <a id="save-the-tower"></a>**Save the tower.** The row `towers` (`runtime/towers-grid.ts`, picture in
   `runtime/field-towers.ts` and `fields/field-towers.wgsl`) shakes three equal towers: a plain one, one on
   soft bearings, one with a heavy weight hung at its top. Nothing moves until Shake, Blow or a hand starts it,
@@ -1948,8 +1970,9 @@ value. There is no registry, plugin or general framework.
   - What lands hard enough crushes the next storey as well, first the one below, then the one above (Bažant
     and Zhou 2002): its columns fold over 0.5 m and hold three times the weight they bear meanwhile. So a
     storey that gives way at the foot or in the middle brings the whole tower down in about 4 s, and a top
-    floor alone does not. The heap is a quarter as high and is drawn wider toward its foot. Towers do not tip
-    over.
+    floor alone does not. A crushed storey keeps 28% of its room. From the ground up that lies in one heap
+    with sides of 35° (`heapHeight`), 4 m high and 20 m wide for a whole tower, whose pieces are only drawn.
+    Towers do not tip over.
   - The earthquake (`source` 0) is like Mexico City's in 1985, whose clay swayed in 2 s for half a minute (17%
     of gravity at the station SCT; Beck in Caltech's Engineering & Science): waves within 10% of `rhythm`,
     faint faster ones and a surge 3 to 5 times as slow, made from a fixed seed, not a record. `strength` is
@@ -1988,6 +2011,44 @@ value. There is no registry, plugin or general framework.
     bearings in fast and slow shaking; the worst wind; who stands and who falls as it opens and badly set;
     what brings all of it down) and `source/test/browser/save-the-tower.test.ts` (it waits, falls, and swings
     from a hand).
+- <a id="tree-storm"></a>**Tree in a storm.** The row `tree` (`runtime/tree-grid.ts`, picture in
+  `runtime/field-tree.ts` and `fields/field-tree.wgsl`) holds a beech in the wind until a branch, the trunk or
+  the roots give way. It stands in a light breeze until Start storm or a hand; the next Start storm after a
+  break plants a whole tree.
+  - The wood is `model/tree.ts`: some 950 stiffly joined beams in one plane, 21 m high and 40 cm thick at
+    breast height, wider at the foot, in implicit steps of 1/120 s on the CPU. The matrix is solved from the
+    twigs to the root and back. Thickness follows the leaves a beam bears (Shinozaki's pipes).
+  - It sways at 0.36 Hz, on deep roots at 0.39. Trees of this size were measured at some 0.26 to 0.36 Hz and
+    beeches in leaf at 0.18 to 0.23, so it is rather stiff.
+  - Its drag coefficient over the crown's area in still air is 0.21 at 20 m/s. Vollsinger et al. (2005)
+    measured 0.15 to 0.22 on small broadleaved crowns. Leaves fold away, so the push grows with less than the
+    square of the wind (`leafFolds`).
+  - Green wood breaks at 59 MPa (USDA Wood Handbook), knots take 20% off that in the trunk and about 28% in
+    branches, each branch a little differently. These shares are chosen, so that branches go shortly before
+    the trunk.
+  - The air (`runtime/tree-air.ts`) is the wind tunnel's lattice Boltzmann solver with `LBM_CROWN`: cells of
+    0.25 m, ground below, the wind's profile and gusts from the left. The crown slows it by the drag its
+    leaves and bark feel (`spreadCrown`), and the tree feels the air of a frame or two ago, since the wood is
+    on the CPU. Behind the crown the wind is only some 5% slower: air also passes at the sides of a real
+    crown, which the plane stands for with 8.5 m of depth.
+  - A gust is the mean of 3 s, 10 m up, as in weather reports. Every storm brings the same gusts (a fixed
+    seed), the first strong one after about 8 s.
+  - The roots hold a round plate of ground by its weight and by the strength of its rim (`grounds`: reach,
+    depth, cohesion, weight; all chosen). Once lifted 5 cm the rim has torn. The roots count as given way when
+    the plate leans by 8 degrees.
+  - As it opens (90 km/h, gusts 18%) firm ground lets go after about 10 s, and so do wet and shallow ground,
+    which need less wind. On deep roots a branch breaks at 90 km/h and the trunk from about 100. In still
+    stronger wind the crown often breaks off or loses its branches first, which spares the trunk below. Near
+    these limits the outcome can change with the frame rate.
+  - Fine roots, leaves and those on branches toward and away from the viewer are drawn only. Leaves tear off
+    from 17 m/s at a chosen rate (`model/tree-leaves.ts`).
+  - Forces shows the load of the wood in the colour rounds of the other Forces views, 6 rounds where it
+    breaks. Roots show the larger of their own load and that of the ground round them. Wind shows the speed
+    over that of the free wind at the same height. The nodes publish the load, 1 breaks.
+  - It is heard (`model/tree-sound.ts`): wind and leaves by the wind's speed, breaks as cracks and a knock.
+  - Scene (`model/tree-scene.ts`): `tree-storm`. Tests: `source/test/tree.test.ts` (what gives way with the
+    scene's own settings, sway, drag) and `source/test/browser/tree-grid.test.ts` (the crown slows the air,
+    the three ends in it, a hand breaks a branch).
 - <a id="magnetic-brake"></a>**Magnetic brake (shabx).** The row `brake` runs the magnet table's solver beside
   strips that conduct: three equal magnets fall between plastic, aluminium and copper.
   - In the metal ∇²A = κ ∂/∂t(A + A_magnets) with κ = μ0 × conductivity, one backward step an advance (at most
@@ -2249,11 +2310,15 @@ value. There is no registry, plugin or general framework.
     frame.
   - <a id="microphone"></a>One microphone (`microphoneAt` in `model/microphone.ts`, drawn by
     `app/scene-microphone.tsx`) can be dragged in the scenes that are heard from a place outdoors: both
-    thunders, Blast wave, Sonic boom, Falling city, Big city, Ground that gives way and Earthquake under the
-    street. `model/microphone-object.ts` says how far it goes in each. Where it starts, a scene sounds as it
-    did before there was one. City from above has its gauge with the ear instead. Falling building has none:
-    one stands 115 m off there, far outside its 90 × 54 m of street, on the side from which the camera looks.
-    Earthquake town has none: what is heard there has no place of the listener.
+    thunders, Blast wave, Sonic boom, Falling city, Big city, Ground that gives way, Earthquake under the
+    street, Sound in open air, Two speakers in open air and Doppler effect. `model/microphone-object.ts` says
+    how far it goes in each. Where it starts, a scene sounds as it did before there was one. City from above
+    has its gauge with the ear instead. Falling building has none: one stands 115 m off there, far outside its
+    90 × 54 m of street, on the side from which the camera looks. Earthquake town has none: what is heard
+    there has no place of the listener. Waves on a beach, Waves round a low island and Campfire have none yet:
+    their sound follows one sum for each half of the scene, with no place of the listener. Bridge and trucks
+    and Save the tower have none yet: their sounds take a place in metres (below), but nothing says which
+    place a point of those pictures stands for.
     - Farther off a sound comes later, softer and duller by its own rule. Over a crest, a wall or a roof its
       way gets longer and it loses high tones (`model/crest.ts`, for land and houses alike). Blast wave
       started behind its wall with a sound as clear as without it; that stays, so only what is more in the way
@@ -2288,16 +2353,23 @@ value. There is no registry, plugin or general framework.
       Tiles, chimney and windows of the town come down with the street's sounds, once the force on them is
       reached. Inside the Earth and the layer that converts waves stay silent: nobody hears a planet or a
       block of rock.
-    - Tones (`model/tone-sound.ts`, played by an oscillator in `app/tone-voice.ts`): a scene with a callout
-      `microphone` is heard at that place (`runtime/tone-ear.ts`), with all its waves together. In a wave grid
-      that is the mean-square pressure in that cell, over the last turn of the wave, so two speakers cancel
-      there as in the picture. A moving source is heard with the pitch and strength that its wave had when it
-      was sent. A post in the wind hums with the beat of its lift, once the wind gauge has timed a few swings.
-      Speakers in air have their real pitch (343 m/s over the 0.25 of the picture: 1372 times). What is too
-      slow to hear is raised by a fixed factor, named in the scene's description: Doppler 65 times, the
-      Chladni plate 440, the Kármán street 250. A tone keeps its pitch in slow motion. It swells up in about
-      half a second and ends in 0.1 s, is softer the higher it is, and stays far below the page's limit, which
-      would bend it. Tests: `source/test/tone-sound.test.ts`.
+    - Tones (`model/tone-sound.ts`, played by an oscillator in `app/tone-voice.ts`): a scene with a
+      [microphone](#microphone) over waves, or a callout `microphone` (Chladni), is heard at that place
+      (`runtime/tone-ear.ts`), with all its waves together. In a wave grid that is the mean-square pressure in
+      that cell, over the last turn of the wave, so two speakers cancel there as in the picture. A moving
+      source is heard with the pitch and strength that its wave had when it was sent, so its pitch at each
+      place follows the way the source goes there. A dragged microphone reads another cell: the step between
+      two cells is no change of the wave, so it is left out of the mean (`lately`), which gives no burst. The
+      mean lags behind a pulse, so a microphone that is dragged just behind one hums while it moves, up to a
+      third as strong as the pulse. Over a grid the tone comes from the side its speakers are on (`aside`),
+      blended in over the first 0.1 units from the start, where it is centred. A post in the wind hums with
+      the beat of its lift, once the wind gauge has timed a few swings. Speakers in air have their real pitch
+      (343 m/s over the 0.25 of the picture: 1372 times). What is too slow to hear is raised by a fixed
+      factor, named in the scene's description: Doppler 65 times, the Chladni plate 440, the Kármán
+      street 250. A tone keeps its pitch in slow motion. It swells up in about half a second and ends in 0.1
+      s, is softer the higher it is, and stays far below the page's limit, which would bend it. Tests:
+      `source/test/tone-sound.test.ts`, `source/test/tone-microphone.test.ts` and
+      `source/test/browser/main-microphone.test.ts`.
     - The campfire (`runtime/fire-ear.ts`, `model/fire-sound.ts`): its roar follows the heat in the air on the
       left and right, and flickers with it. The scene burns no wood, so the cracks are chosen: 24 dry clicks,
       most of them faint, come by chance, the more often the more heat there is, about 2.6 a second as the
@@ -2769,10 +2841,11 @@ value. There is no registry, plugin or general framework.
     wave row has no plane-wave role.
     - Sound in open air (`grid-sound-open-air`): a Ricker pulse with a 686 Hz peak in homogeneous 2D air on
       the signed Wave output, sent again every 6 scene seconds (3 on the clock at the scene's Speed 2), as
-      soon as the last one ends. The marked microphone starts 0.5 m from the speaker, so pressure disturbances
-      take about 1.46 ms (2 scene seconds) to travel that distance, one second on the clock. Pitch keeps the
-      pause between the pulses in periods. Pause and Restart time to place the Point Probe and its recording
-      before the pulse. Readings are relative pressure, and the open band absorbs outgoing waves.
+      soon as the last one ends. The [microphone](#microphone) starts 0.5 m from the speaker, so pressure
+      disturbances take about 1.46 ms (2 scene seconds) to travel that distance, one second on the clock.
+      Pitch keeps the pause between the pulses in periods. Pause and Restart time to place the Point Probe and
+      its recording before the pulse. Readings are relative pressure, and the open band absorbs outgoing
+      waves.
     - Two speakers in open air (`grid-sound-two-speakers`): two steady 686 Hz drives start in phase in
       homogeneous 2D air, 0.5 m apart. The microphone starts equally far from both. Reverse Right speaker's
       Amplitude real in Objects and restart to see the center line go quiet while pressure remains away from

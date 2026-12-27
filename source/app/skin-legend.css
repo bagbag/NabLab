@@ -75,6 +75,10 @@
   background: linear-gradient(to right, #fff7bf, #ffb333, #f2454d, #9e40cc, #4080ff);
 }
 
+.main-explorer .skin-legend[data-shown='wind'] i {
+  background: linear-gradient(to right, #0a1130, #14407f, #2a7f8a, #a39c62, #d98742);
+}
+
 .main-explorer .skin-legend:is([data-shown='pressure'], [data-shown='tension']) i {
   background: linear-gradient(to right, #89f3ff, #2774ed, #191f2f, #bd3c2c, #ff9b35, #ffeec4);
 }

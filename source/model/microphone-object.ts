@@ -21,6 +21,10 @@ const reach: Partial<
   'city-block': (_, grid) => ({ low: cityFloor(grid) }),
   'storm-valley': (root, _, x) => ({ low: valleyFloor(root, x) }),
   'growth-scene': () => ({ low: stormFloor }),
+  'open-space': (_, { frame, grid }) => {
+    const half = (grid.extent.height * frame.size) / 2 - edge;
+    return { high: frame.y - half, low: frame.y + half };
+  },
   'blast-field': () => ({ low: blastGround }),
   'boom-field': () => ({ high: boomGround - boomListens.highest, low: boomGround - boomListens.height }),
 };
@@ -32,8 +36,16 @@ const edge = 0.02;
 export function microphoneMove(root: FieldGroupDefinition, id: string, move: ViewPoint): ViewPoint {
   const node = microphoneOf(root),
     grid = root.children.find(({ appearance }) => appearance && reach[appearance]);
-  if (node?.id !== id || grid?.kind !== 'grid') {
+  if (node?.id !== id) {
     return move;
+  }
+  // Without a grid it stays in the unit field.
+  if (grid?.kind !== 'grid') {
+    const within = (at: number) => Math.max(edge, Math.min(1 - edge, at));
+    return {
+      x: within(node.frame.x + move.x) - node.frame.x,
+      y: within(node.frame.y + move.y) - node.frame.y,
+    };
   }
   const { x, y } = node.frame,
     aside = (grid.grid.extent.width * grid.frame.size) / 2 - edge,

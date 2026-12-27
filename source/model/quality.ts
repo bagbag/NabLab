@@ -147,6 +147,7 @@ export const qualityTable: Readonly<{
     plastic: { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },
     'heat-pump': { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },
     towers: { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },
+    tree: { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },
     sand: { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },
     rain: { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },
     air: { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },

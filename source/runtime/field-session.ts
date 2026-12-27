@@ -104,7 +104,7 @@ import type { LoopProbe } from '../model/loop-probe';
 import { prepareLoopProbe, type LoopProbePlan } from '../model/loop-probe-plan';
 import { brakeTrack } from '../model/magnet-scenes';
 import { beforePicture, cottage, houseRoom, placeInCity } from '../model/microphone';
-import { microphonePlaced } from '../model/microphone-object';
+import { microphoneOf, microphonePlaced } from '../model/microphone-object';
 import { quakeGround, townForces, townNeighbour, townSurface, type TownFelt } from '../model/quake-ground';
 import { createShaking, createTownListener, rumbleSounds } from '../model/quake-sound';
 import { kindOf, typeOf } from '../model/quantity';
@@ -254,6 +254,7 @@ import { createTapEar } from './tap-ear';
 import { createThermometers } from './thermometers';
 import { createToneEar } from './tone-ear';
 import type { TowersReading } from './towers-grid';
+import type { TreeReading } from './tree-grid';
 import { createWaterEar } from './water-ear';
 import {
   configureOutput,
@@ -602,6 +603,8 @@ export type FieldSubmittedView = Readonly<{
   heatPump?: PumpState;
   /** How the shown towers fare. */
   towers?: TowersReading;
+  /** What the wind does to the shown tree. */
+  tree?: TreeReading;
   /** Where the load of the shown sand goes. */
   sand?: SandReading;
   /** How hard the shown plastic is pulled. */
@@ -2769,6 +2772,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         'bridge',
         'cooling-circuit',
         'towers',
+        'tree',
         'sand',
         'glass-pane',
         'stressed-plastic',
@@ -2795,6 +2799,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         byPressure: view.look.frame?.skinView === 'pressure',
       },
       towers = block?.towers && { ...block.towers, ...blockAxes! },
+      tree = block?.tree && { ...block.tree, ...blockAxes!, shown: view.look.frame?.skinView },
       rain = block?.rain && {
         ...block.rain,
         frame: spatialWorldFrames(current.document.root, drawnSpatialState(current.state)).get(
@@ -3010,6 +3015,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       ...(building && { building }),
       ...(heatPump && { heatPump }),
       ...(towers && { towers }),
+      ...(tree && { tree }),
       ...(sand && { sand }),
       ...(rain && { rain }),
       ...(filings && { filings }),
@@ -4014,7 +4020,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           heatPump = plan.request.heatPump && grid && grids.get(grid.id)?.heatPump,
           towers = plan.request.towers && grid && grids.get(grid.id)?.towers,
           sand = plan.request.sand && grid && grids.get(grid.id)?.sand,
-          { building, plastic } = plan.request;
+          { building, plastic, tree } = plan.request;
         const heat =
           presenting &&
           grid?.kind === 'grid' &&
@@ -4143,7 +4149,10 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         const toned =
             !wind &&
             presenting &&
-            current.document.callouts &&
+            // A microphone over waves or a source; other scenes with one hear it in their own way.
+            (current.document.callouts ||
+              (microphoneOf(current.document.root) &&
+                (grid?.kind !== 'grid' || grid.grid.solver === 'wave'))) &&
             (await (toneEar ??= createToneEar(context!))(
               current,
               gridOutputs?.gpu,
@@ -4243,6 +4252,10 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               ...(towers && {
                 towers: towers.reading,
                 hearing: { now: grids.get(grid!.id)!.since, sounds: towers.sounds },
+              }),
+              ...(tree && {
+                tree: tree.reading,
+                hearing: { now: grids.get(grid!.id)!.since, ...tree.hearing },
               }),
               ...(sand && { sand: sand.reading }),
               ...(plastic && { plastic: plastic.reading }),

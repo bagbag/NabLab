@@ -10,7 +10,16 @@ import {
   wheel,
 } from '../model/compressor-rooms';
 import { compressorKinds, heatPumpMachine } from '../model/heat-pump';
-import { atValve, coilsOf, cupAt, cutaway, heatColours, pressureColours } from '../model/heat-pump-scene';
+import {
+  atValve,
+  coilsOf,
+  cupAt,
+  cutaway,
+  heatColours,
+  heatTank,
+  pressureColours,
+  stageOf,
+} from '../model/heat-pump-scene';
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import { poolSize } from './coil-pool';
 import type { GasPicture } from './compressor-gas';
@@ -31,8 +40,11 @@ export type FieldHeatPump = HeatPumpPicture &
     byPressure: boolean;
   }>;
 
-const { coil, valve, compressor, fourWay, pipe, upper, lower, casing, water, fans, heat, separator } =
+const { coil, valve, compressor, fourWay, pipe, upper, lower, casing, water, fans, heat, separator, tank } =
     cutaway,
+  /** Units down to the middle of the tank's upper openings, and up to that of its lower ones (fields/heat-tank.wgsl). */
+  opening =
+    ((heatTank.openings.from + heatTank.openings.high / 2) * (tank.right - tank.left)) / heatTank.cells[0],
   { cells } = heatPumpMachine,
   /** Pieces of air on their way through each side. */
   airs = 420,
@@ -115,6 +127,18 @@ const constants = [
   `const LEAVES = ${wheel.outlet};`,
   `const PIPE = ${vector(pipe.high, pipe.low, pipe.corner, pipe.bent)};`,
   `const PLACES = ${gasPlaces.all}u;`,
+  `const TANK = ${vector(tank.left, tank.right, tank.top, tank.bottom)};`,
+  `const TANK_OPENS = ${heatTank.openings.high / 2}.0;`,
+  `const TANK_WALL = ${tank.wall}.0;`,
+  `const TANK_CELLS = vec2i(${heatTank.cells.join(', ')});`,
+  `const TANK_HIGH = ${(tank.top + opening).toFixed(1)};`,
+  `const TANK_LOW = ${(tank.bottom - opening).toFixed(1)};`,
+  `const TANK_RISER = ${tank.riser}.0;`,
+  `const TANK_OVER = ${tank.over}.0;`,
+  `const TANK_DOWN = ${tank.down}.0;`,
+  `const TANK_SLOTS = ${tank.left + tank.slots}.0;`,
+  `const TANK_COLD = ${heatTank.cold}.0;`,
+  `const TAP = ${vector(tank.tap.x, tank.tap.y, tank.tap.basin)};`,
   colours('HEAT', heatColours),
   // By its logarithm.
   colours(
@@ -122,7 +146,7 @@ const constants = [
     pressureColours.map(([bar, ...rgb]) => [Math.log(bar), ...rgb] as const),
   ),
 ].join('\n');
-const headFloats = 48,
+const headFloats = 52,
   pipedAt = headFloats + 16 * cells;
 
 /** Built on first use. */
@@ -137,6 +161,8 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
         { binding: 2, visibility: 3, buffer: { type: 'read-only-storage' } },
         { binding: 3, visibility: 3, buffer: { type: 'read-only-storage' } },
         { binding: 4, visibility: 2, buffer: { type: 'read-only-storage' } },
+        { binding: 5, visibility: 2, buffer: { type: 'read-only-storage' } },
+        { binding: 6, visibility: 2, buffer: { type: 'read-only-storage' } },
       ],
     }),
     blend = { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } as const,
@@ -157,6 +183,7 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
     fins,
     air,
     stream,
+    vessel,
     water,
     tubes,
     coils,
@@ -175,6 +202,7 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
     pipeline('coil', 'fin'),
     pipeline('air'),
     pipeline('heat'),
+    pipeline('tank'),
     pipeline('water'),
     pipeline('pipe'),
     pipeline('coil'),
@@ -192,31 +220,51 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
     params = gpu.createBuffer({ size: words.byteLength, usage: 0x40 | 0x08 }),
     grains = gpu.createBuffer({ size: 4 * grainFloats * mostGrains, usage: 0x80 | 0x08 }),
     levels = gpu.createBuffer({ size: 4 * 2 * levelColumns, usage: 0x80 | 0x08 }),
-    grouped = (from: GPUBuffer, { gas: { room }, pool }: FieldHeatPump) =>
+    /** In the tank's place where there is none. */
+    empty = gpu.createBuffer({ size: 4, usage: 0x80 }),
+    grouped = (from: GPUBuffer, { gas: { room }, pool, tank }: FieldHeatPump) =>
       gpu.createBindGroup({
         layout,
         entries: [
           ...[params, from, levels, room].map((buffer) => ({ buffer })),
           { buffer: pool.buffer, offset: pool.offset },
+          { buffer: tank?.water ?? empty },
+          { buffer: tank?.told ?? empty },
         ].map((resource, binding) => ({ binding, resource })),
       });
   let count = 0,
     wet = false,
+    tanked = false,
     /** With the coils' grains, and with those of the gas in the compressor. */
-    drawn: Readonly<{ gas: GasPicture; own: GPUBindGroup; pressed: GPUBindGroup }> | undefined;
+    drawn:
+      | Readonly<{
+          gas: GasPicture;
+          tank: FieldHeatPump['tank'];
+          own: GPUBindGroup;
+          pressed: GPUBindGroup;
+        }>
+      | undefined;
   shared.assertAlive();
   return {
     /** Writes what `draw` reads. */
     prepare(pump: FieldHeatPump, view: ViewTransform) {
       const { state, flow, gas: pressed, nodes, column, row, origin, byPressure } = pump;
-      if (drawn?.gas !== pressed) {
-        drawn = { gas: pressed, own: grouped(grains, pump), pressed: grouped(pressed.grains, pump) };
+      if (drawn?.gas !== pressed || drawn.tank !== pump.tank) {
+        drawn = {
+          gas: pressed,
+          tank: pump.tank,
+          own: grouped(grains, pump),
+          pressed: grouped(pressed.grains, pump),
+        };
       }
       const { width, height, cssWidth } = view.raster,
         dense = width / cssWidth,
         scale = dense * view.pixelsPerWorld,
-        perUnit = nodes[0] / cutaway.width,
+        stage = stageOf(state.indoors),
+        perUnit = nodes[0] / stage.width,
         start = viewWorldToCss(view, origin),
+        // Nodes from the grid's corner to the middle of the machine's own plane.
+        [left, up] = [-stage.x * perUnit - 0.5, -stage.y * perUnit - 0.5],
         { heating, discharge, valveFlow, liquidDrawn, heatIn, heatOut, power, electric } = state.reading,
         // The little that comes through the separator's hole has boiled before it is seen in the compressor.
         { hole } = heatPumpMachine.separator,
@@ -236,8 +284,8 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
         scale * perUnit * column.y,
         scale * perUnit * row.x,
         scale * perUnit * row.y,
-        dense * start.x - 0.5 * scale * (column.x + row.x),
-        dense * start.y - 0.5 * scale * (column.y + row.y),
+        dense * start.x + scale * (left * column.x + up * row.x),
+        dense * start.y + scale * (left * column.y + up * row.y),
         width,
         height,
         turn,
@@ -276,9 +324,15 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
         level,
         filled({ density: spilled ? state.reading.suctionDensity : 0 }, state.reading.evaporator),
         stir,
+        0,
+        +!!state.tank,
+        +!!state.tank?.open,
+        200 * (state.tank?.poured ?? 0),
+        0,
       ]);
       words.set(flow.piped, pipedAt);
       wet = state.indoors !== 'air';
+      tanked = !!state.tank;
       [above, below].forEach((side, k) => {
         let sum = 0;
         // From the left end, where the last cell lies.
@@ -309,6 +363,7 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
         [fins, 4, 2],
         [air, 4, wet ? airs : 2 * airs],
         [stream, 4, 3],
+        [vessel, 4, tanked ? 2 : 0],
         [water, 4, wet ? 2 : 0],
         [tubes, 4, 2],
         [coils, 4, 2],
@@ -337,6 +392,7 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
       params.destroy();
       grains.destroy();
       levels.destroy();
+      empty.destroy();
     },
   };
 }

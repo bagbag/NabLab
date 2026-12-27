@@ -59,6 +59,7 @@ export const gridSolvers = [
   'plastic',
   'building',
   'rain',
+  'tree',
 ] as const;
 export type GridSolver = (typeof gridSolvers)[number];
 export const gridEdges = ['open', 'reflect', 'wrap', 'open-air'] as const;
@@ -1568,12 +1569,12 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       { key: 'filling', label: 'Propane (kg)', min: 0.1, max: 0.7, initial: 0.36, step: 0.01 },
       // Whether it is asked to cool the house (1): then the four-way valve turns the propane round.
       { key: 'cools', label: 'Cools the house', min: 0, max: 1, initial: 0, integer: true, step: 1 },
-      // What it heats or cools, in the order of `indoorKinds` (model/heat-pump-scene.ts): two kinds of water, or air.
+      // What it heats or cools, in the order of `indoorKinds` (model/heat-pump-scene.ts): two kinds of water, air, or a tank.
       {
         key: 'indoors',
-        label: 'Indoors (floor, radiator, air)',
+        label: 'Indoors (floor, radiator, air, tank)',
         min: 0,
-        max: 2,
+        max: 3,
         initial: 0,
         integer: true,
         step: 1,
@@ -1588,6 +1589,8 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       { key: 'pump', label: 'Pump sets itself', min: 0, max: 1, initial: 1, integer: true, step: 1 },
       // °C of the air at the upper coil, where that heats or cools air.
       { key: 'room', label: 'Room air', min: 15, max: 60, initial: 22 },
+      // Whether the tank's tap is open.
+      { key: 'tap', label: 'Tap open', min: 0, max: 1, initial: 0, integer: true, step: 1 },
     ],
     roles: [],
     outputs: [{ selection: { output: 'value' }, label: 'Temperature (°C)', units: 'dimensionless' }],
@@ -1637,6 +1640,31 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     roles: [],
     outputs: [
       { selection: { output: 'value' }, label: 'Bend of a storey (% of its height)', units: 'dimensionless' },
+    ],
+    edges: ['open'],
+  },
+  tree: {
+    label: 'Tree in the wind',
+    // The step is fixed (model/tree.ts): the time step does not apply.
+    timeStep: { key: 'timeStep', label: 'Time step', min: 1, max: 1, initial: 1 },
+    params: [
+      // The mean 10 m up, and how far the gusts stray from it (their standard deviation over the mean).
+      { key: 'wind', label: 'Wind (km/h)', min: 10, max: 180, initial: 90 },
+      { key: 'gusts', label: 'Gusts (%)', min: 0, max: 40, initial: 18 },
+      // `groundKinds` in model/tree.ts.
+      {
+        key: 'ground',
+        label: 'Ground (firm, deep roots, wet, shallow)',
+        min: 0,
+        max: 3,
+        initial: 0,
+        integer: true,
+        step: 1,
+      },
+    ],
+    roles: [],
+    outputs: [
+      { selection: { output: 'value' }, label: 'Load of the wood (1 breaks)', units: 'dimensionless' },
     ],
     edges: ['open'],
   },

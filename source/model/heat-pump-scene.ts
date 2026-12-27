@@ -20,9 +20,28 @@ import {
 import { scalarObjectDefaults } from './scalar-document';
 import type { ScenePlay } from './scene-play';
 
-/** What the machine heats or cools indoors: water for the floor or for radiators, which cool as fan coils, or the room's air. */
-export const indoorKinds = ['floor', 'radiator', 'air'] as const;
+/** What the machine heats or cools indoors: water for the floor or for radiators, which cool as fan coils, the room's air, or while it heats the water of a tank. */
+export const indoorKinds = ['floor', 'radiator', 'air', 'tank'] as const;
 export type Indoors = (typeof indoorKinds)[number];
+/**
+ * The buffer tank beside the machine, a slice of water of 0.48 by 1.28 m (runtime/heat-tank.ts). The machine draws from its
+ * bottom, and its pump finds the flow that warms the water by `lift` kelvin on each way round.
+ */
+export const heatTank = {
+  litres: 100,
+  /** Of the slice, in cells of 5 mm. */
+  cells: [96, 256],
+  cell: 0.005,
+  /** Openings in its walls are so many cells high, and so many from the roof and the floor. */
+  openings: { high: 16, from: 2 },
+  /** °C of all of it as it is filled, and of what comes in while the tap draws so many litres a minute. */
+  start: 15,
+  cold: 10,
+  draws: 20,
+  lift: 8,
+  /** Its time runs so many times faster than the machine's. */
+  faster: 20,
+} as const;
 /** The card's settings that only one of the two ways has. */
 const whenHeating = { role: '@grid.params.cools', value: 0 } as const,
   whenCooling = { role: '@grid.params.cools', value: 1 } as const;
@@ -33,7 +52,7 @@ export const heatPumpSceneCatalogue = [
     name: 'How a heat pump works',
     group: 'Machines',
     description:
-      'Heat never goes from cold to warm by itself. A heat pump carries it there with propane, whose boiling point follows its pressure: at low pressure the cold air outside boils it, at high pressure the water for the house turns it liquid again. In summer it runs the other way round, as an air conditioner or a fridge does: a four-way valve over the compressor swaps the two pipes to the heat exchangers, so the water boils the propane and the hot air outside turns it liquid, while the compressor turns as before. The pressure of the squeezed gas pushes the valve’s slider, which a real machine does in a tenth of a second. Liquid that then comes back with the gas stays in the separator before the compressor, which could not squeeze it. Only gas is drawn off at its top, and a small hole in the bent pipe brings a little liquid and the oil back. With too much propane it gets full, and liquid spills over: a compressor that cannot squeeze it stops until a heater has boiled it off. All of it is calculated, for a machine of the size of a small house’s: the propane goes round as thousands of parcels of 0.05 g, which boil and turn liquid where heat passes. A valve in good order leaves the gas a few degrees above its boiling point, and the right filling leaves the liquid a few degrees below it: superheated and subcooled. Filling or emptying the machine takes about ten seconds here, a real one takes minutes. The metal is coloured by its own temperature: the compressor warms up in half a minute, as its metal holds a tenth of a real one’s heat. One channel of each heat exchanger is drawn, and much larger than it is: real ones are stacks of thin plates and long thin pipes. The liquid is drawn higher, in the cold coil up to 3.5 times its volume and pulled along at the calculated pace, the compressor with its pipes at least 80 times slower, and the marked parcel takes its time around it. The best possible COP is that of a perfect machine between the outside air and the water that leaves. The model agrees with real machines from −7 to 35 °C outside and with water up to 55 °C; beyond that it is a guess. Frost is left out: below about 5 °C outside a real one ices up and has to thaw itself now and then.',
+      'Heat never goes from cold to warm by itself. A heat pump carries it there with propane, whose boiling point follows its pressure: at low pressure the cold air outside boils it, at high pressure the water for the house turns it liquid again. In summer it runs the other way round, as an air conditioner or a fridge does: a four-way valve over the compressor swaps the two pipes to the heat exchangers, so the water boils the propane and the hot air outside turns it liquid, while the compressor turns as before. The pressure of the squeezed gas pushes the valve’s slider, which a real machine does in a tenth of a second. Liquid that then comes back with the gas stays in the separator before the compressor, which could not squeeze it. Only gas is drawn off at its top, and a small hole in the bent pipe brings a little liquid and the oil back. With too much propane it gets full, and liquid spills over: a compressor that cannot squeeze it stops until a heater has boiled it off. All of it is calculated, for a machine of the size of a small house’s: the propane goes round as thousands of parcels of 0.05 g, which boil and turn liquid where heat passes. A valve in good order leaves the gas a few degrees above its boiling point, and the right filling leaves the liquid a few degrees below it: superheated and subcooled. Filling or emptying the machine takes about ten seconds here, a real one takes minutes. The metal is coloured by its own temperature: the compressor warms up in half a minute, as its metal holds a tenth of a real one’s heat. One channel of each heat exchanger is drawn, and much larger than it is: real ones are stacks of thin plates and long thin pipes. The liquid is drawn higher, in the cold coil up to 3.5 times its volume and pulled along at the calculated pace, the compressor with its pipes at least 80 times slower, and the marked parcel takes its time around it. The best possible COP is that of a perfect machine between the outside air and the water that leaves. The model agrees with real machines from −7 to 35 °C outside and with water up to 55 °C; beyond that it is a guess. The tank holds 100 litres of water, of which a slice is calculated. Its time runs 20 times faster than the machine’s. The machine draws from its bottom and its pump warms the water by 8 degrees on each way round, which a slotted pipe lets out where the tank is as warm as that. Warm water is lighter and stays on top, so the bottom stays cold for long and the machine’s work easy. Frost is left out: below about 5 °C outside a real one ices up and has to thaw itself now and then.',
     tryThis: 'Switch to cooling and watch the valve over the compressor.',
     play: {
       choices: [
@@ -84,6 +103,12 @@ export const heatPumpSceneCatalogue = [
               tryThis: 'Hotter water, less heat for the same electricity.',
             },
             { label: 'Air', value: 2, tryThis: 'Make the room warmer, or the outside colder.' },
+            {
+              label: 'Tank',
+              value: 3,
+              sets: { '@grid.params.pump': 1, '@grid.params.tap': 0 } as Readonly<Record<string, number>>,
+              tryThis: 'Watch the warm water gather on top, then open the tap.',
+            },
           ],
         },
         {
@@ -115,6 +140,13 @@ export const heatPumpSceneCatalogue = [
             { label: 'Right', value: 0.36 },
             { label: 'Too much', value: 0.7 },
           ],
+        },
+      ],
+      switches: [
+        {
+          label: 'Tap open',
+          role: '@grid.params.tap',
+          when: { role: '@grid.params.indoors', value: indoorKinds.indexOf('tank') },
         },
       ],
       sliders: [
@@ -218,7 +250,32 @@ export const cutaway = {
   pipe: { high: 18, low: 24, bent: 16, corner: 46 },
   /** Where the heat goes up into the compressor and out of it, and how wide a kW of it is. */
   heat: { x: 1470, corner: 74, wide: 11 },
+  /**
+   * The tank beside it, by its inside, and its wall. The machine's water goes up at `riser`, over the casing's roof at `over`
+   * and in at `down`; the warm water comes back through a slotted pipe, `slots` out from the wall. On the other side a pipe
+   * goes from its top to the tap, whose water falls into a basin, and one brings cold water in below.
+   */
+  tank: {
+    left: 2028,
+    right: 2308,
+    top: 153,
+    bottom: 900,
+    wall: 14,
+    riser: 1985,
+    over: -34,
+    down: 290,
+    slots: 14,
+    tap: { x: 2362, y: 505, basin: 700 },
+  },
 } as const;
+/** What part of the machine's plane the picture shows: with the tank there is more beside it, so all is drawn smaller. */
+export function stageOf(indoors: Indoors) {
+  const { width, height } = cutaway,
+    wide = 2532;
+  return indoors === 'tank'
+    ? { x: -62, y: -168, width: wide, height: (wide * height) / width }
+    : { x: 0, y: 0, width, height };
+}
 
 /** The middle of the four-way valve's cup, for where its slider stands: 0 over the lower coil's pipe, 1 over the upper one's. */
 export const cupAt = (slider: number) => {
@@ -234,11 +291,19 @@ export const pumpRange = [3, 40] as const;
 type CircuitParams = Readonly<Record<string, number>>;
 /** The scene's machine with the pump of the house's water. */
 export type Circuit = { pump: HeatPump; litres: number };
-const kindOf = (params: CircuitParams) => indoorKinds[params.indoors];
+/** A tank is for warm water only: where the machine cools it has a floor's water. */
+export const indoorsOf = ({ indoors, cools }: CircuitParams): Indoors =>
+  cools && indoorKinds[indoors] === 'tank' ? 'floor' : indoorKinds[indoors];
+/** With a tank the water comes in as warm as at its bottom. */
+export const fromTank = (params: CircuitParams, bottom: number): CircuitParams => ({
+  ...params,
+  waterIn: bottom,
+  waterOut: bottom + heatTank.lift,
+});
 export const circuitInputs = (params: CircuitParams, litres: number): HeatPumpInputs => ({
   outdoor: { temperature: params.outside, flow: 1, medium: 'air' },
   indoor:
-    kindOf(params) === 'air'
+    indoorsOf(params) === 'air'
       ? { temperature: params.room, flow: 1, medium: 'air' }
       : { temperature: params.waterIn, flow: litre * litres, medium: 'water' },
   heating: !params.cools,
@@ -255,7 +320,7 @@ export function runCircuit(circuit: Circuit, params: CircuitParams, seconds: num
   for (let step = 0; step < steps; step++) {
     const inputs = circuitInputs(params, circuit.litres);
     stepHeatPump(circuit.pump, inputs, dt);
-    if (kindOf(params) !== 'air') {
+    if (indoorsOf(params) !== 'air') {
       // By itself it moves the water that carries the heat between the two temperatures, a step at a time. While it heats,
       // that is what comes in: going by what goes out it would come too late, and slow water hold up a machine that
       // starts again.
@@ -269,7 +334,7 @@ export function runCircuit(circuit: Circuit, params: CircuitParams, seconds: num
 }
 /** The machine as it stands after minutes with these settings. */
 export function settledCircuit(params: CircuitParams): Circuit {
-  const inside = kindOf(params) === 'air' ? params.room : params.waterIn,
+  const inside = indoorsOf(params) === 'air' ? params.room : params.waterIn,
     pump = restingHeatPump(
       params.outside,
       inside,
@@ -350,7 +415,7 @@ export const pumpParts = ['valve', 'evaporator', 'compressor', 'condenser'] as c
 /** The four parts in the order a drop passes them, from the valve on. */
 export type PumpPart = (typeof pumpParts)[number];
 /** What can be pointed at, and have a number and a sentence of its own. */
-export type PumpPlace = PumpPart | 'separator' | 'pump';
+export type PumpPlace = PumpPart | 'separator' | 'pump' | 'tank';
 export type PumpMistake =
   | 'locked'
   | 'liquid'
@@ -378,6 +443,8 @@ export type PumpState = Readonly<{
   propane: number;
   filling: number;
   indoors: Indoors;
+  /** °C of the tank's water by row, from the top down, and of what the tap draws or would, whether that is open, and the litres that it has drawn. */
+  tank: Readonly<{ rows: ArrayLike<number>; warmest: number; open: boolean; poured: number }> | undefined;
   /** Whether it is asked to cool the house; which way it runs is `heating` of the reading. */
   cools: boolean;
   /** °C of the air outside, and of the water or the air that comes in from the house. */
@@ -451,7 +518,7 @@ export function pumpMistake(
     slowed = pump.speed < params.speed - 2,
     // How much further than asked the water is warmed or cooled.
     amiss =
-      params.pump && kindOf(params) !== 'air'
+      params.pump && indoorsOf(params) !== 'air'
         ? (reading.leaving.indoor - params.waterOut) * (params.cools ? -1 : 1)
         : 0;
   return past('liquid', reading.liquidDrawn, 0.1, 0.075)
@@ -550,6 +617,10 @@ export function partSentence(part: PumpPlace, state: PumpState): string {
         : 'Liquid that comes with the gas would stay here: the compressor cannot squeeze it.';
     case 'pump':
       return 'More water changes its temperature less, less water more: the heat is nearly the same.';
+    case 'tank':
+      return state.tank?.open
+        ? 'The tap takes the warmest water from the top, and cold water comes in below.'
+        : 'Warm water is lighter and stays on top: the machine draws the coldest from the bottom.';
   }
 }
 
@@ -604,7 +675,16 @@ export function pumpPlates(state: PumpState): readonly PumpPlate[] {
           ),
         ]
       : [
-          plate(aboveIs, degrees(inside), 'water in', 'left', left, 104, 150, water.y),
+          plate(
+            aboveIs,
+            degrees(inside),
+            'water in',
+            'left',
+            left,
+            104,
+            indoors === 'tank' ? cutaway.tank.down : 150,
+            indoors === 'tank' ? 22 : water.y,
+          ),
           plate(
             'pump',
             `${litres.toFixed(1)} l/min`,
@@ -701,6 +781,8 @@ export function pumpBalance(reading: HeatPumpReading) {
     electric: electric > 0 ? exact(drive + exact(heatPumpMachine.extras)) : 0,
     settled,
     efficiency,
+    /** The same with what the metal keeps counted in: a tank's water never stands still, and so it does not jump. */
+    lasting: electric > 0 ? (heatIn + power) / electric : 0,
     /** Of a perfect machine between the air outside and what goes back into the house. */
     best: (outside: number) => {
       const climb = (leaving.indoor - outside) * (heating ? 1 : -1);

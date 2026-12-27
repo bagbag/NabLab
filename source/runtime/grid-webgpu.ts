@@ -70,6 +70,7 @@ import { twoLiquidsSolver } from './grid-solvers/two-liquids';
 import { vesselSolver } from './grid-solvers/vessel';
 import { waveSolver } from './grid-solvers/wave';
 import { createHeatPumpAdapter, type HeatPumpPicture } from './heat-pump-grid';
+import { tankKernelsOf } from './heat-tank';
 import { magnetTableBytes } from './magnet-table';
 import { createPipelineCache, programCacheLimit, type PipelineCache } from './pipeline-cache';
 import { createPlasticAdapter, plasticKernelsOf, type PlasticPicture } from './plastic-grid';
@@ -78,6 +79,8 @@ import { createRainAdapter, rainKernelsOf, type RainPicture, type Shower } from 
 import { createSandAdapter, sandKernelsOf, type SandPicture } from './sand-grid';
 import { withStorm, type StormPicture } from './storm-grid';
 import { createTowersAdapter, type TowersPicture } from './towers-grid';
+import { treeKernelsOf } from './tree-air';
+import { createTreeAdapter, type TreePicture } from './tree-grid';
 import type { WebGpuContext } from './webgpu-context';
 
 /** What the GPU needs of a solver; the document meaning is its row in `model/grid-field.ts`. */
@@ -279,11 +282,11 @@ export type CrankState = Readonly<{
 /**
  * Every row but those with an adapter of their own (runtime/city-grid.ts, bridge-grid.ts, heat-pump-grid.ts,
  * towers-grid.ts, sand-grid.ts,
- * glass-grid.ts, plastic-grid.ts, building-grid.ts, rain-grid.ts).
+ * glass-grid.ts, plastic-grid.ts, building-grid.ts, rain-grid.ts, tree-grid.ts).
  */
 type NodeSolver = Exclude<
   GridSolver,
-  'city' | 'bridge' | 'heat-pump' | 'towers' | 'sand' | 'glass' | 'plastic' | 'building' | 'rain'
+  'city' | 'bridge' | 'heat-pump' | 'towers' | 'sand' | 'glass' | 'plastic' | 'building' | 'rain' | 'tree'
 >;
 function solverOf(solver: NodeSolver): GridSolverRecord {
   switch (solver) {
@@ -488,6 +491,8 @@ export type GridAdapter = {
   readonly heatPump?: HeatPumpPicture;
   /** What draws the shaken towers, and how they fare. */
   readonly towers?: TowersPicture;
+  /** What draws a tree in the wind, and what gave way. */
+  readonly tree?: TreePicture;
   /** What draws sand, and where its load goes. */
   readonly sand?: SandPicture;
   /** What draws a land under rain, and the map its radar makes. */
@@ -848,7 +853,8 @@ export function checkGridLimits(
     kind === 'glass' ||
     kind === 'plastic' ||
     kind === 'building' ||
-    kind === 'rain'
+    kind === 'rain' ||
+    kind === 'tree'
   ) {
     return;
   }
@@ -1240,7 +1246,7 @@ export function gridSolverReady(context: WebGpuContext, solver: GridSolver): boo
     (solver === 'city'
       ? cityKernelsOf(context).ready
       : solver === 'heat-pump'
-        ? gasKernelsOf(context).ready && poolKernelsOf(context).ready
+        ? gasKernelsOf(context).ready && poolKernelsOf(context).ready && tankKernelsOf(context).ready
         : solver === 'sand'
           ? sandKernelsOf(context).ready
           : solver === 'glass'
@@ -1251,7 +1257,9 @@ export function gridSolverReady(context: WebGpuContext, solver: GridSolver): boo
                 ? buildingKernelsOf(context).ready
                 : solver === 'rain'
                   ? rainKernelsOf(context).ready
-                  : solverSetsOf(context).ready(solver))
+                  : solver === 'tree'
+                    ? treeKernelsOf(context).ready
+                    : solverSetsOf(context).ready(solver))
   );
 }
 /** Compiles a solver's pipelines ahead of the update that creates the first grid of it; rejects if the driver refuses one. */
@@ -1262,7 +1270,11 @@ export async function compileGridSolver(context: WebGpuContext, solver: GridSolv
   await (solver === 'city'
     ? cityKernelsOf(context).kernels
     : solver === 'heat-pump'
-      ? Promise.all([gasKernelsOf(context).kernels, poolKernelsOf(context).kernels])
+      ? Promise.all([
+          gasKernelsOf(context).kernels,
+          poolKernelsOf(context).kernels,
+          tankKernelsOf(context).kernels,
+        ])
       : solver === 'sand'
         ? sandKernelsOf(context).kernels
         : solver === 'glass'
@@ -1273,7 +1285,9 @@ export async function compileGridSolver(context: WebGpuContext, solver: GridSolv
               ? buildingKernelsOf(context).kernels
               : solver === 'rain'
                 ? rainKernelsOf(context).kernels
-                : solverSetsOf(context).get(solver));
+                : solver === 'tree'
+                  ? treeKernelsOf(context).kernels
+                  : solverSetsOf(context).get(solver));
 }
 
 /**
@@ -1309,6 +1323,9 @@ export async function createGridAdapter(
   }
   if (node.grid.solver === 'towers') {
     return createTowersAdapter(context, node);
+  }
+  if (node.grid.solver === 'tree') {
+    return createTreeAdapter(context, node);
   }
   if (node.grid.solver === 'rain') {
     return createRainAdapter(context, node);

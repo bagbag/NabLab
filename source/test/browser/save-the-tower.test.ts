@@ -36,6 +36,9 @@ test('the towers stand still until Shake, which brings down the plain one, and s
   await expect.poll(() => states()[0], { timeout: 60_000 }).toBe('down');
   expect(states()[1]).toBe('whole');
   expect(states()[2]).not.toBe('down');
+  await card.getByRole('button', { name: 'Stop', exact: true }).click();
+  const tip = () => document.querySelector('.tower-tip')?.getBoundingClientRect().left ?? 0;
+  await expect.poll(tip).toBeGreaterThan(tower('plain').getBoundingClientRect().right);
   await page.getByRole('button', { name: 'Replay', exact: true }).click();
   await expect.poll(states).toEqual(['whole', 'whole', 'whole']);
   expect(sway('plain')).toBe(0);

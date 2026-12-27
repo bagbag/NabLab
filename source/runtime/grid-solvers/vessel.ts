@@ -96,7 +96,7 @@ export function followCrank(state: CrankState, { params }: GridDefinition, secon
 export const turnAndBack = (state: CrankState): CrankState => ({ ...state, alone: 0 });
 
 export const vesselSolver: GridSolverRecord = {
-  wgsl: `const LBM_VESSEL = true;\nconst LBM_AIR = false;\n${gridParticlesWgsl}\n${lbmWgsl}\n${vesselWgsl}`,
+  wgsl: `const LBM_VESSEL = true;\nconst LBM_AIR = false;\nconst LBM_CROWN = false;\n${gridParticlesWgsl}\n${lbmWgsl}\n${vesselWgsl}`,
   components: 9,
   // The flow the dye reads, now and an advance before.
   planes: 4,

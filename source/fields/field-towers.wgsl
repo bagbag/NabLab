@@ -9,7 +9,7 @@ struct View {
 }
 struct Storey {
   low: vec4f, high: vec4f, // the floor under and over it: x, y, lean; then the worst bend, 1 where it gives way, and how far it came down
-  own: vec4f, // tower, storey from 0, how much wider the heap under and over it is
+  own: vec4f, // tower, storey from 0, how high the tower's heap lies on the ground
 }
 struct Crash { at: vec2f, age: f32, seed: f32, size: f32, dust: f32, pad: vec2f, }
 struct Eddy { x: f32, side: f32, age: f32, top: f32, }
@@ -252,7 +252,7 @@ const HIGH = 4.0;
   let bend = v * v * (3.0 - 2.0 * v);
   let lean = mix(s.low.z, s.high.z, v);
   let mid = vec2f(mix(s.low.x, s.high.x, bend), mix(s.low.y, s.high.y, v));
-  let half = HALF * (1.0 + down * (0.12 * sin(3.1416 * v) + mix(s.own.z, s.own.w, v)));
+  let half = HALF * (1.0 + 0.12 * down * sin(3.1416 * v));
   // A little past the walls, whose edges then fade over a pixel.
   let past = u * (1.0 + 1.5 * pixel() / half);
   let world = mid + past * half * vec2f(cos(lean), -sin(lean));
@@ -442,6 +442,64 @@ fn splits(p: vec2f, seed: f32) -> f32 {
   let seam = abs(fract(r.y / 0.44 + 0.5) - 0.5) * 0.44;
   c = over(c, brass * mix(0.62, 1.0, smoothstep(0.0, 0.05, seam)) * (0.9 + 0.12 * smoothstep(-half.y, half.y, r.y)), inside(drum));
   return vec4f(light_of(c.rgb) * c.a, c.a);
+}
+
+struct Heap { @builtin(position) at: vec4f, @location(0) p: vec2f, @location(1) @interpolate(flat) own: vec2f, } // own: tower, height
+@vertex fn heap_vertex(@builtin(vertex_index) k: u32, @builtin(instance_index) i: u32) -> Heap {
+  let s = storeys[i * u32(STOREYS)];
+  let high = s.own.z;
+  let half = vec2f(HALF + high / SLOPE + 2.0, 0.5 * high + 1.0) * step(0.02, high);
+  let q = (vec2f(f32(k & 1u), f32(k >> 1u)) * 2.0 - 1.0) * half + vec2f(0.0, half.y - 0.2);
+  return Heap(placed(q + vec2f(s.low.x, 0.0)), q, vec2f(s.own.x, high));
+}
+/** The rubble on the ground: broken floors and bent beams, each lying its own way, down the sides aslant. */
+@fragment fn heap_fragment(in: Heap) -> @location(0) vec4f {
+  let p = in.p;
+  let high = in.own.y;
+  let seed = 31.0 * in.own.x;
+  let full = clamp(high / 2.0, 0.0, 1.0);
+  let foot = HALF + high / SLOPE;
+  let grit = noise(p * 6.0 + seed);
+  // Metres under the heap's face, which is lumpy.
+  let deep = min(high, (foot - abs(p.x)) * SLOPE) - p.y + full * 1.3 * (noise(p * vec2f(0.55, 0.3) + seed) - 0.55);
+  var c = vec4f(0.0);
+  c = over(c, mix(vec3f(0.13, 0.11, 0.125), vec3f(0.42, 0.35, 0.34), smoothstep(0.35, 0.85, 0.5 * noise(p * 2.2 + seed) + 0.5 * grit)), inside(-deep + 0.35 * grit));
+  let size = vec2f(1.7, 0.62);
+  let here = floor(p / size);
+  // From the top down, so that what lies lower lies in front.
+  for (var j = 2; j >= -2; j--) {
+    for (var i = -1; i < 2; i++) {
+      let cell = here + vec2f(f32(i), f32(j));
+      let own = vec4f(hash(cell + seed), hash(cell + seed + 41.0), hash(cell + seed + 83.0), hash(cell + seed + 127.0));
+      let middle = (cell + 0.2 + 0.6 * own.xy) * size;
+      let under = min(high, (foot - abs(middle.x)) * SLOPE) - middle.y;
+      if (under < 0.05 || middle.y < 0.1) { continue; }
+      let side = clamp(middle.x / HALF, -1.0, 1.0);
+      let angle = 1.5 * (own.z - 0.5) - 0.45 * side;
+      let off = p - middle;
+      let q = vec2f(cos(angle) * off.x + sin(angle) * off.y, cos(angle) * off.y - sin(angle) * off.x);
+      let beam = own.w > 0.72;
+      let half = full * select(vec2f(0.35 + 1.05 * own.x * own.x, 0.11 + 0.15 * own.y), vec2f(1.0 + 0.7 * own.x, 0.075), beam);
+      // Its ends broke off slantwise.
+      let end = abs(q.x + (own.y - 0.5) * 1.6 * q.y) - half.x + 0.1 * half.x * own.z;
+      let rim = select(max(end, abs(q.y) - half.y), box(q, half), beam);
+      let shade = smoothstep(0.35, 0.0, box(q + vec2f(0.0, 0.14), half));
+      c = vec4f(c.rgb * (1.0 - 0.6 * shade), c.a);
+      // Lit from above and from the low sun on the right.
+      let lit = clamp(0.5 + 0.5 * q.y / half.y, 0.0, 1.0) * 0.7 + 0.3 * clamp(0.5 + 0.45 * side - 0.6 * angle, 0.0, 1.0);
+      let stuff = select(mix(vec3f(0.27, 0.235, 0.25), vec3f(0.76, 0.60, 0.52), lit), mix(vec3f(0.17, 0.12, 0.12), vec3f(0.62, 0.38, 0.27), lit), beam);
+      c = over(c, stuff * (0.78 + 0.16 * own.y + 0.22 * grit), inside(rim));
+      if (!beam && own.w < 0.16) {
+        // A piece of the front with what is left of its panes.
+        let pane = abs(fract(q.x * 1.5 + own.x) - 0.5) / 1.5 - 0.24;
+        c = over(c, mix(vec3f(0.10, 0.11, 0.17), vec3f(0.34, 0.38, 0.55), smoothstep(-0.1, 0.12, q.y)), inside(max(rim + 0.06, pane)));
+      }
+    }
+  }
+  // Darker toward the ground, warm where the sun meets it.
+  let rgb = c.rgb * mix(0.62, 1.05, smoothstep(0.0, 3.5, p.y)) + vec3f(0.06, 0.03, 0.01) * smoothstep(0.0, foot, p.x);
+  let a = c.a * inside(-p.y);
+  return vec4f(light_of(rgb) * a, a);
 }
 
 struct Swirl { @builtin(position) at: vec4f, @location(0) q: vec2f, @location(1) p: vec2f, @location(2) @interpolate(flat) own: vec4f, }

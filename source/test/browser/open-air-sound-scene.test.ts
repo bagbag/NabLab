@@ -29,11 +29,7 @@ test('open-air sound plays, travels at the authored speed, and restarts from sil
       .poll(() => controller.acceptedView.workspace.viewState.provenance)
       .toMatchObject({ id: sceneId });
     await expect.poll(() => controller.presentedScene(0)?.view.camera.zoom).toBe(0.4);
-    await expect
-      .poll(() =>
-        Array.from(host.querySelectorAll('.explorer-scene-callouts li'), (item) => item.textContent),
-      )
-      .toEqual(['Microphone']);
+    await expect.poll(() => host.querySelector('[data-microphone]')?.textContent).toBe('Microphone');
     expect(controller.acceptedView.workspace.playback.playing).toBe(true);
     await playback.getByRole('button', { name: 'Pause', exact: true }).click();
     await playback.getByRole('button', { name: 'Replay', exact: true }).click();

@@ -1,5 +1,5 @@
 import towersWgsl from '../fields/field-towers.wgsl?raw';
-import { cableTop, towerSite } from '../model/tower-scene';
+import { cableTop, heapSlope, towerSite } from '../model/tower-scene';
 import { crushedStorey, towerBuild, weightRoom } from '../model/towers';
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import { composeSceneFormat } from './field-compose';
@@ -34,6 +34,7 @@ const constants = [
   'const PIT = 5.000;',
   'const DEEP = 7.200;',
   `const ROOM = ${(swing * weightRoom).toFixed(3)};`,
+  `const SLOPE = ${heapSlope.toFixed(3)};`,
   `const CABLE = ${cableTop.toFixed(3)};`,
   // Trees and lamps in turn.
   `const PLACES = array<f32, 5>(${list([13, 38.5, 19.5, 58.5, 78])});`,
@@ -66,13 +67,14 @@ export async function createFieldTowers(shared: WebGpuContext) {
         },
         primitive: { topology },
       });
-  const [sheet, eddy, bearing, storey, roof, weight, bit] = await Promise.all([
+  const [sheet, eddy, bearing, storey, roof, weight, heap, bit] = await Promise.all([
     pipeline('sheet', 'triangle-list'),
     pipeline('eddy'),
     pipeline('bearing'),
     pipeline('storey'),
     pipeline('roof'),
     pipeline('weight'),
+    pipeline('heap'),
     pipeline('bit'),
   ]);
   const words = new Float32Array(24),
@@ -134,12 +136,7 @@ export async function createFieldTowers(shared: WebGpuContext) {
         Math.min(1, each[2].heat / glows),
       ]);
       each.forEach(({ floors }, k) => {
-        const { worst, fallen } = towers[k],
-          /** What came down on it pushes a heap's foot apart. */
-          spread = (floor: number) =>
-            (0.7 * fallen.slice(floor + 1).reduce((sum, down) => sum + Math.max(0, down), 0)) /
-            crushedStorey /
-            storeys;
+        const { worst, fallen } = towers[k];
         for (let i = 1; i <= storeys; i++) {
           const low = floors[i - 1],
             high = floors[i];
@@ -155,8 +152,8 @@ export async function createFieldTowers(shared: WebGpuContext) {
               Math.max(0, fallen[i]) / crushedStorey,
               k,
               i - 1,
-              spread(i - 1),
-              spread(i),
+              floors[storeys].heap,
+              0,
             ],
             12 * (k * storeys + i - 1),
           );
@@ -193,6 +190,7 @@ export async function createFieldTowers(shared: WebGpuContext) {
         [storey, 22, 3 * storeys],
         [roof, 4, 3],
         [weight, 4, 1],
+        [heap, 4, 3],
         [bit, 4, bitsEach * crashCount],
       ] as const) {
         if (instances) {

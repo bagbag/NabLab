@@ -177,7 +177,7 @@ export const objectDisplayModes = [
 ] as const;
 /**
  * The load in each part, how it moves from where it was built, its warmth, the air round it, and the dust it leaves; of a
- * pane of glass what pushes and pulls in it, and when it cracked.
+ * pane of glass what pushes and pulls in it, and when it cracked; round a tree how fast the air goes.
  */
 export const skinViews = [
   'forces',
@@ -188,6 +188,7 @@ export const skinViews = [
   'dust',
   'tension',
   'cracks',
+  'wind',
 ] as const;
 export type SkinView = (typeof skinViews)[number];
 type ObjectDisplayMode = (typeof objectDisplayModes)[number]['id'];

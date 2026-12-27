@@ -12,6 +12,7 @@ struct View {
   water: f32, fans: f32, outdoor: f32, indoor: f32, // 1 where there is water indoors; turns of the fans; °C of what comes in on both sides
   metal: vec4f, // °C of the compressor's; 1 where the upper coil is the warm one; the middle of the four-way valve's cup
   separator: vec4f, // how high liquid stands in it, 0 to 1, how much of the pipe out of it is liquid, and how much its surface shakes
+  tank: vec4f, // 1 where there is a tank, 1 while its tap is open, and units that the tap's water has come
   cells: array<vec4f, CELLS>, // °C, vapour, kW from the air, °C of the metal; the upper coil first
   passed: array<vec4f, CELLS>, // °C of the water or air that has passed each cell, and the kW of all cells on its left
   piped: array<vec4f, PIPED>, // °C along each coil's pipe to the four-way valve, from the coil on, the upper one's first
@@ -27,6 +28,9 @@ struct Room { drop: vec2f, held: f32, squeezed: f32, place: f32, inlet: f32, out
 
 // The liquid in the cold coil and its bubbles (coil-pool.wgsl), by unit from the coil's upper left corner: over 0.5 is liquid.
 @group(0) @binding(4) var<storage, read> pool: array<f32>;
+// The tank's water (heat-tank.wgsl): °C by cell; and by row, then what the machine and the tap draw, what the machine sends and into which row.
+@group(0) @binding(5) var<storage, read> tank_water: array<f32>;
+@group(0) @binding(6) var<storage, read> tank_told: array<f32>;
 
 const ROUND = 6.2831853;
 // Places in the compressor, as in compressor-gas.wgsl.
@@ -271,6 +275,8 @@ struct Sheet { @builtin(position) at: vec4f, @location(0) p: vec2f, }
     c = mix(vec3f(0.235, 0.300, 0.340), vec3f(0.090, 0.140, 0.170), smoothstep(0.0, 260.0, low));
     let q = (p - vec2f(0.5 * (CASE.x + CASE.y) + 20.0, GROUND + 10.0)) / vec2f(0.5 * (CASE.y - CASE.x) + 60.0, 26.0);
     c *= 1.0 - 0.72 * exp(-dot(q, q) * dot(q, q));
+    let beside = (p - vec2f(0.5 * (TANK.x + TANK.y) + 14.0, GROUND + 8.0)) / vec2f(0.5 * (TANK.y - TANK.x) + 40.0, 20.0);
+    c *= 1.0 - 0.72 * view.tank.x * exp(-dot(beside, beside) * dot(beside, beside));
   }
   c *= 1.0 - 0.35 * exp(-square(low / 5.0));
   c += (hash(s.at.xy) - 0.5) * 0.012;
@@ -521,21 +527,35 @@ fn air_way(from_x: f32, far: f32, y: f32) -> vec2f {
 }
 
 fn water_of(celsius: f32) -> vec3f { return heat_colour(celsius) * 0.94; }
-/** Streaks that run with the water. */
-fn water_light(along: f32, across: f32, seed: f32) -> f32 {
+/** Streaks that run with the water, which has come so far. */
+fn water_light(along: f32, across: f32, seed: f32, come: f32) -> f32 {
   let row = floor(across / 4.5);
   let r = hash(vec2f(row, seed));
   let long = 90.0 + 120.0 * r;
-  let at = (along - view.run.x * (0.8 + 0.4 * hash(vec2f(row, seed + 5.0)))) / long + 7.0 * r;
+  let at = (along - come * (0.8 + 0.4 * hash(vec2f(row, seed + 5.0)))) / long + 7.0 * r;
   let some = step(0.45, hash(vec2f(floor(at), row + seed)));
   let t = fract(at);
   let y = (fract(across / 4.5) - 0.5) * 4.5;
   return some * smoothstep(0.35, 0.8, t) * smoothstep(1.0, 0.94, t) * exp(-square(y / 0.9));
 }
+/** A water pipe cut open. */
+fn water_pipe(p: vec2f, line: Line, celsius: f32, come: f32) -> vec4f {
+  let d = line.off;
+  let outer = abs(d) - PIPES.w - 7.0;
+  var c = metal(vec3f(0.42, 0.48, 0.52), outer, line.n * sign(d), 6.0, p.yx);
+  let t = d / PIPES.w;
+  var stuff = water_of(celsius) * (1.0 - 0.38 * t * t * t * t) + 0.12 * exp(-square((t * dot(line.n, LIGHT) - 0.5) / 0.2));
+  stuff += 0.55 * water_light(line.along, d + 40.0, 3.0, come);
+  c = mix(c, stuff, within(abs(d) - PIPES.w));
+  c *= 1.0 - 0.45 * within(abs(abs(d) - PIPES.w) - 0.9);
+  return vec4f(c, within(outer));
+}
 @vertex fn water_vertex(@builtin(vertex_index) k: u32, @builtin(instance_index) i: u32) -> Part {
   if (view.water < 0.5) { return Part(vec4f(2.0, 2.0, 0.0, 1.0), vec2f(0.0), 0u); }
   let high = vec2f(select(OUTLET, PIPES.x + 26.0, i == 0u), UPPER - WATER.x + 8.0);
-  return quad(k, vec2f(select(PIPES.y - 26.0, 20.0, i == 0u), PIPES.z - 44.0), high, i);
+  // The tank's pipes come as far as the pump and the outlet.
+  let left = select(20.0, PUMP - 37.0, view.tank.x > 0.5);
+  return quad(k, vec2f(select(PIPES.y - 26.0, left, i == 0u), PIPES.z - 44.0), high, i);
 }
 /** The water's two pipes, cut open, and the pump in the first. */
 @fragment fn water_fragment(s: Part) -> @location(0) vec4f {
@@ -550,15 +570,9 @@ fn water_light(along: f32, across: f32, seed: f32) -> f32 {
   else if (q.y < 0.0) { d = -q.x - bend; along = q.y - 1.5708 * bend; n = vec2f(-side, 0.0); }
   else { d = length(q) - bend; along = -bend * atan2(-q.x, q.y); n = vec2f(q.x * side, -q.y) / max(length(q), 0.1); }
   let celsius = select(view.passed[0].x, view.passed[i32(PIECES) - 1].z, first);
-  let outer = abs(d) - PIPES.w - 7.0;
-  var c = metal(vec3f(0.42, 0.48, 0.52), outer, n * sign(d), 6.0, s.p.yx);
-  let t = d / PIPES.w;
-  var stuff = water_of(celsius) * (1.0 - 0.38 * t * t * t * t) + 0.12 * exp(-square((t * dot(n, LIGHT) - 0.5) / 0.2));
-  stuff += 0.55 * water_light(along * side, d + 40.0, 3.0);
-  let inside = within(abs(d) - PIPES.w);
-  c = mix(c, stuff, inside);
-  c *= 1.0 - 0.45 * within(abs(abs(d) - PIPES.w) - 0.9);
-  var a = within(outer);
+  let pipe = water_pipe(s.p, Line(n, d, along * side), celsius, view.run.x);
+  var c = pipe.rgb;
+  var a = pipe.a;
   if (first) {
     let p = s.p - vec2f(PUMP, PIPES.z);
     let r = length(p);
@@ -579,6 +593,158 @@ fn water_light(along: f32, across: f32, seed: f32) -> f32 {
   }
   return over(c, a);
 }
+
+/** A pipe that comes along the arm `a` of a corner and goes off along the arm `b`, both pointing away from it. */
+fn elbow(p: vec2f, corner: vec2f, a: vec2f, b: vec2f, from_start: f32) -> Line {
+  let r = 26.0;
+  let q = vec2f(dot(p - corner, a), dot(p - corner, b));
+  if (q.x > r) { return Line(b, q.y, from_start + r - q.x); }
+  if (q.y > r) { return Line(a, q.x, from_start + 0.5708 * r + q.y); }
+  let w = r - q;
+  let away = max(length(w), 0.01);
+  return Line((w.x * a + w.y * b) / away, r - away, from_start + r * atan2(w.x, w.y));
+}
+const LEFT = vec2f(-1.0, 0.0);
+const RIGHT = vec2f(1.0, 0.0);
+const RISES = vec2f(0.0, -1.0);
+const FALLS = vec2f(0.0, 1.0);
+/** Units that a cell of the tank's water is wide. */
+const TANK_CELL = (TANK.y - TANK.x) / f32(TANK_CELLS.x);
+fn tank_cell(p: vec2i) -> f32 {
+  let q = clamp(p, vec2i(0), TANK_CELLS - 1);
+  return tank_water[q.y * TANK_CELLS.x + q.x];
+}
+fn tank_at(p: vec2f) -> f32 {
+  let q = (p - TANK.xz) / TANK_CELL - 0.5;
+  let base = vec2i(floor(q));
+  let t = q - floor(q);
+  return mix(mix(tank_cell(base), tank_cell(base + vec2i(1, 0)), t.x),
+    mix(tank_cell(base + vec2i(0, 1)), tank_cell(base + vec2i(1, 1)), t.x), t.y);
+}
+/** Of what the tank told, after its rows. */
+fn tank_tells(k: i32) -> f32 { return tank_told[TANK_CELLS.y + k]; }
+/** The tank cut open: its wall, its water as warm as it is, and the slotted pipe that lets the machine's water in. */
+fn tank_body(p: vec2f) -> vec4f {
+  let half = 0.5 * vec2f(TANK.y - TANK.x, TANK.w - TANK.z);
+  let q = p - 0.5 * (TANK.xz + TANK.yw);
+  let inner = box(q, half, 9.0);
+  let outer = box(q, half + TANK_WALL, 24.0);
+  let leg = box(vec2f(abs(q.x) - half.x + 34.0, p.y - 0.5 * (TANK.w + GROUND)), vec2f(11.0, 0.5 * (GROUND - TANK.w)), 3.0);
+  if (min(outer, leg) > 1.0) { return vec4f(0.0); }
+  let e = 0.5;
+  let n = normalize(vec2f(box(q + vec2f(e, 0.0), half, 9.0) - inner, box(q + vec2f(0.0, e), half, 9.0) - inner) + 1e-5);
+  // Its coat keeps the heat in, a thin steel wall holds the water.
+  var c = mix(vec3f(0.50, 0.56, 0.60), vec3f(0.20, 0.25, 0.29), smoothstep(-11.0, 11.0, abs(q.x) - half.x + 34.0)) * 0.7;
+  let coat = metal(vec3f(0.62, 0.69, 0.73), outer, n, 7.0, p);
+  c = mix(c, coat, within(outer));
+  c = mix(c, vec3f(0.30, 0.36, 0.40), within(inner - 4.0));
+  // Openings on both sides.
+  let side = select(TANK_LOW, TANK_HIGH, q.y < 0.0);
+  let hole = max(abs(p.y - side) - PIPES.w, -outer - TANK_WALL - 2.0);
+  let left_top = q.x < 0.0 && q.y < 0.0;
+  let open = select(inner, min(inner, max(hole, outer)), !left_top);
+  let within_water = clamp(p, TANK.xz + 1.0, TANK.yw - 1.0);
+  let celsius = tank_at(within_water);
+  // The light of the upper left on every step in its temperature, as warm and cold water bend light.
+  let step_x = tank_at(within_water + vec2f(3.0, 0.0)) - tank_at(within_water - vec2f(3.0, 0.0));
+  let step_y = tank_at(within_water + vec2f(0.0, 3.0)) - tank_at(within_water - vec2f(0.0, 3.0));
+  let t = q.x / half.x;
+  var stuff = water_of(celsius) * (1.0 - 0.24 * t * t * t * t);
+  stuff *= 1.0 + clamp(0.12 * dot(vec2f(step_x, step_y), LIGHT), -0.14, 0.14);
+  stuff += 0.06 * exp(-square((t + 0.62) / 0.10)) + 0.04 * exp(-square((t - 0.80) / 0.05));
+  stuff *= 0.80 + 0.20 * smoothstep(0.0, 12.0, -inner);
+  // The slotted pipe: down to the row where it lets the water out it is as warm as what the machine sends.
+  let x = p.x - TANK_SLOTS;
+  let row = TANK.z + (tank_tells(3) + TANK_OPENS) * TANK_CELL;
+  let tube = max(abs(x) - 10.0, p.y - TANK_LOW + 40.0);
+  let slot = box(vec2f(x, (fract(p.y / 15.0) - 0.5) * 15.0), vec2f(6.0, 2.6), 2.0);
+  let sends = smoothstep(row + 14.0, row + 2.0, p.y);
+  let lets = exp(-square((p.y - row) / 16.0));
+  let sent = water_of(tank_tells(2));
+  var pipe = vec3f(0.66, 0.72, 0.76) * (0.62 + 0.5 * sqrt(max(0.0, 1.0 - x * x / 100.0)) - 0.03 * x);
+  pipe = mix(pipe, mix(stuff * 0.62, sent, sends), within(slot));
+  pipe = mix(pipe, sent * 1.12, 0.75 * lets * within(abs(x) - 8.0));
+  stuff = mix(stuff, stuff * 0.72, smoothstep(6.0, 0.0, tube) * step(0.0, tube));
+  stuff = mix(stuff, pipe, within(tube));
+  c = mix(c, stuff, within(open));
+  c *= 1.0 - 0.5 * within(abs(open) - 1.0);
+  return vec4f(c, max(within(outer), within(leg)));
+}
+/** The tap, its water and the basin that this falls into. */
+fn tap_at(p: vec2f, celsius: f32) -> vec4f {
+  let q = p - TAP.xy;
+  let brass = vec3f(0.86, 0.66, 0.34);
+  var all = vec4f(0.0);
+  let floor_of = TAP.z + 52.0;
+  let bowl = box(p - vec2f(TAP.x, TAP.z + 20.0), vec2f(39.0, 34.0), 20.0);
+  let above = TAP.z - 4.0 - p.y;
+  let drain = max(abs(p.x - TAP.x - 29.0) - 5.0, max(TAP.z + 40.0 - p.y, p.y - GROUND));
+  all = laid(all, vec4f(metal(vec3f(0.55, 0.61, 0.65), drain, vec2f(sign(p.x - TAP.x - 29.0), 0.0), 5.0, p), within(drain)));
+  let room = box(p - vec2f(TAP.x, TAP.z + 12.0), vec2f(32.0, 34.0), 16.0);
+  if (view.tank.y > 0.5) {
+    let fallen = p.y - TAP.y - 46.0;
+    let thick = 9.5 - 0.016 * fallen + 1.2 * noise(vec2f(p.x * 0.05, (p.y - 3.0 * view.tank.z) * 0.05));
+    let jet = max(abs(q.x) - thick, -fallen);
+    let glint = 0.35 * noise(vec2f(p.x * 0.5, (p.y - 3.0 * view.tank.z) * 0.035));
+    all = laid(all, vec4f(water_of(celsius) * (0.86 + glint) + 0.2 * exp(-square((q.x + 3.0) / 2.0)), within(max(jet, p.y - floor_of + 22.0))));
+  }
+  let wall = max(max(bowl, -room), above);
+  if (above < 0.0 && view.tank.y > 0.5) {
+    let level = TAP.z + 24.0 + 2.0 * (noise(vec2f(p.x * 0.11, view.tank.z * 0.02)) - 0.5);
+    all = laid(all, vec4f(water_of(celsius) * 0.9, within(max(room, level - p.y))));
+  }
+  all = laid(all, vec4f(metal(vec3f(0.80, 0.85, 0.88), max(bowl, above), vec2f(sign(q.x), 0.0), 7.0, p), within(wall)));
+  let spout = max(abs(q.x) - 13.0, abs(q.y - 30.0) - 16.0);
+  all = laid(all, vec4f(metal(brass * 0.8, spout, vec2f(sign(q.x), 0.0), 9.0, p), within(spout)));
+  let body = box(q, vec2f(25.0, 19.0), 7.0);
+  all = laid(all, vec4f(metal(brass, body, normalize(q + 0.01), 9.0, p), within(body)));
+  // Its lever lies along the pipe while it is open.
+  let lever = box(q, select(vec2f(34.0, 6.5), vec2f(6.5, 34.0), view.tank.y > 0.5), 6.0);
+  all = laid(all, vec4f(vec3f(0.0), 0.35 * within(lever - 3.0)));
+  all = laid(all, vec4f(vec3f(0.80, 0.20, 0.17) * (1.1 - 0.012 * (q.x + q.y)), within(lever)));
+  return all;
+}
+@vertex fn tank_vertex(@builtin(vertex_index) k: u32, @builtin(instance_index) i: u32) -> Part {
+  if (i == 0u) { return quad(k, vec2f(TANK_DOWN - 40.0, TANK_OVER - 30.0), vec2f(OUTLET, PIPES.z + 40.0), i); }
+  return quad(k, vec2f(OUTLET, TANK_OVER - 30.0), vec2f(TAP.x + 50.0, GROUND + 2.0), i);
+}
+/** The tank with its pipes: from its bottom up, over the machine's roof and in; from the machine down into it; to the tap, and the cold water's. */
+@fragment fn tank_fragment(s: Part) -> @location(0) vec4f {
+  let p = s.p;
+  let r = 26.0;
+  let up = TANK_LOW - TANK_OVER - 0.4292 * r;
+  let over_it = up + TANK_RISER - TANK_DOWN - 0.4292 * r;
+  let bottom = view.indoor;
+  if (s.which == 0u) {
+    let roof = 0.5 * (TANK_OVER + PIPES.z);
+    let turns = p.x < TANK_DOWN + 100.0;
+    if ((p.y > roof && (!turns || p.x > PUMP - 30.0))) { discard; }
+    var line = elbow(p, vec2f(TANK_DOWN, TANK_OVER), RIGHT, FALLS, over_it);
+    if (p.y > roof) { line = elbow(p, vec2f(TANK_DOWN, PIPES.z), RISES, RIGHT, over_it + PIPES.z - TANK_OVER - 0.4292 * r); }
+    let c = water_pipe(p, line, bottom, view.run.x);
+    return over(c.rgb, c.a);
+  }
+  var all = vec4f(0.0);
+  if (p.x < TANK.x) {
+    let line = select_line(p.y < 400.0, elbow(p, vec2f(TANK_RISER, TANK_OVER), FALLS, LEFT, up), elbow(p, vec2f(TANK_RISER, TANK_LOW), RIGHT, RISES, 0.0));
+    all = water_pipe(p, line, bottom, view.run.x);
+  }
+  if (p.y < TANK.z) {
+    // It goes on from the outlet's pipe, and before the other one.
+    let sent = water_pipe(p, elbow(p, vec2f(TANK_SLOTS, PIPES.z), LEFT, FALLS, TANK_SLOTS - PIPES.y - 2.0 * r), view.passed[0].x, view.run.x);
+    all = laid(all, vec4f(vec3f(0.0), 0.35 * smoothstep(34.0, 20.0, abs(p.y - PIPES.z - 5.0)) * all.a * (1.0 - sent.a)));
+    all = laid(all, sent);
+  }
+  if (p.x > TANK.y) {
+    let warmest = tank_tells(1);
+    if (p.y < TAP.y) { all = water_pipe(p, elbow(p, vec2f(TAP.x, TANK_HIGH), LEFT, FALLS, 0.0), warmest, view.tank.z); }
+    if (p.y > TAP.z + 100.0) { all = water_pipe(p, elbow(p, vec2f(TAP.x, TANK_LOW), FALLS, LEFT, 0.0), TANK_COLD, view.tank.z); }
+    all = laid(all, tap_at(p, warmest));
+  }
+  all = laid(all, tank_body(p));
+  return over(all.rgb, all.a);
+}
+fn select_line(first: bool, a: Line, b: Line) -> Line { if (first) { return a; } return b; }
 
 @vertex fn pipe_vertex(@builtin(vertex_index) k: u32, @builtin(instance_index) i: u32) -> Part {
   return quad(k, vec2f(select(COIL.y - 4.0, VALVE.x - 50.0, i == 0u), UPPER - 50.0), vec2f(select(PORTS.z + 50.0, COIL.x + 4.0, i == 0u), LOWER + 50.0), i);
@@ -807,7 +973,7 @@ fn turner_at(p: vec2f) -> vec4f {
     if (channel < 1.0 && abs(p.y) > HALF) {
       let t = (abs(p.y) - HALF - WALL) / (WATER.x - HALF - WALL);
       var wet = water_of(passed_at(s.p.x, 0).x) * (0.80 + 0.26 * smoothstep(0.0, 0.3, t) - 0.30 * smoothstep(0.6, 1.0, t));
-      wet += 0.55 * water_light(s.p.x, p.y + 200.0, 1.0) * smoothstep(0.02, 0.15, t) * smoothstep(1.0, 0.9, t);
+      wet += 0.55 * water_light(s.p.x, p.y + 200.0, 1.0, view.run.x) * smoothstep(0.02, 0.15, t) * smoothstep(1.0, 0.9, t);
       c = mix(c, wet, within(channel));
       // Where the pipes come in and go out there is no wall.
       c *= 1.0 - 0.5 * within(abs(channel) - 1.0);

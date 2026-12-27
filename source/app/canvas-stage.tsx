@@ -111,6 +111,7 @@ import {
   type SpatialEditTarget,
 } from './spatial-edit-plan';
 import { shownTowers, TowerInstrument } from './tower-instrument';
+import { shownTree, TreeInstrument } from './tree-instrument';
 import { stirredBowl, VesselInstrument } from './vessel-instrument';
 import { planWaterLens } from './water-lens-skin';
 import { WindInstruments } from './wind-instruments';
@@ -523,6 +524,7 @@ export function CanvasStage({
   const city = wipe ? undefined : cityBlockGrid(presentationObjects?.enabled.get(shownView.subject.object));
   const bridge = wipe ? undefined : shownBridge(presentationObjects?.enabled.get(shownView.subject.object));
   const towers = wipe ? undefined : shownTowers(presentationObjects?.enabled.get(shownView.subject.object));
+  const tree = wipe ? undefined : shownTree(presentationObjects?.enabled.get(shownView.subject.object));
   const sand = wipe ? undefined : shownSand(presentationObjects?.enabled.get(shownView.subject.object));
   const plastic = wipe ? undefined : shownPlastic(presentationObjects?.enabled.get(shownView.subject.object));
   const circuit = wipe ? undefined : shownCircuit(presentationObjects?.enabled.get(shownView.subject.object));
@@ -2417,6 +2419,17 @@ export function CanvasStage({
           grid={towers}
           reading={presented.submitted.towers}
           hand={currentTool === 'pan'}
+          view={view}
+        />
+      )}
+      {view && tree && presented?.submitted.tree && (
+        <TreeInstrument
+          key={tree.id}
+          controller={controller}
+          grid={tree}
+          reading={presented.submitted.tree}
+          hand={currentTool === 'pan'}
+          shown={presentedLook?.frame?.skinView}
           view={view}
         />
       )}

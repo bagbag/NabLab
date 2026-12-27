@@ -2,7 +2,11 @@ import { readWords } from './read-words';
 import type { WebGpuContext } from './webgpu-context';
 
 /** The air's pressure on the sheltered house against the air at rest, a point each `every` scene seconds, the newest last. */
-export type PushTrace = readonly Readonly<{ time: number; push: number }>[];
+export type PushTrace = readonly Readonly<{
+  time: number;
+  push: number;
+  /** The first cell read. */ at?: number;
+}>[];
 
 const every = 0.02;
 export const pushTraceSeconds = 4;
@@ -41,7 +45,7 @@ export function createPushGauge(context: WebGpuContext, seconds = pushTraceSecon
           .then((values) => {
             const push = Math.max(...values) / rest;
             if (run === key && Number.isFinite(push)) {
-              trace = [...trace.filter((point) => point.time > time - seconds), { time, push }];
+              trace = [...trace.filter((point) => point.time > time - seconds), { time, push, at: words[0] }];
             }
           })
           .catch(() => {

@@ -10,6 +10,8 @@ import {
   cutaway,
   degrees,
   heatPumpSceneCatalogue,
+  heatTank,
+  litre,
   mistakeTexts,
   pumpBalance,
   pumpMistake,
@@ -20,10 +22,16 @@ import {
   type CurvePoint,
   type PumpState,
 } from '../model/heat-pump-scene';
-import { resolveChoice, resolveSlider, setsItself, type SceneControlChange } from '../model/scene-controls';
+import {
+  resolveChoice,
+  resolveSlider,
+  resolveSwitch,
+  setsItself,
+  type SceneControlChange,
+} from '../model/scene-controls';
 import { createHeatPumpAdapter } from '../runtime/heat-pump-grid';
 import type { WebGpuContext } from '../runtime/webgpu-context';
-import { noPool, straightGas } from './straight-gas';
+import { noPool, stirredTank, straightGas } from './straight-gas';
 
 const scene = createFieldScene('fridge-cycle'),
   circuit = (from: typeof scene.document): GridFieldObject =>
@@ -39,13 +47,15 @@ async function run(params: Params = {}) {
         writeBuffer: (_: unknown, __: number, values: Float32Array<ArrayBuffer>) => (written = values),
       },
     },
+    tank = stirredTank(),
     adapter = await createHeatPumpAdapter(
       { device: { gpu } } as unknown as WebGpuContext,
       { ...opened, grid: { ...opened.grid, params: changed(params) } },
-      { gas: straightGas(), pool: noPool() },
+      { gas: straightGas(), pool: noPool(), tank },
     );
   return {
     adapter,
+    tank,
     state: () => adapter.heatPump!.state,
     written: () => written,
     set: (params: Params) => adapter.update({ ...opened, grid: { ...opened.grid, params: changed(params) } }),
@@ -132,6 +142,32 @@ test('the pump finds the flow for the water that is asked for, or says that it c
   const [little, much] = [5, 30].map((flow) => bench({ pump: 0, flow }));
   expect(little.reading().leaving.indoor).toBeGreaterThan(much.reading().leaving.indoor + 8);
   expect(little.wrong()).toBeUndefined();
+});
+
+test('a tank’s water warms by the machine’s heat, less what the tap takes, and makes its work harder', async () => {
+  const machine = await run({ indoors: 3 }),
+    first = pumpBalance(machine.state().reading).lasting;
+  let heat = 0;
+  const runs = (seconds: number) => {
+    for (let k = 0; k < 2 * seconds; k++) {
+      machine.adapter.advance(0.5, {} as GPUBuffer, 0);
+      heat += machine.state().reading.heatOut * 0.5 * heatTank.faster;
+    }
+  };
+  runs(50);
+  const { inside, reading } = machine.state();
+  expect(inside).toBeGreaterThan(heatTank.start + 8);
+  expect(pumpBalance(reading).lasting).toBeLessThan(0.8 * first);
+  machine.set({ indoors: 3, tap: 1 });
+  runs(20);
+  const { drawn, taken } = machine.tank.news(),
+    held = (drawn - heatTank.start) * 60 * litre * heatTank.litres;
+  expect(taken).toBeGreaterThan(1000);
+  expect(Math.abs((held + taken) / heat - 1)).toBeLessThan(0.02);
+  // Back from the floor it is filled anew.
+  machine.set({});
+  machine.set({ indoors: 3 });
+  expect(machine.tank.news().drawn).toBe(heatTank.start);
 });
 
 test('while it changes it says what it keeps, and its efficiency waits', () => {
@@ -281,6 +317,23 @@ test('what it heats brings its water, there and back, and one Undo takes that ba
   const air = pick(radiator.document, 2).document;
   expect(slider(air, 'Room air')).toBeDefined();
   expect(slider(air, 'Water in')).toBeUndefined();
+});
+
+test('the tank has its tap on the card, and its water no settings; cooling goes on with a floor', () => {
+  const [tap] = heatPumpSceneCatalogue[0].play.switches,
+    pick = (from: typeof scene.document, which: number, value: number) =>
+      after(from, resolveChoice(choices[which], from, view)!.pick(String(value))).document,
+    params = (from: typeof scene.document) => circuit(from).grid.params,
+    tank = pick(scene.document, 1, 3);
+  expect(tap.when.value).toBe(params(tank).indoors);
+  expect(slider(tank, 'Water in')).toBeUndefined();
+  expect(slider(tank, 'Water out')).toBeUndefined();
+  expect(slider(tank, 'Room air')).toBeUndefined();
+  const open = after(tank, resolveSwitch(tap, tank, view)!.change(true)).document;
+  expect(params(open).tap).toBe(1);
+  expect(params(pick(open, 0, 1))).toMatchObject({ ...summer, indoors: 0 });
+  // Another tank starts with its tap closed.
+  expect(params(pick(pick(open, 1, 0), 1, 3)).tap).toBe(0);
 });
 
 test('the switch to cooling brings the summer, and back the winter, whatever it had to heat', () => {

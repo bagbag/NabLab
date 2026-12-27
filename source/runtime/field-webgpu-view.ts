@@ -82,6 +82,7 @@ import { createFieldSand, type FieldSand } from './field-sand';
 import type { FieldSurfaceId } from './field-session';
 import { createFieldTilt, reliefFormat } from './field-tilt';
 import { createFieldTowers, type FieldTowers } from './field-towers';
+import { createFieldTree, type FieldTree } from './field-tree';
 import { createFieldVessel, type FieldVessel } from './field-vessel';
 import type { FieldGpuScalarFrame } from './field-webgpu-queries';
 import {
@@ -172,6 +173,8 @@ export type FieldViewRequest = Readonly<{
   heatPump?: FieldHeatPump;
   /** Three shaken towers, drawn over the whole view. */
   towers?: FieldTowers;
+  /** A tree in the wind, drawn over the whole view. */
+  tree?: FieldTree;
   sand?: FieldSand;
   /** A land under rain and the map of its radar, drawn over the whole view. */
   rain?: FieldRain;
@@ -1425,6 +1428,7 @@ export async function createFieldWebGpuView(
     buildingArt?.dispose();
     heatPumpArt?.dispose();
     towersArt?.dispose();
+    treeArt?.dispose();
     sandArt?.dispose();
     rainArt?.dispose();
     filingsArt?.dispose();
@@ -1553,6 +1557,7 @@ export async function createFieldWebGpuView(
   let glassArt: Awaited<ReturnType<typeof createFieldGlass>> | undefined;
   let plasticArt: Awaited<ReturnType<typeof createFieldPlastic>> | undefined;
   let towersArt: Awaited<ReturnType<typeof createFieldTowers>> | undefined;
+  let treeArt: Awaited<ReturnType<typeof createFieldTree>> | undefined;
   let heatPumpArt: Awaited<ReturnType<typeof createFieldHeatPump>> | undefined;
   let rainArt: Awaited<ReturnType<typeof createFieldRain>> | undefined;
   let sandArt: Awaited<ReturnType<typeof createFieldSand>> | undefined;
@@ -1868,6 +1873,10 @@ export async function createFieldWebGpuView(
         }
         if (request.towers && !towersArt) {
           towersArt = await createFieldTowers(shared);
+          counters.compileCount++;
+        }
+        if (request.tree && !treeArt) {
+          treeArt = await createFieldTree(shared);
           counters.compileCount++;
         }
         if (request.heatPump && !heatPumpArt) {
@@ -2302,6 +2311,9 @@ export async function createFieldWebGpuView(
         if (request.towers) {
           towersArt!.prepare(request.towers, createViewTransform(request.camera, request.raster));
         }
+        if (request.tree) {
+          treeArt!.prepare(request.tree, createViewTransform(request.camera, request.raster));
+        }
         if (request.heatPump) {
           heatPumpArt!.prepare(request.heatPump, createViewTransform(request.camera, request.raster));
         }
@@ -2401,6 +2413,8 @@ export async function createFieldWebGpuView(
           plasticArt!.draw(art);
         } else if (request.towers) {
           towersArt!.draw(art);
+        } else if (request.tree) {
+          treeArt!.draw(art);
         } else if (request.heatPump) {
           heatPumpArt!.draw(art);
         } else if (request.rain) {

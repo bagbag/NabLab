@@ -352,6 +352,7 @@ export function planSourceMarkers(
         'bridge',
         'cooling-circuit',
         'towers',
+        'tree',
         'sand',
         'glass-pane',
         'stressed-plastic',

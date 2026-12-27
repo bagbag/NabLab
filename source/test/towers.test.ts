@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vite-plus/test';
 
 import { defaultGridDefinition } from '../model/grid-field';
-import { towerSettings } from '../model/tower-scene';
+import { drawnFloors, heapHeight, heapSlope, towerSettings } from '../model/tower-scene';
 import {
   createTower,
+  crushedStorey,
   eddyRhythm,
   groundWave,
   quakeSeconds,
@@ -20,7 +21,7 @@ import {
 const { params } = defaultGridDefinition('towers'),
   usual = towerSettings(params),
   storm = { ...usual, locked: true },
-  { period, storeys, breaks, yields } = towerBuild,
+  { period, storeys, height, width, breaks, yields } = towerBuild,
   { sqrt, PI, sin, abs, max, min } = Math;
 type Shaking = Readonly<{ ground?: (t: number) => number; wind?: number; force?: (t: number) => number }>;
 /** Runs a tower; its furthest bend and that of a storey, in the last `tail` seconds. */
@@ -188,6 +189,27 @@ describe('towers', () => {
       return tower.fallen.filter((down) => down >= 0).length;
     };
     expect([1, 5, storeys].map(crushed)).toEqual([storeys, storeys, 1]);
+  });
+  it('the rubble of a whole tower keeps its room and lies low and wide, and floors only come down meanwhile', () => {
+    const high = heapHeight(storeys),
+      foot = width + (2 * high) / heapSlope,
+      room = storeys * (height - crushedStorey) * width * width;
+    expect((high * (width * width + width * foot + foot * foot)) / 3 / room).toBeCloseTo(1, 3);
+    expect(high).toBeLessThan(0.25 * foot);
+    for (const storey of [1, 5]) {
+      const tower = createTower('plain');
+      tower.fallen[storey] = 0;
+      let before = drawnFloors(tower);
+      for (let t = 0; t < 8; t += towerStep) {
+        stepTower(tower, usual, { ground: 0, groundSpeed: 0, wind: 0 });
+        const floors = drawnFloors(tower);
+        expect(floors.every(({ y }, i) => y <= before[i].y + 0.01 && y >= (floors[i - 1]?.y ?? 0))).toBe(
+          true,
+        );
+        before = floors;
+      }
+      expect(before[storeys].y).toBeCloseTo(high, 5);
+    }
   });
   it('as it opens, the wind brings down the plain tower and the one on held bearings, not the one with a weight', () => {
     const fell = (kind: TowerKind) =>

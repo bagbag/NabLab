@@ -213,7 +213,8 @@ export function TowerInstrument({
     [controller, grid.id],
   );
   const heat = each[2].heat / 1000,
-    tip = toCss(towerSite.at[0], 0.8 * towerBuild.storeys * towerBuild.height);
+    standing = each.findIndex(({ state }) => state !== 'down'),
+    tip = toCss(towerSite.at[standing], 0.8 * towerBuild.storeys * towerBuild.height);
   return (
     <>
       {hand &&
@@ -250,7 +251,7 @@ export function TowerInstrument({
             />
           );
         })}
-      {hand && !used.value && !shaken && (
+      {hand && !used.value && !shaken && standing >= 0 && (
         <span class='tower-tip' style={{ left: `${tip.x}px`, top: `${tip.y}px` }}>
           Pull aside, let go
         </span>

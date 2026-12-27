@@ -12,9 +12,11 @@
 // neighbour along x. A wall that moves drags the fluid along by 6 w (c · u_wall): the obstacles' surface when it spins, and the
 // floor of a road. The left column holds the equilibrium of the inflow, the right column copies the one inside it, and a sponge
 // lies in front of each. While the wind starts, every node speeds up with the inflow.
-// Composed after grid-common.wgsl, which wants grid_value and grid_wall, and after `const LBM_VESSEL` and `const LBM_AIR`:
-// the first is a stirred vessel seen from above (grid-vessel.wgsl), closed and without wind, the second a room's air that
-// shares its temperature with the things in it (grid-air.wgsl); neither is the wind tunnel.
+// Composed after grid-common.wgsl, which wants grid_value and grid_wall, and after `const LBM_VESSEL`, `const LBM_AIR` and
+// `const LBM_CROWN`: the first is a stirred vessel seen from above (grid-vessel.wgsl), closed and without wind, the second a
+// room's air that shares its temperature with the things in it (grid-air.wgsl); neither is the wind tunnel. The third is
+// the tunnel over open land with a tree's crown in it (tree-air.wgsl): `medium` holds what slows the air and the wind's speed
+// at every height, the lower edge is the ground.
 
 struct Lbm {
   shape: GridShape,
@@ -22,7 +24,7 @@ struct Lbm {
   // of one lattice unit (steps / size).
   a: vec4f,
   // The world vorticity of one lattice unit (steps), then in lattice units the speed of the obstacles' surface (positive
-  // clockwise as drawn) and of the floor.
+  // clockwise as drawn) and of the floor. Round a tree the last is how a leaf's drag area goes with the wind (leafFolds).
   b: vec4f,
   // The vessel's alone (runtime/grid-solvers/vessel.ts). The fill word, then in nodes the bowl's and the rod's radius and how
   // far the rod stands from the middle.
@@ -104,6 +106,9 @@ fn grid_value(index: u32) -> f32 {
 }
 
 fn grid_wall(index: u32) -> bool {
+  if (LBM_CROWN) {
+    return false;
+  }
   if (LBM_VESSEL) {
     return vessel_depth(vessel_from_middle(vec2f(f32(index % lbm.shape.nodes.x), f32(index / lbm.shape.nodes.x)))) >= 0.0;
   }
@@ -123,7 +128,7 @@ fn lbm_equilibrium(i: u32, delta: f32, u: vec2f) -> f32 {
 
 // The velocity of the obstacles' surface at solid node p: along the surface, which runs across the slope of the input.
 fn lbm_surface(p: vec2i) -> vec2f {
-  if (LBM_AIR || lbm.b.y == 0.0) {
+  if (LBM_AIR || LBM_CROWN || lbm.b.y == 0.0) {
     return vec2f(0.0);
   }
   let n = vec2i(lbm.shape.nodes) - vec2i(1);
@@ -189,7 +194,31 @@ fn air_flow(index: u32, u: vec2f) {
   force[lbm.shape.nodes.x * lbm.shape.nodes.y + index] = u.y;
 }
 
+// The speed the wind is to have in a row.
+fn lbm_inflow(y: i32) -> f32 {
+  if (LBM_CROWN) {
+    return medium[4u * lbm.shape.nodes.x * lbm.shape.nodes.y + u32(y)];
+  }
+  return lbm.a.z;
+}
+
+// Leaves that fold away from a faster wind and bark that does not slow the air by k |u - v| (u - v), v being their own
+// speed: what the air's speed changes by in a step, which never turns it round. The planes come from model/tree.ts.
+fn lbm_crown(index: u32, u: vec2f) -> vec2f {
+  let held = vec4f(medium[4u * index], medium[4u * index + 1u], medium[4u * index + 2u], medium[4u * index + 3u]);
+  if (held.x + held.y == 0.0) {
+    return vec2f(0.0);
+  }
+  let passes = u - held.zw / lbm.a.w;
+  let speed = length(passes) * lbm.a.w;
+  let slows = (held.x * pow(max(speed, 2.0) / 5.0, lbm.b.w) + held.y) * speed / lbm.b.x;
+  return -passes * slows / (1.0 + slows);
+}
+
 fn lbm_gust(speed: f32) -> f32 {
+  if (LBM_CROWN) {
+    return 0.0;
+  }
   let share = clamp(speed / max(lbm.a.z, 1e-9), 0.0, 1.0);
   return LBM_GUST * lbm.a.z * share * (1.0 - share);
 }
@@ -210,7 +239,7 @@ fn lbm_step(@builtin(global_invocation_id) id: vec3u) {
     // The inflow's velocity with the density of the node inside it, so the column neither pins the pressure nor reflects it.
     let inside = lbm_state(index + 1u);
     // The speed eases in from the column's own, so a Restart does not start the wind as a shock (carried, below).
-    let speed = mix(lbm_state(index).y, lbm.a.z, LBM_EASE);
+    let speed = mix(lbm_state(index).y, lbm_inflow(p.y), LBM_EASE);
     for (var i = 0u; i < LBM_Q; i++) {
       f[i] = lbm_equilibrium(i, inside.x, vec2f(speed, lbm_gust(speed)));
     }
@@ -326,13 +355,16 @@ fn lbm_step(@builtin(global_invocation_id) id: vec3u) {
   // A starting wind takes all the air along. Pushed by the inflow alone, the resting air answers with a pressure wave six times
   // as strong as anything around the bodies, which crosses the tunnel for the first second.
   // Added as momentum, not to u: the equilibrium of u is already computed for the flux above, another would cost a few percent.
-  let carried = 3.0 * rho * LBM_EASE * (lbm.a.z - speed);
+  var carried = vec2f(3.0 * rho * LBM_EASE * (lbm_inflow(p.y) - speed), 0.0);
+  if (LBM_CROWN) {
+    carried += 3.0 * rho * lbm_crown(index, u);
+  }
   for (var i = 0u; i < LBM_Q; i++) {
     let c = vec2f(LBM_C[i]);
     let h = c * c - vec2f(1.0 / 3.0);
     let second = 4.5 * keep * (dot(h, flux.xy) + 2.0 * c.x * c.y * flux.z);
     let higher = 13.5 * dot(h * c.yx, third_order);
-    let collided = lbm_equilibrium(i, sum, u) + LBM_W[i] * (second + higher + carried * c.x);
+    let collided = lbm_equilibrium(i, sum, u) + LBM_W[i] * (second + higher + dot(carried, c));
     f[i] = mix(collided, lbm_equilibrium(i, 0.0, wind), absorb);
   }
   lbm_store(index, f);

@@ -2,7 +2,8 @@ import { compositionTransformPoint, inverseCompositionFrame } from '../compositi
 import { emitterTiming } from '../model/emitter';
 import type { FieldDocument, FieldObjectDefinition } from '../model/field-document';
 import { gridCellTransform, gridLattice, gridOutputPlane } from '../model/grid-field';
-import { lately, passingTone, pitches, tone, type Tone } from '../model/tone-sound';
+import { microphonePlaced } from '../model/microphone-object';
+import { aside, lately, passingTone, pitches, tone, toneMicrophones, type Tone } from '../model/tone-sound';
 import { emitterClocks } from './complex-plan';
 import { emitterWindow, type EmitterHistory } from './emitter-history';
 import { createPushGauge } from './push-gauge';
@@ -22,7 +23,7 @@ type Listened = Readonly<{
   restarts: number;
 }>;
 
-/** Hears the waves of a scene at the place that says "Microphone": all of them together, as they add up there. */
+/** Hears the waves of a scene at its microphone, or the place that says "Microphone": all of them together, as they add up there. */
 export function createToneEar(context: WebGpuContext) {
   const air = createPushGauge(context, 6, lookSeconds);
   // Waves stay in the air for a while after their speaker is switched off.
@@ -34,11 +35,12 @@ export function createToneEar(context: WebGpuContext) {
     offsets: () => ReadonlyMap<string, number>,
     exact: boolean,
   ): Promise<Tone | undefined> => {
-    const anchor = document.callouts?.find(({ id }) => id === 'microphone')?.anchor;
-    if (anchor?.kind !== 'world') {
+    const anchor = document.callouts?.find(({ id }) => id === 'microphone')?.anchor,
+      place = microphonePlaced(document.root) ?? (anchor?.kind === 'world' ? anchor.point : undefined);
+    if (!place) {
       return undefined;
     }
-    const { x, y } = anchor.point,
+    const { x, y } = place,
       drawn = drawnSpatialState(state),
       frames = spatialWorldFrames(document.root, drawn),
       shown: FieldObjectDefinition[] = [],
@@ -75,6 +77,14 @@ export function createToneEar(context: WebGpuContext) {
         grid.id,
         pitches.air * turns,
         Math.sqrt(lately(heard, 1 / turns, grid.grid.params.averaging)) / usual.air,
+        aside(
+          place,
+          sources.map(({ id, source }) => ({
+            ...frames.get(id)!,
+            strength: Math.hypot(...source.amplitude),
+          })),
+          toneMicrophones[grid.id === 'grid-sound-open-air-grid' ? 'openAir' : 'twoSpeakers'],
+        ),
       );
     }
     if (sources.length) {

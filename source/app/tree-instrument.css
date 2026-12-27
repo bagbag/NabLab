@@ -1,0 +1,120 @@
+.main-explorer .tree-reach {
+  position: absolute;
+  z-index: 2;
+  cursor: grab;
+  touch-action: none;
+}
+
+.main-explorer .tree-reach:active {
+  cursor: grabbing;
+}
+
+.main-explorer .tree-rope {
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.main-explorer .tree-rope line {
+  stroke: #f4e6c4;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+
+.main-explorer .tree-rope circle {
+  fill: none;
+  stroke: #f4e6c4;
+  stroke-width: 2.5;
+}
+
+.main-explorer .tree-state {
+  position: absolute;
+  z-index: 4;
+  top: var(--clear-top);
+  right: calc(var(--cover-right) + 0.5rem);
+  display: grid;
+  gap: 0.15rem;
+  width: 14.5rem;
+  padding: 0.6rem 0.85rem;
+  border: 1px solid rgb(214 229 238 / 16%);
+  border-left: 4px solid #6f8797;
+  border-radius: 0.9rem;
+  background: rgb(21 34 44 / 88%);
+  color: #b3c4cd;
+  font-size: 0.85rem;
+  pointer-events: none;
+}
+
+.main-explorer .tree-state strong {
+  color: #fff;
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+
+.main-explorer .tree-state output {
+  color: #fff;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.main-explorer .tree-state[data-tree-state='storm'] {
+  border-left-color: #6db4e8;
+}
+
+.main-explorer
+  .tree-state:is(
+    [data-tree-state='branch'],
+    [data-tree-state='crown'],
+    [data-tree-state='trunk'],
+    [data-tree-state='roots']
+  ) {
+  border-left-color: #f0703c;
+}
+
+.main-explorer .tree-state dl {
+  display: grid;
+  gap: 0.3rem;
+  margin: 0.35rem 0 0.1rem;
+}
+
+.main-explorer .tree-state dl div {
+  display: grid;
+  grid-template-columns: 4.6rem 1fr;
+  align-items: center;
+}
+
+.main-explorer .tree-state dt::first-letter {
+  text-transform: uppercase;
+}
+
+.main-explorer .tree-state dt {
+  display: block;
+  color: #dbe5ea;
+}
+
+.main-explorer .tree-state dd {
+  height: 0.5rem;
+  margin: 0;
+  overflow: hidden;
+  border-radius: 0.25rem;
+  background: rgb(214 229 238 / 14%);
+}
+
+.main-explorer .tree-state dd i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #7fc4b2;
+}
+
+.main-explorer .tree-state [data-near] dd i {
+  background: #f0703c;
+}
+
+.main-explorer .tree-state small {
+  font-size: 0.75rem;
+}

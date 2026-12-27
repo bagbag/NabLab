@@ -1,6 +1,8 @@
+import { heatTank, litre } from '../model/heat-pump-scene';
 import type { CoilPool } from '../runtime/coil-pool';
 import type { CompressorGas, GasOrder } from '../runtime/compressor-gas';
 import { gasPlaces, openPort, valveRoom } from '../runtime/compressor-metal';
+import type { HeatTank } from '../runtime/heat-tank';
 
 /** Stands in for the gas on the graphics chip: what comes into the compressor leaves it in the same order, as fast as the machine asks. */
 export function straightGas(): CompressorGas {
@@ -62,3 +64,31 @@ export const noPool = (): CoilPool => ({
   },
   dispose: () => undefined,
 });
+
+/** Stands in for the tank's water: stirred, so all of it is as warm. */
+export function stirredTank(): HeatTank {
+  let celsius: number = heatTank.start,
+    taken = 0;
+  return {
+    picture: { water: {} as GPUBuffer, told: {} as GPUBuffer },
+    fill() {
+      celsius = heatTank.start;
+      taken = 0;
+    },
+    run({ heat, draws }, seconds) {
+      const lost = draws * litre * (celsius - heatTank.cold) * seconds * heatTank.faster;
+      taken += lost;
+      celsius += (heat * seconds * heatTank.faster - lost) / (60 * litre * heatTank.litres);
+    },
+    news: () => ({
+      rows: new Float32Array(heatTank.cells[1]).fill(celsius),
+      drawn: celsius,
+      tapped: celsius,
+      taken,
+    }),
+    inspect() {
+      throw Error('It has no buffers');
+    },
+    dispose: () => undefined,
+  };
+}

@@ -30,7 +30,7 @@ import { flybySystem, setFlybySpeed } from './flyby';
 import { emitterUnits, gridNeededSize } from './grid-field';
 import { gridDial, gridPresetDials } from './grid-setup-preset';
 import { compressorKinds } from './heat-pump';
-import { turnsOf } from './heat-pump-scene';
+import { indoorsOf, turnsOf, type Indoors } from './heat-pump-scene';
 import { lagrangeSystem, setPlanetRatio } from './lagrange';
 import {
   level,
@@ -576,8 +576,13 @@ export const setsItself = (
   parameter,
   value: +itself,
 });
-/** Which of a heat pump's settings mean nothing while it has water indoors, and which while it has air. */
-const idle = [['room'], ['waterIn', 'waterOut']];
+/** Which of a heat pump's settings mean nothing with what it has indoors: its tank's water is as warm as it gets. */
+const idle: Readonly<Record<Indoors, readonly string[]>> = {
+  floor: ['room'],
+  radiator: ['room'],
+  air: ['waterIn', 'waterOut'],
+  tank: ['room', 'waterIn', 'waterOut'],
+};
 
 /** What a slider sets in this scene now, or undefined where the scene has nothing for it to set. */
 export function resolveSlider(
@@ -604,7 +609,7 @@ export function resolveSlider(
     return;
   }
   const machine = grid.grid.solver === 'heat-pump' ? grid.grid.params : undefined;
-  if (machine && !also && idle[+(machine.indoors === 2)].some((key) => role === `@grid.params.${key}`)) {
+  if (machine && !also && idle[indoorsOf(machine)].some((key) => role === `@grid.params.${key}`)) {
     return;
   }
   return {

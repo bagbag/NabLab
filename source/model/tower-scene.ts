@@ -148,25 +148,53 @@ export function towerSceneParts(id: TowerSceneId): Readonly<{ grid: GridFieldObj
   };
 }
 
+/**
+ * Metres high that the rubble of so many storeys lies on the ground, with as much of it as `crushedStorey` leaves: a stump of
+ * a pyramid as wide on top as the tower, whose sides lie as steep as broken concrete does, about 35°.
+ */
+export function heapHeight(crushed: number) {
+  const { width, height } = towerBuild,
+    room = crushed * (height - crushedStorey) * width * width;
+  let high = 0;
+  for (let i = 0; i < 6; i++) {
+    const out = high / heapSlope,
+      holds = high * (width * width + 2 * width * out + (4 / 3) * out * out);
+    high -= (holds - room) / (width + 2 * out) ** 2;
+  }
+  return high;
+}
+export const heapSlope = 0.7;
 /** Where a floor is drawn: its middle in metres of the picture, and how far it leans to the right in radians. */
-export type DrawnFloor = Readonly<{ x: number; y: number; lean: number }>;
-/** A tower's foot and floors as the picture shows them, what gave way sunk down and leaning on what lies under it. */
+export type DrawnFloor = Readonly<{ x: number; y: number; lean: number; heap: number }>;
+/**
+ * A tower's foot and floors as the picture shows them. What gave way over a storey that stands lies on it as a layer; from
+ * the ground up it lies in one heap, whose height the last floor's `heap` gives.
+ */
 export function drawnFloors({ kind, x, fallen }: Tower): readonly DrawnFloor[] {
   const { enlarged, at } = towerSite,
     { height, storeys } = towerBuild,
     crushed = Math.max(1, fallen.filter((down) => down >= 0).length / 3),
-    floors: DrawnFloor[] = [{ x: at[towerKinds.indexOf(kind)] + enlarged * x[0], y: 0, lean: 0 }];
+    floors: DrawnFloor[] = [{ x: at[towerKinds.indexOf(kind)] + enlarged * x[0], y: 0, lean: 0, heap: 0 }];
+  let grounded = 1,
+    inHeap = 0;
   for (let i = 1; i <= storeys; i++) {
     const below = floors[i - 1],
       down = Math.max(0, fallen[i]),
-      up = height - down,
+      share = (grounded = Math.min(grounded, down / crushedStorey)),
+      heap = heapHeight((inHeap += share)),
+      up = height - down - share * (height - crushedStorey),
       drift = enlarged * (x[i] - x[i - 1]),
       // Its rubble holds the block above within a few metres.
       aside = fallen[i] < 0 ? drift : (3 / crushed) * Math.tanh(drift / 3);
     floors.push({
       x: below.x + aside + Math.sin(below.lean) * up,
-      y: below.y + Math.cos(below.lean) * up,
-      lean: below.lean + (Math.tanh(4 * drift) * 0.045 * down) / crushedStorey / crushed,
+      y: below.y + heap - below.heap + Math.cos(below.lean) * up,
+      // The roof ends up askew on the heap.
+      lean:
+        below.lean +
+        (Math.tanh(4 * drift) * 0.045 * down) / crushedStorey / crushed +
+        (i === storeys ? (kind === 'bearings' ? -0.14 : 0.14) * share : 0),
+      heap,
     });
   }
   return floors;
