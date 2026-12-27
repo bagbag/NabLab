@@ -252,18 +252,13 @@ test('Moon phases opens from Browse with a breathing lens and a near-dark-to-ful
   await page.screenshot({ path: browserScreenshotPath('moon-phases-dark.png'), element: host });
 
   controller.handle({ kind: 'playing', value: true });
-  // The lens breathes at its own pace, so its widest move counts, not the one at the full moon.
-  let lensMoved = 0;
+  // Moon and lens keep different time, so not every full moon finds the lens far from where it was.
   await expect
-    .poll(
-      () => {
-        const { x, y } = controller.committed.value!.poses[lensRight.id].frame;
-        lensMoved = Math.max(lensMoved, Math.hypot(x - dark.lens.x, y - dark.lens.y));
-        return moonSeparation();
-      },
-      { timeout: 15_000, interval: 16 },
-    )
-    .toBeGreaterThan(0.26);
+    .poll(() => moonSeparation() > 0.26 && Math.abs(lensSeparation() - dark.lensSeparation) > 0.028, {
+      timeout: 25_000,
+      interval: 16,
+    })
+    .toBe(true);
   await pause();
   const full = {
     time: controller.committed.value!.time,
@@ -283,7 +278,7 @@ test('Moon phases opens from Browse with a breathing lens and a near-dark-to-ful
   expect(dark.moonRim).toBeLessThan(0);
   expect(full.moonRim).toBeGreaterThan(0);
   expect(Math.hypot(full.bite.x - dark.bite.x, full.bite.y - dark.bite.y)).toBeGreaterThan(0.2);
-  expect(lensMoved).toBeGreaterThan(0.025);
+  expect(Math.hypot(full.lens.x - dark.lens.x, full.lens.y - dark.lens.y)).toBeGreaterThan(0.025);
   expect(Math.abs(full.lensSeparation - dark.lensSeparation)).toBeGreaterThan(0.025);
   expect(full.lensDepth! - dark.lensDepth!).toBeGreaterThan(0.02);
   await page.screenshot({ path: browserScreenshotPath('moon-phases-full.png'), element: host });
