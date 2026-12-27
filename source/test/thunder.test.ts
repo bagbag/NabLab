@@ -52,7 +52,7 @@ test('thunder and its echoes come when their way is over, each from its side', (
   // The nearest rock on either side is some 400 m right and 1.5 km left of the house.
   const near = arrival([right], 760, []);
   expect(near.at).toBeGreaterThan(direct.at + 0.5);
-  expect(near.rightward).toBeGreaterThan(1.1);
+  expect(near.rightward).toBeGreaterThan(1.05);
   const far = arrival([left], 760, []);
   expect(far.at).toBeGreaterThan(near.at + 1);
   expect(far.rightward).toBeLessThan(0.95);

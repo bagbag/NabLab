@@ -53,9 +53,9 @@ const bentShare = parcels.reduce(
 
 /**
  * The ground, trees and houses around the listener send back about as much as comes straight, spread out and dying away
- * with a mean delay of 20 ms (a guess). Every part of a channel lies in another direction, so finds other ones.
+ * with a mean delay of 40 ms (a guess). Every part of a channel lies in another direction, so finds other ones.
  */
-const around = { share: 1, seconds: 0.02 } as const;
+const around = { share: 1, seconds: 0.04 } as const;
 
 /** Half the way between the ears, in metres. */
 const headRadius = 0.0875;
@@ -140,10 +140,11 @@ const pulseOf = (energy: number) => ({
   push: energy ** 0.375,
 });
 /**
- * Octaves that the energy varies by along a channel (a guess). Pulses of one length all lack the same tones, which rings
- * like a tin can.
+ * Octaves that the energy varies by along a channel (a guess): 3.5e3 to 1.1e5 J/m in the main one, within the published
+ * values. The strong pieces' long pulses give the bang its depth. Pulses of one length all lack the same tones, which
+ * rings like a tin can.
  */
-const uneven = 3;
+const uneven = 5;
 
 type Place = readonly [x: number, y: number];
 type Point = readonly [x: number, y: number, z: number];
