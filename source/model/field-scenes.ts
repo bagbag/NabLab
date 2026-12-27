@@ -6404,7 +6404,7 @@ function createBuiltScene(
     'bridge-trucks': { x: 0.48, y: 0.545, zoom: 2.4 },
     'fridge-cycle': { x: 0.5, y: 0.5, zoom: 1.7 },
     'city-collapse': { x: 0.5, y: 0.5, zoom: 1.5 },
-    'city-ground': { x: 0.43, y: 0.59, zoom: 1.75 },
+    'city-ground': { x: 0.43, y: 0.555, zoom: 1.75 },
     'sand-chains': { x: 0.5, y: 0.5, zoom: 1.5 },
     'glass-tension': { x: 0.5, y: 0.5, zoom: 2.15 },
   }[id];

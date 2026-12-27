@@ -157,7 +157,7 @@ fn earth(place: vec2f, deep: f32) -> vec3f {
     let deep = view.street - in.world.y;
     let past = in.world.x < view.gas.z || in.world.x > view.gas.w;
     let c = earth(in.world, deep) * mix(1.0, 0.62, smoothstep(0.0, 11.0, deep));
-    return vec4f(light_of(select(ground_seen(0.4 * c, in.world) + 0.25 * glow(in.world), c, past)), 1.0);
+    return vec4f(light_of(select(ground_seen(0.65 * c, in.world) + 0.25 * glow(in.world), c, past)), 1.0);
   }
   let over = in.world - vec2f(0.0, view.street);
   var c = sky(over);
