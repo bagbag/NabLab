@@ -134,7 +134,7 @@ export type HeatPumpInputs = Readonly<{
   compressor?: CompressorKind;
   outdoor: CoilSide;
   indoor: CoilSide;
-  /** Which coil the compressor presses into: the indoor one in winter. */
+  /** Which coil the compressor is to press into: the indoor one in winter. The four-way valve follows when it can. */
   heating: boolean;
   /** Turns a second; the turbo wheel's count `turbo.gear` times. */
   speed: number;
@@ -166,6 +166,8 @@ export type HeatPump = {
   indoor: CoilState;
   speed: number;
   valve: number;
+  /** Where the four-way valve's slider stands: 0 where the indoor coil gets the squeezed gas, 1 where the outdoor one does. */
+  slider: number;
   /** Of the turbo wheel: the gas it moves, as a share of what it is made for at this speed, and whether it has stalled. */
   wheel: { flow: number; stalled: boolean };
   /** Which compressor stands in it, and °C of its metal. A new one is as cold as the air outside. */
@@ -199,6 +201,11 @@ export const heatPumpMachine = {
    * slows the compressor (application guide AB478735922007).
    */
   hottestGas: [115, 130, 140, 155],
+  /**
+   * The four-way valve's slider: bar between the compressor's two sides that start it, and seconds that it takes to the
+   * other end. The squeezed gas itself pushes it. A real one takes a tenth of a second; slower, it is seen.
+   */
+  slider: { least: 1, takes: 0.7 },
   /** What the open valve lets through, in kg/s, for each root of density times pressure drop. */
   valve: 1.01e-3,
   /** Of a whole coil: from its wall to the air or water, and from the refrigerant while it boils or condenses, and as one phase. */
@@ -260,6 +267,7 @@ export function restingHeatPump(
   indoor: number,
   charge: number = machine.charge,
   fitted: CompressorKind = 'rolling',
+  heating = true,
 ): HeatPump {
   const s = boilingPoint(Math.min(outdoor, indoor));
   const warm = 1.02 * s.vapour;
@@ -283,6 +291,7 @@ export function restingHeatPump(
     indoor: cold ? coil(indoor, gas, warm) : coil(indoor, charge - gas, wet),
     speed: 0,
     valve: 0.3,
+    slider: +!heating,
     wheel: { flow: 0, stalled: false },
     fitted,
     metal: outdoor,
@@ -356,9 +365,25 @@ function turnWheel(pump: HeatPump, head: number, dt: number) {
   wheel.flow += (wanted - wheel.flow) * Math.min(1, 4 * dt);
 }
 
+/** Whether the indoor coil gets the squeezed gas: as the slider stands, whatever is asked for. */
+export const heatsIndoors = ({ slider }: HeatPump) => slider < 0.5;
+/**
+ * The squeezed gas pushes the four-way valve's slider over, once there is enough of a difference in pressure. On its way
+ * it goes on by itself: halfway both coils change places and the difference turns round. Real ones let some gas through
+ * from side to side meanwhile, which is left out.
+ */
+function slide(pump: HeatPump, heating: boolean, difference: number, dt: number) {
+  const { least, takes } = machine.slider,
+    end = +!heating;
+  if (pump.slider !== end && (pump.slider % 1 || difference > least)) {
+    pump.slider = clamp(pump.slider + ((heating ? -1 : 1) * dt) / takes, 0, 1);
+  }
+}
+
 /** What the compressor and the valve do at this moment. */
-function ports(pump: HeatPump, { heating, compressor = 'rolling' }: HeatPumpInputs) {
-  const [hot, cold] = heating ? [pump.indoor, pump.outdoor] : [pump.outdoor, pump.indoor];
+function ports(pump: HeatPump, { compressor = 'rolling' }: HeatPumpInputs) {
+  const heating = heatsIndoors(pump),
+    [hot, cold] = heating ? [pump.indoor, pump.outdoor] : [pump.outdoor, pump.indoor];
   const drawn = cold.carried[0];
   const suction = { enthalpy: drawn, ...propaneAt(cold.pressure, drawn) };
   const { volume, work } = compress(pump, compressor, cold.pressure, drawn, suction.density, hot.pressure);
@@ -374,6 +399,7 @@ function ports(pump: HeatPump, { heating, compressor = 'rolling' }: HeatPumpInpu
   const { density } = propaneAt(from.pressure, inlet);
   const through = Math.sign(drop) * pump.valve * machine.valve * Math.sqrt(density * Math.abs(drop));
   return {
+    heating,
     hot,
     cold,
     suction,
@@ -590,7 +616,10 @@ export function stepHeatPump(pump: HeatPump, inputs: HeatPumpInputs, seconds: nu
     pump.metal = inputs.outdoor.temperature;
   }
   for (let step = 0; step < steps; step++) {
-    const { hot, cold, suction, squeezed, gas, given, pressed, through, inlet } = ports(pump, inputs);
+    const { heating, hot, cold, suction, squeezed, gas, given, pressed, through, inlet } = ports(
+      pump,
+      inputs,
+    );
     // The motor's drive gives way at once before the pressure gets too high or too low, or the gas too hot.
     const [wetter, slower, crawls, stops] = machine.hottestGas,
       cool = clamp(
@@ -626,18 +655,17 @@ export function stepHeatPump(pump: HeatPump, inputs: HeatPumpInputs, seconds: nu
     // start again.
     const wanted = inputs.valve ?? (turbo && pump.wheel.stalled ? Math.max(held, 0.02) : held);
     pump.valve = clamp(pump.valve + clamp(wanted - pump.valve, -0.2 * dt, 0.2 * dt), 0, 1);
-    const [hotSide, coldSide] = inputs.heating
-      ? [inputs.indoor, inputs.outdoor]
-      : [inputs.outdoor, inputs.indoor];
+    const [hotSide, coldSide] = heating ? [inputs.indoor, inputs.outdoor] : [inputs.outdoor, inputs.indoor];
     const { body, metal, cells } = machine,
       rises = body.pipe * (pump.metal - hot.wall[0]);
     pump.metal += (dt * (squeezed * given - rises)) / body.metal;
     hot.wall[0] += (dt * rises) / (metal / cells);
-    // The bottle gives and takes liquid like that before the valve.
+    // The bottle hangs at the indoor coil's pipe to the valve, and gives and takes what is like that before the valve.
     const lacks = (inputs.charge ?? machine.charge) - hot.mass - cold.mass,
       fed = clamp(lacks / dt, -machine.filling, machine.filling);
-    stepCoil(hot, hotSide, squeezed, pressed, fed - through, inlet, dt);
-    stepCoil(cold, coldSide, -squeezed, suction.enthalpy, through, inlet, dt);
+    stepCoil(hot, hotSide, squeezed, pressed, (heating ? fed : 0) - through, inlet, dt);
+    stepCoil(cold, coldSide, -squeezed, suction.enthalpy, (heating ? 0 : fed) + through, inlet, dt);
+    slide(pump, inputs.heating, hot.pressure - cold.pressure, dt);
   }
 }
 
@@ -653,10 +681,8 @@ export function stored({ heatIn, power, heatOut }: Pick<HeatPumpReading, 'heatIn
 export type HeatPumpReading = ReturnType<typeof readHeatPump>;
 /** All that is shown of the machine at this moment. */
 export function readHeatPump(pump: HeatPump, inputs: HeatPumpInputs) {
-  const { hot, cold, suction, squeezed, work, gas, pressed, through, inlet } = ports(pump, inputs);
-  const [hotSide, coldSide] = inputs.heating
-    ? [inputs.indoor, inputs.outdoor]
-    : [inputs.outdoor, inputs.indoor];
+  const { heating, hot, cold, suction, squeezed, work, gas, pressed, through, inlet } = ports(pump, inputs);
+  const [hotSide, coldSide] = heating ? [inputs.indoor, inputs.outdoor] : [inputs.outdoor, inputs.indoor];
   const [given, taken] = [past(hotSide, hot.wall), past(coldSide, cold.wall)];
   const along = (coil: CoilState, { heat, after }: ReturnType<typeof past>) => {
     const boiling = boilingAt(coil.pressure);
@@ -689,6 +715,9 @@ export function readHeatPump(pump: HeatPump, inputs: HeatPumpInputs) {
   const electric = power + (pump.speed > 0 ? machine.extras : 0);
   const leaving = (side: CoilSide, coil: CoilState) => past(side, coil.wall).leaving;
   return {
+    /** Whether the indoor coil is the condenser, and where the four-way valve's slider stands, 0 to 1. */
+    heating,
+    slider: pump.slider,
     condenser,
     evaporator,
     /** Heat given to the warm side and taken from the cold one, and what the compressor adds. */
@@ -696,7 +725,7 @@ export function readHeatPump(pump: HeatPump, inputs: HeatPumpInputs) {
     heatIn,
     power,
     electric,
-    efficiency: power > 0 ? Math.max(0, inputs.heating ? heatOut : heatIn) / electric : 0,
+    efficiency: power > 0 ? Math.max(0, heating ? heatOut : heatIn) / electric : 0,
     superheat: suction.temperature - evaporator.boiling,
     /** Below 0 there is still hot gas at the condenser's end. */
     subcooling: condenser.boiling - condenser.cells[machine.cells - 1].temperature,

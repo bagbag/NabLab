@@ -576,8 +576,8 @@ export const setsItself = (
   parameter,
   value: +itself,
 });
-/** Which of a heat pump's settings mean nothing while it heats water, and which while it heats air. */
-const idle = [['warm'], ['waterIn', 'waterOut']];
+/** Which of a heat pump's settings mean nothing while it has water indoors, and which while it has air. */
+const idle = [['room'], ['waterIn', 'waterOut']];
 
 /** What a slider sets in this scene now, or undefined where the scene has nothing for it to set. */
 export function resolveSlider(
@@ -585,6 +585,8 @@ export function resolveSlider(
   document: FieldDocument,
   view: WorkspaceView,
   available?: OutputAvailable,
+  /** Set along with another setting, which may be the one that gives it a meaning. */
+  also = false,
 ): ResolvedSlider | undefined {
   if (slider.of !== undefined) {
     return resolveObject(document, list(slider.of), slider.role);
@@ -602,7 +604,7 @@ export function resolveSlider(
     return;
   }
   const machine = grid.grid.solver === 'heat-pump' ? grid.grid.params : undefined;
-  if (machine && idle[+(machine.heats === 2)].some((key) => role === `@grid.params.${key}`)) {
+  if (machine && !also && idle[+(machine.indoors === 2)].some((key) => role === `@grid.params.${key}`)) {
     return;
   }
   return {
@@ -641,8 +643,8 @@ export function resolveChoice(
                 operations: [
                   ...change.operations,
                   ...Object.entries(sets).flatMap(([role, other]) => {
-                    const also = resolveSlider({ label: role, role: role as GridRole }, document, view);
-                    const set = also?.change(other);
+                    const setting = { label: role, role: role as GridRole },
+                      set = resolveSlider(setting, document, view, undefined, true)?.change(other);
                     return set && 'operations' in set ? set.operations : [];
                   }),
                 ],

@@ -1,4 +1,4 @@
-// The gas from the cold coil's pipe through the compressor to the warm coil's (runtime/compressor-gas.ts): particles
+// The gas from the four-way valve through the compressor and back through the valve (runtime/compressor-gas.ts): particles
 // that push each other apart by their pressure and are pushed by the moving metal, and by nothing else. Lengths are the
 // machine's units from the compressor's middle, y downwards; densities are particles to a square unit.
 struct Frame {
@@ -6,7 +6,7 @@ struct Frame {
   turn: f32, turns: f32, rate: f32, dt: f32,      // at the frame's start, how much a step, turns a second
   seconds: f32, usual: f32, tight: f32, flow: f32, // how dense gas comes, times how dense it leaves, particles a second
   firm: f32, coast: f32, streams: f32, leaves: f32, // the sound's speed in thin gas, the paces at both coils, parcels a second
-  suction: f32, discharge: f32, pad: vec2f,       // °C
+  suction: f32, discharge: f32, cup: f32, slides: f32, // °C; the middle of the four-way valve's cup, and how fast it slides
 }
 struct Particle {
   at: vec2f, v: vec2f,
@@ -60,7 +60,7 @@ const SCROLL = 2u;
 // What is summed up over all particles, by place: how dense, and how many count for that.
 const DENSE = 0u;
 const MANY = 5u;
-// The nearest to the warm coil, twice; how full the pipe is there; then how dense both pipes are.
+// The furthest up in the open port, twice; how full the chamber is about it; then how dense both pipes are.
 const FIRST = 10u;
 const TAIL = 12u;
 const ENDS = 14u;
@@ -99,38 +99,117 @@ fn feel_part(f: ptr<function, Felt>, distance: f32, n: vec2f, solid: f32) {
   if (distance < (*f).wall) { (*f).wall = distance; (*f).way = n; }
 }
 
-/** Which way out of its pipe's middle line a place lies, and how far. */
-fn off_line(p: vec2f, place: u32) -> vec3f {
-  let low = place == SUCTION;
-  let far = select(PIPE_HIGH, PIPE_LOW, low);
-  let side = select(-1.0, 1.0, low);
-  let c = vec2f(PIPE_X - PIPE_CORNER, far - PIPE_CORNER);
-  let down = side * p.y;
-  if (down < c.y) { return vec3f(1.0, 0.0, p.x - PIPE_X); }
-  if (p.x < c.x) { return vec3f(0.0, side, down - far); }
-  let r = max(length(vec2f(p.x, down) - c), 1e-6);
-  return vec3f((p.x - c.x) / r, side * (down - c.y) / r, r - PIPE_CORNER);
+/** Which way out of the middle line of the pipe that it comes by a place lies, and how far. */
+fn off_line(p: vec2f) -> vec3f {
+  if (p.y < TURNS.y) { return vec3f(1.0, 0.0, p.x - select(PIPE_X, BACK_X, p.x > TURNS.x)); }
+  let q = p - TURNS;
+  let r = max(length(q), 1e-6);
+  return vec3f(q / r, r - BEND);
 }
 fn half_of(place: u32) -> f32 { return select(HALF_HIGH, HALF_LOW, place == SUCTION); }
+/** Whether it is where all kinds have the same metal: in the pipe down from the valve, or in the valve. */
+fn past_all(b: Body) -> bool {
+  return (b.place == SUCTION && b.at.x > TURNS.x) || (b.place == PRESSED && b.at.y < VALVE.w + 12.0);
+}
 fn keep_in_pipe(b: ptr<function, Body>) {
-  let line = off_line((*b).at, (*b).place);
-  let past = abs(line.z) - half_of((*b).place) + NEAR_METAL;
+  if ((*b).place == PRESSED) { keep_in_valve(b); return; }
+  let line = off_line((*b).at);
+  let past = abs(line.z) - HALF_LOW + NEAR_METAL;
   if (past > 0.0) {
     let side = sign(line.z);
     (*b).at -= side * past * line.xy;
     stop(b, -side * line.xy, 0.0);
   }
-  if ((*b).at.x < MOUTH + NEAR_METAL) {
-    (*b).at.x = MOUTH + NEAR_METAL;
-    (*b).v.x = max(0.0, (*b).v.x);
+  if ((*b).at.x > TURNS.x && (*b).at.y < MOUTH + NEAR_METAL) {
+    (*b).at.y = MOUTH + NEAR_METAL;
+    (*b).v.y = max(0.0, (*b).v.y);
   }
 }
 fn feel_pipe(f: ptr<function, Felt>, b: Body) {
-  let line = off_line(b.at, b.place);
-  let half = half_of(b.place);
-  feel(f, half - line.z, -line.xy);
-  feel(f, half + line.z, line.xy);
-  feel(f, b.at.x - MOUTH, vec2f(1.0, 0.0));
+  if (b.place == PRESSED) { feel_valve(f, b.at); return; }
+  let line = off_line(b.at);
+  feel(f, HALF_LOW - line.z, -line.xy);
+  feel(f, HALF_LOW + line.z, line.xy);
+  if (b.at.x > TURNS.x) { feel(f, b.at.y - MOUTH, vec2f(0.0, 1.0)); }
+}
+fn cup_now() -> f32 { return frame.cup + frame.slides * f32(machine.step) * frame.dt; }
+/** The port that the cup leaves open to the chamber. */
+fn open_port() -> f32 { return select(LOWER_X, PIPE_X, cup_now() > BACK_X); }
+/** Keeps it between two walls about a middle. */
+fn keep_between(b: ptr<function, Body>, middle: f32, half: f32) {
+  let off = (*b).at.x - middle;
+  if (abs(off) > half) {
+    (*b).at.x = middle + sign(off) * half;
+    stop(b, vec2f(-sign(off), 0.0), 0.0);
+  }
+}
+/** Up the compressor's pipe, about the cup in the valve's chamber, and into the open port. */
+fn keep_in_valve(b: ptr<function, Body>) {
+  let was = (*b).old_y;
+  let port = open_port();
+  let free = VALVE_PORT - NEAR_METAL;
+  let up = abs((*b).at.x - port);
+  let down = abs((*b).at.x - PIPE_X);
+  if ((*b).at.y < VALVE.z + NEAR_METAL) {
+    if (up < free || (was < VALVE.z && up < free + 8.0)) {
+      keep_between(b, port, free);
+      if ((*b).at.y < VALVE_ENDS + NEAR_METAL) {
+        (*b).at.y = VALVE_ENDS + NEAR_METAL;
+        stop(b, vec2f(0.0, 1.0), 0.0);
+      }
+      if ((*b).at.y < VALVE.z) { return; }
+    } else {
+      (*b).at.y = VALVE.z + NEAR_METAL;
+      stop(b, vec2f(0.0, 1.0), 0.0);
+    }
+  } else if ((*b).at.y > VALVE.w - NEAR_METAL) {
+    let half = HALF_HIGH - NEAR_METAL;
+    if (down < half || (*b).at.y > VALVE.w + 8.0 || (was > VALVE.w && down < half + 8.0)) {
+      keep_between(b, PIPE_X, half);
+      return;
+    }
+    (*b).at.y = VALVE.w - NEAR_METAL;
+    stop(b, vec2f(0.0, -1.0), 0.0);
+  }
+  keep_between(b, 0.5 * (VALVE.x + VALVE.y), 0.5 * (VALVE.y - VALVE.x) - NEAR_METAL);
+  let cup = cup_now();
+  let off = (*b).at.x - cup;
+  let side = CUP.x + NEAR_METAL - abs(off);
+  let under = CUP.y + NEAR_METAL - (*b).at.y;
+  if (side <= 0.0 || under <= 0.0) { return; }
+  let way = sign(off);
+  let beside = cup + way * (CUP.x + NEAR_METAL);
+  if (side < under && beside > VALVE.x + NEAR_METAL && beside < VALVE.y - NEAR_METAL) {
+    (*b).at.x = beside;
+    stop(b, vec2f(way, 0.0), way * frame.slides);
+  } else {
+    (*b).at.y = CUP.y + NEAR_METAL;
+    stop(b, vec2f(0.0, 1.0), 0.0);
+  }
+}
+fn feel_valve(f: ptr<function, Felt>, p: vec2f) {
+  let port = open_port();
+  if (p.y > VALVE.w) {
+    feel(f, HALF_HIGH - p.x + PIPE_X, vec2f(-1.0, 0.0));
+    feel(f, HALF_HIGH + p.x - PIPE_X, vec2f(1.0, 0.0));
+    return;
+  }
+  if (p.y < VALVE.z) {
+    feel(f, VALVE_PORT - p.x + port, vec2f(-1.0, 0.0));
+    feel(f, VALVE_PORT + p.x - port, vec2f(1.0, 0.0));
+    feel(f, p.y - VALVE_ENDS, vec2f(0.0, 1.0));
+    return;
+  }
+  feel(f, p.x - VALVE.x, vec2f(1.0, 0.0));
+  feel(f, VALVE.y - p.x, vec2f(-1.0, 0.0));
+  if (abs(p.x - PIPE_X) > HALF_HIGH) { feel(f, VALVE.w - p.y, vec2f(0.0, -1.0)); }
+  let off = p.x - cup_now();
+  if (abs(off) < CUP.x) {
+    feel(f, p.y - CUP.y, vec2f(0.0, 1.0));
+  } else {
+    if (p.y < CUP.y) { feel(f, abs(off) - CUP.x, vec2f(sign(off), 0.0)); }
+    if (abs(p.x - port) > VALVE_PORT) { feel(f, p.y - VALVE.z, vec2f(0.0, 1.0)); }
+  }
 }
 /** Keeps gas in the pipe behind the machine between its middle and the pipe at its edge; how far from the middle it is. */
 fn keep_in_duct(b: ptr<function, Body>, side: f32) -> f32 {
@@ -586,6 +665,7 @@ fn metal_at(turn: f32) -> Metal {
   return Metal(angle, spin, 0.0, 0.0, vec2f(0.0), vec2f(0.0));
 }
 fn keep(b: ptr<function, Body>, m: Metal) {
+  if (past_all(*b)) { keep_in_pipe(b); return; }
   switch frame.kind {
     case ROLLING: { keep_rolling(b, m); }
     case PISTON: { keep_piston(b, m); }
@@ -595,6 +675,7 @@ fn keep(b: ptr<function, Body>, m: Metal) {
 }
 fn feel_metal(b: Body, m: Metal, reach: f32) -> Felt {
   var f = Felt(reach, 0.0, vec2f(0.0), 1e9, vec2f(0.0), 1e9);
+  if (past_all(b)) { feel_pipe(&f, b); return f; }
   switch frame.kind {
     case ROLLING: { feel_rolling(&f, b, m); }
     case PISTON: { feel_piston(&f, b, m); }
@@ -656,7 +737,7 @@ fn flaps(dense: array<f32, 5>, turn: f32) {
   machine.drawn = min(1.2, dense[SUCTION] / frame.usual);
   machine.builds = max(1.0, dense[PRESSED] / frame.usual);
 }
-/** The nearest ones to the warm coil go on into it as evenly as the pipe lets them: a third more or less than usual to fill or empty it. */
+/** The ones furthest up in the open port go on to the warm coil as evenly as the pipe lets them: a third more or less than usual to fill or empty it. */
 fn let_go() {
   let many = summed(TAIL + 1u);
   let fullness = select(0.0, summed(TAIL) / UNIT / max(many, 1.0) / (frame.usual * frame.tight), many > 0.0);
@@ -668,14 +749,14 @@ fn let_go() {
     machine.leaving -= f32(particles[i].carries);
     if (frame.loops == 1u) {
       let y = (2.0 * fract(0.618034 * f32(machine.step + i)) - 1.0) * (HALF_LOW - 2.0);
-      particles[i].at = vec2f(MOUTH + NEAR_METAL, PIPE_LOW + y);
-      particles[i].v = vec2f(frame.streams, 0.0);
+      particles[i].at = vec2f(BACK_X + y, MOUTH + NEAR_METAL);
+      particles[i].v = vec2f(0.0, frame.streams);
       particles[i].place = SUCTION;
       particles[i].squeezed = 0.0;
       particles[i].dense = frame.usual;
     } else {
       particles[i].place = LEFT;
-      particles[i].v = vec2f(-frame.coast, 0.0);
+      particles[i].v = vec2f(0.0, -frame.coast);
     }
   }
 }
@@ -795,7 +876,7 @@ fn gas_move(@builtin(global_invocation_id) id: vec3u) {
   // It comes to rest with the machine.
   let slows = 1.0 - select(1.5, 8.0, frame.turns == 0.0) * frame.dt;
   var b = Body(g.at, (g.v + push.a * frame.dt + push.drag * min(0.5, CALMS * frame.dt)) * slows, g.place, g.at.y);
-  if (frame.kind > SCROLL) { drive_turbo(&b, machine.then); }
+  if (frame.kind > SCROLL && !past_all(b)) { drive_turbo(&b, machine.then); }
   b.v *= min(1.0, machine.sound / max(length(b.v), 1e-6));
   b.at += b.v * frame.dt;
   keep(&b, machine.then);
@@ -809,7 +890,7 @@ fn gas_move(@builtin(global_invocation_id) id: vec3u) {
   let dense = u32(min(4.0, g.dense) * UNIT);
   let piped = g.place == SUCTION || g.place == PRESSED;
   // Of a pipe only what is near the compressor.
-  if (!piped || abs(g.at.y) < 130.0) {
+  if (!piped || (abs(g.at.y) < 130.0 && g.at.x < TURNS.x)) {
     atomicAdd(&tally[DENSE + where_], dense);
     atomicAdd(&tally[MANY + where_], 1u);
   }
@@ -818,10 +899,10 @@ fn gas_move(@builtin(global_invocation_id) id: vec3u) {
     atomicAdd(&tally[ENDS + hot], u32(min(4.0, g.own) * UNIT));
     atomicAdd(&tally[ENDS + 2u + hot], 1u);
   }
-  if (g.place == PRESSED && g.at.x < PIPE_X - PIPE_CORNER) {
+  if (g.place == PRESSED && abs(g.at.x - open_port()) < 2.0 * VALVE_PORT && g.at.y < CUP.y) {
     atomicAdd(&tally[TAIL], dense);
     atomicAdd(&tally[TAIL + 1u], 1u);
-    if (g.at.x < MOUTH + 12.0) { atomicMin(&tally[FIRST + (i & 1u)], (u32((g.at.x - MOUTH) * 1024.0) << 16u) | i); }
+    if (g.at.y < VALVE.z) { atomicMin(&tally[FIRST + (i & 1u)], (u32((g.at.y - VALVE_ENDS) * 1024.0) << 16u) | i); }
   }
 }
 

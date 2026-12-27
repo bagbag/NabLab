@@ -1545,26 +1545,28 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       // K of superheat that the valve holds while it sets itself, and kg of propane in the machine.
       { key: 'superheat', label: 'Superheat wanted (K)', min: 0, max: 20, initial: 5 },
       { key: 'filling', label: 'Propane (kg)', min: 0.1, max: 0.7, initial: 0.36, step: 0.01 },
-      // What the warm side heats, in the order of `heated` (model/heat-pump-scene.ts): two kinds of water, or air.
+      // Whether it is asked to cool the house (1): then the four-way valve turns the propane round.
+      { key: 'cools', label: 'Cools the house', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      // What it heats or cools, in the order of `indoorKinds` (model/heat-pump-scene.ts): two kinds of water, or air.
       {
-        key: 'heats',
-        label: 'Heats (floor, radiator, air)',
+        key: 'indoors',
+        label: 'Indoors (floor, radiator, air)',
         min: 0,
         max: 2,
         initial: 0,
         integer: true,
         step: 1,
       },
-      // °C of the air at the cold side.
-      { key: 'cold', label: 'Outside air', min: -20, max: 20, initial: 7 },
-      // °C of the water. The one that comes out stays above the one that goes in (field-edits.ts).
-      { key: 'waterIn', label: 'Water in', min: 15, max: 65, initial: 30 },
-      { key: 'waterOut', label: 'Water out', min: 20, max: 70, initial: 35 },
+      // °C of the air at the lower coil.
+      { key: 'outside', label: 'Outside air', min: -20, max: 45, initial: 7 },
+      // °C of the water. It comes out warmer than it goes in, or colder where it cools (field-edits.ts).
+      { key: 'waterIn', label: 'Water in', min: 5, max: 70, initial: 30 },
+      { key: 'waterOut', label: 'Water out', min: 5, max: 70, initial: 35 },
       // Litres a minute, which count while the pump does not find the flow for the wanted outlet itself (1).
       { key: 'flow', label: 'Water flow (l/min)', min: 3, max: 40, initial: 15 },
       { key: 'pump', label: 'Pump sets itself', min: 0, max: 1, initial: 1, integer: true, step: 1 },
-      // °C of the air at the warm side, where that heats air.
-      { key: 'warm', label: 'Room air', min: 15, max: 60, initial: 22 },
+      // °C of the air at the upper coil, where that heats or cools air.
+      { key: 'room', label: 'Room air', min: 15, max: 60, initial: 22 },
     ],
     roles: [],
     outputs: [{ selection: { output: 'value' }, label: 'Temperature (°C)', units: 'dimensionless' }],

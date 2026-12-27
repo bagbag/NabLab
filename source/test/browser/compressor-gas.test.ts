@@ -12,7 +12,7 @@ import {
 } from '../../model/heat-pump';
 import { cutaway } from '../../model/heat-pump-scene';
 import { createCompressorGas, type CompressorGas } from '../../runtime/compressor-gas';
-import { gasPlaces, near, pipes, placeAt, roomsOf } from '../../runtime/compressor-metal';
+import { cupIn, gasPlaces, near, pipes, placeAt, roomsOf, valveRoom } from '../../runtime/compressor-metal';
 import { createPumpFlow, slowed } from '../../runtime/heat-pump-flow';
 import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
 
@@ -58,19 +58,23 @@ async function readAll(from: GPUBuffer) {
   return bytes;
 }
 
-test.each(compressorKinds)(
-  'gas goes through a %s compressor: none is lost or in the metal, and it is squeezed as the model says',
-  async (compressor) => {
+test.each([
+  ...compressorKinds.map((compressor) => ({ compressor, heating: true })),
+  { compressor: 'rolling', heating: false },
+] as const)(
+  'gas goes through a $compressor compressor, heating: $heating: none is lost or in the metal, and it is squeezed as the model says',
+  async ({ compressor, heating }) => {
     context = await createWebGpuContext();
     gas = await createCompressorGas(context);
     const inputs: HeatPumpInputs = {
-        outdoor: air(5),
-        indoor: air(22),
-        heating: true,
+        outdoor: air(heating ? 5 : 32),
+        indoor: air(heating ? 22 : 26),
+        heating,
         speed: 60,
         compressor,
       },
-      pump = restingHeatPump(5, 22);
+      pump = restingHeatPump(5, 22, undefined, undefined, heating),
+      cup = cupIn(heating ? 0 : 1);
     stepHeatPump(pump, inputs, 200);
     let reading = readHeatPump(pump, inputs);
     const flow = createPumpFlow(reading),
@@ -113,7 +117,7 @@ test.each(compressorKinds)(
         const away = (1.1 * near * (k % 16)) / 15,
           angle = k / 10;
         return (
-          placeAt(compressor, x + away * Math.cos(angle), y + away * Math.sin(angle), turn) !== undefined
+          placeAt(compressor, x + away * Math.cos(angle), y + away * Math.sin(angle), turn, cup) !== undefined
         );
       });
     const pressed = all.filter(({ place }) => place < 100),
@@ -130,7 +134,9 @@ test.each(compressorKinds)(
       denser = reading.discharge.density / reading.suctionDensity,
       // Past the compressor and what leads through it.
       piped = (where: number) => {
-        const there = pressed.filter(({ y, place }) => place === where && Math.abs(y) > 80);
+        const there = pressed.filter(
+          ({ y, place }) => place === where && Math.abs(y) > 80 && y > valveRoom.bottom,
+        );
         return there.reduce((sum, { dense, carries }) => sum + dense * carries, 0) / there.length / close;
       },
       cold = piped(gasPlaces.suction),

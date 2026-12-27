@@ -1,26 +1,47 @@
 import { chamberAt, crownAt, cylinder, grooveDepth, spirals, wheel } from '../model/compressor-rooms';
 import type { CompressorKind } from '../model/heat-pump';
-import { cutaway } from '../model/heat-pump-scene';
+import { cupAt, cutaway } from '../model/heat-pump-scene';
 
 /**
  * The rooms of each compressor and its two pipes: where gas can be when the metal stands at a turn. How the metal pushes
  * it is the graphics chip's part (fields/compressor-gas.wgsl), with the numbers from here. Lengths are the machine's
  * units from the compressor's middle, y downwards.
  */
-const { compressor: at, coil, warm, cold, pipe } = cutaway;
+const { compressor: at, fourWay, pipe } = cutaway;
 const full = 2 * Math.PI;
 /** How near to metal the middle of a particle comes. */
 export const near = 1.4;
-/** Both pipes: their middle, where they end at the coils, how far above and below they run there, and half their width. */
+/**
+ * The pipes. The one the gas comes by begins at `mouth` under the four-way valve, runs down at `back` and round below to
+ * `x`. The one it leaves by goes up at `x` into the valve's chamber, and ends a little way up in the port to a coil.
+ */
 export const pipes = {
   x: at.pipe - at.x,
-  mouth: coil.right - at.x,
-  low: cold - at.y,
-  high: at.y - warm,
-  corner: pipe.corner,
+  back: fourWay.back - at.x,
+  mouth: fourWay.bottom + 6 - at.y,
+  turns: fourWay.turns - at.y,
   halfLow: pipe.low - 4,
   halfHigh: pipe.high - 4,
 } as const;
+const bend = (pipes.back - pipes.x) / 2,
+  /** Between its two pipes. */
+  halfway = pipes.x + bend;
+/** The four-way valve's chamber, its ports and the cup that slides in it. */
+export const valveRoom = {
+  left: fourWay.left - at.x,
+  right: fourWay.right - at.x,
+  top: fourWay.top - at.y,
+  bottom: fourWay.bottom - at.y,
+  half: fourWay.port,
+  /** So far up in a port the gas has left. */
+  ends: fourWay.top - at.y - 16,
+  cup: fourWay.cup.half,
+  low: fourWay.top + fourWay.cup.deep - at.y,
+} as const;
+/** The cup's middle for where the valve's slider stands, from the compressor's as all places here. */
+export const cupIn = (slider: number) => cupAt(slider) - at.x;
+/** The port that is open to the squeezed gas, for where the cup's middle is. */
+export const openPort = (cup: number) => (cup > pipes.back ? pipes.x : fourWay.lower - at.x);
 const chamber = at.scale * at.chamber,
   roller = at.scale * at.piston,
   arm = chamber - roller;
@@ -29,16 +50,30 @@ const chamber = at.scale * at.chamber,
 export const gasPlaces = { suction: 0, behind: 1, ahead: 2, pressed: 3, pocket: 4, all: 24 } as const;
 const { suction, behind, ahead, pressed, pocket } = gasPlaces;
 
-/** Whether a place lies in one of the pipes, past the compressor. */
-function pipeAt(x: number, y: number) {
-  const low = y > 0,
-    down = Math.abs(y),
-    far = low ? pipes.low : pipes.high,
-    half = (low ? pipes.halfLow : pipes.halfHigh) - near,
-    cx = pipes.x - pipes.corner,
-    cy = far - pipes.corner,
-    off = down < cy ? x - pipes.x : x < cx ? down - far : Math.hypot(x - cx, down - cy) - pipes.corner;
-  return x >= pipes.mouth + near && Math.abs(off) < half ? (low ? suction : pressed) : undefined;
+/** Whether a place lies in one of the pipes or in the four-way valve, past the compressor. */
+function pipeAt(x: number, y: number, cup: number) {
+  const low = pipes.halfLow - near;
+  if (x > halfway || y > 0) {
+    const off =
+      y > pipes.turns
+        ? Math.hypot(x - halfway, y - pipes.turns) - bend
+        : x - (x > halfway ? pipes.back : pipes.x);
+    if (Math.abs(off) < low && (x < halfway || y > pipes.mouth + near)) {
+      return suction;
+    }
+  }
+  const { left, right, top, bottom, half, ends, low: under } = valveRoom,
+    inRoom =
+      y > bottom
+        ? y < 0 && Math.abs(x - pipes.x) < pipes.halfHigh - near
+        : y < top
+          ? y > ends + near && Math.abs(x - openPort(cup)) < half - near
+          : x > left + near &&
+            x < right - near &&
+            y > top + near &&
+            (y < bottom - near || Math.abs(x - pipes.x) < pipes.halfHigh - near) &&
+            (Math.abs(x - cup) > valveRoom.cup + near || y > under + near);
+  return inRoom ? pressed : undefined;
 }
 
 /** Square units in a rolling piston's chamber. */
@@ -237,12 +272,12 @@ export function workingRooms(kind: CompressorKind, turn: number): readonly Worki
   }
 }
 /** Where gas can be there; undefined in metal. */
-export function placeAt(kind: CompressorKind, x: number, y: number, turn: number) {
+export function placeAt(kind: CompressorKind, x: number, y: number, turn: number, cup: number) {
   const { wall, inside } = kinds[kind],
     // The piston's rooms end at a height, the others all round.
     out = kind === 'piston' ? Math.abs(y) : Math.hypot(x, y);
-  return out > wall + (kind === 'piston' ? 0 : near)
-    ? pipeAt(x, y)
+  return x > halfway || out > wall + (kind === 'piston' ? 0 : near)
+    ? pipeAt(x, y, cup)
     : kind === 'piston' || out < wall - near
       ? inside(x, y, turn)
       : undefined;
@@ -254,9 +289,15 @@ const numbers: Readonly<Record<string, number | readonly number[]>> = {
   NEAR_METAL: near,
   PIPE_X: pipes.x,
   MOUTH: pipes.mouth,
-  PIPE_LOW: pipes.low,
-  PIPE_HIGH: pipes.high,
-  PIPE_CORNER: pipes.corner,
+  BACK_X: pipes.back,
+  TURNS: [halfway, pipes.turns],
+  BEND: bend,
+  // Left, right, top, bottom.
+  VALVE: [valveRoom.left, valveRoom.right, valveRoom.top, valveRoom.bottom],
+  VALVE_PORT: valveRoom.half,
+  VALVE_ENDS: valveRoom.ends,
+  LOWER_X: openPort(-Infinity),
+  CUP: [valveRoom.cup, valveRoom.low],
   HALF_LOW: pipes.halfLow,
   HALF_HIGH: pipes.halfHigh,
   MIDDLE_AT: [at.x, at.y],

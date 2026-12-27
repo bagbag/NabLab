@@ -2,16 +2,19 @@ import type { GridFieldObject } from '../model/field-document';
 import { gridLattice } from '../model/grid-field';
 import { readHeatPump } from '../model/heat-pump';
 import {
-  behindValve,
+  atValve,
   circuitInputs,
   cutaway,
-  heated,
+  coilsOf,
+  indoorKinds,
   pumpMistake,
+  pumpTurn,
   runCircuit,
   settledCircuit,
   type Circuit,
   type PumpMistake,
   type PumpState,
+  type PumpTurn,
 } from '../model/heat-pump-scene';
 import { createCoilPool, type CoilPool, type PoolPicture } from './coil-pool';
 import { createCompressorGas, type CompressorGas, type GasPicture } from './compressor-gas';
@@ -41,7 +44,7 @@ function runningCircuit(params: GridFieldObject['grid']['params']): Circuit {
 
 /**
  * A heat pump as a grid: a few dozen numbers, which the CPU moves in a fraction of a frame, and the gas in its
- * compressor and the liquid in its cold coil, which the graphics chip moves. The grid's nodes publish the temperature in °C of what the picture shows
+ * compressor and four-way valve and the liquid in its cold coil, which the graphics chip moves. The grid's nodes publish the temperature in °C of what the picture shows
  * there: propane, or the air around it.
  */
 export async function createHeatPumpAdapter(
@@ -62,6 +65,7 @@ export async function createHeatPumpAdapter(
     circuit!: Circuit,
     flow!: PumpFlow,
     mistake: PumpMistake | undefined,
+    turn: PumpTurn | undefined,
     state!: PumpState;
   const nodes = (): readonly [number, number] => {
     const { nx, ny } = gridLattice(current.grid, current.frame);
@@ -71,7 +75,9 @@ export async function createHeatPumpAdapter(
     const { params } = current.grid,
       inputs = circuitInputs(params, circuit.litres),
       reading = readHeatPump(circuit.pump, inputs);
-    mistake = pumpMistake(reading, circuit, params, mistake);
+    turn = pumpTurn(reading, params, turn);
+    // While it turns round, everything is out of order and nothing is wrong.
+    mistake = turn === 'turns' ? undefined : pumpMistake(reading, circuit, params, mistake);
     return { inputs, reading };
   };
   const show = (seconds: number) => {
@@ -85,9 +91,11 @@ export async function createHeatPumpAdapter(
       litres,
       propane: pump.indoor.mass + pump.outdoor.mass,
       filling: current.grid.params.filling,
-      heats: heated[current.grid.params.heats],
-      cold: inputs.outdoor.temperature,
-      warm: inputs.indoor.temperature,
+      indoors: indoorKinds[current.grid.params.indoors],
+      cools: !inputs.heating,
+      outside: inputs.outdoor.temperature,
+      inside: inputs.indoor.temperature,
+      turn,
       mistake,
       drop: flow.drop(),
       indicator: flow.indicator(),
@@ -96,13 +104,13 @@ export async function createHeatPumpAdapter(
   const begin = () => {
     circuit = runningCircuit(current.grid.params);
     flow = createPumpFlow(read().reading);
-    mistake = undefined;
+    mistake = turn = undefined;
     // Bubbles and droplets are there from the first picture on.
     for (let k = 0; k < 90; k++) {
       show(1 / 30);
     }
     flow.start(gas);
-    pool.fill(state.reading.evaporator);
+    pool.fill(state.reading, true);
   };
   begin();
   const alive = () => {
@@ -113,15 +121,17 @@ export async function createHeatPumpAdapter(
 
   /**
    * Which reading each node shows: 0 the room's air or the water on its way in, 1 the air outside, from 2 on the propane in
-   * the coils and pipes, then the water beside it and on its way out, last the compressor's metal.
+   * the coils and pipes, the upper coil's first, then the water beside it and on its way out, then the four-way valve's
+   * chamber with the pipe up to it, the pipe back to the compressor, and last the compressor's metal.
    */
   let map: Readonly<{ key: string; which: Uint8Array; values: Float32Array<ArrayBuffer> }> | undefined;
   const publish = () => {
     const [nx, ny] = nodes(),
-      { coil, warm, cold, width, height, valve, compressor, pipe, water } = cutaway,
-      { condenser, evaporator, discharge, leaving } = state.reading,
-      pieces = condenser.cells.length,
-      wet = state.heats !== 'air',
+      { coil, upper, lower, width, height, valve, compressor, fourWay, pipe, water } = cutaway,
+      { evaporator, discharge, leaving } = state.reading,
+      both = coilsOf(state.reading),
+      pieces = both[0].cells.length,
+      wet = state.indoors !== 'air',
       key = `${nx} ${ny} ${wet}`;
     if (map?.key !== key) {
       const which = new Uint8Array(nx * ny);
@@ -129,46 +139,70 @@ export async function createHeatPumpAdapter(
         for (let i = 0; i < nx; i++) {
           const x = ((i + 0.5) / nx) * width,
             y = ((j + 0.5) / ny) * height,
-            upper = y < valve.y,
-            middle = upper ? warm : cold,
-            piece = Math.floor(((coil.right - x) / (coil.right - coil.left)) * pieces);
-          const metal =
-            Math.hypot(x - compressor.x, y - compressor.y) < compressor.scale * compressor.housing;
-          which[j * nx + i] = metal
-            ? 7 + 3 * pieces
-            : Math.abs(y - middle) < coil.half && piece >= 0 && piece < pieces
-              ? 2 + (upper ? 0 : pieces) + piece
-              : Math.abs(y - valve.y) < cold - valve.y + pipe.low && Math.abs(x - valve.x) < pipe.low
-                ? 2 + 2 * pieces + (upper ? 0 : 1)
-                : Math.abs(y - valve.y) < cold - valve.y + pipe.low &&
-                    Math.abs(x - compressor.pipe) < pipe.low
-                  ? 2 + 2 * pieces + (upper ? 2 : 3)
-                  : wet && upper
-                    ? Math.abs(y - warm) < water.half && piece >= 0 && piece < pieces
-                      ? 6 + 2 * pieces + piece
-                      : Math.abs(y - water.y) < water.pipe && x < water.in + water.pipe
-                        ? 0
-                        : Math.abs(y - water.y) < water.pipe && x > water.out - water.pipe
-                          ? 6 + 3 * pieces
-                          : 1
-                    : upper
-                      ? 0
-                      : 1;
+            above = y < valve.y,
+            middle = above ? upper : lower,
+            piece = Math.floor(((coil.right - x) / (coil.right - coil.left)) * pieces),
+            last = 6 + 3 * pieces,
+            along = (at: number) => Math.abs(x - at) < pipe.low,
+            level = Math.abs(y - middle) < pipe.low,
+            reaches = Math.abs(y - valve.y) < lower - valve.y + pipe.low,
+            place = () => {
+              if (Math.hypot(x - compressor.x, y - compressor.y) < compressor.scale * compressor.housing) {
+                return last + 3;
+              }
+              if (Math.abs(y - middle) < coil.half && piece >= 0 && piece < pieces) {
+                return 2 + (above ? 0 : pieces) + piece;
+              }
+              if (reaches && along(valve.x)) {
+                return 2 + 2 * pieces + (above ? 0 : 1);
+              }
+              if (x > fourWay.left && x < fourWay.right && y > fourWay.top && y < fourWay.bottom) {
+                return last + 1;
+              }
+              if (x > coil.right && level && x < (above ? fourWay.upper : fourWay.lower) + pipe.low) {
+                return 2 + 2 * pieces + (above ? 2 : 3);
+              }
+              if (y > upper && y < fourWay.top && along(fourWay.upper)) {
+                return 4 + 2 * pieces;
+              }
+              if (y > fourWay.bottom && y < lower && along(fourWay.lower)) {
+                return 5 + 2 * pieces;
+              }
+              if (
+                y > fourWay.bottom &&
+                y < fourWay.turns + 60 &&
+                (along(fourWay.back) || along(fourWay.upper))
+              ) {
+                return last + (along(fourWay.back) || y > compressor.y ? 2 : 1);
+              }
+              if (!wet || !above) {
+                return above ? 0 : 1;
+              }
+              if (Math.abs(y - upper) < water.half && piece >= 0 && piece < pieces) {
+                return 6 + 2 * pieces + piece;
+              }
+              const inPipe = Math.abs(y - water.y) < water.pipe;
+              return inPipe && x < water.in + water.pipe
+                ? 0
+                : inPipe && x > water.out - water.pipe
+                  ? last
+                  : 1;
+            };
+          which[j * nx + i] = place();
         }
       }
       map = { key, which, values: new Float32Array(nx * ny) };
     }
     const readings = [
-      state.warm,
-      state.cold,
-      ...condenser.cells.map(({ temperature }) => temperature),
-      ...evaporator.cells.map(({ temperature }) => temperature),
-      condenser.pipes.valve.temperature,
-      behindValve(state.reading).temperature,
+      state.inside,
+      state.outside,
+      ...both.flatMap(({ cells }) => cells.map(({ temperature }) => temperature)),
+      ...atValve(state.reading).map(({ temperature }) => temperature),
+      ...both.map((own) => (own === evaporator ? own.pipes.compressor : discharge).temperature),
+      ...both[0].after,
+      leaving.indoor,
       discharge.temperature,
       evaporator.pipes.compressor.temperature,
-      ...condenser.after,
-      leaving.indoor,
       state.reading.metal,
     ];
     const { which, values } = map;
@@ -236,7 +270,7 @@ export async function createHeatPumpAdapter(
         runCircuit(circuit, current.grid.params, taken * slice);
       }
       show(Math.min(0.1, seconds));
-      pool.run(state.reading.evaporator, Math.min(0.1, seconds));
+      pool.run(state.reading, Math.min(0.1, seconds));
       gpu.queue.writeBuffer(outputs, 4 * offset, publish());
       return taken;
     },

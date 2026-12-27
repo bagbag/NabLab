@@ -1653,7 +1653,24 @@ value. There is no registry, plugin or general framework.
 - <a id="fridge-cycle"></a>**How a heat pump works.** The row `heat-pump` (`runtime/heat-pump-grid.ts`,
   picture in `runtime/field-heat-pump.ts` and `fields/field-heat-pump.wgsl`) runs a heat pump cut open:
   propane boils in the outside air's heat, a compressor squeezes it, it turns liquid as it heats water or a
-  room's air, and a valve lets it back.
+  room's air, and a valve lets it back. Switched to cooling, a four-way valve turns that round: the water or
+  the room's air boils it, and the outside air turns it liquid.
+  - It is one model with its sides given: which coil is the warm one follows from the four-way valve's slider
+    (`slider`, 0 to 1), and all else follows from that. The coils keep their places in the picture, the
+    house's above and the outside air's below, and the names go by place or by what happens there: `upper` and
+    `lower`, `condenser` and `evaporator`. The slider is pushed by the pressures, as a real one: it starts
+    only while they are more than 1 bar apart, so in a machine that has stood for a minute or so the switch
+    waits for the compressor, and the sentence says so. Just after it was switched off, what its coils still
+    hold is enough to push it. Once it moves it goes to its end. It takes 0.7 s, a real one a tenth of that,
+    so that one sees it. The coils swap roles in its middle; that a real valve joins all its pipes for that
+    moment is left out. Liquid left in the coil that was warm boils off, and some of it reaches the compressor
+    (up to half of what it draws, for some seconds). The pressures meet after about 2 s and have built up the
+    other way after 12 to 24 s; mass is kept and the energy adds up throughout
+    (`source/test/heat-pump.test.ts`).
+  - The valve is drawn cut open, with the gas in it on the graphics chip: it runs from under the valve down
+    and round to the compressor, up into the chamber, round the cup and out at the port that the cup leaves
+    open. Between a coil and the valve the parcels carry their own temperature, and the pipe is as warm as
+    what is in each of its 24 pieces, so a change is seen to run along it.
   - The state is `model/heat-pump.ts`: each coil with its two pipes is one pressure and 16 pieces with an
     enthalpy, 14 of them with a metal temperature. The compressor's metal has one of its own: the squeezed gas
     warms it on its way out, and it gives heat on to the warm coil by gas that rises in the pipe, so no heat
@@ -1666,16 +1683,19 @@ value. There is no registry, plugin or general framework.
     conserved, and heat out is heat in plus power. The compressor slows itself above 28 bar, below 1.3 bar and
     when its gas comes near 140 °C, where the oil would break down (Secop's data sheet 195B4435 allows 140 °C,
     Danfoss's application guide AB478735922007 150 °C); before that the valve holds less superheat. Seven data
-    sheet points from −7 to 35 °C outside and with water up to 55 °C agree; beyond them it is a guess. Frost
-    and defrosting are left out.
+    sheet points from −7 to 35 °C outside and with water up to 55 °C agree, two of them of cooling; beyond
+    them it is a guess. Frost and defrosting are left out.
   - Grid settings: `speed` (turns a second; the turbo wheel makes 105 times as many), `compressor`, `valve`
     with `auto` (1: it keeps the gas `superheat` kelvin above its boiling point), `filling` (kg of propane,
-    0.10 to 0.70; a change goes through a bottle at the liquid's pipe, about 0.03 kg a second), `cold` (the
-    outside air in °C), `heats` (0 and 1 water for a floor or radiators, which differ only in what the card
-    sets; 2 air), `waterIn` and `waterOut`, `flow` (litres a minute, 3 to 40) with `pump` (1: the pump finds
-    the flow for the wanted outlet), and `warm` (the room's air). A hand on the valve or the pump in the
-    picture sets `auto` or `pump` to 0 in the same edit; asking for an outlet gives the pump back to itself.
-    Water out stays at least 1 K above Water in (`field-edits.ts`).
+    0.10 to 0.70; a change goes through a bottle at the upper coil's pipe, about 0.03 kg a second), `cools`
+    (1: asked to cool), `outside` (the outside air in °C), `indoors` (0 and 1 water for a floor or for
+    radiators, which are fan coils when it cools and differ only in what the card sets; 2 air), `waterIn` and
+    `waterOut`, `flow` (litres a minute, 3 to 40) with `pump` (1: the pump finds the flow for the wanted
+    outlet), and `room` (the room's air). Heating and Cooling set the weather and the water with them: 7 °C
+    outside and 30 to 35 °C, or 32 °C and 23 to 18 °C for a cooled floor; a fan coil gets 12 to 7 °C. A hand
+    on the valve or the pump in the picture sets `auto` or `pump` to 0 in the same edit; asking for an outlet
+    gives the pump back to itself. Water out stays at least 1 K above Water in, or below it when it cools
+    (`field-edits.ts`).
   - It opens settled, as after minutes of running with its settings, and so does Replay. While it changes, the
     heat that goes out is not what comes in: the metal and the propane keep some or give it back (`stored` in
     `model/heat-pump.ts`), which the picture says instead of a COP. The nodes publish the temperature in °C of
@@ -1693,13 +1713,13 @@ value. There is no registry, plugin or general framework.
     parcels of each piece's mass. The warm coil's liquid is a shallow layer whose level the model gives; drops
     and surges from the valve make waves on it that nothing else feels. `model/compressor-rooms.ts` gives what
     moves in the compressor; the shader draws the metal from it and the gas runs into it.
-  - The cold coil's liquid is a pool that boils (`fields/coil-pool.wgsl`, run by `runtime/coil-pool.ts`): some
-    50 000 particles in a straight channel of 1020 by 86 cells, moved as in `splash` (affine PIC/FLIP and the
-    multigrid pressure solve) in slices of 1/120 s. A bubble is a disc in the pressure solve. It weighs
-    nothing and its growth is a source, so it pushes the liquid aside, rises, joins others and tears the
-    surface open. Heat goes to the wet floor: to the bubble on one of 68 spots, or straight to the surface
-    where the liquid is a film of less than 3.5 cells. A bubble holds what has boiled into it at the model's
-    density, or less room where the liquid, drawn too large, leaves the gas less.
+  - The cold coil's liquid, in whichever coil that is, is a pool that boils (`fields/coil-pool.wgsl`, run by
+    `runtime/coil-pool.ts`): some 50 000 particles in a straight channel of 1020 by 86 cells, moved as in
+    `splash` (affine PIC/FLIP and the multigrid pressure solve) in slices of 1/120 s. A bubble is a disc in
+    the pressure solve. It weighs nothing and its growth is a source, so it pushes the liquid aside, rises,
+    joins others and tears the surface open. Heat goes to the wet floor: to the bubble on one of 68 spots, or
+    straight to the surface where the liquid is a film of less than 3.5 cells. A bubble holds what has boiled
+    into it at the model's density, or less room where the liquid, drawn too large, leaves the gas less.
   - The model stays the owner of the state, and nothing goes back to it. It says what comes from the valve and
     goes to the compressor, what boils in each piece and how fast the liquid runs there. The gas above does
     not push the liquid in the picture: each column is pulled to the model's pace (12 times a second). A piece
@@ -1720,9 +1740,9 @@ value. There is no registry, plugin or general framework.
     ceiling and as drops that hung, let go and fell in came out right (within 1% of the model, shares within
     0.104), but not its full end: the liquid packed at the outlet, 70 g where the model has 51, the pipe did
     not fill to the ceiling, and the correction had to carry 2.7 times as much as came through.
-  - The gas from the cold coil's pipe through the compressor to the warm coil's is one set of particles on the
-    graphics chip (`fields/compressor-gas.wgsl`, run by `runtime/compressor-gas.ts`), each a few of the loop's
-    parcels, as many as give it 40 square units of room. They push each other apart by their pressure
+  - The gas from the four-way valve through the compressor and back into the valve is one set of particles on
+    the graphics chip (`fields/compressor-gas.wgsl`, run by `runtime/compressor-gas.ts`), each a few of the
+    loop's parcels, as many as give it 40 square units of room. They push each other apart by their pressure
     (smoothed particles, pressure in proportion to density) and are pushed by the moving metal, with a part of
     its own for each kind and its measures from `runtime/compressor-metal.ts`. Suction, squeezing, the flaps'
     opening, gushes and back-flow follow from that. The turbo wheel's blades push as hard as the pressure that
@@ -1773,7 +1793,8 @@ value. There is no registry, plugin or general framework.
     `source/test/compressors.test.ts` (the four kinds), `source/test/heat-pump-flow.test.ts` (the parcels
     against it), `source/test/browser/coil-pool.test.ts` (the pool against it, also switched off and started
     flooded) and `source/test/heat-pump-scene.test.ts` (the balance, the pump's search and its limits, the
-    curves, each mistake and its label, the card's settings and Undo, the drop's way round).
+    curves, each mistake and its label, the card's settings and Undo, the switch to cooling, the drop's way
+    round).
 - <a id="save-the-tower"></a>**Save the tower.** The row `towers` (`runtime/towers-grid.ts`, picture in
   `runtime/field-towers.ts` and `fields/field-towers.wgsl`) shakes three equal towers: a plain one, one on
   soft bearings, one with a heavy weight hung at its top. Nothing moves until Shake, Blow or a hand starts it,

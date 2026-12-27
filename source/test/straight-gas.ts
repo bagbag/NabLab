@@ -1,6 +1,6 @@
 import type { CoilPool } from '../runtime/coil-pool';
 import type { CompressorGas, GasOrder } from '../runtime/compressor-gas';
-import { gasPlaces, pipes } from '../runtime/compressor-metal';
+import { gasPlaces, openPort, valveRoom } from '../runtime/compressor-metal';
 
 /** Stands in for the gas on the graphics chip: what comes into the compressor leaves it in the same order, as fast as the machine asks. */
 export function straightGas(): CompressorGas {
@@ -8,7 +8,8 @@ export function straightGas(): CompressorGas {
     left: { slot: number; x: number; y: number }[] = [],
     due = 0,
     usual = 1,
-    marked = -1;
+    marked = -1,
+    port = 0;
   return {
     picture: { grains: {} as GPUBuffer, room: {} as GPUBuffer, count: 0 },
     fill(_, all) {
@@ -18,8 +19,9 @@ export function straightGas(): CompressorGas {
     },
     enter: (slot, _, __, ___, carries) => void queue.push({ slot, carries }),
     free: () => undefined,
-    run({ leaves, marked: now }: GasOrder, seconds) {
+    run({ leaves, marked: now, cup }: GasOrder, seconds) {
       marked = now;
+      port = openPort(cup);
       // The emptier it is, the slower they leave.
       for (
         due += leaves * seconds * Math.min(1.35, (queue.length / usual) ** 2);
@@ -27,7 +29,7 @@ export function straightGas(): CompressorGas {
       ) {
         const { slot, carries } = queue.shift()!;
         due -= carries;
-        left.push({ slot, x: pipes.mouth, y: -pipes.high });
+        left.push({ slot, x: port, y: valveRoom.ends });
       }
     },
     news() {

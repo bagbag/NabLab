@@ -27,7 +27,7 @@ struct Pool {
   step: u32,
   out: f32, // cells a second into the compressor's pipe, below this row
   over: f32,
-  pad0: f32,
+  sill: f32, // the lower edge of the pipe that brings it
   pad1: f32,
   piece: array<Piece, PIECES>,
 }
@@ -345,7 +345,7 @@ fn ps_held_value(i: u32) -> f32 {
 }
 fn ps_faces(p: vec2i) -> vec2f { return select(vec2f(1.0), vec2f(0.0), p + 1 >= vec2i(NX, NY)); }
 fn flux(p: vec2i, axis: u32) -> f32 {
-  if (axis == 0u && p.x == 0) { return select(0.0, ps.enters, f32(p.y) > ps.top && f32(p.y) < ps.bottom); }
+  if (axis == 0u && p.x == 0) { return select(0.0, ps.enters, f32(p.y) > ps.top && f32(p.y) < ps.sill); }
   if (axis == 0u && p.x == NX) { return select(0.0, ps.out, f32(p.y) > ps.over && f32(p.y) < ps.bottom); }
   if (!inside(p) || p[axis] == 0) { return 0.0; }
   return scalars[(U + axis) * N + index_of(p)];
@@ -436,7 +436,7 @@ fn come(i: u32) {
   let seed = 5u * i + 7919u * ps.step;
   let a = hash(seed);
   let b = hash(seed + 1u);
-  var at = vec2f(-0.5 + a * ps.enters * ps.dt, mix(ps.top, ps.bottom, b));
+  var at = vec2f(-0.5 + a * ps.enters * ps.dt, mix(ps.top, ps.sill, b));
   var pace = ps.enters;
   if (ticket >= i32(ps.comes)) {
     var piece = 0u;

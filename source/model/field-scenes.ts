@@ -6526,7 +6526,7 @@ function createBuiltScene(
   const camera = {
     'bridge-trucks': { x: 0.48, y: 0.545, zoom: 2.4 },
     'save-the-tower': { x: 0.565, y: 0.47, zoom: 1.76 },
-    'fridge-cycle': { x: 0.5, y: 0.5, zoom: 1.7 },
+    'fridge-cycle': { x: 0.4924, y: 0.5, zoom: 1.74 },
     'city-collapse': { x: 0.5, y: 0.5, zoom: 1.5 },
     'city-big': { x: 0.31, y: 0.29, zoom: 0.53 },
     'city-ground': { x: 0.43, y: 0.555, zoom: 1.75 },

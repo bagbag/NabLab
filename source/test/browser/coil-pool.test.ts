@@ -20,7 +20,8 @@ async function machine(first: Params = {}) {
   let params: Params = { ...opened, ...first };
   const circuit = settledCircuit(params),
     pool = await createCoilPool(context),
-    evaporator = () => readHeatPump(circuit.pump, circuitInputs(params, circuit.litres)).evaporator,
+    reading = () => readHeatPump(circuit.pump, circuitInputs(params, circuit.litres)),
+    evaporator = () => reading().evaporator,
     read = async (from: GPUBuffer) => {
       const to = gpu.createBuffer({ size: from.size, usage: 0x01 | 0x08 }),
         encoder = gpu.createCommandEncoder();
@@ -31,14 +32,14 @@ async function machine(first: Params = {}) {
       to.destroy();
       return copy;
     };
-  pool.fill(evaporator());
+  pool.fill(reading(), true);
   return {
     evaporator,
     set: (next: Params) => (params = { ...params, ...next }),
     async seconds(count: number) {
       for (let k = 0; k < 60 * count; k++) {
         runCircuit(circuit, params, 1 / 60);
-        pool.run(evaporator(), 1 / 60);
+        pool.run(reading(), 1 / 60);
         if (k % 60 === 59) {
           await gpu.queue.onSubmittedWorkDone();
         }
@@ -113,6 +114,16 @@ test('the pool keeps to the model’s liquid: boiling, switched off, and as a fl
   // Its liquid goes into the compressor and boils away, and what the valve brings takes its place.
   pump.set({ speed: 60 });
   for (const seconds of [3, 5, 22]) {
+    await pump.seconds(seconds);
+    const now = await pump.look();
+    expect(now.wrong).toBe(0);
+    expect(Math.abs(sum(now.liquid) - sum(now.model))).toBeLessThan(2 + 0.15 * sum(now.model));
+  }
+  expect((await pump.look()).bubbles).toBeGreaterThan(10);
+
+  // Turned round, the pool is the upper coil's.
+  pump.set({ cools: 1, outside: 32, waterIn: 23, waterOut: 18 });
+  for (const seconds of [2, 3, 20]) {
     await pump.seconds(seconds);
     const now = await pump.look();
     expect(now.wrong).toBe(0);

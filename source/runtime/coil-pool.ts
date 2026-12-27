@@ -126,7 +126,7 @@ export function poolKernelsOf(context: WebGpuContext) {
 }
 
 /**
- * The cold coil's liquid as a pool that boils, on the graphics chip (fields/coil-pool.wgsl). The model says what comes in
+ * The cold coil's liquid, in the upper coil or the lower one, as a pool that boils, on the graphics chip (fields/coil-pool.wgsl). The model says what comes in
  * and goes out, what boils in each of its pieces and how fast it runs there, and the pool is held to its mass; nothing
  * goes back to the model.
  */
@@ -148,12 +148,14 @@ export async function createCoilPool(context: WebGpuContext) {
   let step = 0,
     /** So many particles have been in use at most. */
     slots = 0,
+    /** Whether it lies in the lower coil. */
+    lower: boolean | undefined,
     /** Particles that the valve still owes, and kg boiled in each piece as it was last. */
     owed = 0,
     boiled: readonly number[] | undefined;
 
   /** What the model asks of the pool, in particles and to the right. */
-  function asked(evaporator: Evaporator, seconds: number) {
+  function asked({ evaporator, heating }: HeatPumpReading, seconds: number) {
     const { stock, wall, boiling, gasDensity, liquidDensity } = evaporator,
       larger = drawnLarger(evaporator),
       mass = liquidDensity / perCell / larger / scale,
@@ -164,9 +166,13 @@ export async function createCoilPool(context: WebGpuContext) {
       comes: (-stock.liquidFlow[pieces + 1] * seconds) / mass,
       leaves: (-stock.liquidFlow[1] * seconds) / mass,
       // How much of each pipe's mouth lies in the pool: from the valve, and to the compressor.
-      mouths: [depths[pieces - 1], depths[0]].map((depth) =>
-        Math.max(5, Math.min(2 * pipe.low, depth - (coil.half - pipe.low))),
-      ),
+      mouths: [
+        { depth: depths[pieces - 1], half: heating ? pipe.low : pipe.high },
+        { depth: depths[0], half: pipe.low },
+      ].map(({ depth, half }) => ({
+        high: Math.max(5, Math.min(2 * half, depth - (coil.half - half))),
+        bottom: coil.half + half - 0.5,
+      })),
       pieces: Array.from({ length: pieces }, (_, n) => {
         // The model counts from the compressor's end.
         const k = pieces - n,
@@ -191,15 +197,14 @@ export async function createCoilPool(context: WebGpuContext) {
       }),
     };
   }
-  const run = (evaporator: Evaporator, seconds: number, least = slices) => {
+  const run = (reading: HeatPumpReading, seconds: number, least = slices) => {
     const count = Math.ceil(seconds * least);
     if (!count) {
       return;
     }
-    const wants = asked(evaporator, seconds),
+    const wants = asked(reading, seconds),
       dt = seconds / count,
-      bottom = coil.half + pipe.low - 0.5,
-      [high, outlet] = wants.mouths;
+      [inlet, outlet] = wants.mouths;
     slots = Math.min(
       mostParticles,
       Math.max(
@@ -216,16 +221,17 @@ export async function createCoilPool(context: WebGpuContext) {
       new Float32Array(data, 16, 6).set([
         dt,
         0,
-        Math.max(0, wants.comes) / seconds / perCell / high,
+        Math.max(0, wants.comes) / seconds / perCell / inlet.high,
         Math.max(0, wants.leaves) / count,
-        bottom - high,
-        bottom,
+        inlet.bottom - inlet.high,
+        outlet.bottom,
       ]);
       new Uint32Array(data, 20, 1)[0] = comes;
       new Uint32Array(data, 40, 2).set([slots, ++step]);
-      new Float32Array(data, 48, 2).set([
-        Math.max(0, wants.leaves) / seconds / perCell / outlet,
-        bottom - outlet,
+      new Float32Array(data, 48, 3).set([
+        Math.max(0, wants.leaves) / seconds / perCell / outlet.high,
+        outlet.bottom - outlet.high,
+        inlet.bottom,
       ]);
       wants.pieces.forEach(({ boils, over, pace, room, holds }, k) =>
         new Float32Array(data, headBytes + pieceBytes * k, 5).set([boils / count, over, pace, room, holds]),
@@ -261,47 +267,53 @@ export async function createCoilPool(context: WebGpuContext) {
         return poissonSolveGroups(name, size) ?? [Math.ceil(size[0] / 8), Math.ceil(size[1] / 8)];
     }
   };
+  /** Lays the pool as the model has it; `boils`: and lets it come to the boil as it does there. */
+  function fill(reading: HeatPumpReading, boils: boolean) {
+    const { stock } = reading.evaporator;
+    lower = reading.heating;
+    boiled = undefined;
+    owed = 0;
+    slots = 0;
+    const wants = asked(reading, 1),
+      data = new Float32Array(8 * mostParticles);
+    let next = 0,
+      rest = 0;
+    wants.pieces.forEach(({ holds, pace }, n) => {
+      for (rest += holds; rest >= 1 && next < mostParticles; rest--) {
+        const x = (n + Math.random()) * wide - 0.5,
+          y = size[1] - 0.55 - (Math.random() * holds) / perCell / wide;
+        data.set([x, y, pace], 8 * next++);
+      }
+    });
+    for (; next < mostParticles; next++) {
+      data[8 * next + 7] = -1;
+    }
+    gpu.queue.writeBuffer(particles, 0, data);
+    gpu.queue.writeBuffer(counts, 0, new Int32Array(countWords));
+    gpu.queue.writeBuffer(planes[0], 0, new Float32Array(4 * cells));
+    const words = new Float32Array(before + cells);
+    for (let k = 0; k < spots; k++) {
+      words[12 * bubbles + k] = 0.4 * Math.random();
+    }
+    gpu.queue.writeBuffer(more, 0, words);
+    // It boils at the model's present rate meanwhile: what a piece sends on as gas and did not get as gas.
+    const steps = boils ? Math.round(settling * 30) : 0;
+    for (let k = 1; k <= steps; k++) {
+      boiled = stock.boiled.map((kilograms, n) => kilograms - (stock.gasFlow[n + 1] - stock.gasFlow[n]) / 30);
+      run(reading, 1 / 30, 60);
+    }
+    boiled = [...stock.boiled];
+  }
   return {
     picture: { buffer: more, offset: 4 * before } satisfies PoolPicture,
-    /** Lays the pool as the model has it, and lets it come to the boil. */
-    fill(evaporator: Evaporator) {
-      const { stock } = evaporator;
-      boiled = undefined;
-      owed = 0;
-      slots = 0;
-      const wants = asked(evaporator, 1),
-        data = new Float32Array(8 * mostParticles);
-      let next = 0,
-        rest = 0;
-      wants.pieces.forEach(({ holds, pace }, n) => {
-        for (rest += holds; rest >= 1 && next < mostParticles; rest--) {
-          const x = (n + Math.random()) * wide - 0.5,
-            y = size[1] - 0.55 - (Math.random() * holds) / perCell / wide;
-          data.set([x, y, pace], 8 * next++);
-        }
-      });
-      for (; next < mostParticles; next++) {
-        data[8 * next + 7] = -1;
+    fill,
+    /** As the four-way valve turns, the pool is laid in the other coil, still: its pressure falls and it comes to the boil. */
+    run(reading: HeatPumpReading, seconds: number) {
+      if (reading.heating !== lower) {
+        fill(reading, false);
       }
-      gpu.queue.writeBuffer(particles, 0, data);
-      gpu.queue.writeBuffer(counts, 0, new Int32Array(countWords));
-      gpu.queue.writeBuffer(planes[0], 0, new Float32Array(4 * cells));
-      const words = new Float32Array(before + cells);
-      for (let k = 0; k < spots; k++) {
-        words[12 * bubbles + k] = 0.4 * Math.random();
-      }
-      gpu.queue.writeBuffer(more, 0, words);
-      // It boils at the model's present rate meanwhile: what a piece sends on as gas and did not get as gas.
-      const steps = Math.round(settling * 30);
-      for (let k = 1; k <= steps; k++) {
-        boiled = stock.boiled.map(
-          (kilograms, n) => kilograms - (stock.gasFlow[n + 1] - stock.gasFlow[n]) / 30,
-        );
-        run(evaporator, 1 / 30, 60);
-      }
-      boiled = [...stock.boiled];
+      run(reading, seconds);
     },
-    run: (evaporator: Evaporator, seconds: number) => run(evaporator, seconds),
     inspect: () => ({ particles, counts, more, slots }),
     dispose() {
       context.deferCleanup(() => buffers.forEach((buffer) => buffer.destroy()));

@@ -7,11 +7,13 @@ import {
   stepHeatPump,
   type HeatPumpInputs,
 } from '../model/heat-pump';
+import { coilsOf } from '../model/heat-pump-scene';
 import { createPumpFlow, levelColumns } from '../runtime/heat-pump-flow';
 import { straightGas } from './straight-gas';
 
 const air = (temperature: number) => ({ temperature, flow: 1, medium: 'air' }) as const;
 const usual: HeatPumpInputs = { outdoor: air(5), indoor: air(22), heating: true, speed: 60 };
+const summer: HeatPumpInputs = { ...usual, heating: false, outdoor: air(32), indoor: air(26) };
 /** Switched off, as warm on one side as on the other. */
 const off: HeatPumpInputs = { ...usual, speed: 0, outdoor: air(22), valve: 0.3 };
 const sum = (values: Iterable<number>) => Array.from(values).reduce((all, value) => all + value, 0);
@@ -49,23 +51,29 @@ test('the parcels are where the model has its propane, as liquid and as gas, als
     // Filled to the most, and emptied: that long it takes to settle.
     [15, { ...usual, charge: heatPumpMachine.mostCharge }],
     [20, { ...usual, charge: 0.12 }],
+    [15, usual],
+    // Turned round and back while it runs.
+    [1, summer],
+    [3, summer],
+    [14, summer],
+    [2, usual],
+    [10, usual],
   ] as const) {
     machine.seconds(seconds, inputs);
-    const { condenser, evaporator } = machine.read(inputs);
+    const both = coilsOf(machine.read(inputs)),
+      [{ stock }] = both;
     const { liquid, gas } = machine.flow.census();
-    const there = [condenser, evaporator].flatMap(({ stock }) =>
-      stock.liquid.map((mass, k) => mass + stock.gas[k]),
-    );
+    const there = both.flatMap(({ stock }) => stock.liquid.map((mass, k) => mass + stock.gas[k]));
     // In kilograms: a parcel is 0.05 g. The pipes at the compressor hold what the drawn compressor takes.
     there.forEach(
-      (mass, k) =>
-        k % condenser.stock.gas.length && expect(Math.abs(mass - liquid[k] - gas[k])).toBeLessThan(0.003),
+      (mass, k) => k % stock.gas.length && expect(Math.abs(mass - liquid[k] - gas[k])).toBeLessThan(0.003),
     );
     // All of them together, those pipes left out, are the model's propane to a few parcels.
-    const kept = (mass: number, k: number) => (k % condenser.stock.gas.length ? mass : 0);
+    const kept = (mass: number, k: number) => (k % stock.gas.length ? mass : 0);
     expect(Math.abs(sum(there.map(kept)) - sum(liquid.map(kept)) - sum(gas.map(kept)))).toBeLessThan(0.001);
-    const asGas = sum([...condenser.stock.gas, ...evaporator.stock.gas]);
-    expect(Math.abs(sum(gas) / asGas - 1)).toBeLessThan(0.2);
+    const asGas = sum(both.flatMap((coil) => coil.stock.gas));
+    // While much liquid comes through the compressor, the drawn drops stay liquid a little longer.
+    expect(Math.abs(sum(gas) / asGas - 1)).toBeLessThan(inputs === summer ? 0.3 : 0.2);
   }
 });
 

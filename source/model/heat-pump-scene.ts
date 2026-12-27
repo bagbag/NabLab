@@ -18,9 +18,12 @@ import {
 import { scalarObjectDefaults } from './scalar-document';
 import type { ScenePlay } from './scene-play';
 
-/** What the warm side can heat. */
-export const heated = ['floor', 'radiator', 'air'] as const;
-export type Heated = (typeof heated)[number];
+/** What the machine heats or cools indoors: water for the floor or for radiators, which cool as fan coils, or the room's air. */
+export const indoorKinds = ['floor', 'radiator', 'air'] as const;
+export type Indoors = (typeof indoorKinds)[number];
+/** The card's settings that only one of the two ways has. */
+const whenHeating = { role: '@grid.params.cools', value: 0 } as const,
+  whenCooling = { role: '@grid.params.cools', value: 1 } as const;
 
 export const heatPumpSceneCatalogue = [
   {
@@ -28,13 +31,44 @@ export const heatPumpSceneCatalogue = [
     name: 'How a heat pump works',
     group: 'Machines',
     description:
-      'Heat never goes from cold to warm by itself. A heat pump carries it there with propane, whose boiling point follows its pressure: at low pressure the cold air outside boils it, at high pressure the water for the house turns it liquid again. A fridge and an air conditioner are the same machine. All of it is calculated, for a machine of the size of a small house’s: the propane goes round as thousands of parcels of 0.05 g, which boil and turn liquid where heat passes. A valve in good order leaves the gas a few degrees above its boiling point, and the right filling leaves the liquid a few degrees below it: superheated and subcooled. Filling or emptying the machine takes about ten seconds here, a real one takes minutes. The metal is coloured by its own temperature: the compressor warms up in half a minute, as its metal holds a tenth of a real one’s heat. One channel of each heat exchanger is drawn, and much larger than it is: real ones are stacks of thin plates and long thin pipes. The liquid is drawn higher, in the cold coil up to 3.5 times its volume and pulled along at the calculated pace, the compressor with its pipes at least 80 times slower, and the marked parcel takes its time around it. The best possible COP is that of a perfect machine between the outside air and the water that leaves. The model agrees with real machines from −7 to 35 °C outside and with water up to 55 °C; beyond that it is a guess. Frost is left out: below about 5 °C outside a real one ices up and has to thaw itself now and then.',
-    tryThis: 'Make the water hotter: the same electricity brings less heat.',
+      'Heat never goes from cold to warm by itself. A heat pump carries it there with propane, whose boiling point follows its pressure: at low pressure the cold air outside boils it, at high pressure the water for the house turns it liquid again. In summer it runs the other way round, as an air conditioner or a fridge does: a four-way valve over the compressor swaps the two pipes to the heat exchangers, so the water boils the propane and the hot air outside turns it liquid, while the compressor turns as before. The pressure of the squeezed gas pushes the valve’s slider, which a real machine does in a tenth of a second. All of it is calculated, for a machine of the size of a small house’s: the propane goes round as thousands of parcels of 0.05 g, which boil and turn liquid where heat passes. A valve in good order leaves the gas a few degrees above its boiling point, and the right filling leaves the liquid a few degrees below it: superheated and subcooled. Filling or emptying the machine takes about ten seconds here, a real one takes minutes. The metal is coloured by its own temperature: the compressor warms up in half a minute, as its metal holds a tenth of a real one’s heat. One channel of each heat exchanger is drawn, and much larger than it is: real ones are stacks of thin plates and long thin pipes. The liquid is drawn higher, in the cold coil up to 3.5 times its volume and pulled along at the calculated pace, the compressor with its pipes at least 80 times slower, and the marked parcel takes its time around it. The best possible COP is that of a perfect machine between the outside air and the water that leaves. The model agrees with real machines from −7 to 35 °C outside and with water up to 55 °C; beyond that it is a guess. Frost is left out: below about 5 °C outside a real one ices up and has to thaw itself now and then.',
+    tryThis: 'Switch to cooling and watch the valve over the compressor.',
     play: {
       choices: [
         {
+          label: 'The house gets',
+          role: '@grid.params.cools',
+          options: [
+            {
+              label: 'Heating',
+              value: 0,
+              sets: {
+                '@grid.params.indoors': 0,
+                '@grid.params.outside': 7,
+                '@grid.params.waterIn': 30,
+                '@grid.params.waterOut': 35,
+                '@grid.params.room': 22,
+                '@grid.params.pump': 1,
+              },
+            },
+            {
+              label: 'Cooling',
+              value: 1,
+              sets: {
+                '@grid.params.indoors': 0,
+                '@grid.params.outside': 32,
+                '@grid.params.waterIn': 23,
+                '@grid.params.waterOut': 18,
+                '@grid.params.room': 26,
+                '@grid.params.pump': 1,
+              },
+            },
+          ],
+        },
+        {
           label: 'Heats',
-          role: '@grid.params.heats',
+          role: '@grid.params.indoors',
+          when: whenHeating,
           options: [
             {
               label: 'Floor',
@@ -51,6 +85,26 @@ export const heatPumpSceneCatalogue = [
           ],
         },
         {
+          label: 'Cools',
+          role: '@grid.params.indoors',
+          when: whenCooling,
+          options: [
+            {
+              label: 'Floor',
+              value: 0,
+              sets: { '@grid.params.waterIn': 23, '@grid.params.waterOut': 18, '@grid.params.pump': 1 },
+              tryThis: 'Make the outside hotter: less cold for the same electricity.',
+            },
+            {
+              label: 'Fan coil',
+              value: 1,
+              sets: { '@grid.params.waterIn': 12, '@grid.params.waterOut': 7, '@grid.params.pump': 1 },
+              tryThis: 'Colder water, less cold for the same electricity.',
+            },
+            { label: 'Air', value: 2, tryThis: 'Make the outside hotter: it gets harder.' },
+          ],
+        },
+        {
           label: 'Propane',
           role: '@grid.params.filling',
           list: 'tight',
@@ -62,10 +116,26 @@ export const heatPumpSceneCatalogue = [
         },
       ],
       sliders: [
-        { label: 'Water in', role: '@grid.params.waterIn', unit: '°C' },
-        { label: 'Water out', role: '@grid.params.waterOut', unit: '°C' },
-        { label: 'Room air', role: '@grid.params.warm', unit: '°C' },
-        { label: 'Outside air', role: '@grid.params.cold', unit: '°C' },
+        { label: 'Water in', role: '@grid.params.waterIn', unit: '°C', range: [15, 65], when: whenHeating },
+        { label: 'Water out', role: '@grid.params.waterOut', unit: '°C', range: [20, 70], when: whenHeating },
+        { label: 'Room air', role: '@grid.params.room', unit: '°C', range: [15, 60], when: whenHeating },
+        {
+          label: 'Outside air',
+          role: '@grid.params.outside',
+          unit: '°C',
+          range: [-20, 20],
+          when: whenHeating,
+        },
+        { label: 'Water in', role: '@grid.params.waterIn', unit: '°C', range: [8, 30], when: whenCooling },
+        { label: 'Water out', role: '@grid.params.waterOut', unit: '°C', range: [5, 25], when: whenCooling },
+        { label: 'Room air', role: '@grid.params.room', unit: '°C', range: [16, 35], when: whenCooling },
+        {
+          label: 'Outside air',
+          role: '@grid.params.outside',
+          unit: '°C',
+          range: [20, 45],
+          when: whenCooling,
+        },
         {
           label: 'Compressor',
           role: '@grid.params.speed',
@@ -88,22 +158,22 @@ export const heatPumpSceneCatalogue = [
 export type HeatPumpSceneId = (typeof heatPumpSceneCatalogue)[number]['id'];
 
 /**
- * The machine cut open with what stands round it, in its own units: x to the right, y down, the propane going round
- * against the clock.
+ * The machine cut open with what stands round it, in its own units: x to the right, y down. While it heats, the propane
+ * goes round against the clock, and the other way while it cools.
  */
 export const cutaway = {
-  width: 1780,
+  width: 1942,
   height: 985,
   /** The casing's outer edges and the ground it stands on. */
-  casing: { left: 200, right: 1588, top: 16, bottom: 888, shell: 16, ground: 935 },
+  casing: { left: 200, right: 1750, top: 16, bottom: 888, shell: 16, ground: 935 },
   shelf: 596,
   /** The propane's channel in each heat exchanger. */
   coil: { left: 364, right: 1384, half: 43, wall: 8, fin: 32 },
-  /** The middles of the channels: the warm one above, the cold one below. */
-  warm: 190,
-  cold: 740,
-  /** The water's channel round the warm one: how far from its middle it and its shell reach, and its pipes. */
-  water: { half: 82, shell: 93, pipe: 15, y: 68, in: 414, out: 1334, pump: 310 },
+  /** The middles of the channels: the one indoors with the house's water or air above, the one with the air outside below. */
+  upper: 190,
+  lower: 740,
+  /** The water's channel round the upper one: how far from its middle it and its shell reach, and its pipes; the pump stays clear of the buttons over the closed card. */
+  water: { half: 82, shell: 93, pipe: 15, y: 68, in: 460, out: 1334, pump: 368 },
   fans: [544, 874, 1204],
   /** Its middle and its foot. Its hose goes to the liquid's pipe at `port`. */
   bottle: { x: 336, y: 392, half: 16, high: 92, port: 284 },
@@ -113,11 +183,40 @@ export const cutaway = {
    * the chamber.
    */
   compressor: { x: 1489, y: 480, scale: 0.7, chamber: 100, housing: 132, piston: 64, pipe: 1534 },
-  /** Half widths inside: liquid and squeezed gas, and what boils at low pressure. */
+  /**
+   * The four-way valve over it, by the inside of its chamber. The compressor's pipe comes in from below. In the roof are
+   * the pipes to the upper coil, back to the compressor and to the lower coil, and under two of them hangs the slider, a
+   * cup that joins them. The two on the right come up behind the chamber and bend over into it at `bend`. The middle one
+   * goes round below the compressor and leaves room there for a vessel that catches liquid.
+   */
+  fourWay: {
+    left: 1504,
+    right: 1720,
+    top: 282,
+    bottom: 356,
+    wall: 7,
+    upper: 1534,
+    back: 1612,
+    lower: 1690,
+    port: 20,
+    cup: { half: 67, deep: 44, wall: 8 },
+    bend: 236,
+    turns: 618,
+  },
+  /**
+   * Half widths inside: of the pipes of liquid and squeezed gas, and of the wider ones for what boils at low pressure. Both
+   * between the four-way valve and the coils are wide, as each has cold gas while the other has hot.
+   */
   pipe: { high: 18, low: 24, corner: 46 },
   /** Where the heat goes up into the compressor and out of it, and how wide a kW of it is. */
   heat: { x: 1470, corner: 74, wide: 11 },
 } as const;
+
+/** The middle of the four-way valve's cup, for where its slider stands: 0 over the lower coil's pipe, 1 over the upper one's. */
+export const cupAt = (slider: number) => {
+  const { upper, back, lower } = cutaway.fourWay;
+  return (back + lower) / 2 + (slider * (upper - lower)) / 2;
+};
 
 /** kW/K that a litre of water a minute carries: 4.18 kJ/kg·K, 0.994 kg to the litre. */
 export const litre = (4.18 * 0.994) / 60;
@@ -125,16 +224,16 @@ export const litre = (4.18 * 0.994) / 60;
 export const pumpRange = [3, 40] as const;
 
 type CircuitParams = Readonly<Record<string, number>>;
-/** The scene's machine with the pump on its warm side. */
+/** The scene's machine with the pump of the house's water. */
 export type Circuit = { pump: HeatPump; litres: number };
-const heats = (params: CircuitParams) => heated[params.heats];
+const kindOf = (params: CircuitParams) => indoorKinds[params.indoors];
 export const circuitInputs = (params: CircuitParams, litres: number): HeatPumpInputs => ({
-  outdoor: { temperature: params.cold, flow: 1, medium: 'air' },
+  outdoor: { temperature: params.outside, flow: 1, medium: 'air' },
   indoor:
-    heats(params) === 'air'
-      ? { temperature: params.warm, flow: 1, medium: 'air' }
+    kindOf(params) === 'air'
+      ? { temperature: params.room, flow: 1, medium: 'air' }
       : { temperature: params.waterIn, flow: litre * litres, medium: 'water' },
-  heating: true,
+  heating: !params.cools,
   compressor: compressorKinds[params.compressor],
   speed: params.speed,
   superheat: params.superheat,
@@ -148,11 +247,13 @@ export function runCircuit(circuit: Circuit, params: CircuitParams, seconds: num
   for (let step = 0; step < steps; step++) {
     const inputs = circuitInputs(params, circuit.litres);
     stepHeatPump(circuit.pump, inputs, dt);
-    if (heats(params) !== 'air') {
-      // By itself it moves the water that carries off what comes in between the two temperatures, a step at a time. Going
-      // by what goes out it would come too late, and slow water hold up a machine that starts again.
-      const { heatIn, power } = readHeatPump(circuit.pump, inputs),
-        wanted = params.pump ? (heatIn + power) / (params.waterOut - params.waterIn) / litre : params.flow;
+    if (kindOf(params) !== 'air') {
+      // By itself it moves the water that carries the heat between the two temperatures, a step at a time. While it heats,
+      // that is what comes in: going by what goes out it would come too late, and slow water hold up a machine that
+      // starts again.
+      const { heating, heatIn, power } = readHeatPump(circuit.pump, inputs),
+        warms = heating ? heatIn + power : -heatIn,
+        wanted = params.pump ? warms / (params.waterOut - params.waterIn) / litre : params.flow;
       circuit.litres +=
         (Math.max(slowest, Math.min(fastest, wanted)) - circuit.litres) * (params.pump ? 0.2 : 2) * dt;
     }
@@ -160,9 +261,15 @@ export function runCircuit(circuit: Circuit, params: CircuitParams, seconds: num
 }
 /** The machine as it stands after minutes with these settings. */
 export function settledCircuit(params: CircuitParams): Circuit {
-  const warm = heats(params) === 'air' ? params.warm : params.waterIn,
+  const inside = kindOf(params) === 'air' ? params.room : params.waterIn,
     circuit = {
-      pump: restingHeatPump(params.cold, warm, params.filling, compressorKinds[params.compressor]),
+      pump: restingHeatPump(
+        params.outside,
+        inside,
+        params.filling,
+        compressorKinds[params.compressor],
+        !params.cools,
+      ),
       litres: params.pump ? 15 : params.flow,
     };
   runCircuit(circuit, params, 200);
@@ -255,20 +362,53 @@ export type PumpState = Readonly<{
   /** kg of propane in the machine, and as asked for. */
   propane: number;
   filling: number;
-  heats: Heated;
-  /** °C of the air outside, and of the water or the air that comes in at the warm side. */
-  cold: number;
-  warm: number;
+  indoors: Indoors;
+  /** Whether it is asked to cool the house; which way it runs is `heating` of the reading. */
+  cools: boolean;
+  /** °C of the air outside, and of the water or the air that comes in from the house. */
+  outside: number;
+  inside: number;
+  /** While the four-way valve waits for pressure to move, and from its move on until the pressures have built up again. */
+  turn: PumpTurn | undefined;
   mistake: PumpMistake | undefined;
   /** The drop to follow. */
   drop: Readonly<{ x: number; y: number; part: PumpPart; enthalpy: number; pressure: number }>;
   indicator: PumpIndicator;
 }>;
 
-/** What lies in the pipe behind the valve: what came through, or what stands in the coil's end once nothing comes. */
-export function behindValve({ flash, evaporator, valveFlow }: HeatPumpReading) {
-  return valveFlow > 1e-4 ? flash : evaporator.pipes.valve;
+/** The upper coil and the lower one, whichever of them is warm. */
+export const coilsOf = ({ heating, condenser, evaporator }: HeatPumpReading) =>
+  heating ? ([condenser, evaporator] as const) : ([evaporator, condenser] as const);
+
+/** What lies in each coil's pipe to the liquid's valve: what comes through, or what stands in the coil's end there. */
+export function atValve(reading: HeatPumpReading) {
+  const { heating, condenser, evaporator, flash, valveFlow } = reading,
+    // Just after the four-way valve has turned, it goes from the cold coil to the warm one.
+    into = valveFlow > 1e-4 ? evaporator : valveFlow < -1e-4 ? condenser : undefined;
+  return coilsOf({ ...reading, heating }).map((coil) => (coil === into ? flash : coil.pipes.valve));
 }
+
+export type PumpTurn = 'waits' | 'turns';
+/** How far the four-way valve is with what is asked of it. */
+export function pumpTurn(
+  { slider, condenser, evaporator }: HeatPumpReading,
+  { cools, speed }: CircuitParams,
+  before: PumpTurn | undefined,
+): PumpTurn | undefined {
+  if (slider % 1) {
+    return 'turns';
+  }
+  if (slider !== cools) {
+    return 'waits';
+  }
+  // Switched off, nothing builds up again: what stands in the coils pushed the slider.
+  const built = condenser.pressure - evaporator.pressure > heatPumpMachine.slider.least;
+  return before === 'turns' && speed > 0 && !built ? 'turns' : undefined;
+}
+export const turnTexts: Readonly<Record<PumpTurn, string>> = {
+  waits: 'Not switched yet: the four-way valve waits for the compressor’s pressure to push it.',
+  turns: 'Switched: the pressures even out, then build up the other way.',
+};
 
 /** What went wrong, if anything did. One that shows already stays a little longer, so that it does not flicker. */
 export function pumpMistake(
@@ -291,8 +431,11 @@ export function pumpMistake(
   }
   const propane = indoor.mass + outdoor.mass,
     slowed = speed < params.speed - 2,
-    // How far the water is from what the pump looks for.
-    amiss = params.pump && heats(params) !== 'air' ? reading.leaving.indoor - params.waterOut : 0;
+    // How much further than asked the water is warmed or cooled.
+    amiss =
+      params.pump && kindOf(params) !== 'air'
+        ? (reading.leaving.indoor - params.waterOut) * (params.cools ? -1 : 1)
+        : 0;
   return past('liquid', reading.liquidDrawn, 0.1, 0.04)
     ? 'liquid'
     : propane < 0.3 && past('little', reading.condenser.pipes.valve.vapour, 0.03, 0.01)
@@ -324,8 +467,8 @@ export const mistakeTexts: Readonly<Record<PumpMistake, readonly [part: PumpPart
   even: ['compressor', 'Same pressure, same boiling point: no heat climbs.'],
   limit: ['condenser', 'Pressure limit: the compressor slows itself.'],
   hot: ['compressor', 'Gas too hot: the oil would break down, so it slows itself.'],
-  slowest: ['pump', 'Pump at its slowest: the water gets no hotter.'],
-  fastest: ['pump', 'Pump at its fastest: the water still gets hotter than asked.'],
+  slowest: ['pump', 'Pump at its slowest: the water still does not get as far as asked.'],
+  fastest: ['pump', 'Pump at its fastest: the water still goes further than asked.'],
 };
 
 /** Turns a second as they are, for a compressor's place on the dial: the small turbo wheel makes thousands. */
@@ -335,27 +478,37 @@ export const turnsOf = (kind: CompressorKind | undefined, speed: number) =>
 const minus = (text: string) => text.replace('-', '−');
 export const degrees = (celsius: number) => minus(`${Math.round(celsius) || 0}\u00a0°C`);
 
+/** What passes the warm coil and the cold one, and its °C as it comes. */
+export function passes({ reading: { heating }, outside, inside, indoors }: PumpState) {
+  const outdoors = { what: 'Air', celsius: outside },
+    house = { what: indoors === 'air' ? 'Air' : 'Water', celsius: inside };
+  return heating ? { warm: house, cold: outdoors } : { warm: outdoors, cold: house };
+}
+
 /** What happens to the propane in a part, true as the machine runs now. */
-export function partSentence(part: PumpPart, { reading, speed, cold, warm, heats }: PumpState): string {
-  const { condenser, evaporator } = reading,
-    what = heats === 'air' ? 'Air' : 'Water';
+export function partSentence(part: PumpPart, state: PumpState): string {
+  const { reading, speed } = state,
+    { condenser, evaporator } = reading,
+    { warm, cold } = passes(state),
+    at = ({ what, celsius }: typeof warm) => `${what} at ${degrees(celsius)}`,
+    lower = (text: string) => text[0].toLowerCase() + text.slice(1);
   switch (part) {
     case 'valve':
       return condenser.boiling - evaporator.boiling > 3
         ? `The valve drops the pressure. Now it boils at ${degrees(evaporator.boiling)}.`
         : 'The same pressure on both sides: nothing streams through.';
     case 'evaporator':
-      return evaporator.boiling < cold - 0.5 && reading.heatIn > 0.05
-        ? `Air at ${degrees(cold)} is warm enough to boil it: it takes the heat in.`
-        : `It boils at ${degrees(evaporator.boiling)}: air at ${degrees(cold)} does not boil it.`;
+      return evaporator.boiling < cold.celsius - 0.5 && reading.heatIn > 0.05
+        ? `${at(cold)} is warm enough to boil it: it takes the heat in.`
+        : `It boils at ${degrees(evaporator.boiling)}: ${lower(at(cold))} does not boil it.`;
     case 'compressor':
       return speed < 1
         ? 'It stands still: nothing is squeezed.'
         : `${reading.compressor === 'turbo' ? 'Thrown outward' : 'Squeezed'}: now it boils at ${degrees(condenser.boiling)}.`;
     case 'condenser':
-      return condenser.boiling > warm + 0.5 && reading.heatOut > 0.05
-        ? `${what} at ${degrees(warm)} is cold enough to turn it liquid: it gives the heat off.`
-        : `It boils at ${degrees(condenser.boiling)}: ${what.toLowerCase()} at ${degrees(warm)} does not turn it liquid.`;
+      return condenser.boiling > warm.celsius + 0.5 && reading.heatOut > 0.05
+        ? `${at(warm)} is cold enough to turn it liquid: it gives the heat off.`
+        : `It boils at ${degrees(condenser.boiling)}: ${lower(at(warm))} does not turn it liquid.`;
   }
 }
 
@@ -372,12 +525,18 @@ export type PumpPlate = Readonly<{
   to: readonly [number, number];
 }>;
 export function pumpPlates(state: PumpState): readonly PumpPlate[] {
-  const { reading, speed, valve, litres, cold, warm, heats } = state,
-    { condenser, evaporator, discharge, leaving } = reading,
-    { water, coil } = cutaway,
-    left = 178,
-    right = 1606,
-    air = heats === 'air';
+  const { reading, speed, valve, litres, outside, inside, indoors } = state,
+    { heating, discharge, leaving } = reading,
+    [above, below] = coilsOf(reading),
+    [aboveIs, belowIs] = heating
+      ? (['condenser', 'evaporator'] as const)
+      : (['evaporator', 'condenser'] as const),
+    turnsLiquid = 'turns liquid',
+    boils = 'boils',
+    { water, coil, casing, fourWay } = cutaway,
+    left = casing.left - 10,
+    right = casing.right + 10,
+    air = indoors === 'air';
   const plate = (
     part: PumpPlate['part'],
     value: string,
@@ -390,12 +549,12 @@ export function pumpPlates(state: PumpState): readonly PumpPlate[] {
   return [
     ...(air
       ? [
-          plate('condenser', degrees(warm), 'room air', 'left', left, 250, coil.left + 50, 310),
-          plate('condenser', degrees(leaving.indoor), 'to the room', 'right', right, 60, 1310, 26),
+          plate(aboveIs, degrees(inside), 'room air', 'left', left, 250, coil.left + 50, 310),
+          plate(aboveIs, degrees(leaving.indoor), 'to room', 'right', right, 60, 1310, 26),
           plate(
-            'condenser',
-            degrees(condenser.boiling),
-            'turns liquid',
+            aboveIs,
+            degrees(above.boiling),
+            heating ? turnsLiquid : boils,
             'left',
             left,
             130,
@@ -404,7 +563,7 @@ export function pumpPlates(state: PumpState): readonly PumpPlate[] {
           ),
         ]
       : [
-          plate('condenser', degrees(warm), 'water in', 'left', left, 104, 150, water.y),
+          plate(aboveIs, degrees(inside), 'water in', 'left', left, 104, 150, water.y),
           plate(
             'pump',
             `${litres.toFixed(1)} l/min`,
@@ -415,10 +574,10 @@ export function pumpPlates(state: PumpState): readonly PumpPlate[] {
             water.pump - 28,
             water.y + 26,
           ),
-          plate('condenser', degrees(leaving.indoor), 'water out', 'right', right, 118, 1650, water.y),
+          plate(aboveIs, degrees(leaving.indoor), 'water out', 'right', right, 118, right + 44, water.y),
           plate(
-            'condenser',
-            `Turns liquid at ${degrees(condenser.boiling)}`,
+            aboveIs,
+            `${heating ? 'Turns liquid' : 'Boils'} at ${degrees(above.boiling)}`,
             '',
             'middle',
             834,
@@ -437,8 +596,8 @@ export function pumpPlates(state: PumpState): readonly PumpPlate[] {
       cutaway.valve.x - 36,
       480,
     ),
-    plate('evaporator', degrees(cold), 'outside air', 'left', left, 616, coil.left + 40, 624),
-    plate('evaporator', degrees(leaving.outdoor), 'air leaves', 'left', left, 820, 262, 912),
+    plate(belowIs, degrees(outside), 'outside air', 'left', left, 616, coil.left + 40, 624),
+    plate(belowIs, degrees(leaving.outdoor), 'air leaves', 'left', left, 820, 262, 912),
     plate(
       'compressor',
       degrees(discharge.temperature),
@@ -446,8 +605,8 @@ export function pumpPlates(state: PumpState): readonly PumpPlate[] {
       'right',
       right,
       262,
-      cutaway.compressor.pipe,
-      300,
+      fourWay.right - 8,
+      fourWay.bottom - 12,
     ),
     plate(
       'compressor',
@@ -456,17 +615,26 @@ export function pumpPlates(state: PumpState): readonly PumpPlate[] {
       'right',
       right,
       600,
-      cutaway.compressor.x + 70,
-      540,
+      cutaway.compressor.x + 62,
+      548,
     ),
     // Beside the machine: under the coil it would cover a fan.
-    plate('evaporator', degrees(evaporator.boiling), 'boils', 'left', left, 716, coil.left + 40, 760),
+    plate(
+      belowIs,
+      degrees(below.boiling),
+      heating ? boils : turnsLiquid,
+      'left',
+      left,
+      716,
+      coil.left + 40,
+      760,
+    ),
   ];
 }
 
 /** The balance in hundredths of a kW that add up as they are read, also with what the machine keeps while it changes. */
 export function pumpBalance(reading: HeatPumpReading) {
-  const { heatIn, heatOut, power, electric, efficiency, leaving } = reading,
+  const { heating, heatIn, heatOut, power, electric, efficiency, leaving } = reading,
     exact = (value: number) => Math.round(100 * value) / 100 || 0,
     { keeps, settled } = stored(reading),
     into = exact(heatIn),
@@ -482,25 +650,28 @@ export function pumpBalance(reading: HeatPumpReading) {
     electric: electric > 0 ? exact(drive + exact(heatPumpMachine.extras)) : 0,
     settled,
     efficiency,
-    /** Of a perfect machine between the air outside and what leaves on the warm side. */
-    best: (outside: number) =>
-      leaving.indoor - outside > 1 ? (leaving.indoor + 273.15) / (leaving.indoor - outside) : undefined,
+    /** Of a perfect machine between the air outside and what goes back into the house. */
+    best: (outside: number) => {
+      const climb = (leaving.indoor - outside) * (heating ? 1 : -1);
+      return climb > 1 ? (leaving.indoor + 273.15) / climb : undefined;
+    },
   };
 }
 
 /** A place along a heat exchanger, 0 at its left end to 1 at its right one, and the °C there. */
 export type CurvePoint = readonly [at: number, celsius: number];
 /**
- * °C along a heat exchanger: of the propane and of what passes it. `wet` and `dry` are where the propane is all
+ * °C along the upper or the lower heat exchanger: of the propane and of what passes it. `wet` and `dry` are where the propane is all
  * liquid and all gas, or its nearer end; between them it boils or turns liquid.
  */
-export function coilCurve({ reading, heats, warm: came }: PumpState, warm: boolean) {
-  const { condenser, evaporator, discharge, flash } = reading,
-    side = warm ? condenser : evaporator,
+export function coilCurve({ reading, indoors, inside: came }: PumpState, upper: boolean) {
+  const { discharge } = reading,
+    which = upper ? 0 : 1,
+    side = coilsOf(reading)[which],
     { cells, after, boiling } = side,
-    [from, to] = warm ? [condenser.pipes.valve, discharge] : [flash, evaporator.pipes.compressor],
+    [from, to] = [atValve(reading)[which], side === reading.condenser ? discharge : side.pipes.compressor],
     last = cells.length - 1,
-    water = warm && heats !== 'air';
+    water = upper && indoors !== 'air';
   // From the left end to the right one, as the picture has them.
   const places = [
     { at: 0, ...from },
@@ -523,7 +694,7 @@ export function coilCurve({ reading, heats, warm: came }: PumpState, warm: boole
     );
   return {
     propane,
-    /** The water, which gets warmer on its way to the right, or the air that has passed. */
+    /** The water, which runs to the right, or the air that has passed. */
     passing: [
       [0, water ? came : after[last]],
       // Water has passed a cell at its right edge, air all along it.

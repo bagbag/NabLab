@@ -14,10 +14,12 @@ import {
   heatColour,
   mistakeTexts,
   partSentence,
+  passes,
   pressureColour,
   pumpBalance,
   pumpPlates,
   pumpRange,
+  turnTexts,
   type CurvePoint,
   type IndicatorPoint,
   type PumpPart,
@@ -35,7 +37,7 @@ export const shownCircuit = (object: FieldObjectDefinition | undefined): GridFie
     ? object
     : undefined;
 
-const { coil, warm, cold, valve, compressor, water, casing, bottle, width, height } = cutaway,
+const { coil, upper, lower, valve, compressor, fourWay, water, casing, bottle, width, height } = cutaway,
   // A full bottle holds a little more than fits into the machine.
   { mostCharge } = heatPumpMachine,
   bottleHolds = mostCharge + 0.05,
@@ -148,17 +150,20 @@ const Plate = memo(
 /** Along a heat exchanger, right under or over it: how warm the propane is, and what passes it. */
 function Curve({
   state,
-  warmSide,
+  above,
   y,
   high,
 }: {
   state: PumpState;
-  warmSide: boolean;
+  /** Of the upper heat exchanger, else of the lower one. */
+  above: boolean;
   y: number;
   high: number;
 }) {
-  const { propane, passing, wet, dry } = coilCurve(state, warmSide),
-    { reading, heats } = state,
+  const { propane, passing, wet, dry } = coilCurve(state, above),
+    { reading } = state,
+    warmSide = above === reading.heating,
+    { what: medium, celsius: came } = passes(state)[warmSide ? 'warm' : 'cold'],
     wide = coil.right - coil.left,
     all = [...propane, ...passing].map(([, celsius]) => celsius),
     [low, top] = [Math.min(...all), Math.max(...all)],
@@ -176,7 +181,6 @@ function Curve({
         .join(' '),
     propaneLine = line(propane),
     passingLine = line(passing),
-    medium = !warmSide || heats === 'air' ? 'air' : 'water',
     names: readonly (readonly [from: number, to: number, name: string])[] = warmSide
       ? [
           [0, wet, `subcooled ${Math.round(reading.subcooling)} K`],
@@ -188,8 +192,7 @@ function Curve({
           [dry, 1, `superheated ${Math.round(reading.superheat)} K`],
         ],
     last = passing.at(-1)!,
-    came = warmSide ? state.warm : state.cold,
-    leaves = warmSide ? reading.leaving.indoor : reading.leaving.outdoor,
+    leaves = above ? reading.leaving.indoor : reading.leaving.outdoor,
     // Where the name of what passes stands: over the cold coil's even part, which ends early in a starved one.
     middle = warmSide ? 0.5 : 0.28,
     beside = passing.filter(([share]) => Math.abs(share - middle) < 0.14).map((point) => at(point).y),
@@ -215,11 +218,15 @@ function Curve({
             <line key={k} x1={share * wide} x2={share * wide} y1={boiling - 13} y2={boiling + 13} />
           ),
       )}
-      {names.map(([from, to, name], k, { length }) => {
+      {/* While the machine turns round, the propane passes its boiling point any way. */}
+      {(state.turn === 'turns' ? [] : names).map(([from, to, name], k, { length }) => {
         const last = k === length - 1,
           // About half its width: letters are larger on a small stage.
           half = name.length * (high > 120 ? 5.6 : 4.1),
-          x = last ? wide : Math.max(half, Math.min(wide - half, ((from + to) / 2) * wide)),
+          // Clear of the compressor's arc.
+          x = last
+            ? wide - (above && !warmSide ? 14 : 0)
+            : Math.max(half, Math.min(wide - half, ((from + to) / 2) * wide)),
           // The liquid's line falls off, and the gas's climbs steeply: their names keep to them.
           near = propane
             .filter(([share]) => Math.abs(share * wide - x) < half + 40)
@@ -234,14 +241,16 @@ function Curve({
           )
         );
       })}
-      <text
-        class='pump-end'
-        x={middle * wide}
-        y={warmSide ? Math.max(...beside) + 21 : Math.min(...beside) - 10}
-        text-anchor='middle'
-      >
-        {medium} {degrees(came)} → {degrees(leaves)}
-      </text>
+      {state.turn !== 'turns' && (
+        <text
+          class='pump-end'
+          x={middle * wide}
+          y={warmSide ? Math.max(...beside) + 21 : Math.min(...beside) - 10}
+          text-anchor='middle'
+        >
+          {medium.toLowerCase()} {degrees(came)} → {degrees(leaves)}
+        </text>
+      )}
     </svg>
   );
 }
@@ -342,19 +351,23 @@ export function HeatPumpInstrument({
   useEffect(() => () => controller.endPropertyGesture(owner), [controller, owner]);
   const pointed = useSignal<PumpPart | 'pump' | 'bottle' | undefined>(undefined),
     held = useRef<{ y: number; from: number } | undefined>(undefined);
-  const { reading, speed, mistake, drop, heats, propane, filling } = state,
+  const { reading, speed, turn, mistake, drop, indoors, propane, filling } = state,
     { params } = grid.grid,
-    { condenser, evaporator, suction, discharge, beforeValve } = reading,
+    { heating, condenser, evaporator, suction, discharge, beforeValve } = reading,
     size = grid.frame.size * view.pixelsPerWorld,
     unit = size / width,
     middle = viewWorldToCss(view, grid.frame),
     part = pointed.value ?? drop.part,
+    { warm, cold } = passes(state),
+    wet = indoors !== 'air',
     wrong = mistake && mistakeTexts[mistake],
     { into, drive, out, keeps, electric, settled, efficiency, best } = pumpBalance(reading),
-    ideal = best(state.cold),
+    // What goes into the house and into the air outside, below 0 out of it.
+    [house, outdoors] = heating ? [out, -into] : [-into, out],
+    ideal = best(state.outside),
     // Not all of it fits on a small stage.
     small = unit < 0.8,
-    coldFirst = pointed.value === 'evaporator' || pointed.value === 'valve';
+    lowerFirst = pointed.value === (heating ? 'evaporator' : 'condenser') || pointed.value === 'valve';
 
   const ask = (operations: readonly FieldEditOperation[], key: string) =>
     void controller.edit(operations, `pump-${grid.id}-${key}`).catch(() => {
@@ -433,6 +446,7 @@ export function HeatPumpInstrument({
     inBottle = ((bottle.high - 12) * Math.max(0, bottleHolds - propane)) / bottleHolds;
   const turning = Math.max(0, Math.min(1, speed / mostTurns)),
     [thumbX, thumbY] = arc.at(turning).split(' ');
+  const housed = wet ? 'water in,' : 'room air,';
   const plates = pumpPlates(state),
     kilowatts = (value: number) => `${value.toFixed(2).replace('-', '−')} kW`,
     /** Whether a part sets itself, where its number stands. */
@@ -484,13 +498,13 @@ export function HeatPumpInstrument({
       }}
     >
       <svg class='pump-marks' viewBox={`0 0 ${width} ${height}`} aria-hidden='true'>
-        {([warm, cold] as const).map((y) => {
-          const reach = (y === warm && heats !== 'air' ? water.shell : coil.half + coil.wall + coil.fin) + 5;
+        {([upper, lower] as const).map((y) => {
+          const reach = (y === upper && wet ? water.shell : coil.half + coil.wall + coil.fin) + 5;
           return (
             <rect
               key={y}
               data-hand={hand || undefined}
-              {...point(y === warm ? 'condenser' : 'evaporator')}
+              {...point((y === upper) === heating ? 'condenser' : 'evaporator')}
               x={coil.left - 26}
               y={y - reach}
               width={coil.right - coil.left + 52}
@@ -505,6 +519,14 @@ export function HeatPumpInstrument({
           cx={compressor.x}
           cy={compressor.y}
           r={compressor.scale * compressor.housing + 4}
+        />
+        <rect
+          data-lit={turn && true}
+          x={fourWay.left - 14}
+          y={fourWay.top - 14}
+          width={fourWay.right - fourWay.left + 28}
+          height={fourWay.bottom - fourWay.top + 28}
+          rx={12}
         />
         <path class='pump-arc' d={arc.whole} />
         <g class='pump-bottle' data-lit={lit('bottle')} data-flows={flows}>
@@ -572,36 +594,45 @@ export function HeatPumpInstrument({
           {of === 'pump' && itself('pump', 'Pump sets itself')}
         </Plate>
       ))}
-      <p class='pump-electricity' style={{ '--x': 1606, '--y': 412 }}>
+      <p class='pump-electricity' style={{ '--x': casing.right + 10, '--y': 412 }}>
         <output data-pump-electric>{kilowatts(electric)}</output>
         <span>
           electricity
           {electric > 0 && (
             <small>
-              {(electric - drive).toFixed(2)} of it for {heats === 'air' ? 'fans' : 'fan, pump'} and control
+              {(electric - drive).toFixed(2)} of it for {wet ? 'fan, pump' : 'fans'} and control
             </small>
           )}
         </span>
       </p>
       <p class='pump-heat' style={{ '--x': coil.right - 10, '--y': 334 }}>
-        <output data-pump-out>{kilowatts(Math.abs(out))}</output> {out < 0 ? 'out of' : 'into'} the{' '}
-        {heats === 'air' ? 'room' : 'water'}
+        <output data-pump-out={heating || undefined} data-pump-in={!heating || undefined}>
+          {kilowatts(Math.abs(house))}
+        </output>{' '}
+        {house < 0 ? 'out of' : 'into'} the {wet ? 'water' : 'room'}
       </p>
       <p class='pump-heat' style={{ '--x': coil.right - 10, '--y': 638 }}>
-        <output data-pump-in>{kilowatts(into)}</output> from the air
+        <output data-pump-in={heating || undefined} data-pump-out={!heating || undefined}>
+          {kilowatts(Math.abs(outdoors))}
+        </output>{' '}
+        {outdoors < 0 ? 'from' : 'into'} the air
       </p>
       <p class='pump-cop' data-settling={!settled || undefined} style={{ '--x': coil.left, '--y': 326 }}>
         <output data-pump-cop>{electric > 0 ? efficiency.toFixed(1) : '–'}</output>
         <span>
           <b>
             {settled || electric === 0
-              ? 'kW of heat for 1 kW of electricity (COP)'
-              : `COP is settling: the machine ${keeps > 0 ? 'stores' : 'gives back'} ${kilowatts(Math.abs(keeps))}`}
+              ? heating
+                ? 'kW of heat for 1 kW of electricity (COP)'
+                : 'kW of cold for 1 kW of electricity'
+              : `Settling: the machine ${keeps > 0 ? 'stores' : 'gives back'} ${kilowatts(Math.abs(keeps))}`}
           </b>
           <small>
-            {ideal
-              ? `Best possible at these temperatures: ${ideal.toFixed(1)}`
-              : 'No hill to climb: it is as warm outside.'}
+            {turn === 'turns'
+              ? 'It counts again once it runs the other way.'
+              : ideal
+                ? `Best possible at these temperatures: ${ideal.toFixed(1)}`
+                : `No hill to climb: it is as ${heating ? 'warm' : 'cold'} outside.`}
           </small>
         </span>
       </p>
@@ -614,8 +645,8 @@ export function HeatPumpInstrument({
           data-hand={hand || undefined}
         >
           <DiagramGround />
-          <AirLine celsius={state.warm} side='warm' what={heats === 'air' ? 'room air,' : 'water in,'} />
-          <AirLine celsius={state.cold} side='cold' what='outside air,' />
+          <AirLine celsius={warm.celsius} side='warm' what={heating ? housed : 'outside air,'} />
+          <AirLine celsius={cold.celsius} side='cold' what={heating ? 'outside air,' : housed} />
           {(
             [
               ['valve', 3, 0],
@@ -659,15 +690,17 @@ export function HeatPumpInstrument({
             ] as const
           ).map(([what, kelvin, end, edge, { pressure: bar }]) => {
             const [a, b] = [dot(end, bar), dot(edge, bar)],
-              liquid = what === 'subcooled';
+              liquid = what === 'subcooled',
+              // While it cools, the line of the water lies close above the gas's end.
+              before = liquid || !heating;
             return (
               kelvin > 0.5 && (
                 <g key={what} class='pump-beside'>
                   <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} />
                   <text
-                    x={liquid ? b.x - 4 : a.x + 4}
+                    x={liquid ? b.x - 4 : before ? a.x - 12 : a.x + 4}
                     y={liquid ? a.y - 10 : a.y + 22}
-                    text-anchor={liquid ? 'end' : 'start'}
+                    text-anchor={before ? 'end' : 'start'}
                   >
                     {what} {Math.round(kelvin)} K
                   </text>
@@ -678,31 +711,32 @@ export function HeatPumpInstrument({
           <circle class='pump-dot' r={6} transform={`translate(${drawn.x} ${drawn.y})`} />
         </svg>
       ) : small ? (
-        <Curve state={state} warmSide={!coldFirst} y={410} high={176} />
+        <Curve state={state} above={!lowerFirst} y={410} high={176} />
       ) : (
         <>
-          <Curve state={state} warmSide y={394} high={100} />
-          <Curve state={state} warmSide={false} y={496} high={92} />
+          <Curve state={state} above y={394} high={100} />
+          <Curve state={state} above={false} y={496} high={92} />
         </>
       )}
       <p
         class='pump-sentence'
-        data-wrong={!!wrong || undefined}
+        data-wrong={(!turn && !!wrong) || undefined}
         style={{ '--x': middleX, '--y': casing.ground + 2 }}
       >
-        {wrong
-          ? wrong[1]
-          : part === 'pump'
-            ? pumpSentence
-            : part === 'bottle' || flows
-              ? flows
-                ? `Propane goes ${flows} through the bottle’s hose.`
-                : 'The right filling leaves the liquid a little colder than its boiling point.'
-              : partSentence(part, state)}
+        {turn
+          ? turnTexts[turn]
+          : wrong
+            ? wrong[1]
+            : part === 'pump'
+              ? pumpSentence
+              : part === 'bottle' || flows
+                ? flows
+                  ? `Propane goes ${flows} through the bottle’s hose.`
+                  : 'The right filling leaves the liquid a little colder than its boiling point.'
+                : partSentence(part, state)}
       </p>
       <p class='pump-note' style={{ '--x': middleX, '--y': casing.ground + 28 }}>
-        One channel drawn large: a real heat exchanger is a stack of thin{' '}
-        {heats === 'air' ? 'pipes and fins' : 'plates'}.
+        One channel drawn large: a real heat exchanger is a stack of thin {wet ? 'plates' : 'pipes and fins'}.
       </p>
       {hand && (
         <>
@@ -765,7 +799,7 @@ export function HeatPumpInstrument({
               ),
             )}
           />
-          {heats !== 'air' && (
+          {wet && (
             <div
               class='pump-grip'
               title='Drag up for more water'
@@ -791,4 +825,4 @@ export function HeatPumpInstrument({
     </div>
   );
 }
-const pumpSentence = 'More water comes out cooler, less water hotter: the heat is nearly the same.';
+const pumpSentence = 'More water changes its temperature less, less water more: the heat is nearly the same.';

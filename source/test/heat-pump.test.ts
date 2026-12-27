@@ -109,6 +109,11 @@ describe('heat pump', () => {
     };
     expect(past(winter, 60)).toBeGreaterThan(15);
     expect(pump.metal).toBeGreaterThan(40);
+    // The four-way valve turns it round and back while it runs.
+    past({ ...winter, heating: false, outdoor: air(32), indoor: air(26) }, 40);
+    expect(readHeatPump(pump, winter).heating).toBe(false);
+    past(winter, 40);
+    expect(readHeatPump(pump, winter).heating).toBe(true);
     expect(past({ ...winter, speed: 0 }, 60)).toBeLessThan(-2);
     // Another compressor is as cold as the air it comes from.
     stepHeatPump(pump, { ...winter, compressor: 'scroll' }, 0.02);

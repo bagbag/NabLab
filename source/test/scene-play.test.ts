@@ -39,28 +39,35 @@ test('every authored slider and switch works in its scene, at both ends of its t
     // As it opens, and with each version of it that a choice of values brings: some have sliders of their own.
     const versions = [
       document,
-      ...(play.choices ?? []).flatMap((item) =>
-        item.role === undefined
+      ...(play.choices ?? []).flatMap((item) => {
+        const { when } = item,
+          leads = play.choices!.find(({ role }) => when && role === when.role),
+          from = leads
+            ? apply(document, resolveChoice(leads, document, view)!.pick(String(when!.value)))
+            : document;
+        return item.role === undefined
           ? []
           : item.options.map(({ value }) =>
-              apply(document, resolveChoice(item, document, view)!.pick(String(value))),
-            ),
-      ),
+              apply(from, resolveChoice(item, from, view)!.pick(String(value))),
+            );
+      }),
     ];
     expect(play.sliders.length + (play.choices?.length ?? 0), id).toBeGreaterThanOrEqual(1);
+    // As the card, which leaves out those of another choice.
+    const shows = (slider: (typeof play.sliders)[number], version: FieldDocument) =>
+      resolveSlider(slider, version, view) &&
+      (!slider.when ||
+        resolveSlider({ label: '', role: slider.when.role }, version, view)?.value === slider.when.value);
     for (const version of versions) {
-      // As the card, which leaves out those of another choice.
-      const shown = play.sliders.filter(
-        (slider) =>
-          resolveSlider(slider, version, view) &&
-          (!slider.when ||
-            resolveSlider({ label: '', role: slider.when.role }, version, view)?.value === slider.when.value),
-      );
+      const shown = play.sliders.filter((slider) => shows(slider, version));
       expect(shown.length, id).toBeLessThanOrEqual(4);
     }
     for (const slider of play.sliders) {
       const name = `${id}: ${slider.label}`;
-      const own = versions.find((version) => resolveSlider(slider, version, view));
+      const own =
+        versions.find((version) => shows(slider, version)) ??
+        // Its choice is worth another value than any that brings values.
+        versions.find((version) => resolveSlider(slider, version, view));
       expect(own, name).toBeDefined();
       const resolved = resolveSlider(slider, own!, view);
       expect(resolved, name).toBeDefined();

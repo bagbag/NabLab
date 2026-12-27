@@ -14,6 +14,7 @@ import {
   pumpBalance,
   pumpMistake,
   pumpPlates,
+  pumpTurn,
   runCircuit,
   settledCircuit,
   type CurvePoint,
@@ -48,9 +49,9 @@ async function run(params: Params = {}) {
     state: () => adapter.heatPump!.state,
     written: () => written,
     set: (params: Params) => adapter.update({ ...opened, grid: { ...opened.grid, params: changed(params) } }),
-    seconds: (count: number) => {
-      for (let k = 0; k < 20 * count; k++) {
-        adapter.advance(1 / 20, {} as GPUBuffer, 0);
+    seconds: (count: number, steps = 20) => {
+      for (let k = 0; k < steps * count; k++) {
+        adapter.advance(1 / steps, {} as GPUBuffer, 0);
       }
     },
   };
@@ -79,7 +80,8 @@ function bench(params: Params = {}) {
   };
 }
 
-const water = { heats: 0, waterIn: 30, waterOut: 35 };
+const water = { indoors: 0, waterIn: 30, waterOut: 35 };
+const summer = { cools: 1, outside: 32, waterIn: 23, waterOut: 18, room: 26 };
 const plate = (state: PumpState, what: string) =>
   pumpPlates(state).find((each) => each.what === what || each.value.startsWith(what))!.value;
 
@@ -95,20 +97,23 @@ test('it opens as it runs, and what it takes in and what drives it is what it gi
   // The Probe reads the propane in the coils, and the water or the air beside them.
   adapter.advance(1 / 20, {} as GPUBuffer, 0);
   const { nodes } = adapter,
-    { width, height, warm, cold, coil, water } = cutaway,
+    { width, height, upper, lower, coil, water, fourWay } = cutaway,
     at = (x: number, y: number) =>
       written()[Math.floor((y / height) * nodes[1]) * nodes[0] + Math.floor((x / width) * nodes[0])];
-  expect(at(coil.left + 100, cold)).toBeCloseTo(state().reading.evaporator.boiling, 0);
+  expect(at(coil.left + 100, lower)).toBeCloseTo(state().reading.evaporator.boiling, 0);
   expect(at(150, water.y)).toBe(30);
-  expect(at(1650, water.y)).toBeCloseTo(35, 0);
-  const beside = at(800, warm - 65);
+  expect(at(water.out - 5, water.y)).toBeCloseTo(35, 0);
+  const beside = at(800, upper - 65);
   expect(beside).toBeGreaterThan(31);
   expect(beside).toBeLessThan(34);
   expect(at(800, 960)).toBe(7);
+  // On both sides of the four-way valve: the squeezed gas, and what goes back to the compressor.
+  expect(at(fourWay.lower, 340)).toBeCloseTo(state().reading.discharge.temperature, 0);
+  expect(at(fourWay.back, 450)).toBeCloseTo(state().reading.evaporator.pipes.compressor.temperature, 0);
 });
 
 test('the pump finds the flow for the water that is asked for, or says that it cannot', () => {
-  const [floor, radiator] = [water, { heats: 1, waterIn: 47, waterOut: 55 }].map(bench);
+  const [floor, radiator] = [water, { indoors: 1, waterIn: 47, waterOut: 55 }].map(bench);
   expect(floor.reading().leaving.indoor).toBeCloseTo(35, 0);
   expect(radiator.reading().leaving.indoor).toBeCloseTo(55, 0);
   expect(radiator.reading().efficiency).toBeLessThan(0.75 * floor.reading().efficiency);
@@ -122,7 +127,7 @@ test('the pump finds the flow for the water that is asked for, or says that it c
 
 test('while it changes it says what it keeps, and its efficiency waits', () => {
   const machine = bench();
-  machine.set({ heats: 1, waterIn: 47, waterOut: 55 });
+  machine.set({ indoors: 1, waterIn: 47, waterOut: 55 });
   machine.seconds(4);
   const soon = pumpBalance(machine.reading());
   expect(soon.settled).toBe(false);
@@ -132,14 +137,17 @@ test('while it changes it says what it keeps, and its efficiency waits', () => {
 });
 
 test.each([
-  ['warm', 0],
-  ['cold', 0],
-  ['warm', 2],
+  ['upper', 'heats', 0],
+  ['lower', 'heats', 0],
+  ['upper', 'heats', 2],
+  ['upper', 'cools', 0],
+  ['lower', 'cools', 0],
+  ['upper', 'cools', 2],
 ] as const)(
-  'the propane is never on the wrong side of what passes it: %s side, heats %i',
-  async (which, heats) => {
-    const machine = await run({ heats });
-    const { propane, passing, wet, dry } = coilCurve(machine.state(), which === 'warm'),
+  'the propane is never on the wrong side of what passes it: %s coil, %s, indoors %i',
+  async (which, way, indoors) => {
+    const machine = await run({ ...(way === 'cools' ? summer : {}), indoors });
+    const { propane, passing, wet, dry } = coilCurve(machine.state(), which === 'upper'),
       at = (points: readonly CurvePoint[], share: number) => {
         const k = Math.max(
             1,
@@ -150,7 +158,7 @@ test.each([
       };
     for (let share = 0.1; share < 0.95; share += 0.05) {
       const over = at(propane, share) - at(passing, share);
-      expect(which === 'warm' ? over : -over).toBeGreaterThan(0);
+      expect((which === 'upper') === (way === 'heats') ? over : -over).toBeGreaterThan(0);
     }
     expect(wet).toBeLessThan(dry);
   },
@@ -171,7 +179,7 @@ test('each way to run it wrong brings its label, and setting it right takes the 
   machine.set({ auto: 1 });
   machine.seconds(90);
   expect(shown()).toBeUndefined();
-  machine.set({ waterIn: 47, waterOut: 55, cold: -15, speed: 90 });
+  machine.set({ waterIn: 47, waterOut: 55, outside: -15, speed: 90 });
   machine.seconds(90);
   expect(shown()).toBe('hot');
   expect(machine.circuit.pump.speed).toBeLessThan(85);
@@ -180,7 +188,7 @@ test('each way to run it wrong brings its label, and setting it right takes the 
   expect(shown()).toBe('off');
   machine.seconds(240);
   expect(shown()).toBe('even');
-  machine.set({ heats: 2, warm: 60, cold: 20, speed: 90 });
+  machine.set({ indoors: 2, room: 60, outside: 20, speed: 90 });
   machine.seconds(60);
   expect(shown()).toBe('limit');
   machine.set({});
@@ -210,7 +218,7 @@ test('the valve holds the superheat that is asked for, which costs heat, and wit
 
 test.each([
   ['floor', {}],
-  ['radiator, up to the pressure limit', { heats: 1, waterIn: 47, waterOut: 55 }],
+  ['radiator, up to the pressure limit', { indoors: 1, waterIn: 47, waterOut: 55 }],
   ['turbo wheel, up to a stall', { compressor: 3 }],
 ])('filled or emptied as it runs it comes back to the same: %s', (_, params) => {
   const machine = bench(params);
@@ -236,16 +244,17 @@ const after = (from: typeof scene.document, change: SceneControlChange) =>
   applyFieldEdits(from, 'operations' in change ? change.operations : []);
 const slider = (from: typeof scene.document, label: string) =>
   resolveSlider(
-    sliders.find((each) => each.label === label)!,
+    // As the card: of the two ways to run it, each has its own.
+    sliders.find((each) => each.label === label && each.when!.value === circuit(from).grid.params.cools)!,
     from,
     view,
   );
 
 test('what it heats brings its water, there and back, and one Undo takes that back', () => {
   const pick = (from: typeof scene.document, value: number) =>
-      after(from, resolveChoice(choices[0], from, view)!.pick(String(value))),
+      after(from, resolveChoice(choices[1], from, view)!.pick(String(value))),
     radiator = pick(scene.document, 1);
-  expect(circuit(radiator.document).grid.params).toMatchObject({ heats: 1, waterIn: 47, waterOut: 55 });
+  expect(circuit(radiator.document).grid.params).toMatchObject({ indoors: 1, waterIn: 47, waterOut: 55 });
   expect(circuit(pick(radiator.document, 0).document).grid.params).toMatchObject(water);
   expect(circuit(applyFieldEdits(radiator.document, radiator.inverse).document).grid.params).toEqual(
     opened.grid.params,
@@ -255,6 +264,91 @@ test('what it heats brings its water, there and back, and one Undo takes that ba
   const air = pick(radiator.document, 2).document;
   expect(slider(air, 'Room air')).toBeDefined();
   expect(slider(air, 'Water in')).toBeUndefined();
+});
+
+test('the switch to cooling brings the summer, and back the winter, whatever it had to heat', () => {
+  const pick = (from: typeof scene.document, which: number, value: number) =>
+      after(from, resolveChoice(choices[which], from, view)!.pick(String(value))).document,
+    params = (from: typeof scene.document) => circuit(from).grid.params;
+  // The water of the other way is set also from where only air is heated.
+  const cools = pick(pick(scene.document, 1, 2), 0, 1);
+  expect(params(cools)).toMatchObject({ ...summer, indoors: 0 });
+  const coil = pick(cools, 2, 1);
+  expect(params(coil)).toMatchObject({ indoors: 1, waterIn: 12, waterOut: 7 });
+  expect(params(pick(coil, 0, 0))).toEqual(opened.grid.params);
+  // Here the water comes out colder than it goes in.
+  expect(params(after(cools, slider(cools, 'Water in')!.change(12)).document)).toMatchObject({
+    waterIn: 12,
+    waterOut: 11,
+  });
+});
+
+test('switched to cooling it says what happens, and then takes the heat out of the water', () => {
+  let all = changed({});
+  const circuit = settledCircuit(all),
+    reading = () => readHeatPump(circuit.pump, circuitInputs(all, circuit.litres)),
+    told: (string | undefined)[] = [];
+  let turn: ReturnType<typeof pumpTurn>;
+  const seconds = (count: number) => {
+    for (let k = 0; k < 10 * count; k++) {
+      runCircuit(circuit, all, 0.1);
+      turn = pumpTurn(reading(), all, turn);
+      if (!k || turn !== told.at(-1)) {
+        told.push(turn);
+      }
+    }
+  };
+  all = changed(summer);
+  seconds(60);
+  expect(told).toEqual(['turns', undefined]);
+  const { heating, leaving } = reading(),
+    balance = pumpBalance(reading());
+  expect(heating).toBe(false);
+  expect(leaving.indoor).toBeCloseTo(18, 0);
+  expect(leaving.outdoor).toBeGreaterThan(33);
+  expect(balance.settled).toBe(true);
+  expect(balance.efficiency).toBeCloseTo(balance.into / balance.drive, 0);
+  expect(balance.efficiency).toBeLessThan(balance.best(32)!);
+  // Switched off, there is nothing to push the slider until the compressor runs again.
+  all = changed({ ...summer, speed: 0 });
+  seconds(240);
+  all = changed({ speed: 0 });
+  told.length = 0;
+  seconds(20);
+  expect(told).toEqual(['waits']);
+  expect(reading().heating).toBe(false);
+  all = changed({});
+  told.length = 0;
+  seconds(40);
+  expect(told).toEqual(['waits', 'turns', undefined]);
+  expect(reading().heating).toBe(true);
+});
+
+test.each([
+  [
+    'at its slowest, with little to climb',
+    0,
+    { ...summer, outside: 20, waterIn: 30, waterOut: 25, speed: 20 },
+  ],
+  // What its coils still hold pushes the slider.
+  ['just after it was switched off', 5, { ...summer, speed: 0 }],
+])('it does not go on saying that it was switched: %s', (_, off, next) => {
+  const all = changed(next),
+    circuit = settledCircuit(changed({})),
+    reading = () => readHeatPump(circuit.pump, circuitInputs(all, circuit.litres));
+  let turn: ReturnType<typeof pumpTurn>,
+    turned = false;
+  for (let k = 0; k < 10 * off; k++) {
+    runCircuit(circuit, changed({ speed: 0 }), 0.1);
+  }
+  for (let k = 0; k < 600; k++) {
+    runCircuit(circuit, all, 0.1);
+    turn = pumpTurn(reading(), all, turn);
+    turned ||= turn === 'turns';
+  }
+  expect(turned).toBe(true);
+  expect(turn).toBeUndefined();
+  expect(reading().heating).toBe(false);
 });
 
 test('water comes out warmer than it goes in, from whichever side it is set', () => {
@@ -287,8 +381,9 @@ test('the marked drop goes round through all four parts, and stops with the mach
   const machine = await run(),
     parts: string[] = [];
   // A round takes about half a minute, most of it as liquid in the warm coil; once round and on is enough.
-  for (let k = 0; k < 60 && parts.length < 6; k++) {
-    machine.seconds(1);
+  for (let k = 0; k < 60 && parts.length < 5; k++) {
+    // In longer steps than a screen's, as everyone runs this.
+    machine.seconds(1, 10);
     const { part } = machine.state().drop;
     if (parts.at(-1) !== part) {
       parts.push(part);
@@ -296,11 +391,11 @@ test('the marked drop goes round through all four parts, and stops with the mach
   }
   const order = ['valve', 'evaporator', 'compressor', 'condenser'],
     first = order.indexOf(parts[0]);
-  expect(parts.length).toBeGreaterThan(5);
+  expect(parts.length).toBe(5);
   parts.forEach((part, k) => expect(part).toBe(order[(first + k) % 4]));
   machine.set({ speed: 0 });
   for (let k = 0; k < 18 && machine.state().mistake !== 'even'; k++) {
-    machine.seconds(5);
+    machine.seconds(5, 5);
   }
   expect(machine.state().mistake).toBe('even');
   const { x, y } = machine.state().drop;

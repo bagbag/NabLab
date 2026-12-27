@@ -506,15 +506,19 @@ type ScalarAggregatePatch = Readonly<{
   warp?: Partial<ShapeWarp> | null;
 }>;
 
-/** Water leaves a heat pump warmer than it came in: whichever of the two was changed takes the other along. */
+/** Water leaves a heat pump warmer than it came in, or colder where it cools: whichever of the two was changed takes the other along. */
 function waterInOrder(before: GridDefinition, grid: GridDefinition): GridDefinition {
-  const { waterIn, waterOut } = grid.params,
-    least = 1;
-  if (grid.solver !== 'heat-pump' || waterOut - waterIn >= least) {
+  const { waterIn, waterOut, cools } = grid.params,
+    least = cools ? -1 : 1;
+  if (grid.solver !== 'heat-pump' || (waterOut - waterIn) * least >= 1) {
     return grid;
   }
-  const moved: Record<string, number> =
-    waterIn === before.params.waterIn ? { waterIn: waterOut - least } : { waterOut: waterIn + least };
+  // At an end of their range, which is the same for both, the one that was set gives way by a degree.
+  const inside = (value: number) => Math.min(69, Math.max(6, value)),
+    moved: Record<string, number> =
+      waterIn === before.params.waterIn
+        ? { waterOut: inside(waterOut), waterIn: inside(waterOut) - least }
+        : { waterIn: inside(waterIn), waterOut: inside(waterIn) + least };
   return { ...grid, params: { ...grid.params, ...moved } };
 }
 
