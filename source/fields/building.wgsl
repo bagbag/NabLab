@@ -30,7 +30,11 @@ struct Bond { a: vec4f, b: vec4f, axis: vec4f, bend: vec4f, section: vec4f, bent
 struct Push { force: vec4f, one: vec4f, two: vec4f, }
 // `blown`: how fast a pane that bursts is thrown, and in w whether it does. `fell`: the last hard landing, where and when, with its energy.
 struct Sum { force: vec4f, turning: vec4f, blown: vec4f, fell: vec4f, hard: vec4f, }
+// How far a piece has slid on another. Only the first of the two keeps it: the second has the number of that touch in slide.x,
+// below 0 if there is none.
 struct Touch { slide: vec3f, other: u32, }
+// What a touch does: the force on the first piece, the turning of each, how deep they are in each other, and half its energy.
+struct Press { force: vec3f, deep: f32, one: vec3f, stored: f32, two: vec3f, }
 struct Spot { at: vec3f, next: u32, }
 struct Charge { at: vec4f, when: f32, }
 @group(0) @binding(0) var<uniform> now: Step;
@@ -48,6 +52,9 @@ struct Charge { at: vec4f, when: f32, }
 @group(0) @binding(10) var<storage, read_write> charge: Charge;
 // Where each piece in a bin is, and the next one there: most are ruled out by this alone.
 @group(0) @binding(11) var<storage, read_write> spots: array<Spot>;
+// How many pairs there are, then the touch of each.
+@group(0) @binding(12) var<storage, read_write> pairs: array<atomic<u32>>;
+@group(0) @binding(13) var<storage, read_write> presses: array<Press>;
 
 const NEAR = 32u;
 const NONE = 0xffffffffu;
@@ -236,31 +243,22 @@ fn crossing(v: vec3f, A: mat3x3f, ha: vec3f, B: mat3x3f, hb: vec3f, faces: f32) 
   best.at = 0.5*(a + u*s + b + w*t); return best;
 }
 
+/** Each two pieces that touch, once: what one gets, the other gets the other way round. */
 @compute @workgroup_size(64)
-fn gather(@builtin(global_invocation_id) id: vec3u) {
-  let i = id.x; if (i >= now.count) { return; }
-  let p = pieces[i];
-  if (kind_of(p) == SHARDS || scenery(i)) { return; }
-  let own = built[i]; let m = own.half.w; let ball = kind_of(p) == BALL;
-  var F = vec3f(0.0); var T = vec3f(0.0); var deep = 0.0; var stored = 0.0;
-  for (var k = 0u; k < LINKS; k++) {
-    let l = links[i*LINKS + k]; if (l == 0) { break; }
-    let b = u32(abs(l) - 1); if (bonds[b].state.x == 0.0) { continue; }
-    if (l > 0) { F += pushes[b].force.xyz; T += pushes[b].one.xyz; } else { F -= pushes[b].force.xyz; T += pushes[b].two.xyz; }
-  }
+fn press(@builtin(global_invocation_id) id: vec3u) {
+  if (id.x >= atomicLoad(&pairs[0])) { return; }
+  let slot = atomicLoad(&pairs[id.x + 1u]); let i = slot/NEAR; let t = touches[slot];
+  let p = pieces[i]; let own = built[i]; let m = own.half.w; let ball = kind_of(p) == BALL;
   let h = own.half.xyz*LOOSE; let r = round_of(h); let ih = h - r; let A = axes(p.turn);
-  {
-  for (var k = 0u; k < NEAR; k++) {
-    let slot = i*NEAR + k; let t = touches[slot]; if (t.other == NONE) { break; }
-    let o = pieces[t.other]; let O = built[t.other]; let oh = O.half.xyz*LOOSE; let v = between(i, t.other);
-    let far = length(own.half.xyz) + length(O.half.xyz);
-    let other_ball = kind_of(o) == BALL; let balls = ball || other_ball;
-    // Most listed pieces are near and do not touch: the boxes' faces tell, before the forty corners are asked.
-    let B = axes(o.turn);
-    var faces = 1.0; if (!balls && dot(v, v) <= far*far) { faces = -apart(v, A, h, B, oh); }
-    if (dot(v, v) > far*far || faces <= 0.0) { if (any(t.slide != vec3f(0.0))) { touches[slot].slide = vec3f(0.0); } continue; }
-    let lm = min(m, O.half.w); let hard = HARD*lm; let ease = EASE*lm;
-    var push = vec3f(0.0); var turn = vec3f(0.0); var spot = vec3f(0.0); var weight = 0.0; var n_ = 0.0;
+  let o = pieces[t.other]; let O = built[t.other]; let oh = O.half.xyz*LOOSE; let v = between(i, t.other);
+  let far = length(own.half.xyz) + length(O.half.xyz);
+  let other_ball = kind_of(o) == BALL; let balls = ball || other_ball;
+  var push = vec3f(0.0); var turn = vec3f(0.0); var spot = vec3f(0.0); var weight = 0.0; var deep = 0.0; var stored = 0.0;
+  // Most listed pieces are near and do not touch: the boxes' faces tell, before the forty corners are asked.
+  let B = axes(o.turn);
+  var faces = 1.0; if (!balls && dot(v, v) <= far*far) { faces = -apart(v, A, h, B, oh); }
+  let lm = min(m, O.half.w); let hard = HARD*lm; let ease = EASE*lm;
+  if (dot(v, v) <= far*far && faces > 0.0) {
     let or = round_of(oh); let oih = oh - or;
     if (balls) {
       var n = -normalize(v); var over = h.x + oh.x - length(v); var at = -n*(h.x - 0.5*over);
@@ -269,7 +267,7 @@ fn gather(@builtin(global_invocation_id) id: vec3u) {
       if (over > 0.0) {
         let rv = p.vel.xyz + cross(p.spin.xyz, at) - o.vel.xyz - cross(o.spin.xyz, at - v);
         let f = max(0.0, 4.0*(hard*over - THUD*ease*dot(rv, n)));
-        push = f*n; turn = cross(at, push); weight = f + 1e-6; spot = weight*at; n_ = 1.0; deep = max(deep, over); stored += hard*over*over;
+        push = f*n; turn = cross(at, push); weight = f + 1e-6; spot = weight*at; deep = over; stored = hard*over*over;
       }
     }
     // Each one's corners as the other sees them.
@@ -285,26 +283,51 @@ fn gather(@builtin(global_invocation_id) id: vec3u) {
       }
       let rv = p.vel.xyz + cross(p.spin.xyz, at) - o.vel.xyz - cross(o.spin.xyz, at - v);
       let f = max(0.0, hard*over - ease*dot(rv, n));
-      push += f*n; turn += cross(at, f*n); spot += (f + 1e-6)*at; weight += f + 1e-6; n_ += 1.0; deep = max(deep, over); stored += 0.25*hard*over*over;
+      push += f*n; turn += cross(at, f*n); spot += (f + 1e-6)*at; weight += f + 1e-6; deep = max(deep, over); stored += 0.25*hard*over*over;
     }
     var x = Cross(vec3f(0.0), 0.0, vec3f(0.0), 0.0); if (!balls) { x = crossing(v, A, h, B, oh, faces); }
     if (x.over > 0.0) {
       let rv = p.vel.xyz + cross(p.spin.xyz, x.at) - o.vel.xyz - cross(o.spin.xyz, x.at - v);
       let f = x.part*max(0.0, 4.0*(hard*x.over - ease*dot(rv, x.n)));
-      push += f*x.n; turn += cross(x.at, f*x.n); spot += (f + 1e-6)*x.at; weight += f + 1e-6; n_ += 1.0; deep = max(deep, x.over); stored += x.part*hard*x.over*x.over;
+      push += f*x.n; turn += cross(x.at, f*x.n); spot += (f + 1e-6)*x.at; weight += f + 1e-6; deep = max(deep, x.over); stored += x.part*hard*x.over*x.over;
     }
-    if (n_ == 0.0) { if (any(t.slide != vec3f(0.0))) { touches[slot].slide = vec3f(0.0); } continue; }
-    let N = length(push); let n = push/max(N, 1e-9); let at = spot/weight;
-    let rv = p.vel.xyz + cross(p.spin.xyz, at) - o.vel.xyz - cross(o.spin.xyz, at - v);
-    let vt = rv - dot(rv, n)*n;
-    var slide = t.slide + vt*now.dt; slide -= dot(slide, n)*n;
-    let kt = 2.0*hard; let grip = 5.0*ease; let most = FRICTION*N;
-    let s = length(slide)*kt; if (s > most) { slide *= most/s; }
-    var ft = -kt*slide - grip*vt; let fl = length(ft); if (fl > most) { ft *= most/fl; }
-    F += push + ft; T += turn + cross(at, ft) + held(p.spin.xyz - o.spin.xyz, n, N, grip);
-    touches[slot].slide = slide;
   }
+  if (weight == 0.0) {
+    if (any(t.slide != vec3f(0.0))) { touches[slot].slide = vec3f(0.0); }
+    presses[slot] = Press(vec3f(0.0), 0.0, vec3f(0.0), 0.0, vec3f(0.0));
+    return;
   }
+  let N = length(push); let n = push/max(N, 1e-9); let at = spot/weight;
+  let rv = p.vel.xyz + cross(p.spin.xyz, at) - o.vel.xyz - cross(o.spin.xyz, at - v);
+  let vt = rv - dot(rv, n)*n;
+  var slide = t.slide + vt*now.dt; slide -= dot(slide, n)*n;
+  let kt = 2.0*hard; let grip = 5.0*ease; let most = FRICTION*N;
+  let s = length(slide)*kt; if (s > most) { slide *= most/s; }
+  var ft = -kt*slide - grip*vt; let fl = length(ft); if (fl > most) { ft *= most/fl; }
+  let force = push + ft; let one = turn + cross(at, ft) + held(p.spin.xyz - o.spin.xyz, n, N, grip);
+  touches[slot].slide = slide;
+  presses[slot] = Press(force, deep, one, stored, cross(v, force) - one);
+}
+
+@compute @workgroup_size(64)
+fn gather(@builtin(global_invocation_id) id: vec3u) {
+  let i = id.x; if (i >= now.count) { return; }
+  let p = pieces[i];
+  if (kind_of(p) == SHARDS || scenery(i)) { return; }
+  let own = built[i]; let m = own.half.w; let ball = kind_of(p) == BALL;
+  var F = vec3f(0.0); var T = vec3f(0.0); var deep = 0.0; var stored = 0.0;
+  // What a joint that is gone does is nothing.
+  for (var k = 0u; k < LINKS; k++) {
+    let l = links[i*LINKS + k]; if (l == 0) { break; }
+    let b = u32(abs(l) - 1);
+    if (l > 0) { F += pushes[b].force.xyz; T += pushes[b].one.xyz; } else { F -= pushes[b].force.xyz; T += pushes[b].two.xyz; }
+  }
+  for (var k = 0u; k < NEAR; k++) {
+    let t = touches[i*NEAR + k]; if (t.other == NONE) { break; }
+    if (i < t.other) { let a = presses[i*NEAR + k]; F += a.force; T += a.one; deep = max(deep, a.deep); stored += a.stored; }
+    else if (t.slide.x >= 0.0) { let a = presses[u32(t.slide.x)]; F -= a.force; T += a.two; deep = max(deep, a.deep); stored += a.stored; }
+  }
+  let h = own.half.xyz*LOOSE; let r = round_of(h); let ih = h - r;
   // The ground.
   let high = own.home.z + p.at.z;
   let slot = now.count*NEAR + i;
@@ -399,7 +422,10 @@ fn bin(p: vec3f) -> vec3i { return clamp(vec3i(floor(p / CELL)) + vec3i(32, 32, 
 fn slot_of(c: vec3i) -> u32 { return u32((c.z * BINS.y + c.y) * BINS.x + c.x); }
 const ALL = 64u * 64u * 28u;
 @compute @workgroup_size(256)
-fn empty_(@builtin(global_invocation_id) id: vec3u) { if (id.x < ALL) { atomicStore(&bins[id.x], NONE); } }
+fn empty_(@builtin(global_invocation_id) id: vec3u) {
+  if (id.x == 0u) { atomicStore(&pairs[0], 0u); }
+  if (id.x < ALL) { atomicStore(&bins[id.x], NONE); }
+}
 @compute @workgroup_size(64)
 fn sort_(@builtin(global_invocation_id) id: vec3u) {
   let i = id.x;
@@ -469,6 +495,19 @@ fn list_(@builtin(global_invocation_id) id: vec3u) {
     if (j != i && meets(i, p, j)) { touches[i*NEAR + filled] = Touch(slid(&old, j), j); filled++; }
   }
   if (filled < NEAR) { touches[i*NEAR + filled] = Touch(vec3f(0.0), NONE); }
+}
+
+/** Numbers the pairs, and shows the second of each where the first keeps it. */
+@compute @workgroup_size(64)
+fn pair_(@builtin(global_invocation_id) id: vec3u) {
+  let i = id.x; if (i >= now.count) { return; }
+  for (var slot = i*NEAR; slot < i*NEAR + NEAR; slot++) {
+    let j = touches[slot].other; if (j == NONE) { break; }
+    if (i < j) { atomicStore(&pairs[atomicAdd(&pairs[0], 1u) + 1u], slot); continue; }
+    var first = -1.0;
+    for (var k = j*NEAR; k < j*NEAR + NEAR; k++) { let o = touches[k].other; if (o == i) { first = f32(k); } if (o == i || o == NONE) { break; } }
+    touches[slot].slide.x = first;
+  }
 }
 
 /** Where a ray enters a piece, as a share of the ray; 2 where it misses or begins inside. */

@@ -60,7 +60,7 @@ async function open(shape: PlasticShape, params: Readonly<Record<string, number>
 
 test('the held spot stays under the hand, and swings back to rest', async () => {
   const lab = await open('hook'),
-    [x, y] = [0.52, 0.2];
+    [x, y] = [0.52, 0.18];
   await lab.frames(6);
   // A light pull waits.
   expect(lab.force()).toBeGreaterThan(0.3);
@@ -87,13 +87,13 @@ test('the held spot stays under the hand, and swings back to rest', async () => 
 
 test('the hand stops where the plastic no longer goes up in step', async () => {
   const lab = await open('hook');
-  lab.hand(0.52, 0.2);
+  lab.hand(0.52, 0.18);
   await lab.frames(6);
-  lab.hand(0.52, -0.2);
+  lab.hand(0.52, -0.22);
   await lab.frames(1);
   expect(lab.adapter.plastic!.reading.most).toBe(true);
   const most = lab.force();
-  lab.hand(0.52, -0.3);
+  lab.hand(0.52, -0.32);
   await lab.frames(1);
   expect(lab.force() / most).toBeCloseTo(1, 2);
 });

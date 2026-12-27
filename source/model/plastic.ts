@@ -145,11 +145,11 @@ function gear(cx: number, cy: number, turn: number): Depth {
 function hook(): Shape {
   const neck = 0.16,
     round = 0.14,
-    top = 0.55,
+    top = 0.53,
     turn = acos(neck / (neck + round)),
     low = top - (neck + round) * sin(turn),
     thick = 0.05,
-    eye = { x: 0.5, y: 0.63, r: 0.04 };
+    eye = { x: 0.5, y: 0.61, r: 0.04 };
   const line = [
     bar(0.5, eye.y, 0.046, 0.5, top, 0.046),
     // Backwards, from the bow up to the shank.

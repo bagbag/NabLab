@@ -7,11 +7,12 @@ import { createBuildingAdapter } from '../../runtime/building-grid';
 import type { GridAdapter } from '../../runtime/grid-webgpu';
 import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
 
-let context: WebGpuContext, house: GridAdapter | undefined;
+let context: WebGpuContext | undefined, house: GridAdapter | undefined;
 afterEach(() => {
   house?.dispose();
   house = undefined;
   context?.dispose();
+  context = undefined;
 });
 
 type Vector = readonly [number, number, number];
@@ -30,17 +31,17 @@ const { grid: node } = buildingSceneParts('building-fall'),
   ];
 
 async function open(strength: number, tool = 0) {
-  context = await createWebGpuContext();
-  const adapter = await createBuildingAdapter(context, {
+  const { device } = (context ??= await createWebGpuContext()),
+    adapter = await createBuildingAdapter(context, {
       ...node,
       grid: { ...node.grid, params: { strength, pace: 1, tool } },
     }),
     [nx, ny] = adapter.nodes,
-    { gpu } = context.device,
-    outputs = context.device.createBuffer({ size: 4 * nx * ny, usage: ['storage', 'copy_dst'] }).gpu;
+    { gpu } = device,
+    outputs = device.createBuffer({ size: 4 * nx * ny, usage: ['storage', 'copy_dst'] }).gpu;
   house = adapter;
   const read = async (from: GPUBuffer) => {
-    const staging = context.device.createBuffer({ size: from.size, usage: ['copy_dst', 'copy_src'] }),
+    const staging = device.createBuffer({ size: from.size, usage: ['copy_dst', 'copy_src'] }),
       encoder = gpu.createCommandEncoder();
     encoder.copyBufferToBuffer(from, 0, staging.gpu, 0, from.size);
     gpu.queue.submit([encoder.finish()]);
@@ -250,6 +251,12 @@ test('the opening charge brings it down by forces alone, and Replay builds it an
   await run(0.1);
   expect((await state()).f).toEqual(before.f);
   expect(adapter.building!.standing).toBe(1);
+
+  // Opened again, it is the same house: it does not come to rest anew.
+  adapter.dispose();
+  const again = await open(1);
+  await again.run(0.1);
+  expect((await again.state()).f).toEqual(before.f);
 });
 
 test('a small charge high up blows panes out and leaves the house standing, and the next one goes on from there', async () => {

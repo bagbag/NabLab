@@ -62,6 +62,8 @@ const near = 32,
   firstBall = [6, 0, 1.3] as const,
   slotsPerSubmit = 128,
   slotStride = 256,
+  /** Room for four times the pairs of the heap, in workgroups of 64. */
+  pairGroups = 256,
   stands = 2 * buildingKinds.length * buildingQuarters.length,
   /** Scene seconds between two looks at what broke, landed and stands. */
   lookSeconds = 0.05,
@@ -93,11 +95,13 @@ const near = 32,
   // What each kernel takes of the bindings: together they are more than a pass can hold.
   kernels = {
     joints: [1, 2, 3, 4, 9],
-    gather: [1, 2, 3, 4, 5, 6, 8, 10],
+    press: [1, 2, 6, 12, 13],
+    gather: [1, 2, 4, 5, 6, 8, 10, 13],
     move_: [1, 2, 8, 9],
-    empty_: [7],
+    empty_: [7, 12],
     sort_: [1, 2, 3, 5, 7, 11],
     list_: [1, 2, 3, 5, 6, 7, 11],
+    pair_: [6, 12],
     aim: [1, 2, 10],
     shelter: [1, 2, 10],
     count_: [1, 2, 9],
@@ -161,6 +165,10 @@ export function buildingKernelsOf(context: WebGpuContext) {
   }
   return entry;
 }
+
+let packed: ReturnType<typeof packBuilding> | undefined;
+/** The house as it came to rest, once a context: nothing it depends on can be chosen. */
+const rested = new WeakMap<WebGpuContext, readonly GPUBuffer[]>();
 
 /** A car over concrete's density: a tonne and a bit in all. */
 const carDensity = 0.075;
@@ -283,7 +291,7 @@ export async function createBuildingAdapter(
 ): Promise<GridAdapter> {
   const { gpu } = context.device,
     set = await buildingKernelsOf(context).kernels,
-    house = packBuilding(),
+    house = (packed ??= packBuilding()),
     count = house.count,
     own = house.pieces.length,
     joints = house.joints.length,
@@ -334,12 +342,13 @@ export async function createBuildingAdapter(
     bins = buffer(4 * 64 * 64 * 28, 0x80),
     spots = buffer(16 * own, 0x80),
     sums = buffer(80 * count, 0x84),
+    pairs = buffer(4 * (64 * pairGroups + 1), 0x80),
+    presses = buffer(48 * count * near, 0x80),
     tally = buffer(4 * (stands + 2), 0x84),
     charge = buffer(32, 0xc4),
     slots = buffer(slotStride * slotsPerSubmit, 0x40),
     spread = buffer(16, 0x40),
     state = [pieces, bonds, touches] as const,
-    rest = state.map((item) => buffer(item.size, 0x84)),
     bound: Readonly<Record<number, GPUBuffer>> = {
       1: pieces,
       2: built,
@@ -352,6 +361,8 @@ export async function createBuildingAdapter(
       9: tally,
       10: charge,
       11: spots,
+      12: pairs,
+      13: presses,
     },
     groups = Object.fromEntries(
       kernelNames.map((name) => [
@@ -412,8 +423,10 @@ export async function createBuildingAdapter(
         go(pass, 'empty_', k, (64 * 64 * 28) / 256);
         go(pass, 'sort_', k, perPiece);
         go(pass, 'list_', k, perPiece);
+        go(pass, 'pair_', k, perPiece);
       }
       go(pass, 'joints', k, perJoint);
+      go(pass, 'press', k, pairGroups);
       go(pass, 'gather', k, perPiece);
       go(pass, 'move_', k, perPiece);
       steps++;
@@ -422,12 +435,16 @@ export async function createBuildingAdapter(
     time += some * buildingStep;
     moved += Number(some > 0);
   };
+  let before: Promise<unknown> | undefined;
+  /** Two batches wait at a time: the graphics chip never does, and other work gets in between. */
   const settle = async (seconds: number, drag: number, breaking: number) => {
     for (let left = Math.round(seconds / buildingStep); left > 0; left -= slotsPerSubmit) {
       const encoder = gpu.createCommandEncoder();
       run(encoder, Math.min(left, slotsPerSubmit), drag, breaking);
       context.submit(encoder);
-      await gpu.queue.onSubmittedWorkDone();
+      const done = gpu.queue.onSubmittedWorkDone();
+      await before;
+      before = done;
     }
   };
   /** The house as it came to rest, as nothing has happened to it. */
@@ -446,16 +463,25 @@ export async function createBuildingAdapter(
     charges = [];
     houses++;
   };
-  // The frame first bears its own weight. Then what fills it is set in without stress, and settles too.
-  await settle(2, 5, 0);
-  for (let k = 0; k < 3; k++) {
-    await settle(buildingStep, 5, -1);
-    await settle(1, 5, 0);
+  let rest = rested.get(context);
+  if (!rest) {
+    // The frame first bears its own weight. Then what fills it is set in without stress, and settles too.
+    await settle(2, 5, 0);
+    for (let k = 0; k < 3; k++) {
+      await settle(buildingStep, 5, -1);
+      await settle(1, 5, 0);
+    }
+    await settle(3, 5, 0);
+    const encoder = gpu.createCommandEncoder(),
+      kept = state.map((item) => {
+        const copy = gpu.createBuffer({ size: item.size, usage: 0x8c });
+        encoder.copyBufferToBuffer(item, 0, copy, 0, item.size);
+        return copy;
+      });
+    context.submit(encoder);
+    context.onDispose(() => kept.forEach((item) => item.destroy()));
+    rested.set(context, (rest = kept));
   }
-  await settle(3, 5, 0);
-  const keep = gpu.createCommandEncoder();
-  state.forEach((item, k) => keep.copyBufferToBuffer(item, 0, rest[k], 0, item.size));
-  context.submit(keep);
   begin();
 
   /** Reads what broke, landed and stands, without holding up a frame for it. */
