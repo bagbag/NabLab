@@ -2,6 +2,7 @@ import { sourceColorHex } from '../colors';
 import { compositionTransformPoint, inverseCompositionFrame, type CompositionFrame } from '../composition';
 import { wallWobble } from '../field';
 import { shapeDistance } from '../fields/shape-field';
+import { gaugeHigh } from '../model/district-scene';
 import {
   sceneGrids,
   type FieldDocument,
@@ -13,7 +14,7 @@ import { gridCellAxes, gridLattice, quantumPacketCell, quantumScreenCell } from 
 import { quakeGrid, type TownFelt } from '../model/quake-ground';
 import type { ShapeProducer } from '../model/scalar-document';
 import { mirrorImages, mirrorPoint } from '../model/symmetry';
-import { surfaceLine, surfaceMark } from '../model/view-tilt';
+import { surfaceLine, surfaceMark, surfacePole } from '../model/view-tilt';
 import { viewCssToWorld, viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import { crystalCount } from '../runtime/grid-solvers/crystal';
 import type { GridPoke } from '../runtime/grid-webgpu';
@@ -966,6 +967,14 @@ export function grabAt(
   };
   const visit = (node: FieldObjectDefinition, parent?: FieldGroupDefinition): void => {
     if (!node.enabled || state.poses[node.id]?.removed || fixed.includes(node.id)) {
+      return;
+    }
+    if (view.tilt && node.appearance === 'pressure-gauge') {
+      // A house may hide its foot, so its head is what one takes.
+      const { head } = surfacePole(view, frames.get(node.id)!, gaugeHigh);
+      const gap = Math.hypot(cssPoint.x - head.x, cssPoint.y - head.y);
+      // It stands before the houses.
+      offer(node.id, gap <= pointGrabCss ? 0 : gap, pointGrabCss, () => roundRing(head, 9 + ringGapCss));
       return;
     }
     if (node.kind === 'group') {

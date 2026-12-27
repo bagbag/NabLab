@@ -205,6 +205,32 @@ export function surfaceMark(view: ViewTransform, world: ViewPoint): ViewPoint {
   );
 }
 
+/**
+ * A pole on the surface that ends `over` world units above where the surface before it hides it: its foot, where it
+ * comes into sight, and its head. A flat view sees it from above.
+ */
+export function surfacePole(view: ViewTransform, world: ViewPoint, over: number) {
+  const { tilt } = view;
+  if (!tilt) {
+    const foot = viewWorldToCss(view, world);
+    return { foot, shown: foot, head: foot };
+  }
+  const map = tilt.map?.(),
+    ground = reliefHeight(map, world),
+    // The way to the eye climbs by this much for each unit along the ground.
+    climb = tilt.pitch.cos / Math.max(tilt.pitch.sin, 1e-3),
+    reach = (map?.relief.limit ?? 0) / climb,
+    at = (level: number) => tiltedCss(view, { ...tilt, level }, world),
+    steps = 64;
+  let shown = ground;
+  for (let step = 1; map && step <= steps; step++) {
+    const away = (step / steps) * reach,
+      before = { x: world.x + away * tilt.turn.sin, y: world.y + away * tilt.turn.cos };
+    shown = Math.max(shown, reliefHeight(map, before) - away * climb);
+  }
+  return { foot: at(ground), shown: at(shown), head: at(shown + over) };
+}
+
 /** Steps the ray through a pixel is followed in before the crossing is narrowed down. */
 const raySteps = 96;
 

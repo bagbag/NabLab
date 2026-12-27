@@ -1062,7 +1062,8 @@ value. There is no registry, plugin or general framework.
       formula for a charge with the same +19 % at 22 m (some 26 kg of TNT) has about +60 % at 11 m. So the
       damage reaches farther here than it would around such a charge.
     - Tilt gives the picture its own heights, roofs, trees and rubble, and stands walls with windows on them
-      (`stand` in `runtime/field-air.ts`). The blast makes no sound here yet.
+      (`stand` in `runtime/field-air.ts`). Each gauge stands on a pole there, faint where a house hides it
+      (`surfacePole` in `model/view-tilt.ts`). The blast makes no sound here yet.
   - Tests: `gas-district.test.ts`: the street against the square and the hall for two charges, the kept
     pressure at two frame rates, and the gauges. `gas-blast-wave.test.ts`: the Mach stem, the front's radius
     against the point explosion solution, and charges set off through each other.

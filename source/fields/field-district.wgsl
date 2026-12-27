@@ -353,7 +353,7 @@ fn district_picture(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
   let storey = step(0.5, cut);
   let kind = air_hash(vec2f(harm.room.x + 5.0 * storey, 23.0 * house.x));
   var paper = mix(vec3f(0.3, 0.2, 0.12), vec3f(0.13, 0.19, 0.17), step(0.35, kind));
-  paper = mix(paper, vec3f(0.27, 0.13, 0.12), step(0.7, kind)) * (0.4 + 0.75 * fract(2.0 * cut)) * (0.85 + 0.15 * step(0.5, fract(12.0 * harm.room.y)));
+  paper = mix(paper, vec3f(0.27, 0.13, 0.12), step(0.7, kind)) * (0.4 + 0.75 * fract(2.0 * cut));
   let beam = 1.0 - smoothstep(0.035, 0.065, min(abs(cut - 0.5), cut));
   let between = 1.0 - smoothstep(0.03, 0.05, min(harm.room.y, 1.0 - harm.room.y));
   paper = mix(paper, vec3f(0.34, 0.27, 0.23), max(beam, between));
@@ -397,7 +397,7 @@ fn district_heights(@builtin(position) pixel: vec4f) -> @location(0) f32 {
   let roof = district_roof_height(world, k) - 0.004 * harm.bare;
   // What fell in lies in heaps, and against what still stands.
   let heap = 0.004 + 0.022 * air_octaves(world * 45.0);
-  return select(roof, mix(roof, heap, smoothstep(0.0, 0.012, harm.fallen)), harm.fallen > 0.0);
+  return select(roof, mix(roof, heap, min(harm.fallen / 0.012, 1.0)), harm.fallen > 0.0);
 }
 
 struct DistrictWall {

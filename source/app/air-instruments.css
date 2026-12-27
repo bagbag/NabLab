@@ -45,3 +45,9 @@
   font-weight: 500;
   fill: #b9c6d3;
 }
+
+.main-explorer .air-instruments .air-gauge-pole {
+  fill: none;
+  stroke: #fff8ea;
+  stroke-width: 2.5;
+}

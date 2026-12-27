@@ -1,13 +1,22 @@
 // The district from above on the real GPU: how hard a charge hits its street, its square and what the hall shelters.
-import { afterEach, expect, test } from 'vite-plus/test';
+import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { page } from 'vite-plus/test/browser';
 
 import { initialMainRecipe } from '../../app/main-controller';
 import { mountMainExplorer } from '../../app/main-explorer';
-import { districtHouses, districtScene, districtSceneId, districtSteps } from '../../model/district-scene';
+import { grabAt } from '../../app/source-marker-plan';
+import {
+  districtHouses,
+  districtScene,
+  districtSceneId,
+  districtSteps,
+  gaugeHigh,
+} from '../../model/district-scene';
 import { gridOutputBlockWords } from '../../model/grid-field';
+import { surfacePole } from '../../model/view-tilt';
 import { viewWorldToCss, type ViewPoint } from '../../model/view-transform';
 import { createGridAdapter, type GridAdapter } from '../../runtime/grid-webgpu';
+import { createSpatialState } from '../../runtime/spatial-state';
 import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
 import { applied } from '../fixtures/frame-pump';
 
@@ -104,6 +113,16 @@ test('the town waits; its gauges keep the highest pressure and tell how far the 
   const before = peak('street');
   await page.getByRole('button', { name: 'Tilt', exact: true }).click();
   await expect.poll(() => controller.presentedScene(0)?.view.tilt).toBeTruthy();
+  // Behind a house its pole is faint, and its head above the roofs is what one takes.
+  await vi.waitFor(() => {
+    const { view } = controller.presentedScene(0)!,
+      { document } = controller.acceptedView,
+      { x, y } = districtScene().gauges[0].frame,
+      { foot, shown, head } = surfacePole(view, { x, y }, gaugeHigh);
+    expect(shown.y).toBeLessThan(foot.y - 5);
+    expect(head.y).toBeLessThan(shown.y);
+    expect(grabAt(document, createSpatialState(document.root), view, head)?.id).toBe('gauge-street');
+  });
   // Another charge beside the square's gauge: only its distance falls, and no peak does.
   const [surface] = controller.presentedScenes.peek().keys();
   expect(controller.dropRipple(surface, [0.8, 0.5])).toBe(true);

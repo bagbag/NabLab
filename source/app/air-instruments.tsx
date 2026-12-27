@@ -1,7 +1,8 @@
 import type { CompositionFrame } from '../composition';
-import { districtMetres, districtSteps } from '../model/district-scene';
+import { districtMetres, districtSteps, gaugeHigh } from '../model/district-scene';
 import type { GridFieldObject } from '../model/field-document';
 import { tubeLayout, tubeSolution } from '../model/gas-tube-scene';
+import { surfacePole } from '../model/view-tilt';
 import { clearEdges, viewWorldToCss, type ViewTransform } from '../model/view-transform';
 import type { FieldSubmittedView } from '../runtime/field-session';
 import { BoomInstrument } from './boom-instrument';
@@ -277,13 +278,27 @@ function PeakInstruments({
   return (
     <>
       {gauges.map(({ id, name, x: worldX, y: worldY, peak }) => {
-        const { x, y } = viewWorldToCss(view, { x: worldX, y: worldY }),
+        const { foot, shown, head } = surfacePole(view, { x: worldX, y: worldY }, gaugeHigh),
+          { x, y } = head,
           way = Math.hypot(worldX - from.x, worldY - from.y) * districtMetres,
           step = districtSteps.findLast((one) => (peak ?? 0) >= one.from),
           reading =
             peak === undefined ? 'in a house' : peak >= 0.005 ? `+${(100 * peak).toFixed(0)} %` : '\u2013';
         return (
           <g key={id} data-peak-gauge={id}>
+            {view.tilt && (
+              <g class='air-gauge-pole'>
+                <line x1={foot.x} y1={foot.y} x2={shown.x} y2={shown.y} opacity='0.3' />
+                <line x1={shown.x} y1={shown.y} x2={x} y2={y} />
+                <ellipse
+                  cx={foot.x}
+                  cy={foot.y}
+                  rx='7'
+                  ry={7 * view.tilt.pitch.cos}
+                  opacity={shown.y < foot.y - 1 ? 0.35 : 1}
+                />
+              </g>
+            )}
             <circle cx={x} cy={y} r='9' fill='#0b0f17d9' stroke='#fff8ea' stroke-width='2' />
             <circle cx={x} cy={y} r='4.5' fill={step?.colour ?? '#8fa0b3'} />
             <rect

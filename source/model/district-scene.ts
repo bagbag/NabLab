@@ -6,6 +6,8 @@ import { scalarObjectDefaults } from './scalar-document';
 
 /** The first charge's way to each gauge: down the narrow street, across the square and behind the town hall. */
 const gaugeWay = 0.4;
+/** How far a gauge's head stands over the roofs before it in the tilted view. */
+export const gaugeHigh = 0.07;
 /** World units to metres: the narrow street is 3.3 m wide. */
 export const districtMetres = 55;
 /**
