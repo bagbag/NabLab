@@ -321,6 +321,8 @@ test('Look lists applicable layers and preserves explicit bindings across views'
 
   await pickScene(page, 'orbital-superposition');
   await expect(page.locator('.explorer-title-scene')).toHaveText('Moving orbital superposition');
+  // The scene opens tilted, where the flat view's layers have no strip.
+  await page.getByRole('button', { name: 'Tilt', exact: true }).click();
   await tab('Look');
   const show = look.getByRole('combobox', { name: 'Show', exact: true });
   const choose = async (name) => {
