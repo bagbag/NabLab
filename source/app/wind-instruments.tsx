@@ -42,7 +42,10 @@ function Arrow({ arrow }: { arrow: WindArrow }) {
   );
 }
 
-/** What turns with the wind: the spokes of a vehicle's wheels, the seams of a ball. The browser turns them, not the frame loop. */
+/**
+ * What turns with the wind: the spokes of a vehicle's wheels, the seams of a ball. The browser turns them, not the frame
+ * loop. Each is a box of its own, since a part turning inside a larger drawing makes the browser draw all of it again.
+ */
 function Turning({
   skin,
   wind,
@@ -55,6 +58,17 @@ function Turning({
   running: boolean;
 }) {
   const { appearance, x, y, scale } = skin;
+  /** A square box around a middle, and how fast it turns. */
+  const turning = (at: number, up: number, half: number, radius: number, speed: number) => ({
+    viewBox: `${-half} ${-half} ${2 * half} ${2 * half}`,
+    style: {
+      left: px(at - half),
+      top: px(up - half),
+      width: px(2 * half),
+      height: px(2 * half),
+      ...turn(radius, speed),
+    },
+  });
   const turn = (radius: number, speed: number) => ({
     animationDuration: `${speed ? (2 * Math.PI * radius) / Math.abs(speed) : 1}s`,
     animationDirection: speed < 0 ? ('reverse' as const) : ('normal' as const),
@@ -65,20 +79,23 @@ function Turning({
     const radius = wheels.radius * scale;
     // The road runs with the wind under the wheels, which turns them counterclockwise.
     return wheels.at.map((at) => (
-      <g key={at} transform={`translate(${x + at * scale} ${y - radius})`}>
-        <g class='wind-turning' style={turn(wheels.radius, -wind)}>
-          {[0, 72, 144, 216, 288].map((angle) => (
-            <line
-              key={angle}
-              y1={-0.12 * radius}
-              y2={-0.56 * radius}
-              transform={`rotate(${angle})`}
-              stroke='#39424f'
-              stroke-width={0.16 * radius}
-            />
-          ))}
-        </g>
-      </g>
+      <svg
+        key={at}
+        class='wind-turning'
+        aria-hidden='true'
+        {...turning(x + at * scale, y - radius, 0.6 * radius, wheels.radius, -wind)}
+      >
+        {[0, 72, 144, 216, 288].map((angle) => (
+          <line
+            key={angle}
+            y1={-0.12 * radius}
+            y2={-0.56 * radius}
+            transform={`rotate(${angle})`}
+            stroke='#39424f'
+            stroke-width={0.16 * radius}
+          />
+        ))}
+      </svg>
     ));
   }
   if (appearance !== 'wind-ball') {
@@ -90,20 +107,24 @@ function Turning({
   const seam = (side: number) =>
     `M ${side * 0.62 * radius} ${-0.72 * radius} Q ${side * 0.12 * radius} 0 ${side * 0.62 * radius} ${0.72 * radius}`;
   return (
-    <g transform={`translate(${x} ${y})`}>
-      <g class='wind-turning' style={turn(radius / scale, spin * wind)} fill='none' stroke='#d0342c'>
-        {[-1, 1].map((side) => (
-          <g key={side}>
-            <path d={seam(side)} stroke-width={0.035 * radius} />
-            <path
-              d={seam(side)}
-              stroke-width={0.17 * radius}
-              stroke-dasharray={`${0.03 * radius} ${0.09 * radius}`}
-            />
-          </g>
-        ))}
-      </g>
-    </g>
+    <svg
+      class='wind-turning'
+      aria-hidden='true'
+      fill='none'
+      stroke='#d0342c'
+      {...turning(x, y, radius, radius / scale, spin * wind)}
+    >
+      {[-1, 1].map((side) => (
+        <g key={side}>
+          <path d={seam(side)} stroke-width={0.035 * radius} />
+          <path
+            d={seam(side)}
+            stroke-width={0.17 * radius}
+            stroke-dasharray={`${0.03 * radius} ${0.09 * radius}`}
+          />
+        </g>
+      ))}
+    </svg>
   );
 }
 
@@ -255,10 +276,10 @@ export function WindInstruments({
             />
           </div>
         )}
+        {skins.map(({ id, skin }) => (
+          <Turning key={id} skin={skin} wind={wind * playback} spin={spin} running={playing} />
+        ))}
         <svg class='wind-marks' aria-hidden='true'>
-          {skins.map(({ id, skin }) => (
-            <Turning key={id} skin={skin} wind={wind * playback} spin={spin} running={playing} />
-          ))}
           {skins.flatMap(({ id, skin }) => {
             const forces = readings.find((body) => body.id === id);
             return forces

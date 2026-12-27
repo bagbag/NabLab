@@ -301,9 +301,10 @@ fn district_picture(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
   if (air.knife > 0.5) {
     return vec4f(mix(vec3f(0.004), air_knife(gas.xy, pixel.xy), open_), 1.0);
   }
-  var harm = district_break(world, house, near.x);
-  if (near.x > 0.06) {
-    harm = DistrictBreak(0.0, 0.0, 0.0, 0.0, vec2f(0.0));
+  // What shows nowhere in a still town is worked out only where it does: it took most of the time of a picture.
+  var harm = DistrictBreak(0.0, 0.0, 0.0, 0.0, vec2f(0.0));
+  if (near.x <= 0.06) {
+    harm = district_break(world, house, near.x);
   }
   let broken = smoothstep(DISTRICT_STEPS.x, DISTRICT_STEPS.x + 0.004, harm.hit);
   let fire = blast_lit(world);
@@ -312,7 +313,7 @@ fn district_picture(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
   let seen = clamp(uv + 0.0045 / dot_ * bend * smoothstep(0.0, 0.01, near.x) / view.transform1.yz, vec2f(0.0), vec2f(1.0));
   var ground = textureSampleLevel(airBackdrop, airLinear, seen, 0.0).rgb;
   var windows = 0.0;
-  for (var k = 0u; k < 12u; k++) {
+  for (var k = 0u; k < 12u && near.x < 0.05; k++) {
     let one = air.things[k];
     if (one.z > 0.0 && district_box(world, one) < 0.05) {
       windows += district_window(world, one) * (1.0 - smoothstep(DISTRICT_STEPS.x, DISTRICT_STEPS.x + 0.006, district_wall(world, one)));
@@ -320,44 +321,54 @@ fn district_picture(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
   }
   ground += vec3f(1.5, 0.74, 0.24) * windows;
   // Glass, then tiles and stones before the walls.
-  let speck = floor(world / 0.0021);
-  let shard = air_hash(speck);
-  let glass = broken * step(0.86, shard) * exp(-max(near.x, 0.0) / 0.008) * (1.0 - harm.slide);
-  ground = mix(ground, vec3f(0.75, 0.9, 1.05) * (0.5 + 1.2 * air_hash(speck + 4.0)), 0.75 * glass);
-  let heap = air_octaves(world * 150.0);
-  let stones = district_stones(world);
+  if (broken > 0.0) {
+    let speck = floor(world / 0.0021);
+    let shard = air_hash(speck);
+    let glass = broken * step(0.86, shard) * exp(-max(near.x, 0.0) / 0.008) * (1.0 - harm.slide);
+    ground = mix(ground, vec3f(0.75, 0.9, 1.05) * (0.5 + 1.2 * air_hash(speck + 4.0)), 0.75 * glass);
+  }
+  var heap = 0.0;
+  var stones = vec3f(0.0);
+  if (harm.slide >= 0.01 || harm.fallen >= 1e-5) {
+    heap = air_octaves(world * 150.0);
+    stones = district_stones(world);
+  }
   ground = mix(ground, stones, smoothstep(0.62, 0.7, heap + 0.42 * harm.slide) * step(0.01, harm.slide));
   let over = gas.z - 1.0;
   ground += vec3f(1.0, 0.86, 0.66) * (0.42 * smoothstep(0.004, 0.3, over) + 0.5 * dot(bend, bend) * smoothstep(0.0, 0.03, abs(over)));
   ground *= 1.0 - 0.3 * smoothstep(0.004, 0.08, -over);
   // Smoke with folds, and the fire that shows between them.
-  let fold = air_octaves(world * 75.0 + 0.6 * bend);
-  let hot = gas.w * (0.62 + 0.76 * fold);
-  ground = mix(ground, vec3f(0.07, 0.058, 0.06) * (0.7 + 1.1 * fold), 0.8 * smoothstep(1.12, 2.0, gas.w) * smoothstep(0.2, 0.5, fold + 0.1 * gas.w));
-  ground += blast_glow(1.15 * hot) + vec3f(1.1, 0.36, 0.07) * smoothstep(1.4, 4.0, gas.w) * smoothstep(1.4, 4.0, gas.w);
+  if (gas.w > 1.12) {
+    let fold = air_octaves(world * 75.0 + 0.6 * bend);
+    let hot = gas.w * (0.62 + 0.76 * fold);
+    ground = mix(ground, vec3f(0.07, 0.058, 0.06) * (0.7 + 1.1 * fold), 0.8 * smoothstep(1.12, 2.0, gas.w) * smoothstep(0.2, 0.5, fold + 0.1 * gas.w));
+    ground += blast_glow(1.15 * hot) + vec3f(1.1, 0.36, 0.07) * smoothstep(1.4, 4.0, gas.w) * smoothstep(1.4, 4.0, gas.w);
+  }
   // The roof, open where the wall before it is gone.
   var roof = textureSampleLevel(airBackdrop, airLinear, uv, 0.0).rgb;
   let slates = 1.0 - smoothstep(0.2, 0.3, abs(fract(select(world.x, world.y, house.w > house.z) / 0.0066) - 0.5));
   roof = mix(roof, mix(vec3f(0.03, 0.022, 0.028), vec3f(0.3, 0.19, 0.12), slates), harm.bare);
-  // Where it fell in, one looks down on floors and the walls between the rooms, under what came down.
-  let plan = (world - house.xy) / vec2f(0.034, 0.03);
-  let rooms = abs(fract(vec2f(plan.x + 0.37 * floor(plan.y), plan.y)) - 0.5);
-  let wall = smoothstep(0.44, 0.455, max(rooms.x, rooms.y)) * step(0.4, air_noise(world * 55.0 + 3.0));
-  let shade = 0.45 + 0.55 * smoothstep(0.0, 0.1, 0.5 - max(rooms.x, rooms.y));
-  let board = 0.8 + 0.2 * step(0.2, fract(world.y / 0.0024));
-  let floor_ = mix(vec3f(0.13, 0.085, 0.062) * shade * board, vec3f(0.38, 0.3, 0.27), wall);
-  roof = mix(roof, mix(floor_, stones, smoothstep(0.5, 0.58, heap - 0.04 + 0.3 * exp(near.x / 0.014) + 0.12 * exp(-harm.fallen / 0.006))), step(1e-5, harm.fallen));
-  // The broken edge, which the tilted view draws out to a height: the papered walls of the rooms on two storeys, with the
-  // floors and the walls between them.
-  let cut = harm.fallen / 0.012;
-  let storey = step(0.5, cut);
-  let kind = air_hash(vec2f(harm.room.x + 5.0 * storey, 23.0 * house.x));
-  var paper = mix(vec3f(0.3, 0.2, 0.12), vec3f(0.13, 0.19, 0.17), step(0.35, kind));
-  paper = mix(paper, vec3f(0.27, 0.13, 0.12), step(0.7, kind)) * (0.4 + 0.75 * fract(2.0 * cut));
-  let beam = 1.0 - smoothstep(0.035, 0.065, min(abs(cut - 0.5), cut));
-  let between = 1.0 - smoothstep(0.03, 0.05, min(harm.room.y, 1.0 - harm.room.y));
-  paper = mix(paper, vec3f(0.34, 0.27, 0.23), max(beam, between));
-  roof = mix(roof, paper, step(1e-5, harm.fallen) * (1.0 - smoothstep(0.92, 1.02, cut)));
+  if (harm.fallen >= 1e-5) {
+    // Where it fell in, one looks down on floors and the walls between the rooms, under what came down.
+    let plan = (world - house.xy) / vec2f(0.034, 0.03);
+    let rooms = abs(fract(vec2f(plan.x + 0.37 * floor(plan.y), plan.y)) - 0.5);
+    let wall = smoothstep(0.44, 0.455, max(rooms.x, rooms.y)) * step(0.4, air_noise(world * 55.0 + 3.0));
+    let shade = 0.45 + 0.55 * smoothstep(0.0, 0.1, 0.5 - max(rooms.x, rooms.y));
+    let board = 0.8 + 0.2 * step(0.2, fract(world.y / 0.0024));
+    let floor_ = mix(vec3f(0.13, 0.085, 0.062) * shade * board, vec3f(0.38, 0.3, 0.27), wall);
+    roof = mix(floor_, stones, smoothstep(0.5, 0.58, heap - 0.04 + 0.3 * exp(near.x / 0.014) + 0.12 * exp(-harm.fallen / 0.006)));
+    // The broken edge, which the tilted view draws out to a height: the papered walls of the rooms on two storeys, with the
+    // floors and the walls between them.
+    let cut = harm.fallen / 0.012;
+    let storey = step(0.5, cut);
+    let kind = air_hash(vec2f(harm.room.x + 5.0 * storey, 23.0 * house.x));
+    var paper = mix(vec3f(0.3, 0.2, 0.12), vec3f(0.13, 0.19, 0.17), step(0.35, kind));
+    paper = mix(paper, vec3f(0.27, 0.13, 0.12), step(0.7, kind)) * (0.4 + 0.75 * fract(2.0 * cut));
+    let beam = 1.0 - smoothstep(0.035, 0.065, min(abs(cut - 0.5), cut));
+    let between = 1.0 - smoothstep(0.03, 0.05, min(harm.room.y, 1.0 - harm.room.y));
+    paper = mix(paper, vec3f(0.34, 0.27, 0.23), max(beam, between));
+    roof = mix(roof, paper, 1.0 - smoothstep(0.92, 1.02, cut));
+  }
   // The step of damage along the wall.
   let rim = broken * (1.0 - smoothstep(0.0022 - 0.7 * dot_, 0.0022 + 0.7 * dot_, -near.x));
   roof = mix(roof, 1.1 * district_colour(harm.hit), rim);

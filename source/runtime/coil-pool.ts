@@ -2,6 +2,7 @@ import poolWgsl from '../fields/coil-pool.wgsl?raw';
 import gridCommonWgsl from '../fields/grid-common.wgsl?raw';
 import { heatPumpMachine, type HeatPumpReading } from '../model/heat-pump';
 import { cutaway } from '../model/heat-pump-scene';
+import { takeFixedSteps } from './fixed-steps';
 import { poissonSolveGroups, poissonSolveSequence, poissonSolveWgsl } from './poisson-solve';
 import type { WebGpuContext } from './webgpu-context';
 
@@ -152,6 +153,8 @@ export async function createCoilPool(context: WebGpuContext) {
     lower: boolean | undefined,
     /** Particles that the valve still owes, and kg boiled in each piece as it was last. */
     owed = 0,
+    /** Slices that the clock is ahead of it. */
+    due = 0,
     boiled: readonly number[] | undefined;
 
   /** What the model asks of the pool, in particles and to the right. */
@@ -198,10 +201,7 @@ export async function createCoilPool(context: WebGpuContext) {
     };
   }
   const run = (reading: HeatPumpReading, seconds: number, least = slices) => {
-    const count = Math.ceil(seconds * least);
-    if (!count) {
-      return;
-    }
+    const count = Math.round(seconds * least);
     const wants = asked(reading, seconds),
       dt = seconds / count,
       [inlet, outlet] = wants.mouths;
@@ -273,6 +273,7 @@ export async function createCoilPool(context: WebGpuContext) {
     lower = reading.heating;
     boiled = undefined;
     owed = 0;
+    due = 0;
     slots = 0;
     const wants = asked(reading, 1),
       data = new Float32Array(8 * mostParticles);
@@ -312,7 +313,12 @@ export async function createCoilPool(context: WebGpuContext) {
       if (reading.heating !== lower) {
         fill(reading, false);
       }
-      run(reading, seconds);
+      due += seconds * slices;
+      const taken = takeFixedSteps(due);
+      if (taken) {
+        due -= taken;
+        run(reading, taken / slices);
+      }
     },
     inspect: () => ({ particles, counts, more, slots }),
     dispose() {

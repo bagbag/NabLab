@@ -97,13 +97,15 @@ fn weather(p: vec2f, dry: vec3f, pixel: f32) -> vec3f {
     colour += vec3f(0.75, 0.8, 0.86) * smoothstep(0.8 - 0.2 * here.y, 0.9 - 0.18 * here.y, ice) * min(1.0, 2.5 * here.y);
   }
   // White where they stand high and where the sun reaches them, thin at the edges and open where it rains hard.
-  let form = heap(p);
-  let toward = heap(p + vec2f(-0.9, -0.44));
-  let lit = clamp(0.3 + 0.75 * form + 1.1 * (form - toward), 0.0, 1.0);
   let gaps = rain_rough((p - vec2f(0.2, 0.05) * t) / 4.6, 46u);
   // Rain over a wide land falls from a thin grey sheet, which lets more of the land through than a tower does.
   let sheet = here.w;
   let open = 0.3 + 0.17 * much + 0.13 * sheet;
+  // The clouds' shape is most of the work, so not where none can show.
+  if (here.z <= 0.06 || 0.72 * gaps + 0.28 <= open) { return colour; }
+  let form = heap(p);
+  let toward = heap(p + vec2f(-0.9, -0.44));
+  let lit = clamp(0.3 + 0.75 * form + 1.1 * (form - toward), 0.0, 1.0);
   let thick = smoothstep(0.06, 0.6, here.z) * smoothstep(open, open + 0.25, 0.72 * gaps + 0.28 * form);
   let cloud = mix(vec3f(0.36, 0.42, 0.54), vec3f(1.0, 0.94, 0.86) * (1.0 - 0.38 * sheet), lit * (1.0 - 0.3 * sheet));
   return mix(colour, cloud, (0.93 - 0.2 * sheet) * thick);

@@ -45,6 +45,7 @@
 }
 
 .main-explorer .wind-turning {
+  position: absolute;
   animation: wind-turn linear infinite;
 }
 
