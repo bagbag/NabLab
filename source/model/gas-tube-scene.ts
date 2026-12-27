@@ -84,10 +84,18 @@ export const tubeListener: Point = [0, 0, 3];
 const room = 0.004,
   air = 101325;
 /**
- * What someone beside the tube hears: the bang of the diaphragm. It is a blast of the energy that the squeezed gas has over
- * the other side, whose pressure stands for that of the outside air.
+ * The bang of gas with so many times the outside air's pressure more than it, let loose in the tube: a blast of the energy
+ * that the squeezed gas has over the other side.
  */
-export function createTubeListener([x, y, away]: Point) {
+export function tubeBang(over: number, [x, y, away]: Point): SceneSounding['of'] {
+  const joules = (over * air * room) / (gasGamma - 1),
+    // Kinney and Graham 1985: a front is as strong as the air's pressure at 1.1 m for a kilogram of TNT.
+    size = 1.1 * (joules / 4.2e6) ** (1 / 3),
+    metres = Math.hypot(x, y, away);
+  return { kind: 'tube', blast: { metres, side: -x / metres, size } };
+}
+/** What someone beside the tube hears: its diaphragm bursts. The right side's pressure stands for that of the outside air. */
+export function createTubeListener(listener: Point) {
   let sounds: readonly SceneSounding[] = [],
     known = '';
   return ({ grid: { params, inputs } }: GridFieldObject): readonly SceneSounding[] => {
@@ -95,14 +103,7 @@ export function createTubeListener([x, y, away]: Point) {
       now = `${over}:${params.hold}`;
     if (now !== known) {
       known = now;
-      const joules = (over * air * room) / (gasGamma - 1),
-        // Kinney and Graham 1985: a front is as strong as the air's pressure at 1.1 m for a kilogram of TNT.
-        size = 1.1 * (joules / 4.2e6) ** (1 / 3),
-        metres = Math.hypot(x, y, away);
-      sounds =
-        over > 0
-          ? [{ at: params.hold, of: { kind: 'tube', blast: { metres, side: -x / metres, size } } }]
-          : [];
+      sounds = over > 0 ? [{ at: params.hold, of: tubeBang(over, listener) }] : [];
     }
     return sounds;
   };

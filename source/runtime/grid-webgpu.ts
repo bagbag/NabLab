@@ -8,6 +8,7 @@ import type { EmitterProducer } from '../model/complex-field';
 import { emitterRepeat, emitterTiming, pulseTime, steadyRampPeriods } from '../model/emitter';
 import type { GridFieldObject } from '../model/field-document';
 import { outputName, readsPhase, type FieldRef } from '../model/field-output';
+import type { SentShock } from '../model/gas-bubble-scene';
 import {
   gridBandCells,
   gridCellTransform,
@@ -242,13 +243,8 @@ export type GridSolverRecord = Readonly<{
     follow(speed: number, definition: GridDefinition, seconds: number): number | undefined;
     poke(change: number): readonly number[];
   }>;
-  /**
-   * Poke items that come at a Restart and again every so many scene seconds, whatever the user does; when a setting has
-   * changed them they come `soon` after the last ones, so the change shows.
-   */
-  beat?(
-    definition: GridDefinition,
-  ): Readonly<{ every: number; soon: number; items: readonly (readonly number[])[] }> | undefined;
+  /** The poke items of a shock that the user sends. */
+  shock?(definition: GridDefinition): readonly (readonly number[])[];
   /** The pokes that fall by themselves from `from` to before `to`, scene seconds since Restart; x and y from the middle. */
   drops?(
     definition: GridDefinition,
@@ -443,6 +439,8 @@ export type GridAdapter = {
   readonly crank: CrankState | undefined;
   /** Scene seconds since its Restart. */
   readonly since: number;
+  /** The last shock that was sent into a gas since then. */
+  readonly shock?: SentShock | undefined;
   /** How often it has published, for one that does so only when something has changed. */
   readonly published?: number;
   /** The strikes of a valley under thunderclouds. */
@@ -1655,7 +1653,7 @@ export async function createGridAdapter(
   let setOff: number | undefined;
   let dripping: number | undefined = 0,
     sinceRestart = 0,
-    lastBeat = { at: -Infinity, items: '' },
+    shock: SentShock | undefined,
     flown = 0;
   // What the last advance read, and what it read before the hand moved things that no slice has seen yet.
   let lastInput: GridMedium | undefined,
@@ -2181,6 +2179,9 @@ export async function createGridAdapter(
     get published() {
       return publishes;
     },
+    get shock() {
+      return shock;
+    },
     get since() {
       return sinceRestart;
     },
@@ -2380,6 +2381,11 @@ export async function createGridAdapter(
     trigger() {
       alive();
       setOff = time;
+      const items = solver.shock?.(current.grid) ?? [];
+      if (items.length) {
+        pending.push(...items);
+        shock = { at: sinceRestart, mach: current.grid.params.shock };
+      }
       chain?.start();
       crank = crank && solver.crank!.turn(crank);
     },
@@ -2398,7 +2404,7 @@ export async function createGridAdapter(
       dripping = 0;
       sinceRestart = 0;
       awake = 0;
-      lastBeat = { at: -Infinity, items: '' };
+      shock = undefined;
       flown = 0;
       uploaded = 'spent';
       watch = solver.screen?.watch();
@@ -2423,14 +2429,6 @@ export async function createGridAdapter(
         seconds,
         Math.max(0, sinceRestart + seconds - (solver.hold?.(current.grid) ?? 0)),
       );
-      const beat = halted ? undefined : solver.beat?.(current.grid);
-      if (
-        beat &&
-        sinceRestart - lastBeat.at >= (String(beat.items) === lastBeat.items ? beat.every : beat.soon)
-      ) {
-        lastBeat = { at: sinceRestart, items: String(beat.items) };
-        pending.push(...beat.items);
-      }
       sinceRestart += seconds;
       const stirred = awake > 0;
       awake = pending.length ? (solver.rests ?? 0) : Math.max(0, awake - free);

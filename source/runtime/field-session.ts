@@ -26,6 +26,7 @@ import {
   type QuantityRef,
 } from '../looks';
 import { analysisCellCap, analysisLattice, drawnSamples } from '../model/analysis-lattice';
+import { cityQuake, cityShakesSoil } from '../model/city-block';
 import {
   fieldOutputAvailable,
   hasWetShoreline,
@@ -72,6 +73,7 @@ import {
   type ScalarPolicy,
   type WorkspaceView,
 } from '../model/field-workspace';
+import { createShockListener } from '../model/gas-bubble-scene';
 import { createTubeListener, tubeLayout, tubeListener } from '../model/gas-tube-scene';
 import {
   gasInletLine,
@@ -87,13 +89,15 @@ import {
   type GridSolver,
 } from '../model/grid-field';
 import type { PumpState } from '../model/heat-pump-scene';
+import { createKnockListener } from '../model/knock-sound';
 import { turnStarts } from '../model/lagrange';
 import { squareLattice, type Lattice } from '../model/lattice';
 import type { LoopProbe } from '../model/loop-probe';
 import { prepareLoopProbe, type LoopProbePlan } from '../model/loop-probe-plan';
 import { brakeTrack } from '../model/magnet-scenes';
 import { placeInCity } from '../model/microphone';
-import { quakeGround, townForces, townNeighbour, type TownFelt } from '../model/quake-ground';
+import { quakeGround, townForces, townNeighbour, townSurface, type TownFelt } from '../model/quake-ground';
+import { createShaking, createTownListener, rumbleSounds } from '../model/quake-sound';
 import { kindOf, typeOf } from '../model/quantity';
 import { radarThings, type RadarThing } from '../model/radar-scene';
 import type { SceneHearing } from '../model/scene-hearing';
@@ -197,6 +201,7 @@ import {
   type GridPoke,
   gridSolverReady,
 } from './grid-webgpu';
+import { createGroundEar } from './ground-ear';
 import { createHouseGauge, type HouseReading } from './house-gauge';
 import { createMachStemFinder, type MachStem } from './mach-stem';
 import { createMagnetMotion, magnetPieces, onMagnets, packMagnetTable, type LaneWatch } from './magnet-table';
@@ -3394,11 +3399,21 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
   let boomGauge: ReturnType<typeof createBoomGauge> | undefined;
   const blastSounds = createBlastListener(),
     citySounds = createCityListener(),
-    tubeSounds = createTubeListener(tubeListener);
+    tubeSounds = createTubeListener(tubeListener),
+    shockSounds = createShockListener(),
+    knockSounds = createKnockListener(),
+    townSounds = createTownListener(),
+    townShaking = createShaking(),
+    cityShaking = createShaking();
+  /** How fast the ground moves where it brings houses down: in world units a second in the town, and as
+   * fields/city-rock.wgsl gives the rock's waves under the street. */
+  const townWreck = 0.045,
+    cityWreck = 40;
   let waterEar: ReturnType<typeof createWaterEar> | undefined,
     strikeEar: ReturnType<typeof createStrikeEar> | undefined,
     tapEar: ReturnType<typeof createTapEar> | undefined,
     surfEar: ReturnType<typeof createSurfEar> | undefined,
+    groundEar: ReturnType<typeof createGroundEar> | undefined,
     cityRoom: ReturnType<typeof createCityRoom> | undefined;
   let pushGauge: ReturnType<typeof createPushGauge> | undefined,
     thunderGauge: ReturnType<typeof createPushGauge> | undefined,
@@ -3437,6 +3452,13 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     if (grid.appearance === 'water-tank') {
       return { sounds: (waterEar ??= createWaterEar(context!))(adapter) };
     }
+    if (grid.appearance === 'shock-tube-window') {
+      return { sounds: shockSounds(adapter.shock, grid) };
+    }
+    if (onMagnets(grid)) {
+      const { now, knocks } = magnetMotion.knocks(grid.id) ?? { now: 0, knocks: [] };
+      return { sounds: knockSounds(adapter.since, now, knocks) };
+    }
     if (adapter.sand) {
       return { sounds: [], steady: sandSounds(adapter.sand.reading.stirred, params.grain) };
     }
@@ -3472,6 +3494,26 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     };
   }
 
+  /** The ground and the damage in an earthquake town. */
+  function hearTown(town: TownFelt): Omit<SceneHearing, 'now'> {
+    const [house, tower] = town.places,
+      places = [house, townNeighbour, tower],
+      shares = town.shaking.map((speed) => speed / townWreck),
+      // Of both sides, what shakes there most.
+      sides = [0, 1].map((side) =>
+        Math.max(...shares.map((share, k) => share * (places[k] >= 0.5 === (side === 1) ? 1 : 0.4))),
+      ),
+      quarter = (x: number) => Math.max(0, Math.min(3, Math.floor(4 * x)));
+    return {
+      sounds: townSounds(town, {
+        house: quarter(house),
+        neighbour: quarter(townNeighbour),
+        tower: quarter(tower),
+      }),
+      steady: rumbleSounds(townShaking(town.since, sides)),
+    };
+  }
+
   /** What the microphone in a city hears; without one, what is heard from the middle in front. */
   function hearCity(
     current: Scene,
@@ -3484,8 +3526,23 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         [...current.index.values()].find(({ appearance }) => appearance === 'microphone') ?? {},
       frames = enabled && spatialWorldFrames(current.document.root, drawnSpatialState(current.state)),
       place = frames ? placeInCity(frames.get(id!)!, frames.get(grid.id)!) : undefined,
-      room = (cityRoom ??= createCityRoom(context!))(adapter, city, place);
-    return { now: since, sounds: citySounds(city, since, place), ...(room && { room }) };
+      room = (cityRoom ??= createCityRoom(context!))(adapter, city, place),
+      [fault] = city.faults,
+      moves = fault && city.time < fault.start + cityQuake.rings,
+      [left, right] = moves ? (groundEar ??= createGroundEar(context!))(since, city.rock) : [0, 0],
+      // Both sides are heard at either ear.
+      shares = [
+        [left, right],
+        [right, left],
+      ].map(([near, far]) => Math.sqrt(0.8 * near ** 2 + 0.2 * far ** 2) / cityWreck);
+    return {
+      now: since,
+      sounds: citySounds(city, since, place),
+      ...(cityShakesSoil(grid.grid.params) && {
+        steady: rumbleSounds(cityShaking(since, shares)),
+      }),
+      ...(room && { room }),
+    };
   }
 
   /** The pressures along the middle of a shock tube. */
@@ -3528,18 +3585,34 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         const { nx, ny } = gridLattice(grid.grid, grid.frame),
           // The instruments follow four planes and the displacement's two.
           first = gridOutputLayout(current.document).offsets.get(grid.id)! + 6 * nx * ny,
-          at = (x: number, row: number) => ({
-            word: first + row * nx + Math.max(0, Math.min(nx - 1, Math.floor(x * grid.grid.size))),
-            count: 1,
+          column = (x: number) => Math.max(0, Math.min(nx - 1, Math.floor(x * grid.grid.size))),
+          at = (x: number, row: number) => ({ word: first + row * nx + column(x), count: 1 }),
+          velocity =
+            gridOutputLayout(current.document).offsets.get(grid.id)! +
+            gridOutputPlane(grid.grid, nx * ny, 'velocity').word,
+          // A little under the surface.
+          ground = (x: number) => ({
+            word: velocity + 2 * (Math.round((townSurface(x) + 0.006) * grid.grid.size) * nx + column(x)),
+            count: 2,
           });
         return readWords(context!, source, [
           at(house, townForces.house),
           at(townNeighbour, townForces.house),
           at(tower, townForces.tower),
-        ]).then((values) => [...values]);
+          ...[house, townNeighbour, tower].map(ground),
+        ]).then((values) => [...values, house, tower]);
       },
     );
-    return forces && { house: forces[0], neighbour: forces[1], tower: forces[2], since };
+    return (
+      forces && {
+        house: forces[0],
+        neighbour: forces[1],
+        tower: forces[2],
+        shaking: [3, 5, 7].map((k) => Math.hypot(forces[k], forces[k + 1])),
+        places: forces.slice(9),
+        since,
+      }
+    );
   }
 
   function beachDepthsFor(current: Scene, grid: GridFieldObject, exact: boolean) {
@@ -3783,7 +3856,11 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           grid.grid.params.ground === quakeGround.town
             ? await townFelt(current, grid, plan.request.quake.slice(4, 6), exact)
             : undefined;
-        const ears = presenting && grid?.kind === 'grid' ? hearGrid(current, grid) : undefined;
+        const ears = town
+          ? hearTown(town)
+          : presenting && grid?.kind === 'grid'
+            ? hearGrid(current, grid)
+            : undefined;
         const crank = grid && grids.get(grid.id)?.crank;
         const lanes = grid && magnetMotion.watches(grid.id);
         const chain = plan.request.chain && grid && grids.get(grid.id)?.chain;

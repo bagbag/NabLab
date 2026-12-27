@@ -71,6 +71,8 @@ function tick(rate: number, chance: Draws, soft: number) {
 
 /** What each ear hears of a bed; both hear other chances of the same. */
 const makers = {
+  /** Ground that shakes. */
+  rumble: (rate, chance) => noise(rate, chance, band(45, 130, 12, 8)),
   /** The body of a breaking wave. */
   roar: (rate, chance) => noise(rate, chance, band(280, 750, 9, 8)),
   /** Its bubbles, too many to hear apart. */

@@ -29,6 +29,7 @@ async function open(id: FieldSceneId, shows: 'density' | 'pressure', edits: read
     ),
   );
   return {
+    send: () => session!.gridInput(object, { pokes: [], event: 'shock' }),
     async run(seconds: number) {
       for (let left = seconds; left > 1e-9; left -= 0.1) {
         commit = await session!.advance(Math.min(left, 0.1));
@@ -130,7 +131,7 @@ test('a shock sets off a helium bubble at the speeds Haas and Sturtevant measure
       { kind: 'patch-grid-parameter', target: grid, parameter: 'burstDensity', value: 0.182 },
       { kind: 'set-enabled', targets: ['ring-1', 'ring-2'], enabled: false },
     ]),
-    wind = 0.02,
+    wind = 0.001,
     xs = line(0.2, 1, 1600),
     axis = xs.map((x) => [x, 0.45] as const),
     side = async () => {
@@ -141,6 +142,7 @@ test('a shock sets off a helium bubble at the speeds Haas and Sturtevant measure
       const values = await scene.read(axis);
       return xs[values.findIndex((value) => value < 1.18)];
     };
+  await scene.send();
   await scene.run(2.6);
   const early = await shock();
   await scene.run(1);

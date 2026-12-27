@@ -2,6 +2,7 @@ import type { Blast } from './blast-sound';
 import type { Boom } from './boom-sound';
 import type { BridgeMoment } from './bridge-sound';
 import type { GlassSound } from './glass-sound';
+import type { Knock } from './knock-sound';
 import type { MicrophonePlace, Room } from './microphone';
 import type { Rubble } from './rubble-sound';
 import type { Steady, SteadyRecipe } from './steady-sound';
@@ -30,6 +31,7 @@ export type SoundRecipe =
   | Readonly<{ kind: 'glass'; of: GlassSound }>
   | Readonly<{ kind: 'water'; of: WaterMoment }>
   | SteadyRecipe
+  | Readonly<{ kind: 'knock'; of: Knock }>
   /** A shock tube on a bench: a blast without what throws it back outdoors. */
   | Readonly<{ kind: 'tube'; blast: Blast }>;
 

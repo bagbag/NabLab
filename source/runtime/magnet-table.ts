@@ -11,6 +11,7 @@ import {
   type GridFieldObject,
 } from '../model/field-document';
 import { gridCellTransform, gridLattice } from '../model/grid-field';
+import type { KnockAt, KnockedOn } from '../model/knock-sound';
 import { brakeTrack } from '../model/magnet-scenes';
 import type { ObjectAppearance } from '../model/scene-presentation';
 import { barMagnetField, ironPulls, magnetPulls, push, type Iron, type Pull } from './magnet-forces';
@@ -162,6 +163,8 @@ export type MagnetMotion = {
   readonly pinned: Set<string>;
   /** The iron as last magnetised, the pulls that gave, and where the pieces were. */
   readonly irons: Map<string, Iron>;
+  /** Pairs that touch, with the seconds since they last did. */
+  readonly touched: Map<string, number>;
   pulls: Readonly<{ at: readonly Pose[]; on: readonly Pull[] }> | undefined;
   /** The pieces and hands with which nothing moved; until they change, nothing will. */
   resting: string;
@@ -175,6 +178,7 @@ export const magnetsAtRest = (): MagnetMotion => ({
   left: new Map(),
   pinned: new Set(),
   irons: new Map(),
+  touched: new Map(),
   pulls: undefined,
   resting: '',
   from: [],
@@ -375,6 +379,11 @@ function followHand(
   }
 }
 
+/** Two pieces that knocked together, or one that hit the floor: seconds after the frame before, where, and the energy lost. */
+type Hit = Readonly<{ after: number; x: number; energy: number; on: KnockedOn }>;
+/** Slower than this, in table units a second, nothing knocks; apart for so many seconds, two pieces can knock again. */
+const knocks = { speed: 0.25, apart: 0.08 } as const;
+
 /**
  * Magnets and iron let go near each other turn, jump together and lie still; like poles push off. Table friction holds
  * everything else where it is. Compasses and what is `fixed` stand still, and nothing passes through them.
@@ -400,15 +409,16 @@ export function slideMagnets(
     permeability?: number;
   }>,
   seconds: number,
-): void {
+): readonly Hit[] {
   const { speeds, hands, pinned } = motion,
     known = new Set(hands.keys()),
     situation = () =>
       JSON.stringify([pieces, fixed, held, permeability, [...hands.values()].map(({ at }) => at)]);
   followHand(pieces, motion, held);
   if (motion.resting === situation()) {
-    return;
+    return [];
   }
+  const hits: Hit[] = [];
   const steps = Math.min(50, Math.ceil(seconds / step)),
     dt = Math.min(0.1, seconds) / steps,
     magnets = pieces.filter(({ kind }) => kind === 'magnet'),
@@ -500,6 +510,7 @@ export function slideMagnets(
             : [],
         ),
     );
+    motion.touched.forEach((apart, pair) => motion.touched.set(pair, apart + dt));
     const forceOn = pullsNow(k);
     for (const piece of free) {
       const force = forceOn(piece),
@@ -576,6 +587,22 @@ export function slideMagnets(
           two.v.y += amount * two.mass * dy;
           two.v.turn += amount * two.turn * (bx * dy - by * dx);
         };
+        if (round === 0) {
+          const closing = -along(nx, ny),
+            pair = `${a.id} ${b.id}`,
+            apart = motion.touched.get(pair) ?? Infinity,
+            energy = (0.5 * closing ** 2) / share(nx, ny);
+          if (closing > knocks.speed && apart > knocks.apart) {
+            const iron = a.kind === 'bar' || a.kind === 'disc' || b.kind === 'bar' || b.kind === 'disc';
+            hits.push({
+              after: (k + 1) * dt,
+              x,
+              energy,
+              on: !iron ? 'magnet' : permeability > 1 ? 'iron' : 'wood',
+            });
+          }
+          motion.touched.set(pair, 0);
+        }
         const before = contact.sum;
         contact.sum = Math.max(0, before - along(nx, ny) / share(nx, ny));
         give(nx, ny, contact.sum - before);
@@ -667,6 +694,7 @@ export function slideMagnets(
     speeds.clear();
     motion.resting = situation();
   }
+  return hits;
 }
 
 /** A magnet falling down its lane, kept from frame to frame. */
@@ -734,7 +762,8 @@ export function dropMagnets(
   falls: Map<string, MagnetFall>,
   held: readonly string[],
   seconds: number,
-): void {
+): readonly Hit[] {
+  const hits: Hit[] = [];
   const magnets = pieces.filter(({ kind }) => kind === 'magnet'),
     strips = pieces.filter(({ kind }) => kind in conducts);
   magnets.forEach((piece) => {
@@ -779,12 +808,16 @@ export function dropMagnets(
           fall.seconds -= under / Math.max(fall.speed, 1e-6);
           fall.landed = true;
         }
+        if (fall.speed > knocks.speed) {
+          hits.push({ after: (k + 1) * dt, x: piece.x, energy: 0.5 * fall.speed ** 2, on: 'floor' });
+        }
         // Too slow to leave the floor for longer than a frame or two: it lies.
         fall.speed = fall.speed > 0.3 ? -bounce * fall.speed : 0;
       }
     });
   }
   magnets.forEach((piece) => (falls.get(piece.id)!.y = piece.y));
+  return hits;
 }
 
 /** The stopwatch above each lane, which goes by the material its magnet falls along. */
@@ -827,11 +860,14 @@ export type LaneWatch = Readonly<{
 export function createMagnetMotion() {
   let motions = new Map<string, MagnetMotion>(),
     falls = new Map<string, MagnetFall>(),
+    clocks = new Map<string, { now: number; knocks: readonly KnockAt[] }>(),
     lanes = new Map<string, readonly LaneWatch[]>(),
     touched = false;
   return {
     /** The stopwatches of a brake. */
     watches: (grid: string) => lanes.get(grid),
+    /** What knocked in the last second, and the seconds since the Restart that say when. */
+    knocks: (grid: string) => clocks.get(grid),
     /** `held` are the objects in the hand; `placed` says that an edit moved something. */
     advance(
       document: FieldDocument,
@@ -851,6 +887,7 @@ export function createMagnetMotion() {
       if (restarted) {
         motions = new Map();
         falls = new Map();
+        clocks = new Map();
         touched = false;
       }
       const world = frames(state);
@@ -884,8 +921,9 @@ export function createMagnetMotion() {
           swinger.rotation += swingAt(state.time) - swingAt(Math.max(0, state.time - seconds));
         }
         const falling = node.grid.solver === 'brake';
+        let hits: readonly Hit[] = [];
         if (falling && running && begun) {
-          dropMagnets(
+          hits = dropMagnets(
             pieces,
             falls,
             pieces.filter(({ id }) => inHand(id)).map(({ id }) => id),
@@ -896,7 +934,7 @@ export function createMagnetMotion() {
             held = pieces.filter(({ id }) => id !== swinger?.id && inHand(id)).map(({ id }) => id);
           motions.set(node.id, motion);
           if (running && seconds > 0) {
-            slideMagnets(
+            hits = slideMagnets(
               pieces,
               motion,
               {
@@ -915,6 +953,14 @@ export function createMagnetMotion() {
             motion.left.clear();
           }
         }
+        const { now, knocks: earlier } = clocks.get(node.id) ?? { now: 0, knocks: [] };
+        clocks.set(node.id, {
+          now: now + seconds,
+          knocks: [
+            ...earlier.filter(({ at }) => at > now - 1),
+            ...hits.map(({ after, x, energy, on }) => ({ at: now + after, side: x / halfWidth, energy, on })),
+          ],
+        });
         pieces.forEach((piece, k) => {
           if (!falling && begun) {
             keepOnSheet(piece, halfWidth);

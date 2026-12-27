@@ -1,4 +1,5 @@
 import gasDynamicsWgsl from '../../fields/grid-gas-dynamics.wgsl?raw';
+import { shockFrom } from '../../model/gas-bubble-scene';
 import { gasGamma, gasInflows, strongestShock, type GridDefinition } from '../../model/grid-field';
 import type { GridSolverRecord } from '../grid-webgpu';
 
@@ -42,11 +43,6 @@ export const gasDynamicsSlice = (definition: GridDefinition) =>
 
 /** How fast the gas is brought to its speed, in sound speeds a scene second. */
 const thrust = 1.6;
-
-/** Scene seconds from one shock to the next. */
-const shockEvery = 7;
-/** Where a shock starts, in world units from the left edge: far enough behind for the air to push on for a while. */
-const shockFrom = 0.5;
 
 export const gasDynamicsSolver: GridSolverRecord = {
   wgsl: gasDynamicsWgsl,
@@ -99,17 +95,13 @@ export const gasDynamicsSolver: GridSolverRecord = {
     poke: (change) => [0, 0, -1, change],
   },
   // Fresh bubbles in their places, and a shock on its way to them.
-  beat: ({ params, size }) =>
+  shock: ({ params, size }) =>
     params.shock > 1
-      ? {
-          every: shockEvery,
-          soon: 2,
-          items: [
-            [0, 0, -3, params.burstDensity],
-            [shockFrom * size, params.shock, -2, 0],
-          ],
-        }
-      : undefined,
+      ? [
+          [0, 0, -3, params.burstDensity],
+          [shockFrom * size, params.shock, -2, 0],
+        ]
+      : [],
   drops: ({ params }, from, to) =>
     params.burstPressure > params.pressure && from === 0 && to > 0
       ? [{ x: params.burstX, y: params.burstY, amplitude: 1 }]

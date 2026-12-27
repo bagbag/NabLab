@@ -42,6 +42,18 @@ describe('magnet table', () => {
     expect([a, b]).toEqual(before);
   });
 
+  it('knocks once as two magnets jump together, and not as they lie', () => {
+    const magnets = [piece('a', -0.45, 0, 0.3), piece('b', 0.45, 0.05, -0.2)],
+      motion = magnetsAtRest(),
+      hits = Array.from({ length: 360 }, () =>
+        slideMagnets(magnets, motion, { halfWidth: 1.86 }, 1 / 120),
+      ).flat();
+    expect(hits.length).toBeGreaterThan(0);
+    expect(hits.length).toBeLessThan(4);
+    expect(hits[0].on).toBe('magnet');
+    expect(hits[0].energy).toBeGreaterThan(0.3);
+  });
+
   it('pushes like poles apart, turns one round, and holds what is far away', () => {
     const [a, b] = [piece('a', -0.4, 0), piece('b', 0.4, 0.02, Math.PI)];
     const far = piece('c', 0, 0.85);
@@ -316,6 +328,18 @@ describe('magnetic brake', () => {
       expect(slow.watch[2]).toBeGreaterThan(1.05 * slow.watch[0]);
       slow.watch.forEach((seconds, k) => expect(Math.abs(seconds / fast.watch[k] - 1)).toBeLessThan(0.02));
     }
+  });
+
+  it('knocks on the floor once for each magnet, the harder the less it was braked', () => {
+    const falling = pieces(),
+      falls = new Map<string, MagnetFall>(),
+      hits = Array.from({ length: 480 }, () => dropMagnets(falling, falls, [], 1 / 60)).flat(),
+      first = brakeTrack.lanes.map((x) => hits.find((hit) => Math.abs(hit.x - x) < 0.01)!.energy);
+    expect(first).toEqual([...first].toSorted((a, b) => b - a));
+    // A fall without a brake: its whole height.
+    expect(first[0]).toBeCloseTo(4 * (brakeTrack.floor - 0.13 - brakeTrack.start), 0);
+    expect(hits.length).toBeLessThan(7);
+    expect(hits.every(({ on }) => on === 'floor')).toBe(true);
   });
 
   it('is braked the less the further a strip is turned away', () => {

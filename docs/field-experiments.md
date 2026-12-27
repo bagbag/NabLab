@@ -1012,10 +1012,13 @@ value. There is no registry, plugin or general framework.
     bangs lie 1.5 s apart at Mach 1.6, as in the picture and not as in life (0.09 s); each has its natural
     tone. It is made as of a jet 7 km up, because the picture's, 48 m up, would hurt.
   - Scene `grid-gas-shock-bubble` (Shock and bubble, `gas-bubble-scene.ts`): a shock down a tube over three
-    bubbles, again every 7 s and soon after a changed slider. A moved ring blows a bubble as large as it at
-    once. The solver knows one gas, so a bubble is hot or cold air at the pressure around it, 0.14 to 5 times
-    as dense. The param `shock` is the shock's Mach number; a charge (`burst*`) at the pressure of the air at
-    rest is a bubble instead of a blast. Its layers vary by 4% in density so its rolling up can be seen.
+    bubbles for each press of Send a shock, with fresh bubbles in the rings. Its bang (`createShockListener`,
+    the tube's own sound) is heard when it reaches the middle of the window, as nothing runs ahead of it, and
+    is as strong as the pressure behind it. A second one within 1.5 s runs into the first and has no bang. A
+    moved ring blows a bubble as large as it at once. The solver knows one gas, so a bubble is hot or cold air
+    at the pressure around it, 0.14 to 5 times as dense. The param `shock` is the shock's Mach number; a
+    charge (`burst*`) at the pressure of the air at rest is a bubble instead of a blast. Its layers vary by 4%
+    in density so its rolling up can be seen.
   - In a wind the last 0.083 world units before an open edge draw the gas to the wind's own state; a plain
     open edge threw slanting shocks back.
   - The step computes each cell's half-step states and each face's flux once per workgroup, in shared memory,
@@ -1207,6 +1210,9 @@ value. There is no registry, plugin or general framework.
   - Contours draws the calculated field lines over the filings.
   - Arrows show the field itself, from north to south: the slope of A turned by a quarter.
   - The Hand shows the handle to turn a piece by on the one it moved or clicked last.
+  - Pieces that hit each other knock (`model/knock-sound.ts`), as do the brake's magnets on its floor: a short
+    click and the table's answer, by the energy of the hit. Magnetism, sliding and currents make no sound that
+    one would hear, so there is none. No free recording of magnets was found to compare with.
   - Scene (`model/magnet-scenes.ts`): `magnet-table`. Tests: `source/test/browser/grid-magnets.test.ts` (an
     iron disc beside a magnet within 4% of the circle theorem from 1.4 radii out; wood leaves the magnet's
     formula) and `source/test/magnet-table.test.ts` (the field on a magnet's axis; the pull on an iron disc
@@ -1821,6 +1827,13 @@ value. There is no registry, plugin or general framework.
       counting eddies under water for some 20 s.
     - Sand: the energy that grains rub and knock away (`sand_weigh` in `fields/sand.wgsl`). Finer grains sound
       higher.
+    - Ground that shakes rumbles (`model/quake-sound.ts`): in Earthquake town by the ground's speed at its
+      three buildings, read together with the forces on them; under the street by the waves just below the
+      soil (`runtime/ground-ear.ts`). Real waves are as slow as these and not heard themselves, only the
+      rattle of ground and walls, so the rumble's tone is chosen and only its strength and side are computed.
+      Tiles, chimney and windows of the town come down with the street's sounds, once the force on them is
+      reached. Inside the Earth and the layer that converts waves stay silent: nobody hears a planet or a
+      block of rock.
     - Loudness and colour of the beds are fitted to the octaves of recordings of small surf and of pouring
       water; for sand there was only one, of gravel. Tests: `source/test/steady-sound.test.ts` and
       `source/test/browser/main-steady-sound.test.ts` (silent while nothing goes on).

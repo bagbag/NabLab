@@ -1379,10 +1379,11 @@ export const fieldScenePresets = [
     name: 'Shock and bubble',
     group: 'Gas dynamics grid',
     description:
-      'Every few seconds a shock runs down the tube and over the bubbles. In a light one it runs ahead and turns it inside out into two whirls; a heavy one bends it to a point behind. The bubbles are hot or cold air here, as light or heavy as those gases.',
+      'A shock runs down the tube and over the bubbles. In a light one it runs ahead and turns it inside out into two whirls; a heavy one bends it to a point behind. The bubbles are hot or cold air here, as light or heavy as those gases.',
     tryThis:
-      'Click to blow a bubble of hot or cold air, then wait for the next shock. Drag a ring and a bubble comes with it.',
+      'Send a shock over the bubbles. Click to blow more of hot or cold air, or drag a ring, and send another.',
     play: {
+      events: [{ buttons: [{ label: 'Send a shock', event: 'shock' }] }],
       sliders: [
         {
           label: 'Bubbles',

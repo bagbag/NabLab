@@ -885,8 +885,8 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       { key: 'burstX', label: 'First charge across', min: -5, max: 5, initial: 0 },
       { key: 'burstY', label: 'First charge down', min: -5, max: 5, initial: 0 },
       // A charge at the pressure of the air at rest is a bubble instead: air there as dense as the charge, as hot or cold air
-      // is. Above 1, a shock this many times as fast as sound comes from the left again and again, and before each one such
-      // bubbles fill the initial density region.
+      // is. Above 1, a shock this many times as fast as sound can be sent from the left, and before each one such bubbles
+      // fill the initial density region.
       { key: 'shock', label: 'Shock', min: 0, max: strongestShock, initial: 0 },
       // Hot gas gives off its heat as light until it is a little warmer than the air (0: it keeps it).
       { key: 'cooling', label: 'Cooling time', min: 0, max: 100, initial: 0 },

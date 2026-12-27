@@ -36,7 +36,16 @@ export const townNeighbour = 0.64;
  * tiles, a chimney and the tower's windows (fields/quake-ground.wgsl). */
 export const townForces = { house: 4, tower: 6, tiles: 0.75, chimney: 1.1, windows: 0.3 } as const;
 /** What the buildings in the town went through since the quake began, and the scene seconds since Restart. */
-export type TownFelt = Readonly<{ house: number; neighbour: number; tower: number; since: number }>;
+export type TownFelt = Readonly<{
+  house: number;
+  neighbour: number;
+  tower: number;
+  /** Where the house and the tower stood then, across the ground from 0 to 1. */
+  places: readonly number[];
+  /** How fast the ground moves now under the three, in world units a second. */
+  shaking: readonly number[];
+  since: number;
+}>;
 
 /** The grid a scene's quake things belong to. */
 export const quakeGrid = (root: FieldGroupDefinition): GridFieldObject | undefined =>

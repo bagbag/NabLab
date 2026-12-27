@@ -28,6 +28,8 @@ const changed = (value: unknown, change: (part: Part) => void) => {
   }
 };
 
+const press = (name: string) =>
+  [...host.querySelectorAll('button')].find(({ textContent }) => textContent?.trim() === name)!.click();
 /** What each scene starts with, what is done in it, and whether it is then heard. */
 const scenes: readonly (readonly [
   name: string,
@@ -41,6 +43,9 @@ const scenes: readonly (readonly [
   ['a swell around the island', 'water-island', true],
   ['a closed tap', 'splash-pouring', false, (part) => part.id === 'tap' && (part.enabled = false)],
   ['a tap over a glass', 'splash-pouring', true],
+  ['ground at rest', 'city-quake', false],
+  ['ground that shakes', 'city-quake', true, undefined, () => press('Earthquake')],
+  ['a town in its earthquake', 'grid-elastic-earthquake', true, undefined, () => press('Earthquake')],
   ['sand at rest', 'sand-chains', false],
   [
     'sand that is pushed',

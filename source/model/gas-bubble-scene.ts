@@ -1,15 +1,17 @@
 import type { Look } from '../looks';
 import type { FieldGroupDefinition, GridFieldObject } from './field-document';
 import { gasShape, gasUnion } from './gas-parts';
+import { tubeBang, tubeListener } from './gas-tube-scene';
 import { defaultGridDefinition, gasGamma } from './grid-field';
 import { scalarObjectDefaults } from './scalar-document';
+import type { SceneSounding } from './scene-hearing';
 
 export const bubbleSceneId = 'grid-gas-shock-bubble';
 
 /** The densities of the card's bubbles against the air's: helium's and that of sulphur hexafluoride. */
 export const bubbleDensity = [0.14, 5] as const;
 
-/** A window in a shock tube: again and again a shock runs over bubbles of hot, light or cold, heavy air. */
+/** A window in a shock tube: a shock runs over bubbles of hot, light or cold, heavy air. */
 export function bubbleScene(): Readonly<{
   grid: GridFieldObject;
   walls: FieldGroupDefinition;
@@ -54,9 +56,9 @@ export function bubbleScene(): Readonly<{
           density: 1,
           pressure,
           margin: 1,
-          // A breath of wind carries what is left of the bubbles away.
-          inflowSpeed: 0.02,
-          topSpeed: 0.02,
+          // The edges draw the air to that of a wind. It is so slight that bubbles wait where they are.
+          inflowSpeed: 0.001,
+          topSpeed: 0.001,
           inflowDensity: 1,
           inflowPressure: pressure,
           shock: 1.5,
@@ -71,5 +73,44 @@ export function bubbleScene(): Readonly<{
       },
     },
     look: { layers: [], frame: { objects: 'skins' } },
+  };
+}
+
+/** Where a shock starts, in world units from the left edge: far enough behind for the air to push on for a while. */
+export const shockFrom = 0.5;
+/** A shock that was sent: scene seconds since the Restart, and how many times as fast as sound it is. */
+export type SentShock = Readonly<{ at: number; mach: number }>;
+
+/** One sent so many seconds after another catches up with the air that pushes behind it, and makes no front of its own. */
+const joins = 1.5;
+
+/** What someone before the middle of the window hears: nothing until a shock gets there, as it is faster than sound; then its bang. */
+export function createShockListener() {
+  let sounds: readonly SceneSounding[] = [],
+    known: SentShock | undefined;
+  return (
+    shock: SentShock | undefined,
+    { frame, grid: { extent, params } }: GridFieldObject,
+  ): readonly SceneSounding[] => {
+    if (shock !== known) {
+      const sound = Math.sqrt((gasGamma * params.pressure) / params.density),
+        way = 0.5 - (frame.x - extent.width / 2 + shockFrom);
+      const earlier = shock && known && shock.at >= known.at ? known : undefined;
+      if (!shock || !earlier) {
+        sounds = [];
+      }
+      if (shock && !(earlier && shock.at - earlier.at < joins)) {
+        sounds = [
+          ...sounds.filter(({ at }) => shock.at < at + 7),
+          {
+            at: shock.at + way / (shock.mach * sound + params.inflowSpeed),
+            // How much more pressure there is behind it than before it.
+            of: tubeBang(((2 * gasGamma) / (gasGamma + 1)) * (shock.mach ** 2 - 1), tubeListener),
+          },
+        ];
+      }
+      known = shock;
+    }
+    return sounds;
   };
 }
