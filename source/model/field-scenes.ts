@@ -23,12 +23,18 @@ import { avalancheSceneCatalogue, avalancheSceneParts, type AvalancheSceneId } f
 import { bridgeSceneCatalogue, bridgeSceneParts, type BridgeSceneId } from './bridge-scenes';
 import { buildingSceneCatalogue, buildingSceneParts, type BuildingSceneId } from './building-scene';
 import { citySceneCatalogue, citySceneParts, type CitySceneId } from './city-scenes';
+import {
+  cloudChamberSceneCatalogue,
+  cloudChamberSceneParts,
+  type CloudChamberSceneId,
+} from './cloud-chamber-scene';
 import { identityOrbitalOrientation, defaultOrbitalSlice } from './complex-field';
 import type { Axes3, ComplexProducer, EmitterProducer, Vec3 } from './complex-field';
 import { creatureCatalogue, creatureScene, type CreatureSceneId } from './creature-scenes';
 import { createCrystalScene, crystalScenePresets, type CrystalSceneId } from './crystal-scenes';
 import { directionalCouplerIds, directionalCouplerSceneId } from './directional-coupler';
 import { districtScene, districtSceneId } from './district-scene';
+import { dropSceneCatalogue, dropSceneParts, type DropSceneId } from './drop-scene';
 import { defaultEmitterDetail, openSpaceSpeed } from './emitter';
 import { faultSceneCatalogue, faultSceneParts, type FaultSceneId } from './fault-scene';
 import {
@@ -89,7 +95,13 @@ import {
 } from './mach-zehnder-phase-switch';
 import { magnetSceneCatalogue, magnetTable, type MagnetSceneId } from './magnet-scenes';
 import { microphoneAt } from './microphone';
-import { nuclearSceneCatalogue, nucleiSheet, type NuclearSceneId } from './nuclear-scenes';
+import { motorSceneCatalogue, motorSceneParts, type MotorSceneId } from './motor-scene';
+import {
+  nuclearSceneCatalogue,
+  nuclearSceneParts,
+  reactorCamera,
+  type NuclearSceneId,
+} from './nuclear-scenes';
 import {
   opticalHalfAdderCalibration,
   opticalHalfAdderFixture,
@@ -134,8 +146,10 @@ import { lightColour, lines, ribbons, startEvent, trails, waves, type ScenePlay 
 import {
   roomAc,
   roomCelsius,
-  roomLayout,
-  roomPersonSpot,
+  roomDepth,
+  roomHaste,
+  roomSeatSpot,
+  roomMetres,
   roomWindow,
   type DecorProp,
   type ObjectAppearance,
@@ -143,6 +157,11 @@ import {
 } from './scene-presentation';
 import { sceneTilt } from './scene-relief';
 import { seaScene, seaSceneCatalogue, type SeaSceneId } from './sea-scenes';
+import { shipSceneCatalogue, shipSceneParts, type ShipSceneId } from './ship-scene';
+import { solarWindSceneCatalogue, solarWindSceneParts, type SolarWindSceneId } from './solar-wind-scene';
+import { steamSceneCatalogue, steamSceneParts, type SteamSceneId } from './steam-scene';
+import { steamCamera } from './steam-view';
+import { stirlingSceneCatalogue, stirlingSceneParts, type StirlingSceneId } from './stirling-scene';
 import { stringsSceneCatalogue, stringsSceneParts, type StringsSceneId } from './strings-scene';
 import { thunderScene, thunderSceneCatalogue, thunderSceneId } from './thunder-scene';
 import { moonPieces, nearestMoon, pieceMass, tidePlanetRadius } from './tide';
@@ -161,32 +180,25 @@ import { centimetres, floorLine } from './water-lens';
 import { splashScene, splashSceneCatalogue, type SplashSceneId } from './water-scenes';
 import { glassAppearance } from './wave-glass';
 import { fibre, fibreBends, fibreGlass, slitRow, slitRowPieces } from './wave-shapes';
+import { labCamera, labSetup } from './wind-lab';
 import { windSceneCatalogue, windSceneParts, type WindSceneId } from './wind-scenes';
 import { wineSceneCatalogue, wineSceneParts, type WineSceneId } from './wine-scene';
 
 /** The room's air in world units: 16:9 with the floor's thickness below it. */
 const roomAir = { left: 0.5 - 8 / 9, right: 0.5 + 8 / 9, floor: 0.943 };
-/** The person stands 1.75 m tall, which makes the room 5.8 m wide and 3.1 m high. The air moves in true time. */
-export const roomMetres = 1.75 / (roomLayout.person.height * (roomAir.right - roomAir.left));
 const room = airScale(roomMetres);
 /** The radiator's body in world units, half its width and height. */
 const radiator = { halfWidth: 0.15, halfHeight: 0.1 } as const;
-/**
- * The room's temperature changes this many times faster than a real one's, so that it can be watched: the radiator and
- * the air conditioner are that much stronger than a real 1.5 kW and 2.4 kW, and each kelvin lifts the air that much
- * less, which leaves the air's speeds those of a real room.
- */
-const roomHaste = 3;
-/** The radiator warms the air in its body over the room's 4 m depth: air holds 1.2 kg/m³ and 1005 J/(kg·K). */
+/** The radiator warms the air in its body over the room's depth: air holds 1.2 kg/m³ and 1005 J/(kg·K). */
 const radiatorWarming =
   (roomHaste * 1500) /
-  (1.2 * 1005 * 4 * (2 * radiator.halfWidth * roomMetres) * (2 * radiator.halfHeight * roomMetres)) /
+  (1.2 * 1005 * roomDepth * (2 * radiator.halfWidth * roomMetres) * (2 * radiator.halfHeight * roomMetres)) /
   roomCelsius.perUnit;
 /**
  * Half the outlet's width across the blow in world units: at 1 m/s the 12 °C air cools a 22 °C room with
  * `roomHaste` times 1.7 kW, a real unit's 500 m³/h.
  */
-const roomOutlet = (roomHaste * 1700) / (1.2 * 1005 * 4 * 1 * 10) / roomMetres / 2;
+const roomOutlet = (roomHaste * 1700) / (1.2 * 1005 * roomDepth * 1 * 10) / roomMetres / 2;
 /** A box as high as a room, 2.5 m. */
 const heaterBox = airScale(2.5);
 /** A fire in a picture 2 m high, its logs 90 cm long. */
@@ -945,8 +957,9 @@ export const fieldScenePresets = [
     name: 'Room with an air conditioner',
     group: 'Air and smoke',
     description:
-      'Cold air sinks from the air conditioner while the radiator warms the room. At the window, warm air leaves at the top and cooler air comes in below, or the other way round on a hot day.',
-    tryThis: 'Drag the radiator or the air conditioner. Both are 3 times too strong.',
+      'A living room with a wall unit, a radiator and a window. Cold air falls and spreads over the floor; two sensors at the armchair read it at ankles and head. The room changes 3 times faster than a real one; flow and heat are those of a real unit.',
+    tryThis:
+      'Raise the fan until the air conditioner takes out 2 kW. Then drag it or the armchair: how close can head and ankles stay?',
     play: {
       sliders: [
         { label: 'AC air', role: '@input:vents.mapping.supply', unit: '°C' },
@@ -981,13 +994,14 @@ export const fieldScenePresets = [
     fixed: ['night-air'],
     name: 'Campfire',
     group: 'Air and smoke',
-    description: 'Hot air races up from the logs and drags the flames along until the night cools them away.',
+    description:
+      'Hot air races up from the logs and drags the flames along until the evening air cools them away.',
     tryThis: 'Drag a log and its flames follow. Drag the microphone near or away.',
     play: {
       sliders: [
         { label: 'Fire', role: '@input:dyeSource.mapping.scale', range: [14, 80], ends: ['small', 'big'] },
         { label: 'Flames', role: '@grid.params.buoyancy', range: [0, 4], ends: ['lazy', 'fierce'] },
-        { label: 'Night air', role: '@input:leaks.mapping.rate', range: [0.6, 4], ends: ['mild', 'cold'] },
+        { label: 'Evening air', role: '@input:leaks.mapping.rate', range: [0.6, 4], ends: ['mild', 'cold'] },
       ],
     },
   },
@@ -1629,9 +1643,15 @@ export const fieldScenePresets = [
   ...buildingSceneCatalogue,
   ...glassSceneCatalogue,
   ...wineSceneCatalogue,
+  ...dropSceneCatalogue,
   ...plasticSceneCatalogue,
+  ...motorSceneCatalogue,
+  ...stirlingSceneCatalogue,
   ...heatPumpSceneCatalogue,
+  ...steamSceneCatalogue,
   ...sandSceneCatalogue,
+  ...cloudChamberSceneCatalogue,
+  ...shipSceneCatalogue,
   ...magnetSceneCatalogue,
   ...nuclearSceneCatalogue,
   {
@@ -1653,6 +1673,7 @@ export const fieldScenePresets = [
   ...quakeSceneCatalogue,
   ...faultSceneCatalogue,
   ...machineRoomSceneCatalogue,
+  ...solarWindSceneCatalogue,
   {
     id: 'gravity-solar-system',
     name: 'Solar system',
@@ -2500,10 +2521,15 @@ type WaveSceneId = Exclude<
   | StringsSceneId
   | GlassSceneId
   | WineSceneId
+  | DropSceneId
   | PlasticSceneId
+  | MotorSceneId
+  | StirlingSceneId
   | BuildingSceneId
   | HeatPumpSceneId
   | SandSceneId
+  | CloudChamberSceneId
+  | ShipSceneId
   | MagnetSceneId
   | NuclearSceneId
   | typeof thunderSceneId
@@ -2512,7 +2538,9 @@ type WaveSceneId = Exclude<
   | RainSceneId
   | QuakeSceneId
   | FaultSceneId
+  | SteamSceneId
   | MachineRoomSceneId
+  | SolarWindSceneId
   | SpinSceneId
   | RutherfordSceneId
   | GravitySceneId
@@ -4951,9 +4979,9 @@ function fluidScene(
 const stir = (speed: number) => ({ stirSpeed: speed, dropWidth: 0.05 });
 
 /**
- * A campfire at night. The dye is the heat. Wood burns weakly along its bark and hard in a few glowing heaps on top,
+ * A campfire at dusk. The dye is the heat. Wood burns weakly along its bark and hard in a few glowing heaps on top,
  * uneven and with gaps, so each heap sends up its own tongue; a single even bed draws all of it into one. The heaps
- * wander, so the tongues part, lean and rejoin. The night air takes the heat below 0, which ends them in licking tips. A
+ * wander, so the tongues part, lean and rejoin. The evening air takes the heat below 0, which ends them in licking tips. A
  * log and its embers are one union inside the pile's, so a drag moves them together.
  */
 function campfireScene(id: 'grid-fluid-campfire', seed: number): FieldScene {
@@ -4996,14 +5024,14 @@ function campfireScene(id: 'grid-fluid-campfire', seed: number): FieldScene {
   const scene = fluidScene(
     id,
     seed,
-    'Night air',
+    'Evening air',
     {
       size: 416,
       extent: { width: 2.2, height: 1 },
       edges: 'open-air',
       // Long steps blur little, so the flames split and curl.
       timeStep: 3,
-      // Flames 900 K above a night of 10 °C.
+      // Flames 900 K above an evening of 10 °C.
       params: {
         ...defaultGridDefinition('fluid').params,
         ...stir(camp.speed(4)),
@@ -5038,7 +5066,7 @@ function campfireScene(id: 'grid-fluid-campfire', seed: number): FieldScene {
       },
       {
         role: 'leaks',
-        medium: strip('night-air', 'Night air', -1, 2, -0.1, 1.1),
+        medium: strip('night-air', 'Evening air', -1, 2, -0.1, 1.1),
         mapping: { rate: 1.1, outside: -0.5 },
       },
     ],
@@ -5092,7 +5120,7 @@ function roomScene(id: 'grid-fluid-room', seed: number): FieldScene {
         ...defaultGridDefinition('fluid').params,
         ...stir(room.speed(2)),
         buoyancy: room.lift(roomCelsius.perUnit) / roomHaste,
-        // A room's swirls break up within a few turns; this rate also leaves the air at the sofa at a real
+        // A room's swirls break up within a few turns; this rate also leaves the air where one sits at a real
         // room's 0.1 m/s.
         eddyBreakup: 0.12,
       },
@@ -5151,7 +5179,7 @@ function roomScene(id: 'grid-fluid-room', seed: number): FieldScene {
     'velocity',
   );
   const { document, workspace } = scene;
-  const person = roomPersonSpot(roomAir, 0.6);
+  const seat = roomSeatSpot(roomAir, 0.6);
   const air = `${id}-grid`;
   const temperature = { object: air, output: 'value' } as const;
   // The view shows the velocity, which the ribbons follow, under the temperature's colour. Fixed bounds: a colour
@@ -5203,10 +5231,10 @@ function roomScene(id: 'grid-fluid-room', seed: number): FieldScene {
         ...workspace.viewState,
         views: [{ ...quantities, look, lookId: 'recommended' }],
       },
-      camera: { x: 0.6, y: 0.5, zoom: 0.72 },
+      camera: { x: 0.56, y: 0.49, zoom: 0.74 },
       probes: {
         ...workspace.probes,
-        point: { view: workspace.viewState.views[0].id, position: [person.x, person.y] },
+        point: { view: workspace.viewState.views[0].id, position: [seat.x, seat.y] },
       },
     },
   };
@@ -6548,11 +6576,11 @@ export function createPoissonScene(
 /** A growth scene: the grid with its seed and ground as siblings under the scene root (`growth-scenes.ts`). */
 export function createGrowthScene(id: GrowthSceneId, seed = 17): FieldScene {
   validateSeed(seed);
-  const { grid, inputs, others = [], output, look, camera } = growthScene(id);
+  const { appearance, grid, inputs, others = [], output, look, camera } = growthScene(id);
   const object: FieldObjectDefinition = {
     ...scalarObjectDefaults(`${id}-grid`),
     name: 'Growth grid',
-    appearance: 'growth-scene',
+    appearance,
     motion: { mode: 'still' },
     kind: 'grid',
     grid: {
@@ -6580,15 +6608,18 @@ export function createGrowthScene(id: GrowthSceneId, seed = 17): FieldScene {
 export function createWindScene(id: WindSceneId, seed = 17): FieldScene {
   validateSeed(seed);
   const { grid, obstacles, look } = windSceneParts(id);
-  return sceneRecipe(
+  const scene = sceneRecipe(
     id,
     seed,
-    [grid, obstacles],
+    [grid, ...(obstacles ? [obstacles] : [])],
     null,
     viewQuantities({ object: grid.id, output: 'velocity', meaning: 'velocity' }),
     [],
     look,
   );
+  return grid.kind === 'grid' && labSetup(grid.grid)
+    ? { ...scene, workspace: { ...scene.workspace, camera: labCamera } }
+    : scene;
 }
 
 /** A stirred bowl (model/vessel-scenes.ts), which draws itself. */
@@ -6619,12 +6650,19 @@ function createBuiltScene(
     | HeatPumpSceneId
     | SandSceneId
     | PistonSceneId
+    | CloudChamberSceneId
+    | ShipSceneId
     | GlassSceneId
     | WineSceneId
+    | DropSceneId
     | PlasticSceneId
+    | MotorSceneId
+    | StirlingSceneId
     | BuildingSceneId
     | FaultSceneId
-    | MachineRoomSceneId,
+    | MachineRoomSceneId
+    | SolarWindSceneId
+    | SteamSceneId,
   seed: number,
 ): FieldScene {
   validateSeed(seed);
@@ -6633,33 +6671,47 @@ function createBuiltScene(
       ? bridgeSceneParts(id)
       : id === 'save-the-tower'
         ? towerSceneParts(id)
-        : id === 'tornado'
-          ? tornadoSceneParts(id)
-          : id === 'tree-storm'
-            ? treeSceneParts(id)
-            : id === 'two-strings'
-              ? stringsSceneParts(id)
-              : id === 'avalanche'
-                ? avalancheSceneParts(id)
-                : id === 'fridge-cycle'
-                  ? heatPumpSceneParts(id)
-                  : id === 'sand-chains'
-                    ? sandSceneParts(id)
-                    : id === 'piston-boiling'
-                      ? pistonSceneParts(id)
-                      : id === 'glass-tension'
-                        ? glassSceneParts(id)
-                        : id === 'wine-glass'
-                          ? wineSceneParts(id)
-                          : id === 'force-lab'
-                            ? plasticSceneParts(id)
-                            : id === 'building-fall'
-                              ? buildingSceneParts(id)
-                              : id === 'quake-fault'
-                                ? faultSceneParts(id)
-                                : id === 'house-two-machines'
-                                  ? machineRoomSceneParts(id)
-                                  : citySceneParts(id);
+        : id === 'load-the-ship'
+          ? shipSceneParts(id)
+          : id === 'tornado'
+            ? tornadoSceneParts(id)
+            : id === 'tree-storm'
+              ? treeSceneParts(id)
+              : id === 'two-strings'
+                ? stringsSceneParts(id)
+                : id === 'avalanche'
+                  ? avalancheSceneParts(id)
+                  : id === 'fridge-cycle'
+                    ? heatPumpSceneParts(id)
+                    : id === 'sand-chains'
+                      ? sandSceneParts(id)
+                      : id === 'piston-boiling'
+                        ? pistonSceneParts(id)
+                        : id === 'cloud-chamber'
+                          ? cloudChamberSceneParts(id)
+                          : id === 'glass-tension'
+                            ? glassSceneParts(id)
+                            : id === 'wine-glass'
+                              ? wineSceneParts(id)
+                              : id === 'force-lab'
+                                ? plasticSceneParts(id)
+                                : id === 'building-fall'
+                                  ? buildingSceneParts(id)
+                                  : id === 'quake-fault'
+                                    ? faultSceneParts(id)
+                                    : id === 'house-two-machines'
+                                      ? machineRoomSceneParts(id)
+                                      : id === 'motor-lamps'
+                                        ? motorSceneParts(id)
+                                        : id === 'stirling-engine'
+                                          ? stirlingSceneParts(id)
+                                          : id === 'glass-drop'
+                                            ? dropSceneParts(id)
+                                            : id === 'solar-wind'
+                                              ? solarWindSceneParts(id)
+                                              : id === 'steam-train'
+                                                ? steamSceneParts(id)
+                                                : citySceneParts(id);
   const { grid, look } = parts;
   const scene = sceneRecipe(
     id,
@@ -6686,12 +6738,20 @@ function createBuiltScene(
     'city-quake': { x: 0.49, y: 0.59, zoom: 1.65 },
     'sand-chains': { x: 0.5, y: 0.5, zoom: 1.5 },
     'piston-boiling': { x: 0.5, y: 0.5, zoom: 0.77 },
+    'cloud-chamber': { x: 0.436, y: 0.509, zoom: 1.111 },
+    'load-the-ship': { x: 0.473, y: 0.483, zoom: 1.92 },
     'glass-tension': { x: 0.5, y: 0.5, zoom: 2.15 },
     'wine-glass': { x: 0.5, y: 0.5, zoom: 1.6 },
-    'force-lab': { x: 0.5, y: 0.5, zoom: 1.5 },
+    'glass-drop': { x: 0.5, y: 0.5, zoom: 1.6 },
+    'force-lab': { x: 0.4297, y: 0.589, zoom: 1.13 },
+    'motor-lamps': { x: 0.5, y: 0.5, zoom: 0.665 },
+    'stirling-engine': { x: 0.5, y: 0.5, zoom: 1 },
     'building-fall': { x: 0.428, y: 0.42, zoom: 2.4 },
     'quake-fault': { x: 0.5, y: 0.5, zoom: 2.5 },
+    'steam-train': steamCamera,
     'house-two-machines': { x: 0.5, y: 0.5, zoom: 1.6 },
+    // Near the Earth, so that the wind before the front shows beside the card and the tail has room.
+    'solar-wind': { x: 0.384, y: 0.5, zoom: 2.7 },
   }[id];
   const placed = { ...scene, workspace: { ...scene.workspace, camera } };
   return id === 'building-fall' || id === 'tornado' ? inTheRound(placed) : placed;
@@ -6704,11 +6764,22 @@ function createMagnetScene(id: MagnetSceneId, seed: number): FieldScene {
   return sceneRecipe(id, seed, objects, null, viewQuantities({ object: grid.id, output: 'value' }), [], look);
 }
 
-/** A sheet of nuclei (model/nuclear-scenes.ts), which draws itself. */
+/** A sheet of nuclei or a reactor's core (model/nuclear-scenes.ts), which draws itself. */
 function createNuclearScene(id: NuclearSceneId, seed: number): FieldScene {
   validateSeed(seed);
-  const { grid, look } = nucleiSheet(id);
-  return sceneRecipe(id, seed, [grid], null, viewQuantities({ object: grid.id, output: 'value' }), [], look);
+  const { grid, look } = nuclearSceneParts(id),
+    scene = sceneRecipe(
+      id,
+      seed,
+      [grid],
+      null,
+      viewQuantities({ object: grid.id, output: 'value' }),
+      [],
+      look,
+    );
+  return id === 'reactor-rods'
+    ? { ...scene, workspace: { ...scene.workspace, camera: reactorCamera } }
+    : scene;
 }
 
 /** Light as a wave (model/light-scenes.ts), opening on its colours. */
@@ -6961,6 +7032,7 @@ function authoredFieldScene(id: FieldSceneId, seed: number): FieldScene {
     case 'magnet-brake':
       return createMagnetScene(id, seed);
     case 'chain-reaction':
+    case 'reactor-rods':
       return createNuclearScene(id, seed);
     case 'city-collapse':
     case 'city-big':
@@ -6974,13 +7046,20 @@ function authoredFieldScene(id: FieldSceneId, seed: number): FieldScene {
     case 'avalanche':
     case 'glass-tension':
     case 'wine-glass':
+    case 'glass-drop':
     case 'force-lab':
+    case 'motor-lamps':
+    case 'stirling-engine':
     case 'building-fall':
     case 'quake-fault':
+    case 'steam-train':
     case 'house-two-machines':
+    case 'solar-wind':
     case 'fridge-cycle':
     case 'sand-chains':
     case 'piston-boiling':
+    case 'cloud-chamber':
+    case 'load-the-ship':
       return createBuiltScene(id, seed);
     case 'grid-lbm-stirring-rod':
       return createVesselScene(id, seed);

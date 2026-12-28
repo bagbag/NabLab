@@ -1,5 +1,6 @@
 import type { Look } from '../looks';
 import type { FieldGroupDefinition, FieldObjectDefinition, GridFieldObject } from './field-document';
+import { flumeGate, flumeMetres } from './flume';
 import { defaultGridDefinition, type GridDefinition } from './grid-field';
 import { scalarObjectDefaults, type ShapeProducer } from './scalar-document';
 import { startEvent, type ScenePlay, type SceneSlider } from './scene-play';
@@ -31,11 +32,24 @@ export const splashSceneCatalogue = [
     fixed: ['dam-water'],
     name: 'Dam break',
     group: 'Water',
-    description: 'A wall of water collapses, leaps over the blocks and climbs the far side of the tank.',
-    tryThis: 'Let the water go. Then throw the ball into it, or drag the crate through it.',
+    description:
+      'A flume with a gate: a wall of water collapses, strikes a test block and climbs the far end. The gauges read the level at both ends and the push on the block, for each metre of width.',
+    tryThis:
+      'Open the gate and read the push on the block. Then move the block to where the water strikes it hardest, or throw the float in.',
     play: {
-      events: [{ buttons: [{ label: 'Let the water go', event: startEvent }] }],
-      sliders: [gravity, splashiness, foam],
+      events: [{ buttons: [{ label: 'Open the gate', event: startEvent }] }],
+      sliders: [
+        {
+          label: gravity.label,
+          role: gravity.role,
+          range: gravity.range,
+          scale: 'log',
+          times: flumeMetres,
+          unit: ' m/s²',
+        },
+        splashiness,
+        foam,
+      ],
     } satisfies ScenePlay,
   },
   {
@@ -113,7 +127,7 @@ const group = (
   children,
 });
 
-/** The tank and the kitchen are 16:9 and a unit high, centred on (0.5, 0.5); a unit stands for about 3 m of tank. */
+/** The tank and the kitchen are 16:9 and a unit high, centred on (0.5, 0.5); a unit stands for some 3 m (model/flume.ts). */
 const half = 8 / 9;
 
 export function splashScene(id: SplashSceneId): Readonly<{
@@ -154,20 +168,22 @@ export function splashScene(id: SplashSceneId): Readonly<{
   });
   switch (id) {
     case 'splash-dam-break': {
-      const blocks = group('blocks', 'Blocks', [box('crate', 'Crate', [0.72, 0.86, 0.86, 1], 'crate')]);
+      const blocks = group('blocks', 'Blocks', [
+        box('test-block', 'Test block', [0.72, 0.86, 0.86, 1], 'test-block'),
+      ]);
       const ball: FieldObjectDefinition = {
         ...shape(
           'ball',
-          'Ball',
+          'Float',
           { x: 1.12, y: 0.93, size: 0.07 },
           { kind: 'shape', shape: 'circle' },
-          'beach-ball',
+          'float',
         ),
         // The water moves it. Drift is the motion a throw can start, in a domain far beyond the tank.
         motion: { mode: 'drift' },
         domain: { x: 0.5, y: 0.5, size: 8, rotation: 0 },
       };
-      const dam = box('dam-water', 'Water at the start', [-1, 0.2, 0.22, 2]);
+      const dam = box('dam-water', 'Water at the start', [-1, flumeGate, 0.22, 2]);
       return scene(
         water(
           'water-tank',

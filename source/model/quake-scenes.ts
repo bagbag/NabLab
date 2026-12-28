@@ -18,8 +18,8 @@ export const quakeSceneCatalogue = [
     name: 'Earthquake town',
     group: 'Earthquakes',
     description:
-      'An earthquake below a town: the blue P wave jolts first, then the orange S wave shakes everything sideways. Soft ground shakes harder and longer than rock, so the same house breaks there first.',
-    tryThis: 'Start the quake, or drag the star. Move a building to compare damage.',
+      'A cut through 20 km of ground; the town on it is drawn 80 times larger. The blue P wave comes first, then the orange S wave shakes everything sideways. Soft ground shakes harder and longer than rock, so the same house breaks there first.',
+    tryThis: 'Start the quake, or drag the star. The time between P and S grows with the distance.',
     play: {
       events: [{ buttons: [{ label: 'Earthquake', event: startEvent }] }],
       sliders: [
@@ -44,7 +44,10 @@ export const quakeSceneCatalogue = [
           ends: ['true size', 'exaggerated'],
         },
       ],
-      switches: [{ label: 'Camera shake', role: '@grid.params.shake', shakes: true }],
+      switches: [
+        { label: 'Seismogram', role: '@grid.params.record' },
+        { label: 'Camera shake', role: '@grid.params.shake', shakes: true },
+      ],
     } satisfies ScenePlay,
   },
   {

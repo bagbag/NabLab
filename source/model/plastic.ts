@@ -8,6 +8,14 @@ import type { Crack, CrackPoint } from './plastic-crack';
 /** The picture in millimetres, and its cells: square, `nx` across. */
 export const plasticView = { width: 240, nx: 1024, ny: 768 } as const;
 
+/** What has to be seen round the shape: the light table's frame, and the bench where the weights fall, in widths. */
+export const plasticRoom = {
+  left: 20 / 1024,
+  right: 1005 / 1024,
+  top: 735 / 1024,
+  bottom: -150 / 1024,
+} as const;
+
 /** A soft clear plastic (polyurethane), whose stripes and bends both show at a hand's pull. */
 export const plastic = {
   /** Share by which a pulled strip narrows. */
@@ -50,8 +58,8 @@ type Shape = Readonly<{
   slit?: readonly [CrackPoint, CrackPoint];
   /** An axle that a hole turns on freely. */
   axle?: Readonly<{ x: number; y: number; radius: number }>;
-  /** Where a light pull waits at the start, which way, and its share of the most. */
-  start: Readonly<{ x: number; y: number; way: readonly [number, number]; share: number }>;
+  /** Where a light pull waits at the start, which way, and its share of the most; or where weights hang. */
+  start: Readonly<{ x: number; y: number; way: readonly [number, number]; share: number | 'weights' }>;
 }>;
 
 const { max, min, abs, cos, sin, acos, tan, sqrt, PI } = Math;
@@ -169,7 +177,8 @@ function hook(): Shape {
       { depth: disc(eye.x, eye.y, eye.r), steel: true, held: true },
     ],
     tears: true,
-    start: { x: 0.515, y: low - round, way: [0.15, -1], share: 0.6 },
+    // Just under the edge that the ring lies on.
+    start: { x: 0.5, y: low - round + thick - 0.008, way: [0, -1], share: 'weights' },
   };
 }
 

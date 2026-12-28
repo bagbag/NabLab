@@ -18,10 +18,10 @@ export const boomSlowdown = 340 / (100 * boomSound);
 export const boomGround = 0.84,
   boomListens = { height: 0.008, highest: 0.34 } as const;
 
-/** Where it starts; it runs past with the town, so only its height is its own. */
+/** Where it starts; it runs past with the land, so only its height is its own. */
 export const boomMicrophone = { x: 0.5, y: boomGround - boomListens.height } as const;
 
-/** A jet held in the wind that meets it in flight, low over the ground of a town that runs past below. */
+/** A jet held in the wind that meets it in flight, low over farmland that runs past below. */
 export function boomScene(): Readonly<{
   grid: GridFieldObject;
   solids: FieldGroupDefinition;

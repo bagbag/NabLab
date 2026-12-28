@@ -819,18 +819,23 @@ value. There is no registry, plugin or general framework.
     heat).
 - <a id="piston"></a>**Cylinder with a piston.** The row `piston` (`runtime/grid-solvers/piston.ts`,
   `fields/grid-piston.wgsl`) with the scene `piston-boiling` (`model/piston-scene.ts`): 800 attracting atoms
-  in a glass cylinder on a lecture bench. Over the lamp the liquid boils and pushes the piston out; over the
-  ice the vapour turns into drops and the air outside pushes it back; a pull by hand boils the liquid without
-  the flame. The shader is composed after Crystal's and shares its units, random numbers and limits.
+  in a glass cylinder on an optical bench. Over the heater the liquid boils and pushes the piston out; over
+  the cooler the vapour turns into drops and the air outside pushes it back; a pull by hand boils the liquid
+  without heat. The shader is composed after Crystal's and shares its units, random numbers and limits.
+  - The numbers in the scene are those of argon (`argon` in `model/piston-scene.ts`): ε/k = 119.8 K and σ =
+    0.3405 nm. The layer counts as one atom thick, so a unit of pressure, ε/σ³, is 419 bar, a volume is the
+    layer's area times σ, and a unit of energy per atom is 0.996 kJ/mol. A flat layer of atoms is not real
+    argon: each atom has fewer neighbours, so it boils far colder (its critical point is near 50 K, real
+    argon's at 151 K). The numbers give the order of size and no more. All settings keep the model's units.
   - The twin: `model/piston.ts` is the same model on the processor, for tests and trials. The pair force is
     cut at 2.5σ and shifted to end at zero, so that energy holds and published values apply. The step is 0.02
     τ; 0.03 τ drifts, and so does 0.02 τ above a temperature of about 1, which only a hard push without heat
     exchange reaches.
-  - Heat goes through the glass, over the whole picture at once, wherever lamp or ice stand under it; the
+  - Heat goes through the glass, over the whole picture at once, wherever heater or cooler stand under it; the
     scene's description says so. This is a prescribed exchange, not a wall the atoms hit. Two single walls
     failed: with only the closed end, or only the floor, at the set temperature, a push by hand heated the
     vapour to 1.0 to 1.7 and left 13% to 18% liquid, because heat reached the atoms too slowly. The glass is
-    set to 0.52 over the lamp and 0.35 over the ice; the room is at 0.41.
+    set to 0.52 (62 K) over the heater and 0.35 (42 K) over the cooler; the room is at 0.41 (49 K).
   - The glass acts only on the velocity across the piston's way. On both velocities it drags on the moving
     gas, and the piston felt 3 to 5 times the pressure. Its rate, 0.5 per τ, is set: slower, and a push by
     hand already heats the vapour.
@@ -847,11 +852,12 @@ value. There is no registry, plugin or general framework.
     the gauge is smoothed over 0.4 s.
   - In the model, from rest: a pull tears one body of about 300 atoms into pieces of about 100 or less in 3 s
     and takes the liquid from 45% to 28% of the atoms in 5 s (three starts); at 0.405 and a weight of 0.004 it
-    often stayed whole. Over the lamp the piston is fully out after 2.5 s with 8% liquid left; over the ice it
-    is back from 111 to 72 after 5 s. A fast pull of warm vapour gives no fog (four warm starts tried).
+    often stayed whole. Over the heater the piston is fully out after 2.5 s with 8% liquid left; over the
+    cooler it is back from 111 to 72 after 5 s. A fast pull of warm vapour gives no fog (four warm starts
+    tried).
   - The chart's dashed level is a fit through the model's pressure at rest without weight at 0.36, 0.38 and
     0.40, not a published curve. A moving piston runs above it when pushed and below it when pulled. The heat
-    under the chart is what went through the glass per atom since the start, in bond energies.
+    under the chart is what went through the glass since the start.
   - Checked against Midya and Das 2017 (arXiv 1609.04647, the same two-dimensional shifted-force model,
     critical point near 0.41), without weight: gas at 0.35 and density 0.03 has a pressure of 0.0069
     (published 0.0069); at 0.385 the vapour and liquid densities are 0.057 and 0.716 (published about 0.047
@@ -861,11 +867,12 @@ value. There is no registry, plugin or general framework.
     early.
   - Drawing: `runtime/field-piston.ts` and `fields/field-piston.wgsl` draw the room, the bench and the
     cylinder, the liquid as one body from each atom's liquid share (four neighbours within 1.5σ), and the
-    atoms as beads by speed, larger than they are so that a lone one is seen. Flame, frost, dust and the
-    window's light are only drawn. The grips and the chalk chart are `app/piston-instrument.tsx`.
+    atoms as beads by speed, larger than they are so that a lone one is seen. The glow, the frost, the hoses
+    and the window's light are only drawn. The grips, the chart and every number are
+    `app/piston-instrument.tsx`; gauge and thermometer show the pressure and the atoms' own temperature.
   - Tests: `source/test/piston.test.ts` (the twin, the hand, the free piston) and
     `source/test/browser/grid-piston.test.ts` (the chip against the twin: energy without exchange, pressure,
-    liquid share, heat of a push, and lamp and ice).
+    liquid share, heat of a push, and heater and cooler).
 - <a id="splashing-water"></a>**Splashing water.** The row `splash` (`runtime/grid-solvers/splash.ts`,
   `fields/grid-splash.wgsl`): water in a vertical cut, with a surface that breaks and joins. World units and
   scene seconds; y points down.
@@ -893,7 +900,7 @@ value. There is no registry, plugin or general framework.
     grid does not see, and the cling of thin sheets, which makes a spill run down a glass.
   - Dragging with the Hand drags the water along within Poke radius, at the hand's speed up to 4 cells a slice
     (set), half of what a particle may move; in the air it takes hold of nothing. It makes and removes no
-    water, though an open edge takes what is flung over it. Before the Dam break is let go a drag moves the
+    water, though an open edge takes what is flung over it. Before the Dam break's gate opens a drag moves the
     view.
   - Outputs: `value` is the cover, 1 in water with the surface at 0.5; `velocity`; `above`, the water light
     has crossed from above; `foam`. The Water drawing (`fields/field-art-water.wgsl`) reads all four.
@@ -913,6 +920,15 @@ value. There is no registry, plugin or general framework.
     1/60 s halve the cost, but hold water to 1.3 units a second (REACH), slower than the dam's front.
   - Known limits: water does not let go of a ceiling by itself, a sheet thinner than a cell is drawn as drops,
     and the ball does not spin.
+  - The flume of `splash-dam-break` (`model/flume.ts`, `runtime/flume-gauge.ts`, `app/flume-instrument.tsx`):
+    a world unit is 3.27 m, which makes its gravity of 3 units per square second 9.81 m/s². The gauges change
+    nothing in the water. A level gauge adds up how much of an upright wire 0.17 m from each end is in water,
+    so spray counts for little. The push on the block is the solver's pressure one cell off its four faces,
+    added up for each metre of width and evened over 0.2 s; the peak is the most since the gate opened. What a
+    drowned block pushes aside is met within 20% at 128 cells a unit, as the pressure is read a cell away. All
+    of it lags a few frames behind the picture. The same strike peaks at 7.5 to 8.6 kN/m with 120 to 20
+    readings a second; evened over 0.05 s it was 10.9 to 12.9. The gate is only drawn: the water stands by
+    itself until the start.
   - It is heard from 4 m in front (`model/water-sound.ts`, `runtime/water-ear.ts`). Each cell adds to a
     running count how much its surface breaks up times its speed squared, by four strips of the tank. What
     that grows by in 0.12 s becomes a rush, deeper the more water it is, and at most three rings of bubbles at
@@ -1007,11 +1023,23 @@ value. There is no registry, plugin or general framework.
     planes by position. Side leaders 0 lets a single branch leave the seed.
   - Drawing: `strands` on the row publishes one word a node (the neighbour it joins, width and brightness),
     and `fp_strands` draws the lines from them per pixel, so they stay sharp on a coarse grid.
-  - The bolt thunders at the microphone before the house (`runtime/strike-ear.ts`), with the sound of the
-    mountains' scene and a world unit taken as 1 km. Once a branch lands, the way it took is read back once.
-    Side branches are left out.
-  - Scenes (`growth-scenes.ts`): `grid-growth-lightning`, a cloud over a rod, a house and a tree, and
-    `grid-growth-crystal`, frost from a seed inside a round ground that is not drawn.
+  - The bolt thunders at the microphone out in the field (`runtime/strike-ear.ts`), with the sound of the
+    mountains' scene and a world unit taken as 500 m. Once a branch lands, the way it took and the cell it hit
+    are read back once. Side branches are left out. The reading counts the hits on church and mast since the
+    cloud or anything on the ground was last moved, and says how far off the bolt came down; More adds how
+    long its thunder took and the hits on ground or tree. Distances count from at least 60 m beside the bolt:
+    struck itself, the microphone would hear nothing any more.
+  - Scenes (`growth-scenes.ts`): `grid-growth-lightning`, a cloud at 340 m over a plain with a radio mast of
+    120 m, a church of 75 m and a tree of 32 m, and `grid-growth-crystal`, frost from a seed inside a round
+    ground that is not drawn.
+  - Lightning strike is pictured by `fields/field-lightning.wgsl` through `runtime/field-air.ts`: dusk under
+    the storm, seen from 8 m over a field path, 900 m before the upright plane in which the bolt, mast, church
+    and tree stand; what is nearer or farther is drawn larger or smaller. The bolt, the glow around it and the
+    strength of a flash are the solver's (the plane behind its lines), and a flash lights clouds, land and
+    what stands there from where the bolt came down. Once it has landed, what grew last is drawn thinner and
+    dimmer. The shape of the cloud, rain, hills, fields and houses are only drawn: a bolt passes the houses
+    by, and the grid's columns of 1.7 m make the spire's tip a little thicker for it than it looks. Light, Age
+    and Potential show the bare field.
   - Test: `source/test/browser/grid-growth.test.ts`.
 - <a id="gas-dynamics"></a>**Gas dynamics (fx-0maku, ruling fx-k7fy1).** The row `gas-dynamics`
   (`runtime/grid-solvers/gas-dynamics.ts`, `fields/grid-gas-dynamics.wgsl`; not the particle `gas` row): the
@@ -1092,19 +1120,20 @@ value. There is no registry, plugin or general framework.
     wind it meets in flight, from 0.4 to 3 times the speed of sound, on a schlieren picture. Above Mach 1 the
     lines from its nose stand at the Mach angle asin(1/M); the bow wave is steeper near the body and falls in
     line with them far out.
-  - Scene `grid-gas-sonic-boom` (Sonic boom, `gas-boom-scene.ts`): a jet over a town, from 0.6 to 2 times the
-    speed of sound. The frame moves with the jet: the air streams past a fixed body and the town is only drawn
-    (`fields/field-boom.wgsl`), so houses do not disturb the air. One scene second is 1/17 s, the jet is far
-    lower than a real one and its bang far harder, and the shocks are drawn stronger than the eye would see
-    them. `runtime/boom-gauge.ts` reads the pressure along the ground each frame: where the first shock stands
-    (windows light up and birds fly off behind it) and what each passing microphone hears, whose chart stays
-    for 3 s. Dragged, it only goes up or down: beside a jet that is held in the picture none would ever hear a
-    bang. A jet that slows below the speed of sound sends its last shocks on ahead, as a real one does, and
-    the microphone says so. Each bang on its chart is heard when its shock passes the microphone
-    (`model/boom-sound.ts`, worked out in the sound worker): the gauge forecasts it from the shocks along the
-    ground, since a sound takes half a second to work out, and corrects the time until just before. The two
-    bangs lie 1.5 s apart at Mach 1.6, as in the picture and not as in life (0.09 s); each has its natural
-    tone. It is made as of a jet 7 km up, because the picture's, 48 m up, would hurt.
+  - Scene `grid-gas-sonic-boom` (Sonic boom, `gas-boom-scene.ts`): a jet of 17 m over farmland, from 0.6 to 2
+    times the speed of sound, 100 m a world unit. The frame moves with the jet: the air streams past a fixed
+    body and the land is only drawn (`fields/field-boom.wgsl`), so houses do not disturb the air, nor do the
+    jet's wings, fin and flame, which the flat body of the solver does not have. One scene second is 1/17 s,
+    the jet is far lower than a real one and its bang far harder, and the shocks are drawn stronger than the
+    eye would see them. `runtime/boom-gauge.ts` reads the pressure along the ground each frame: where the
+    first shock stands (windows light up and birds fly off behind it) and what each passing microphone hears,
+    whose chart stays for 3 s. Dragged, it only goes up or down: beside a jet that is held in the picture none
+    would ever hear a bang. A jet that slows below the speed of sound sends its last shocks on ahead, as a
+    real one does, and the microphone says so. Each bang on its chart is heard when its shock passes the
+    microphone (`model/boom-sound.ts`, worked out in the sound worker): the gauge forecasts it from the shocks
+    along the ground, since a sound takes half a second to work out, and corrects the time until just before.
+    The two bangs lie 1.5 s apart at Mach 1.6, as in the picture and not as in life (0.09 s); each has its
+    natural tone. It is made as of a jet 7 km up, because the picture's, 48 m up, would hurt.
   - Scene `grid-gas-shock-bubble` (Shock and bubble, `gas-bubble-scene.ts`): a shock down a tube over three
     bubbles for each press of Send a shock, with fresh bubbles in the rings. Its bang (`createShockListener`,
     the tube's own sound) is heard when it reaches the middle of the window, as nothing runs ahead of it, and
@@ -1122,20 +1151,21 @@ value. There is no registry, plugin or general framework.
     Faster than sound 680. Twice the size costs eight times as much. At 672 the blast and the bubbles can fall
     below 50 frames a second at 5120 pixels wide in low power mode; a finer boom looks the same but for
     thinner lines.
-  - Scene `grid-gas-blast-wave` (Blast wave): open country at dusk with a brick wall and a house. The button
-    Set it off sets off the first charge, or the Hand, which sets one off where it clicks and drags the wall
-    and the house. `fields/field-blast.wgsl` draws the air as the eye would see it: the density's slope bends
-    and shades the landscape behind, dense air is misty and hot gas glows by its temperature, from white
-    through red to smoke. The front and its echo from the ground join into a Mach stem, which is named beside
-    its middle while it stands clear and in sight (`runtime/mach-stem.ts`). A chart follows the pressure at
-    the house (`runtime/push-gauge.ts`). The Schlieren and Mach buttons draw those outputs. Pressure is a
-    picture of its own (`air_push` in `fields/field-air.wgsl`), as in every scene that this file draws: orange
-    pushes, blue pulls and air at rest is dark, on one scale for the charge and for weak fronts far away. Each
-    charge is heard at the microphone, which starts at the house, when its front gets there
-    (`runtime/blast-charges.ts`, which foretells the time from a fit to the running scene, since a sound takes
-    a second to work out; its front alone comes in a quarter of that). `model/blast-sound.ts` makes it and
-    `model/surroundings.ts` what trees and hills throw back. At the house the wall delays it but does not dull
-    it ([microphone](#microphone)).
+  - Scene `grid-gas-blast-wave` (Blast wave): open country by day with a stone wall and a farmhouse (a world
+    unit is 55 m). The button Set it off sets off the first charge, or the Hand, which sets one off where it
+    clicks and drags the wall and the house. `fields/field-blast.wgsl` draws the air as the eye would see it:
+    the density's slope bends and shades the landscape behind, dense air is misty and hot gas glows by its
+    temperature, from white through red to smoke. The front and its echo from the ground join into a Mach
+    stem, which is named beside its middle while it stands clear and in sight (`runtime/mach-stem.ts`). The
+    strongest pressure at the house stands in the corner and a click charts how it went
+    (`runtime/push-gauge.ts`). The Schlieren and Mach buttons draw those outputs. Pressure is a picture of its
+    own (`air_push` in `fields/field-air.wgsl`), as in every scene that this file draws: orange pushes, blue
+    pulls and air at rest is dark, on one scale for the charge and for weak fronts far away. Each charge is
+    heard at the microphone, which starts at the house, when its front gets there (`runtime/blast-charges.ts`,
+    which foretells the time from a fit to the running scene, since a sound takes a second to work out; its
+    front alone comes in a quarter of that). `model/blast-sound.ts` makes it and `model/surroundings.ts` what
+    trees and hills throw back. At the house the wall delays it but does not dull it
+    ([microphone](#microphone)).
   - Scene `grid-gas-district` (City from above, `model/district-scene.ts`): an invented district of twelve
     houses with a narrow street, a square and a town hall. Nothing goes off by itself: Set it off or a click
     does it, and a click first sets off only its own charge. The button starts the town over; the damage of
@@ -1192,8 +1222,8 @@ value. There is no registry, plugin or general framework.
     nothing back, no bang below Mach 1, and the speed at which a shock sets off a helium bubble against Haas
     and Sturtevant's measurement (J. Fluid Mech. 181, 1987; table in Quirk and Karni, NASA CR-194978).
 - <a id="lbm"></a>**Lattice Boltzmann (fx-c2uwn, ruling fx-y00p6).** The row `lbm`
-  (`runtime/grid-solvers/lbm.ts`, `fields/grid-lbm.wgsl`): D2Q9 flow past drawn obstacles, for a wing that
-  stalls and a cylinder that sheds a vortex street where Stable Fluids is too diffusive.
+  (`runtime/grid-solvers/lbm.ts`, `fields/grid-lbm.wgsl`): D2Q9 flow past drawn obstacles, for a wing on a
+  balance and a cylinder that sheds a vortex street where Stable Fluids is too diffusive.
   - Method (Krüger et al., The Lattice Boltzmann Method, Springer 2017): a node holds its nine populations as
     deviations from their weights, so rest (ρ = 1, u = 0) is all zeros, which is what a cleared or resampled
     node is. One slice is one lattice step in one pass: each population is pulled from the node it streams
@@ -1245,24 +1275,69 @@ value. There is no registry, plugin or general framework.
     plane comes back), and `lbmCoefficients` converts the lattice forces to dimensionless coefficients. The
     scalar probe roster and line quantity picker (fx-0qe53) read field outputs. Force integrates momentum
     exchange over the obstacle and belongs to the grid's presentation.
-  - **Wind scenes** (`model/wind-scenes.ts`): a wing, a post that sheds a vortex street, two vehicles on a
-    moving road and a spinning ball. Each is one picture: smoke lines (the Ribbons follow `smoke`, a
-    streakline from a rake out of sight at the left) over the pressure or the vorticity in Berlin colours. The
-    tunnel is 1.96 long, longer than a 16:9 picture is wide, on 512 nodes a unit at lattice speed 0.1, 2150
-    steps a second; the wing's smoke looks the same on 384, so it runs there at 1613 steps a second and twice
-    the frame rate. The post runs at 0.125 and 1720 steps a second, a fifth fewer than at 0.1: that moves its
-    drag by 0.3% and its Strouhal number by 1%. The cars stay at 0.1, as their flow breaks down at 0.125. The
-    ball runs at 0.06 on 384 nodes, because its surface moves up to 2.5 times as fast as the wind and 0.1
-    halts at spin 2. The wing follows a NACA 4412 from shape pieces: a round nose and an intersection of the
-    upper surface's circle with a box whose bottom edge is the flat lower surface, since a union of pieces
-    only adds concave fillets. Its group's middle is the quarter chord, so the group's rotation is the tilt.
-    Wheels are drawn only: in two dimensions they would dam the air under a car.
+  - **Wind scenes** (`model/wind-scenes.ts`): a wing on a balance, two car models on a moving belt, a post
+    that sheds a vortex street and a spinning ball. The first two stand in a drawn test section (below); the
+    post and the ball are smoke lines (the Ribbons follow `smoke`, a streakline from a rake out of sight at
+    the left) over the vorticity or the pressure in Berlin colours. The tunnel is 1.96 long, longer than a
+    16:9 picture is wide, on 512 nodes a unit at lattice speed 0.1, 2150 steps a second; the wing and the ball
+    run on 384. The post runs at 0.125 and 1720 steps a second, a fifth fewer than at 0.1: that moves its drag
+    by 0.3% and its Strouhal number by 1%. The cars stay at 0.1, as their flow breaks down at 0.125. The ball
+    runs at 0.06, because its surface moves up to 2.5 times as fast as the wind and 0.1 halts at spin 2. The
+    wing that can take the post's place is built from shape pieces after a NACA 4412.
+  - **The wing** (`model/naca-wing.ts`, `fields/naca-wing.wgsl`, the `wing_` functions of
+    `fields/grid-lbm.wgsl`): a NACA 0012 that belongs to the grid, by its params Wing chord (0 for none) and
+    Wing tilt. It is no obstacle: the solver works out its skin where it stands in each step, and a motor
+    turns it to the tilt asked for at 60° a second at most, above which the lattice can break down.
+    - The skin: the wall stands at its true place on each link (Bouzidi, Firdaouss and Lallemand, 2001), the
+      air slides along it at 0.8 of its speed (its boundary layer is thinner than a node; at most 0.2 of a
+      node a step), and eddies too small for the grid mix it over 0.41 of the distance to the skin, at most
+      0.075 · chord · (|sin tilt| + 0.1). Air faster than 0.3 of a node a step gets thicker. The 0.8 and the
+      caps are set; 0.075 is fitted to the drag of a plate square to the wind (Fage and Johansen, 1927). Post,
+      ball and cars keep the plain bounce-back skin: they were not tried with this one.
+    - Lift and drag by tilt, worked out by the same model in a program of its own (chord 0.30, 384 nodes, Re
+      10,000, means over 10 s):
+
+      | Tilt | 0     | 2     | 4     | 6     | 8     | 10    | 12    | 14    | 16    | 18    | 20    | 22    | 24    | 26    |
+      | ---- | ----- | ----- | ----- | ----- | ----- | ----- | ----- | ----- | ----- | ----- | ----- | ----- | ----- | ----- |
+      | Lift | −0.02 | 0.21  | 0.43  | 0.65  | 0.82  | 0.99  | 1.14  | 1.20  | 1.26  | 1.34  | 1.30  | 1.24  | 1.35  | 1.39  |
+      | Drag | 0.050 | 0.053 | 0.050 | 0.058 | 0.071 | 0.092 | 0.115 | 0.155 | 0.206 | 0.250 | 0.303 | 0.390 | 0.453 | 0.493 |
+
+    - **Where it is wrong.** Up to 12° the lift is within about 0.05 of the measured one (NACA TN 3361, Re 0.5
+      and 1.8 million). Past the stall a real wing loses a third to a half of its lift, this one only 8% (18°
+      to 22°): in a flat slice of air a swirl stays whole and keeps pulling at the upper side, where in a
+      real, deep flow it breaks up. The drag at small tilt is several times too high. So the scene has no goal
+      that asks for the angle where the lift collapses; the stall shows in the drag, the tufts and the place
+      where the air leaves the skin.
+    - The best lift for its drag is 11.6 at 8° (11.1 at 6°, 10.8 at 10°). That ratio is too low because of the
+      drag, so the goal is the angle.
+    - A quick pull from 8° to 24° at 60° a second lifts it to 2.33 (a mean over half a second, 0.8 s after the
+      turn), then to 1.16 after some 3.3 s, and it settles at 1.35 to 1.41 from about 5.5 s on. The jolt to
+      4.3 while it turns is air pushed aside; the instrument leaves it out.
+  - **The test section** (`model/wind-lab.ts`, `fields/field-wind.wgsl`, `runtime/field-wind.ts`): a room with
+    a centimetre scale, light from the ceiling, smoke rake, pitot tube and frame. It is kept as two pictures,
+    behind and before the smoke, and drawn anew only when something moves.
+    - Drawn only, so the air does not feel them: the strut, the rods and load cells, the rake, the pitot tube,
+      wheels and feet. In two dimensions wheels would dam the air under a car. The belt's seams run with the
+      wind, as the solver's floor does.
+    - Pressures count from the air at the pitot tube, as shares of ½ ρ U². The 27 holes read two nodes outside
+      the skin, since a node nearer may lie in the metal, and the tufts show the air 0.012 above it. "Air
+      leaves the skin" is where the first tuft points back, averaged over a second.
+    - The Pressure view colours the air with a line at each 0.1.
+    - The cars are a plain panel van, 0.36 long, and the Ahmed body with its 25° slant in its true proportions
+      (Ahmed, Ramm and Faltin, SAE 840300, 1984), 0.34 long.
   - **Forces on the bodies** (`runtime/wind-bodies.ts`, `runtime/wind-gauge.ts`): the session sums the force
     plane over the columns between neighbouring bodies about 20 times a scene second and publishes one reading
-    per body with the submitted view: eased drag and lift coefficients on the body's length, their averages
-    around every whole degree of tilt (or tenth of spin) tried so far, and the Strouhal number from the lift's
-    upward crossings of its mean. A drag or a tilt carries the reading on; another shape, size or wind starts
-    it over. Overlapping bodies, document symmetry and a halted grid have none.
+    per body with the submitted view: eased drag and lift coefficients on the body's length, the points
+    measured so far, and the Strouhal number from the lift's upward crossings of its mean.
+    - A point is measured only at a setting that is held: the wing 3 s still, then means over 1 s until two in
+      a row agree within 5% (without that second rule the dip after a quick pull would count), or a mean over
+      10 s where they never do; the ball 3 s and a mean over 4 s; a car 5 s and 10 s. The times of ball and
+      car are set, not worked out. Nothing is measured in the first 7 s after a start. What the balance reads
+      in between is a mark of its own, never part of the curve.
+    - The cars have no curve over their gap: a car's drag is measured behind the other one and alone, and
+      moving either starts the measurement behind anew.
+    - Another shape, size or wind starts all over. Overlapping bodies, document symmetry and a halted grid
+      have no reading.
   - Tests: `source/test/browser/grid-lbm.test.ts`: a channel profile within 1% of the parabola (the relaxation
     time at which bounce-back puts the wall exactly halfway), the Strouhal number of a cylinder at Re 100, a
     cylinder at Re 1000 that stays bounded, a population returning from a wall node and from the slip edge
@@ -1277,11 +1352,10 @@ value. There is no registry, plugin or general framework.
     standing wave holds under 1% of it after three crossings, where a sponge on the density alone keeps 88%.
     The Re 100 street travels: the wake's v at 6.5 diameters repeats that at 5 about 800 steps later. Raising
     the inflow live fivefold keeps the grid running, where the same rise at a fixed rate halts it. The force
-    tests run on 256 nodes a unit. The wing's lift rises with its tilt and levels off at the stall (1.38 at
-    12°, 1.49 at 16° over 20 s) while the drag jumps; a car close behind a van drags less than the van and
-    less than far behind it; the spinning ball's lift matches the published one within a quarter (2.8 against
-    2.4 at spin 1, 5.2 against 5.3 at spin 2). At spin 2.5 it sheds nothing, tested on the scene's own 384
-    nodes because 256 halts there.
+    tests run on 256 nodes a unit. The wing, on its scene's 384 nodes, has the lift and drag of the table
+    above at 8° and 16°; a car close behind a van drags less than the van and less than far behind it; the
+    spinning ball's lift matches the published one within a quarter (2.8 against 2.4 at spin 1, 5.2 against
+    5.3 at spin 2). At spin 2.5 it sheds nothing, tested on the scene's own 384 nodes because 256 halts there.
 - <a id="air-and-heat"></a>**Air and heat.** The row `air` (`runtime/grid-solvers/air.ts`,
   `fields/grid-air.wgsl`) runs the step of `fields/grid-lbm.wgsl` in an open room, which the constant
   `LBM_AIR` switches on, and with it one temperature that moving air and solids share.
@@ -1651,6 +1725,9 @@ value. There is no registry, plugin or general framework.
     the river. What comes within 0.1 s is one sound of at most five knocks. A beam rings with the tones that
     follow from its length, damped within some 25 swings, since longer it sounds like a tin can. Slow motion
     spreads the knocks out and keeps their tone.
+  - Beside the truck's weight the reading gives the road's sag in mm, its lowest point under the line it was
+    built on, as long as nothing is broken. Only drawn: sky, two mountain ranges, spruce woods, the rock of
+    the valley's walls and the truck's body; its wheels and springs are the solver's.
   - Scene (`model/bridge-scenes.ts`): `bridge-trucks`. Tests: `source/test/bridge-solver.test.ts` (forces in a
     triangle truss within 3%; a beam's sag within 5% of the formula; a bridge at rest gains no energy; the
     weakest breaks first; the same end at 30, 60 and 144 frames a second and with uneven frames; joining and
@@ -1896,10 +1973,53 @@ value. There is no registry, plugin or general framework.
     and break against the measured ones; first crack near the rim; pieces fall onto the table) and
     `source/test/browser/wine-grid.test.ts` (still until a tap; breaks at its tone and not beside it; no
     energy from nowhere; water holds; a new glass is whole and silent).
+- <a id="glass-drop"></a>**Prince Rupert's drop.** The row `drop` (`runtime/drop-grid.ts`, solver in
+  `fields/drop.wgsl`, picture in `runtime/field-drop.ts` and `fields/field-drop.wgsl`) drops molten glass into
+  a jar of water, lays it on an anvil and waits for a hammer or pliers. Nothing starts before the first click.
+  - The drop (`model/glass-drop.ts`) is 45 mm long with a head of 10 mm: 5,722 irregular cells about 0.5 mm
+    apart and 36,363 springs, solid all through. They stretch like glass, but always thin by a quarter of the
+    stretch.
+  - **Cooling is worked out:** heat flows from cell to cell and into the water, hard glass shrinks, and glass
+    above 555 °C gives way to what pulls at it. So the skin ends pressed by about 550 N/mm² and the core
+    pulled. Real drops were measured at 400 to 700 (Aben and others, Appl. Phys. Lett. 109, 2016). It runs
+    twice as fast as real, 2,625 beats of 4 ms with one slice of the springs each.
+  - Then the forces come to balance in 90 µs, about 5,300 slices, while the drop is carried to the anvil.
+    After a third of that the thin tail would still tear by itself, so hammer and pliers wait until it is
+    done.
+  - A joint tears on the mean stress of its two cells, not on its own spring, which lies askew. A drop then
+    breaks only where a crack gets into the pulled core. Any nick in the head would do that too, so there is
+    no tool that scratches it, and the blow ends at 10 kN: at 15 kN the quenched head broke in a trial.
+  - **It goes to powder by the energy in it:** joints in the pressed skin, and those whose neighbours tore
+    first, lost their pull before they were through, and more than half of the drop hung together. Now a cell
+    with more energy frozen in than it takes to part it from its neighbours (0.0076 N/mm a face) comes apart
+    whole as a crack passes it. A cut tail then tears over 99.9% of the joints.
+  - Before each blow a whole drop lies again as it did at first. Each blow turns it a little, and hammer and
+    anvil, which are only two forces here, turned it further with the next: after three or four blows that
+    burst it.
+  - A slowly cooled drop has no stress at all. It cracks from about 6 kN, and a snip only cuts it. Once a
+    fifth of its joints have torn it takes no more blows: the third would throw loose cells away far too fast.
+  - **Set, not found:** a crack runs at most 1.9 km/s, as measured in real drops at 1.45 to 1.9 (Chandrasekar
+    and Chaudhri, Phil. Mag. B 70, 1994); without that it ran at 37. The front then comes out at about 1.7.
+    Set as well: the strengths (100 N/mm² at the skin, 1,000 inside, each by chance up to a quarter more or
+    less), the heat that the water takes, and the shrinking of 18 millionths a kelvin, which goes with the
+    beat of 4 ms: finer beats press the skin by up to 655.
+  - Once all is torn, each cell flies on its own, slowed by the air like a crumb of 0.2 mm and thrown back by
+    the anvil. That time gets faster and faster, up to 25 times slower than real. Crumbs do not touch each
+    other.
+  - **Only drawn:** the workshop, the tools, steam and bubbles, the way to the anvil, four chips for each
+    crumb, and in the running front the fine cracks, the ragged edge and its light. Where the front is comes
+    from the solver. Light bends in the drop and in the round jar; after its first way through the drop it is
+    only a soft glow.
+  - Forces takes the colours once round for 600 N/mm² over 1 mm, about a third as often as real glass, or the
+    lines would be too fine to see. Push and pull cuts the drop lengthwise.
+  - It is heard as the pane is (`model/glass-sound.ts`), by four strips along the drop.
+  - Scene (`model/drop-scene.ts`): `glass-drop`. Tests: `source/test/glass-drop.test.ts` (stress of the skin,
+    nothing by itself, speed of the front, a slowly cooled drop) and `source/test/browser/drop-grid.test.ts`
+    (the same on the graphics chip, and the hammer).
 - <a id="force-lab"></a>**Force lab.** The row `plastic` (`runtime/plastic-grid.ts`, solver in
   `runtime/plastic-solve.ts` and `fields/plastic-solve.wgsl`, hand in `fields/plastic-grid.wgsl`, picture in
-  `runtime/field-plastic.ts` and `fields/field-plastic.wgsl`) loads a flat shape of clear plastic by hand: a
-  hook, two gears, a wrench, a plate with a hole, one with a crack, and a disc between two plates.
+  `runtime/field-plastic.ts` and `fields/field-plastic.wgsl`) loads a flat shape of clear plastic: a hook, two
+  gears, a wrench, a plate with a hole, one with a crack, and a disc between two plates.
   - The shape (`model/plastic.ts`) is a set of distances to its edges. From them come how much of each of 1024
     x 768 square cells is filled and the outline that is drawn, so the edge stays sharp however near one
     looks. Steel parts are 100 times as stiff as the plastic, far less than in truth.
@@ -1947,14 +2067,33 @@ value. There is no registry, plugin or general framework.
     crack does, up to where the hand is. A crack that needs more than the hand gives waits.
   - At the hand's limit a crack that has begun runs straight on. That rule is only there so that something
     parts at all: the wrench, and the last bridge of the cracked plate, on which the piece swings.
+  - On the hook hang brass discs of 50 g (`model/plastic-load.ts`), six in all. Their pull is worked out: a
+    pendulum of 5 cm that a new disc sets swinging. It is the force itself that goes to the solver (mode 4 in
+    `fields/plastic-grid.wgsl`), not a way as the hand's is, so nothing gives when a crack opens: at 4 mm the
+    hook bears about 135 g, and with 150 g the load at the tip goes from 1.2 to 15 times what tears while the
+    crack runs through. No rule carries it on; one says that no second crack opens before the first is
+    through, for a real one is far too fast for that, and four at once ran into each other. Stress and tips
+    count the whole weight, but the bend is drawn only to 1.6 times the hand's limit; past that the sum of two
+    pulls would blow the hook up.
+  - There is one held spot, so a hand that takes the hook sets the weights down, and they hang there again
+    when it lets go. A new load, thickness or stiffness after it tore is a new hook.
+  - The torn half and the weights fall as stiff bodies onto the bench, bounce and tip over (free fall, blows
+    at the corners of their outline). They pass through each other. Set: how gently a disc is hung on (0.35
+    s), its first swing (4 degrees), a last trace of swing, what comes back of a blow (0.3) and the friction.
+  - The workshop (`fields/field-plastic-room.wgsl`) is a picture: a light table with its filters on a bench at
+    sunset, a rule in millimetres with its centimetres numbered. What stands still is drawn once a view and
+    kept. Drawn, not worked out: the crank of the gears, the screw that pulls the plates and presses the disc
+    and the nut that turns with it (they follow the hand), the discs that hop after a blow (higher after a
+    harder one), dust and the light in the plastic's edge. "Only colours" shows the stripes without all this.
   - The upper grip of the plate with the hole runs on rails, so both sides tear alike. The cracked plate's is
     free, so its crack curves. The gears stay just below the strength up to the hand's limit and the disc is
-    only pressed: neither tears, and their hints promise nothing. "Can tear" off, in the object's settings,
-    lets one study loads up to the hand's limit; "Keep holding" keeps the hand's place, so a crack can run on
-    without it.
-  - Drawn, not found: the swing back when the hand lets go (the real one takes some hundredths of a second),
-    how fast a crack runs, and how a torn piece catches up with the hand and falls. An upper half falls back
-    onto the lower one and can be picked up again; other pieces leave the picture.
+    only pressed: neither tears, and their hints promise nothing. "Can tear", "Keep holding" and "One colour
+    of light" are in the object's settings. "Can tear" off lets one study loads up to the hand's limit; "Keep
+    holding" keeps the hand's place, so a crack can run on without it.
+  - Drawn, not found: the swing back when the hand lets go or the hook tears (the real one takes some
+    hundredths of a second), how fast a crack runs, and how a torn piece catches up with the hand and falls.
+    Under the hand an upper half falls back onto the lower one and can be picked up again; other pieces fall
+    on the bench, where a new hold clears them away.
   - It is no second sand box: the sand shows which grains carry a pile, this shows where one piece would
     break.
   - The shapes are 24 cm wide.
@@ -1962,8 +2101,122 @@ value. There is no registry, plugin or general framework.
     times the pull beside a hole a tenth as wide as its plate within 2%; even stripes in a bent bar within
     0.4%; a squeezed disc within 2%), `source/test/browser/plastic-grid.test.ts` (the spot follows the hand,
     its limit, the swing back, both flanks of the gears, the disc's middle by its force, the tip load against
-    the same sum in TypeScript, nothing torn at the opening pull, a hook torn in two and whole again),
-    `source/test/plastic-crack.test.ts` (tip load, turns, new cracks) and `source/test/plastic.test.ts`.
+    the same sum in TypeScript, nothing torn at the opening pull, a hook torn in two and whole again, 100 g
+    that hang and 150 g that tear it through, the picture in its workshop and alone),
+    `source/test/plastic-crack.test.ts` (tip load, turns, new cracks, a pull that does not give way),
+    `source/test/plastic-load.test.ts` (the weights' pull, the fall) and `source/test/plastic.test.ts`.
+- <a id="motor-lamps"></a>**Motor and generator.** The row `motor` (`runtime/motor-grid.ts`, picture in
+  `runtime/field-motor.ts` and `fields/field-motor.wgsl`) is an electric machine cut across: a round magnet
+  between three iron teeth with a coil each. Turned by hand it lights the lamps of a street; on a battery it
+  turns a fan.
+  - It is a machine that was built and measured: J. Ma and Z. Q. Zhu, "Mitigation of Unbalanced Magnetic Force
+    in a PM Machine with Asymmetric Winding by Inserting Auxiliary Slots", Table I, with the teeth read off
+    their Fig. 1. The steel is Cogent's M400-50A by its data sheet.
+  - `model/magnetic-sheet.ts` solves such a section on the processor: the magnet by formula and what iron and
+    coils add on a grid, as on the magnet table, but with coils that carry current and iron that fills up.
+    Rounds of Newton's method take 0.7 of a step each; whole steps swung between two fields for ever at the
+    knee of the steel's curve.
+  - Nothing in the scene changes iron or windings, so the field is not solved while it runs. Any angle and any
+    currents are a sum of six fields (`machineFields`): one and three times round with the magnet, and two of
+    the coils. They were solved on 512 x 512 cells, and `source/model/motor-fields.bin` holds them on nodes
+    twice as far apart (334 kB). `node tooling/motor-fields.mjs` makes that file again; a unit test fails when
+    the machine no longer fits it. The sum is 0.7 % off a field solved for the moment (root mean square, of
+    the largest A) without current and up to 4 % at 200 ampere-turns, where the iron fills up more than the
+    sum knows. The scene stays below 230.
+  - A field solved live was tried on the processor (2026-12-27) and does not fit into 3 ms a frame. Each frame
+    went on from the last two, at 1.2 turns a second and 60 frames. Errors as above, on 256 cells with 150
+    ampere-turns; the milliseconds are an estimate, `poisson-solve.wgsl`'s passes at the 0.013 ms that one
+    costs in the water scene. 3 ms buys one round of three steps, less than the first row:
+
+    | Rounds x steps | Passes | Estimate | Error     |
+    | -------------- | ------ | -------- | --------- |
+    | 1 x 4          | 304    | 4.0 ms   | 8 to 11 % |
+    | 1 x 8          | 592    | 7.7 ms   | 9 %       |
+    | 2 x 8          | 1,184  | 15 ms    | 3.5 %     |
+    | 1 x 16         | 1,168  | 15 ms    | 1.1 %     |
+
+    Solving the six fields on the chip when the scene opens takes eight solves of 20 rounds and 24 steps, by
+    the same estimate about 4 s of its time at every start instead of the file. Torque never comes from a grid
+    while the scene runs: it is wrong by up to 7 mN·m by where the edges fall on it, more than the teeth pull.
+    `poisson-solve.wgsl` was not touched.
+
+  - `model/motor.ts` turns the magnet and moves the three currents by six numbers: flux, resistance,
+    inductance, inertia, friction and the teeth's pull. A step takes the middle of everything, so what the
+    hand and the battery put in comes out as light, moved air, heat and motion to 1 in 10,000. Flux and
+    inductance come from the solved field. Against the paper's calculated values the flux is 2 to 4 % high and
+    the torque at 10 A 4 % high; the teeth's pull came out at half of theirs to a tenth more, by how the grid
+    lies, so theirs is used. With the numbers of a maxon EC-max 30 (272766) it runs at the data sheet's speeds
+    within 1 %.
+  - Set, not found: 100 turns a coil, lamps of 12 ohms, the battery's 3.4 ohms, a small flywheel, friction,
+    how soft and how strong the hand is (0.12 N·m a radian; it slips beyond a quarter turn, at 0.13 N·m,
+    enough to stop the machine on its fullest battery), and how bright a lamp looks for its watts
+    (`lampGlow`), so that a slow first turn already lights them. A lamp's thread keeps its heat for 25 ms,
+    half a second of the picture, and its ohms do not change with it: turned slowly the houses flicker, let go
+    they fade. The fan takes 3 W at 1000 turns a minute and more with the square of the speed, as one 28 cm
+    across would. The battery reaches each coil as a sine in step with the magnet, which is what fast
+    switching makes on average.
+  - Shown 20 times slower than it runs, and the card and the readout say so. The watts and turns a minute are
+    those of the real machine.
+  - Picture: every edge is worked out for each pixel, and A is a smooth curve through the nodes, so field
+    lines have no steps at 5120 pixels. A drawn wire stands for five turns. Crosses and dots and the marks
+    along the leads show which way the current goes; the marks keep its pace, slowed. The amber arc in the gap
+    round the magnet runs from where the hand took hold to where it is now: that is the drag.
+  - Setting: a workbench at a window, and a street in the snow. Calculated is how brightly each house is lit:
+    houses hang on the three coils by turns, up to four on each, and all of one coil are equally bright. The
+    fan turns with the magnet. Drawn only: the snow, clouds and hills, the light on snow, walls and bench, the
+    bench and what lies on it, the edges of the sheets, the paper in the slots, the way of the leads, the
+    belt, and the fan, which is smaller than its watts say. Flat, so the ends of the coils and the field
+    beyond the section are left out.
+  - Goal on the card: twelve houses lit for ten seconds. A steady hand does it from half a turn to one turn a
+    second; slower they flicker, and at 1.3 turns the magnet slips out of the hand. Nothing counts it.
+  - Left out for now: coils on the magnet table and the magnetic brake. The field of a straight wire or a flat
+    coil has a formula, so they would need no grid, but iron next to them would need the currents in
+    `poisson-solve.wgsl`.
+  - Scene (`model/motor-scene.ts`): `motor-lamps`. Tests: `source/test/motor.test.ts` (wire and steel ring by
+    formula, the paper's flux and torque, the maxon speeds, the energy that goes in and out),
+    `source/test/motor-grid.test.ts` (the hand, the lamps on a slow turn, all twelve houses, the drag, the
+    battery) and `source/test/browser/motor-view.test.ts` (the picture).
+- <a id="stirling-engine"></a>**Stirling engine.** The row `stirling` (`runtime/stirling-grid.ts`, picture in
+  `runtime/field-stirling.ts` and `fields/field-stirling.wgsl`) is a beta engine cut along its axis, with air
+  at the pressure of the room: displacer and piston in one cylinder of 60 mm, a wire mesh round the displacer
+  as regenerator, cranks a quarter turn apart, a wheel of 22 cm and an eddy brake.
+  - `model/stirling.ts` works out the air in twelve cells from the hot to the cold space, all at one pressure,
+    each with its mass and warmth: the adiabatic nodal model of I. Urieli and D. M. Berchowitz, "Stirling
+    Cycle Engine Analysis" (1984), here with walls that give heat at a finite rate, walls and mesh that store
+    it, and a free crank, 20,000 steps a second on the processor. Nothing tells it which way to turn or
+    whether to run. On ice it runs the other way round, turned by hand it carries heat, and a hot engine that
+    nobody pushes rolls outward at most and stops.
+  - Losses: heat that hot and cold space pass on too slowly (K. P. Lee 1983, confirmed by A. A. Kornhauser and
+    others, NASA CR-197120, 1994); heat that the displacer carries along its 0.3 mm slit as it moves (W. R.
+    Martini, "Stirling Engine Design Manual", NASA CR-168088, 1983, equation 5-52); air past the piston
+    (laminar flow through a slit of 0.02 mm); and dry friction of the piston by its weight and its slanting
+    rod. The piston is ground to fit and has no rings, like those of the two engines below: a ring would stop
+    the engine on ice.
+  - While the wheel all but stands, the leak is as hurried as the walls (60 times). Without that the air
+    heated so fast built up a pressure that threw the wheel round from close to its inner dead centre. With
+    walls that warm at their true pace it only creeps outward there.
+  - Checks: energy in and out agree within 1 %. Turned slowly it has the pressure of Schmidt's isothermal
+    formula within 3 %.
+  - Against engines that were built: at 28 mm stroke and 30 % brake, as the flame starts, it settles at 18 W
+    and 470 turns a minute; at 32 mm and half the brake at 17 W and 360 with its end at 580 °C, and turns 26 %
+    of the heat into work on the piston where Carnot allows 60 %. For its swept volume, turns, pressure and
+    warmth that is 1.3 to 1.5 times what a beta engine of 86 mm bore gave on air at the pressure of the room
+    (43.18 W at 408 turns a minute and 450 °C; Çınar, Aksoy and Okur, J. Fac. Eng. Arch. Gazi Univ. 28, 795,
+    2013; its stroke is taken as twice its crank), and about 5 times what an earlier one of 192 cm³ gave (5.98
+    W at 208 turns a minute and 1000 °C; Çınar and others, "Beta-type Stirling engine operating at atmospheric
+    pressure", Applied Energy 81, 2005). Neither has a wire mesh. Left out are the air that goes through the
+    displacer's slit past the mesh (about 3 % of the stream) and mixing in the spaces.
+  - Set, not found: all sizes, how well the mesh passes on heat, the slits, friction, flame (450 W into a cold
+    end), salted ice at -18 °C, and the hand. Cap, fins and mesh hold 60 times less heat than real metal, so
+    that they warm in seconds; the card says so, as that it is shown 4 times slower than it runs.
+  - The dots are the air: each stands for the same share of it and lies where the model has that share, in the
+    colour of its cell. Drawn only: how they swirl within a space, the look of the flame, ice and garden, the
+    frost (it grows while the end is below 0 °C) and the glow, which starts earlier than to the eye.
+  - The nodes publish the warmth of the air, so that the probes read it. The sound is the flame's roar and the
+    air in the mesh, from beds that other scenes have.
+  - Goals on the card: frost by hand, the most power by brake and stroke, and running on ice, which it does
+    only with a short stroke. Nothing counts them.
+  - Scene (`model/stirling-scene.ts`): `stirling-engine`. Tests: `source/test/stirling.test.ts`.
 - <a id="fridge-cycle"></a>**How a heat pump works.** The row `heat-pump` (`runtime/heat-pump-grid.ts`,
   picture in `runtime/field-heat-pump.ts` and `fields/field-heat-pump.wgsl`) runs a heat pump cut open:
   propane boils in the outside air's heat, a compressor squeezes it, it turns liquid as it heats water or a
@@ -2200,6 +2453,65 @@ value. There is no registry, plugin or general framework.
     `source/test/heat-pump-scene.test.ts` (the balance, the tank with a stirred stand-in for its water, the
     pump's search and its limits, the curves, each mistake and its label, the card's settings and Undo, the
     switch to cooling, injection's gain, the simple machine's balance, the drop's way round).
+- <a id="steam-train"></a>**Steam locomotive.** The row `steam` (`runtime/steam-grid.ts`, solver in
+  `fields/steam-gas.wgsl`; picture in `runtime/field-steam.ts` and `fields/field-steam.wgsl`, instruments in
+  `app/steam-instrument.tsx`, both placed by `model/steam-view.ts`) runs a tank engine with three carriages
+  over a hill, in real time. The same runs on the processor in `model/locomotive.ts`, which the tests compare
+  with.
+  - Engine: sizes of the Hungarian class 375.5 (cylinders 41 by 60 cm, driving wheels 1.18 m, 52.8 t with 30.8
+    on the driven wheels), the connecting rod to the rear driven axle. The real two-cylinder 375.5 had a
+    superheater and piston valves; this one has neither, but slide valves and saturated steam.
+  - Steam: both cylinders in full, 90 by 25 cells each with chest and ports, an ideal gas with γ = 1.135 moved
+    by waves (MUSCL-Hancock, HLLC; `model/engine-gas.ts`). Piston and valve are walls that move through the
+    cells. Steam turns to water on colder metal and back (Callendar and Nicolson 1897;
+    `model/steam-engine.ts`), and slips under the moving valve. Dixwell's measured engine checks one such
+    cylinder.
+  - Wheels: Walschaerts' gear with its real joints; two cranks a quarter turn apart; grip that falls as the
+    wheels slip (Polach 2005), on dew or sand.
+  - Boiler and fire (`model/loco-boiler.ts`): puffs through the blast pipe draw air through the coal (Zeuner
+    1863), the fire boils the water, and the water stays level while the engine tilts. Dry, the firebox's lead
+    plug melts.
+  - Crew (`model/loco-crew.ts`): rules as a person would follow them. Each control is the crew's or the
+    player's by itself.
+  - Set, not worked out: the stores are far smaller than a real engine's (500 to 720 kg of water, 28 kg of
+    coal alight at the start), so that a hill of a few hundred metres empties them; how fast coal burns and
+    water boils is not changed. Also the crew's rules, how far dew lowers the grip, and what `loco-boiler.ts`
+    and `locomotive.ts` call set.
+  - What is off: sound in this steam runs at 60 m/s, eight times too slow. The engine therefore pulls a
+    seventh to a fifth less at 13 km/h than with sound two to three times faster, on about the same steam for
+    its work (worked out with a shorter connecting rod).
+  - Time: 55 µs a step, each one pass. Most groups of it take some columns of a cylinder; one more turns the
+    crank with the push of the step before, and every eighth time does what changes slowly. The cost has not
+    been measured.
+  - Published: one block, `steamNames` in `model/steam-scene.ts`, with the indicator diagram behind it, for
+    picture and gauges.
+  - Picture: the engine in true proportions, cut open. What stands still is drawn once into a texture in the
+    engine's own frame, with holes where the insides show, and again only for another size or view (in Heat
+    also as water or fire change by some degrees). Insides, handles and all that rolls are drawn each time, in
+    boxes of their own; the steam in the air at a fraction of the size.
+  - Place (`fields/field-steam-land.wgsl`): a valley early in the morning, the low sun beyond the hills ahead,
+    which lights the edges and rims that look towards it. Sky, hills, wooded slopes with a village, and hedges
+    are drawn once into four rings and slide by their distance; the fields, the telegraph line and the bank
+    with its ditch are drawn each time. All of it is only drawn, but it goes by as the train does, and sinks
+    as it climbs.
+  - Computed in it: pressures in both views, cell by cell in the near cylinder; piston, valve, crosshead, rod
+    and wheels; water level; fire and coal; the gas along the tubes (the boiler's own exchange, over their
+    length); metal of the cylinder; puffs out of the chimney, each let go where the engine was. Only drawn:
+    the shapes of flames, bubbles, smoke and jets, coal, sand, landscape, and the link between lever and
+    valve, which follows both ends but not its true curve. The bunker's water does not go down, and the walls
+    around fire and smoke take a share of the gas's temperature.
+  - Instruments, on panels over the bank (the diagram once the wheels turn): forces along the rail to one
+    scale with the most the rail bears; the indicator diagram as it is drawn, in its place the grip curve
+    while the wheels slip; in a window from about 2000 pixels on the near cylinder enlarged. Pull is a mean
+    over 2 s, while slipping that of the moment. Views: Pressure and Heat.
+  - Controls: Auto, You drive (steam, lever, brake; so it opens) or All by hand; All controls lays out each
+    one with Auto and Hand. The handles on the engine can be clicked too: a click takes that control over.
+  - Sound: the hiss of the chimney by what leaves it, and the whistle, three tones as strong as the boiler's
+    pressure makes them (their pitches are chosen).
+  - Whistle: it takes steam from the boiler while its cord is held, by Napier's rule for a slit of 1.5 cm²
+    (set), a quarter of a kilogram a second at 12 bar. The crew calls once before it sets off.
+  - Tests: `source/test/steam-engine.test.ts`, `source/test/locomotive.test.ts`,
+    `source/test/steam-view.test.ts`, `source/test/browser/steam-grid.test.ts`.
 - <a id="save-the-tower"></a>**Save the tower.** The row `towers` (`runtime/towers-grid.ts`, picture in
   `runtime/field-towers.ts` and `fields/field-towers.wgsl`) shakes three equal towers: a plain one, one on
   soft bearings, one with a heavy weight hung at its top. Nothing moves until Shake, Blow or a hand starts it,
@@ -2269,6 +2581,62 @@ value. There is no registry, plugin or general framework.
     bearings in fast and slow shaking; the worst wind; who stands and who falls as it opens and badly set;
     what brings all of it down; what Forces shows) and `source/test/browser/save-the-tower.test.ts` (it waits,
     falls, and swings from a hand).
+- <a id="load-the-ship"></a>**Load the ship.** The row `ship` (`runtime/ship-grid.ts`, `fields/ship.wgsl`,
+  picture in `runtime/field-ship.ts` and `fields/field-ship.wgsl`) floats a coaster of 24 m, cut open
+  lengthwise, beside a quay with a crane and crates. Water, ship, crates and rope push each other. It has an
+  adapter and a shader of its own, as only the pressure solve (`poisson-solve.wgsl`) could be shared with the
+  splash.
+  - The method is `model/floating.ts`, which the chip follows slice by slice (1/120 s). Water is particles on
+    a grid (Zhu and Bridson 2005; Jiang et al. 2015 for how they turn). The pressure is solved together with
+    the speeds of the bodies (Batty, Bertails and Bridson 2007), three turns a slice from the last answer.
+    Slices are 1/160 to 1/109 s long: a short frame leaves its time to the next, since far shorter or very
+    uneven slices throw the ship about; so faster screens than 60 a second see each state more than once.
+    Bodies are made of boxes; their touches are impulses in turn (Catto's Box2D Lite, 2006), and bodies that
+    press on each other count as one in the solve.
+  - Scale: one of the solver's lengths is 5 m, so one of its seconds is √5 real ones (Froude), and cells are 7
+    cm. A ship is taken as 5 m wide for the weights in tonnes. She is a slice: water neither flows round her
+    nor can she roll over sideways; she pitches, floods and sinks.
+  - Set, not worked out: her weight (125 t), its middle and how hard she is to turn, since her plates are
+    three cells thick to keep the water out; the crates' weights, 10 and 25 t, of which only the light ones
+    float. The hull, its hole and its bulkheads (`shipHull`, `hullWalls`) are one list of plates that the
+    solver, the picture and the readout share.
+  - Air that the water shuts in is a light liquid of a hundredth of its weight. It holds a volume, not a
+    pressure that grows as it is squeezed. It is found by searching down from the sky.
+  - The crane's trolley follows the hand at a pace of its own (`stepCrane`), and its rope is one more impulse
+    among the touches: it only pulls, at most six times the crate's weight, and holds the middle of the lid,
+    so crates swing and tilt. A little air drag on the hanging crate is chosen.
+  - The storm is a push on the water at the tank's right end, outside the picture, every 3.9 s; when it is
+    calm the same strip swallows waves. A load counts as held after 45 s of storm in which her trim, as the
+    mean over one swell, never passes 2° (set); loading more starts the time anew. 100 t laid level hold: the
+    mean stays within 1.5° (six runs), single swings reach 6°, and the sea stands on the foredeck in a third
+    to half of the time. The same at the bow lie 3 to 5° down and fail at once. The record is kept in the
+    browser. In calm water, a hole in the hull puts one end of the hold under after some 20 s with 100 t and
+    25 s empty; closed bulkheads keep her afloat with it.
+  - Forces: weight and its middle add up the ship and the crates in her hold, but for one on the hook.
+    Buoyancy is what the solver did to them (`felt`): the water's impulse on each in a slice, and its moment,
+    give its size and the line it acts on, as means over a second. How deep its arrow starts is an estimate:
+    half the depth that such a weight needs. In still water it settles on the weight (225.4 of 225 t after 40
+    s); before that she still heaves and it swings by a few tonnes about it. Draught is counted from the sea's
+    height before her bow, and the water in the hold is a sum over its cells (`ship_gauge`). The second view
+    shows the solver's pressure, with a line at every 10 kPa and, on the plates, arrows as long as it is great
+    there.
+  - The picture closes gaps in the water that are too small for a surface of their own and leaves foam there
+    (`ship_fill`). Drawn only: sky, the harbour across the water (hills, town, sheds, cranes, moored coasters,
+    about 8 times as far off as the ship; painted once a view), wheelhouse details, funnel and mast, tide
+    staff, silt and rain. What does not move is painted once a view into a texture of its own (59 MB at 5120 ×
+    2880), and sky, water's colour and spray on at most 1280 pixels across, since they have no edges.
+  - Known flaws: what lies on the sea bed rises only after a second or two, since little water gets under it
+    (it lies a cell above the tank's floor for that reason, and touching bodies keep a joint of 5%). A line to
+    the quay, a weak spring with damping (set), keeps the ship from drifting off; it never tears, and its
+    slack is only drawn.
+  - Checked in the model: a block's draught within 0.15 cells of Archimedes; a rolling box beats in 0.95 s,
+    0.93 s in the tank of Jung, Chang and Jo (2006), but calms down at half the measured rate; water comes
+    through a slot at 0.60 to 0.62 of Torricelli's speed times its width (theory 0.611); a crate on its rope
+    swings with the beat of its length within 7%.
+  - Scene (`model/ship-scene.ts`, sizes in `model/ship.ts`): `load-the-ship`. Tests:
+    `source/test/floating.test.ts` (the model), `source/test/ship.test.ts` (plates and outline, load, forces,
+    states, crane) and `source/test/browser/ship-grid.test.ts` (draught, roll, tipping and a hole on the chip
+    against the model; a crate carried aboard by the crane; going down).
 - <a id="tree-storm"></a>**Tree in a storm.** The row `tree` (`runtime/tree-grid.ts`, picture in
   `runtime/field-tree.ts` and `fields/field-tree.wgsl`) holds a beech in the wind until a branch, the trunk or
   the roots give way. It stands in a light breeze until Start storm or a hand; the next Start storm after a
@@ -2340,38 +2708,128 @@ value. There is no registry, plugin or general framework.
     scene).
 - <a id="tornado"></a>**Tornado.** The row `tornado` computes a storm's air in three dimensions on the GPU
   (`runtime/tornado-air.ts`, rules in `fields/tornado-air.wgsl` and `fields/tornado-look.wgsl`) and
-  `runtime/field-tornado.ts` draws it over a plain with a road, a fence, trees and an empty barn. The air
-  rests until Let warm air rise or a hand; a second press starts over with a whole barn.
+  `runtime/field-tornado.ts` draws it over one invented plain, always the same: a wood of some 700 trees, a
+  hamlet of seven houses with a brick church, an orchard, hedgerows, a farm, a river with a bridge, a power
+  line, two wind turbines, an irrigation machine, cars and lorries, and nobody in it. The air rests until Let
+  warm air rise or a hand; a second press starts over with all of it whole.
   - The box is 2 × 2 × 1 km in cells of 21 m. Each step of 1/75 (0.17 s) carries the wind along itself
     (MacCormack), adds the forces and takes one multigrid cycle for the pressure. A scene second is 60 steps,
     ten seconds of the storm.
-  - Set, not worked out: the updraft in the middle, the turning of the air around it, that this turning is
-    held up outside 650 m, the height of the cloud's base (480 m) and the gusts. Worked out: how the turning
-    is drawn together and speeds up, the pressure, the funnel, and how all of it answers the hand.
-  - Cloud stands where rising and low pressure cool the air below its dew point, one rule for the cloud's base
-    and the funnel. As it opens, the funnel reaches the ground after about 5 s with 75 to 85 m/s and some 60
-    hPa in its middle. In more turning air it is wider, and in the most a broad wedge.
+  - Set, not worked out: the updraft in the middle, the circulation of the air around it (the way round times
+    the wind along it, in m²/s), that this circulation is held up outside 650 m, the height of the cloud's
+    base and the gusts. Worked out: how the turning is drawn together and speeds up, the pressure, the funnel,
+    and how all of it answers the hand.
+  - Cloud stands where rising and low pressure cool the air below its dew point, one rule (`cloudy` in
+    `model/tornado.ts`) for the cloud's base, the funnel, the light and the reading. The base is at 480 m, and
+    80 m lower within some 250 m of the middle, for the damper air there. That it is damper is set.
+  - With 20,000 and 30,000 m²/s the funnel stays aloft, from 45,000 on it reached the ground within 9 s. The
+    scene opens with 50,000: down after 5 to 6 s, then 70 to 95 m/s and 50 to 80 hPa. Several whirls round one
+    middle did not show clearly up to 150,000, so the scene does not claim them.
+  - The ground holds the wind over the land in the lowest cells by the law of the wall, from its roughness
+    length (`groundDrag`). A map of it with cells of 50 m follows from what stands on the land
+    (`landRoughness`): half its height times the share of the ground its outline covers (Lettau, 1969), over
+    0.03 m for fields. The air knows one roughness at a time, everywhere in its box: the mean under the storm
+    by nearness to the funnel, within some 200 m (`roughnessUnder`). So the storm feels the wood as it comes
+    over it (about 0.8 m), but no wind slows down behind a single house or tree line. Computed with cells of
+    21 and of 16 m at 63,000 m²/s, over 1.5 m everywhere: the funnel comes down 2 to 3 s later, air in the
+    core rises where over a field it sinks, and the strongest wind stands 40 to 50 m up instead of in the
+    lowest cell. Whether the storm is weaker is not clear: the strongest wind was about the same, and which
+    pressure was lower changed with time.
   - How strong it gets depends on the step and the cells. The layer of air at the ground, a few metres thick
     in truth, is thinner than a cell, so the wind there is not to be trusted. It is no forecast.
-  - The box moves with the storm. A drag moves both over the land, at most at 22 m/s and no nearer than just
-    behind the barn, which would vanish in it, and in the box the ground slides the other way. Computed the
-    other way round, the updraft ran away from its whirlwind.
-  - Cold air sinks by its weight and spreads at the ground. A wood, 900 m across, holds the wind in the lowest
-    cells. Under the funnel, either makes it draw up.
+  - The box moves with the storm. A drag moves both over the land, at most at 22 m/s and as near as the farm,
+    and in the box the ground slides the other way. Computed the other way round, the updraft ran away from
+    its whirlwind.
+  - A click lets air down that is 10 °C colder. It sinks by its weight and spreads at the ground, and under
+    the funnel it makes it draw up. The computed cold air is drawn as low mist with dust at its edge; how
+    thick both are is chosen.
+  - **Show** on the card cuts the storm upright through its axis, square to the view: the computed wind (0 to
+    100 m/s) or fall of pressure (0 to 100 hPa) with a line every 20, arrows for the air's way in the cut, the
+    edge of the cloud in white and of the cold air in blue. The axis is the middle of the lowest pressure 135
+    m up. The notes give the radius of the strongest mean wind round it there, and how fast the core rises or
+    sinks 52 m up (`stormCore`), read back from the GPU while the cut shows.
   - The ground wind lifts dust from 36 m/s on, and turbulence mixes it. Around the farm the soil is set to
-    hold, or dust would hide the barn. Sheets of the roof, boards, rails, bales and straw come loose when the
-    wind passes what holds each (all chosen) and then fly with the computed wind by their own weight and drag;
-    they do not push back. The crop lies flat and trees lose their leaves where the strongest wind has been.
-  - Drawn only: the ragged edges of cloud and dust, which are noise that the computed wind carries along and
-    winds up, the clouds outside the box, the rain, and how trees bend with the wind near them.
-  - The cloud is followed at 960 pixels across and scaled up smoothly (`followed`). Cloud and land are drawn
-    again when the storm takes a step (60 a scene second), the view changes or, at rest, the scene's clock
-    moves on; other frames only lay them over each other again.
-  - The panel shows the strongest wind up to 700 m once warm air rises, read back from the GPU, and the wind
-    is heard by it.
-  - Scene (`model/tornado-scene.ts`): `tornado`. Tests: `source/test/tornado.test.ts` (eye, pointer and land)
-    and `source/test/browser/tornado-grid.test.ts` (the funnel comes down, wrecks the barn, and draws up in
-    cold air).
+    hold, or dust would hide the barn.
+  - What is loose moves by the computed wind: sheets of the roof, boards, rails and posts of the fence, bales,
+    straw and twigs come off once the wind where they stand passes what holds each (`HOLDS`), and then fly by
+    their own weight and drag, with random kicks for eddies smaller than a cell. A frame of the power line
+    breaks at its foot and falls over by its weight, the way the wind blew; its wires go along and tear in the
+    middle, with an arc that is drawn. None of them push back on the air. Every limit is set: straw 27 m/s,
+    roof sheets 33, twigs 34, rails 40, boards 44, posts 46, bales 31 (each 0.8 to 1.3 times that), frames 48
+    to 58, crop laid flat 32, soil laid open 58 to 78. Trees fall from 42 to 61 m/s, nearly half of them
+    snapped above a stump. All are met by the wind in the lowest cells, which is not to be trusted (above).
+  - **Damage.** Buildings lose their roofs in panels from 43 m/s on, wooden walls fold at their foot from 64,
+    brick ones from 75 (each 0.8 to 1.3 times that); boards tear loose as they fold, bricks lie where they
+    fell, and the floor stays. The steeple falls at 51. These follow the winds that surveyors expect for such
+    damage (`damageSigns` in `model/tornado-damage.ts`): the Enhanced Fujita scale of Texas Tech University
+    (2006, as Wikipedia lists it) and, for churches, that of Environment Canada. Three times a scene second
+    `runtime/tornado-damage.ts` reads what has gone and counts the trees (`fields/tornado-damage.wgsl`).
+  - The panel gives the rating by the worst damage alone, as a surveyor would, and under it the strongest wind
+    the ground really felt. The two differ: over fields nothing is there to rate by, and a house can say no
+    more than that it is gone, EF4 at the most here. Sheds count as barns; the water tower, vehicles, bales
+    and fences count for no rating. Real surveyors also look at how well a house was built.
+  - Houses, church, water tower, vehicles, the irrigation machine, the bridge and the turbines are put
+    together from 483 boxes (`fields/tornado-parts.wgsl`), each fast to a piece. Set (`strengths` in
+    `model/tornado-land.ts`): the irrigation machine falls over at 35 m/s, the water tower at 52. Vehicles
+    slide and roll by the push of the wind against a friction of 0.35 of their weight: lorries from 45 m/s on,
+    the trailer from 47, cars from 52, the tractor from 66. They are not lifted.
+  - The dust takes the color of what stands under the storm (`dustUnder`): soil, spray, leaves and litter,
+    brick and plaster. The colors are chosen; how much dust there is does not depend on the ground.
+  - A turbine (`mill`) works from 3 m/s on, turns 12 times a minute at 12 m/s and brakes at 25 m/s, all by the
+    wind at its hub, 90 m up. It turns into the wind at half a degree a second, slower than a whirlwind. A
+    blade breaks at 56 m/s and the tower falls at 67; both are set. While the air rests its rotor goes by the
+    clock.
+  - The river mirrors the drawn sky and storm. How rough it is, its foam and the spray torn off it (from 34
+    m/s on) follow the computed wind; the waves are drawn, and the river gives the storm no water: dust rises
+    over it as over land. The puddles on the farm's track and yard are drawn the same way and stay.
+  - **Watch from** on the card puts the eye (`tornadoWatch`) on a rise by the road, 19 m up and 1.3 km off, or
+    before the farm, 2.4 m up; there the tufts of crop stand 0.9 m apart.
+  - Rags of low cloud go in and up round the storm by its circulation once the warm air rises (`scud_at`),
+    each in nine seconds; they are no part of the computed cloud. Trees by the farm have crowns of cards
+    (`leaves_at`), which bend, tear and fall by the rules of the other trees. The shadows of the other
+    buildings go once the wind there has passed 51 m/s. Maize, wheat, meadow and reeds differ in color, height
+    and stalk only: all are laid flat by the same wind.
+  - Lightning inside the cloud is set, about every seven seconds once the warm air has risen for as long
+    (`flashAt`). It is no part of the storm.
+  - A map with a mark every 16 m keeps the strongest wind each place has felt and which way it blew (`mark`).
+    From it trees lose their leaves and fall, crop lies the way it was pressed and soil is laid open.
+  - Crop bends with the computed wind; outside the box, where most of the foreground lies, the air is taken to
+    turn on with the same circulation, slower the farther off (`ground_wind`). The gusts that run over the
+    fields are drawn, but go as fast and the way that wind does. Before the eye the crop stands as tufts on a
+    mesh of 2 m (`tuft_vertex`), farther off and from high up only the land is drawn. Soil that runs in
+    streaks along the wind from 22 m/s on is drawn too.
+  - Drawn only: the ragged edges of cloud and dust, the clouds and the clear gap outside the box, the rain,
+    how far trees bend and swing in the wind near them, and gusts and streaks as said above. The noise rides
+    on the computed wind, for 36 steps at most (`half`): longer, it is drawn out into cloth.
+  - The cloud is followed at 1280 pixels across and scaled up smoothly (`followed`). At full size its edge is
+    worked out once more from the air where it was met (`edge_at`), and the finest grain is laid on
+    (`etched`): drawn out along the computed wind for as long as four steps take on the funnel, one in the
+    cloud above. A funnel wall moves 10 m from picture to picture, so unstretched grain of a few metres would
+    flicker. Dust keeps its soft edge; its heads are drawn out into streaks along the wind. The sky is drawn
+    at the smaller size too. The whole picture is kept and drawn again when the storm takes a step (60 a scene
+    second), the view changes or, at rest, the scene's clock moves on; other frames only show it.
+  - Light and surfaces (`fields/tornado-light.wgsl`) are drawn, not computed: one low sun, the sky's light by
+    direction (`sky_light`), and light that is sent on several times in cloud and dust (`scattered`, after
+    Wrenninge, Kulla and Lundqvist, "Oz: The Great and Volumetric", 2013). Barn and bins shade the ground by
+    formula; the barn's fades by the strongest wind felt there, about as its boards go; trees with cards, 7
+    heights long where the sun would throw 9. The damp road mirrors the drawn sky a little, the fields under
+    the drawn rain more; that rain and its mist (`rain_at`) stand in one direction from the eye and fall from
+    no computed cloud.
+  - Outside the round of computed cloud the deck is drawn (`deck_far`, `base_color`) until a cloud is computed
+    there: once the warm air rises its noise goes round the axis with the circulation set and is drawn in, it
+    hangs 60 m lower at the axis, and the computed cloud takes on its light toward its outer and upper end.
+  - Soil, gravel, grass, straw, boards, iron, brick, roof tiles and bark are photographs
+    (`runtime/surfaces.ts`), kept as multiples of their mean: the shader colors them, so the land keeps its
+    colors from afar. From 1 m a pixel on they are not read.
+  - A finer grid at the axis was left out: how strong the storm gets depends on the cells, so the circulation
+    at which the funnel comes down, the wind and the pressure would all have to be found again.
+  - The panel shows the strongest wind up to 700 m, the deepest fall of the pressure, how high the funnel ends
+    and how cold the air at the ground is, read back from the GPU. The wind is heard by the first.
+  - Scene (`model/tornado-scene.ts`): `tornado`. Tests: `source/test/tornado.test.ts` (eye, pointer, land,
+    circulation, roughness, the core and the power line), `source/test/tornado-land.test.ts` (parts, river,
+    buildings and the map of the roughness), `source/test/tornado-damage.test.ts` (the rating) and
+    `source/test/browser/tornado-grid.test.ts` (the funnel comes down, wrecks the barn, fence and power line,
+    and draws up in cold air).
 - <a id="avalanche"></a>**Avalanche.** The row `avalanche` (`runtime/avalanche-grid.ts`, solver in
   `fields/avalanche.wgsl`, what the picture and the powder read of it in `fields/avalanche-show.wgsl`, picture
   in `runtime/field-avalanche.ts` and `fields/field-avalanche.wgsl`) lets a slab of snow slide off its weak
@@ -2460,6 +2918,85 @@ value. There is no registry, plugin or general framework.
   - Scene (`model/nuclear-scenes.ts`): `chain-reaction`. Tests: `source/test/chain-reaction.test.ts` (k
     without edges against the formula, each slider crosses k = 1, growth by k each generation) and the click
     in `source/test/browser/main-grab.test.ts`.
+- <a id="reactor-rods"></a>**Steer a reactor (k8z75).** The row `reactor` (`runtime/reactor-grid.ts`): the
+  core of a water-cooled power reactor in upright section, 12 fuel plates and 5 control rods in water. All
+  nuclear values are relative and set for this one layout (`reactorLaw` in `model/reactor.ts`); the water is
+  that of 70 bar.
+  - `fields/reactor-core.wgsl` flies every neutron 60 times a second. A bounce on water takes energy away,
+    only slow ones split fuel, plates also keep some half-slowed ones, rods swallow all but the fast. Flights
+    look around at random distances (Woodcock's method), so thin rods and any time step are exact. Neutrons
+    that come late wait in the same buffer. At full power about 16,000 fly and 75,000 wait.
+  - Heat goes from the plates into the water, which rises, warms and boils on a grid of 95 × 53. Thinner water
+    slows fewer neutrons, so steam calms the reaction by itself: 40 % steam takes away 1.3 times the share of
+    late ones. Hotter plates keep more half-slowed neutrons, which does less here than in a real core.
+  - Checked against point kinetics with k and lifetime measured apart: after a step of the rods the power
+    follows within a few percent over 12 s. The worth of the rods follows the textbook's S-curve only roughly.
+  - Neutrons live 0.2 s here, in a water reactor about 5·10⁻⁵ s. With the real 0.65 % of late neutrons they
+    would hardly slow the climb at this pace, so 20 % come late, after 5 s on average (really 12.5 s;
+    DOE-HDBK-1019). Without them the climb is much faster, yet a careful hand can still come close to 100 %,
+    as steam helps.
+  - The scene opens at 3 %, which a weak steady source keeps up: k is 0.87 there. The CPU works out that state
+    once (`openedReactor`), moves the rods and reads the splits back a frame or two late for the gauge, the
+    tasks and the limit of 120 %, at which all rods drop.
+  - `fields/field-reactor.wgsl` draws it. The blue glow follows the splits, the bubbles the share of steam. Of
+    the neutrons only 1 in 6 is shown (`SHOWN_OF`), always the same ones for all their life, marked by a whole
+    turn more in their direction; those still to come only shimmer. Of the splits 1 in 12 flashes
+    (`FLASH_OF`). A flash is an entry in the neutrons' buffer that only fades.
+  - Only drawn: grid plates, vessel, pool, hall and city. The calculation has water up to the edges of its
+    field and no such steel; neutrons past the vessel's wall are not shown. The core counts as 3.7 m high,
+    which sets the size of the rail and the ladder. The lights of the city are the gauge's power
+    (`cityLights`): none below 10 %, all from 95 % on, and dark within seconds once the rods have dropped.
+    `app/reactor-instrument.tsx` has the rods to drag, the slider for all and the tasks.
+  - Scene (`model/nuclear-scenes.ts`): `reactor-rods`. Tests: `source/test/reactor.test.ts` and, on the chip
+    against the model, `source/test/browser/reactor-grid.test.ts`.
+- <a id="cloud-chamber"></a>**Cloud chamber.** The row `cloud-chamber` (`runtime/cloud-chamber-grid.ts`,
+  `fields/cloud-chamber.wgsl`, picture in `runtime/field-cloud-chamber.ts` and
+  `fields/field-cloud-chamber.wgsl`): a diffusion chamber of 20 × 11.2 × 5 cm seen from above. School and
+  museum physics; no advice on sources.
+  - The CPU flies each particle at once and in three dimensions (`model/cloud-chamber-particles.ts`). Alphas
+    lose energy as in NIST's ASTAR tables, electrons and muons by Bethe's formula (Berger and Seltzer's for
+    electrons, with Sternheimer's density effect). They scatter off nuclei by Rutherford's law with Molière's
+    screening: small bends add up, large ones are single hits. In the field a way turns by an exact rotation.
+    Gamma rays meet electrons by Klein and Nishina, and by photo and pair odds fitted to NIST's tables.
+  - What they leave is ions, 34 eV each in air. A list on the chip holds 262,144 ions and droplets, a grid of
+    100 × 56 × 20 cells the vapour, the warmth and the air's rise and fall. An ion becomes a droplet where the
+    vapour is over the limit of Thomson's formula, about 0.5 to 2.75 cm over the floor. Droplets grow by
+    Maxwell's law, take their vapour from the cell that feeds them, warm it, sink by Stokes' law and pull the
+    air along. So a trail thins out, and an alpha source uses up the vapour around itself.
+  - Known results held by tests: an alpha of 5.5 MeV flies 4.1 cm; electron paths and gamma losses as in the
+    NIST tables (3 to 8%); aluminium stops 1 MeV electrons at Katz and Penfold's range; Anderson's 63 MeV
+    positron keeps about a third behind 6 mm of lead; circles of 1 MeV electrons are 9.5 cm wide at 0.1 T;
+    droplets hold what the vapour lost within 5%.
+  - Safe at every speed: steps last 1/60 s, a frame takes at most two, and the air rises or sinks at most 9
+    cm/s, below the 9.6 at which its warmth could grow by itself.
+  - The magnet: at 0.1 T, which a school can have, only electrons bend. At 1.5 T an electron and a positron of
+    a hard photon curl apart; a muon of 4 GeV still bends 0.6 mm across the chamber.
+  - A, B and C are gamma, alpha and beta. Ion trails a second that come out behind the plate, from the model:
+    alpha 0.25 without a plate and 0 behind paper; beta 2.9, 2.1 behind paper and 0 behind aluminium; gamma
+    0.8, 4.2 behind aluminium, which adds electrons, and 0.25 behind lead.
+  - Set, not worked out: the chamber's size, floor −30 °C and lid 30 °C; the rays a second (1.5 alphas, 12
+    betas, 5000 gammas) and the slit that lets out only rays near to level; the first ray of a click, level
+    and at once; the photon's 25 MeV, and that it is drawn again until both trails show, or the best of 400
+    draws is taken; an ion's life of 0.4 s; 30 stray ions per cm³ and second, more than the ground makes, for
+    the fine rain; the air's slow swirls; an alpha's sideways spread; one droplet for four ion pairs in an
+    alpha's trail; size, light and unevenness of the grains, and the fog, by eye after photographs of real
+    chambers.
+  - Only drawn: the table, brass frame, coil, lamp light and the mist over the floor. The mist does not follow
+    the vapour. Droplets are drawn far wider than their few to 22 µm, and those of thin trails brighter than
+    an alpha's, or a beta's trail would hardly show; stray ones are drawn dim. Cool blue is fresh and high,
+    grey is old and low.
+  - Limits: the air has no flow along the floor of its own, only the set swirls. Muons in lead scatter 14 to
+    41% too widely. The ion limit is 3.4 for water, where Wilson measured 4.2. Rays pass through the source's
+    holder. The plate is as high as the chamber and does not cool or warm the air.
+  - After a hard photon time runs at a fifth of its speed for 3.6 s and eases back; the scene says so. At full
+    speed the two trails are on the floor within a second. Steps are shorter then, not fewer.
+  - The sky is let in when the scene opens; with it shut out, time stands still until a source is put in or a
+    photon is sent. Sky muons are 1 per cm² and minute. Most cross steeply and leave a short trail. The
+    picture counts those that came and the chamber's seconds they took.
+  - Scene (`model/cloud-chamber-scene.ts`): `cloud-chamber`; what flies in it is in
+    `model/cloud-chamber-rays.ts`. Tests: `source/test/cloud-chamber.test.ts` (particles, and the chip's steps
+    once more on the CPU), `source/test/cloud-chamber-scene.test.ts` (the puzzle, the first ray, the photon)
+    and `source/test/browser/cloud-chamber-grid.test.ts` (stillness, growth, bounds, a source over 16 s).
 - <a id="grid-radar"></a>**Radar.** The row `radar` (`runtime/grid-solvers/radar.ts`): the wave grid's own
   step (`fields/grid-wave.wgsl`) with an antenna as its drive (`fields/grid-radar.wgsl`) in place of the
   emitters (`fields/grid-wave-emitters.wgsl`). Metal is the wave row's wall, which holds the wave at 0.
@@ -2673,7 +3210,12 @@ value. There is no registry, plugin or general framework.
     - Only drawn: clouds, veils of rain, lightning, light and shade, the tower, the width of the beam, broken
       panes and white roofs. Clouds stand over the discs of rain. Rain with hail and without looks the same on
       purpose. Heights are stretched and the town is far too large, which the scene says. The town gives no
-      echo.
+      echo. It is some 70 buildings in rows that `model/rain-storm.ts` works out.
+    - Read under the pointer (`app/storm-instrument.tsx`): the echo in dBZ with the rain it stands for, or the
+      wind towards or away from the radar in m/s, and the distance, the direction and the beam's height there.
+      The echoes come back from the chip four times a second (`runtime/rain-grid.ts`) and are evened as the
+      map evens them (`rainHeard`); the wind is that of the one cell. Under 5 dBZ it says that there is no
+      echo. Rings stand at 20, 40 and 60 km.
     - The view is a slanted plane, north to the right and east towards us at 0.55 of its length
       (`slantedPlace` in `model/rain.ts`), so pan, zoom, clicks and probes need nothing of their own. What
       lies behind a cloud or the ridge is clicked as if it stood on flat land.
@@ -2712,16 +3254,27 @@ value. There is no registry, plugin or general framework.
     next. The microphone does not. The cliffs are drawn into smooth slopes by `carve`
     (`model/thunder-scene.ts`), which the shader repeats: a slope under 45° would throw every front up into
     the sky.
-  - `fields/field-thunder.wgsl` draws one front for each strike: a sharp edge with a fade behind it. It is
-    drawn, not read from the field: it lies where sound from the main channel (16 points that keep its bends,
-    `mainChannel` in `runtime/storm-grid.ts`) has come by now, shows only where the solver has sound and is
-    brighter where that is louder. The rest of the field is not drawn: the waves from the bolt's crooks, its
-    branches, its channels in the cloud, later strokes and the rock are many and weak, and look like scratches
-    as lines and like fog patches when smoothed. The microphone's trace and the sound carry them, and so does
-    the light on slopes, lake and windows. The main channel stays as a faint trace until its thunder is at the
-    microphone, and the part heard at this moment glows: its distance to the microphone is the way sound has
-    gone. How far each front still has to come is worked out once a frame on tiles of 8 m and read between
-    them, as it changes evenly. The same tiles blur the bolts' light into the glow round them.
+  - `fields/field-thunder.wgsl` draws fronts: for each strike a sharp edge with a fade behind it, and what
+    comes back as thinner and fainter edges of their own: off the left mountain's face, off the right one's,
+    off one and then the other, and for a flash in the clouds off the ground. They are drawn, not read from
+    the field. The straight front lies where sound from the main channel (16 points that keep its bends,
+    `mainChannel` in `runtime/storm-grid.ts`) has come by now. An echo lies where the earliest sound from that
+    channel by way of the face has come: 8 points down the face that the mountain turns to the strike, on the
+    land as its thunder found it, the way so far changing evenly between them (`model/thunder-echo.ts`). The
+    off-ground front is that of the channel mirrored in the ground; the solver's hard ground sends it, the
+    heard thunder leaves the ground's mirror out. An echo shows where it is well behind the straight front and
+    on the valley side of the summit. A front shows only where the solver has sound and is brighter where that
+    is louder. Set by hand, not by the solver: how much fainter each kind of echo is, that a low mountain's is
+    fainter still, that several strikes at once thin each other's echoes and that echoes fade out from 13 to
+    16 s. The unit test `thunder.test.ts` holds the first echo off each mountain to 2.5 frames of the heard
+    one. The rest of the field is not drawn: the waves from the bolt's crooks, its branches, its channels in
+    the cloud, later strokes and the rock are many and weak, and look like scratches as lines and like fog
+    patches when smoothed. The microphone's trace and the sound carry them, and so does the light on slopes,
+    lake and windows. The main channel stays as a faint trace until its thunder is at the microphone, and the
+    part heard at this moment glows: its distance to the microphone is the way sound has gone. How far each
+    front still has to come is worked out once a frame on tiles of 8 m, a picture for each way one under the
+    other, and read between them, as it changes evenly. The same tiles blur the bolts' light into the glow
+    round them.
   - The picture is an alpine valley at late dusk. The rock's outline is the solver's land, with the cliffs of
     `carve` cut in every 2 m where the solver has cells of 4 m; the shader draws snow, ledges (from the same
     `carve`) and gullies into it. Only drawn, and without an echo: the three far ranges, the lake, the
@@ -2824,6 +3377,7 @@ value. There is no registry, plugin or general framework.
       rumble's tone is chosen and only its strength and side are computed. Tiles, chimney and windows of the
       town come down with the street's sounds, once the force on them is reached. Inside the Earth and the
       layer that converts waves stay silent: nobody hears a planet or a block of rock.
+    - Steam that leaves the [locomotive](#steam-train)'s chimney: louder with each puff.
     - Tones (`model/tone-sound.ts`, played by an oscillator in `app/tone-voice.ts`): a scene with a
       [microphone](#microphone) over waves, or a callout `microphone` (Chladni), is heard at that place
       (`runtime/tone-ear.ts`), with all its waves together. In a wave grid that is the mean-square pressure in
@@ -2851,7 +3405,7 @@ value. There is no registry, plugin or general framework.
       pace of a kitchen) is chosen.
     - Air (`model/air-sound.ts`): a body leaves power in the swirls behind it, as much as the wind's pull at
       it times the cube of the wind's speed. The rush follows that within a second, so a stalled wing is loud
-      and a van louder than a smooth car (Wind tunnel, Drafting cars). The fan of the chip adds a faint tone
+      and a van louder than an Ahmed body (Wind tunnel, Drafting cars). The fan of the chip adds a faint tone
       as its 7 blades pass, 350 Hz at full speed, for a fan of 50 turns a second; the drawn one turns slower.
       The room's air conditioner is hardly there. How loud each is by itself is chosen.
     - Silent on purpose: Faster than sound, where one who flies along would hear the same hiss all the time;
@@ -2864,9 +3418,9 @@ value. There is no registry, plugin or general framework.
     The microphone is drawn far too large, and the bolt grows down much slower than a real one.
   - Scene `thunder-valley`. Tests: `source/test/thunder-scene.test.ts` (where a click's bolt runs),
     `source/test/thunder-picture.test.ts` (the kept picture under a moved view, how far a strike was),
-    `source/test/thunder.test.ts` (when the sound arrives), `source/test/browser/scene-sound.test.ts` (the
-    limit, two sounds at once) and `source/test/browser/grid-sound.test.ts` (an echo from a cliff against
-    geometry).
+    `source/test/thunder.test.ts` (when the sound arrives, and the drawn echo with it),
+    `source/test/browser/scene-sound.test.ts` (the limit, two sounds at once) and
+    `source/test/browser/grid-sound.test.ts` (an echo from a cliff against geometry).
 - <a id="elastic-waves"></a>**Elastic waves (fx-ouwcg, ruling fx-84xyk).** The row `elastic`
   (`runtime/grid-solvers/elastic.ts`, `fields/grid-elastic.wgsl`): a solid carries pressure (P) and shear (S)
   waves that colour differently, a surface wave rolls along its free top edge, and a liquid (S speed 0) blocks
@@ -2918,9 +3472,10 @@ value. There is no registry, plugin or general framework.
     they also keep per column the largest force on the house and the tower (ω² times the sway) and the slice
     at which something broke, all since the quake began, and the surface's motion averaged over 32 and over
     112 nodes each way.
-  - Scenes (`model/quake-scenes.ts`): `grid-elastic-earthquake` (Earthquake town, 1 by 0.5625 on 768 nodes per
-    unit, rock P 0.25), `grid-elastic-earth` (Inside the Earth, 800 nodes per unit, about 240 times real
-    speed) and `grid-elastic-conversion` (an explosion over a stiffer half-space, on the Bad shelf).
+  - Scenes (`model/quake-scenes.ts`): `grid-elastic-earthquake` (Earthquake town, 20 km a world unit, 1 by
+    0.5625 on 768 nodes per unit, rock P 0.25), `grid-elastic-earth` (Inside the Earth, 800 nodes per unit,
+    about 240 times real speed) and `grid-elastic-conversion` (an explosion over a stiffer half-space, on the
+    Bad shelf).
   - Tests: `source/test/browser/grid-elastic.test.ts`: P and S front speeds within 1% of vp and vs (measured
     0.5% and 0.05% at 40 and 80 cells), the surface wave at 0.920 of vs (Rayleigh 0.9194), a random state in
     rock and round a liquid core bounded over 6000 slices, a poke landing under the click, no curl inside a
@@ -3008,20 +3563,106 @@ value. There is no registry, plugin or general framework.
   - Start: the room is as it settles some hours after both machines stopped, with two minutes of air on a
     coarser grid, its heavy inner parts at 21 °C in winter and 27 °C in summer (set).
   - Picture (`runtime/field-machine-room.ts`): all that stands still is worked out once per season in 72
-    parts, one a frame, and kept (`fields/machine-room-set.wgsl`). It is a furnished test room with tiles of
-    60 cm and lines every half metre on the back wall. Only drawn: the plume outdoors (its warmth is the
-    machine's), snowflakes, the furniture, the manikin, the rack and the depth of the room; none of them
-    stands in the way of the air or gives heat. The pipes in the floor are drawn larger.
-  - Readings: head and feet are the air's mean over 40 cm at the heights of the mast's probes. Air temperature
-    adds the felt temperature (half the air round the whole body, half the surfaces; the globe itself is not
-    worked out) and the tiles, the outer wall and the glass, each one temperature for the whole surface. The
-    panel shows heat, electricity and their ratio, the COP, and keeps the COP of the machine that ran before,
-    until the weather or the wanted temperature changes. When the wall unit cools, its COP counts only the
-    air's warmth, not the vapour it takes out.
-  - Left out: frost on the outdoor unit, people and lamps as sources of heat, and a warm plume that differs
-    from front to back.
+    parts, one a frame, and kept (`fields/machine-room-set.wgsl`): a living room by day, with the garden in
+    snow or in leaf. Over it the machines are drawn in every frame, on their own small part of the picture.
+    Only drawn: the plume outdoors (its warmth is the machine's), the furniture, the sunlight, which warms
+    nothing, and the depth of the room; none of them stands in the way of the air or gives heat. The pipes in
+    the floor are drawn larger.
+  - Machines cut open (`fields/machine-cutaway.wgsl`, layout in `model/machine-cutaway.ts`): the outdoor units
+    stand without their fronts, and the room's cut goes through the wall unit. The parts lie as in real ones,
+    mirrored so that the compressor is on the side where the pipes leave. The cases are larger than usual for
+    3 to 4 kW: 1.36 by 1.1 m in the garden, 1.2 by 0.74 m on the roof, and a wall unit 30 cm deep and 43 cm
+    high (real ones are about 1.1 by 0.8, 0.8 by 0.55, and 23 by 30 cm). Pipes, valves and the space between
+    fins are larger still.
+    - Computed, in each of the 34 places of a machine's loop (`runtime/machine-loop.ts`): the propane's
+      temperature, its share of liquid and its flow, as in How a heat pump works. The outdoor coil has a level
+      run, the wall unit's a pipe, for each of the model's 14 cells. Colour is temperature, blue below the
+      wanted one and amber above it, over a wider span than the air's. Liquid fills a pipe with colour, and
+      gas leaves it dark; liquid stands as high as the root of its share of the room.
+    - 420 parcels of one mass go with the flow, so they crowd where it is liquid and hurry where it is gas.
+      They are 5 times slower than real, and fast gas is held back further: the more, the nearer it comes to
+      1.6 m/s. More flow is still faster. A machine that stands is drawn grey, as the model leaves it as it
+      was.
+    - Also from the model: the expansion valve's opening, which pair of pipes the four-way valve joins, the
+      speed of the fans and of the compressor (drawn 30 times slower), the water's warmth, and how wet the
+      wall unit's coil gets. Only drawn: the shapes, the water pump's turning, the water's pace, and the
+      drops.
+  - Energy: the arrows are 7.5 cm wide for each kW: electricity, the heat between the machine and the outdoor
+    air, and that between it and the room, each worked out on its own and none from the others. What does not
+    add up warms the machine's metal and propane; one line in the panel names what the indoor coil's metal
+    takes or gives back. When the wall unit cools, its arrow counts the vapour, too.
+  - Clicks: a machine that stands is one large button that starts it (the air conditioner by either unit). One
+    that runs has parts instead, each with a label, and stops by Switch off in its panel. Floor and outer
+    walls have a label at any time.
+  - Labels and Diagram: bar, °C, g/s, the gas share behind the valve and its opening are the loop's own at
+    that moment; kW are the arrows'. The diagram draws the four corners of the loop into propane's dome, and
+    the other machine's as it ran last. Its lines at the coils are flat, as the model has one pressure on each
+    side.
+  - Layers of the floor: boards and screed are tinted by their temperatures, two in all, with a smooth step
+    between. The model has no temperature for the insulation and the slab, and no heat goes down. Outer walls
+    have one temperature, that of the inner face, so their layers stay untinted. The water's temperature is
+    the model's at both ends of its pipe; the even change between them is drawn.
+  - Readings: head and feet are the air's mean over 40 cm at the armchair, 1.7 m and 0.1 m up. Air temperature
+    adds the felt temperature (half the air round the whole body, half the surfaces), the boards, the outer
+    wall and the glass, each one temperature for the whole surface. The panel shows the COP and how warm the
+    water or the air leaves the machine, and keeps the COP of the machine that ran before, until the weather
+    or the wanted temperature changes.
+  - COP is the heat that the propane brings to the indoor coil, or takes there with the vapour, over all the
+    electricity. Taken from what the water or the air gets, it read 7.9 instead of 4.6 while cold metal warmed
+    up. In summer at 33 °C it is 3.5 to 5.2. Real units: 4.63 at 35 °C and 3.5 kW, 7.23 at 30 °C and 2.6 kW
+    (Eurovent certificate of a Daikin FTXM35A); 3.90 at 35 °C, 9 kW and water of 18 °C (LG HM093HFX). Fan,
+    pump and electronics take 21 W together (set), without the wall unit's own fan: 50 W more would take about
+    a tenth off the COP.
+  - Left out: frost on the outdoor unit, which needs the outdoor air's moisture, ice by coil cell, its hold on
+    heat and air, and thawing by the four-way valve with heat from the floor's water or the room; sun, people
+    and lamps as sources of heat, and a warm plume that differs from front to back.
   - Scene (`model/two-machines-scene.ts`): `house-two-machines`. Tests: `source/test/two-machines.test.ts` and
     `source/test/browser/room-air.test.ts` (the chip's air against the model's).
+- <a id="solar-wind"></a>**Solar wind.** The row `magnet-gas` (`runtime/solar-wind-grid.ts`): magnetised gas
+  in the plane through the sun and the poles blows against the Earth's magnet. `fields/magnet-gas.wgsl` is the
+  gas alone and knows nothing of the Earth; `fields/solar-wind.wgsl` adds the magnet, what falls to the poles,
+  and what the picture reads (`fields/field-solar-wind.wgsl`). The same step runs on the processor in
+  `model/magnet-gas.ts`, which the tests compare with.
+  - Step: ideal magnetohydrodynamics, one unsplit MUSCL-Hancock step with the HLLD flux (Miyoshi and Kusano,
+    J. Comput. Phys. 208, 2005). The field is that of the magnet, which is given, plus the curl of A at the
+    cells' corners (Gardiner and Stone, J. Comput. Phys. 205, 2005), so it has no sources, and field lines are
+    the contours of A. The energy leaves the magnet's field out (Tanaka, J. Comput. Phys. 111, 1994). In
+    shocks the slopes are flat and the flux is the plain HLL one, or the front shakes and leaves ripples
+    behind it.
+  - Units: ten Earth radii, and the density and speed of a usual wind (400 km/s), so a unit of time is 160 s.
+    A usual wind comes at 6 times the speed of sound. The magnet is set so that the front stands near ten
+    Earth radii. A scene second is 2 units, about 5 minutes (set).
+  - Grid: 832 by 576 cells, 64 a unit, about 25 steps a frame. The speed is fixed up to 40 a frame; a slower
+    machine shows a slower wind. In a storm the chip takes steps up to a fifth shorter, and the wind falls
+    that far behind the clock.
+  - Set besides: a storm is a wind 3 times as dense and 1.6 times as fast with its field south, for 16 units.
+    Gas ends at a ball of 3 Earth radii, as in models of the real one, and field lines slip through it slowly.
+    Magnetic waves run at most at 4 times the wind's speed: where the field is strong, gas is added to hold
+    them to it. The picture leaves that gas out.
+  - What the plane gets wrong: its magnet has no end into the picture, so its field falls as 1/r² and not
+    1/r³. The front stands at the fourth root of the wind's pressure and not the sixth, so a storm pushes it
+    in further than in space. Wind and field cannot slip past at the sides: the front shock stands too far
+    out, a field to the north piles up before the Earth for as long as it blows (so the control ends just
+    north of zero), and the tail stretches in its own time. Nothing turns, there is no upper air and no ring
+    current. How fast lines part and join comes from the cells' size, not from the gas. So sizes, times and
+    the strength of the lights are not those of space, and nothing here predicts anything.
+  - Lights: the power that gas brings down to the ball by angle, taken over 0.6 units and on a logarithmic
+    scale (`fields/northern-lights.wgsl`, set). It gives the brightness on both poles and in the window,
+    softer gas more red, and light further from the pole stands higher over the snow.
+  - Drawn, not calculated: the Earth's face, three times its size, as the ball is; the stars and the sun's
+    glow; snow, mountains, lake and wood; the folds and rays of the northern lights. The streaks go along with
+    the calculated gas. The wind left of the grid is the even wind that comes in.
+  - What is left: fine specks where the fields join at the nose. They do not go away with 64 cells a unit
+    instead of 32. The gas between ball and front is lumpy and is drawn calmly near the ball. Beyond 3.5 units
+    above and below, the open edges bend the front shock, so the picture ends before.
+  - What holds: Brio and Wu's shock tube; gas and energy kept in Orszag and Tang's vortex; the nose of the
+    front within 1.2 cells of the exact one (Hurley, 1961) in a usual and in a six times denser wind. With the
+    field south, lines part before and behind the Earth and blobs leave down the tail.
+  - Scene (`model/solar-wind-scene.ts`): `solar-wind`. The hand on the Earth turns its magnet. Tests:
+    `source/test/magnet-gas.test.ts`, `source/test/solar-wind-scene.test.ts` (the window clear of card, panels
+    and Earth) and `source/test/browser/solar-wind-grid.test.ts` (the chip against the processor; nothing
+    before the wind; more light with a south field and most in a storm; a turned and stronger magnet).
+
 - **Spin models (fx-yeqkn, ruling fx-adtj8).** Two rows, `ising` and `xy`, in `runtime/grid-solvers/spins.ts`
   and `fields/grid-spins.wgsl` (one pair, as reaction-diffusion shares one). J = 1, edges wrap (an odd node
   count leaves one seam of same-coloured neighbours).
@@ -3534,22 +4175,27 @@ value. There is no registry, plugin or general framework.
       360 nodes per unit, its dye the temperature. The air conditioner is a vent, the radiator a dye source
       and the window a leak toward outside; each bound shape is the body the `furnished-room` skin draws and a
       drag takes. The view is on the velocity, for the ribbons, under the temperature's colour with fixed
-      −1..1 bounds. The skin and the Overview dials read that as 8 to 36 °C with 22 °C at 0 (`roomCelsius`),
-      and the scene's point probe is drawn as the person. The radiator and the air conditioner are 3 times as
-      strong as real ones, so that the temperature visibly moves. Flow past a cylinder
-      (`grid-fluid-cylinder`): open edges at inflow 2, a circle 0.14 across bound as obstacles at level 0,
-      five dye bars upstream bound as the dye source (scale 200), the view on the velocity with ribbons (the
-      dye is the grid's other output). Campfire (`grid-fluid-campfire`): open air whose dye is the heat, its
-      lift that of flames 900 K above the night. The dye source is a union of three logs, each a union of its
-      wood, which burns weakly, and uneven heaps of embers on top, which burn hard and wander: every heap
-      sends up a tongue of its own, where an even bed draws them into one. A drag takes a log with its embers.
-      A leak over all the air pulls the dye below 0, which ends the flames in tips; its rate sets how tall
-      they get. Its dials (Fuel, Updraft, Cooling) show on a Fluid with leaks and no vents. The view draws the
-      dye as fire with bloom under the `campfire` skin. Smoke splitter (`grid-fluid-splitter`): a 512 grid at
-      inflow 1.2 with open edges and dye fade 0.9; a forked channel and one movable gate send the smoke
-      through either outlet. The smoke starts behind a small post, whose wake rolls it into curls. The view
-      draws the dye as smoke between solid walls. Heater in a box (`grid-fluid-heater`): a closed box seen
-      side-on with a heater strip on the floor, Buoyancy 3 and Dye fade 0.4, the view on the dye.
+      −1..1 bounds. The skin and the Overview dials read that as 8 to 36 °C with 22 °C at 0 (`roomCelsius`).
+      The scene's point probe is the upper of two sensors at an armchair that read the air at 0.1 and 1.1 m
+      (`runtime/room-gauge.ts`), evened over 2 s. The radiator and the air conditioner are 3 times as strong
+      as real ones, so that the temperature visibly moves (`roomHaste`). The unit's m³/h and kW are summed
+      over its outlet for a room 4 m deep and divided by that 3, so they are a real unit's; the kW compare the
+      air it blows with the air right behind its outlet. The set speed holds only roughly, since the air's
+      pressure answers the vent. The furniture, the garden, the pipes and the radiator's plates are only
+      drawn. Flow past a cylinder (`grid-fluid-cylinder`): open edges at inflow 2, a circle 0.14 across bound
+      as obstacles at level 0, five dye bars upstream bound as the dye source (scale 200), the view on the
+      velocity with ribbons (the dye is the grid's other output). Campfire (`grid-fluid-campfire`): open air
+      whose dye is the heat, its lift that of flames 900 K above the evening air. The dye source is a union of
+      three logs, each a union of its wood, which burns weakly, and uneven heaps of embers on top, which burn
+      hard and wander: every heap sends up a tongue of its own, where an even bed draws them into one. A drag
+      takes a log with its embers. A leak over all the air pulls the dye below 0, which ends the flames in
+      tips; its rate sets how tall they get. Its dials (Fuel, Updraft, Cooling) show on a Fluid with leaks and
+      no vents. The `campfire` appearance draws the dye as flames in its picture, with bloom. Smoke splitter
+      (`grid-fluid-splitter`): a 512 grid at inflow 1.2 with open edges and dye fade 0.9; a forked channel and
+      one movable gate send the smoke through either outlet. The smoke starts behind a small post, whose wake
+      rolls it into curls. The view draws the dye as smoke between solid walls. Heater in a box
+      (`grid-fluid-heater`): a closed box seen side-on with a heater strip on the floor, Buoyancy 3 and Dye
+      fade 0.4, the view on the dye.
     - Airing a house (`house-airing`, `model/house-scene.ts`): a house in section on a House air grid, 320
       nodes to 10 m, in true time at real speeds. The solver `house` (`runtime/grid-solvers/house.ts`,
       `fields/grid-house.wgsl`) is the fluid's own passes and two more that carry stale air and vapour with
@@ -3562,26 +4208,28 @@ value. There is no registry, plugin or general framework.
       real one; the wind reaches the house at little more than half its set speed. The stove stands in the
       kitchen, and its pipe leaves the house under the window's sill to a chimney a metre from the wall: in
       section a chimney in the house or on its wall would shut that side's windows off. Air changes count what
-      comes in by the windows and, on balance, down the flue. The scene's buttons are starting values for one
-      house (`SceneStart` in `model/scene-play.ts`), not scenes of their own. The last start has a ventilation
-      unit with heat recovery (`model/house-unit.ts`): openings in living room and bedroom give as much air as
-      kitchen and bath lose, and two over the roof likewise, by a source in the divergence (`house_ports`).
-      The supply is outside + share · (extract − outside), the extract's mean read from the grid and share =
-      NTU/(1 + NTU), as in counterflow of equal streams: 87 % at 120 m³/h with plates of 270 W/K. The exhaust
-      is colder by as much. For m³/h and air changes the house is taken as 4 m deep. The unit's air moves 20
-      times as fast as that, since a real one renews a house in hours; the W and the air changes shown are the
-      true ones. The ducts are only drawn, and moisture, frost and the fan's own heat are left out. Humidity
-      (`model/humidity.ts`, Magnus' formula): the vapour is carried in g per kg of air and published as
-      relative humidity. A click starts the shower or the pot, which steam 20 times as fast as real ones, warm
-      enough to rise. Four cold faces (`houseColdFaces`: the panes and a corner of the bedroom's ceiling) take
-      water from the air beside them while they are colder than its dew point and give it back later; it is
-      kept in the wall's first cell, so air at rest keeps all its water, and stirred air loses about 2 % in 40
-      s. Swirls too small for the grid spread water by 0.003 m²/s; without that a damp layer above the
-      windows' tops never left. A face holds only so much, and what it cannot take stays in the air. After a
-      long shower the cold corner needs about two minutes of airing to dry. Air may carry more than it can
-      hold, shown as 100 %. Left out: water in walls and furniture, the heat that condensing frees, frost, and
-      cold air falling off the panes. Mould is only a hint in words. The walls warm the air again within a
-      minute, the stove burns far more than a real one, and doors end 12 cm above the floor.
+      comes in by the windows and, on balance, down the flue; the arrows' m³/h are the same sums, in and out,
+      for a house 4 m deep. The kelvins shown are the mean of the four rooms less the outside temperature. The
+      furniture, the attic, the garden and its snow are only drawn. The scene's buttons are starting values
+      for one house (`SceneStart` in `model/scene-play.ts`), not scenes of their own. The last start has a
+      ventilation unit with heat recovery (`model/house-unit.ts`): openings in living room and bedroom give as
+      much air as kitchen and bath lose, and two over the roof likewise, by a source in the divergence
+      (`house_ports`). The supply is outside + share · (extract − outside), the extract's mean read from the
+      grid and share = NTU/(1 + NTU), as in counterflow of equal streams: 87 % at 120 m³/h with plates of 270
+      W/K. The exhaust is colder by as much. For m³/h and air changes the house is taken as 4 m deep. The
+      unit's air moves 20 times as fast as that, since a real one renews a house in hours; the W and the air
+      changes shown are the true ones. The ducts are only drawn, and moisture, frost and the fan's own heat
+      are left out. Humidity (`model/humidity.ts`, Magnus' formula): the vapour is carried in g per kg of air
+      and published as relative humidity. A click starts the shower or the pot, which steam 20 times as fast
+      as real ones, warm enough to rise. Four cold faces (`houseColdFaces`: the panes and a corner of the
+      bedroom's ceiling) take water from the air beside them while they are colder than its dew point and give
+      it back later; it is kept in the wall's first cell, so air at rest keeps all its water, and stirred air
+      loses about 2 % in 40 s. Swirls too small for the grid spread water by 0.003 m²/s; without that a damp
+      layer above the windows' tops never left. A face holds only so much, and what it cannot take stays in
+      the air. After a long shower the cold corner needs about two minutes of airing to dry. Air may carry
+      more than it can hold, shown as 100 %. Left out: water in walls and furniture, the heat that condensing
+      frees, frost, and cold air falling off the panes. Mould is only a hint in words. The walls warm the air
+      again within a minute, the stove burns far more than a real one, and doors end 12 cm above the floor.
     - The grid panel picks each role's input among the shown branch's objects that `gridBindingRule`
       (`model/field-document.ts`, the rule `validateGridBindings` applies, read over the whole document)
       allows, with the role's mapping values (Walls level, Loss scale), and the lock-in reference from the
@@ -4040,7 +4688,7 @@ Schlieren offers the drawing in every air scene with buoyancy.
 
 Its strength is the share of the absolute temperature that a value of 1 stands for. In the furnished room that
 is 14 °C in 295 K, 0.047; the button sets 0.075 there, about one and a half times the real contrast. Over the
-campfire the picture fades out into the night (`openAir` in the view request).
+campfire the picture fades out into the dark (`openAir` in the view request).
 
 The air moves 4 times slower than real, so that it can be followed.
 

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { causticSettings } from '../looks';
 import type { DecorProp } from '../model/scene-presentation';
@@ -10,6 +10,7 @@ import { paintEmitterSkin, paintRadioScale, type EmitterSkin } from './emitter-s
 import { paintFlyby } from './flyby-skin';
 import { paintGlassBody, type GlassBody } from './glass-body';
 import { paintCloudPuffs, paintGrowthSkin } from './growth-skin';
+import { onHomePicture } from './home-pictures';
 import { paintHouse } from './house-skin';
 import { paintLagrange } from './lagrange-skin';
 import { emitterBarWidth } from './lens-skin-plan';
@@ -33,7 +34,7 @@ import { paintStove } from './stove-skin';
 import { paintTide } from './tide-skin';
 import { paintWaterLens } from './water-lens-skin';
 import { paintWater } from './water-skin';
-import { paintRoad, paintWindBody, type RoadSkin, type WindSkin } from './wind-skin';
+import { paintWindBody, type WindSkin } from './wind-skin';
 import { paintWindow } from './window-skin';
 
 type SkinBox = Readonly<{ halfWidth: number; halfHeight: number; rotation: number }>;
@@ -59,7 +60,6 @@ export type SourceMarker = Readonly<{
   cloud?: number;
   quake?: QuakeSkin;
   wind?: WindSkin;
-  road?: RoadSkin;
   glassLens?: Readonly<{ outline: readonly ViewPoint[]; index: number }>;
   glassBody?: GlassBody;
   /** Where a front of waves starts, with its name where a scene has several. */
@@ -751,10 +751,6 @@ export function paintScenePresentation(
       paintQuakeSkin(context, marker.quake);
       continue;
     }
-    if (marker.road) {
-      paintRoad(context, marker.road, decor?.view.raster.cssHeight ?? marker.road.y);
-      continue;
-    }
     if (marker.wind) {
       paintWindBody(context, marker.wind);
       continue;
@@ -922,8 +918,10 @@ export function ScenePresentationOverlay({
   const room = decor?.callouts.find((sprite) => 'room' in sprite)?.room;
   const house = decor?.callouts.find((sprite) => 'house' in sprite)?.house;
   const quake = markers.find((marker) => marker.quake)?.quake;
-  // Plans are rebuilt every frame, mostly to the same picture, so repaint by content. Late web fonts count as a change.
-  const painted = JSON.stringify([markers, badges, decor, document.fonts.status]);
+  const [pictures, setPictures] = useState(0);
+  useEffect(() => onHomePicture(() => setPictures((count) => count + 1)), []);
+  // Plans are rebuilt every frame, mostly to the same picture, so repaint by content. Late fonts and pictures count as a change.
+  const painted = JSON.stringify([markers, badges, decor, document.fonts.status, pictures]);
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
     const context = canvas?.getContext('2d');

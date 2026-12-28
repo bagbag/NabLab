@@ -1,8 +1,10 @@
 import { afterEach, expect, test } from 'vite-plus/test';
 
 import type { GridFieldObject } from '../../model/field-document';
+import { flumeMetres } from '../../model/flume';
 import { defaultGridDefinition, type GridDefinition } from '../../model/grid-field';
 import { scalarObjectDefaults } from '../../model/scalar-document';
+import { createFlumeGauge, type FlumeReading } from '../../runtime/flume-gauge';
 import { createGridAdapter, type GridAdapter, type GridMedium } from '../../runtime/grid-webgpu';
 import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
 
@@ -65,6 +67,7 @@ async function fill(
   };
   return {
     tank,
+    outputs: target.gpu,
     nx,
     ny,
     walls: (region: Region) => place(0, region),
@@ -177,6 +180,32 @@ test('disturbed water settles level at its own volume', async () => {
   const each = depths(cover, nx);
   expect(Math.max(...each) - Math.min(...each)).toBeLessThan(2);
   expect(Math.abs(area(cover) / volume - 1)).toBeLessThan(0.03);
+}, 60_000);
+
+test('the gauges of a flume read the depth of still water, and the weight that a drowned block pushes aside', async () => {
+  const { tank, outputs, run } = await fill(
+    { walls: box(0.4, 0.6, 0.65, 0.8), water: box(-1, 3, 0.4, 2) },
+    { extent: { width: 1, height: 1 } },
+    { splash: 0.5 },
+  );
+  run(8);
+  const gauge = createFlumeGauge(context!),
+    block = { x: 0.5 * size, y: 0.725 * size, halfWidth: 0.1 * size, halfHeight: 0.075 * size, rotation: 0 };
+  let read: FlumeReading | undefined;
+  for (let k = 0; k < 30; k++) {
+    read = gauge(tank, outputs, 0, block);
+    run(0.05);
+    await context!.device.gpu.queue.onSubmittedWorkDone();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  for (const level of read!.levels) {
+    expect(Math.abs(level / (0.6 * flumeMetres) - 1)).toBeLessThan(0.04);
+  }
+  const weight = 9810 * 0.2 * 0.15 * flumeMetres ** 2;
+  // The pressure is read a cell off the block, which is a tenth of its height here.
+  expect(-read!.load!.push.y / weight).toBeGreaterThan(0.9);
+  expect(-read!.load!.push.y / weight).toBeLessThan(1.2);
+  expect(Math.abs(read!.load!.push.x) / weight).toBeLessThan(0.1);
 }, 60_000);
 
 test('a block flung through the water neither traps, loses nor blows it up, and a restart starts over', async () => {

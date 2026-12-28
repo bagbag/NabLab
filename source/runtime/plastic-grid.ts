@@ -17,6 +17,14 @@ import {
   type Crack,
   type TipLoad,
 } from '../model/plastic-crack';
+import {
+  falling,
+  hangerPlaces,
+  hangingLoad,
+  hangingWeights,
+  type Fallen,
+  type Falling,
+} from '../model/plastic-load';
 import type { GridAdapter } from './grid-webgpu';
 import { compilePlasticSolver, loadPlane, solveNumbers } from './plastic-solve';
 import { readWords } from './read-words';
@@ -30,10 +38,23 @@ export type PlasticReading = Readonly<{
   most: boolean;
   /** Where the pull that waits at the start takes hold, and which way, as shares of the width from the lower left. */
   waits: PlasticSheet['start'] | undefined;
+  /** How many weights wait to be hung on the shape, where it carries any and is whole. */
+  spare: number | undefined;
   /** The hand presses down and cannot pull. */
   presses: boolean;
-  /** What the hand holds has come off. */
-  torn: boolean;
+  /** Whether a piece has come off, in the hand or under the weights. */
+  torn: 'hand' | 'weights' | undefined;
+}>;
+/** The hanger with its discs. */
+export type PlasticWeights = Readonly<{
+  count: number;
+  /** Where the ring's top is, in cells, with what it hangs on at rest, and how the hanger is turned. */
+  x: number;
+  y: number;
+  turn: number;
+  hangs: boolean;
+  /** When something last hit the bench, and how hard in metres a second. */
+  blow: Readonly<{ at: number; hard: number }>;
 }>;
 /** What draws a shape of plastic (runtime/field-plastic.ts). Borrowed until the grid's next advance. */
 export type PlasticPicture = Readonly<{
@@ -48,6 +69,13 @@ export type PlasticPicture = Readonly<{
   delay: number;
   /** One colour in place of white. */
   single: boolean;
+  /** Which one, in the order of `plasticShapes`. */
+  shape: number;
+  /** Seconds of the grid's clock. */
+  time: number;
+  weights: PlasticWeights | undefined;
+  /** The torn piece on its way to the bench. */
+  piece: Fallen | undefined;
   reading: PlasticReading;
 }>;
 
@@ -79,6 +107,8 @@ const { nx: wide, ny: high, width } = plasticView,
   /** The swing after the hand lets go: how fast it fades, and swings a second. */
   fade = 0.11,
   swings = 5,
+  /** How many times as far as under a hand the bend is drawn while a crack runs under weights. */
+  hung = 1.6,
   kernels = [
     'hold',
     'share_out',
@@ -104,6 +134,7 @@ const POISSON = ${plastic.poisson};
 const STRETCH = ${plastic.stretch};
 const TURN = ${plastic.turn};
 const FINGER = ${(plastic.finger * wide).toFixed(4)};
+const HUNG = ${hung};
 const PI = 3.14159265;
 `,
     { gpu: module } = context.device.createShader(constants + plasticWgsl),
@@ -188,14 +219,15 @@ export async function createPlasticAdapter(
         resource: { buffer: item },
       })),
     });
+  const onHook = hangingLoad();
   let current = node,
     disposed = false,
     time = 0,
     sheet = plasticSheet(shapeOf(node)),
     // Where the hand took hold and where it is now, in cells from the lower left.
     held: { x: number; y: number; toX: number; toY: number } | undefined,
-    /** What the pull does: waits as at the start, follows the hand, stays, swings back, or is gone. */
-    pull: 'waits' | 'follows' | 'stays' | 'swings' | 'gone' = 'waits',
+    /** What the pull does: waits as at the start, is that of weights, follows the hand, stays, swings back, or is gone. */
+    pull: 'waits' | 'hangs' | 'follows' | 'stays' | 'swings' | 'gone' = 'waits',
     letGo = 0,
     turning = 0,
     /** Rounds still to go, and those since the shape or the hold last changed. */
@@ -226,7 +258,24 @@ export async function createPlasticAdapter(
         }
       | undefined,
     torn = false,
+    /** The piece that falls on the bench, and the weights where it carried them. */
+    dropped:
+      | Readonly<{
+          piece: Falling;
+          /** How far from its place it was let go. */
+          at: readonly [number, number];
+          weights?: Readonly<{
+            thing: Falling;
+            count: number;
+            /** The hanger's ring as it tore. */
+            top: Readonly<{ x: number; y: number; turn: number }>;
+          }>;
+        }>
+      | undefined,
+    blow = { at: -Infinity, hard: 0 },
     force = { x: 0, y: 0, near: 0 },
+    /** How far the pull that is drawn has moved the spot. */
+    moved = { x: 0, y: 0 },
     reading = false,
     /** Rest states asked for so far: what was read in one says nothing about the next. */
     solves = 0,
@@ -242,10 +291,27 @@ export async function createPlasticAdapter(
     const { nx, ny } = gridLattice(current.grid, current.frame);
     return [nx, ny];
   };
+  const hangs = () => sheet.start.share === 'weights';
+  /** The weights' pull in the solver's units: one of 1 stretches a strip one cell wide by 1. */
+  const newton = () => {
+    const { thickness, stiffness } = current.grid.params;
+    return (width / wide) * thickness * stiffness;
+  };
+  const hangOn = () => {
+    held = undefined;
+    pull = 'hangs';
+    onHook.clear();
+    fresh.hold = true;
+    tips = undefined;
+    reach = Infinity;
+  };
   const begin = () => {
     time = 0;
     held = undefined;
-    pull = 'waits';
+    pull = hangs() ? 'hangs' : 'waits';
+    onHook.clear();
+    dropped = undefined;
+    blow = { at: -Infinity, hard: 0 };
     turning = sheet.turn(sheet.start.x, sheet.start.y, ...sheet.start.way);
     fresh = { cells: true, hold: true, cut: [] };
     force = { x: 0, y: 0, near: 0 };
@@ -276,8 +342,16 @@ export async function createPlasticAdapter(
       [a, b] = [x - i, y - j];
     return (1 - b) * ((1 - a) * at(0, 0) + a * at(1, 0)) + b * ((1 - a) * at(0, 1) + a * at(1, 1));
   };
-  /** The hand's way, as far as the plastic lets it pull, in cells. */
+  /** The hand's way, as far as the plastic lets it pull, in cells; or the pull of the weights. */
   const handWay = (): readonly [number, number] => {
+    if (dropped) {
+      return dropped.at;
+    }
+    if (pull === 'hangs' && loose?.since === undefined) {
+      const [x, y] = onHook.pull(),
+        by = newton();
+      return [x / by, y / by];
+    }
     if (!held) {
       return [0, 0];
     }
@@ -317,7 +391,8 @@ export async function createPlasticAdapter(
     drawn = share < 1 ? { ...drawn!, share } : undefined;
   };
   /**
-   * Lets the cracks run on where their load is too high, and opens new ones. `near` is how near the hand is to its
+   * Lets the cracks run on where their load is too high, and opens new ones. Weights pull as hard as before when it
+   * gives way, so under them nothing holds a crack back. `near` is how near the hand is to its
    * limit, `weak` the greatest pull where there is no crack.
    */
   const tear = (
@@ -326,20 +401,24 @@ export async function createPlasticAdapter(
     near: number,
     weak: Readonly<Record<'pull' | 'x' | 'y' | 'angle', number>>,
   ) => {
-    const loads = cracks.map((_, k) => {
+    const hanging = pull === 'hangs',
+      loads = cracks.map((_, k) => {
         const [right, up] = tips?.[k] ?? [];
         return right && up
           ? { open: x * right.open + y * up.open, slide: x * right.slide + y * up.slide }
           : { open: 0, slide: 0 };
       }),
-      worst = cracks.length < mostCracks ? weak.pull / tears.pull : 0,
+      // Read under the pull that is drawn, which stops where the bend would get too large.
+      worst =
+        cracks.length < mostCracks ? (weak.pull * (hanging ? Math.max(1, near / hung) : 1)) / tears.pull : 0,
       load = Math.max(worst, ...loads.map((one) => nextTurn(one).load / tears.tip)),
       pulled = Math.hypot(...handWay()) / Math.max(1, near),
       begun = ran && cracks.some(({ through }) => !through),
-      most = begun && near > 0.999,
+      most = begun && near > 0.999 && !hanging,
       whole = held ? Math.hypot(sheet.rails ? 0 : held.toX - held.x, held.toY - held.y) : 0,
       // Everything goes up in step, so where it tears is known however far the hand is: its pull goes that far.
-      share = load > 0 && !(most && load < 1) && (load < 1 || reach === Infinity) ? 1.001 / load : 1;
+      share =
+        !hanging && load > 0 && !(most && load < 1) && (load < 1 || reach === Infinity) ? 1.001 / load : 1;
     if (share > 1 && (pulled * share > whole || (begun && near * share > 1))) {
       // It holds: the pull goes on to the hand, or to the limit.
       if (reach < Infinity) {
@@ -350,13 +429,14 @@ export async function createPlasticAdapter(
     if (load === 0) {
       return;
     }
-    if (share !== 1 || reach === Infinity) {
+    if (!hanging && (share !== 1 || reach === Infinity)) {
       reach = pulled * share;
     }
     const next = cracks.map((crack, k) =>
       runCrack(crack, { open: share * loads[k].open, slide: share * loads[k].slide }, depthAt, most),
     );
-    if (share * worst >= 1) {
+    // Weights never ease, so other places would tear before the first crack is through; a real one is far too fast.
+    if (share * worst >= 1 && !(hanging && cracks.some(({ through }) => !through))) {
       next.push(...openCrack(weak, weak.angle, depthAt).slice(0, mostCracks - next.length));
     }
     const changed = next.filter((crack, k) => crack !== cracks[k]);
@@ -390,6 +470,33 @@ export async function createPlasticAdapter(
     );
     drawn = { cracks: changed, share: 0, step: 1 / Math.ceil(length / (loose ? lastPerFrame : cutPerFrame)) };
   };
+  /** Where the hanger's ring is on the shape at rest: the picture adds how far the spot has moved. */
+  const hanger = () => ({
+    x: sheet.start.x * wide,
+    y: sheet.start.y * wide + hangingWeights.above,
+    turn: onHook.turn,
+  });
+  const drop = (
+    { cells }: NonNullable<typeof loose>,
+    at: readonly [number, number],
+    weights?: NonNullable<typeof dropped>['weights'],
+  ) => {
+    dropped = {
+      piece: falling(
+        cells.map((e) => ({ x: (e % wide) + 0.5 + at[0], y: Math.floor(e / wide) + 0.5 + at[1] })),
+      ),
+      at,
+      ...(weights && { weights }),
+    };
+  };
+  /** The hand lets go of the piece: an upper one falls back onto the lower, any other on the bench. */
+  const letFall = (off: NonNullable<typeof loose>) => {
+    if (off.above) {
+      off.falls = time;
+    } else {
+      drop(off, handWay());
+    }
+  };
   /** The piece that came off starts to follow the hand: marks its nodes for `part_in_two`. */
   const comeOff = (off: NonNullable<typeof loose>) => {
     const marks = new Float32Array(4 * solver.nodes);
@@ -399,12 +506,24 @@ export async function createPlasticAdapter(
       marks[k] = marks[k + 4] = marks[k + up] = marks[k + up + 4] = 1;
     }
     gpu.queue.writeBuffer(solver.outer, 16 * loadPlane * solver.nodes, marks);
+    torn = true;
+    if (pull === 'hangs') {
+      const { weights } = current.grid.params,
+        rest = hanger(),
+        top = { x: rest.x + moved.x, y: rest.y + moved.y, turn: rest.turn };
+      off.since = time;
+      drop(off, [moved.x, moved.y], {
+        thing: falling(hangerPlaces(top, top.turn, weights)),
+        count: weights,
+        top,
+      });
+      return;
+    }
     const [x, y] = handWay();
     off.since = time;
     off.behind = [(sheet.rails ? 0 : held!.toX - held!.x) - x, held!.toY - held!.y - y];
-    torn = true;
     if (pull === 'swings') {
-      off.falls = time;
+      letFall(off);
     }
   };
   /** The piece that came off has left the picture: what is still held can be pulled again. */
@@ -424,12 +543,46 @@ export async function createPlasticAdapter(
     gpu.queue.writeBuffer(solver.cells, 0, now.cells);
     gpu.queue.writeBuffer(depths, 0, now.depths);
     gpu.queue.writeBuffer(filled, 0, there);
-    loose = undefined;
+    loose = dropped = undefined;
     held = undefined;
     cracks = [];
     ran = false;
     pull = 'gone';
     fresh.cells = true;
+  };
+  const shownWeights = (): PlasticWeights | undefined => {
+    if (!hangs()) {
+      return;
+    }
+    if (dropped?.weights) {
+      const { thing, count, top: at } = dropped.weights,
+        { x, y, turn, from } = thing.now,
+        [c, s] = [Math.cos(turn), Math.sin(turn)],
+        [dx, dy] = [at.x - from.x, at.y - from.y];
+      return {
+        count,
+        x: x + c * dx - s * dy,
+        y: y + s * dx + c * dy,
+        turn: at.turn + turn,
+        hangs: false,
+        blow,
+      };
+    }
+    return pull === 'hangs'
+      ? { count: current.grid.params.weights, ...hanger(), hangs: true, blow }
+      : {
+          count: current.grid.params.weights,
+          x: hangingWeights.stands,
+          y: hangingWeights.bench + hangingWeights.hanger.foot,
+          turn: 0,
+          hangs: false,
+          blow,
+        };
+  };
+  const tornBy = (): PlasticReading['torn'] => {
+    if (loose?.since !== undefined) {
+      return dropped?.weights ? 'weights' : 'hand';
+    }
   };
   const outputGroup = (outputs: GPUBuffer) => {
     if (output?.buffer !== outputs) {
@@ -455,9 +608,18 @@ export async function createPlasticAdapter(
       bytes = new ArrayBuffer(96),
       f = new Float32Array(bytes),
       words = new Uint32Array(bytes);
-    f.set([spot.x, spot.y, ...handWay(), start.way[0] / length, start.way[1] / length, start.share]);
+    f.set([spot.x, spot.y, ...handWay(), start.way[0] / length, start.way[1] / length]);
+    f[6] = start.share === 'weights' ? 0 : start.share;
     words[7] =
-      since !== undefined ? 3 : pull === 'follows' || pull === 'stays' ? 0 : pull === 'waits' ? 1 : 2;
+      since !== undefined
+        ? 3
+        : pull === 'follows' || pull === 'stays'
+          ? 0
+          : pull === 'waits'
+            ? 1
+            : pull === 'hangs'
+              ? 4
+              : 2;
     f[8] = since === undefined ? swing() : swingAfter(since);
     words.set([presses ? 2 : sheet.rails ? 1 : 0, offset], 9);
     f[11] = current.grid.params.stiffness;
@@ -474,8 +636,7 @@ export async function createPlasticAdapter(
         runs &&
         sheet.tears &&
         !!current.grid.params.tears &&
-        !!held &&
-        (pull === 'follows' || pull === 'stays') &&
+        (pull === 'follows' || pull === 'stays' || pull === 'hangs') &&
         !left &&
         !drawn &&
         !fresh.cells &&
@@ -505,8 +666,9 @@ export async function createPlasticAdapter(
         }
         const [right, across, back, up] = sums!,
           [px, py, , , near, , x, y, most, atX, atY, angle] = sums!.subarray(12);
+        moved = { x: px * right + py * back, y: px * across + py * up };
         force = loose?.since === undefined ? { x, y, near } : { x: 0, y: 0, near: 0 };
-        if (!tearing || asked !== solves || loose || (pull !== 'follows' && pull !== 'stays')) {
+        if (!tearing || asked !== solves || loose || pull === 'swings' || pull === 'gone') {
           return;
         }
         // A push along x moves the spot up as far as one up moves it along x, once the shape is at rest.
@@ -529,7 +691,12 @@ export async function createPlasticAdapter(
             )
           );
         });
-        tear(px, py, near, { pull: most, x: atX, y: atY, angle });
+        tear(...(pull === 'hangs' ? handWay() : ([px, py] as const)), near, {
+          pull: most,
+          x: atX,
+          y: atY,
+          angle,
+        });
       })
       .catch(() => {
         // The number stands still; the picture goes on.
@@ -548,7 +715,7 @@ export async function createPlasticAdapter(
           pull = current.grid.params.keep ? 'stays' : 'swings';
           letGo = time;
           if (loose?.since !== undefined && pull === 'swings') {
-            loose.falls = time;
+            letFall(loose);
           }
         }
         return;
@@ -559,6 +726,10 @@ export async function createPlasticAdapter(
         dy = (poke.y - world.y) / world.size,
         x = (0.5 + c * dx + s * dy) * wide,
         y = high / 2 - (c * dy - s * dx) * wide;
+      if (loose && dropped && sheet.holds(x / wide, y / wide)) {
+        // A new hold clears the bench.
+        clearOff(loose);
+      }
       if (loose) {
         // It is in the hand already, or it falls.
         if (held && loose.falls === undefined && pull !== 'swings') {
@@ -621,24 +792,41 @@ export async function createPlasticAdapter(
         count: now.count,
         delay: plastic.delay * thickness * stiffness,
         single: light === 1,
+        shape: current.grid.params.shape,
+        time,
+        weights: shownWeights(),
+        piece: dropped?.piece.now,
         reading: {
           // A pull of 1 stretches a strip one cell wide by 1.
-          force: Math.hypot(force.x, force.y) * (width / wide) * thickness * stiffness,
+          force:
+            (pull === 'hangs' && !dropped ? Math.hypot(...handWay()) : Math.hypot(force.x, force.y)) *
+            newton(),
           most: pull === 'follows' && force.near > 1,
           waits: pull === 'waits' ? sheet.start : undefined,
+          spare: hangs() && !torn ? hangingWeights.most - current.grid.params.weights : undefined,
           presses: sheet.presses,
-          torn: loose?.since !== undefined,
+          torn: tornBy(),
         },
       };
     },
     fits: ({ grid }) => grid.solver === 'plastic',
     update(next) {
       alive();
-      const before = shapeOf(current);
+      const before = shapeOf(current),
+        old = current.grid.params,
+        { params: asked } = next.grid;
       current = next;
       if (before !== shapeOf(next)) {
         sheet = plasticSheet(shapeOf(next));
         begin();
+      } else if (hangs()) {
+        const more = old.weights !== asked.weights;
+        if (torn && (more || old.thickness !== asked.thickness || old.stiffness !== asked.stiffness)) {
+          // Another load or another hook is another try.
+          begin();
+        } else if (more && (pull === 'stays' || pull === 'gone')) {
+          hangOn();
+        }
       }
     },
     reserve: async () => alive(),
@@ -658,6 +846,18 @@ export async function createPlasticAdapter(
       time += seconds;
       if (pull === 'swings' && !loose && time - letGo > 8 * fade) {
         pull = 'gone';
+        if (hangs() && !torn) {
+          hangOn();
+        }
+      }
+      if (pull === 'hangs' && !dropped) {
+        onHook.advance(seconds, current.grid.params.weights);
+      }
+      if (dropped) {
+        const hard = Math.max(dropped.piece.advance(seconds), dropped.weights?.thing.advance(seconds) ?? 0);
+        if (hard > 0.3) {
+          blow = { at: time, hard };
+        }
       }
       if (loose?.falls !== undefined && time - loose.falls > 8 * fade) {
         if (loose.above && held!.toY > held!.y) {
@@ -741,7 +941,7 @@ export async function createPlasticAdapter(
         run('nearest', 1);
       }
       run('lead', 1);
-      if (sheet.tears && held && !left) {
+      if (sheet.tears && (held || pull === 'hangs') && !left) {
         run('weak', Math.ceil(wide / 32), Math.ceil(high / 32));
         run('weakest', 1);
       }

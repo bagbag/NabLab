@@ -29,3 +29,8 @@
   font-weight: 600;
   white-space: nowrap;
 }
+
+.scene-reading summary {
+  cursor: pointer;
+  pointer-events: auto;
+}

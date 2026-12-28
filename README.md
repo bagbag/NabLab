@@ -125,11 +125,13 @@ a beam from point to point and a click takes one away; Drive then sends a truck 
 that makes it. In How a heat pump works it turns the valve and the compressor up and down. In Lightning in the
 sand it pushes into the sand, pulls the plate and the wall, or pours. In Save the tower it pulls a tower, its
 bearings or its weight aside and lets go. In Glass under tension a click is a hammer blow. In Shatter a wine
-glass one on the glass taps it. In Tornado a drag takes the storm over the land and a click lays down cold air
-or a wood. In the Force lab it pulls the plastic. In Two ways to warm a room it switches the wall unit and the
-garden's heat pump. In Tree in a storm it pulls a branch until it breaks. In Avalanche it saws into the weak
-layer, lets a boulder down on the snow or lets it snow, and drags the wall or the dam. In Two strings it pulls
-a string aside or strokes with the bow. Focus an Edit canvas to nudge the selection with the arrow keys or
+glass one on the glass taps it. In Prince Rupert's drop it lets the drop fall, then hammers its head or snips
+its tail. In Tornado a drag takes the storm over the land and a click lets cold air down. In the Force lab it
+pulls the plastic. In Two ways to warm a room it switches the wall unit and the garden's heat pump. In Tree in
+a storm it pulls a branch until it breaks. In Avalanche it saws into the weak layer, lets a boulder down on
+the snow or lets it snow, and drags the wall or the dam. In Steer a reactor it draws the control rods. In
+Motor and generator it turns the magnet. In Solar wind it turns the Earth's magnet. In Two strings it pulls a
+string aside or strokes with the bow. Focus an Edit canvas to nudge the selection with the arrow keys or
 rotate an eligible single selected object or group with [ and ]. When canvas rotation applies, [ rotates
 instead of closing the panel. Each burst is one Undo step.
 
@@ -274,10 +276,10 @@ With Hand, drag a thing you see (a cylinder, planet, lamp or wall) to move it, a
 simulated air and in the water scenes, oil and water included, a drag stirs instead (in Dam break once the
 water is let go). A ring and a grab cursor show what a drag would take. Each move is one Undo step and leaves
 the selection as it was. A click selects the thing under it, and a click on empty space clears the selection.
-In Blast wave, City from above and Falling building a click also sets off a charge, and in Chain reaction it
-starts a neutron. Shift-drag and the middle button pan over objects, air and liquids too, and on a touch
-screen two fingers move and zoom the view. Moving a seed, or a wall in a quantum scene, starts that simulation
-again so the move shows.
+In Blast wave, City from above and Falling building a click also sets off a charge, in Chain reaction it
+starts a neutron, and in Cloud chamber it puts the source there. Shift-drag and the middle button pan over
+objects, air and liquids too, and on a touch screen two fingers move and zoom the view. Moving a seed, or a
+wall in a quantum scene, starts that simulation again so the move shows.
 
 **Tilt** in the toolbar lays the picture on a surface you look at from an angle. Scenes that show a height or
 a potential offer it: water, waves, gravity, the wave packet at a double slit and in a stadium, and the town
@@ -430,20 +432,25 @@ Scenes for the newer families, each opening with its recommended Look:
   it; Bz makes both drift sideways around it at E/Bz.
 - **Falling wells** (Gravity): five masses released at rest fall together under Gravity and bounce into a
   moving cluster, with Fall ribbons tracing the pull.
-- **Room with an air conditioner** (Air and smoke): cold air from the air conditioner sinks while the radiator
-  and the open window warm the room. Drag either device and its air follows; drag the person to feel each
-  spot. Switch a device off with its switch in Objects.
+- **Room with an air conditioner** (Air and smoke): a living room by day. Cold air from the unit sinks while
+  the radiator and the open window warm the room. The unit shows its supply air, m³/h and kW; two sensors at
+  the armchair read the air at ankles and head. Drag the unit, the radiator or the armchair.
 - **White light through a prism**, **Colour fringes of a lens**, **Rainbow in a raindrop** and **Two slits in
   white light** (Light grid): real waves of twelve colours at once. Drag the glass, the mirrors or the lamp
   and the light follows. The glass parts colours about 15 times as far as real glass at Dispersion 1; set
   Output to Wave in slow motion to see the waves themselves.
 - **Light as rays** (Light grid): the same lamp, glass and mirrors traced as rays. Rays give the directions;
   fade to the wave to see the diffraction and the fringes that rays leave out.
-- **Campfire** (Air and smoke): flames lick up from three logs at night. Drag a log and its flames go with it.
+- **Campfire** (Air and smoke): flames lick up from three logs by a lake at dusk. Drag a log and its flames go
+  with it.
 - **Smoke splitter** (Air and smoke): curling smoke meets a fork. Drag the gate across it to send the smoke
   through the other outlet, then watch the old trail fade.
-- **Dam break** (Water): a wall of water collapses in a tank, leaps over a crate and climbs the far side. Drag
-  the crate through it, or throw the beach ball in and watch it float.
+- **Dam break** (Water): a gate opens in a flume, and a wall of water strikes a test block and climbs the far
+  end. Gauges read the level and the push on the block; move the block, or throw the float in.
+- **Load the ship** (Water): a small coaster, cut open lengthwise, lies at a cargo quay. Lay crates in her
+  hold and read load, draught, trim and the water in her; two arrows show weight and buoyancy to one scale.
+  Hold 100 t under 2° of mean trim through 45 s of storm. A hole floods her, bulkheads keep her afloat, and a
+  second view shows the water's pressure.
 - **Filling a glass** (Water): a tap fills a glass until it runs over the rim and off the table. Drag the tap,
   or shut it with the switch on the card.
 - **Gravity scenes** (Gravity): every body is a mass well under Gravity in one group, stars drawn as points of

@@ -45,7 +45,7 @@ test('walls draw as solids, and dry land stays background in a curl view of the 
 
 test('the box a mask is evaluated in holds every body with room to spare and leaves out the open air', () => {
   for (const [id, height] of [
-    ['grid-lbm-car', 0.6],
+    ['grid-lbm-car', 0.3],
     ['grid-lbm-karman', 0.3],
   ] as const) {
     const { document, display } = displayed(id),

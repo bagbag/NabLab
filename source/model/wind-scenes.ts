@@ -2,9 +2,11 @@ import type { Blend } from '../fields/shape-field';
 import type { Look } from '../looks';
 import type { FieldGroupDefinition, FieldObjectDefinition } from './field-document';
 import { defaultGridDefinition } from './grid-field';
+import { wingTilts } from './naca-wing';
 import { scalarObjectDefaults, type ShapeProducer } from './scalar-document';
 import type { ScenePlay } from './scene-play';
 import type { ObjectAppearance } from './scene-presentation';
+import { smokeRakes, windLab } from './wind-lab';
 
 const windGroup = 'Wind and liquids';
 export const windSceneCatalogue = [
@@ -12,11 +14,18 @@ export const windSceneCatalogue = [
     id: 'grid-lbm-wind-tunnel',
     name: 'Wind tunnel',
     group: windGroup,
-    description: 'Smoke streams over a wing. Orange air pushes, blue air pulls, and the arrows add both up.',
-    tryThis: 'Tilt the wing. Past about 12 degrees it gains little lift and much more drag.',
+    description:
+      'A wing section bolted to a balance, 41 threads of smoke, 27 pressure holes. Blue air pulls on the skin, red air presses, and the balance adds both up to lift and drag. Past about 17 degrees the air leaves the upper side.',
+    tryThis:
+      'Tilt the wing and hold it still until the balance has measured it. Then find the tilt that lifts most for its drag.',
     play: {
       sliders: [
-        { label: 'Tilt', role: 'rotation', of: 'wing', range: [-6, 28], unit: '°' },
+        {
+          label: 'Tilt',
+          role: '@grid.params.tilt',
+          range: [wingTilts.min, wingTilts.max],
+          unit: '°',
+        },
         { label: 'Wind speed', role: '@grid.wind', range: [0.2, 0.55], ends: ['breeze', 'gale'] },
       ],
     } satisfies ScenePlay,
@@ -51,25 +60,26 @@ export const windSceneCatalogue = [
     name: 'Drafting cars',
     group: windGroup,
     description:
-      'A smooth car hides behind a box van. Orange air pushes on a nose, blue air sucks at a tail.',
-    tryThis: 'Put a smooth car in front and watch the front drag fall.',
+      'An Ahmed body, the plain car model that wind tunnels all over the world compare themselves with, follows a panel van on a moving belt. The balance weighs the drag of each.',
+    tryThis: 'Wait for the mean, then take the car in front away and measure again.',
     play: {
       choices: [
         {
           label: 'Front',
           options: [
-            { label: 'Box van', of: 'front-van' },
-            { label: 'Smooth car', of: 'front-smooth' },
+            { label: 'Panel van', of: 'front-van' },
+            { label: 'Ahmed body', of: 'front-ahmed' },
           ],
         },
         {
           label: 'Rear',
           options: [
-            { label: 'Box van', of: 'rear-van' },
-            { label: 'Smooth car', of: 'rear-smooth' },
+            { label: 'Panel van', of: 'rear-van' },
+            { label: 'Ahmed body', of: 'rear-ahmed' },
           ],
         },
       ],
+      switches: [{ label: 'Car in front', of: 'front' }],
       sliders: [],
     } satisfies ScenePlay,
   },
@@ -92,7 +102,7 @@ export const windSpeed = 0.42;
 /** Its speed in lattice units; changing both together keeps the steps a second. */
 export const windLatticeSpeed = 0.1;
 /** The road the cars stand on, in the world's y: the tunnel ends there. */
-const roadY = 0.86;
+const roadY = windLab.floor;
 
 type Scene = Readonly<{
   bodies: readonly FieldObjectDefinition[];
@@ -104,13 +114,10 @@ type Scene = Readonly<{
   size?: number;
   params?: Readonly<Record<string, number>>;
   smagorinsky?: number;
-  color: 'pressure' | 'swirl';
-  /** The colour range, ± this: pressure in lattice units, swirl per second. */
-  span: number;
+  /** What colours the air and its range, ± `span`: pressure in lattice units, swirl per second. The laboratory shows only smoke. */
+  color?: Readonly<{ of: 'pressure' | 'swirl'; span: number }>;
   /** The heights the smoke enters between, and in how many lines. */
   smoke?: Readonly<{ from: number; to: number; lines: number }>;
-  /** Off where the colour scale would cover a body in a small window. */
-  legend?: false;
 }>;
 
 const group = (
@@ -152,7 +159,7 @@ const shape = (
   name: string,
   [x, y, size, rotation = 0]: readonly [number, number, number, number?],
   producer: ShapeProducer,
-  options: Readonly<{ appearance?: ObjectAppearance; enabled?: boolean }> = {},
+  options: Readonly<{ appearance?: ObjectAppearance; enabled?: boolean; offset?: number }> = {},
 ): FieldObjectDefinition => ({
   ...scalarObjectDefaults(id),
   name,
@@ -200,51 +207,66 @@ function wing(
   );
 }
 
-/** One place on the road and the vehicles that can stand there, nose to the wind, one switched on. */
-function vehicle(id: string, name: string, x: number, shown: 'van' | 'car') {
-  const piece =
-    (kind: 'capsule' | 'box') =>
-    (
-      part: string,
-      label: string,
-      x: number,
-      y: number,
-      halfLength: number,
-      halfHeight: number,
-      rotation = 0,
-    ) =>
-      shape(`${id}-${part}`, label, [x, y, halfHeight, rotation], {
-        kind: 'shape',
-        shape: kind,
-        aspect: halfLength / halfHeight,
-      });
-  const capsule = piece('capsule');
-  const box = piece('box');
-  // The gap under a vehicle stays open: in two dimensions wheels would dam the air, so they are only drawn.
+/** All that lies on the near side of a straight cut through (x, y): a box far larger than any car, turned to face along `turn`. */
+const beyond = (id: string, name: string, x: number, y: number, turn: number) =>
+  shape(id, name, [x - Math.cos(turn), y - Math.sin(turn), 1, turn], {
+    kind: 'shape',
+    shape: 'box',
+    aspect: 1,
+  });
+/** A box with rounded edges by its middle, half its length and height, and the radius. */
+const rounded = (
+  id: string,
+  name: string,
+  x: number,
+  y: number,
+  halfLength: number,
+  halfHeight: number,
+  radius: number,
+) =>
+  shape(
+    id,
+    name,
+    [x, y, halfHeight - radius],
+    { kind: 'shape', shape: 'box', aspect: (halfLength - radius) / (halfHeight - radius) },
+    { offset: radius },
+  );
+/** The Ahmed body is 1.044 m long; the model 0.34. */
+const ahmedScale = 0.34 / 1.044;
+
+/**
+ * One place on the road and the models that can stand there, nose to the wind, one switched on: a plain panel van and the
+ * Ahmed body with its rear slanted by 25 degrees (Ahmed, Ramm and Faltin, SAE 840300, 1984). fields/field-wind.wgsl draws the
+ * same shapes.
+ */
+function vehicle(id: string, name: string, x: number, shown: 'van' | 'ahmed') {
+  const k = ahmedScale;
+  // The gap under a car stays open: in two dimensions wheels or feet would dam the air, so they are only drawn.
   return group(
     id,
     name,
     [
       group(
         `${id}-van`,
-        'Box van',
+        'Panel van',
         [
-          box('van-load', 'Load', 0.03, -0.1, 0.15, 0.076),
-          capsule('van-cab', 'Cab', -0.115, -0.062, 0.065, 0.038),
-          box('van-floor', 'Floor', 0.03, -0.037, 0.15, 0.013),
+          rounded(`${id}-van-hull`, 'Hull', 0, -0.0885, 0.18, 0.0665, 0.012),
+          group(`${id}-van-nose`, 'Nose', [
+            beyond(`${id}-van-windscreen`, 'Windscreen', -0.15, -0.085, Math.atan2(-0.541, -0.841)),
+            beyond(`${id}-van-bonnet`, 'Bonnet', -0.15, -0.085, Math.atan2(-0.917, -0.4)),
+          ]),
         ],
-        { blend: { width: 0.02, profile: 'circular' }, appearance: 'wind-van', enabled: shown === 'van' },
+        { method: 'intersection', appearance: 'wind-van', enabled: shown === 'van' },
       ),
       group(
-        `${id}-smooth`,
-        'Smooth car',
+        `${id}-ahmed`,
+        'Ahmed body',
         [
-          capsule('car-body', 'Body', 0, -0.047, 0.18, 0.023),
-          capsule('car-cabin', 'Cabin', 0, -0.08, 0.07, 0.022),
-          capsule('car-windscreen', 'Windscreen', -0.07, -0.068, 0.05, 0.012, -0.42),
-          capsule('car-fastback', 'Fastback', 0.09, -0.074, 0.085, 0.014, 0.28),
+          rounded(`${id}-ahmed-hull`, 'Hull', 0.25 * k, -0.194 * k, 0.772 * k, 0.144 * k, 0.1 * k),
+          beyond(`${id}-ahmed-base`, 'Base', 0.522 * k, 0, 0),
+          beyond(`${id}-ahmed-slant`, 'Slant', 0.522 * k, -0.244 * k, (-65 * Math.PI) / 180),
         ],
-        { blend: { width: 0.03, profile: 'circular' }, appearance: 'wind-car', enabled: shown === 'car' },
+        { method: 'intersection', appearance: 'wind-ahmed', enabled: shown === 'ahmed' },
       ),
     ],
     { x, y: roadY },
@@ -256,13 +278,15 @@ const postSize = 0.08;
 
 const scenes: Readonly<Record<WindSceneId, () => Scene>> = {
   'grid-lbm-wind-tunnel': () => ({
-    bodies: [wing('wing', 0.42, { x: 0.3, rotation: (8 * Math.PI) / 180 })],
-    length: 0.42,
-    reynolds: 3000,
-    // The smoke looks the same as on 512 nodes, for less than half the work.
+    // The wing belongs to the tunnel (model/naca-wing.ts). It opens below the best tilt, which is to be found.
+    bodies: [],
+    length: 0.3,
+    reynolds: 10_000,
+    height: windLab.floor,
+    // Its lift and drag were measured on these nodes.
     size: 384,
-    color: 'pressure',
-    span: 0.01,
+    params: { chord: 0.3, tilt: 4 },
+    smoke: smokeRakes.wing,
   }),
   'grid-lbm-karman': () => ({
     bodies: [
@@ -295,19 +319,15 @@ const scenes: Readonly<Record<WindSceneId, () => Scene>> = {
     smagorinsky: 0,
     // A fifth fewer steps than at 0.1: the drag moves by 0.3%, the Strouhal number by 1%.
     params: { latticeSpeed: 0.125 },
-    color: 'swirl',
-    span: 22,
+    color: { of: 'swirl', span: 22 },
   }),
   'grid-lbm-car': () => ({
-    bodies: [vehicle('front', 'Front', 0.18, 'van'), vehicle('rear', 'Rear', 0.98, 'car')],
+    bodies: [vehicle('front', 'Front', 0.2, 'van'), vehicle('rear', 'Rear', 0.74, 'ahmed')],
     length: 0.36,
     reynolds: 4000,
     height: roadY,
     params: { road: 1 },
-    color: 'pressure',
-    span: 0.035,
-    smoke: { from: 0.24, to: roadY - 0.006, lines: 40 },
-    legend: false,
+    smoke: smokeRakes.cars,
   }),
   'grid-lbm-spinning-ball': () => ({
     bodies: [
@@ -326,8 +346,7 @@ const scenes: Readonly<Record<WindSceneId, () => Scene>> = {
     // The surface moves up to 2.5 times as fast as the wind, so the wind is slower on the lattice, and the grid coarser for it.
     size: 384,
     params: { spin: 1, latticeSpeed: 0.06 },
-    color: 'pressure',
-    span: 0.006,
+    color: { of: 'pressure', span: 0.006 },
   }),
 };
 
@@ -337,19 +356,19 @@ const tunnelLength = 1.96;
 /** The grid of a wind scene, the bodies in it, and its Look: smoke lines over what the air does. */
 export function windSceneParts(
   id: WindSceneId,
-): Readonly<{ grid: FieldObjectDefinition; obstacles: FieldObjectDefinition; look: Look }> {
+): Readonly<{ grid: FieldObjectDefinition; obstacles?: FieldObjectDefinition; look: Look }> {
   const scene = scenes[id]();
   const height = scene.height ?? 1;
-  const obstacles = group('obstacles', 'Obstacles', scene.bodies);
+  const obstacles = scene.bodies.length ? group('obstacles', 'Obstacles', scene.bodies) : undefined;
   const definition = defaultGridDefinition('lbm');
   const quantity =
-    scene.color === 'swirl'
+    scene.color?.of === 'swirl'
       ? ({ from: 'subject-object', output: 'value' } as const)
       : ({ from: 'subject-object', kind: 'scalar', output: 'named', name: 'pressure' } as const);
-  const left = 0.5 - tunnelLength / 2 + 0.05;
+  const left = scene.color ? 0.5 - tunnelLength / 2 + 0.05 : windLab.rake + 0.018;
   const smoke = scene.smoke ?? { from: 0.01, to: height - 0.01, lines: 64 };
   return {
-    obstacles,
+    ...(obstacles && { obstacles }),
     grid: {
       ...scalarObjectDefaults(`${id}-grid`),
       name: 'Lattice Boltzmann grid',
@@ -370,12 +389,12 @@ export function windSceneParts(
           smagorinsky: scene.smagorinsky ?? definition.params.smagorinsky,
           ...scene.params,
         },
-        inputs: { obstacles: { object: obstacles.id, mapping: { level: 0 } } },
+        inputs: obstacles ? { obstacles: { object: obstacles.id, mapping: { level: 0 } } } : {},
       },
     },
     look: {
       layers: [
-        { kind: 'field', quantity, draw: 'palette' },
+        ...(scene.color ? [{ kind: 'field' as const, quantity, draw: 'palette' as const }] : []),
         {
           kind: 'ribbons',
           follow: 'smoke',
@@ -386,23 +405,25 @@ export function windSceneParts(
           ],
           count: smoke.lines,
           lifetime: 9,
-          width: 2.4,
-          opacity: 0.7,
+          width: scene.color ? 2.4 : 1.5,
+          opacity: scene.color ? 0.7 : 0.6,
           coloring: 'single',
           color: '#eaf2ff',
           glow: 0.12,
         },
       ],
-      scales: [
-        {
-          quantity,
-          palette: 'berlin',
-          colorRange: 'fixed',
-          fixedBounds: { min: -scene.span, max: scene.span },
-        },
-      ],
-      effects: { bloom: { field: 0.12, line: 1.2, threshold: 0.35, spread: 26 } },
-      frame: { objects: 'skins', readout: true, ...(scene.legend !== false && { legend: true }) },
+      ...(scene.color && {
+        scales: [
+          {
+            quantity,
+            palette: 'berlin' as const,
+            colorRange: 'fixed' as const,
+            fixedBounds: { min: -scene.color.span, max: scene.color.span },
+          },
+        ],
+        effects: { bloom: { field: 0.12, line: 1.2, threshold: 0.35, spread: 26 } },
+      }),
+      frame: { objects: 'skins', ...(scene.color && { readout: true, legend: true }) },
     },
   };
 }

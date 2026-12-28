@@ -2,7 +2,18 @@ import { expect, test } from 'vite-plus/test';
 
 import type { FieldGroupDefinition } from '../model/field-document';
 import { mie } from '../model/mie';
-import { dropTable, mostShowers, rainRead, rainRows, rainSizes, rainWaves } from '../model/rain';
+import {
+  dropTable,
+  mostShowers,
+  rainDbz,
+  rainGates,
+  rainHeard,
+  rainRays,
+  rainRead,
+  rainRows,
+  rainSizes,
+  rainWaves,
+} from '../model/rain';
 import { addShower, rainScene } from '../model/rain-scene';
 import { layerEcho, ringAt } from '../model/rain-side';
 import { melting, meltStep } from '../model/snow';
@@ -71,4 +82,22 @@ test('the side view marks the ring where the sum has it', () => {
   expect(Math.abs(ringAt(layers, 3)! - 27)).toBeLessThan(1.5);
   expect(Math.abs(ringAt(layers, 5)! - 17)).toBeLessThan(1.5);
   expect(ringAt(layers, 0.6)).toBeUndefined();
+});
+
+test('the reading under the pointer finds the cell that was heard there, and none where the beam has not been', () => {
+  const echo = new Float32Array(4 * rainRays * rainGates),
+    ray = 90;
+  for (let a = -3; a <= 3; a++) {
+    for (let gate = 0; gate < rainGates; gate++) {
+      echo.set([gate > 90 && gate < 110 ? 1e4 : 1, 12, -7.5], 4 * ((ray + a) * rainGates + gate));
+    }
+  }
+  // Direction 90 is just south of east, a gate is 250 m.
+  const there = rainHeard(echo, { x: 25, y: 0.2 })!;
+  expect(there.dbz).toBeCloseTo(40, 1);
+  expect(there.speed).toBe(-7.5);
+  expect(rainHeard(echo, { x: 45, y: 0.2 })!.dbz).toBeCloseTo(0, 1);
+  expect(rainHeard(echo, { x: 0, y: -25 })).toBeUndefined();
+  expect(rainHeard(echo, { x: 61, y: 0.2 })).toBeUndefined();
+  expect(rainRead(10 ** (rainDbz(8) / 10))).toBeCloseTo(8);
 });

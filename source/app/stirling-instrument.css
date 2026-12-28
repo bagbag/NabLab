@@ -1,0 +1,141 @@
+.main-explorer .stirling-wheel {
+  position: absolute;
+  z-index: 2;
+  translate: -50% -50%;
+  border-radius: 50%;
+  cursor: grab;
+  touch-action: none;
+}
+
+.main-explorer .stirling-wheel:active {
+  cursor: grabbing;
+}
+
+.main-explorer .stirling-mark {
+  position: absolute;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.main-explorer .stirling-way {
+  translate: -50% -50%;
+  fill: none;
+  stroke: #fff;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 1px 3px rgb(0 0 0 / 70%));
+}
+
+.main-explorer .stirling-warmth {
+  translate: 0 -100%;
+  padding: 0.15rem 0.55rem;
+  border-radius: 0.5rem;
+  background: rgb(21 34 44 / 78%);
+  color: #fff;
+  font-size: 1rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.main-explorer .stirling-power {
+  position: absolute;
+  z-index: 4;
+  top: var(--clear-top);
+  right: calc(var(--cover-right) + 0.5rem);
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 0.15rem 0.9rem;
+  align-items: baseline;
+  padding: 0.55rem 0.85rem;
+  border: 1px solid rgb(214 229 238 / 16%);
+  border-radius: 0.9rem;
+  background: rgb(21 34 44 / 88%);
+  color: #b3c4cd;
+  font-size: 0.85rem;
+  pointer-events: none;
+}
+
+.main-explorer .stirling-power output {
+  min-width: 4rem;
+  color: #fff;
+  font-size: 1.1rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.main-explorer .stirling-power button {
+  grid-column: 1 / -1;
+  margin: 0.2rem 0;
+  padding: 0.3rem 0.6rem;
+  border: 1px solid rgb(214 229 238 / 25%);
+  border-radius: 0.5rem;
+  background: none;
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.main-explorer .stirling-power small {
+  grid-column: 1 / -1;
+  text-align: right;
+}
+
+.main-explorer .stirling-power svg {
+  width: 14rem;
+}
+
+/* Beside the readings, over the free wall: under them it would hide the wheel. */
+.main-explorer .stirling-more {
+  position: absolute;
+  top: -1px;
+  right: calc(100% + 0.5rem);
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  padding: 0.55rem 0.85rem;
+  border: 1px solid rgb(214 229 238 / 16%);
+  border-radius: 0.9rem;
+  background: rgb(21 34 44 / 88%);
+}
+
+.main-explorer .stirling-more > div {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 0.15rem 0.9rem;
+  align-items: baseline;
+  white-space: nowrap;
+}
+
+.main-explorer .stirling-power svg text {
+  fill: #b3c4cd;
+  font-size: 9px;
+}
+
+.main-explorer .stirling-power .axes {
+  fill: none;
+  stroke: #b3c4cd;
+}
+
+.main-explorer .stirling-power .room {
+  stroke: #b3c4cd;
+  stroke-dasharray: 3 4;
+  opacity: 0.5;
+}
+
+.main-explorer .stirling-power polygon {
+  fill: rgb(255 158 74 / 30%);
+  stroke: #ff9e4a;
+  stroke-width: 1.6;
+}
+
+.main-explorer .stirling-power polygon.taken {
+  fill: rgb(92 176 255 / 28%);
+  stroke: #5cb0ff;
+}
+
+.main-explorer .stirling-power circle {
+  fill: #fff;
+}

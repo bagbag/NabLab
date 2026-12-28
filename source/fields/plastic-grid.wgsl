@@ -5,7 +5,7 @@ struct Params {
   to: vec2f,      // how far the hand has gone from there, cells
   way: vec2f,     // of the pull that waits at the start
   share: f32,     // of the most, for that pull
-  mode: u32,      // 0 the spot follows the hand, 1 the pull that waits, 2 the pull stays as it is, 3 torn in two
+  mode: u32,      // 0 the spot follows the hand, 1 the pull that waits, 2 the pull stays as it is, 3 torn in two, 4 weights: `to` is the pull
   swing: f32,     // how much of the pull there is, or of the bend that was there when it tore in two
   rails: u32,     // 1 where the hand only moves things up and down, 2 where it only presses down
   offset: u32,
@@ -214,11 +214,14 @@ fn near_of(pull: vec2f) -> f32 {
       let det = max(g.x * g.w - aside * aside, max(1e-3 * g.x * g.w, 1e-9));
       pull = vec2f(g.w * params.to.x - aside * params.to.y, g.x * params.to.y - aside * params.to.x) / det;
     }
+  } else if (params.mode == 4u) {
+    pull = params.to;
   } else if (params.mode == 1u) {
     pull = params.way * params.share / max(near_of(params.way), 1e-9);
   }
   let near = near_of(pull);
-  pull /= max(1.0, near);
+  // Weights pull on however far it bends: only what is drawn of the bend stops.
+  pull /= max(1.0, near / select(1.0, HUNG, params.mode == 4u));
   sums[HAND] = vec4f(pull, params.swing * pull);
   sums[HAND + 1u] = vec4f(near, 0.0, params.swing * pull);
 }

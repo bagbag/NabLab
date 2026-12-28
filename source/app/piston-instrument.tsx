@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'preact/hooks';
 import type { FieldObjectDefinition, GridFieldObject } from '../model/field-document';
 import { gridCellAxes } from '../model/grid-field';
 import {
+  argon,
   boilingPressure,
   glassTemperature,
   pistonAsked,
@@ -10,6 +11,7 @@ import {
   pistonRoom,
   pistonShell,
   pistonStroke,
+  underGlass,
 } from '../model/piston-scene';
 import { viewWorldToCss, type ViewTransform } from '../model/view-transform';
 import type { FieldSubmittedView } from '../runtime/field-session';
@@ -28,24 +30,16 @@ type TrailPoint = Readonly<{ room: number; pressure: number }>;
 /** A box in atom sizes, from the inner corner of the closed end. */
 type Box = Readonly<{ left: number; right: number; top: number; bottom: number }>;
 
-/** Where the chart stands on the board, clear of the tools above and to the right of it. */
-const chart: Box = { left: 152, right: 226, top: -29, bottom: 24 };
-/** Its drawing, in tenths of an atom size, and the pressure at its upper end. */
-const sheet = {
-  width: 740,
-  height: 530,
-  left: 70,
-  right: 720,
-  top: 20,
-  bottom: 390,
-  pressure: 0.06,
-} as const;
+/** What the numbers and marks are laid over, from the gauge down to the rail. */
+const plate: Box = { left: -30, right: 250, top: -50, bottom: 160 };
+/** The chart on the screen of fields/field-piston.wgsl, in atom sizes, and the most it shows. */
+const sheet = { left: 156, right: 232, top: -22, bottom: 14, bar: 50 } as const;
 /** Points of the trail, the seconds between them, and those the atoms need at first to find their places. */
 const trail = { points: 260, every: 0.1, from: 1.5 } as const;
 
-/** In chalk: pressure against the room the atoms have, the way the piston took, and the level at which liquid boils. */
+/** Pressure against the volume of the argon: the way the piston took, and the level at which liquid boils. */
 function PistonChart({ grid, piston }: { grid: GridFieldObject; piston: Piston }) {
-  const { longest } = pistonRoom(grid.grid),
+  const { longest, height } = pistonRoom(grid.grid),
     way = useRef<{ since: number; points: TrailPoint[] }>({ since: 0, points: [] }),
     { shown, since } = piston;
   if (since < way.current.since) {
@@ -58,46 +52,142 @@ function PistonChart({ grid, piston }: { grid: GridFieldObject; piston: Piston }
       { room: piston.length, pressure: shown.pressure },
     ];
   }
-  const x = (room: number) => sheet.left + ((sheet.right - 30 - sheet.left) * room) / longest,
-    y = (pressure: number) =>
-      sheet.bottom - (sheet.bottom - sheet.top - 20) * Math.max(0, Math.min(1, pressure / sheet.pressure)),
-    level = grid.grid.params.exchange ? boilingPressure(glassTemperature(grid.grid)) : undefined,
+  const // The layer counts as one atom thick.
+    volume = (room: number) => room * height * argon.nanometres ** 3,
+    most = volume(longest),
+    x = (nm3: number) => sheet.left + ((sheet.right - sheet.left) * nm3) / most,
+    y = (bar: number) =>
+      sheet.bottom - ((sheet.bottom - sheet.top) * Math.max(0, Math.min(sheet.bar, bar))) / sheet.bar,
+    boils = grid.grid.params.exchange ? boilingPressure(glassTemperature(grid.grid)) : undefined,
+    level = boils && argon.bar * boils,
     { points } = way.current,
-    heat = shown ? -shown.heat : 0;
+    heat = shown ? -shown.heat * argon.kilojoules : 0;
   return (
-    <svg
-      class='piston-chart'
-      viewBox={`0 0 ${sheet.width} ${sheet.height}`}
-      role='img'
-      aria-label='Pressure against the room the atoms have'
-    >
-      <path
-        d={`M ${sheet.left - 10} ${sheet.top + 18} l 10 -18 l 10 18 M ${sheet.left} ${sheet.top} V ${sheet.bottom} H ${sheet.right} m -18 -10 l 18 10 l -18 10`}
-      />
-      <text x={sheet.left + 24} y={sheet.top + 34}>
-        Pressure
+    <g class='piston-chart'>
+      <text class='title' x={sheet.left - 10} y={-27.5}>
+        Argon, {grid.grid.params.count} atoms in one layer
       </text>
-      <text x={sheet.right} y={sheet.bottom + 48} text-anchor='end'>
-        Room
+      <path
+        class='lines'
+        d={[10, 20, 30, 40, 50].map((bar) => `M${sheet.left} ${y(bar)}H${sheet.right}`).join('')}
+      />
+      <path d={`M${sheet.left} ${sheet.top}V${sheet.bottom}H${sheet.right}`} />
+      {[0, 20, 40].map((bar) => (
+        <text key={bar} x={sheet.left - 1.5} y={y(bar) + 1} text-anchor='end'>
+          {bar}
+        </text>
+      ))}
+      <text x={sheet.left - 10} y={sheet.top + 1}>
+        p, bar
+      </text>
+      {[0, 100, 200, 300, 400].map((nm3) => (
+        <text key={nm3} x={x(nm3)} y={sheet.bottom + 4.2} text-anchor='middle'>
+          {nm3}
+        </text>
+      ))}
+      <text x={sheet.right} y={sheet.bottom + 8.4} text-anchor='end'>
+        V, nm³
       </text>
       {level !== undefined && (
-        <path class='level' d={`M ${sheet.left} ${y(level).toFixed(1)} H ${sheet.right - 30}`} />
+        <>
+          <path class='level' d={`M${sheet.left} ${y(level).toFixed(2)}H${sheet.right}`} />
+          <text class='level' x={sheet.right} y={y(level) - 1} text-anchor='end'>
+            boils at {level.toFixed(1)} bar
+          </text>
+        </>
       )}
       <polyline
         points={points
-          .map(({ room, pressure }) => `${x(room).toFixed(1)},${y(pressure).toFixed(1)}`)
+          .map(({ room, pressure }) => `${x(volume(room)).toFixed(2)},${y(argon.bar * pressure).toFixed(2)}`)
           .join(' ')}
       />
-      {shown && <circle cx={x(piston.length)} cy={y(shown.pressure)} r='11' />}
-      <text class='heat' x={sheet.left} y={sheet.height - 22}>
+      {shown && <circle cx={x(volume(piston.length))} cy={y(argon.bar * shown.pressure)} r='1.1' />}
+      <text x={sheet.left - 10} y={sheet.bottom + 14.5}>
         {heat < 0 ? 'Heat taken in ' : 'Heat given off '}
-        <tspan data-piston-heat>{Math.abs(heat).toFixed(1)}</tspan>
+        <tspan data-piston-heat>{Math.abs(heat).toFixed(2)}</tspan> kJ/mol
       </text>
+    </g>
+  );
+}
+
+/** What the gauge and the thermometer say, the scale along the glass, and how warm heater and cooler are. */
+function PistonPlate({
+  grid,
+  piston,
+  style,
+}: {
+  grid: GridFieldObject;
+  piston: Piston;
+  style: Readonly<Record<string, string>>;
+}) {
+  const { height, longest } = pistonRoom(grid.grid),
+    { params } = grid.grid,
+    bar = argon.bar * (piston.shown?.pressure ?? piston.pressure),
+    kelvin = piston.shown && argon.kelvin * piston.shown.temperature,
+    // Where the lower wall of the glass is.
+    low = height + pistonShell,
+    nm = (length: number) => length / argon.nanometres - pistonShell,
+    most = Math.floor((longest + 2 * pistonShell) * argon.nanometres);
+  return (
+    <svg
+      class='piston-plate'
+      style={style}
+      viewBox={`${plate.left} ${plate.top} ${plate.right - plate.left} ${plate.bottom - plate.top}`}
+      role='img'
+      aria-label='Pressure, temperature, and pressure against volume'
+    >
+      {[0, 10, 20, 30, 40, 50].map((mark) => {
+        const turn = 2.356 * (mark / 25 - 1);
+        return (
+          <text
+            key={mark}
+            class='dial'
+            x={15 + 8.3 * Math.sin(turn)}
+            y={-28 - 8.3 * Math.cos(turn)}
+            text-anchor='middle'
+          >
+            {mark}
+          </text>
+        );
+      })}
+      <text class='dial' x={15} y={-20} text-anchor='middle'>
+        bar
+      </text>
+      <text class='value' x={69} y={-22} text-anchor='end' data-piston-bar={bar.toFixed(1)}>
+        {bar.toFixed(1)} bar
+      </text>
+      <text class='value' x={69} y={-15.8} text-anchor='end' data-piston-kelvin={kelvin?.toFixed(1)}>
+        {kelvin === undefined ? '–' : `${kelvin.toFixed(1)} K`}
+      </text>
+      <path
+        class='scale'
+        d={Array.from({ length: most + 1 }, (_, k) => `M${nm(k)} ${low}v${k % 5 ? 0.9 : 1.6}`).join('')}
+      />
+      {[0, 10, 20, 30].map((k) => (
+        <text key={k} class='scale' x={nm(k) + 0.7} y={low + 3.2}>
+          {k || '0 nm'}
+        </text>
+      ))}
+      <text class='name' x={longest + 9} y={-1.4} text-anchor='end'>
+        ARGON
+      </text>
+      {(['cooler', 'heater'] as const).map((name) => (
+        <text
+          key={name}
+          class={`unit ${name}`}
+          x={params[name]}
+          y={name === 'heater' ? 131 : 119.6}
+          text-anchor='middle'
+        >
+          {(argon.kelvin * underGlass[name]).toFixed(0)} K
+        </text>
+      ))}
+      <PistonChart grid={grid} piston={piston} />
     </svg>
   );
 }
 
-/** What the hand can move: the piston by its handle, the lamp and the ice, with the chart of what the atoms do. */
+/** What the hand can move: the piston by its handle, the heater and the cooler, with the chart of what the atoms do. */
 export function PistonInstrument({
   controller,
   grid,
@@ -194,7 +284,7 @@ export function PistonInstrument({
   );
   const pull = (length: number) =>
       patch({ held: 1, stroke: Math.round(1e4 * pistonStroke(grid.grid, length)) / 1e4 }, 'handle'),
-    slide = (key: 'lamp' | 'ice') => (to: number) =>
+    slide = (key: 'heater' | 'cooler') => (to: number) =>
       patch({ [key]: Math.round(10 * Math.max(-20, Math.min(230, to))) / 10 }, key);
   const blocked =
     params.held && piston.pressure > pistonHand.most / 2 && pistonAsked(grid.grid) < piston.length - 1;
@@ -203,18 +293,18 @@ export function PistonInstrument({
       {hand && (
         <>
           {grip(
-            'ice',
-            'Slide the ice',
-            { left: params.ice - 27, right: params.ice + 27, top: height + 4, bottom: height + 46 },
-            params.ice,
-            slide('ice'),
+            'cooler',
+            'Slide the cooler',
+            { left: params.cooler - 27, right: params.cooler + 27, top: height + 4, bottom: height + 46 },
+            params.cooler,
+            slide('cooler'),
           )}
           {grip(
-            'lamp',
-            'Slide the lamp',
-            { left: params.lamp - 16, right: params.lamp + 16, top: height + 4, bottom: height + 46 },
-            params.lamp,
-            slide('lamp'),
+            'heater',
+            'Slide the heater',
+            { left: params.heater - 16, right: params.heater + 16, top: height + 4, bottom: height + 46 },
+            params.heater,
+            slide('heater'),
           )}
           {grip(
             'piston',
@@ -236,12 +326,10 @@ export function PistonInstrument({
       )}
       {blocked && (
         <span class='piston-blocked' style={{ left: `${place(face, 0).x}px`, top: `${place(face, 0).y}px` }}>
-          The atoms push back too hard
+          The hand pushes no harder than {Math.round(argon.bar * pistonHand.most)} bar
         </span>
       )}
-      <div class='piston-board' style={over(chart)}>
-        <PistonChart grid={grid} piston={piston} />
-      </div>
+      <PistonPlate grid={grid} piston={piston} style={over(plate)} />
     </>
   );
 }

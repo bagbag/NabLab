@@ -68,29 +68,37 @@ fn ridge(x: f32, seed: f32, wide: f32, tall: f32) -> f32 {
   let p = x / wide;
   return tall * (0.62 * noise(vec2f(p, seed)) + 0.26 * noise(vec2f(p * 2.7, seed + 3.0)) + 0.12 * noise(vec2f(p * 7.0, seed + 7.0)));
 }
-/** A row of firs on a ridge: how much of the place it covers, and how light it is there. */
-fn firs(world: vec2f, seed: f32, wide: f32, tall: f32, slope: vec3f) -> vec2f {
-  let k = floor(world.x / wide);
-  let u = fract(world.x / wide) - 0.5;
-  let high = tall * (0.6 + 0.4 * hash(vec2f(k, seed)));
-  let hill = world.y + 8.0;
-  let left = ridge((k + 0.2) * wide + slope.x, seed, slope.y, slope.z);
-  let right = ridge((k + 0.8) * wide + slope.x, seed, slope.y, slope.z);
-  let ground = smoothstep(pixel(), -pixel(), hill - ridge(world.x + slope.x, seed, slope.y, slope.z));
-  // Each stands where the hill is lowest under it, so that no foot hangs in the air.
-  let up = (hill - min(left, right) + 0.1 * high) / high;
-  if (up < 0.0 || up > 1.0) { return vec2f(ground, 0.35); }
-  // Boughs in five tiers, each wider at its foot, and the sun on their left.
-  let tier = fract(up * 5.0);
-  let reach = (1.0 - up) * 0.62 * (1.0 - 0.38 * tier);
-  let tree = smoothstep(-1.0, 1.0, (reach - abs(u)) * wide / pixel());
-  // Its foot fades into the hill.
-  let light = mix(0.35, 0.45 + 0.3 * smoothstep(0.1, -0.2, u) - 0.22 * smoothstep(0.75, 1.0, tier), smoothstep(0.0, 0.3, up));
-  return vec2f(max(tree, ground), mix(0.35, light, tree));
+/** A crest of bare rock: sharp peaks and, at every smaller size, sharp ribs. 0 to 1. */
+fn crest(x: f32, seed: f32) -> f32 {
+  var sum = 0.0;
+  var share = 0.55;
+  var at = x;
+  for (var k = 0; k < 6; k++) {
+    let v = 1.0 - abs(2.0 * noise(vec2f(at, seed + f32(k) * 7.0)) - 1.0);
+    sum += share * v;
+    at = at * 2.17 + 3.1;
+    share *= 0.46;
+  }
+  return sum;
+}
+/** How far the tips of a wood's spruces stand up at x: one in every `apart` metres, none like the next. */
+fn tips(x: f32, seed: f32, apart: f32, tall: f32) -> f32 {
+  let k = floor(x / apart);
+  var top = 0.0;
+  for (var d = -2.0; d < 3.0; d += 1.0) {
+    let own = hash(vec2f(k + d, seed));
+    let middle = (k + d + 0.15 + 0.7 * hash(vec2f(k + d, seed + 1.0))) * apart;
+    let high = tall * (0.35 + 0.65 * own * own);
+    let away = abs(x - middle) / (0.34 * high + 0.05);
+    top = max(top, high * (1.0 - away) * (1.0 + 0.14 * sin(away * 17.0 + 6.0 * own)));
+  }
+  return top;
 }
 /** From the near side of the bridge and its road to the far one, as the picture shows them. */
 const beyond = vec2f(0.55, 0.42);
 const haze = vec3f(0.80, 0.84, 0.86);
+/** The air between the woods: greyer than that before the mountains. */
+const woodHaze = vec3f(0.71, 0.74, 0.76);
 /** The sky and its drifting clouds, all of the backdrop that moves. */
 fn sky(world: vec2f) -> vec3f {
   let h = clamp((world.y + 6.0) / 30.0, 0.0, 1.0);
@@ -100,39 +108,94 @@ fn sky(world: vec2f) -> vec3f {
   c = mix(c, vec3f(0.97, 0.95, 0.92), 0.65 * smoothstep(0.52, 0.8, cloud) * smoothstep(0.05, 0.4, h));
   return c;
 }
-/** The mountains and the firs in front of the sky, premultiplied, and in alpha the share of the sky that shows. */
+/** The mountains and the woods in front of the sky, premultiplied, and in alpha the share of the sky that shows. */
 fn behind(world: vec2f) -> vec4f {
   var c = vec4f(0.0, 0.0, 0.0, 1.0);
-  let soft = 2.0 * pixel();
-  let far = ridge(world.x, 2.0, 17.0, 17.0) - 1.0;
-  // One line of snow along the range, lower in its gullies, so that no patch floats free of it.
-  let gully = noise(vec2f(world.x * 0.55, 31.0)) * 2.4 + noise(vec2f(world.x * 1.7, 32.0)) * 1.1 + noise(vec2f(world.x * 5.0, 33.0)) * 0.4;
-  let snow = smoothstep(-0.12, 0.12, world.y - 5.2 - gully);
-  // Faces in the sun and in the shade, either side of ribs that run down from the peaks.
-  let rib = world.x + 1.6 * noise(vec2f(world.x * 0.25, 51.0 + world.y * 0.22)) + 0.5 * noise(world * vec2f(0.9, 0.7) + 70.0);
-  let face = smoothstep(0.25, 0.75, 0.75 * noise(vec2f(rib * 0.42, 41.0)) + 0.25 * noise(vec2f(rib * 1.5, 43.0)));
-  let stone = mix(mix(vec3f(0.53, 0.62, 0.70), vec3f(0.57, 0.66, 0.73), face), mix(vec3f(0.87, 0.90, 0.94), vec3f(0.96, 0.96, 0.96), face), snow);
-  c = mix(c, vec4f(mix(haze, stone, 0.45 + 0.45 * smoothstep(-4.0, 8.0, world.y)), 0.0), smoothstep(-soft, soft, far - world.y));
-  if (world.y < 4.0) {
-    // Rows of firs down to the river, darker the nearer they stand, with mist between them.
-    for (var row = 0; row < 4; row++) {
-      let depth = f32(row);
-      let trees = firs(world + vec2f(0.0, 1.9 * depth - 3.2), 11.0 + 6.0 * depth, 0.7 + 0.3 * depth, 1.5 + 0.7 * depth, vec3f(40.0 + 23.0 * depth, 13.0 - 1.5 * depth, 7.0));
-      let green = mix(vec3f(0.47, 0.60, 0.60), vec3f(0.15, 0.27, 0.22), (depth + 0.5) / 4.0) * (0.72 + 0.7 * trees.y);
-      let mist = 0.55 * smoothstep(2.0 - 1.9 * depth, -5.5 - 1.9 * depth, world.y);
-      c = mix(c, vec4f(mix(green, vec3f(0.66, 0.74, 0.74), mist), 0.0), trees.x);
-    }
+  let soft = 1.5 * pixel();
+  // Two ranges, the farther one paler. The sun stands to the left: slopes that fall towards it are lit.
+  for (var k = 0; k < 2; k++) {
+    let near = f32(k);
+    let wide = 19.0 - 6.0 * near;
+    let seed = 2.0 + 37.0 * near;
+    let base = 1.2 - 3.4 * near;
+    let tall = 9.0 - 2.6 * near;
+    let top = base + tall * crest(world.x / wide, seed);
+    if (world.y > top + soft) { continue; }
+    let below = top - world.y;
+    // Ribs run down from the crest, bending as they go.
+    let rib = world.x + 0.55 * below + 1.4 * noise(world * vec2f(0.35, 0.5) + 11.0 * near);
+    let face = crest((rib + 0.35) / (0.28 * wide), seed + 50.0) - crest((rib - 0.35) / (0.28 * wide), seed + 50.0);
+    let lit = smoothstep(-0.14, 0.14, face);
+    var stone = mix(vec3f(0.27, 0.33, 0.41), vec3f(0.55, 0.55, 0.55), lit) * (0.90 + 0.2 * noise(world * vec2f(2.6, 3.4)));
+    // Snow lies in the gullies of the high ground, thinning downwards.
+    let gully = noise(vec2f(rib * 1.9, world.y * 0.35 + 9.0)) * 0.65 + noise(vec2f(rib * 5.5, world.y * 1.3)) * 0.35;
+    let snow = smoothstep(0.50, 0.62, gully + 0.085 * (world.y - 5.6) - 0.06 * below) * (1.0 - near);
+    stone = mix(stone, mix(vec3f(0.68, 0.75, 0.85), vec3f(0.97, 0.96, 0.93), lit), snow);
+    let veil = 0.60 - 0.22 * near + 0.25 * smoothstep(1.0, 5.0, below);
+    c = mix(c, vec4f(mix(stone, haze, min(veil, 0.86)), 0.0), smoothstep(-soft, soft, below));
+  }
+  // Spruce woods up the far side of the valley: each row paler with its distance, and calm in itself.
+  for (var row = 0; row < 3; row++) {
+    let depth = f32(row);
+    let apart = 0.34 + 0.11 * depth;
+    let x = world.x + 23.0 * depth;
+    let hill = -1.0 - 2.5 * depth + (3.0 - 0.5 * depth) * (noise(vec2f(x / (10.0 - depth), 13.0 + depth)) - 0.4);
+    let tall = 0.60 + 0.30 * depth;
+    if (world.y > hill + tall) { continue; }
+    let cover = smoothstep(-soft, soft, hill + tips(x, 11.0 + 6.0 * depth, apart, tall) - world.y);
+    let away = 0.62 - 0.17 * depth;
+    // Mist lies at the foot of each row, evenly.
+    let mist = 0.22 * smoothstep(0.2, 2.4, hill - world.y);
+    c = mix(c, vec4f(mix(vec3f(0.15, 0.23, 0.18), woodHaze, away + mist), 0.0), cover);
+  }
+  // The river's far side: a meadow slope with spruces that stand one by one, and a bank of gravel at the water.
+  let shore = WATER + 0.45 + 0.20 * noise(vec2f(world.x * 0.45, 61.0));
+  let meadow = shore + 1.3 + 1.5 * noise(vec2f(world.x / 7.0, 67.0)) + 0.014 * (world.x - 16.0) * (world.x - 16.0);
+  if (world.y < meadow + soft) {
+    var grass = mix(vec3f(0.33, 0.39, 0.25), vec3f(0.44, 0.45, 0.30), noise(world * vec2f(0.7, 2.2)));
+    grass *= 0.92 + 0.14 * noise(world * vec2f(5.0, 9.0));
+    c = mix(c, vec4f(mix(grass, woodHaze, 0.16), 0.0), smoothstep(-soft, soft, meadow - world.y));
+  }
+  let k = floor(world.x / 1.15);
+  for (var d = -2.0; d < 3.0; d += 1.0) {
+    let id = k + d;
+    if (hash(vec2f(id, 71.0)) < 0.24) { continue; }
+    let middle = (id + 0.2 + 0.6 * hash(vec2f(id, 72.0))) * 1.15;
+    let high = 2.0 + 2.6 * hash(vec2f(id, 73.0));
+    let foot = shore + 0.35 + 0.9 * hash(vec2f(id, 74.0));
+    let up = (world.y - foot) / high;
+    if (up < -0.06 || up > 1.0) { continue; }
+    let aside = world.x - middle;
+    // Boughs in tiers, each reaching further than the one above.
+    let tier = fract(up * (6.0 + high) + hash(vec2f(id, 75.0)));
+    let reach = select(0.21 * high * (1.0 - up) * (1.0 - 0.34 * tier) + 0.015, 0.06, up < 0.07);
+    let cover = smoothstep(-soft, soft, reach - abs(aside));
+    let sun = smoothstep(0.35, -0.55, aside / max(reach, 0.05));
+    let needles = mix(vec3f(0.07, 0.13, 0.10), vec3f(0.22, 0.31, 0.19), sun) * (0.86 + 0.24 * smoothstep(0.9, 0.2, tier));
+    c = mix(c, vec4f(mix(select(needles, vec3f(0.16, 0.12, 0.09), up < 0.07), woodHaze, 0.07), 0.0), cover);
+  }
+  if (world.y < shore + soft) {
+    let stone = hash(floor(world * vec2f(5.0, 9.0) + noise(world * 3.0)));
+    let gravel = mix(vec3f(0.52, 0.50, 0.45), vec3f(0.73, 0.70, 0.63), stone) * mix(0.72, 1.0, smoothstep(WATER, WATER + 0.3, world.y));
+    c = mix(c, vec4f(mix(gravel, woodHaze, 0.10), 0.0), smoothstep(-soft, soft, shore - world.y));
   }
   return c;
 }
+/** The valley's wall: beds of stone that dip a little, broken by upright joints, their ledges lit from above. */
 fn rock(world: vec2f, deep: f32) -> vec3f {
-  let warp = noise(world * 0.35) * 2.2 + noise(world * 1.1) * 0.6;
-  let bed = world.y * 1.1 + 0.16 * world.x + warp;
-  var c = mix(vec3f(0.36, 0.33, 0.30), vec3f(0.52, 0.47, 0.41), hash(vec2f(floor(bed), 3.0)));
-  c *= 0.84 + 0.3 * noise(world * vec2f(1.6, 4.5) + bed);
-  // A thin shadow under each bed, and grain.
-  c *= 1.0 - 0.22 * smoothstep(0.12, 0.0, fract(bed));
-  c *= 0.9 + 0.2 * noise(world * 9.0);
+  let warp = noise(world * 0.28) * 2.6 + noise(world * 0.9) * 0.7 + noise(world * 3.1) * 0.16;
+  let bed = 0.72 * (world.y + 0.14 * world.x + warp);
+  let k = floor(bed);
+  let up = fract(bed);
+  let along = world.x / (1.4 + 2.6 * hash(vec2f(k, 7.0))) + 0.35 * noise(world * vec2f(0.6, 1.4)) + 11.0 * hash(vec2f(k, 3.0)) + 0.12 * up;
+  let block = vec2f(floor(along), k);
+  var c = mix(vec3f(0.36, 0.34, 0.32), vec3f(0.50, 0.46, 0.40), 0.6 * hash(vec2f(k, 5.0)) + 0.4 * hash(block));
+  // Weathered faces, streaks where water runs down, grain.
+  c *= 0.80 + 0.28 * noise(world * vec2f(1.1, 2.3) + block) + 0.12 * noise(world * 6.0) + 0.10 * noise(world * 17.0);
+  c *= 1.0 - 0.14 * smoothstep(0.55, 0.85, noise(world * vec2f(2.6, 0.22)));
+  c *= 1.0 + 0.20 * smoothstep(0.80, 0.97, up) - 0.34 * smoothstep(0.20, 0.0, up) * (0.4 + 0.6 * noise(world * vec2f(1.7, 1.0)));
+  let split = min(fract(along), 1.0 - fract(along)) * 2.0;
+  c *= 1.0 - 0.28 * smoothstep(0.07, 0.0, split) * step(0.35, hash(block + 9.0));
   return c * mix(1.0, 0.5, smoothstep(0.0, 9.0, deep));
 }
 /** The road's surface, `up` from its near side to its far one: a kerb, asphalt, and a line of dashes. */
@@ -401,58 +464,75 @@ fn turned(p: vec2f, angle: f32) -> vec2f { let c = cos(angle); let s = sin(angle
   let local = vec2f(select(-4.6, 4.6, (k & 1u) == 1u), select(-2.2, 3.4, k > 1u));
   return Sheet(placed(view.truck + 0.4 * beyond + turned(local, view.angle)), local);
 }
+/** Lays `paint` over what is there where `d` is negative. */
+fn lay(under: vec4f, paint: vec3f, d: f32) -> vec4f { return mix(under, vec4f(paint, 1.0), clamp(0.5 - d / pixel(), 0.0, 1.0)); }
+/** A heavy truck with its cab over the engine, 7.5 m long and 3.5 m high, steel coils on its bed. */
 @fragment fn truck_fragment(in: Sheet) -> @location(0) vec4f {
   let p = in.world;
-  let px = pixel();
-  var c = vec3f(0.0);
-  var cover = 0.0;
-  let paint = vec3f(0.78, 0.17, 0.13);
-  // The load: steel coils on the bed, more and larger the heavier the truck.
+  var c = vec4f(0.0);
+  let paint = vec3f(0.80, 0.81, 0.80);
+  let dark = vec3f(0.11, 0.12, 0.13);
+  // Coils in their cradles, strapped down: more and larger the heavier the truck.
   let coils = 1.0 + min(view.load, 3.0);
   let round = 0.62 + 0.04 * view.load;
   for (var k = 0.0; k < coils; k += 1.0) {
     let r = min(round, 2.45 / coils);
-    let at = vec2f(-0.95 + (k - 0.5 * (coils - 1.0)) * 2.06 * r, 0.12 + r);
+    let at = vec2f(-0.95 + (k - 0.5 * (coils - 1.0)) * 2.06 * r, 0.20 + r);
     let d = distance(p, at);
-    let wound = 0.5 + 0.5 * sin(d * 70.0);
-    var coil = vec3f(0.56, 0.60, 0.65) * (0.82 + 0.10 * wound) + 0.22 * dot((p - at) / r, vec2f(-0.5, 0.8));
-    coil = mix(coil, vec3f(0.12, 0.13, 0.15), smoothstep(0.30 * r + px, 0.30 * r, d));
-    let own = clamp((r - d) / px + 0.5, 0.0, 1.0);
-    c = mix(c, coil, own);
-    cover = max(cover, own);
+    let wound = 0.5 + 0.5 * sin(d * 85.0);
+    var coil = vec3f(0.47, 0.50, 0.54) * (0.85 + 0.12 * wound) + 0.28 * dot((p - at) / r, vec2f(-0.5, 0.8));
+    coil = mix(coil, vec3f(0.10, 0.11, 0.12), clamp(0.5 - (d - 0.30 * r) / pixel(), 0.0, 1.0));
+    c = lay(c, coil, d - r);
+    c = lay(c, vec3f(0.80, 0.62, 0.14), max(abs(abs(p.x - at.x) - 0.55 * r) - 0.022, max(0.12 - p.y, d - r - 0.012)));
+    c = lay(c, vec3f(0.34, 0.24, 0.15), box(p, vec2f(at.x - 0.85 * r, 0.10), vec2f(at.x + 0.85 * r, 0.26), 0.04));
   }
-  // Bed and frame.
-  let bed = min(box(p, vec2f(-3.7, -0.12), vec2f(1.95, 0.12), 0.03), box(p, vec2f(-3.5, -0.42), vec2f(3.3, -0.12), 0.03));
-  var own = clamp(-bed / px + 0.5, 0.0, 1.0);
-  c = mix(c, select(vec3f(0.16, 0.17, 0.19), paint * 0.72, p.y > -0.12), own);
-  cover = max(cover, own);
-  // The cab, its window and lamp.
-  let cab = max(box(p, vec2f(2.05, -0.45), vec2f(3.75, 1.75), 0.14), dot(p - vec2f(3.75, 0.75), normalize(vec2f(1.0, 0.28))));
-  own = clamp(-cab / px + 0.5, 0.0, 1.0);
-  var body = paint * (0.86 + 0.2 * smoothstep(-0.4, 1.7, p.y));
-  let door = abs(box(p, vec2f(2.3, -0.2), vec2f(3.25, 1.5), 0.08));
-  body *= 0.75 + 0.25 * smoothstep(0.0, 0.025, door);
-  let window = max(box(p, vec2f(2.42, 0.72), vec2f(3.55, 1.45), 0.07), dot(p - vec2f(3.6, 0.75), normalize(vec2f(1.0, 0.28))));
-  let glass = mix(vec3f(0.25, 0.35, 0.43), vec3f(0.72, 0.84, 0.90), smoothstep(0.3, 0.6, fract(p.x * 0.7 - p.y * 0.45)));
-  body = mix(body, glass, clamp(-window / px + 0.5, 0.0, 1.0));
-  body = mix(body, vec3f(1.0, 0.93, 0.7), smoothstep(0.11, 0.08, distance(p, vec2f(3.62, 0.05))));
-  body = mix(body, vec3f(0.2, 0.21, 0.23), step(p.y, -0.22));
-  c = mix(c, body, own);
-  cover = max(cover, own);
-  // Wheels hang where their springs let them.
+  // Frame, tank, guard and the bed with its headboard.
+  c = lay(c, dark, box(p, vec2f(-3.5, -0.52), vec2f(3.4, -0.12), 0.03));
+  c = lay(c, vec3f(0.55, 0.58, 0.61) * (0.75 + 0.6 * smoothstep(-0.8, -0.3, p.y)), box(p, vec2f(0.25, -0.82), vec2f(1.25, -0.30), 0.17));
+  c = lay(c, dark, min(box(p, vec2f(0.45, -0.82), vec2f(0.50, -0.30), 0.0), box(p, vec2f(1.0, -0.82), vec2f(1.05, -0.30), 0.0)));
+  c = lay(c, vec3f(0.50, 0.53, 0.56), box(p, vec2f(-0.85, -0.70), vec2f(0.12, -0.61), 0.02));
+  c = lay(c, vec3f(0.40, 0.43, 0.46) * (0.9 + 0.2 * step(0.06, abs(fract(p.x / 0.62) - 0.5))), box(p, vec2f(-3.72, -0.14), vec2f(1.62, 0.13), 0.015));
+  c = lay(c, vec3f(0.66, 0.69, 0.71), box(p, vec2f(-3.72, 0.08), vec2f(1.62, 0.13), 0.0));
+  c = lay(c, vec3f(0.34, 0.37, 0.40), box(p, vec2f(1.46, 0.0), vec2f(1.62, 1.15), 0.02));
+  c = lay(c, vec3f(0.70, 0.12, 0.08), box(p, vec2f(-3.73, -0.40), vec2f(-3.60, -0.20), 0.02));
+  // The cab: its front leans back above the waist.
+  let lean = dot(p - vec2f(3.76, 0.75), normalize(vec2f(1.0, 0.16)));
+  let cab = max(box(p, vec2f(1.80, -0.55), vec2f(3.76, 2.05), 0.20), lean);
+  var body = paint * (0.74 + 0.28 * smoothstep(-0.5, 2.0, p.y));
+  body = mix(body, paint * 1.08, smoothstep(0.035, 0.0, abs(p.y - 0.50)));
+  c = lay(c, body, cab);
+  c = lay(c, vec3f(0.16, 0.33, 0.55), max(cab, box(p, vec2f(1.80, 0.18), vec2f(3.80, 0.40), 0.0)));
+  // Wind deflector over the roof.
+  c = lay(c, paint * 0.9, max(box(p, vec2f(1.90, 1.95), vec2f(3.25, 2.30), 0.05), dot(p - vec2f(2.45, 2.30), normalize(vec2f(0.4, 1.0)))));
+  // Door seam, its window, the windscreen at the edge and the handle.
+  c = lay(c, paint * 0.45, abs(box(p, vec2f(2.45, -0.30), vec2f(3.40, 1.78), 0.10)) - 0.008);
+  let sheen = smoothstep(0.35, 0.65, fract(p.x * 0.55 - p.y * 0.40));
+  let glass = mix(vec3f(0.13, 0.19, 0.25), vec3f(0.47, 0.60, 0.70), 0.7 * sheen);
+  c = lay(c, glass, box(p, vec2f(2.56, 0.88), vec2f(3.30, 1.68), 0.10));
+  c = lay(c, glass, max(cab + 0.05, box(p, vec2f(3.48, 0.82), vec2f(3.90, 1.76), 0.03)));
+  c = lay(c, dark, box(p, vec2f(2.55, 0.62), vec2f(2.82, 0.68), 0.02));
+  // Mirror on its arm, steps under the door, bumper and lamps.
+  c = lay(c, dark, min(box(p, vec2f(3.55, 1.55), vec2f(3.98, 1.60), 0.01), box(p, vec2f(3.90, 0.95), vec2f(4.02, 1.62), 0.04)));
+  c = lay(c, vec3f(0.24, 0.26, 0.28), box(p, vec2f(3.05, -0.86), vec2f(3.80, -0.42), 0.06));
+  c = lay(c, vec3f(1.0, 0.95, 0.78), box(p, vec2f(3.64, -0.70), vec2f(3.78, -0.56), 0.03));
+  c = lay(c, vec3f(0.93, 0.55, 0.10), box(p, vec2f(3.66, -0.52), vec2f(3.77, -0.46), 0.01));
+  c = lay(c, vec3f(0.45, 0.48, 0.51), min(box(p, vec2f(1.92, -0.82), vec2f(2.02, -0.55), 0.0), box(p, vec2f(1.78, -0.86), vec2f(2.16, -0.80), 0.01)));
+  // Wheels hang where their springs let them, under their mudguards.
   for (var k = 0; k < 3; k++) {
     let hub = turned(select(select(view.wheel_c, view.wheel_b, k == 1), view.wheel_a, k == 0) - view.truck, -view.angle);
     let away = p - hub;
     let d = length(away);
-    let arch = clamp((WHEEL + 0.09 - d) / px + 0.5, 0.0, 1.0) * step(-0.45, p.y);
-    c = mix(c, vec3f(0.07, 0.07, 0.08), arch * cover);
-    own = clamp((WHEEL - d) / px + 0.5, 0.0, 1.0);
-    let spoke = cos(5.0 * (atan2(away.y, away.x) + view.rolled + view.angle));
-    var tyre = vec3f(0.10, 0.10, 0.11) + 0.05 * smoothstep(0.42, 0.46, d);
-    let rim = vec3f(0.70, 0.71, 0.72) * (0.85 + 0.3 * away.y) * mix(1.0, 0.45, smoothstep(0.3, 0.7, spoke) * smoothstep(0.09, 0.13, d));
-    tyre = mix(tyre, rim, smoothstep(0.30, 0.28, d));
-    c = mix(c, tyre, own);
-    cover = max(cover, own);
+    c = lay(c, vec3f(0.06, 0.06, 0.07), max(d - WHEEL - 0.11, hub.y - p.y - 0.12));
+    c = lay(c, dark * 1.6, max(abs(d - WHEEL - 0.13) - 0.03, hub.y - p.y + 0.02));
+    let turn = atan2(away.y, away.x) + view.rolled + view.angle;
+    var tyre = vec3f(0.085, 0.085, 0.09) + 0.045 * smoothstep(0.36, 0.42, d);
+    var rim = vec3f(0.66, 0.68, 0.70) * (0.82 + 0.4 * away.y);
+    let holes = length(vec2f((fract(turn / 0.7854) - 0.5) * 0.7854 * 0.19, d - 0.19));
+    rim = mix(rim, vec3f(0.12, 0.12, 0.13), clamp(0.5 - (holes - 0.040) / pixel(), 0.0, 1.0));
+    rim = mix(rim, rim * 0.6, smoothstep(0.015, 0.0, abs(d - 0.27)));
+    rim = mix(rim, vec3f(0.35, 0.37, 0.39), clamp(0.5 - (d - 0.09) / pixel(), 0.0, 1.0));
+    tyre = mix(tyre, rim, clamp(0.5 - (d - 0.31) / pixel(), 0.0, 1.0));
+    c = lay(c, tyre, d - WHEEL);
   }
-  return vec4f(light_of(c) * cover, cover);
+  return vec4f(light_of(c.rgb) * c.a, c.a);
 }

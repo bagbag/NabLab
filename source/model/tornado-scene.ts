@@ -10,31 +10,39 @@ export const tornadoSceneCatalogue = [
     name: 'Tornado',
     group: 'Fluid grid',
     description:
-      'Air that turns slowly is drawn together under a rising column and spins ever faster, like a skater who pulls in the arms. The land is invented and the updraft is set. Time runs ten times faster. This is no forecast.',
-    tryThis: 'Let warm air rise and drag the storm over the barn. Can cold air stop it?',
+      'Air that turns slowly is drawn together under a rising column and spins ever faster, like a skater who pulls in the arms. Its wind breaks what stands on an invented plain, each thing at its own strength. The updraft is set. Time runs ten times faster. This is no forecast.',
+    tryThis:
+      'Let warm air rise, then drag the storm over the wood, the hamlet and the farm. Can a storm of 80 m/s get away with EF1?',
     play: {
       events: [{ buttons: [{ label: 'Let warm air rise', event: 'rise' }] }],
       sliders: [
-        { label: 'Updraft', role: '@grid.params.rise', range: [30, 100], unit: 'm/s' },
-        {
-          label: 'Turning around it',
-          role: '@grid.params.turning',
-          range: [0.06, 0.3],
-          ends: ['slow', 'fast'],
-          wordsOnly: true,
-        },
+        { label: 'Updraft', role: '@grid.params.rise', range: [30, 100], unit: ' m/s' },
+        { label: 'Circulation', role: '@grid.params.circulation', range: [20000, 150000], unit: ' m²/s' },
       ],
       choices: [
         {
-          label: 'A click lays down',
-          role: '@grid.params.lays',
+          label: 'Watch from',
+          role: '@grid.params.watch',
           options: [
-            { label: 'Cold air', value: 0 },
+            { label: 'Road', value: 0 },
             {
-              label: 'A wood',
+              label: 'Farm',
               value: 1,
-              tryThis: 'Click under the funnel. Trees slow the wind at the ground, and it draws up.',
+              tryThis: 'Lead the storm past the barn. What goes first, and at which wind?',
             },
+          ],
+        },
+        {
+          label: 'Show',
+          role: '@grid.params.show',
+          options: [
+            { label: 'Storm', value: 0 },
+            {
+              label: 'Wind',
+              value: 1,
+              tryThis: 'A cut through the axis. Which way does the air go in the core?',
+            },
+            { label: 'Pressure', value: 2 },
           ],
         },
       ],

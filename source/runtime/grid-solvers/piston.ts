@@ -4,6 +4,7 @@ import pistonWgsl from '../../fields/grid-piston.wgsl?raw';
 import { gridCellAxes, type GridDefinition } from '../../model/grid-field';
 import { pistonStep, pistonWeight } from '../../model/piston';
 import {
+  argon,
   glassTemperature,
   isUnder,
   leastLength,
@@ -32,7 +33,7 @@ export type PistonState = Readonly<{
   pressure: number;
   /** τ since the start. */
   age: number;
-  /** How far the ice has frosted the glass over it, 0 to 1; drawn only. */
+  /** How far the cooler has frosted the glass over it, 0 to 1; drawn only. */
   frost: number;
   shown: PistonHeard | undefined;
 }>;
@@ -78,7 +79,7 @@ export function followPiston(
   seconds: number,
   heard?: PistonHeard,
 ): PistonState {
-  const { pace, held, ice } = definition.params,
+  const { pace, held, cooler } = definition.params,
     time = seconds * pace;
   if (time <= 0) {
     return state;
@@ -100,7 +101,7 @@ export function followPiston(
     speed: (length - state.length) / time,
     pressure,
     age: state.age + time,
-    frost: toward(state.frost, isUnder(definition, ice) ? 1 : 0, easing.frost),
+    frost: toward(state.frost, isUnder(definition, cooler) ? 1 : 0, easing.frost),
     shown: heard && {
       pressure: toward(shown?.pressure ?? heard.pressure, heard.pressure, easing.gauge),
       temperature: toward(shown?.temperature ?? heard.temperature, heard.temperature, easing.gauge),
@@ -136,10 +137,10 @@ export function pistonPicture(
       height,
       longest,
       length: piston.length,
-      lamp: definition.params.lamp,
-      ice: definition.params.ice,
+      heater: definition.params.heater,
+      cooler: definition.params.cooler,
       frost: piston.frost,
-      pressure: piston.shown?.pressure ?? piston.pressure,
+      bar: argon.bar * (piston.shown?.pressure ?? piston.pressure),
       time: since,
     }
   );

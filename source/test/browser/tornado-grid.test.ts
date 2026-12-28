@@ -42,8 +42,8 @@ async function open() {
         world,
       );
     },
-    /** How many sheets of the barn's roof are no longer on it. */
-    async sheetsGone() {
+    /** How many of a kind the wind has taken. */
+    async gone(of: keyof typeof pieceKinds) {
       const { flights, count } = adapter.tornado!.air,
         size = 4 * thingFloats * count,
         staging = context.device.createBuffer({ size, usage: ['copy_dst', 'copy_src'] }),
@@ -53,7 +53,7 @@ async function open() {
       const read = new Float32Array(await staging.read(size));
       staging.destroy();
       return layLand().pieces.filter(
-        ([, , , kind], k) => kind === pieceKinds.sheet && read[thingFloats * k + 3] > 0,
+        ([, , , kind], k) => kind === pieceKinds[of] && read[thingFloats * k + 3] > 0,
       ).length;
     },
   };
@@ -64,28 +64,38 @@ test('the storm waits, then the funnel comes down and takes the roof of the barn
   await t.run(1);
   expect(t.adapter.time).toBe(0);
   t.adapter.trigger!('rise');
-  await t.run(5.5);
-  // The same rules on a processor gave 77 to 87 m/s, 64 hPa and a funnel that is down after 5 s.
+  await t.run(6.5);
+  // The same rules on a processor gave a funnel that is down after 5 s and 90 m/s and 81 hPa after 7.
   const { wind, drop, foot } = t.reading();
   expect(wind).toBeGreaterThan(60);
   expect(wind).toBeLessThan(105);
   expect(drop).toBeGreaterThan(40);
   expect(drop).toBeLessThan(90);
   expect(foot).toBeLessThan(60);
-  expect(await t.sheetsGone()).toBe(0);
-  t.hand(0.05, -0.4, true);
-  await t.run(3);
-  expect(t.reading().place.y).toBeLessThan(-0.28);
+  expect(await t.gone('sheet')).toBe(0);
+  expect(t.reading().damage.of).toBe(layLand().buildings.length);
+  t.hand(0.09, -0.56, true);
+  await t.run(4);
+  expect(t.reading().place.y).toBeLessThan(-0.5);
   expect(t.reading().wind).toBeGreaterThan(50);
-  expect(await t.sheetsGone()).toBeGreaterThan(20);
+  expect(await t.gone('sheet')).toBeGreaterThan(20);
+  // On its way along the road, and only near it.
+  expect(await t.gone('rail')).toBeGreaterThan(20);
+  expect(await t.gone('frame')).toBeGreaterThan(0);
+  expect(await t.gone('frame')).toBeLessThan(15);
+  const { damage } = t.reading();
+  expect(damage.buildings).toBeGreaterThan(0);
+  expect(damage.rating).toBeDefined();
+  expect(damage.felt).toBeGreaterThan(40);
 }, 60_000);
 
 test('cold air under the funnel lifts it off the ground', async () => {
   const t = await open();
   t.adapter.trigger!('rise');
-  await t.run(5.6);
+  await t.run(6.5);
   expect(t.reading().foot).toBeLessThan(60);
   t.hand(-0.05, -0.05);
   await t.run(2.6);
   expect(t.reading().foot).toBeGreaterThan(120);
+  expect(t.reading().chill).toBeGreaterThan(1);
 }, 60_000);

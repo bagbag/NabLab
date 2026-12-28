@@ -229,7 +229,8 @@ test('Flow Show presets use the active solver outputs', async ({ page }, info) =
   const speed = shows.getByRole('button', { name: 'Speed', exact: true });
   await pressure.click();
   await expect(pressure).toHaveAttribute('aria-pressed', 'true');
-  const pressureScale = page.getByRole('button', { name: /^Palette for .+ · Pressure$/ });
+  // The test section has a scale of its own on the instrument.
+  const pressureScale = page.locator('.wind-pressure-scale');
   await expect(pressureScale).toBeVisible();
   await speed.click();
   await expect(speed).toHaveAttribute('aria-pressed', 'true');
@@ -276,10 +277,10 @@ test('Flow Setup applies grid parameters and replays the preset and dials throug
   await expect(scene.getByText(/Grid · Inflow speed · Re/)).toBeVisible();
   await pickSetup(setup, 'flows/vortex-street');
   await expect(setup).toHaveAttribute('value', 'flows/vortex-street');
-  await expect.poll(async () => Number(await thickness.inputValue())).toBeCloseTo((0.42 * 0.42) / 140, 6);
+  await expect.poll(async () => Number(await thickness.inputValue())).toBeCloseTo((0.42 * 0.3) / 140, 6);
   await undo.click();
   await expect(setup).toHaveAttribute('value', '');
-  await expect.poll(async () => Number(await thickness.inputValue())).toBeCloseTo((0.42 * 0.42) / 3000, 6);
+  await expect.poll(async () => Number(await thickness.inputValue())).toBeCloseTo((0.42 * 0.3) / 10_000, 6);
   await redo.click();
   await expect(setup).toHaveAttribute('value', 'flows/vortex-street');
   await inflow.fill('0.5');
@@ -287,7 +288,7 @@ test('Flow Setup applies grid parameters and replays the preset and dials throug
   await expect(setup).toContainText('Vortex street · edited');
   await scene.getByRole('button', { name: 'Reset Vortex street setup' }).click();
   await expect(setup).toHaveAttribute('value', 'flows/vortex-street');
-  await expect.poll(async () => Number(await thickness.inputValue())).toBeCloseTo((0.5 * 0.42) / 140, 6);
+  await expect.poll(async () => Number(await thickness.inputValue())).toBeCloseTo((0.5 * 0.3) / 140, 6);
 
   await pickScene(page, 'grid-fluid-cylinder');
   await pickSetup(setup, 'flows/plume');
@@ -375,13 +376,13 @@ test('Look lists applicable layers and preserves explicit bindings across views'
   await expect(strip.getByRole('button', { name: 'Contours', exact: true })).toBeEnabled();
   await page.screenshot({ path: info.outputPath('look-applicable-and-bound.png') });
 
-  await pickScene(page, 'grid-lbm-wind-tunnel');
-  await expect(page.locator('.explorer-title-scene')).toHaveText('Wind tunnel');
+  await pickScene(page, 'grid-lbm-car');
+  await expect(page.locator('.explorer-title-scene')).toHaveText('Drafting cars');
   await tab('Look');
   await a.click();
   await showPreset(look, 'Speed').click();
   await expect(contours).toBeVisible();
-  await choose('Body · signed depth');
+  await choose('Front · signed depth');
   await expect(contours).toHaveCount(0);
   if (!(await unavailable.getByText(/The subject has no Pressure output/i).isVisible())) {
     await disclosure.click();
@@ -392,7 +393,7 @@ test('Look lists applicable layers and preserves explicit bindings across views'
   await expect(contours.getByRole('checkbox', { name: 'Level contours', exact: true })).toBeChecked();
 });
 
-test('tilting the wing by its handle turns the wing, moves its lift and draws the lift curve', async ({
+test('the wing is turned by its handle, a tilt held still becomes a point, and a quick pull is followed', async ({
   page,
 }, info) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -413,6 +414,12 @@ test('tilting the wing by its handle turns the wing, moves its lift and draws th
   await expect.poll(async () => (await handle.boundingBox()).y).toBeLessThan(y - 30);
   await expect.poll(lift, { timeout: 30_000 }).toBeLessThan(0.1);
   await expect(panel.getByRole('img', { name: 'Lift and drag against tilt' })).toBeVisible();
+  // No point while it turned; one once it has been held.
+  await expect(panel.locator('[data-wind-point="lift"]')).toHaveCount(1, { timeout: 60_000 });
+  await panel.getByRole('button', { name: 'Quick pull', exact: true }).click();
+  await panel.getByRole('button', { name: 'Pull up to 24°', exact: true }).click();
+  await expect.poll(lift, { timeout: 30_000 }).toBeGreaterThan(1.2);
+  await expect(panel.getByRole('button', { name: 'Lower the nose', exact: true })).toBeVisible();
   await page.screenshot({ path: info.outputPath('wind-tunnel-tilted.png') });
 });
 
@@ -423,8 +430,8 @@ test('Objects Setup changes an inspected grid while view A displays another obje
   await page.goto('./');
   await expect(page.getByLabel('Diagnostics', { exact: true })).toContainText('Ready', { timeout: 15_000 });
   const tab = (name) => openPanel(page, name);
-  await pickScene(page, 'grid-lbm-wind-tunnel');
-  await expect(page.locator('.explorer-title-scene')).toHaveText('Wind tunnel');
+  await pickScene(page, 'grid-lbm-car');
+  await expect(page.locator('.explorer-title-scene')).toHaveText('Drafting cars');
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
 
   await tab('Look');
@@ -432,7 +439,7 @@ test('Objects Setup changes an inspected grid while view A displays another obje
     name: 'Show',
     exact: true,
   });
-  const body = 'Body · signed depth';
+  const body = 'Front · signed depth';
   await show.click();
   await page
     .getByRole('listbox', { name: 'Show', exact: true })
@@ -452,7 +459,7 @@ test('Objects Setup changes an inspected grid while view A displays another obje
   const originalViscosity = await viscosity.inputValue();
   await pickSetup(setup, 'flows/vortex-street');
   await expect(setup).toHaveAttribute('value', 'flows/vortex-street');
-  await expect.poll(async () => Number(await viscosity.inputValue())).toBeCloseTo((0.42 * 0.42) / 140, 6);
+  await expect.poll(async () => Number(await viscosity.inputValue())).toBeCloseTo((0.42 * 0.36) / 140, 6);
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(setup).toHaveAttribute('value', '');
   await expect(viscosity).toHaveValue(originalViscosity);

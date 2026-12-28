@@ -13,10 +13,10 @@ struct Hands {
   fresh: vec2f,
   /** Where cold air comes down in this step, and how wide; no width, no air. */
   cold: vec4f,
-  /** Rough ground: its middle, its radius and how hard it holds the wind. */
-  rough: vec4f,
   /** Where the storm stands over the land. */
   place: vec2f,
+  /** How hard the ground holds the wind in the lowest cells. */
+  drag: f32,
 }
 struct Level {
   across: i32,
@@ -246,11 +246,11 @@ fn push(@builtin(global_invocation_id) id: vec3u) {
   if (q.z > 0) { load.y -= k * min(z - 0.5 / CELLS, 0.12) * (dust - next[LOAD + o - K].y); }
   load.y += FALLS * PER_STEP * (over - dust);
   if (q.z == 0) {
-    if (length(p - hands.rough.xy) < hands.rough.z) {
-      let keep = 1.0 / (1.0 + hands.rough.w * STEP * length(air.xy));
-      air.x *= keep;
-      air.y *= keep;
-    }
+    // It holds what blows over it, not what blows by the storm.
+    let over_land = air.xy + hands.moves;
+    let kept = over_land / (1.0 + hands.drag * STEP * length(over_land)) - hands.moves;
+    air.x = kept.x;
+    air.y = kept.y;
     // The land round the farm holds its soil: a storm that reaches the barn can be seen through.
     let bare = mix(0.04, 1.0, smoothstep(0.25, 0.5, length(p + hands.place - BARN_AT.xy)));
     load.y += 8.0 * bare * STEP * max(0.0, length(air.xy + hands.moves) - LIFTS);

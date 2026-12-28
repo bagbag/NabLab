@@ -77,8 +77,36 @@ export function dropTable(wave: (typeof rainWaves)[number]): Float32Array<ArrayB
   return table;
 }
 
+/** The echo in dBZ that a weather service takes for so much rain. */
+export const rainDbz = (mm: number): number => 10 * Math.log10(200 * mm ** 1.6);
 /** Rain in mm an hour that a weather service reads from an echo (Marshall and Palmer: Z = 200 R^1.6). */
 export const rainRead = (echo: number): number => (echo / 200) ** (1 / 1.6);
+/** What the radar heard at a place in km east (x) and south (y) of it: its echo in dBZ, and m/s away from the radar. */
+export function rainHeard(
+  echo: Float32Array,
+  { x, y }: ViewPoint,
+): Readonly<{ dbz: number; speed: number }> | undefined {
+  const cell = (ray: number, gate: number) =>
+      4 * (((ray + rainRays) % rainRays) * rainGates + Math.max(0, Math.min(rainGates - 1, gate))),
+    ray = ((Math.atan2(x, -y) / (2 * Math.PI) + 1) % 1) * rainRays - 0.5,
+    gate = (Math.hypot(x, y) / rainReach) * rainGates - 0.5,
+    [i, j] = [Math.floor(ray), Math.floor(gate)],
+    here = cell(Math.round(ray), Math.round(gate));
+  // A cell holds the scene second it was heard, too.
+  if (gate > rainGates - 0.5 || !echo[here + 1]) {
+    return undefined;
+  }
+  // Evened out as the map is (`heard_at` in fields/field-storm.wgsl). Speeds next to each other may have flipped, so theirs is not.
+  let [loud, all] = [0, 0];
+  for (let a = -1; a <= 2; a++) {
+    for (let b = -2; b <= 3; b++) {
+      const weight = Math.exp(-1.1 * (i + a - ray) ** 2 - 0.42 * (j + b - gate) ** 2);
+      loud += weight * Math.log10(Math.max(echo[cell(i + a, j + b)], 0.02));
+      all += weight;
+    }
+  }
+  return { dbz: (10 * loud) / all, speed: echo[here + 2] };
+}
 /** The map's colours, each from an amount of rain in mm an hour on. */
 export const rainColours = [
   [0.2, '#8fd3e8'],

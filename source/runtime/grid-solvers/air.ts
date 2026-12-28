@@ -1,5 +1,6 @@
 import airWgsl from '../../fields/grid-air.wgsl?raw';
 import lbmWgsl from '../../fields/grid-lbm.wgsl?raw';
+import nacaWgsl from '../../fields/naca-wing.wgsl?raw';
 import { sourceGivesIn, type GridDefinition } from '../../model/grid-field';
 import type { GridSolverRecord } from '../grid-webgpu';
 
@@ -7,7 +8,7 @@ import type { GridSolverRecord } from '../grid-webgpu';
 const stepsPerSecond = ({ size, params }: GridDefinition) => 10 * size * params.fastest;
 
 export const airSolver: GridSolverRecord = {
-  wgsl: `const LBM_VESSEL = false;\nconst LBM_AIR = true;\nconst LBM_CROWN = false;\nconst AIR_GIVE = ${sourceGivesIn.over.toFixed(1)};\nconst AIR_LEAST = ${sourceGivesIn.least};\n${lbmWgsl}\n${airWgsl}`,
+  wgsl: `const LBM_VESSEL = false;\nconst LBM_AIR = true;\nconst LBM_CROWN = false;\nconst AIR_GIVE = ${sourceGivesIn.over.toFixed(1)};\nconst AIR_LEAST = ${sourceGivesIn.least};\n${nacaWgsl}\n${lbmWgsl}\n${airWgsl}`,
   components: 9,
   // The flow and the temperatures (fields/grid-air.wgsl).
   planes: 6,

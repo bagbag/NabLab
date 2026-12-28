@@ -40,9 +40,8 @@ export type RainPicture = Readonly<{
   turning: boolean;
   /** Turns the beam has made. */
   turns: number;
-  /** Scene seconds, and whether the beam is shown from the side too. */
+  /** Scene seconds. */
   since: number;
-  sided: boolean;
   showers: number;
   /** The window with single drops, while it is open, and the middle of the rain they are in. */
   close?: RainClosePicture;
@@ -153,6 +152,10 @@ export async function createRainAdapter(context: WebGpuContext, node: GridFieldO
     table = storage(4 * 3 * rainRows * rainSizes),
     path = storage(16 * rainRays * rainGates),
     echo = storage(16 * rainRays * rainGates),
+    // MAP_READ and COPY_DST.
+    ears = stormy(node)
+      ? gpu.createBuffer({ size: 16 * rainRays * rainGates, usage: 0x01 | 0x08 })
+      : undefined,
     land = sheet(landSize),
     rain = sheet(skySize),
     views = { land: land.createView(), rain: rain.createView() },
@@ -181,6 +184,12 @@ export async function createRainAdapter(context: WebGpuContext, node: GridFieldO
     // Directions that have been heard since the start.
     heard = 0,
     cleared = false,
+    // For the reading under the pointer: what was read of the echoes, when, and whether there is more by now.
+    told: Float32Array | undefined,
+    toldAt = -1,
+    untold = false,
+    telling = false,
+    begins = 0,
     pulses: readonly Readonly<{ turns: number; at: number }>[] = [],
     count = 0,
     inside: ViewPoint | undefined,
@@ -194,6 +203,17 @@ export async function createRainAdapter(context: WebGpuContext, node: GridFieldO
     nodes = (): readonly [number, number] => {
       const { nx, ny } = gridLattice(current.grid, current.frame);
       return [nx, ny];
+    },
+    stormPicture = (picture: StormPicture): StormPicture => ({
+      ...picture,
+      reading: { ...picture.reading, echo: told },
+    }),
+    forget = () => {
+      cleared = true;
+      told = undefined;
+      untold = false;
+      toldAt = -1;
+      begins++;
     },
     preparePokes: GridAdapter['preparePokes'] = (pokes, world) => {
       alive();
@@ -236,10 +256,9 @@ export async function createRainAdapter(context: WebGpuContext, node: GridFieldO
         turning,
         turns,
         since,
-        sided: !!current.grid.params.side,
         showers: count,
         ...(current.grid.params.close && { close: close.picture, inside }),
-        ...(storm && { storm: storm.picture(clouds) }),
+        ...(storm && { storm: stormPicture(storm.picture(clouds)) }),
       };
     },
     fits: (next) => next.grid.solver === 'rain' && stormy(next) === stormy(node),
@@ -260,7 +279,7 @@ export async function createRainAdapter(context: WebGpuContext, node: GridFieldO
       turning = false;
       turns = heard = since = 0;
       pulses = [];
-      cleared = true;
+      forget();
       storm?.restart();
     },
     trigger(event) {
@@ -270,7 +289,9 @@ export async function createRainAdapter(context: WebGpuContext, node: GridFieldO
       } else if (storm) {
         storm.trigger(event);
         // Nothing of the last storm stays on the map.
-        cleared ||= event === 'next';
+        if (event === 'next') {
+          forget();
+        }
       }
     },
     advance(seconds, outputs, offset, medium) {
@@ -367,12 +388,38 @@ export async function createRainAdapter(context: WebGpuContext, node: GridFieldO
         run(set.follow, sumGroup, due - from + 2);
         run(set.listen, sumGroup, rainGates / 60, due - from);
         heard = due;
+        untold = true;
       }
       run(set.publish, output.group, Math.ceil(across / 8), Math.ceil(down / 8));
       pass.end();
       storm?.count(encoder);
+      const tells = !!ears && untold && !telling && since - toldAt >= 0.25;
+      if (tells) {
+        encoder.copyBufferToBuffer(echo, 0, ears, 0, ears.size);
+      }
       context.submit(encoder);
       storm?.listen();
+      if (tells) {
+        const issued = begins;
+        untold = false;
+        telling = true;
+        toldAt = since;
+        ears.mapAsync(0x01).then(
+          () => {
+            telling = false;
+            if (disposed) {
+              return;
+            }
+            if (issued === begins) {
+              told = new Float32Array(ears.getMappedRange().slice(0));
+            }
+            ears.unmap();
+          },
+          () => {
+            telling = false;
+          },
+        );
+      }
       return Math.round(60 * seconds);
     },
     body: () => undefined,
@@ -388,7 +435,7 @@ export async function createRainAdapter(context: WebGpuContext, node: GridFieldO
       context.deferCleanup(() => close.dispose());
       context.deferCleanup(() => storm?.dispose());
       context.deferCleanup(() => {
-        [sky, nodeWords, table, path, echo, land, rain].forEach((item) => item.destroy());
+        [sky, nodeWords, table, path, echo, ears, land, rain].forEach((item) => item?.destroy());
       });
     },
   };

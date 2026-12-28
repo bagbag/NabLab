@@ -79,38 +79,70 @@ X-ray unchanged.
 
 ### Furnished room
 
-The Furnished room appearance on a closed Fluid grid paints a whole room (`app/room-skin.ts`) from what the
-grid binds: vents are the air conditioner, a dye source the radiator and leaks the window. It is planned with
-the callouts, because that plan reads the whole document: a device that is switched off is still drawn, as
-off. Shell and view are painted outside the room, furniture inside it. The view also covers the outdoor air
-past the window's wall, except for a soft hole at the window, so that air shows without the grid's edges.
-Ribbons and arrows out there are covered with it. The point probe on such a grid is drawn as a person
-(`app/room-person.tsx`) who says how warm the measured air is. A drag keeps the person on the floor or the
-sofa. Stills do not include the person, as they do not include probes.
+The Furnished room appearance on a closed Fluid grid paints a living room by day (`app/room-skin.ts`) from
+what the grid binds: vents are the air conditioner, a dye source the radiator and leaks the window. It is
+planned with the callouts, because that plan reads the whole document: a device that is switched off is still
+drawn, as off. The room, its furniture and the garden are the kept pictures below; the machines and the
+window's sash are painted over them. The outdoor air that the grid holds past the window's wall shows by the
+window and melts into the garden. The point probe on such a grid is drawn as an armchair with a sensor at
+ankle and one at head height (`app/room-instrument.tsx`), which a drag keeps on the floor. Its readings and
+what passes the unit's outlet come from `runtime/room-gauge.ts`. Stills do not include the armchair, as they
+do not include probes.
+
+### Pictures of homes
+
+The furnished room and the house cut open show pictures that are worked out once and kept as files
+(`app/home-pictures.ts`), so that they match Two ways to warm a room: the same furniture, wood, light and
+garden (`fields/machine-room-set.wgsl`), with the house's own rooms in `tooling/home-pictures/homes.wgsl`.
+After a change to either run `node tooling/home-pictures/draw.mjs [name]`, which needs clang++ and ImageMagick
+and keeps the processor busy for a few seconds a picture. The rooms are partly clear, so that over the
+palettes' cream they look as worked out and warmer, colder, fresh or stale air tints them. The garden lies
+under snow while it is colder outside than 2 °C. All of it is only drawn: nothing in the pictures stands in
+the way of the air, and their sunlight warms nothing. The panes on the side walls are always shut: the window
+that opens is the one in the cut. Keep the floors and what stands on them pale, or the cold air there does not
+show.
 
 ### House cut open
 
 The House cut open appearance on a House air grid paints the house round its air (`app/house-skin.ts`) from
-the fixed plan in `model/house-scene.ts`: walls, floors, roof and furniture, sky and ground, and every window,
-door and the chimney's flap as it stands. An opening is an object that is enabled while it is shut. Each has a
-button over it (`app/house-openings.tsx`), and so has the stove. As in the room, the sky covers the outdoor
-air but for soft holes at open windows and over the chimney. The figure in a room follows the view: its fresh
-air in %, or its °C. Both are means over the room's cells (`runtime/house-gauge.ts`). The ventilation unit's
-ducts and plates take the temperature view's colours in every view, and dashes over them
-(`app/house-unit-flow.tsx`) run with the scene's clock. The Humidity view adds the relative humidity to the
-rooms' figures; water on a cold face shows in every view.
+the fixed plan in `model/house-scene.ts`: the picture of its rooms, walls and roof, and over it the stove, the
+ventilation unit, and every window, door and the chimney's flap as it stands. An opening is an object that is
+enabled while it is shut. Each has a button over it (`app/house-openings.tsx`), and so has the stove. The
+garden covers the outdoor air but for soft holes at open windows and over the chimney. Arrows there show the
+measured m³/h each way (`app/house-flows.tsx`). The figure in a room follows the view: its fresh air in %, or
+its °C. Both are means over the room's cells (`runtime/house-gauge.ts`). The ventilation unit's ducts and
+plates take the temperature view's colours in every view, and dashes over them (`app/house-unit-flow.tsx`) run
+with the scene's clock. The Humidity view adds the relative humidity to the rooms' figures; water on a cold
+face shows in every view.
 
 ### Campfire
 
-The Campfire appearance on a Fluid grid paints a clearing at night (`app/campfire-skin.ts`): each box in the
-dye source is a log. The painting lies over the field, so nothing stands where the flames rise. The embers and
-the night air are never drawn, and their motion does not repaint the skin.
+The Campfire appearance on a Fluid grid shows a fire on the shore of a lake at dusk, 2 m a world unit, as
+someone sees it who sits 4 m away (`fields/field-campfire.wgsl`). The flames are the solver's heat, and all
+the heat there is sets how brightly they light the shore, so the light flickers and grows with the fire. The
+first three boxes in the dye source are drawn as logs where they lie. The lake, wood, tent, stones and the few
+sparks are only drawn. What stands still is drawn once per view. The reading is the hottest air 30 cm over the
+ground, averaged over about a second (`runtime/fire-ear.ts`). The picture takes the place of the Field layer
+only while that draws the heat as fire, or is off. In the other views `app/campfire-skin.ts` paints the logs
+over the field. The embers and the evening air are never drawn, and their motion does not repaint the skin.
 
 ### Storm and frost
 
-The Storm or frost appearance on a Growth grid paints what stands around it (`app/growth-skin.ts`): the grid's
-seed and ground objects by their own appearance (storm cloud, lightning rod, house, tree, ice seed), and a box
-without one as bare earth. The field draws the growth, and the cloud is thin enough for a flash to light it.
+The Plain under a storm appearance on a Growth grid draws a landscape at dusk (`fields/field-lightning.wgsl`)
+with the grid's seed as the cloud and its ground objects by their own appearance (radio mast, church, tree),
+where they stand, as they are turned and as large as they are. The drawn cloud hangs about as low as its seed,
+which a drag takes by its low part too, and hides the start of a bolt. The look keeps its Field off; switched
+on, it takes the landscape's place. The Frost appearance paints the ice seed over the field
+(`app/growth-skin.ts`).
+
+### Open country
+
+`fields/countryside.wgsl` has farmland, hedges, trees and houses in metres, for pictures whose scale is known:
+the plain of Lightning strike, the land under the jet of Sonic boom, the houses of Earthquake town and the
+grain of the Campfire's shore. It says which colour a place has and which way it faces, and each picture
+lights it with its own one light. Sonic boom keeps its sky for each view, and its land as strips that repeat
+and slide past at their own pace (`strips` in `runtime/field-air.ts`). They are drawn again only when the size
+of a pixel changes, so a frame draws the jet, the shocks, lit windows, birds and the near grass.
 
 ### Glass of a light circuit
 
@@ -130,7 +162,7 @@ the light inside stays visible.
 
 The Water tank and Tap and table appearances on a Splashing water grid paint what stands around and in the
 water (`app/water-skin.ts`): the wall behind, a glass tank where the edges are closed, else a floor with a
-grating the water runs off through, and each wall and tap shape by its own appearance (Crate, Beach ball,
+grating the water runs off through, and each wall and tap shape by its own appearance (Test block, Float,
 Drinking glass, Table, Tap). The bodies lie over the field, which already draws the wall behind the water
 inside the grid. A tap that is switched off is still drawn, as shut. The starting water is never drawn.
 

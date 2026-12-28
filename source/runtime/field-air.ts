@@ -1,12 +1,15 @@
 import { bind, createBindGroupLayout, createSampler, type Texture } from 'vgpu/core';
 
 import { sourceSrgbToLinear } from '../colors';
+import countrysideWgsl from '../fields/countryside.wgsl?raw';
 import airWgsl from '../fields/field-air.wgsl?raw';
 import blastWgsl from '../fields/field-blast.wgsl?raw';
 import boomWgsl from '../fields/field-boom.wgsl?raw';
 import bubbleWgsl from '../fields/field-bubble.wgsl?raw';
 import bulletWgsl from '../fields/field-bullet.wgsl?raw';
+import campfireWgsl from '../fields/field-campfire.wgsl?raw';
 import districtWgsl from '../fields/field-district.wgsl?raw';
+import lightningWgsl from '../fields/field-lightning.wgsl?raw';
 import radarWgsl from '../fields/field-radar.wgsl?raw';
 import thunderWgsl from '../fields/field-thunder.wgsl?raw';
 import tubeWgsl from '../fields/field-tube.wgsl?raw';
@@ -51,16 +54,28 @@ const pictures: Readonly<
       wgsl: string;
       gather?: string;
       backdrop?: string;
+      /** That has sharp edges and is drawn once, so in every pixel even of a very fine screen. */
+      fine?: true;
       light?: readonly [string, string];
       /** How far fronts still have to come, on the light's texels, from what the picture says alone. */
       ahead?: string;
+      /**
+       * In place of that: land that runs past, kept on strips that repeat; so many world units wide and high in all. They
+       * are drawn anew only where a pixel of the view takes another length.
+       */
+      strips?: Readonly<{ entry: string; wide: number; high: number }>;
+      /** Pictures of `ahead`, one under the other, 1 where not said. */
+      aheads?: number;
       /** Cells along a texel of the light, 32 where not said. */
       lightCells?: number;
       /**
-       * What stands near, drawn once like the backdrop but in every pixel; both are then kept while the view moves. Things
-       * 10 and 11 say where it stands.
+       * What stands near, drawn once like the backdrop but in every pixel; both are then kept while the view moves.
        */
       land?: string;
+      /** From which to before which of the things say where that stands. */
+      stands?: readonly [from: number, to: number];
+      /** How many of those, the first, only the backdrop shows: the land is kept while they move. */
+      aloft?: number;
       /**
        * Times a scene second that the air is drawn anew while no light falls on it: that of things 2 to 5, their last
        * number. Every frame where not said.
@@ -111,24 +126,52 @@ const pictures: Readonly<
     backdrop: 'thunder_backdrop',
     light: ['thunder_tiles', 'thunder_around'],
     ahead: 'thunder_ahead',
+    // THUNDER_WAYS in its shader.
+    aheads: 6,
     // THUNDER_TILE in its shader.
     lightCells: 4,
     land: 'thunder_land',
+    stands: [10, 12],
     // Its cloud goes by some 4 pixels a second.
     drifts: 10,
     air: 'thunder_air',
   },
   radar: { wgsl: radarWgsl, gather: 'radar_gather' },
-  boom: { wgsl: boomWgsl, air: 'boom_air', fog: 0 },
+  lightning: {
+    wgsl: `${countrysideWgsl}\n${lightningWgsl}`,
+    gather: 'lightning_gather',
+    backdrop: 'lightning_sky',
+    land: 'lightning_land',
+    stands: [0, 5],
+    aloft: 1,
+  },
+  boom: {
+    wgsl: `${countrysideWgsl}\n${boomWgsl}`,
+    backdrop: 'boom_backdrop',
+    // BOOM_WIDE and BOOM_HIGH in its shader.
+    strips: { entry: 'boom_strips', wide: 2.76, high: 0.6 },
+    air: 'boom_air',
+    fog: 0,
+  },
+  campfire: {
+    wgsl: `${countrysideWgsl}\n${campfireWgsl}`,
+    gather: 'campfire_gather',
+    backdrop: 'campfire_backdrop',
+    fine: true,
+    light: ['campfire_light', 'campfire_soft'],
+  },
   bubble: { wgsl: bubbleWgsl, air: 'bubble_air' },
 };
 /** Bytes before what tells how the still parts lie: four rows and then the things of field-air.wgsl. */
-const thingsEnd = 768,
+const thingsEnd = 1792,
   uniformBytes = thingsEnd + 32;
 /** Milliseconds a view must rest before what was kept while it moved is drawn afresh in full. */
 const restsAfter = 150;
 /** The pixels of a view past which what lies behind is drawn with half of them each way: a 4K screen's 8.3 million do. */
 const finePixels = 6e6;
+/** What strips grow by in pixels, so that a slow zoom draws them seldom, and the widest that every graphics card takes. */
+const stripStep = 1024,
+  stripMost = 8192;
 
 /** Built on first use, as `createFieldCaustics` is; one per kind of picture. */
 export async function createFieldAir(
@@ -142,10 +185,15 @@ export async function createFieldAir(
       wgsl,
       gather: gatherEntry = 'air_gather',
       backdrop: backdropEntry,
+      fine,
       light: lightEntries,
       ahead: aheadEntry,
+      aheads = 1,
+      strips,
       lightCells = 32,
       land: landEntry,
+      stands: standing = [0, 0],
+      aloft = 0,
       drifts = 0,
       air: airEntry,
       fog: fogTime,
@@ -172,7 +220,7 @@ export async function createFieldAir(
     });
   const plain = { format: composeSceneFormat } as const,
     towards = { srcFactor: 'constant', dstFactor: 'one-minus-constant' } as const;
-  const [draw, gather, backdropDraw, light, soften, airDraw, condense, landDraw, aheadDraw] =
+  const [draw, gather, backdropDraw, light, soften, airDraw, condense, landDraw, aheadDraw, stripsDraw] =
     await Promise.all([
       pipeline(`${kind}_picture`, layout, {
         ...plain,
@@ -191,6 +239,7 @@ export async function createFieldAir(
         pipeline('air_condense', stateLayout, { ...plain, blend: { color: towards, alpha: towards } }),
       landEntry && pipeline(landEntry, wordsLayout, plain),
       aheadEntry && pipeline(aheadEntry, wordsLayout, plain),
+      strips && pipeline(strips.entry, wordsLayout, plain),
     ]);
   const tiltLayout =
       stand &&
@@ -247,6 +296,8 @@ export async function createFieldAir(
     // For a picture with land: the view its still parts were drawn for, how many pixels one of theirs takes and what stood
     // where; then the last view and scene time, and since when that view rests.
     still: Readonly<{ view: ViewTransform; coarse: 1 | 2; stands: string }> | undefined,
+    // How coarse the land is, and what it was drawn for.
+    land: Readonly<{ coarse: number; name: string }> = { coarse: 1, name: '' },
     last: Readonly<{ view: string; time: number; since: number }> | undefined,
     // The view and the moment that the kept air was drawn for.
     aired = '',
@@ -259,7 +310,7 @@ export async function createFieldAir(
   const stillFor = (view: ViewTransform, { things, ground, time }: AirPicture): 0 | 1 | 2 => {
     const name = JSON.stringify(view),
       now = performance.now(),
-      stands = JSON.stringify([ground, things.slice(10, 12)]),
+      stands = JSON.stringify([ground, things.slice(...standing)]),
       // A scene that stands still draws no later frame that could make up for a coarse one.
       halted = last?.time === time;
     last = { view: name, time, since: last?.view === name && still?.stands === stands ? last.since : now };
@@ -275,14 +326,32 @@ export async function createFieldAir(
     prepare(encoder, common, picture, outputs, view) {
       const { x, y, things } = picture,
         { width, height } = view.raster,
-        // What lies behind is soft: a front is a few cells wide. On a very fine screen half its pixels do.
-        shrink = width * height > finePixels ? 2 : 1,
+        // What else lies behind is soft: a front is a few cells wide. On a very fine screen half its pixels do.
+        shrink = !fine && width * height > finePixels ? 2 : 1,
         half: readonly [number, number] = [Math.ceil(width / shrink), Math.ceil(height / shrink)],
         lit: readonly [number, number] = light
           ? [Math.ceil(x[3] / lightCells), Math.ceil(y[3] / lightCells)]
+          : [1, 1],
+        across =
+          strips &&
+          Math.min(
+            stripMost,
+            stripStep *
+              Math.ceil((strips.wide * view.pixelsPerWorld * width) / view.raster.cssWidth / stripStep),
+          ),
+        strip: readonly [number, number] = across
+          ? [across, Math.ceil((across * strips.high) / strips.wide)]
           : [1, 1];
       const redrawn = landDraw && stillFor(view, picture),
         laid = (still && laidUnder(still.view, view)) ?? { scale: 1, x: 0, y: 0 };
+      let relaid = 0;
+      if (redrawn) {
+        const name = JSON.stringify([view, picture.ground, things.slice(standing[0] + aloft, standing[1])]);
+        if (!aloft || land.coarse > 1 || land.name !== name) {
+          relaid = redrawn;
+          land = { coarse: redrawn, name };
+        }
+      }
       const bytes = new ArrayBuffer(uniformBytes);
       new Float32Array(bytes).set([
         ...x,
@@ -297,7 +366,15 @@ export async function createFieldAir(
         height / half[1],
         ...things.flat(),
       ]);
-      new Float32Array(bytes, thingsEnd).set([laid.scale, laid.x, laid.y, still?.coarse ?? 1, picture.time]);
+      new Float32Array(bytes, thingsEnd).set([
+        laid.scale,
+        laid.x,
+        laid.y,
+        still?.coarse ?? 1,
+        picture.time,
+        land.coarse,
+        ...strip,
+      ]);
       new Uint32Array(bytes, 32, 2).set(picture.words);
       gpu.queue.writeBuffer(params.gpu, 0, bytes);
       if (source?.outputs !== outputs) {
@@ -309,67 +386,6 @@ export async function createFieldAir(
           }),
         };
       }
-      const next = {
-        outputs,
-        state: sized(kept?.state, [x[3], y[3]]),
-        backdrop: sized(kept?.backdrop, backdropDraw ? half : [1, 1]),
-        light: sized(kept?.light, lit),
-        soft: sized(kept?.soft, lit),
-        ahead: sized(kept?.ahead, aheadDraw ? lit : [1, 1]),
-        air: sized(kept?.air, airDraw ? half : [1, 1]),
-        // The land takes the place of the fog, which no picture has with it.
-        fog: sized(kept?.fog, condense ? [x[3], y[3]] : landDraw ? [width, height] : [1, 1]),
-      };
-      if (
-        outputs !== kept?.outputs ||
-        next.state !== kept.state ||
-        next.backdrop !== kept.backdrop ||
-        next.light !== kept.light ||
-        next.soft !== kept.soft ||
-        next.ahead !== kept.ahead ||
-        next.air !== kept.air ||
-        next.fog !== kept.fog
-      ) {
-        const image = (binding: number, item: Texture) => ({ binding, resource: item.gpu.createView() }),
-          linear = { binding: 11, resource: bilinear },
-          reads = (item: Texture) =>
-            gpu.createBindGroup({ layout: stateLayout, entries: [own, image(10, item), linear] }),
-          before = (behind: Texture) =>
-            gpu.createBindGroup({
-              layout,
-              entries: [
-                own,
-                { binding: 9, resource: { buffer: outputs } },
-                image(10, next.state),
-                linear,
-                image(12, behind),
-                image(13, next.soft),
-                image(14, next.fog),
-                image(15, next.ahead),
-              ],
-            });
-        kept = {
-          ...next,
-          fromState: reads(next.state),
-          fromLight: reads(next.light),
-          behind: before(next.backdrop),
-          group: before(airDraw ? next.air : next.backdrop),
-        };
-        drawn = shown = '';
-      }
-      // Fog goes on changing by itself.
-      const all =
-        picture.state === undefined || condense ? '' : JSON.stringify([view, { ...picture, time: 0 }]);
-      const same = !!all && all === shown,
-        flash = things.slice(2, 6).some(([, , , light]) => light > 0.002),
-        tick = JSON.stringify([view, flash || Math.floor(picture.time * drifts)]),
-        // The cloud stays as it is while only the sound runs on; `all` is empty once its targets are new.
-        airs = !drifts || flash || redrawn || !shown || tick !== aired;
-      if (same && !airs) {
-        return;
-      }
-      shown = all;
-      aired = tick;
       const fill = (
         target: Texture,
         pipe: GPURenderPipeline,
@@ -398,9 +414,75 @@ export async function createFieldAir(
         pass.draw(3);
         pass.end();
       };
+      const next = {
+        outputs,
+        state: sized(kept?.state, [x[3], y[3]]),
+        backdrop: sized(kept?.backdrop, backdropDraw ? half : [1, 1]),
+        light: sized(kept?.light, lit),
+        soft: sized(kept?.soft, lit),
+        ahead: sized(kept?.ahead, aheadDraw ? [lit[0], aheads * lit[1]] : strip),
+        air: sized(kept?.air, airDraw ? half : [1, 1]),
+        // The land takes the place of the fog, which no picture has with it.
+        fog: sized(kept?.fog, condense ? [x[3], y[3]] : landDraw ? [width, height] : [1, 1]),
+      };
+      if (
+        outputs !== kept?.outputs ||
+        next.state !== kept.state ||
+        next.backdrop !== kept.backdrop ||
+        next.light !== kept.light ||
+        next.soft !== kept.soft ||
+        next.ahead !== kept.ahead ||
+        next.air !== kept.air ||
+        next.fog !== kept.fog
+      ) {
+        if (stripsDraw && next.ahead !== kept?.ahead) {
+          fill(next.ahead, stripsDraw, source.group);
+        }
+        const image = (binding: number, item: Texture) => ({ binding, resource: item.gpu.createView() }),
+          linear = { binding: 11, resource: bilinear },
+          reads = (item: Texture) =>
+            gpu.createBindGroup({ layout: stateLayout, entries: [own, image(10, item), linear] }),
+          before = (behind: Texture) =>
+            gpu.createBindGroup({
+              layout,
+              entries: [
+                own,
+                { binding: 9, resource: { buffer: outputs } },
+                image(10, next.state),
+                linear,
+                image(12, behind),
+                image(13, light ? next.soft : next.backdrop),
+                image(14, next.fog),
+                image(15, next.ahead),
+              ],
+            });
+        kept = {
+          ...next,
+          fromState: reads(next.state),
+          fromLight: reads(next.light),
+          behind: before(next.backdrop),
+          group: before(airDraw ? next.air : next.backdrop),
+        };
+        drawn = shown = '';
+      }
+      // Fog goes on changing by itself.
+      const all =
+        picture.state === undefined || condense ? '' : JSON.stringify([view, { ...picture, time: 0 }]);
+      const same = !!all && all === shown,
+        flash = things.slice(2, 6).some(([, , , light]) => light > 0.002),
+        tick = JSON.stringify([view, flash || Math.floor(picture.time * drifts)]),
+        // The cloud stays as it is while only the sound runs on; `all` is empty once its targets are new.
+        airs = !drifts || flash || redrawn || !shown || tick !== aired;
+      if (same && !airs) {
+        return;
+      }
+      shown = all;
+      aired = tick;
       if (redrawn && backdropDraw) {
         fill(next.backdrop, backdropDraw, source.group, undefined, redrawn);
-        fill(next.fog, landDraw, source.group, undefined, redrawn);
+        if (relaid) {
+          fill(next.fog, landDraw, source.group, undefined, relaid);
+        }
       }
       if (same) {
         if (airDraw) {

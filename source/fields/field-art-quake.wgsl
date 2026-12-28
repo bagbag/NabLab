@@ -1,10 +1,13 @@
 // The earthquake scenes' pictures: the town on its cut through the ground, and the whole Earth cut open. The ground is
 // drawn where the simulated displacement has carried it, enlarged, with the P waves (squeeze) and S waves (shear) in two
 // colours; buildings stand on the moving surface and lean by the sway the solver keeps for them (quake-ground.wgsl).
+// The town and the land it stands on keep to one scale, 250 m to the unit, and are lit by a low sun at the left
+// (countryside.wgsl). The ground under them is drawn 80 times smaller, 20 km to the unit, which gives its waves their true
+// speeds: rock at 5 and 2.9 km/s, in real seconds.
 // view.quake: [0] the ground's kind, how much the motion is enlarged, the soft depth, 1 for the two wave colours, 2 for the forces
 // (0 leaves the Look's own colours in the ground); [1] the x of the house, the tower and the seismograph (negative: none), the
 // fault's dip; [2] the quake's origin, its strength, the slices between quakes; [3] the rock's P and S speed,
-// the seconds per slice, nodes per world unit; [4] 1 lets the camera shake.
+// the seconds per slice, nodes per world unit; [4] 1 lets the camera shake, 1 shows the seismogram.
 const QK_P = vec3f(0.08, 0.66, 1.0);
 const QK_S = vec3f(1.0, 0.60, 0.08);
 const QK_INK = vec3f(0.018, 0.024, 0.035);
@@ -189,15 +192,19 @@ fn qk_waves(under: vec3f, rest: vec2f, material: vec4f) -> vec3f {
   let gain = select(QK_GAIN, QK_TOWN_GAIN, town) / max(abs(view.quake[2].z) * view.quake[3].x, 1e-6);
   // The P wave of a slip is several times weaker than its S wave, so its colour is raised.
   // Each wave is one bright crest with a fainter trough.
-  let pa = qk_strong(2.2 * gain * abs(p)) * select(0.5, 1.0, p < 0.0);
-  let sa = qk_strong(gain * abs(s)) * select(0.5, 1.0, s > 0.0);
+  let pa = qk_strong(2.2 * gain * abs(p)) * select(select(0.5, 0.36, town), 1.0, p < 0.0);
+  let sa = qk_strong(gain * abs(s)) * select(select(0.5, 0.36, town), 1.0, s > 0.0);
   // Where they cross, the stronger one keeps its own colour instead of both turning gray.
   let share = smoothstep(0.3, 0.7, sa / max(pa + sa, 1e-5));
-  let wave = mix(QK_P * select(0.6, 1.1, p < 0.0), QK_S * select(0.6, 1.05, s > 0.0), share);
+  var wave = mix(QK_P * select(0.6, 1.1, p < 0.0), QK_S * select(0.6, 1.05, s > 0.0), share);
+  if (town) {
+    // The rock still shows in the light of the waves.
+    wave *= min(0.45 + 5.0 * dot(under, vec3f(0.3, 0.5, 0.2)), 1.1);
+  }
   // The simulated ground ends at the grid's edge; the picture goes on without waves.
   let inset = min(rest, qk_nodes() / view.quake[3].w - rest);
   let known = smoothstep(0.0, 0.03, min(min(inset.x, inset.y), 0.03));
-  return mix(under, wave, select(0.86, 0.62, town) * known * max(pa, sa));
+  return mix(under, wave, select(0.86, 0.56, town) * known * max(pa, sa));
 }
 
 // The Forces view: the ground's stress as light through a loaded clear model (fringes.wgsl), from how the simulated
@@ -258,50 +265,148 @@ fn qk_jolt() -> vec2f {
   return QK_SHAKE * speed / sqrt(1.0 + dot(speed, speed) / 0.006);
 }
 
-fn qk_sky(at: vec2f) -> vec3f {
-  let t = clamp(at.y / 0.24, -0.6, 1.0);
-  var color = mix(vec3f(0.115, 0.255, 0.43), vec3f(0.80, 0.63, 0.46), smoothstep(-0.25, 1.05, t));
-  // Thin evening clouds.
-  let cloud = qk_noise(at * vec2f(7.0, 42.0)) * 0.6 + qk_noise(at * vec2f(19.0, 110.0) + 3.0) * 0.4;
-  color = mix(color, vec3f(0.95, 0.80, 0.68), 0.35 * smoothstep(0.55, 0.85, cloud) * smoothstep(-0.1, 0.5, t));
-  let sun = length(at - vec2f(0.60, 0.205));
-  color += vec3f(0.75, 0.42, 0.16) * exp(-sun * 13.0);
-  // Two ranges of far hills.
-  let far = 0.196 - 0.017 * sin(at.x * 9.0 + 1.0) - 0.009 * sin(at.x * 23.0);
-  color = mix(color, vec3f(0.29, 0.31, 0.37), 0.75 * qk_cover(far - at.y));
-  let near = 0.217 - 0.012 * sin(at.x * 13.0 + 4.0) - 0.005 * sin(at.x * 37.0);
-  return mix(color, vec3f(0.12, 0.19, 0.18), 0.9 * qk_cover(near - at.y));
+const QK_METRES = 250.0; // of the town, to the unit
+const QK_PLAIN = 0.232; // where the plain meets the cut
+const QK_HORIZON = 0.206;
+const QK_BACK = 150.0; // metres from the eye to the cut
+const QK_SUN = vec3f(-0.70, 0.40, 0.59); // the way to it: right, up, towards the eye
+const QK_SUNLIGHT = vec3f(1.45, 0.92, 0.50);
+const QK_AIR = vec3f(0.215, 0.275, 0.385);
+
+fn qk_haze(x: f32) -> vec3f {
+  return mix(vec3f(0.88, 0.60, 0.36), vec3f(0.47, 0.47, 0.50), smoothstep(-0.05, 0.85, x));
+}
+fn qk_lit(what: Stand) -> vec3f {
+  return what.colour * (QK_AIR * (0.75 + 0.4 * what.lean.y) + QK_SUNLIGHT * stand_lit(what.lean, QK_SUN));
+}
+fn qk_metre() -> f32 {
+  return 0.75 * qk_px * QK_METRES;
+}
+fn qk_put(under: vec3f, what: Stand) -> vec3f {
+  return mix(under, qk_lit(what), what.cover);
 }
 
+fn qk_sky(at: vec2f) -> vec3f {
+  let up = max(QK_HORIZON - at.y, 0.0);
+  var color = mix(vec3f(0.36, 0.45, 0.56), vec3f(0.085, 0.17, 0.33), smoothstep(0.02, 0.24, up));
+  color = mix(color, qk_haze(at.x), exp(-up / 0.040));
+  color += vec3f(0.55, 0.30, 0.10) * exp(-length(at - vec2f(-0.02, 0.150)) * 5.5);
+  // Clouds in rows that run back to the horizon, their left sides in the sun.
+  if (up > 0.004) {
+    let deep = 1.0 / (up + 0.022);
+    let p = vec2f((at.x - 0.5) * deep * 0.62 + 4.0, 0.17 * deep);
+    let body = country_octaves(p);
+    let sunward = country_octaves(p + vec2f(-0.13, -0.05));
+    let much = smoothstep(0.50, 0.70, body) * smoothstep(0.004, 0.04, up);
+    let light = clamp(0.5 + 2.8 * (body - sunward), 0.0, 1.0);
+    color = mix(color, mix(vec3f(0.27, 0.26, 0.32), vec3f(1.0, 0.74, 0.49), light), 0.80 * much);
+  }
+  return color;
+}
+
+// The land behind the cut: hills, the plain with its fields and the river that comes down it, and the town's far side.
+fn qk_land(at: vec2f, under: vec3f) -> vec3f {
+  if (at.y < QK_HORIZON - 0.056) {
+    return under;
+  }
+  var color = under;
+  let haze = qk_haze(at.x);
+  let up = QK_HORIZON - at.y;
+  for (var k = 0; k < 3; k++) {
+    let near = f32(k);
+    let tall = vec3f(0.018, 0.009, 0.003)[k] + vec3f(0.034, 0.024, 0.012)[k] * country_octaves(vec2f(at.x * vec3f(3.1, 5.3, 9.0)[k] + 7.0 * near, 3.0)) +
+      0.0016 * country_octaves(vec2f(at.x * vec3f(330.0, 260.0, 190.0)[k], 8.0));
+    if (tall < up - qk_px) {
+      continue;
+    }
+    let patch_ = country_octaves(vec2f(at.x * 24.0, 240.0 * (tall - up) + 5.0 * near));
+    let own = mix(vec3f(0.070, 0.092, 0.042), vec3f(0.22, 0.20, 0.085), smoothstep(0.52, 0.64, patch_));
+    color = mix(color, mix(own * (QK_AIR + 0.6 * QK_SUNLIGHT), haze, vec3f(0.80, 0.62, 0.40)[k]), qk_cover(up - tall));
+  }
+  if (up < 0.0) {
+    let s = max(-up / (QK_PLAIN - QK_HORIZON), 0.012);
+    let place = vec2f(QK_METRES * (at.x - 0.46) / s, QK_BACK / s);
+    let soft = vec2f(qk_metre() / s, qk_metre() * QK_BACK / ((QK_PLAIN - QK_HORIZON) * QK_METRES * s * s));
+    var own = country_fields(place + vec2f(310.0, 0.0), soft) * (0.8 + 0.4 * country_noise(place / vec2f(1.6, 9.0)));
+    own *= QK_AIR + 0.62 * QK_SUNLIGHT;
+    // The river comes from the hills in bends, lined with willows, and mirrors the sky.
+    let bend = place.x + 26.0 * sin(place.y / 95.0 - 1.55) * smoothstep(150.0, 420.0, place.y);
+    let bank = smoothstep(9.0, 6.0, abs(bend));
+    own = mix(own, vec3f(0.075, 0.100, 0.040) * (QK_AIR + 0.3 * QK_SUNLIGHT), smoothstep(15.0, 10.0, abs(bend)));
+    own = mix(own, 0.85 * qk_haze(at.x + 0.25), bank);
+    color = mix(own, haze, 0.55 * exp(-s / 0.22));
+  }
+  // The far rows of the town and the woods between them, smaller the further they are.
+  for (var k = 0; k < 2; k++) {
+    let s = vec2f(0.34, 0.62)[k];
+    let foot = mix(QK_HORIZON, QK_PLAIN, s);
+    let p = vec2f(at.x + 0.31 * f32(k), foot - at.y) * QK_METRES / s;
+    if (p.y > 15.5 || p.y < -1.0) {
+      continue;
+    }
+    // Under the hill and by the river there are only trees.
+    let town = at.x > 0.53;
+    let lot = floor(p.x / 17.0);
+    let kind = vec3f(country_hash(vec2f(lot, 3.0 + f32(k))), country_hash(vec2f(lot, 17.0)), country_hash(vec2f(lot, 41.0)));
+    let own = vec2f(p.x - (lot + 0.5) * 17.0, p.y);
+    let dot_ = qk_metre() / s;
+    var what = stand_none();
+    if (town && kind.z < 0.75) {
+      what = country_house(own, fract(kind * 1.31), dot_);
+      what.colour = mix(what.colour, vec3f(0.22, 0.26, 0.31), what.glass);
+    } else if (abs(at.x - 0.46) > 0.045 && kind.x > 0.25) {
+      what = country_tree(own, 8.0 + 6.0 * kind.y, 5.0 * lot, dot_);
+    }
+    color = mix(color, mix(qk_lit(what), haze, vec2f(0.38, 0.17)[k]), what.cover);
+  }
+  return color;
+}
+
+// The cut itself, raw and lit from the left: beds of rock that lean and are broken by joints, grey clay in thin layers, gravel
+// and sand above it.
 fn qk_soil(rest: vec2f, depth: f32) -> vec3f {
   let soft = view.quake[0].z;
   let clay = town_clay(rest.x, soft);
   let sand = town_sand(rest.x, soft);
-  let grain = qk_grain(rest, 90.0);
   var color = vec3f(0.0);
-  // Rock: cool gray, in slanting beds with a few joints.
   if (depth > clay - qk_px) {
-    let bed = rest.y + 0.16 * rest.x + 0.012 * qk_noise(rest * vec2f(6.0, 14.0));
-    let band = qk_noise(vec2f(bed * 58.0, 3.0));
-    color = mix(vec3f(0.050, 0.064, 0.086), vec3f(0.105, 0.125, 0.155), 0.55 * band + 0.45 * grain);
-    let seam = abs(fract(bed * 15.0) - 0.5) / 15.0;
-    color *= 1.0 - 0.45 * (1.0 - smoothstep(0.0, 0.0016, seam));
+    // Along the beds and across them.
+    let bent = 0.030 * country_noise(rest * vec2f(4.0, 5.0)) + 0.006 * country_noise(rest * vec2f(19.0, 15.0));
+    let bed = vec2f(rest.x - 0.2 * rest.y, rest.y + 0.20 * rest.x + bent);
+    let layer = bed.y * 38.0 + 2.6 * country_noise(vec2f(bed.y * 17.0, 2.0));
+    let which = country_hash(vec2f(floor(layer), 5.0));
+    let within = fract(layer);
+    let rough = country_octaves(vec2f(bed.x * 46.0, bed.y * 150.0));
+    let towards = country_octaves(vec2f(bed.x * 46.0 - 0.16, bed.y * 150.0 - 0.22));
+    color = mix(vec3f(0.088, 0.094, 0.102), vec3f(0.150, 0.140, 0.122), which) * (0.62 + 0.62 * rough);
+    color *= clamp(1.0 + 2.6 * (rough - towards), 0.45, 1.75);
+    // Each bed stands out a little over the one below it.
+    let shelf = country_noise(vec2f(bed.x * 13.0, floor(layer)));
+    color *= 1.0 - (0.18 + 0.42 * shelf) * exp(-within * 13.0) + 0.26 * shelf * exp(-(1.0 - within) * 14.0);
+    let joint = bed.x * mix(17.0, 34.0, which) + 0.7 * which + (0.5 * which - 0.2) * within + 0.25 * country_noise(bed * vec2f(60.0, 130.0));
+    let broken = abs(fract(joint) - 0.5);
+    color *= 1.0 - 0.34 * (1.0 - smoothstep(0.004, 0.034, broken)) * smoothstep(0.55, 0.75, country_hash(vec2f(floor(joint), floor(layer)))) * smoothstep(1.0, 0.7, within);
   }
   if (depth < clay) {
-    let layer = qk_noise(vec2f((depth / max(clay, 1e-4)) * 16.0, rest.x * 2.0));
-    let brown = mix(vec3f(0.115, 0.040, 0.022), vec3f(0.215, 0.082, 0.040), 0.6 * layer + 0.4 * grain);
-    color = mix(color, brown, qk_cover(depth - clay));
+    let seams = country_octaves(vec2f(rest.x * 9.0, (rest.y + 0.004 * country_noise(rest * vec2f(12.0, 3.0))) * 620.0));
+    let grain = country_octaves(rest * vec2f(160.0, 420.0));
+    let grey = mix(vec3f(0.120, 0.092, 0.068), vec3f(0.205, 0.158, 0.112), 0.65 * seams + 0.35 * grain);
+    color = mix(color, grey, qk_cover(depth - clay));
   }
   if (depth < sand) {
-    let speck = qk_grain(rest + 7.0, 210.0);
-    let tan = mix(vec3f(0.33, 0.215, 0.095), vec3f(0.55, 0.39, 0.19), speck);
+    let grain = country_octaves(rest * 260.0);
+    let lens = country_octaves(vec2f(rest.x * 13.0, rest.y * 120.0));
+    var tan = mix(vec3f(0.265, 0.195, 0.115), vec3f(0.42, 0.325, 0.195), 0.5 * lens + 0.5 * grain);
+    // Pebbles, more of them near the clay.
+    let cell = rest * vec2f(210.0, 300.0);
+    let id = floor(cell);
+    let stone = length(cell - id - 0.5 - 0.3 * (vec2f(country_hash(id), country_hash(id + 9.0)) - 0.5)) - 0.36 * country_hash(id + 21.0);
+    let there = step(country_hash(id + 33.0), 0.12 + 0.55 * smoothstep(0.55, 1.0, depth / max(sand, 1e-4)));
+    tan = mix(tan, vec3f(0.30, 0.275, 0.235) * (0.6 + 0.8 * country_hash(id + 5.0)), there * smoothstep(0.10, -0.10, stone));
     color = mix(color, tan, qk_cover(depth - sand));
   }
-  // The edges between the layers.
-  let edge = min(select(1.0, abs(depth - clay), clay > 0.002), select(1.0, abs(depth - sand), sand > 0.002));
-  color *= 1.0 - 0.55 * (1.0 - smoothstep(0.0006, 0.0018, edge));
-  // Darker with depth.
-  return color * mix(1.15, 0.62, smoothstep(0.0, 0.34, depth));
+  // Damp and darker further down.
+  return color * mix(1.30, 0.60, smoothstep(0.0, 0.34, depth));
 }
 
 fn qk_town(at: vec2f, look: vec3f) -> vec3f {
@@ -335,11 +440,14 @@ fn qk_town(at: vec2f, look: vec3f) -> vec3f {
       let edge = min(abs(depth - town_clay(rest.x, soft)), abs(depth - town_sand(rest.x, soft)));
       soil = mix(soil, vec3f(0.5), 0.5 * qk_cover(edge - 0.0005));
     }
-    // Turf, thin on the rock.
-    if (depth < 0.0076 + qk_px) {
-      let turf = 0.0035 + 0.0025 * smoothstep(0.35, 0.5, rest.x) + 0.0016 * qk_noise(vec2f(rest.x * 420.0, 1.0));
-      let grass = mix(vec3f(0.055, 0.12, 0.035), vec3f(0.13, 0.22, 0.06), qk_noise(rest * 500.0));
-      soil = mix(soil, grass, qk_cover(depth - turf));
+    // Dark earth with roots, thin on the rock, and the grass that hangs over the cut.
+    if (depth < 0.0120) {
+      let ragged = country_octaves(vec2f(rest.x * 190.0, 1.0));
+      let earth = 0.0040 + 0.0030 * smoothstep(0.35, 0.5, rest.x) + 0.0036 * ragged;
+      let clod = country_octaves(rest * 430.0);
+      soil = mix(soil, vec3f(0.105, 0.072, 0.046) * (0.45 + 1.0 * clod), smoothstep(0.0012, -0.0012, depth - earth));
+      let blades = 0.0011 + 0.0022 * country_noise(vec2f(rest.x * 1400.0, 1.0)) * ragged;
+      soil = mix(soil, vec3f(0.150, 0.175, 0.055) * (0.5 + 0.9 * country_noise(rest * vec2f(1500.0, 420.0))), qk_cover(depth - blades));
     }
     color = mix(color, soil, ground);
   }
@@ -373,36 +481,45 @@ fn qk_origin(at: vec2f, under: vec3f) -> vec3f {
   return mix(color, vec3f(1.0, 0.86, 0.42), qk_cover(star));
 }
 
-// Everything above the ground: sky, river, bridge, trees, buildings and the seismograph's paper.
+// Everything above the ground: the sky, the land behind the cut, and what stands at its edge.
 fn qk_open_air(at: vec2f) -> vec3f {
   let sites = view.quake[1];
   var color = qk_sky(at);
-  // The paper hangs in the sky, behind everything that stands on the ground.
-  if (sites.z >= 0.0) {
-    color = qk_seismograph(at, sites.z, color);
-  }
-  // Only the tower and the paper reach into the upper sky.
-  if (at.y > 0.115) {
+  if (at.y > 0.040) {
+    color = qk_land(at, color);
     if (abs(at.x - 0.46) < 0.08) {
       color = qk_river(at, color);
     }
     for (var k = 0u; k < 8u; k++) {
       let tree = QK_TREES[k];
-      if (abs(at.x - tree.x) < 0.045) {
+      if (abs(at.x - tree.x) < 0.045 && at.y > 0.10) {
         color = qk_tree(at, tree, color);
       }
     }
+    for (var k = 0u; k < 8u; k++) {
+      let x = QK_HOMES[k];
+      if (abs(at.x - x) < 0.050) {
+        color = qk_house(at, x, vec3f(country_hash(vec2f(f32(k), 3.0)), 0.36 + 0.64 * country_hash(vec2f(f32(k), 8.0)), 0.3), color);
+      }
+    }
+    if (abs(at.x - QK_NEIGHBOUR) < 0.075) {
+      color = qk_house(at, QK_NEIGHBOUR, QK_KIND, color);
+    }
+    if (sites.x >= 0.0 && abs(at.x - sites.x) < 0.075) {
+      color = qk_house(at, sites.x, QK_KIND, color);
+    }
+    if (sites.y >= 0.0 && abs(at.x - sites.y) < 0.085) {
+      color = qk_tower(at, sites.y, color);
+    }
+    if (sites.z >= 0.0 && abs(at.x - sites.z) < 0.02) {
+      color = qk_station(at, sites.z, color);
+    }
+    color = qk_birds(at, qk_dust(at, color));
   }
-  if (sites.x >= 0.0 && abs(at.x - sites.x) < 0.075) {
-    color = qk_house(at, sites.x, color);
+  if (sites.z >= 0.0 && view.quake[4].y > 0.5) {
+    color = qk_seismogram(at, sites.z, color);
   }
-  if (abs(at.x - QK_NEIGHBOUR) < 0.075) {
-    color = qk_house(at, QK_NEIGHBOUR, color);
-  }
-  if (sites.y >= 0.0 && abs(at.x - sites.y) < 0.085) {
-    color = qk_tower(at, sites.y, color);
-  }
-  return qk_birds(at, qk_dust(at, color));
+  return color;
 }
 
 // Birds sit in two of the trees and fly up when the P wave gets there, before people feel much.
@@ -476,24 +593,21 @@ fn qk_rock(p: vec2f, angle: f32, half: f32) -> vec2f {
   return corner + vec2f(d.x - angle * d.y, d.y + angle * d.x) / sqrt(1.0 + angle * angle);
 }
 
-const QK_TREES = array<vec3f, 8>(vec3f(0.045, 0.030, 0.2), vec3f(0.285, 0.024, 0.9), vec3f(0.325, 0.033, 0.4),
-  vec3f(0.372, 0.021, 0.7), vec3f(0.562, 0.026, 0.1), vec3f(0.895, 0.022, 0.6), vec3f(0.838, 0.031, 0.3), vec3f(0.955, 0.025, 0.8));
+// The trees at the cut: where, how high, and which.
+const QK_TREES = array<vec3f, 8>(vec3f(0.082, 0.040, 0.2), vec3f(0.288, 0.054, 0.9), vec3f(0.326, 0.044, 0.4),
+  vec3f(0.366, 0.036, 0.7), vec3f(0.602, 0.050, 0.1), vec3f(0.868, 0.052, 0.6), vec3f(0.803, 0.038, 0.3), vec3f(0.935, 0.046, 0.8));
 
 fn qk_tree(at: vec2f, tree: vec3f, under: vec3f) -> vec3f {
-  let h = tree.y;
   // The whole tree swings stiffly over its foot.
-  let p = qk_rock(qk_stand(at, tree.x), qk_sway(2u, tree.x, 0.006) / h * 0.8, 0.0);
-  var color = mix(under, vec3f(0.075, 0.042, 0.024), qk_cover(qk_box(p - vec2f(0.0, 0.2 * h), vec2f(0.045 * h, 0.28 * h), 0.0)));
-  let crown = min(length(p - vec2f(-0.17 * h, 0.55 * h)) - 0.24 * h,
-    min(length(p - vec2f(0.19 * h, 0.59 * h)) - 0.23 * h, length(p - vec2f(0.0, 0.80 * h)) - 0.25 * h));
-  let light = clamp(0.5 + (0.9 * p.x + p.y - 0.62 * h) / h, 0.0, 1.0);
-  let leaf = mix(vec3f(0.030, 0.085, 0.040), vec3f(0.16, 0.25, 0.075), light) * mix(0.9, 1.15, tree.z);
-  color = mix(color, leaf * (0.75 + 0.5 * qk_noise(p * 900.0 + tree.z * 40.0)), qk_cover(crown));
-  return color;
+  let p = qk_rock(qk_stand(at, tree.x), qk_sway(2u, tree.x, 0.006) / tree.y * 0.8, 0.0);
+  return qk_put(under, country_tree(p * QK_METRES, tree.y * QK_METRES, 37.0 * tree.z, qk_metre()));
 }
 
+// The other houses of the town. Each is shaken and broken by the ground under it.
+const QK_HOMES = array<f32, 8>(0.040, 0.108, 0.169, 0.560, 0.838, 0.902, 0.968, 1.030);
 // The same house stands on the soft ground, to compare.
 const QK_NEIGHBOUR = 0.640;
+const QK_KIND = vec3f(0.55, 0.60, 0.3); // of countryside.wgsl: two storeys, its eaves towards the eye
 
 // How much more than the solver's sway the house rocks and the tower leans in the picture.
 const QK_ROCK = 2.4;
@@ -547,60 +661,74 @@ fn qk_shards(d: vec2f, half: vec2f, seed: f32, whole: vec3f) -> vec3f {
   let hanging = (1.0 - u.y) / (0.35 + 0.5 * more.w) + abs(u.x - 0.7 + 0.5 * more.y) / 0.35 - 1.0;
   // A pane of a few pixels has no room for teeth and is only dark.
   let glass = qk_cover(min(tall, min(low, hanging)) * 0.4 * half.x) * smoothstep(3.0, 6.0, half.x / qk_px);
-  return mix(vec3f(0.022, 0.030, 0.042), mix(whole, vec3f(0.72, 0.85, 0.92), 0.8), glass);
+  return mix(vec3f(0.022, 0.030, 0.042), mix(whole, vec3f(0.42, 0.46, 0.50), 0.8), glass);
 }
 
-fn qk_house(at: vec2f, x: f32, under: vec3f) -> vec3f {
+// A building's colour with its windows: lit rooms, the evening sky in the others, or what is left of a broken pane.
+fn qk_windows(what: Stand, room: vec2f, across: vec2f, half: vec2f, lit: bool, broken: bool) -> vec3f {
+  let sky = mix(vec3f(0.055, 0.070, 0.095), vec3f(0.60, 0.42, 0.27), smoothstep(0.35, 0.75, country_noise(room * 0.7 + across / half)));
+  var look = select(sky, vec3f(1.15, 0.66, 0.25) * (0.75 + 0.35 * country_hash(room + 2.0)), lit);
+  if (broken) {
+    look = qk_shards(across, half, country_hash(room + 4.0), look);
+  }
+  return mix(qk_lit(what), look, what.glass);
+}
+
+fn qk_house(at: vec2f, x: f32, kind: vec3f, under: vec3f) -> vec3f {
+  let size = country_house_size(kind);
   let stand = qk_stand(at, x);
-  let p = qk_rock(stand, QK_ROCK * qk_sway(0u, x, 0.0045) / 0.045, 0.0215);
-  let q = abs(p.x);
-  let force = qk_felt(0u, x, GROUND_HOUSE);
-  let fell = qk_broken(x, GROUND_HOUSE);
-  let slid = qk_broken(x, GROUND_TILES);
-  let brick = vec3f(0.24, 0.085, 0.055);
+  let p = qk_rock(stand, QK_ROCK * qk_sway(0u, x, 0.0045) / 0.045, (size.half_ + 0.5 * size.side) / QK_METRES);
+  let m = p * QK_METRES;
   var color = under;
-  // The chimney, or its stump.
-  let left = select(0.0, 0.0055, fell >= 0.0);
-  color = mix(color, brick, qk_cover(qk_box(p - vec2f(0.012, 0.043 - left), vec2f(0.0028, 0.009 - left), 0.0)));
-  let wall = qk_box(p - vec2f(0.0, 0.010), vec2f(0.0215, 0.0165), 0.0);
-  let stone = vec3f(0.80, 0.70, 0.55) * mix(0.72, 1.0, smoothstep(-0.02, 0.02, p.x));
-  color = mix(color, stone, qk_cover(wall));
-  let roof = max((p.y - 0.0475) * 0.80 + q * 0.60, 0.0245 - p.y);
-  var tiles = vec3f(0.42, 0.095, 0.055) * (0.85 + 0.15 * step(0.5, fract(p.y * 380.0)));
-  // Where tiles are gone the dark boards show, in patches that grow with the force.
-  if (slid >= 0.0) {
-    let gone = qk_noise(floor(p * vec2f(260.0, 380.0)) * vec2f(0.31, 0.37) + 4.0);
-    let share = 0.30 + 0.22 * smoothstep(GROUND_BREAKS.z, 3.5, force);
-    tiles = mix(tiles, vec3f(0.075, 0.04, 0.025), step(gone, share * smoothstep(0.0, 0.7, slid)));
+  if (abs(m.x) < size.half_ + size.side + 1.0 && m.y < size.ridge + 2.0 && m.y > -1.0) {
+    let force = qk_felt(0u, x, GROUND_HOUSE);
+    let slid = qk_broken(x, GROUND_TILES);
+    let dot_ = qk_metre();
+    var house = country_house(m, kind, dot_);
+    // The chimney, or its stump.
+    if (qk_broken(x, GROUND_HOUSE) >= 0.0) {
+      house.cover *= 1.0 - smoothstep(-dot_, dot_, m.y - size.ridge - 0.30 - 0.25 * step(0.5, fract(2.7 * m.x)));
+    }
+    let front = m.x + 0.5 * size.side;
+    // Where tiles are gone the dark boards show, in patches that grow with the force.
+    let up = m.y - size.wall;
+    if (slid >= 0.0 && up > 0.1 && m.y < size.ridge - 0.1 && m.x < size.half_ - 0.5 * size.side * (1.0 - up / (size.ridge - size.wall))) {
+      let gone = country_octaves(floor(vec2f(front / 0.6, up / 0.4)) * vec2f(0.23, 0.31) + 40.0 * x);
+      let share = 0.40 + 0.17 * smoothstep(GROUND_BREAKS.z, 3.5, force);
+      let boards = vec3f(0.060, 0.042, 0.028) * (0.6 + 0.9 * step(0.18, fract(up / 0.4)));
+      house.colour = mix(house.colour, boards, step(gone, share * smoothstep(0.0, 0.7, slid)));
+    }
+    let room = vec2f(floor(front / 2.45 + 0.5), clamp(floor(m.y / 2.6), 0.0, 1.0));
+    let lot = room + floor(vec2f(500.0 * x, 0.0));
+    let across = vec2f(front - 2.45 * room.x, m.y - 1.55 - 2.6 * room.y) / QK_METRES;
+    // One window after the other breaks, and a very strong quake cuts the power.
+    let shown = qk_windows(house, lot, across, vec2f(0.55, 0.68) / QK_METRES, (country_hash(lot) > 0.45) && (force < 3.6), (force > 0.8 + 1.5 * country_hash(lot + 6.0)));
+    color = mix(color, shown, house.cover);
+    // Cracks run from the corners of the windows, longer the harder it was shaken.
+    let grown = smoothstep(0.50, 2.0, force);
+    if (grown > 0.0 && m.y < size.wall && abs(front) < size.half_) {
+      let q = vec2f(front, m.y) / QK_METRES;
+      let crack = min(min(qk_crack(q, vec2f(-1.9, 2.3) / QK_METRES, vec2f(0.55, 0.835), 0.013, grown), qk_crack(q, vec2f(1.9, 3.4) / QK_METRES, vec2f(-0.6, -0.8), 0.014, grown)),
+        min(qk_crack(q, vec2f(3.1, 0.9) / QK_METRES, vec2f(0.6, -0.8), 0.010, grown), qk_crack(q, vec2f(-4.3, 4.6) / QK_METRES, vec2f(-0.5, -0.866), 0.012, grown)));
+      color = mix(color, vec3f(0.055, 0.040, 0.030), 0.85 * qk_cover(crack));
+    }
   }
-  color = mix(color, tiles, qk_cover(roof));
-  color = mix(color, vec3f(0.13, 0.055, 0.03), qk_cover(qk_box(p - vec2f(0.0, 0.0075), vec2f(0.0035, 0.0075), 0.0006)));
-  let window = qk_box(vec2f(q - 0.0125, p.y - 0.0145), vec2f(0.0042, 0.0042), 0.0004);
-  color = mix(color, vec3f(0.95, 0.93, 0.86), qk_cover(window - 0.0008));
-  // The left window breaks first.
-  let broken = force > select(1.6, 0.9, p.x < 0.0);
-  let lit = mix(vec3f(1.0, 0.68, 0.26), vec3f(0.06, 0.08, 0.11), step(3.6, force));
-  let pane = select(lit, qk_shards(vec2f(q - 0.0125, p.y - 0.0145), vec2f(0.0042), 0.3, lit), broken);
-  color = mix(color, pane, qk_cover(window));
-  let bars = min(abs(q - 0.0125), abs(p.y - 0.0145)) - 0.0003;
-  color = mix(color, vec3f(0.95, 0.93, 0.86), qk_cover(max(bars, window)));
-  // Cracks run from the corners of the door and the windows, longer the harder it was shaken.
-  let grown = smoothstep(0.50, 2.0, force);
-  if (grown > 0.0) {
-    let crack = min(min(qk_crack(p, vec2f(-0.0085, 0.0100), vec2f(0.6, -0.8), 0.013, grown),
-      qk_crack(p, vec2f(0.0170, 0.0100), vec2f(0.35, -0.94), 0.014, grown)),
-      min(qk_crack(p, vec2f(0.0035, 0.0150), vec2f(0.5, 0.866), 0.010, grown), qk_crack(p, vec2f(-0.0170, 0.0190), vec2f(-0.6, 0.8), 0.009, grown)));
-    color = mix(color, vec3f(0.10, 0.06, 0.04), 0.9 * qk_cover(max(crack, wall)));
-  }
-  // What broke off falls to the ground beside the house.
-  if (slid >= 0.0) {
+  return qk_debris(stand, x, size, color);
+}
+// What broke off falls to the ground beside the house.
+fn qk_debris(stand: vec2f, x: f32, size: House, under: vec3f) -> vec3f {
+  var color = under;
+  let slid = qk_broken(x, GROUND_TILES);
+  let fell = qk_broken(x, GROUND_HOUSE);
+  let eaves = vec2f(size.half_ + 0.5, size.wall) / QK_METRES;
+  if (slid >= 0.0 && stand.y < eaves.y + 0.004) {
     for (var k = 0u; k < 7u; k++) {
       let n = f32(k);
       let since = slid - 0.16 * n - 0.1 * qk_hash(n);
       if (since > 0.0) {
         let way = select(-1.0, 1.0, k % 2u == 0u);
-        let tile = qk_fallen(vec2f(way * 0.0262, 0.0265), vec2f(way * (0.006 + 0.016 * qk_hash(n + 9.0)), 0.004), 0.001, since);
-        color = mix(color, vec3f(0.50, 0.12, 0.07) * (0.7 + 0.5 * qk_hash(n + 2.0)), qk_cover(qk_piece(stand, tile, vec2f(0.0020, 0.0009))));
+        let tile = qk_fallen(vec2f(way * eaves.x, eaves.y), vec2f(way * (0.006 + 0.016 * qk_hash(n + 9.0)), 0.004), 0.0008, since);
+        color = mix(color, vec3f(0.30, 0.125, 0.075) * (0.7 + 0.6 * qk_hash(n + 2.0)), qk_cover(qk_piece(stand, tile, vec2f(0.0016, 0.0006))));
       }
     }
   }
@@ -608,53 +736,72 @@ fn qk_house(at: vec2f, x: f32, under: vec3f) -> vec3f {
     // The chimney topples over the roof's right side in three pieces.
     for (var k = 0u; k < 3u; k++) {
       let n = f32(k);
-      let piece = qk_fallen(vec2f(0.0125, 0.042 + 0.0045 * n), vec2f(0.026 + 0.007 * n, 0.012 + 0.012 * n), 0.0022, fell);
-      color = mix(color, brick * (1.0 + 0.35 * n), qk_cover(qk_piece(stand, piece, vec2f(0.0028, 0.0022))));
+      let piece = qk_fallen(vec2f(0.010, size.ridge / QK_METRES + 0.0022 * n), vec2f(0.026 + 0.007 * n, 0.012 + 0.012 * n), 0.0016, fell);
+      color = mix(color, vec3f(0.27, 0.135, 0.09) * (0.8 + 0.3 * n), qk_cover(qk_piece(stand, piece, vec2f(0.0019, 0.0015))));
     }
-    color = mix(color, vec3f(0.56, 0.47, 0.37), 0.85 * qk_puff(stand, vec2f(0.034, 0.0), fell - 0.55, 0.026));
-    color = mix(color, vec3f(0.50, 0.36, 0.28), 0.7 * qk_puff(stand, vec2f(0.012, 0.038), fell, 0.012));
+    color = mix(color, vec3f(0.56, 0.45, 0.33), 0.85 * qk_puff(stand, vec2f(0.034, 0.0), fell - 0.55, 0.026));
+    color = mix(color, vec3f(0.44, 0.33, 0.26), 0.7 * qk_puff(stand, vec2f(0.012, 0.036), fell, 0.010));
   }
   return color;
 }
 
+// A block of flats of 12 storeys and 35 m: concrete slabs, bands of windows, balconies, a lift room on its roof.
+const QK_STOREYS = 12.0;
 fn qk_tower(at: vec2f, x: f32, under: vec3f) -> vec3f {
   let h = 0.142;
   var p = qk_stand(at, x);
   // A frame of stiff floors: each storey stays level and stands a little aside from the one below.
-  let storey = (h - 0.012) / 15.0;
-  let level = clamp(floor((p.y - 0.010) / storey) + 1.0, 0.0, 16.0);
-  p.x -= QK_LEAN * qk_sway(1u, x, 0.017) * level / 15.0;
+  let storey = (h - 0.012) / QK_STOREYS;
+  let level = clamp(floor((p.y - 0.010) / storey) + 1.0, 0.0, QK_STOREYS + 1.0);
+  p.x -= QK_LEAN * qk_sway(1u, x, 0.017) * level / QK_STOREYS;
   let force = qk_felt(0u, x, GROUND_TOWER);
   let broke = qk_broken(x, GROUND_TOWER);
-  var color = mix(under, vec3f(0.30, 0.06, 0.05), qk_cover(qk_box(p - vec2f(0.0, h + 0.010), vec2f(0.0006, 0.012), 0.0)));
-  color = mix(color, vec3f(0.16, 0.19, 0.23), qk_cover(qk_box(p - vec2f(0.0, h + 0.0015), vec2f(0.010, 0.0045), 0.0)));
-  let body = qk_box(p - vec2f(0.0, 0.5 * h - 0.004), vec2f(0.0205, 0.5 * h + 0.004), 0.0008);
-  let glass = mix(vec3f(0.12, 0.17, 0.23), vec3f(0.33, 0.40, 0.46), smoothstep(-0.022, 0.022, p.x));
-  color = mix(color, glass, qk_cover(body));
-  // Fifteen floors of windows; some are lit, and some break.
-  let cell = vec2f((p.x + 0.0185) / 0.0074, (p.y - 0.010) / storey);
-  let i = floor(cell);
-  if (all(i >= vec2f(0.0)) && i.x < 5.0 && i.y < 15.0) {
-    let local = (cell - i - 0.5) * vec2f(0.0074, storey);
-    let pane = qk_box(local, vec2f(0.0026, 0.0030), 0.0003);
-    let seed = fract(sin(dot(i, vec2f(12.99, 78.23))) * 43758.5);
-    // The lights flicker once glass breaks, and a very strong quake cuts the power.
-    let dark = select(0.0, step(0.45, qk_noise(vec2f(broke * 13.0, 0.5))) * step(broke, 1.1), broke >= 0.0);
-    let power = (1.0 - 0.85 * dark) * step(force, 0.95);
-    var look = mix(vec3f(0.045, 0.075, 0.115), vec3f(1.0, 0.72, 0.32), step(0.52, seed) * power);
-    if (0.72 * force * sqrt(qk_hash(seed * 7.0)) > GROUND_BREAKS.y) {
-      look = qk_shards(local, vec2f(0.0026, 0.0030), seed, look);
+  let m = p * QK_METRES;
+  let dot_ = qk_metre();
+  var color = under;
+  if (abs(m.x) < 9.5 && m.y < 45.0) {
+    let high = h * QK_METRES;
+    let grain = country_octaves(m * vec2f(0.5, 0.22));
+    let concrete = vec3f(0.46, 0.43, 0.38) * (0.72 + 0.5 * grain);
+    var what = stand_over(stand_none(), vec3f(0.25), vec2f(-0.3, 0.0), 0.0, country_cover(country_box(m - vec2f(2.2, high + 3.0), vec2f(0.05, 3.0)), dot_));
+    what = stand_over(what, concrete * 0.85, vec2f(0.0), 0.0, country_cover(country_box(m - vec2f(-0.6, high + 1.1), vec2f(2.6, 1.4)), dot_));
+    // The side that is turned away from the sun.
+    what = stand_over(what, concrete * 0.9, vec2f(0.92, 0.0), 0.0, country_cover(country_box(m - vec2f(5.3, 0.5 * high), vec2f(1.0, 0.5 * high)), dot_));
+    what = stand_over(what, concrete, vec2f(-0.06, 0.0), 0.0, country_cover(country_box(m - vec2f(-0.6, 0.5 * high), vec2f(4.9, 0.5 * high)), dot_));
+    let i = vec2f(floor((m.x + 5.1) / 2.25), floor((p.y - 0.010) / storey));
+    var room = i + floor(vec2f(500.0 * x, 0.0));
+    let across = vec2f(m.x + 5.1 - 2.25 * (i.x + 0.5), m.y - 2.5 - (i.y + 0.5) * storey * QK_METRES);
+    var lit = false;
+    var broken = false;
+    if (i.x >= 0.0 && i.x < 4.0 && i.y >= 0.0 && i.y < QK_STOREYS) {
+      let seed = country_hash(room + 13.0);
+      // The lights flicker once glass breaks, and a very strong quake cuts the power.
+      let dark = select(0.0, step(0.45, qk_noise(vec2f(broke * 13.0, 0.5))) * step(broke, 1.1), broke >= 0.0);
+      lit = seed > 0.55 && dark < 0.5 && force < 0.95;
+      broken = 0.72 * force * sqrt(country_hash(room + 3.0)) > GROUND_BREAKS.y;
+      what = stand_over(what, vec3f(0.3), vec2f(0.0), 1.0, country_cover(country_box(across - vec2f(0.0, 0.15), vec2f(0.86, 0.72)), dot_));
+      what = stand_over(what, vec3f(0.55, 0.53, 0.49), vec2f(0.0), 0.0, country_cover(abs(across.x + 0.2) - 0.035, dot_) * country_cover(abs(across.y - 0.15) - 0.72, dot_));
+      // Two of the four have a balcony.
+      if (i.x == 1.0 || i.x == 2.0) {
+        what = stand_over(what, concrete * 0.55, vec2f(0.0, -0.6), 0.0, country_cover(country_box(across - vec2f(0.0, -1.34), vec2f(1.12, 0.12)), dot_));
+        what = stand_over(what, vec3f(0.30, 0.17, 0.11) * (0.8 + 0.3 * grain), vec2f(-0.1, 0.1), 0.0, country_cover(country_box(across - vec2f(0.0, -0.78), vec2f(1.06, 0.46)), dot_));
+      } else {
+        what = stand_over(what, concrete * 0.7, vec2f(0.0), 0.0, country_cover(country_box(across - vec2f(0.0, -1.34), vec2f(1.12, 0.05)), dot_));
+      }
     }
-    color = mix(color, look, qk_cover(max(pane, body)));
+    let door = country_box(m - vec2f(-0.6, 1.25), vec2f(1.5, 1.2));
+    what = stand_over(what, vec3f(0.3), vec2f(0.0), 1.0, country_cover(door, dot_));
+    lit = lit || (door < 0.0 && force < 0.95);
+    what = stand_over(what, concrete * 1.1, vec2f(0.0, 0.5), 0.0, country_cover(country_box(m - vec2f(-0.6, 2.75), vec2f(2.1, 0.12)), dot_));
+    what.cover *= smoothstep(-dot_, dot_, m.y);
+    color = mix(color, qk_windows(what, room, across / QK_METRES, vec2f(0.86, 0.72) / QK_METRES, lit, broken), what.cover);
+    // Cracks where the lower floors carry the most.
+    let grown = smoothstep(0.30, 1.1, force);
+    if (grown > 0.0 && p.y < 0.05 && abs(m.x + 0.6) < 4.9) {
+      let crack = min(qk_crack(p, vec2f(-0.0218, 0.004), vec2f(0.55, 0.835), 0.045, grown), qk_crack(p, vec2f(0.0170, 0.012), vec2f(-0.6, 0.8), 0.036, grown));
+      color = mix(color, vec3f(0.04, 0.036, 0.034), qk_cover(crack - 0.0002));
+    }
   }
-  // Cracks where the lower floors carry the most.
-  let grown = smoothstep(0.30, 1.1, force);
-  if (grown > 0.0 && p.y < 0.05) {
-    let crack = min(qk_crack(p, vec2f(-0.0205, 0.004), vec2f(0.55, 0.835), 0.045, grown), qk_crack(p, vec2f(0.0205, 0.012), vec2f(-0.6, 0.8), 0.036, grown));
-    color = mix(color, vec3f(0.02, 0.022, 0.028), qk_cover(max(crack - 0.0002, body)));
-  }
-  let door = qk_box(p - vec2f(0.0, 0.0035), vec2f(0.0060, 0.0040), 0.0004);
-  color = mix(color, vec3f(0.92, 0.80, 0.55), qk_cover(door));
   // Glass falls past the front.
   if (broke >= 0.0 && broke < 2.6) {
     for (var k = 0u; k < 9u; k++) {
@@ -663,42 +810,48 @@ fn qk_tower(at: vec2f, x: f32, under: vec3f) -> vec3f {
       let way = select(-1.0, 1.0, k % 2u == 0u);
       if (since > 0.0 && since < 1.3) {
         let piece = qk_fallen(vec2f(way * (0.006 + 0.016 * qk_hash(n)), 0.03 + 0.1 * qk_hash(n + 5.0)), vec2f(way * 0.008, 0.0), 0.0, since);
-        color = mix(color, vec3f(0.72, 0.85, 0.92), 0.9 * qk_cover(qk_piece(qk_stand(at, x), piece, vec2f(0.0011, 0.0006))));
+        color = mix(color, vec3f(0.80, 0.78, 0.74), 0.9 * qk_cover(qk_piece(qk_stand(at, x), piece, vec2f(0.0009, 0.0005))));
       }
     }
   }
   return color;
 }
 
+// The river's bed where the cut crosses it, and a road bridge of 29 m over it.
 fn qk_river(at: vec2f, under: vec3f) -> vec3f {
   let a = 0.402;
   let b = 0.518;
-  let left = vec2f(a, town_surface(a));
-  let right = vec2f(b, town_surface(b));
   let move_a = qk_level(a);
   let move_b = qk_level(b);
   var color = under;
-  // The river, whose surface tips with its banks.
   let t = clamp((at.x - a) / (b - a), 0.0, 1.0);
-  let level = 0.2505 + 0.5 * mix(move_a.y, move_b.y, t) + 0.0006 * sin(at.x * 420.0);
-  let water = mix(vec3f(0.08, 0.20, 0.27), vec3f(0.30, 0.45, 0.50), qk_noise(at * vec2f(120.0, 900.0)));
-  color = mix(color, water, qk_cover(level - at.y));
-  // The stiff deck rides on both banks and bounces on its bearings; the towers and cables ride on the deck.
   let shift = mix(move_a, move_b, t);
+  // The banks run back from the cut on both sides; the river's surface tips with them.
+  let bank = abs(at.x - 0.46 - 0.002);
+  if (at.y > QK_PLAIN && bank < 0.075) {
+    let grass = vec3f(0.095, 0.115, 0.042) * (0.5 + 0.8 * country_octaves(at * vec2f(260.0, 520.0)));
+    color = grass * (QK_AIR + QK_SUNLIGHT * select(0.12, 0.62, at.x > 0.46));
+  }
+  let level = 0.2505 + 0.5 * mix(move_a.y, move_b.y, t);
+  let far = level - 0.0085;
+  let ripple = country_octaves(vec2f(at.x * 160.0, (at.y - far) * 1900.0));
+  let water = mix(vec3f(0.060, 0.080, 0.090), 0.95 * qk_haze(at.x + 0.2), 0.35 + 0.5 * ripple);
+  color = mix(color, water, qk_cover(far - at.y) * smoothstep(0.034, 0.032, bank - 0.4 * (at.y - far)));
+  // The stiff deck rides on both banks and bounces on its bearings; its piers stand in the water.
   let swing = 0.6 * qk_sway(3u, 0.46, 0.004);
-  let deck = mix(left.y, right.y, t) - 0.0035 + shift.y + swing;
-  let p = vec2f(at.x - shift.x, deck - at.y);
-  let steel = vec3f(0.34, 0.075, 0.045);
-  let u = min(abs(p.x - 0.424), abs(p.x - 0.496));
-  color = mix(color, steel * 0.8, qk_cover(qk_box(vec2f(u, p.y - 0.010), vec2f(0.0013, 0.026), 0.0)));
-  let mid = (p.x - 0.46) / 0.036;
-  let cable = select(0.034 - 0.034 * (abs(p.x - 0.46) - 0.036) / 0.022, 0.006 + 0.028 * mid * mid, abs(mid) < 1.0);
-  let on_deck = step(a, p.x) * step(p.x, b);
-  color = mix(color, steel, on_deck * qk_cover(abs(p.y - cable) * 0.75 - 0.0006));
-  let hanger = abs(fract((p.x - 0.46) / 0.006) - 0.5) * 0.006;
-  color = mix(color, steel, on_deck * step(p.y, cable) * step(0.0, p.y) * 0.8 * qk_cover(0.003 - hanger - 0.0028 + 0.0002));
-  let road = qk_box(vec2f(p.x - 0.46, p.y), vec2f(0.0600, 0.0022), 0.0004);
-  return mix(color, vec3f(0.23, 0.21, 0.20), qk_cover(road));
+  let deck = mix(town_surface(a), town_surface(b), t) - 0.0030 + shift.y + swing;
+  let m = vec2f(at.x - 0.46 - shift.x, deck - at.y) * QK_METRES;
+  let dot_ = qk_metre();
+  let stone = vec3f(0.40, 0.36, 0.30) * (0.7 + 0.5 * country_octaves(m * vec2f(1.7, 3.4)));
+  var bridge = stand_over(stand_none(), stone * 0.8, vec2f(clamp((abs(m.x) - 5.2) * 1.2, -0.7, 0.7) * sign(m.x), 0.0), 0.0, country_cover(country_box(vec2f(abs(m.x) - 5.2, m.y + 4.0), vec2f(0.55 + 0.05 * abs(m.y), 3.6)), dot_));
+  // Girders that get deeper over the piers, the road's edge, and a railing.
+  let deep = 0.55 + 0.75 * exp(-pow((abs(m.x) - 5.2) / 2.6, 2.0));
+  bridge = stand_over(bridge, vec3f(0.095, 0.125, 0.115), vec2f(0.0, -0.1), 0.0, country_cover(country_box(vec2f(m.x, m.y + 0.25 + 0.5 * deep), vec2f(14.6, 0.5 * deep)), dot_));
+  bridge = stand_over(bridge, stone * 1.15, vec2f(0.0, 0.3), 0.0, country_cover(country_box(m, vec2f(15.2, 0.26)), dot_));
+  let post = abs(fract(m.x / 1.5) - 0.5) * 1.5;
+  let rail = min(country_box(vec2f(m.x, m.y - 1.25), vec2f(15.0, 0.05)), country_box(vec2f(post, m.y - 0.7), vec2f(0.04, 0.6)) + step(15.0, abs(m.x)));
+  bridge = stand_over(bridge, vec3f(0.16, 0.19, 0.18), vec2f(-0.2, 0.3), 0.0, 0.85 * country_cover(rail, dot_));
+  return qk_put(color, bridge);
 }
 
 // The first arrival at a station, by the time along the straight way through the ground.
@@ -733,25 +886,27 @@ fn qk_letter(p: vec2f, shear: bool) -> f32 {
 const QK_PAPER = vec4f(0.5, 0.077, 0.150, 0.036); // centre and half size
 const QK_SPAN = 6.0; // seconds on the paper
 
-fn qk_seismograph(at: vec2f, x: f32, under: vec3f) -> vec3f {
+// The station: a small hut with a panel for its power, and the instrument on the ground in it.
+fn qk_station(at: vec2f, x: f32, under: vec3f) -> vec3f {
+  let m = qk_stand(at, x) * QK_METRES;
+  let dot_ = qk_metre();
+  var hut = stand_over(stand_none(), vec3f(0.42, 0.44, 0.41) * (0.85 + 0.15 * step(0.2, fract(m.x / 0.34))), vec2f(0.0), 0.0, country_cover(country_box(m - vec2f(0.0, 1.15), vec2f(1.45, 1.15)), dot_));
+  hut = stand_over(hut, vec3f(0.12, 0.15, 0.14), vec2f(0.0), 0.0, country_cover(country_box(m - vec2f(0.45, 0.95), vec2f(0.42, 0.9)), dot_));
+  hut = stand_over(hut, vec3f(0.20), vec2f(-0.3, 0.7), 0.0, country_cover(country_box(m - vec2f(0.0, 2.38), vec2f(1.7, 0.10)), dot_));
+  hut = stand_over(hut, vec3f(0.35), vec2f(-0.3, 0.0), 0.0, country_cover(country_box(m - vec2f(1.1, 3.4), vec2f(0.05, 1.0)), dot_));
+  hut = stand_over(hut, vec3f(0.045, 0.065, 0.12), vec2f(-0.5, 0.6), 0.0, country_cover(country_box(vec2f(m.x - 1.0 + 0.45 * (m.y - 4.2), m.y - 4.2), vec2f(0.09, 0.62)), dot_));
+  hut.cover *= smoothstep(-dot_, dot_, m.y);
+  return qk_put(under, hut);
+}
+
+fn qk_seismogram(at: vec2f, x: f32, under: vec3f) -> vec3f {
   var color = under;
   let paper = at - QK_PAPER.xy;
-  let frame = qk_box(paper, QK_PAPER.zw + 0.0035, 0.004);
-  // The station: a small case on the ground, with a wire to the recorder.
-  if (abs(at.x - x) < 0.05) {
-    let p = qk_stand(at, x);
-    color = mix(color, QK_INK, qk_cover(qk_box(p - vec2f(0.0, 0.0055), vec2f(0.0095, 0.0078), 0.0016)));
-    color = mix(color, vec3f(0.80, 0.15, 0.10), qk_cover(qk_box(p - vec2f(0.0, 0.0060), vec2f(0.0083, 0.0062), 0.0012)));
-    color = mix(color, vec3f(0.95, 0.93, 0.86), qk_cover(length(p - vec2f(0.0, 0.0062)) - 0.0040));
-    color = mix(color, QK_INK, qk_cover(qk_line(p, vec2f(0.0, 0.0045), vec2f(0.0018, 0.0084)) - 0.0004));
-  }
-  let foot = vec2f(x, town_surface(x) - 0.014);
-  let hook = vec2f(clamp(x, QK_PAPER.x - QK_PAPER.z + 0.01, QK_PAPER.x + QK_PAPER.z - 0.01), QK_PAPER.y + QK_PAPER.w);
-  color = mix(color, QK_INK, 0.55 * qk_cover(qk_line(at, foot, hook) - 0.0005));
-  if (frame > 2.0 * qk_px) {
+  let frame = qk_box(paper - vec2f(0.0, 0.001), QK_PAPER.zw, 0.0015);
+  if (frame > 0.012) {
     return color;
   }
-  color = mix(color, vec3f(0.055, 0.060, 0.070), qk_cover(frame));
+  color *= 1.0 - 0.42 * exp(-max(frame, 0.0) / 0.0035);
   let inside = qk_box(paper, QK_PAPER.zw, 0.0015);
   if (inside > qk_px) {
     return color;
@@ -760,9 +915,9 @@ fn qk_seismograph(at: vec2f, x: f32, under: vec3f) -> vec3f {
   let age = (QK_PAPER.x + QK_PAPER.z - 0.006 - at.x) / (2.0 * QK_PAPER.z - 0.006) * QK_SPAN;
   let per_second = (2.0 * QK_PAPER.z - 0.006) / QK_SPAN;
   let now = f32(qk_count()) * view.quake[3].z;
-  var sheet = vec3f(0.86, 0.82, 0.70);
+  var sheet = vec3f(0.80, 0.78, 0.71);
   let tick = abs(fract(now - age + 0.5) - 0.5) * per_second;
-  sheet = mix(sheet, vec3f(0.62, 0.56, 0.43), 0.6 * qk_cover(tick - 0.0002));
+  sheet = mix(sheet, vec3f(0.52, 0.50, 0.45), 0.6 * qk_cover(tick - 0.0002));
   let middle = 0.45 * QK_PAPER.w;
   let column = x * view.quake[3].w - 0.5;
   if (age >= 0.0) {

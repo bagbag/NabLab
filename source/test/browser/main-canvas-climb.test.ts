@@ -6,6 +6,7 @@ import { mountMainExplorer } from '../../app/main-explorer';
 import { planSpatialEdit } from '../../app/spatial-edit-plan';
 import { patchLook } from '../../looks';
 import type { FieldObjectDefinition } from '../../model/field-document';
+import { applyFieldEdits } from '../../model/field-edits';
 import { pickTool } from '../fixtures/explorer-shell';
 import { applied } from '../fixtures/frame-pump';
 
@@ -64,7 +65,11 @@ function press(stage: HTMLElement, from: { x: number; y: number }, to = from) {
 
 test('a click on a covered piece climbs to the next group, loops back, and a covered press drags the group', async () => {
   await page.viewport(1280, 900);
-  const initial = initialMainRecipe('grid-lbm-wind-tunnel');
+  const initial = initialMainRecipe('grid-lbm-karman');
+  initial.document = applyFieldEdits(initial.document, [
+    { kind: 'set-enabled', targets: ['post-circle'], enabled: false },
+    { kind: 'set-enabled', targets: ['post-wing'], enabled: true },
+  ]).document;
   const { viewState } = initial.workspace;
   const [view] = viewState.views;
   initial.workspace = {
@@ -86,8 +91,8 @@ test('a click on a covered piece climbs to the next group, loops back, and a cov
   pickTool('e');
   await expect.poll(() => controller.acceptedView.workspace.tool).toBe('edit');
 
-  // The wing's lower surface takes three clicks to reach the whole wing, a fourth the obstacles group.
-  const [piece, group, wing, obstacles] = ['wing-lower', 'wing-body', 'wing', 'obstacles'];
+  // The wing's lower surface takes three clicks to reach the whole wing, a fourth the post it stands for, a fifth all obstacles.
+  const [piece, group, ...outer] = ['post-wing-lower', 'post-wing-body', 'post-wing', 'post', 'obstacles'];
   const selection = () => controller.workspace.value.selection;
   const click = async () => {
     const at = leafPoint(piece);
@@ -99,10 +104,10 @@ test('a click on a covered piece climbs to the next group, loops back, and a cov
   expect(selection()).toEqual([piece]);
   await click();
   expect(selection()).toEqual([group]);
-  await click();
-  expect(selection()).toEqual([wing]);
-  await click();
-  expect(selection()).toEqual([obstacles]);
+  for (const next of outer) {
+    await click();
+    expect(selection()).toEqual([next]);
+  }
   await click();
   expect(selection()).toEqual([piece]);
 

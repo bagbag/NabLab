@@ -1,0 +1,91 @@
+.main-explorer .wind-magnet {
+  position: absolute;
+  z-index: 2;
+  border-radius: 50%;
+  cursor: grab;
+  touch-action: none;
+}
+
+.main-explorer .wind-magnet:hover {
+  box-shadow: 0 0 0 1.5px rgb(174 217 255 / 45%);
+}
+
+.main-explorer .wind-magnet:active {
+  cursor: grabbing;
+}
+
+.main-explorer .wind-ground {
+  position: absolute;
+  z-index: 3;
+  margin: 0;
+  padding: 0.35rem 0.7rem;
+  color: #dbe7f0;
+  font-size: 0.8rem;
+  pointer-events: none;
+  text-shadow: 0 1px 3px rgb(0 0 0 / 80%);
+}
+
+.main-explorer .wind-state {
+  position: absolute;
+  z-index: 4;
+  top: var(--clear-top);
+  right: calc(var(--cover-right) + 0.5rem);
+  display: grid;
+  gap: 0.2rem;
+  width: 14.5rem;
+  padding: 0.6rem 0.85rem;
+  border: 1px solid rgb(214 229 238 / 16%);
+  border-left: 4px solid #6f8797;
+  border-radius: 0.9rem;
+  background: rgb(14 20 32 / 86%);
+  color: #b3c4cd;
+  font-size: 0.85rem;
+  pointer-events: none;
+}
+
+.main-explorer .wind-state[data-wind-state='wind'] {
+  border-left-color: #e8923c;
+}
+
+.main-explorer .wind-state[data-wind-state='storm'] {
+  border-left-color: #ff5b3a;
+}
+
+.main-explorer .wind-state strong {
+  color: #fff;
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+
+.main-explorer .wind-state output {
+  color: #fff;
+  font-weight: 600;
+}
+
+.main-explorer .wind-lights {
+  position: relative;
+  height: 0.5rem;
+  margin: 0.2rem 0 0.1rem;
+  border-radius: 0.25rem;
+  background: rgb(214 229 238 / 14%);
+}
+
+.main-explorer .wind-lights i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #5fe39a;
+}
+
+.main-explorer .wind-lights b {
+  position: absolute;
+  top: -0.15rem;
+  width: 2px;
+  height: 0.8rem;
+  margin-left: -1px;
+  background: #fff;
+}
+
+.main-explorer .wind-state small {
+  font-size: 0.75rem;
+}

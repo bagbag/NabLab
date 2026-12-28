@@ -11,6 +11,7 @@ import {
   firstStorm,
   hailHurts,
   houseKinds,
+  houseUnit,
   stormAt,
   stormFoot,
   stormPace,
@@ -34,6 +35,8 @@ export type StormReading = Readonly<{
   /** A word on what the player did or how far the town has got, and what became of it once the storm is past. */
   note?: string;
   outcome?: string;
+  /** What the radar heard in every direction and gate, a moment late (`rainHeard`). */
+  echo?: Float32Array;
 }>;
 /** What draws the storm and the town (runtime/field-storm.ts). Borrowed until the next advance. */
 export type StormPicture = Readonly<{
@@ -48,7 +51,8 @@ export type StormPicture = Readonly<{
 /** Numbers of the houses' kinds for the shaders. */
 export const houseKindsWgsl = houseKinds
   .map((name, kind) => `const ${name.toUpperCase()}: f32 = ${kind};`)
-  .join('\n');
+  .join('\n')
+  .concat(`\nconst HOUSE_UNIT: f32 = ${houseUnit};`);
 /** Seconds of storm between two counts of the houses. */
 const counts = 0.25;
 

@@ -359,7 +359,7 @@ test.each(['grid-lbm-wind-tunnel', 'grid-poisson-capacitor'] as const)(
 );
 
 test('switching Show keeps the policy for pressure contours that still draw', () => {
-  const scene = withSpeedAndPressure(createFieldScene('grid-lbm-wind-tunnel'));
+  const scene = withSpeedAndPressure(createFieldScene('grid-lbm-karman'));
   const [view] = activeViews(scene.workspace);
   const living = scene.document.root!;
   const outputs = outputChoices(descendants(living));

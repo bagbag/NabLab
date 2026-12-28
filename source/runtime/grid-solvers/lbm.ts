@@ -1,6 +1,8 @@
 import lbmWgsl from '../../fields/grid-lbm.wgsl?raw';
-import { lbmReynoldsLengthRange, type GridDefinition } from '../../model/grid-field';
-import type { GridSolverRecord } from '../grid-webgpu';
+import nacaWgsl from '../../fields/naca-wing.wgsl?raw';
+import { gridAxisNodes, lbmReynoldsLengthRange, type GridDefinition } from '../../model/grid-field';
+import { holdsWing, pivotPlace } from '../../model/naca-wing';
+import type { GridSolverRecord, WingState } from '../grid-webgpu';
 
 /** The smallest lattice viscosity, a relaxation time of 0.5003: below it the collision is its own inverse. */
 const minLatticeViscosity = 1e-4;
@@ -46,15 +48,25 @@ export function lbmCoefficients(
   return { drag: x / scale, lift: -y / scale };
 }
 
+/** How fast the wing's motor turns it at most, in degrees a second. */
+export const wingTurnRate = 60;
+export const startWing = ({ params }: GridDefinition): WingState => ({ tilt: params.tilt });
+export function followWing({ tilt }: WingState, { params }: GridDefinition, seconds: number): WingState {
+  const most = wingTurnRate * seconds;
+  return { tilt: tilt + Math.max(-most, Math.min(most, params.tilt - tilt)) };
+}
+
 export const lbmSolver: GridSolverRecord = {
-  wgsl: `const LBM_VESSEL = false;\nconst LBM_AIR = false;\nconst LBM_CROWN = false;\n${lbmWgsl}`,
+  wgsl: `const LBM_VESSEL = false;\nconst LBM_AIR = false;\nconst LBM_CROWN = false;\n${nacaWgsl}\n${lbmWgsl}`,
   // The nine D2Q9 populations of a node (fields/grid-lbm.wgsl).
   components: 9,
   // The force on the obstacles, per node: x then y (the accumulator, rewritten by every output pass).
   planes: 2,
   slice: lbmSlice,
-  pack: (definition) =>
-    new Float32Array([
+  pack: (definition) => {
+    const { size, extent, params } = definition;
+    const pivot = (width: number, from: number) => (gridAxisNodes(definition, width) - 1) / 2 + from * size;
+    return new Float32Array([
       lbmRelaxation(definition),
       18 * Math.SQRT2 * definition.params.smagorinsky ** 2,
       lbmInflowSpeed(definition),
@@ -62,7 +74,21 @@ export const lbmSolver: GridSolverRecord = {
       lbmStepsPerSecond(definition),
       definition.params.spin * lbmInflowSpeed(definition),
       definition.params.road * lbmInflowSpeed(definition),
-    ]),
+      0,
+      ...(holdsWing(definition)
+        ? [params.chord * size, pivot(extent.width, pivotPlace.x), pivot(extent.height, pivotPlace.y)]
+        : [0, 0, 0]),
+    ]);
+  },
+  wing: {
+    start: startWing,
+    follow: followWing,
+    at: 11,
+    write: (before, after, slices) => {
+      const radians = Math.PI / 180;
+      return [radians * after.tilt, slices ? (radians * (after.tilt - before.tilt)) / slices : 0, 0, slices];
+    },
+  },
   // Obstacles: input minus level, solid where positive.
   medium: ['v - m.x'],
   entries: { step: 'lbm_step', poke: 'lbm_poke', output: 'lbm_output' },

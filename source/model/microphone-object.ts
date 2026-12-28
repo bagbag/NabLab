@@ -39,7 +39,7 @@ const whole: Reach = (_, { frame, grid }) => {
 const reach: Partial<Record<ObjectAppearance, Reach>> = {
   'city-block': (_, grid) => ({ low: cityFloor(grid) }),
   'storm-valley': (root, _, x) => ({ low: valleyFloor(root, x) }),
-  'growth-scene': () => ({ low: stormFloor }),
+  'storm-plain': () => ({ low: stormFloor }),
   'open-space': whole,
   campfire: (...scene) => ({ ...whole(...scene), low: fireMicrophone.y }),
   bridge: (...scene) => ({ ...whole(...scene), low: pictureFloor(scene[1].frame, bridgeHeard) }),

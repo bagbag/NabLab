@@ -35,7 +35,7 @@ import { hitQuantumSkin, hitsOrientedBox } from './quantum-skin';
 import { boundPlateMaterials, projectedPlateBox, scenePresentationObjects } from './scene-callout-plan';
 import type { SourceMarker } from './scene-presentation-overlay';
 import { planSolarSkins } from './solar-skin-plan';
-import { hitsWindBody, projectRoad, projectWindBody, windTunnelGrid } from './wind-skin';
+import { hitsWindBody, projectWindBody, windTunnelGrid } from './wind-skin';
 
 /** Source type mark drawn before a marker's number; blobs and walls have none. */
 const sourceGlyphs: Readonly<Record<string, string>> = {
@@ -382,6 +382,7 @@ export function planSourceMarkers(
       node.kind === 'grid' &&
       [
         'nuclei-sheet',
+        'reactor-core',
         'city-block',
         'bridge',
         'cooling-circuit',
@@ -392,12 +393,19 @@ export function planSourceMarkers(
         'avalanche',
         'sand',
         'piston',
+        'cloud-chamber',
+        'ship',
         'glass-pane',
         'wine-glass',
+        'glass-drop',
         'stressed-plastic',
+        'electric-machine',
+        'stirling-engine',
         'building',
         'plates',
+        'steam-train',
         'machine-room',
+        'earth-in-wind',
         'weather',
         'harbour',
         'storm-land',
@@ -416,6 +424,12 @@ export function planSourceMarkers(
     }
     if (node.kind === 'grid' && (node.appearance === 'weather' || node.appearance === 'storm-land')) {
       pictured.add(node.grid.inputs.showers?.object ?? '');
+    }
+    if (node.kind === 'grid' && node.appearance === 'storm-plain') {
+      pictured
+        .add(node.id)
+        .add(node.grid.inputs.conductor?.object ?? '')
+        .add(node.grid.inputs.ground?.object ?? '');
     }
     if (node.kind === 'grid' && (node.appearance === 'storm-valley' || node.appearance === 'radar-range')) {
       pictured.add(node.grid.inputs.walls?.object ?? '');
@@ -581,10 +595,7 @@ export function planSourceMarkers(
             ),
           });
         } else if (tunnel) {
-          const road = projectRoad(tunnel, frame, view);
-          if (road) {
-            markers.push({ ...marker, x: road.left, y: road.y, road });
-          }
+          // Its walls stand outside the picture, or in it (runtime/field-wind.ts).
         } else if (
           skins &&
           node.kind === 'grid' &&
@@ -746,7 +757,7 @@ export function hitSourceMarker(
       }
       continue;
     }
-    if (marker.road || marker.glassBody) {
+    if (marker.glassBody) {
       continue;
     }
     if (marker.glassLens || marker.emitterBar) {

@@ -368,6 +368,16 @@ function MainExplorer({
       ? measured
       : undefined;
   };
+  // The drop takes hammer and cutter only once it has cooled and lies on the anvil.
+  const dropWaits = useMemo(
+    () =>
+      computed(() =>
+        [...controller.presentedScenes.value.values()].some(({ submitted: { drop } }) =>
+          ['hot', 'cools', 'lifts'].includes(drop?.state ?? ''),
+        ),
+      ),
+    [controller],
+  );
   const movingSources = useMemo(() => hasMovingSource(document.root, document.root.id), [document.root]);
   const branch = document.root;
   const nodes = branch?.kind === 'group' ? branch.children.flatMap(descendants) : branch ? [branch] : [];
@@ -1294,6 +1304,7 @@ function MainExplorer({
       onThreshold={setOverviewThreshold}
       onIntent={handleIntent}
       cloud={!!cloud}
+      later={dropWaits.value ? ['hammer', 'snip'] : undefined}
       onTryDrop={
         toolReason('touch') === null ? () => handleIntent({ kind: 'tool', tool: 'touch' }) : undefined
       }

@@ -14,7 +14,7 @@ struct View {
   // corner, and how many pixels a side their shadow's sheet has.
   low: vec4f,
   high: vec4f,
-  // 1 for pulses along the beam; 1 for rings; seconds of scene time; how many pixels of the picture one of the land's sheet is.
+  // 1 for pulses along the beam; 0; seconds of scene time; how many pixels of the picture one of the land's sheet is.
   more: vec4f,
   // Two each: middle, width, top; base, how much of an anvil, which bolt it is (the first cloud's only), 0.
   clouds: array<vec4f, 24>,

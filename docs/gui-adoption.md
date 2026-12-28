@@ -324,13 +324,17 @@ tube.
 ## Wind tunnels
 
 A body in a wind tunnel is painted along the edge the solver sees: its outline is read from the same shapes,
-blends and frames as the Obstacles input. Wheels, road marks and seams are only drawn.
+blends and frames as the Obstacles input. A ball's seams are only drawn. The wing and the cars stand in a
+drawn test section; [field experiments](field-experiments.md#lbm) names what in it is only drawn. The wing
+belongs to the grid and is bolted to its strut: the Tilt slider, the handle behind its tail and the
+instrument's quick pull turn it, and Wing chord and Wing tilt are settings of the grid. It cannot be dragged.
 
 The arrows show the momentum exchange read from the published lattice, eased over a few tenths of the time the
 wind takes to pass the body. They are coefficients at the scene's own wind speed and grow with its square.
 Each vehicle gets the force of the columns between it and its neighbour, so the arrows disappear while two
-overlap. Paused views and stills keep the last reading. The live parts (arrows, wheels, road marks, tilt
-handle and the panel with the lift curve) are elements over the canvas (`source/app/wind-instruments.tsx`).
+overlap. Paused views and stills keep the last reading. The live parts (arrows, scale numbers, pressure
+arrows, tufts, tilt handle and the instrument) are elements over the canvas
+(`source/app/wind-instruments.tsx`, `source/app/wind-lab.tsx`); room, wing and cars are on it.
 
 ## Earthquake town and Inside the Earth
 
@@ -339,18 +343,25 @@ in the same frame. In the town, the ground moves as a stiff plate: its displacem
 a half. Drawn motion enlarges the average over many houses, so the plate moves further but bends little more.
 Everything that stands on it is stiff too. The house rocks over a corner of its foot, the tower's level floors
 shift by the sway of their own oscillator, trees swing over their foot and the bridge deck bounces. The fast
-part of the ground's speed throws them about on top of that. P waves are blue and S waves orange. The trace in
-the sky records the ground below the red seismograph; its P and S flags stand at the travel time along the
-straight way. The ring round the Earth records what each part of the surface felt. The overlay adds the names,
-the colour key and the shadow zones, which follow the quake.
+part of the ground's speed throws them about on top of that. P waves are blue and S waves orange. The
+Seismogram switch on the card (`record` of the grid) shows the trace of the ground below the seismograph's
+hut; its P and S flags stand at the travel time along the straight way (`townTravel`), and so do the arrivals
+and the distance in the colour key. The first waves come a little sooner, round the soft ground. The ring
+round the Earth records what each part of the surface felt. The overlay adds the names, the colour key and the
+shadow zones, which follow the quake.
+
+The town has two scales: the ground is 20 km a world unit, which gives its rock real wave speeds, and what
+stands on it 250 m a world unit, true among itself. At one scale for both a house would be smaller than a
+pixel. The hills, fields, river and far houses are only drawn, and so are the beds in the rock and the
+pebbles.
 
 Damage follows from the largest force on the oscillator of a building at that place since the quake began:
 tiles slide, the chimney falls, walls crack, windows break and the lights go out. It stays until the quake
-starts again, and a dragged building shows the damage of its new place. A fixed second house stands on the
-soft ground to compare. The words over the buildings (`app/quake-skin.ts`) read the same forces back from the
-grid. Dust hangs where the ground moved fast, and birds leave two trees when the P wave arrives. Camera shake
-is a switch on the card and a grid setting; it is off, without a switch, where the system asks for reduced
-motion.
+starts again, and a dragged building shows the damage of its new place. Other houses stand along the surface
+to compare, each damaged by the ground below it. The words over the buildings (`app/quake-skin.ts`) read the
+same forces back from the grid. Dust hangs where the ground moved fast, and birds leave two trees when the P
+wave arrives. Camera shake is a switch on the card and a grid setting; it is off, without a switch, where the
+system asks for reduced motion.
 
 House, tower and seismograph settle on the ground when dragged, and the quake stays inside it
 (`model/quake-ground.ts`). Releasing the star, or clicking it, starts the quake again. A Look with a Field

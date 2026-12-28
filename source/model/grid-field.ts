@@ -56,17 +56,25 @@ export const gridSolvers = [
   'heat-pump',
   'towers',
   'sand',
+  'cloud-chamber',
+  'ship',
   'glass',
+  'drop',
   'plastic',
   'wine',
+  'motor',
+  'stirling',
   'building',
   'rain',
   'tree',
   'fault',
   'strings',
+  'steam',
   'machine-room',
   'tornado',
   'avalanche',
+  'reactor',
+  'magnet-gas',
 ] as const;
 export type GridSolver = (typeof gridSolvers)[number];
 export const gridEdges = ['open', 'reflect', 'wrap', 'open-air'] as const;
@@ -1136,6 +1144,8 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       },
     ],
     strands: true,
+    // How bright a flash is now and the column it came down in.
+    instruments: 1,
     // Light glows at the tips and flashes along the channel; Age runs from the seed's 0.25 to the newest tip's 1.
     outputs: [
       { selection: { output: 'value' }, label: 'Light', units: 'dimensionless' },
@@ -1167,6 +1177,9 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       // the wind coming from the left), and the floor; a floor at 0 is frictionless, like the ceiling.
       { key: 'spin', label: 'Surface spin', min: -4, max: 4, initial: 0 },
       { key: 'road', label: 'Road speed', min: 0, max: 2, initial: 0 },
+      // A NACA 0012 on a pivot (model/naca-wing.ts): its chord in world units, 0 for none, and the tilt it turns to in degrees.
+      { key: 'chord', label: 'Wing chord', min: 0, max: 0.6, initial: 0 },
+      { key: 'tilt', label: 'Wing tilt', min: -30, max: 30, initial: 0 },
     ],
     // Obstacles are solid where the input exceeds the level (the walls' rule), with halfway bounce-back at their per-node
     // staircase and the mask applied per pixel in display.
@@ -1230,6 +1243,8 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       { key: 'rupture', label: 'Rupture length', min: 0, max: 1.5, initial: 0 },
       // 1 lets the skin's camera shake with the ground, unless the system asks for reduced motion.
       { key: 'shake', label: 'Camera shake', min: 0, max: 1, initial: 0, integer: true },
+      // 1 hangs what the seismograph has written in the sky of the skin.
+      { key: 'record', label: 'Seismogram', min: 0, max: 1, initial: 0, integer: true },
       // How many times larger than simulated the skin draws the ground's motion.
       { key: 'exaggeration', label: 'Drawn motion', min: 0, max: 200, initial: 1 },
     ],
@@ -1611,6 +1626,85 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     outputs: [{ selection: { output: 'value' }, label: 'Air at this height in °C', units: 'dimensionless' }],
     edges: ['open'],
   },
+  drop: {
+    label: 'Glass drop',
+    // The step is fixed (runtime/drop-grid.ts): the time step does not apply.
+    timeStep: { key: 'timeStep', label: 'Time step', min: 1, max: 1, initial: 1 },
+    params: [
+      // Whether it cools so slowly that nothing is frozen in.
+      { key: 'slowly', label: 'Cooled slowly', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      { key: 'blow', label: 'Blow (kN)', min: 1, max: 10, initial: 8 },
+      // Microseconds per scene second.
+      { key: 'pace', label: 'Speed of time', min: 2, max: 50, initial: 10 },
+    ],
+    roles: [],
+    outputs: [{ selection: { output: 'value' }, label: 'Torn (%)', units: 'dimensionless' }],
+    edges: ['open'],
+  },
+  'magnet-gas': {
+    label: 'Magnetised gas',
+    // The step is fixed (runtime/solar-wind-grid.ts): the time step does not apply.
+    timeStep: { key: 'timeStep', label: 'Time step', min: 1, max: 1, initial: 1 },
+    params: [
+      // The field the wind brings along, up being north, in the units of model/solar-wind.ts.
+      { key: 'field', label: 'Field of the wind', min: -0.3, max: 0.05, initial: 0 },
+      // Against the one that holds the usual wind off at ten Earth radii.
+      { key: 'magnet', label: 'Strength of the magnet', min: 0.4, max: 1.4, initial: 1 },
+    ],
+    roles: [],
+    outputs: [{ selection: { output: 'value' }, label: 'Density', units: 'dimensionless' }],
+    edges: ['open'],
+  },
+  steam: {
+    label: 'Steam locomotive',
+    // The step is fixed (model/locomotive.ts): the time step does not apply.
+    timeStep: { key: 'timeStep', label: 'Time step', min: 1, max: 1, initial: 1 },
+    params: [
+      // Which of the card's three ways was picked last. What counts is whose each control is (`own…`): the player's or the crew's.
+      {
+        key: 'crew',
+        label: 'Automatic, drive, all by hand',
+        min: 0,
+        max: 2,
+        initial: 0,
+        integer: true,
+        step: 1,
+      },
+      // Whether the board with all controls is open.
+      { key: 'board', label: 'All controls', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      { key: 'throttle', label: 'Steam', min: 0, max: 1, initial: 0 },
+      // How far the valve travels, and so for how long steam comes in; below 0 the wheels turn the other way.
+      { key: 'lever', label: 'Valve lever', min: -1, max: 1, initial: 1 },
+      { key: 'brake', label: 'Brake', min: 0, max: 1, initial: 0 },
+      { key: 'sand', label: 'Sand', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      { key: 'drains', label: 'Cylinder cocks', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      { key: 'damper', label: 'Air to the fire', min: 0, max: 1, initial: 1 },
+      { key: 'blower', label: 'Blower', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      { key: 'injector', label: 'Water in', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      { key: 'whistle', label: 'Whistle', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      { key: 'ownThrottle', label: 'Steam by hand', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      { key: 'ownLever', label: 'Valve lever by hand', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      { key: 'ownBrake', label: 'Brake by hand', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      { key: 'ownSand', label: 'Sand by hand', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      {
+        key: 'ownDrains',
+        label: 'Cylinder cocks by hand',
+        min: 0,
+        max: 1,
+        initial: 0,
+        integer: true,
+        step: 1,
+      },
+      { key: 'ownDamper', label: 'Air by hand', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      { key: 'ownBlower', label: 'Blower by hand', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      { key: 'ownInjector', label: 'Water by hand', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      { key: 'ownWhistle', label: 'Whistle by hand', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      { key: 'ownCoal', label: 'Coal by hand', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+    ],
+    roles: [],
+    outputs: [{ selection: { output: 'value' }, label: 'Steam pressure in bar', units: 'dimensionless' }],
+    edges: ['open'],
+  },
   plastic: {
     label: 'Clear plastic',
     // It is at rest at once under every pull: the time step does not apply.
@@ -1620,6 +1714,8 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       { key: 'shape', label: 'Shape', min: 0, max: 5, initial: 0, integer: true, step: 1 },
       { key: 'thickness', label: 'Thickness (mm)', min: 1, max: 20, initial: 4 },
       { key: 'stiffness', label: 'Stiffness (N/mm²)', min: 1, max: 20, initial: 4 },
+      // Discs of 50 g that hang on the hook (model/plastic-load.ts).
+      { key: 'weights', label: 'Weights of 50 g', min: 0, max: 6, initial: 1, integer: true, step: 1 },
       // White, or one colour.
       { key: 'light', label: 'One colour of light', min: 0, max: 1, initial: 0, integer: true, step: 1 },
       // Whether the hand's place stays when it lets go.
@@ -1628,6 +1724,46 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     ],
     roles: [],
     outputs: [{ selection: { output: 'value' }, label: 'Stress in N/mm²', units: 'dimensionless' }],
+    edges: ['open'],
+  },
+  motor: {
+    label: 'Electric machine',
+    // The steps are fixed (model/motor.ts): the time step does not apply.
+    timeStep: { key: 'timeStep', label: 'Time step', min: 1, max: 1, initial: 1 },
+    params: [
+      // Whether a battery feeds its coils (1), or they feed the houses' lamps (0).
+      { key: 'battery', label: 'On the battery', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      { key: 'lamps', label: 'Houses on each coil', min: 0, max: 4, initial: 2, integer: true, step: 1 },
+      { key: 'volts', label: 'Battery (V)', min: 1, max: 6, initial: 4 },
+      { key: 'lines', label: 'Field lines', min: 0, max: 1, initial: 1, integer: true, step: 1 },
+    ],
+    roles: [],
+    outputs: [{ selection: { output: 'value' }, label: 'Flux density in tesla', units: 'dimensionless' }],
+    edges: ['open'],
+  },
+  stirling: {
+    label: 'Stirling engine',
+    // The steps are fixed (model/stirling.ts): the time step does not apply.
+    timeStep: { key: 'timeStep', label: 'Time step', min: 1, max: 1, initial: 1 },
+    params: [
+      // What the left end is in, in the order of `stirlingUnder` (model/stirling-scene.ts).
+      {
+        key: 'under',
+        label: 'Left end (air, flame, ice)',
+        min: 0,
+        max: 2,
+        initial: 0,
+        integer: true,
+        step: 1,
+      },
+      // N m of an eddy brake at a turn a second.
+      { key: 'brake', label: 'Brake', min: 0, max: 0.15, initial: 0 },
+      // Millimetres from end to end.
+      { key: 'stroke', label: 'Piston stroke', min: 10, max: 40, initial: 28 },
+      { key: 'mesh', label: 'Regenerator', min: 0, max: 1, initial: 1, integer: true, step: 1 },
+    ],
+    roles: [],
+    outputs: [{ selection: { output: 'value' }, label: 'Temperature in °C', units: 'dimensionless' }],
     edges: ['open'],
   },
   'heat-pump': {
@@ -1733,17 +1869,27 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     timeStep: { key: 'timeStep', label: 'Time step', min: 1, max: 1, initial: 1 },
     params: [
       { key: 'rise', label: 'Updraft (m/s)', min: 30, max: 100, initial: 80 },
-      // How the air turns around the storm: its speed times its distance, in 80 m/s times 1 km.
-      { key: 'turning', label: 'Turning around it', min: 0.06, max: 0.3, initial: 0.12 },
+      // How the air turns around the storm: the way round it times the wind along it.
       {
-        key: 'lays',
-        label: 'A click lays down (cold air, a wood)',
+        key: 'circulation',
+        label: 'Circulation (m²/s)',
+        min: 20000,
+        max: 150000,
+        initial: 50000,
+        step: 1000,
+      },
+      // `cut` of runtime/tornado-grid.ts.
+      {
+        key: 'show',
+        label: 'Show (storm, wind, pressure)',
         min: 0,
-        max: 1,
+        max: 2,
         initial: 0,
         integer: true,
         step: 1,
       },
+      // `tornadoWatch` of model/tornado.ts.
+      { key: 'watch', label: 'Watch from (road, farm)', min: 0, max: 1, initial: 0, integer: true, step: 1 },
     ],
     roles: [],
     outputs: [{ selection: { output: 'value' }, label: 'No values (always 0)', units: 'dimensionless' }],
@@ -1857,6 +2003,36 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     outputs: [{ selection: { output: 'value' }, label: 'Pressure on the grains', units: 'dimensionless' }],
     edges: ['open'],
   },
+  'cloud-chamber': {
+    label: 'Cloud chamber',
+    // It keeps its own steps (runtime/cloud-chamber-grid.ts): the time step does not apply.
+    timeStep: { key: 'timeStep', label: 'Time step', min: 1, max: 1, initial: 1 },
+    params: [
+      // Which source, and which plate beside it, in the order of model/cloud-chamber-scene.ts.
+      { key: 'source', label: 'Source', min: 0, max: 5, initial: 0, integer: true, step: 1 },
+      { key: 'plate', label: 'Plate', min: 0, max: 3, initial: 0, integer: true, step: 1 },
+      // In tesla, straight up.
+      { key: 'field', label: 'Magnetic field', min: 0, max: 1.5, initial: 0 },
+      // Whether muons from the sky are let in.
+      { key: 'sky', label: 'Particles from the sky', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+    ],
+    roles: [],
+    outputs: [{ selection: { output: 'value' }, label: 'Droplets (µg/cm²)', units: 'dimensionless' }],
+    edges: ['reflect'],
+  },
+  ship: {
+    label: 'Ship and sea',
+    // A slice is 1/120 s (model/floating.ts): the time step does not apply.
+    timeStep: { key: 'timeStep', label: 'Time step', min: 1, max: 1, initial: 1 },
+    params: [
+      { key: 'storm', label: 'Storm', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      { key: 'hole', label: 'Hole in the floor', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      { key: 'bulkheads', label: 'Bulkheads', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+    ],
+    roles: [],
+    outputs: [{ selection: { output: 'value' }, label: 'Water', units: 'dimensionless' }],
+    edges: ['open'],
+  },
   air: {
     label: 'Air and heat',
     // A slice is one lattice step (runtime/grid-solvers/air.ts): the time step does not apply.
@@ -1967,11 +2143,11 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       { key: 'stroke', label: 'Handle', min: 0, max: 1, initial: 0.22 },
       // 0: nobody holds it, and the atoms and the air outside move it.
       { key: 'held', label: 'Hand on the handle', min: 0, max: 1, initial: 0, integer: true },
-      // The room's, which the glass has with neither lamp nor ice under it.
+      // The room's, which the glass has with neither heater nor cooler under it.
       { key: 'temperature', label: 'Room temperature', min: 0.3, max: 0.8, initial: 0.41, step: 0.005 },
       // Where they stand, in atom sizes from the closed end; under the glass they set its temperature.
-      { key: 'lamp', label: 'Lamp', min: -20, max: 230, initial: 150 },
-      { key: 'ice', label: 'Ice', min: -20, max: 230, initial: 198 },
+      { key: 'heater', label: 'Heater', min: -20, max: 230, initial: 150 },
+      { key: 'cooler', label: 'Cooler', min: -20, max: 230, initial: 198 },
       // 0: no heat goes through the panes.
       { key: 'exchange', label: 'Heat exchange', min: 0, max: 1, initial: 1, integer: true },
       // τ per scene second.
@@ -2056,6 +2232,32 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     roles: [],
     outputs: [{ selection: { output: 'value' }, label: 'Heat', units: 'dimensionless' }],
     edges: ['reflect'],
+  },
+  reactor: {
+    label: 'Reactor core',
+    // The step is fixed (model/reactor.ts): the time step does not apply.
+    timeStep: { key: 'timeStep', label: 'Time step', min: 1, max: 1, initial: 1 },
+    params: [
+      {
+        key: 'late',
+        label: 'Late neutrons (0 off, 1 on)',
+        min: 0,
+        max: 1,
+        initial: 1,
+        integer: true,
+        step: 1,
+      },
+    ],
+    roles: [],
+    outputs: [
+      {
+        selection: { output: 'value' },
+        // Water boils at 286 °C; what goes into steam counts on.
+        label: 'Heat (°C, in water with what went into steam)',
+        units: 'dimensionless',
+      },
+    ],
+    edges: ['open'],
   },
 };
 

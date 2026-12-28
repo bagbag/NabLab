@@ -21,6 +21,8 @@ import type { WebGpuContext } from './webgpu-context';
 export type BridgeCrossing = Readonly<{
   state: BridgeState;
   tonnes: number;
+  /** How far the road's lowest point lies under the line it was built on, in millimetres; none once it is broken. */
+  sag: number | undefined;
   /** The heaviest truck this bridge has carried. */
   best: number | undefined;
   /** What ended the beam that broke first. */
@@ -38,6 +40,17 @@ export type BridgePicture = Readonly<{
   time: number;
   sounds: readonly SceneSounding[];
 }>;
+
+/** The road's deepest sag in millimetres. */
+export function sagOf({ road, first, from, to, y }: BridgeFrame) {
+  let low = 0;
+  road.forEach((carries, beam) => {
+    for (let s = first[beam]; carries && s < first[beam + 1]; s++) {
+      low = Math.min(low, y[from[s]], y[to[s]]);
+    }
+  });
+  return Math.round(-1000 * low);
+}
 
 /**
  * A bridge as a grid: a few hundred beams, which the CPU moves in a fraction of a frame. The grid's nodes publish how
@@ -123,7 +136,14 @@ export function createBridgeAdapter(context: WebGpuContext, node: GridFieldObjec
         time,
         river,
         sounds,
-        crossing: { state, tonnes, best, cause, truck: { x: truck.x, y: truck.y } },
+        crossing: {
+          state,
+          tonnes,
+          best,
+          cause,
+          sag: frame.broken.length || state === 'gap' ? undefined : sagOf(frame),
+          truck: { x: truck.x, y: truck.y },
+        },
       };
     },
     hearFrom(at) {

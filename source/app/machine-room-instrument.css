@@ -70,15 +70,12 @@
   display: grid;
   gap: 0.3em;
   box-sizing: border-box;
-  width: 17em;
-  padding: 0.45em 0.7em;
+  min-width: 9.5em;
+  /* It stands on the machine or its arrow, so it grows upwards. */
+  transform: translateY(-100%);
+  padding: 0.35em 0.7em;
   border-radius: 0.7em;
   background: rgb(16 26 36 / 84%);
-}
-
-/* It stands on its machine, so it grows upwards. */
-.main-explorer .room-panel[data-room-panel='floor'] {
-  transform: translateY(-50%);
 }
 
 .main-explorer .room-panel p {
@@ -89,24 +86,63 @@
 }
 
 .main-explorer .room-energy {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* Blue where the heat is taken, amber where it is given; electricity is yellow. */
+.main-explorer .room-energy g {
+  --hue: #4f9ff2;
+
+  filter: drop-shadow(0 2px 4px rgb(10 18 26 / 45%));
+}
+
+.main-explorer
+  .room-energy
+  :is([data-room-energy='room']:not([data-cools]), [data-room-energy='outdoors'][data-cools]) {
+  --hue: #ff8a35;
+}
+
+.main-explorer .room-energy [data-room-energy='electric'] {
+  --hue: #ffd43f;
+}
+
+.main-explorer .room-energy stop {
+  stop-color: var(--hue);
+  stop-opacity: 0.35;
+}
+
+.main-explorer .room-energy stop + stop {
+  stop-opacity: 0.95;
+}
+
+.main-explorer .room-energy polygon {
+  stroke: rgb(255 255 255 / 75%);
+  stroke-linejoin: round;
+  stroke-width: 1.25;
+}
+
+.main-explorer .room-power {
+  position: absolute;
   display: grid;
-  /* Each part has room for its number. */
-  grid-template-columns: minmax(0, calc(100% * var(--carried))) minmax(2.4em, 1fr);
-  overflow: hidden;
-  border-radius: 0.35em;
+  max-width: 9em;
+  color: #fff;
+  text-shadow:
+    0 0 3px rgb(10 18 26 / 90%),
+    0 1px 8px rgb(10 18 26 / 80%);
+  transform: translateY(-50%);
 }
 
-.main-explorer .room-energy i {
-  padding: 0.1em 0.45em;
-  background: #7fb8ef;
-  color: #0c1621;
-  font-style: normal;
-  font-weight: 700;
-}
-
-.main-explorer .room-energy i + i {
-  background: #ffd257;
+.main-explorer .room-power[data-left] {
   text-align: right;
+  transform: translate(-100%, -50%);
+}
+
+.main-explorer .room-power strong {
+  font-size: 1.2em;
+  white-space: nowrap;
 }
 
 .main-explorer .room-cop strong {
@@ -116,6 +152,145 @@
 
 .main-explorer .room-key {
   color: #c6d2de;
+}
+
+.main-explorer .room-panel .room-metal {
+  max-width: 11.5em;
+  color: #ffdf9e;
+  white-space: normal;
+}
+
+.main-explorer .room-panel .room-does {
+  justify-content: flex-start;
+  gap: 0.5em;
+}
+
+.main-explorer .room-does button {
+  padding: 0.15em 0.6em;
+  border: 1px solid rgb(255 255 255 / 28%);
+  border-radius: 0.5em;
+  background: none;
+  color: #fff;
+  cursor: pointer;
+  font: inherit;
+  pointer-events: auto;
+}
+
+.main-explorer .room-does button:is(:hover, :focus-visible, [aria-pressed='true']) {
+  background: rgb(255 255 255 / 16%);
+}
+
+/* A part of a machine that runs, of the floor or a wall. It shows only when one points at it. */
+.main-explorer .room-part {
+  position: absolute;
+  min-width: 1.5rem;
+  min-height: 1.5rem;
+  padding: 0;
+  border: 1.5px solid transparent;
+  border-radius: 0.35rem;
+  background: none;
+  cursor: help;
+  pointer-events: auto;
+  transform: translate(-50%, -50%);
+}
+
+.main-explorer .room-part:is(:hover, :focus-visible, [aria-expanded='true']) {
+  border-color: rgb(255 255 255 / 85%);
+  box-shadow: 0 0 0 1px rgb(16 26 36 / 45%);
+}
+
+.main-explorer .room-leader {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.main-explorer .room-leader line {
+  stroke: rgb(255 255 255 / 80%);
+  stroke-width: 1.25;
+}
+
+.main-explorer .room-leader circle {
+  fill: #fff;
+}
+
+.main-explorer .room-values {
+  position: absolute;
+  z-index: 1;
+  padding: 0.4em 0.7em;
+  border-radius: 0.5em;
+  background: rgb(16 26 36 / 90%);
+  white-space: nowrap;
+}
+
+.main-explorer .room-values[data-corner='above'] {
+  transform: translateY(-100%);
+}
+
+.main-explorer .room-values[data-corner='left-above'] {
+  transform: translate(-100%, -100%);
+}
+
+.main-explorer .room-values dl {
+  margin: 0.15em 0 0;
+}
+
+.main-explorer .room-values div {
+  display: flex;
+  gap: 1em;
+  justify-content: space-between;
+}
+
+.main-explorer .room-values dt {
+  color: #b9c6d2;
+}
+
+.main-explorer .room-values dd {
+  margin: 0;
+}
+
+.main-explorer .room-plot {
+  position: absolute;
+  border-radius: 0.6em;
+  background: rgb(16 26 36 / 88%);
+}
+
+.main-explorer .room-diagram {
+  display: block;
+  width: 100%;
+}
+
+.main-explorer .room-diagram text {
+  fill: #fff;
+  font-size: 17px;
+}
+
+.main-explorer .room-diagram :is(.room-scale, .room-grid text) {
+  fill: #a9bac5;
+}
+
+.main-explorer .room-grid line {
+  stroke: rgb(255 255 255 / 12%);
+}
+
+.main-explorer .room-dome {
+  fill: rgb(110 165 205 / 14%);
+  stroke: rgb(150 190 215 / 65%);
+  stroke-width: 1.5;
+}
+
+.main-explorer .room-cycle {
+  fill: none;
+  stroke: #ffd257;
+  stroke-linejoin: round;
+  stroke-width: 3;
+}
+
+.main-explorer .room-cycle[data-before] {
+  stroke: rgb(255 255 255 / 50%);
+  stroke-dasharray: 6 5;
+  stroke-width: 1.75;
 }
 
 .main-explorer .room-felt {

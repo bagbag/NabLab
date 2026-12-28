@@ -12,11 +12,13 @@
 // neighbour along x. A wall that moves drags the fluid along by 6 w (c · u_wall): the obstacles' surface when it spins, and the
 // floor of a road. The left column holds the equilibrium of the inflow, the right column copies the one inside it, and a sponge
 // lies in front of each. While the wind starts, every node speeds up with the inflow.
-// Composed after grid-common.wgsl, which wants grid_value and grid_wall, and after `const LBM_VESSEL`, `const LBM_AIR` and
+// Composed after naca-wing.wgsl and grid-common.wgsl, which wants grid_value and grid_wall, and after `const LBM_VESSEL`, `const LBM_AIR` and
 // `const LBM_CROWN`: the first is a stirred vessel seen from above (grid-vessel.wgsl), closed and without wind, the second a
 // room's air that shares its temperature with the things in it (grid-air.wgsl); neither is the wind tunnel. The third is
 // the tunnel over open land with a tree's crown in it (tree-air.wgsl): `medium` holds what slows the air and the wind's speed
 // at every height, the lower edge is the ground.
+// A tunnel can hold one wing, a NACA 0012 on a pivot (the wing_ functions). It is no obstacle in `medium`: its skin is worked
+// out where it stands in every step, which a surface that turns and an honest stall both need.
 
 struct Lbm {
   shape: GridShape,
@@ -43,6 +45,9 @@ struct Lbm {
 // The room's air reads the same words as: a.z how far above the room a source starts to give in; b.y the room's temperature;
 // b.z a source's °C per step for one unit of power; b.w the heat a node of a solid holds, in nodes of air; `bowl` and `rod`
 // the fan's velocity and `arm` the lift per °C, in lattice units; `angle` how far above the room metal starts.
+// The tunnel's wing reads them as: `bowl` its chord in nodes, 0 without a wing; `rod` and `arm` the node its pivot stands at, a
+// quarter chord behind the nose; `angle` its tilt after this advance and `speed` how far it turns in each step, in radians,
+// nose up; `steps` as said.
 struct GridPokes {
   count: u32,
   pad0: u32,
@@ -64,6 +69,7 @@ struct GridPokes {
 @group(0) @binding(7) var<storage, read_write> status: atomic<u32>;
 
 const LBM_TUNNEL = !LBM_VESSEL && !LBM_AIR;
+const LBM_WINGED = LBM_TUNNEL && !LBM_CROWN;
 const LBM_Q = 9u;
 // The share of the way to the inflow speed the wind moves each step, in the inflow column and in all the air with it.
 const LBM_EASE = 0.004;
@@ -82,7 +88,8 @@ var<private> LBM_W = array<f32, 9>(
 var<private> LBM_OPPOSITE = array<u32, 9>(0u, 3u, 4u, 1u, 2u, 7u, 8u, 5u, 6u);
 var<private> LBM_MIRROR = array<u32, 9>(0u, 1u, 4u, 3u, 2u, 8u, 7u, 6u, 5u);
 
-// The vessel's shape and turning; grid-vessel.wgsl says why the bowl is the one that turns.
+// The vessel's shape and turning; grid-vessel.wgsl says why the bowl is the one that turns. The index is the step within its
+// advance, for the wing too.
 struct VesselSlice { index: u32, pad0: u32, pad1: u32, pad2: u32, }
 @group(0) @binding(9) var<uniform> vesselSlice: VesselSlice;
 
@@ -155,6 +162,133 @@ fn lbm_state(index: u32) -> vec3f {
   return vec3f(sum, momentum / (1.0 + sum));
 }
 
+// The wing's skin. The air passes it as past a boundary layer thinner than a node: the wall stands at its true place on
+// each link (Bouzidi, Firdaouss and Lallemand, Phys. Fluids 13, 3452, 2001) and lets this share of the air's speed along it pass,
+const WING_SLIP = 0.8;
+// but no more than this, in nodes a step.
+const WING_SLIDE = 0.2;
+// Eddies too small for the grid mix the air over 0.41 of the distance to the skin (Prandtl), and at most over this share of the
+// height the wing holds across the wind, chord x (sin tilt + WING_THICK).
+const WING_MIX = 0.075;
+const WING_THICK = 0.1;
+// Nodes from the skin within which a link can cross it, or a neighbour can have come free.
+const WING_NEAR = 3.0;
+
+fn wing_stands() -> bool {
+  return LBM_WINGED && lbm.bowl > 0.0;
+}
+// How deep a point lies in the wing at that tilt, in nodes, negative in the air. Farther out than any use the distance to a box.
+fn wing_depth(at: vec2f, tilt: f32) -> f32 {
+  let away = at - vec2f(lbm.rod, lbm.arm);
+  let turn = vec2f(cos(tilt), sin(tilt));
+  let q = vec2f(dot(turn, away) / lbm.bowl + 0.25, (turn.x * away.y - turn.y * away.x) / lbm.bowl);
+  let far = lbm.bowl * section_box(q);
+  if (far > 14.0) {
+    return -far;
+  }
+  return lbm.bowl * section_depth(q);
+}
+// Along the skin at a node beside it.
+fn wing_along(at: vec2f, tilt: f32) -> vec2f {
+  let inward = vec2f(
+    wing_depth(at + vec2f(0.5, 0.0), tilt) - wing_depth(at - vec2f(0.5, 0.0), tilt),
+    wing_depth(at + vec2f(0.0, 0.5), tilt) - wing_depth(at - vec2f(0.0, 0.5), tilt),
+  );
+  return vec2f(-inward.y, inward.x) / max(length(inward), 1e-9);
+}
+// The velocity of the wing's material at a point.
+fn wing_velocity(at: vec2f) -> vec2f {
+  return lbm.speed * vec2f(lbm.arm - at.y, at.x - lbm.rod);
+}
+fn wing_state(f: array<f32, 9>) -> vec3f {
+  var sum = 0.0;
+  var momentum = vec2f(0.0);
+  for (var i = 0u; i < LBM_Q; i++) {
+    sum += f[i];
+    momentum += vec2f(LBM_C[i]) * f[i];
+  }
+  return vec3f(sum, momentum / (1.0 + sum));
+}
+// The populations of a node of air as the step at `tilt` finds them. One that the wing laid free since the last step, at `was`,
+// held none: it takes the density of its neighbours in the air and what they are out of balance by, and moves with the skin,
+// sliding along it as they do. Every node that asks works out the same, so nothing has to be written back.
+fn wing_node(p: vec2i, tilt: f32, was: f32) -> array<f32, 9> {
+  var f = array<f32, 9>();
+  let at = vec2f(p);
+  if (was == tilt || wing_depth(at, was) <= 0.0) {
+    for (var i = 0u; i < LBM_Q; i++) {
+      f[i] = current[lbm_node(p) * LBM_Q + i];
+    }
+    return f;
+  }
+  var mean = vec3f(0.0);
+  var count = 0.0;
+  for (var i = 1u; i < LBM_Q; i++) {
+    let q = p + LBM_C[i];
+    if (wing_depth(vec2f(q), was) > 0.0 || wing_depth(vec2f(q), tilt) > 0.0) {
+      continue;
+    }
+    let index = lbm_node(q);
+    let state = lbm_state(index);
+    mean += state;
+    count += 1.0;
+    for (var j = 0u; j < LBM_Q; j++) {
+      f[j] += current[index * LBM_Q + j] - lbm_equilibrium(j, state.x, state.yz);
+    }
+  }
+  if (count == 0.0) {
+    return f;
+  }
+  mean /= count;
+  let along = wing_along(at, tilt);
+  let wall = wing_velocity(at);
+  let u = wall + WING_SLIP * dot(mean.yz - wall, along) * along;
+  for (var j = 0u; j < LBM_Q; j++) {
+    f[j] = f[j] / count + lbm_equilibrium(j, mean.x, u);
+  }
+  return f;
+}
+// What the wing sends back along population i to the node of air at p, whose own populations are `own`, and the velocity of the
+// wing's material where that link crosses the skin.
+fn wing_link(p: vec2i, i: u32, own: array<f32, 9>, along: vec2f, tilt: f32, was: f32) -> vec3f {
+  let c = LBM_C[i];
+  let o = LBM_OPPOSITE[i];
+  let outside = -wing_depth(vec2f(p), tilt);
+  let share = clamp(outside / max(outside + wing_depth(vec2f(p - c), tilt), 1e-9), 0.02, 1.0);
+  let wall = wing_velocity(vec2f(p) - share * vec2f(c));
+  let slide = clamp(dot(wing_state(own).yz - wall, along), -WING_SLIDE, WING_SLIDE);
+  let push = lbm_drag_along(i, wall + WING_SLIP * slide * along);
+  if (share > 0.5) {
+    return vec3f((own[o] + push + (2.0 * share - 1.0) * own[i]) / (2.0 * share), wall);
+  }
+  let behind = p + c;
+  if (wing_depth(vec2f(behind), tilt) > 0.0) {
+    return vec3f(own[o] + push, wall);
+  }
+  let next = wing_node(behind, tilt, was);
+  return vec3f(mix(next[o], own[o], 2.0 * share) + push, wall);
+}
+// The force on the wing of the air at node p, as lbm_force counts it. With a wall that moves, only this form gives the same to
+// one who moves with it (Wen, Zhang, Tu, Wang and Fang, J. Comput. Phys. 266, 161, 2014).
+fn wing_force(p: vec2i) -> vec2f {
+  var total = vec2f(0.0);
+  let tilt = lbm.angle;
+  let depth = wing_depth(vec2f(p), tilt);
+  if (depth > 0.0 || depth < -WING_NEAR) {
+    return total;
+  }
+  let own = wing_node(p, tilt, tilt);
+  let along = wing_along(vec2f(p), tilt);
+  for (var i = 1u; i < LBM_Q; i++) {
+    if (wing_depth(vec2f(p - LBM_C[i]), tilt) > 0.0) {
+      let back = wing_link(p, i, own, along, tilt, tilt);
+      let o = LBM_OPPOSITE[i];
+      total += (vec2f(LBM_C[o]) - back.yz) * own[o] - (vec2f(LBM_C[i]) - back.yz) * back.x;
+    }
+  }
+  return total;
+}
+
 fn lbm_store(index: u32, f: array<f32, 9>) {
   var bad = false;
   for (var i = 0u; i < LBM_Q; i++) {
@@ -216,7 +350,8 @@ fn lbm_crown(index: u32, u: vec2f) -> vec2f {
 }
 
 fn lbm_gust(speed: f32) -> f32 {
-  if (LBM_CROWN) {
+  // The wing sheds by itself, and its curve is measured without the gust.
+  if (LBM_CROWN || wing_stands()) {
     return 0.0;
   }
   let share = clamp(speed / max(lbm.a.z, 1e-9), 0.0, 1.0);
@@ -254,9 +389,26 @@ fn lbm_step(@builtin(global_invocation_id) id: vec3u) {
     lbm_store(index, f);
     return;
   }
-  if (grid_wall(index)) {
+  let winged = wing_stands();
+  var tilt = 0.0;
+  var was = 0.0;
+  var depth = -1e9;
+  if (winged) {
+    // The wing moves on before every step.
+    tilt = lbm.angle - lbm.speed * (lbm.steps - 1.0 - f32(vesselSlice.index));
+    was = tilt - lbm.speed;
+    depth = wing_depth(vec2f(p), tilt);
+  }
+  if (grid_wall(index) || depth > 0.0) {
     lbm_store(index, f);
     return;
+  }
+  let beside = depth > -WING_NEAR;
+  var own = array<f32, 9>();
+  var along = vec2f(0.0);
+  if (beside) {
+    own = wing_node(p, tilt, was);
+    along = wing_along(vec2f(p), tilt);
   }
   if (LBM_AIR && air_rim(p)) {
     // Open to a room at rest: its pressure, and the velocity of the node inside.
@@ -292,6 +444,13 @@ fn lbm_step(@builtin(global_invocation_id) id: vec3u) {
       value = current[lbm_node(vec2i(p.x - c.x, p.y)) * LBM_Q + LBM_MIRROR[i]];
     } else if (grid_wall(lbm_node(src))) {
       value = current[index * LBM_Q + LBM_OPPOSITE[i]] + lbm_drag_along(i, lbm_surface(src));
+    } else if (beside) {
+      if (wing_depth(vec2f(src), tilt) > 0.0) {
+        value = wing_link(p, i, own, along, tilt, was).x;
+      } else {
+        let there = wing_node(src, tilt, was);
+        value = there[i];
+      }
     } else {
       value = current[lbm_node(src) * LBM_Q + i];
     }
@@ -316,7 +475,16 @@ fn lbm_step(@builtin(global_invocation_id) id: vec3u) {
     let edge = max(0.0, 1.0 - f32(min(away.x, away.y)) / 16.0);
     rest += 0.4 * edge * edge;
   }
-  let tau = 0.5 * (rest + sqrt(rest * rest + lbm.a.y * q / rho));
+  var eddy = lbm.a.y;
+  if (winged) {
+    let mixes = min(0.41 * -depth, WING_MIX * lbm.bowl * (abs(sin(tilt)) + WING_THICK));
+    eddy += 18.0 * sqrt(2.0) * mixes * mixes;
+  }
+  var tau = 0.5 * (rest + sqrt(rest * rest + eddy * q / rho));
+  if (winged) {
+    // The lattice cannot carry air faster than about 0.3 of a node a step: there it is thicker.
+    tau += 3.0 * max(0.0, dot(u, u) - 0.09);
+  }
   // Only the part of the populations that Π and the velocity explain is kept: Π itself and the third-order moments that follow
   // from both (xxy, then xyy). What else is in them is noise of the lattice, which grows where the flow is sharp.
   let keep = 1.0 - 1.0 / tau;
@@ -446,6 +614,9 @@ fn lbm_force(p: vec2i) {
         total += vec2f(LBM_C[i]) * (2.0 * current[index * LBM_Q + i] + lbm_drag_along(LBM_OPPOSITE[i], lbm_surface(q)));
       }
     }
+  }
+  if (wing_stands()) {
+    total += wing_force(p);
   }
   force[index] = total.x;
   force[lbm.shape.nodes.x * lbm.shape.nodes.y + index] = total.y;

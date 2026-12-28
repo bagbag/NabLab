@@ -383,6 +383,6 @@ test('the Dam break keeps its drag for the view until the water is let go, then 
   const controller = await mount();
   await chooseScene(controller, 'splash-dam-break');
   expect(controller.canStir(0, [0, 0.8])).toBe(false);
-  namedButton('Let the water go').click();
+  namedButton('Open the gate').click();
   await expect.poll(() => controller.canStir(0, [0, 0.8])).toBe(true);
 });

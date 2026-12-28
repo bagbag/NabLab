@@ -1,0 +1,19 @@
+.main-explorer .chamber-reach {
+  position: absolute;
+  z-index: 2;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.main-explorer .chamber-label {
+  position: absolute;
+  z-index: 2;
+  padding: 0.15rem 0.5rem;
+  border-radius: 0.6rem;
+  background: rgb(12 17 22 / 70%);
+  color: #b3c4cd;
+  font-size: 0.85rem;
+  white-space: nowrap;
+  translate: -50% -50%;
+  pointer-events: none;
+}

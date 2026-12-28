@@ -11,7 +11,7 @@ import {
   type AirNews,
   type AirOrders,
 } from '../model/two-machines';
-import { machineRoomView } from '../model/two-machines-scene';
+import { machineRoomView, outdoorFans } from '../model/two-machines-scene';
 import { poissonSolveGroups, poissonSolveSequence, poissonSolveWgsl } from './poisson-solve';
 import type { WebGpuContext } from './webgpu-context';
 
@@ -71,7 +71,7 @@ const SEEPS = ${(rates.seeps / (places.glass[1] - places.glass[0])).toExponentia
 ].join('\n');
 export const roomRibbonsWgsl = [
   roomConstants,
-  `const FANS = array<vec4f, 2>(${machineRoomView.fans
+  `const FANS = array<vec4f, 2>(${outdoorFans
     .map((fan) => `vec4f(${fan.map((value) => value.toFixed(4)).join(', ')})`)
     .join(', ')});`,
   ribbonsWgsl,

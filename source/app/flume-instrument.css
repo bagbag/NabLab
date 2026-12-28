@@ -1,0 +1,64 @@
+.main-explorer .flume-instrument {
+  position: absolute;
+  /* Over the block and the frame (app/water-skin.ts). */
+  z-index: 2;
+  overflow: visible;
+  font-family: system-ui;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.main-explorer .flume-instrument text {
+  fill: #10202a;
+  stroke: rgb(240 247 249 / 85%);
+  stroke-width: 2.4px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.main-explorer .flume-instrument .load {
+  font-size: 12px;
+}
+
+.main-explorer .flume-instrument .peak {
+  font-size: 8px;
+}
+
+.main-explorer .flume-instrument .gate {
+  fill: url('#flume-gate');
+}
+
+.main-explorer .flume-instrument .gate-edge {
+  stroke: #15191c;
+  stroke-width: 3;
+}
+
+.main-explorer .flume-instrument .wire {
+  stroke: #26343c;
+  stroke-width: 0.7;
+}
+
+.main-explorer .flume-instrument .level {
+  fill: #e2571e;
+}
+
+.main-explorer .flume-instrument :is(.pressure, .push) {
+  fill: none;
+  marker-end: url('#flume-arrow');
+}
+
+.main-explorer .flume-instrument .pressure {
+  stroke: #f3a21b;
+  stroke-width: 1.3;
+}
+
+.main-explorer .flume-instrument .push {
+  stroke: #d4331c;
+  stroke-width: 4;
+}
+
+.main-explorer .flume-instrument marker path {
+  fill: context-stroke;
+}

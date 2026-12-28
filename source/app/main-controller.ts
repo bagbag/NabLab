@@ -142,6 +142,7 @@ import { harbourMiddle } from '../model/harbour-scene';
 import { dropTestBody, isTestBody, lagrangeSystem, startTurning } from '../model/lagrange';
 import { barMagnet } from '../model/magnet-scenes';
 import { createPaintedPattern, resamplePaintedProducer } from '../model/painted-patterns';
+import { plasticRoom, plasticView } from '../model/plastic';
 import { kindOf, typeOf } from '../model/quantity';
 import { quantumSetupOverview } from '../model/quantum-setup-preset';
 import { radarAim, radarScreen } from '../model/radar-scene';
@@ -157,7 +158,9 @@ import { planMorph, type MorphShowing, type MorphStep } from '../model/scene-mor
 import { startEvent } from '../model/scene-play';
 import { copySceneCallout, decorKinds, type DecorKind } from '../model/scene-presentation';
 import { needsFlat, sceneTilt } from '../model/scene-relief';
+import { shipClear, shipView } from '../model/ship';
 import { SlowMotion } from '../model/slow-motion';
+import { windSpace } from '../model/solar-wind-scene';
 import type { FieldSymmetry } from '../model/symmetry';
 import { setMoon, tidalSystem } from '../model/tide';
 import { tiltEye, tiltedView, tiltPitchLimit, type TiltedCloud, type ViewTilt } from '../model/view-tilt';
@@ -238,7 +241,6 @@ import {
   type RecordPlateDraft,
   type RecordPlateTarget,
 } from './record-plate';
-import { roomBody } from './room-person';
 import { paintCapturedPresentation } from './scene-capture-artwork';
 import { bubblesMovedBy, gridsStartedBy } from './source-marker-plan';
 import { ValueLabelCoordinator } from './value-label-coordinator';
@@ -618,18 +620,58 @@ export function openingView(document: FieldDocument, { camera }: MainWorkspace):
         },
       ];
     }
+    if (node.appearance === 'stressed-plastic') {
+      // The light table round it, and the bench below.
+      const { left, right, top, bottom } = plasticRoom;
+      return [
+        {
+          left: frame.x + frame.size * (left - 0.5),
+          right: frame.x + frame.size * (right - 0.5),
+          top: frame.y - frame.size * (top - plasticView.ny / plasticView.nx / 2),
+          bottom: frame.y - frame.size * (bottom - plasticView.ny / plasticView.nx / 2),
+        },
+      ];
+    }
+    if (node.appearance === 'earth-in-wind') {
+      // The wind comes from beyond the grid; above, below and behind it the grid's edges stay out of sight.
+      const unit = frame.size / (windSpace.right - windSpace.left),
+        earth = frame.x - width - windSpace.left * unit;
+      return [
+        {
+          left: earth - 9 * unit,
+          right: earth + (windSpace.right - 0.5) * unit,
+          top: frame.y - windSpace.clear * unit,
+          bottom: frame.y + windSpace.clear * unit,
+        },
+      ];
+    }
+    if (node.appearance === 'ship') {
+      const place = (at: number, middle: number) => (frame.size * (at - middle)) / shipView.width,
+        x = (at: number) => frame.x + place(at, shipView.width / 2),
+        y = (at: number) => frame.y + place(at, shipView.height / 2);
+      return [
+        {
+          left: x(shipClear.left),
+          right: x(shipClear.right),
+          top: y(shipClear.top),
+          bottom: y(shipClear.bottom),
+        },
+      ];
+    }
     // The two gauges of a gas stand on its box.
     const gauges = node.grid.solver === 'gas' && node.appearance === 'gas-box' ? 0.2 * frame.size : 0,
       // A radar's screen stands beside its air.
       screen =
         (node.appearance === 'radar-range' ? radarScreen : node.appearance === 'weather' ? rainScreen : 0) *
-        frame.size;
+        frame.size,
+      // The brass frame around a cloud chamber; its coil may go behind the controls.
+      rim = node.appearance === 'cloud-chamber' ? 0.066 * frame.size : 0;
     return [
       {
-        left: frame.x - width,
-        right: frame.x + width + screen,
-        top: frame.y - height - gauges,
-        bottom: frame.y + height,
+        left: frame.x - width - rim,
+        right: frame.x + width + screen + rim,
+        top: frame.y - height - gauges - rim,
+        bottom: frame.y + height + rim,
       },
     ];
   });
@@ -654,6 +696,7 @@ export function openingView(document: FieldDocument, { camera }: MainWorkspace):
           running &&
           (node.appearance === 'open-space' ||
             node.appearance === 'plates' ||
+            node.appearance === 'earth-in-wind' ||
             (node.grid.solver === 'shallow-water' && node.grid.edges === 'open')),
       ) && { fills: true as const }),
     },
@@ -940,10 +983,6 @@ export class MainController {
     replacementPending: () => this.replacementPending.value,
     pumping: () => this.draining,
     valueLabelsReading: () => this.labels.reading,
-    body: (view, position) => {
-      const shown = activeView(this.acceptedWorkspace, view);
-      return shown && roomBody(this.document.value, shown.subject.object, position);
-    },
     captureValueLabels: () => {
       void this.captureLensFocus();
       void this.labels.captureLabels();
@@ -2303,7 +2342,7 @@ export class MainController {
     }
     return this.rippleTarget(surface)
       ? null
-      : 'Choose an enabled, directly shown Wave value, Water Surface/Depth, Composition, Crystal atoms, City block, Building, Glass pane, Fault, or stormy valley.';
+      : 'Choose an enabled, directly shown Wave value, Water Surface/Depth, Composition, Crystal atoms, City block, Building, Glass pane, Fault, Steam locomotive, or stormy valley.';
   }
   /**
    * The views a runtime ripple can land in now, for the tool strip. An edit still waiting for its frame counts as
@@ -2372,8 +2411,10 @@ export class MainController {
       grid.solver === 'city' ||
       grid.solver === 'glass' ||
       grid.solver === 'wine' ||
+      grid.solver === 'drop' ||
       grid.solver === 'building' ||
       grid.solver === 'fault' ||
+      grid.solver === 'steam' ||
       grid.solver === 'sound' ||
       grid.solver === 'radar' ||
       grid.solver === 'rain' ||

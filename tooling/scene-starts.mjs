@@ -23,6 +23,14 @@ const sawSnow = async (page) => {
   await page.mouse.click(x + 0.5 * width, y + 0.5 * height, { delay: 120 });
 };
 
+/** Draws the rods of the reactor far enough for most of its power. */
+const drawRods = (page) =>
+  page.locator('input[aria-label="All rods"]').evaluate((slider) => {
+    slider.value = 65;
+    slider.dispatchEvent(new Event('input', { bubbles: true }));
+    slider.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+
 /** Pulls the plate down on the sand and leaves it there. */
 const pressSand = async (page) => {
   const { x, y, width, height } = await page.locator('[data-sand-reach]').boundingBox();
@@ -32,6 +40,20 @@ const pressSand = async (page) => {
   await page.mouse.move(x + 0.5 * width, y + 0.6 * height, { steps: 20 });
   await page.waitForTimeout(1500);
   await page.mouse.up();
+};
+
+/** Lets the crane carry the top crate over the ship and leaves it hanging. Places are lengths of model/ship.ts. */
+const loadShip = async (page) => {
+  const { x, y, width } = await page.locator('[data-ship-reach]').boundingBox(),
+    move = async (across, down, steps) => {
+      await page.mouse.move(x + (across * width) / 9.1, y + (down * width) / 9.1, { steps });
+      await page.waitForTimeout(900);
+    };
+  await move(2.2, 0.62, 1);
+  await page.mouse.down();
+  await move(2.2, 0.1, 10);
+  await move(4.9, 0.1, 20);
+  await move(4.9, 1.6, 10);
 };
 
 /** A wall with a gap, from top to bottom across the waves. */
@@ -47,6 +69,12 @@ const paintWall = async (page) => {
     await page.mouse.up();
   }
   await page.keyboard.press('h');
+};
+
+/** Puts the source into the cloud chamber. */
+const placeSource = async (page) => {
+  const { x, y, width, height } = await page.locator('[data-chamber-reach]').boundingBox();
+  await page.mouse.click(x + 0.5 * width, y + 0.55 * height, { delay: 200 });
 };
 
 /** A blow hard enough for the toughened pane. */
@@ -69,6 +97,40 @@ const singLoud = async (page) => {
     slider.dispatchEvent(new Event('change', { bubbles: true }));
   });
   await press('Speaker follows the glass', 'Speaker on')(page);
+};
+
+/** Turns the magnet once round and lets it run on. */
+const turnMagnet = async (page) => {
+  const { x, y, width } = await page.locator('[data-motor-reach]').boundingBox(),
+    at = (turns) => [
+      x + width * (0.5 + 0.13 * Math.cos(2 * Math.PI * turns)),
+      y + width * (0.5 + 0.13 * Math.sin(2 * Math.PI * turns)),
+    ];
+  await page.mouse.move(...at(0));
+  await page.mouse.down();
+  for (let step = 1; step <= 60; step++) {
+    await page.mouse.move(...at(step / 50));
+    await page.waitForTimeout(25);
+  }
+  await page.mouse.up();
+};
+
+/** Lights the flame, lets the end get hot and spins the wheel. */
+const runEngine = async (page) => {
+  await press('Flame')(page);
+  await page.waitForTimeout(5000);
+  const { x, y, width } = await page.locator('[data-stirling-wheel]').boundingBox(),
+    at = (turns) => [
+      x + width * (0.5 + 0.4 * Math.cos(2 * Math.PI * turns)),
+      y + width * (0.5 + 0.4 * Math.sin(2 * Math.PI * turns)),
+    ];
+  await page.mouse.move(...at(0));
+  await page.mouse.down();
+  for (let step = 1; step <= 60; step++) {
+    await page.mouse.move(...at(step / 30));
+    await page.waitForTimeout(16);
+  }
+  await page.mouse.up();
 };
 
 /** Sets off a scene that waits for a hand. */
@@ -98,15 +160,21 @@ export const starts = {
   'grid-gas-dynamics-sod': press('Burst the diaphragm'),
   'grid-growth-lightning': press('Strike'),
   'chain-reaction': press('Neutron'),
+  'reactor-rods': drawRods,
   'bridge-trucks': press('Drive'),
   'save-the-tower': press('Shake'),
   tornado: press('Let warm air rise'),
   'tree-storm': press('Start storm'),
   avalanche: sawSnow,
   'sand-chains': pressSand,
+  'cloud-chamber': placeSource,
+  'load-the-ship': loadShip,
   'glass-tension': strikeHard,
+  'motor-lamps': turnMagnet,
+  'stirling-engine': runEngine,
+  'glass-drop': press('Drop it', 'Snip the tail'),
   'liquids-oil-and-water': press('Shake'),
-  'splash-dam-break': press('Let the water go'),
+  'splash-dam-break': press('Open the gate'),
   'magnet-brake': press('Let go'),
   'grid-lbm-stirring-rod': press('Stir and undo'),
   'quantum-tunnel': press('Send a wave'),
@@ -119,6 +187,8 @@ export const starts = {
   'grid-photonic-crystal-bend': press('Send a pulse'),
   'grid-optical-two-bit-adder': press('Input A0', 'Input B0'),
   'quake-fault': press('Push'),
+  'solar-wind': press('Let the wind blow'),
+  'steam-train': press('Set off'),
   'wine-glass': singLoud,
   'two-strings': async (page) => {
     const { width, height } = page.viewportSize();
@@ -143,15 +213,20 @@ export const overlays = [
   '.explorer-probe-readout',
   '.cursor-readout',
   '.spatial-edit-overlay',
+  '.steam-instrument',
   '.main-controls',
   '.bridge-crossing',
   '.boom-gauge',
   '.chain-counter',
+  '.chamber-label',
   '.city-standing',
   '.fault-side',
   '.flyby-instrument',
   '.electron-screen',
   '.magnet-chart',
+  '.motor-power',
+  '.stirling-mark',
+  '.stirling-power',
   '.pump',
   '.room-machines',
   '.push-gauge',
@@ -170,6 +245,8 @@ export const overlays = [
   '.tree-state',
   '.vessel-grip',
   '.vessel-turns',
+  '.wind-ground',
+  '.wind-state',
   '.wind-tilt-arc',
   '.wind-tilt-handle',
   '.storm-key',

@@ -37,5 +37,6 @@ export function quakeSkinWords(
     slice,
     size,
     params.shake && !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 1 : 0,
+    params.record,
   ];
 }

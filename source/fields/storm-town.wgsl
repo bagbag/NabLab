@@ -7,17 +7,17 @@
 
 struct Seen { c: vec3f, a: f32 }
 fn wall_colour(k: f32) -> vec3f {
-  if (k < 0.5) { return vec3f(0.52, 0.46, 0.37); }
-  if (k < 1.5) { return vec3f(0.60, 0.58, 0.54); }
-  if (k < 2.5) { return vec3f(0.42, 0.21, 0.14); }
-  if (k < 3.5) { return vec3f(0.55, 0.38, 0.17); }
-  return vec3f(0.30, 0.35, 0.41);
+  if (k < 0.5) { return vec3f(0.47, 0.45, 0.41); }
+  if (k < 1.5) { return vec3f(0.52, 0.51, 0.49); }
+  if (k < 2.5) { return vec3f(0.36, 0.34, 0.32); }
+  if (k < 3.5) { return vec3f(0.43, 0.39, 0.33); }
+  return vec3f(0.35, 0.37, 0.40);
 }
 fn roof_colour(k: f32) -> vec3f {
-  if (k < 0.5) { return vec3f(0.29, 0.082, 0.045); }
-  if (k < 1.5) { return vec3f(0.17, 0.10, 0.072); }
-  if (k < 2.5) { return vec3f(0.10, 0.12, 0.15); }
-  return vec3f(0.095, 0.15, 0.125);
+  if (k < 0.5) { return vec3f(0.17, 0.098, 0.074); }
+  if (k < 1.5) { return vec3f(0.13, 0.105, 0.092); }
+  if (k < 2.5) { return vec3f(0.095, 0.108, 0.128); }
+  return vec3f(0.115, 0.122, 0.126);
 }
 fn sun_and_sky(c: vec3f, sun: f32, up: f32) -> vec3f { return c * (SKYLIGHT * (1.0 + 0.5 * up) + SUNLIGHT * sun); }
 
@@ -31,8 +31,8 @@ fn town_seen(at: vec2f) -> Seen {
     let house = houses[i];
     let wide = house.place.z;
     let tall = house.place.w;
-    let u = (right - house.place.x) / wide + 0.5;
-    let up = (house.place.y - near) * steep;
+    let u = (right - house.place.x) / HOUSE_UNIT / wide + 0.5;
+    let up = (house.place.y - near) * steep / HOUSE_UNIT;
     if (u < -0.15 || u > 1.15 || up < -0.1 || up > tall + 6.0) { continue; }
     let kind = house.look.x;
     let own = house.look.y;
@@ -62,7 +62,7 @@ fn town_seen(at: vec2f) -> Seen {
         let bar = max(step(0.86, f.x), step(0.86, f.y));
         let one = rain_part(rain_hash(i, u32(cell.x), u32(cell.y), 6u));
         let gone = step(one, 0.85 * hurt);
-        let inside = mix(vec3f(0.30, 0.52, 0.20), vec3f(0.62, 0.66, 0.26), 0.5 + 0.5 * sin(7.0 * cell.x + 3.0 * own)) * (0.55 + 0.45 * (1.0 - up / top));
+        let inside = mix(vec3f(0.20, 0.27, 0.20), vec3f(0.33, 0.36, 0.27), 0.5 + 0.5 * sin(7.0 * cell.x + 3.0 * own)) * (0.55 + 0.45 * (1.0 - up / top));
         let mats = vec3f(0.16, 0.18, 0.17);
         return Seen(mix(mix(mix(inside, mats, shut), vec3f(0.018, 0.026, 0.034), gone), vec3f(0.40, 0.40, 0.40), bar * 0.75), 1.0);
       }
@@ -80,15 +80,15 @@ fn town_seen(at: vec2f) -> Seen {
       let h = rain_hash(i, u32(cell.x) + 5u, u32(i32(cell.y) + 5), 4u);
       if (kind == CHURCH) {
         let door = length(vec2f((u - 0.5) * wide * 1.6, max(up - 0.75, 0.0)));
-        c = mix(c, vec3f(1.45, 0.66, 0.20), 1.0 - smoothstep(0.36, 0.42, door));
+        c = mix(c, vec3f(0.07, 0.055, 0.05), 1.0 - smoothstep(0.36, 0.42, door));
       } else if (kind == BARN) {
         let door = max(abs(u - 0.5) * wide / 0.62, up / 1.05);
         c *= 0.86 + 0.14 * step(0.5, fract(u * wide * 2.6));
-        c = mix(c, mix(vec3f(0.80, 0.42, 0.14), vec3f(0.10, 0.07, 0.06), shut), 1.0 - smoothstep(0.94, 1.0, door));
+        c = mix(c, mix(vec3f(0.20, 0.21, 0.22), vec3f(0.08, 0.08, 0.085), shut), 1.0 - smoothstep(0.94, 1.0, door));
       } else if (cell.y >= 0.0 && (cell.y + 0.92) * each < tall - 0.1) {
         let pane = smoothstep(0.22, 0.27, f.x) * (1.0 - smoothstep(0.73, 0.78, f.x)) * smoothstep(0.14, 0.2, f.y) * (1.0 - smoothstep(0.72, 0.78, f.y));
-        let lamp = mix(vec3f(1.50, 0.72, 0.19), vec3f(1.45, 0.98, 0.46), rain_part(rain_next(h))) * (0.65 + 0.45 * rain_part(h));
-        let home = rain_part(rain_next(h + 3u)) > 0.34;
+        let lamp = mix(vec3f(1.15, 0.68, 0.30), vec3f(1.10, 0.86, 0.56), rain_part(rain_next(h))) * (0.65 + 0.45 * rain_part(h));
+        let home = rain_part(rain_next(h + 3u)) > 0.62;
         var glass = select(vec3f(0.030, 0.045, 0.080), lamp, home);
         // Shutters let a line of light out; a broken pane is dark with a rest of glass in it.
         glass = mix(glass, mix(vec3f(0.085, 0.120, 0.165), lamp * 0.7, step(0.70, fract(f.y * 4.0)) * select(0.0, 1.0, home)), shut * (1.0 - hurt));
@@ -96,7 +96,7 @@ fn town_seen(at: vec2f) -> Seen {
         c = mix(c, glass, pane);
       }
       // Lamps in the street light its foot.
-      c += vec3f(0.30, 0.150, 0.048) * exp(-up / 0.5) * (1.0 - 0.6 * shut) * (1.0 - hurt);
+      c += vec3f(0.13, 0.080, 0.040) * exp(-up / 0.5) * (1.0 - 0.6 * shut) * (1.0 - hurt);
       // Without its lights a house stands dark.
       c *= 1.0 - 0.5 * hurt;
       return Seen(c, 1.0);

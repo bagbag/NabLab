@@ -8,7 +8,8 @@
 // place in the world's x and above the ground, the seconds since its flash and how bright it is now. things[6] to [9]: where
 // each one's lowest light is, in metres right of the picture's middle and above the ground, and the point of its channel that a
 // second line starts with, 0 for none. things[10] and [11]: a mountain
-// each, its place in those metres and its size. From things[12] on 16 points along each strike's main channel, two in each.
+// each, its place in those metres and its size. From things[12] on 16 points along each strike's main channel, two in each, and from
+// things[44] on each strike's 16 points down the mountains' faces (model/thunder-echo.ts).
 
 const THUNDER_STRIKES = 4u;
 const THUNDER_FRONT = vec3f(0.55, 0.82, 1.0);
@@ -102,30 +103,72 @@ fn thunder_around(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
 }
 // How far behind a front its light has gone, in metres.
 const THUNDER_FADE = 130.0;
-// How far each strike's front still has to come to a tile, in metres: what its main channel sends runs the same way
-// everywhere. It changes so evenly that the picture may read it between the tiles.
+// The ways sound takes to a place, each a picture under the next in airAhead: straight from the channel; off the left
+// mountain's face and off the right one's; off one and then the other, ending at each; and for a flash in the clouds off the
+// ground. Each holds how far each strike's front still has to come that way to a tile, in metres. It changes so evenly that
+// the picture may read it between the tiles.
+const THUNDER_WAYS = 6.0;
+const THUNDER_FACE = 8u;
+fn thunder_point(k: u32, i: u32) -> vec4f {
+  return air.things[44u + 2u * THUNDER_FACE * k + i];
+}
+// What the main channel sends runs the same way everywhere.
+fn thunder_straight(k: u32, p: vec2f) -> f32 {
+  var least = 1e9;
+  var from_ = air.things[12u + 8u * k].xy;
+  for (var i = 1u; i < 16u; i++) {
+    let both = air.things[12u + 8u * k + i / 2u];
+    let to = select(both.xy, both.zw, (i & 1u) == 1u);
+    let way = to - from_;
+    let off = p - from_ - saturate(dot(p - from_, way) / max(dot(way, way), 1.0)) * way;
+    if (i != u32(air.things[6u + k].z)) {
+      least = min(least, dot(off, off));
+    }
+    from_ = to;
+  }
+  return sqrt(least);
+}
+// `echoPath` in model/thunder-echo.ts: by way of one mountain's face, once or after the other one.
+fn thunder_back(k: u32, mountain: u32, second: bool, p: vec2f) -> f32 {
+  var least = 1e9;
+  var a = thunder_point(k, THUNDER_FACE * mountain);
+  for (var i = 1u; i < THUNDER_FACE; i++) {
+    let b = thunder_point(k, THUNDER_FACE * mountain + i);
+    let here = select(a.z, a.w, second);
+    let there = select(b.z, b.w, second);
+    if (here >= 0.0 && there >= 0.0) {
+      let long_ = length(b.xy - a.xy);
+      let dir = (b.xy - a.xy) / long_;
+      let along = dot(p - a.xy, dir);
+      let off = abs((p.x - a.x) * dir.y - (p.y - a.y) * dir.x);
+      let slope = clamp((there - here) / long_, -0.98, 0.98);
+      let from_ = clamp(along - slope * off / sqrt(1.0 - slope * slope), 0.0, long_);
+      least = min(least, here + slope * from_ + length(vec2f(along - from_, off)));
+    }
+    a = b;
+  }
+  return least;
+}
 @fragment
 fn thunder_ahead(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
-  let p = thunder_node(THUNDER_TILE * pixel.xy - 0.5);
+  let high = ceil(air.y.w / THUNDER_TILE);
+  let which = u32(pixel.y / high);
+  let p = thunder_node(THUNDER_TILE * vec2f(pixel.x, pixel.y - f32(which) * high) - 0.5);
   var ahead = vec4f(200.0);
   for (var k = 0u; k < THUNDER_STRIKES; k++) {
     let age = air.things[2u + k].z;
     if (age <= 0.0 || !thunder_runs(age)) {
       continue;
     }
-    var least = 1e9;
-    var from_ = air.things[12u + 8u * k].xy;
-    for (var i = 1u; i < 16u; i++) {
-      let both = air.things[12u + 8u * k + i / 2u];
-      let to = select(both.xy, both.zw, (i & 1u) == 1u);
-      let way = to - from_;
-      let off = p - from_ - saturate(dot(p - from_, way) / max(dot(way, way), 1.0)) * way;
-      if (i != u32(air.things[6u + k].z)) {
-        least = min(least, dot(off, off));
-      }
-      from_ = to;
+    var path = 1e9;
+    if (which == 0u) {
+      path = thunder_straight(k, p);
+    } else if (which < 5u) {
+      path = thunder_back(k, (which - 1u) & 1u, which > 2u, p);
+    } else if (air.things[6u + k].y > 200.0) {
+      path = thunder_straight(k, vec2f(p.x, -p.y));
     }
-    ahead[k] = clamp(sqrt(least) - air.things[0].x * air.things[0].y * age, -200.0, 200.0);
+    ahead[k] = clamp(path - air.things[0].x * air.things[0].y * age, -200.0, 200.0);
   }
   return ahead;
 }
@@ -137,18 +180,67 @@ fn thunder_front(strength: f32) -> f32 {
 fn thunder_wide(cell: vec2f) -> vec4f {
   return air_smooth(airLight, (cell - 0.5 * THUNDER_TILE + 0.5) / THUNDER_TILE);
 }
+// How bright the echoes are against the straight front: off one mountain, off both, off the ground.
+const THUNDER_ECHO = 0.85;
+const THUNDER_SECOND = 0.55;
+const THUNDER_GROUND = 0.5;
+fn thunder_way(cell: vec2f, which: f32) -> vec4f {
+  let size = vec2f(textureDimensions(airAhead));
+  let high = size.y / THUNDER_WAYS;
+  let at = vec2f((cell.x + 0.5) / air.x.w * size.x, clamp((cell.y + 0.5) / air.y.w * high, 0.5, high - 0.5));
+  return textureSampleLevel(airAhead, airLinear, vec2f(at.x, at.y + which * high) / size, 0.0);
+}
 // The front of each strike: a sharp edge with a short fade behind it, where there is sound at all and as bright as that is
-// loud, so it weakens on its way. What follows it is left to the microphone: drawn, those many weak waves are noise.
-fn thunder_fronts(cell: vec2f, strength: f32, pixels: f32) -> f32 {
-  let ahead = textureSampleLevel(airAhead, airLinear, (cell + 0.5) / vec2f(air.x.w, air.y.w), 0.0);
-  let edge = max(1.5, 0.8 / pixels);
-  if (all((ahead > vec4f(edge)) | (ahead < vec4f(-THUNDER_FADE)))) {
+// loud, so it weakens on its way. What comes back off a mountain or the ground is a thinner and fainter front of its own.
+// What follows them is left to the microphone: drawn, those many weak waves are noise.
+fn thunder_fronts(cell: vec2f, p: vec2f, strength: f32, pixels: f32) -> f32 {
+  let loud = sqrt(max(strength, 0.0));
+  if (loud <= 0.003) {
     return 0.0;
   }
+  let ahead = thunder_way(cell, 0.0);
+  let edge = max(1.5, 0.8 / pixels);
+  let heard = smoothstep(0.003, 0.02, loud);
   let behind = max(-ahead, vec4f(0.0));
-  let fade = 0.74 * exp(-behind / (3.0 * edge)) + 0.26 * exp(-behind / 38.0) * (1.0 - smoothstep(vec4f(60.0), vec4f(THUNDER_FADE), behind));
-  let loud = sqrt(max(strength, 0.0));
-  return dot(fade, 1.0 - smoothstep(vec4f(-edge), vec4f(edge), ahead)) * smoothstep(0.003, 0.02, loud) * min(0.12 + 2.3 * loud, 0.8);
+  var line = 0.0;
+  if (!all((ahead > vec4f(edge)) | (ahead < vec4f(-THUNDER_FADE)))) {
+    let fade = 0.74 * exp(-behind / (3.0 * edge)) + 0.26 * exp(-behind / 38.0) * (1.0 - smoothstep(vec4f(60.0), vec4f(THUNDER_FADE), behind));
+    line = dot(fade, 1.0 - smoothstep(vec4f(-edge), vec4f(edge), ahead)) * min(0.12 + 2.3 * loud, 0.8);
+  }
+  // Several strikes at once: their echoes step back.
+  var running = 0.0;
+  for (var k = 0u; k < THUNDER_STRIKES; k++) {
+    running += f32(thunder_runs(air.things[2u + k].z) && air.things[2u + k].z > 0.0);
+  }
+  let thin = max(1.0, 0.6 / pixels);
+  var echo = vec4f(0.0);
+  for (var which = 1u; which < 6u; which++) {
+    let back = thunder_way(cell, f32(which));
+    if (all((back > vec4f(thin)) | (back < vec4f(-70.0)))) {
+      continue;
+    }
+    let late = max(-back, vec4f(0.0));
+    var one = (0.8 * exp(-late / (3.0 * thin)) + 0.2 * exp(-late / 24.0)) * (1.0 - smoothstep(vec4f(-thin), vec4f(thin), back)) *
+      // Close behind the straight front it is one with it.
+      smoothstep(vec4f(30.0), vec4f(110.0), back - ahead);
+    var gain = THUNDER_GROUND;
+    if (which < 5u) {
+      let mountain = (which - 1u) & 1u;
+      gain = select(THUNDER_ECHO, THUNDER_SECOND, which > 2u);
+      for (var k = 0u; k < THUNDER_STRIKES; k++) {
+        let summit = thunder_point(k, THUNDER_FACE * mountain);
+        let side = sign(thunder_point(k, THUNDER_FACE * mountain + THUNDER_FACE - 1u).x - summit.x);
+        // It runs back from the face, and a low mountain sends less.
+        one[k] *= smoothstep(-150.0, 0.0, side * (p.x - summit.x)) * smoothstep(100.0, 800.0, summit.y);
+      }
+    }
+    echo = max(echo, gain * one);
+  }
+  for (var k = 0u; k < THUNDER_STRIKES; k++) {
+    echo[k] *= 1.0 - smoothstep(13.0, 16.0, air.things[2u + k].z);
+  }
+  line += dot(echo, vec4f(1.0)) * min(0.1 + 2.3 * loud, 0.7) / (0.5 + 0.5 * max(running, 1.0));
+  return line * heard;
 }
 fn thunder_all() -> f32 {
   return air.things[2].w + air.things[3].w + air.things[4].w + air.things[5].w;
@@ -794,7 +886,7 @@ fn thunder_picture(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
       }
       if (!water) {
         // Beside the glare of the flash it hardly shows.
-        colour += THUNDER_FRONT * thunder_fronts(cell, wide.x, pixels) / (1.0 + 4.0 * thunder_all());
+        colour += THUNDER_FRONT * thunder_fronts(cell, p, wide.x, pixels) / (1.0 + 4.0 * thunder_all());
       }
     }
     // As a shade where the thunder still runs over what was moved away.

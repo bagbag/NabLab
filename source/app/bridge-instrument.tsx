@@ -292,7 +292,16 @@ export function BridgeInstrument({
         <strong>{headline}</strong>
         {why && <span>{why}</span>}
         <span>
-          Truck <output data-bridge-truck>{crossing.tonnes} t</output> · Most carried{' '}
+          Truck <output data-bridge-truck>{crossing.tonnes} t</output>
+          {crossing.sag !== undefined && (
+            <>
+              {' '}
+              · Sag <output data-bridge-sag>{crossing.sag} mm</output>
+            </>
+          )}
+        </span>
+        <span>
+          Most carried{' '}
           <output data-bridge-best>
             {crossing.best === undefined ? 'nothing yet' : `${crossing.best} t`}
           </output>

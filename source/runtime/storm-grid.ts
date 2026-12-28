@@ -1,6 +1,7 @@
 import type { BoltPiece } from '../model/bolt';
 import type { SceneSounding, ThunderRecipe } from '../model/scene-hearing';
 import { cloudFrom, cloudStrike, groundStrike, type Strike } from '../model/strike';
+import { echoPoints, type EchoPoint } from '../model/thunder-echo';
 import {
   thunderGround,
   thunderMetres,
@@ -35,6 +36,8 @@ export type RunningStrike = Readonly<{
   channel: readonly (readonly [x: number, y: number, x2: number, y2: number])[];
   /** The point of those that a second line starts with, 0 for none. */
   leap: number;
+  /** Where the mountains, as its thunder found them, send it back from (`model/thunder-echo.ts`). */
+  echo: readonly EchoPoint[];
 }>;
 export type StormPicture = Readonly<{
   since: number;
@@ -130,6 +133,7 @@ export function withStorm(grid: GridAdapter): GridAdapter {
           ? before
           : ({ kind: 'thunder', places } as const),
       slot = count++ % shownStrikes,
+      main = mainChannel(strike),
       flash = grid.since + leaderSeconds;
     sounds.set(bolts, of);
     strikes = [
@@ -140,7 +144,8 @@ export function withStorm(grid: GridAdapter): GridAdapter {
         sound: { at: flash, of, same: aim },
         light: inCloud(at) ? at : [strike.pieces[0].from[0], 1560],
         foot: inCloud(at) ? at : strike.pieces.findLast(({ way, inside }) => !way && !inside)!.to,
-        ...mainChannel(strike),
+        ...main,
+        echo: echoPoints(mountains, main.channel),
       },
     ];
     due.push(

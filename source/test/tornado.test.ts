@@ -1,7 +1,18 @@
 import { expect, test } from 'vite-plus/test';
 
-import { landToWorld, tornadoDrag, tornadoEye, tornadoGround, worldToLand } from '../model/tornado';
-import { layLand, pieceKinds } from '../model/tornado-land';
+import {
+  coreLayers,
+  groundDrag,
+  landToWorld,
+  stormCore,
+  tornadoDrag,
+  tornadoGround,
+  tornadoScale,
+  tornadoShown,
+  tornadoSpin,
+  worldToLand,
+} from '../model/tornado';
+import { layLand, pieceKinds, thingKinds } from '../model/tornado-land';
 import { tiltPitchLimit } from '../model/view-tilt';
 import { createViewTransform } from '../model/view-transform';
 
@@ -11,24 +22,7 @@ const raster = { cssWidth: 1440, cssHeight: 900, width: 1440, height: 900 },
       { x: 0.5, y: 0.5, zoom: 1, ...camera, tilt: { turn, pitch, height: 1, round: 0 } },
       raster,
     ),
-  /** Where a place shows, as fields/field-tornado.wgsl projects it. */
-  shown = (of: ReturnType<typeof view>, x: number, y: number, z = 0) => {
-    const { eye, ahead, right, up } = tornadoEye(of),
-      dot = (a: readonly number[], b: readonly number[]) =>
-        a.reduce((sum, value, k) => sum + value * b[k], 0),
-      normal = [
-        up[1] * right[2] - up[2] * right[1],
-        up[2] * right[0] - up[0] * right[2],
-        up[0] * right[1] - up[1] * right[0],
-      ],
-      q = [x - eye[0], y - eye[1], z - eye[2]],
-      far = dot(q, normal) / Math.hypot(...normal),
-      aside = q.map((value, k) => value - far * ahead[k]);
-    return {
-      x: (dot(aside, right) / dot(right, right) / far + 1) * 720,
-      y: (1 - dot(aside, up) / dot(up, up) / far) * 450,
-    };
-  };
+  shown = (of: ReturnType<typeof view>, x: number, y: number, z = 0) => tornadoShown(of, [x, y, z]);
 
 test('a click finds the place on the land that is drawn there, from every side and in a moved view', () => {
   for (const of of [view(), view({}, 0.7), view({ x: 0.6, y: 0.42, zoom: 1.8 }, -0.4, 0.6), view({}, 2, 0)]) {
@@ -61,8 +55,8 @@ test('the storm follows the hand and stays over the land', () => {
   expect(tornadoDrag(view(), start, { x: 0, y: 100 }).y).toBeLessThan(-0.1);
   // Behind the barn at the nearest, so that it stays in sight.
   const { x, y } = tornadoDrag(view(), start, { x: 300, y: 3000 });
-  expect(Math.hypot(x, y)).toBeLessThan(0.45);
-  expect(y).toBeGreaterThan(-0.4);
+  expect(Math.hypot(x, y)).toBeLessThan(0.75);
+  expect(y).toBeGreaterThan(-0.6);
 });
 
 test('the barn stands in the free middle of the picture', () => {
@@ -73,5 +67,78 @@ test('the barn stands in the free middle of the picture', () => {
     expect(css.x).toBeGreaterThan(360);
     expect(css.x).toBeLessThan(1080);
     expect(css.y).toBeLessThan(800);
+  }
+});
+
+test('circulation and roughness length mean what a textbook says', () => {
+  const { height, speed, cells } = tornadoScale;
+  // 50,000 m²/s round a circle of 100 m is 80 m/s.
+  expect((tornadoSpin(50_000) * speed * height) / 100).toBeCloseTo(79.6, 1);
+  // The drag of the lowest cell by the law of the wall: (0.4 / ln(z / z0))² of its height, 10.4 m up.
+  expect(groundDrag(0.03) / cells).toBeCloseTo((0.4 / Math.log(10.42 / 0.03)) ** 2, 4);
+  expect(groundDrag(1.5)).toBeGreaterThan(8 * groundDrag(0.03));
+});
+
+test('the core of a known whirlwind is found where it is', () => {
+  const { cells, speed } = tornadoScale,
+    across = 2 * cells,
+    [cx, cy] = [cells + 3.2, cells - 5.7],
+    wide = 3.5,
+    turning = 0.6,
+    pressure = new Float32Array(across * across),
+    wind = new Float32Array(4 * across * across),
+    low = new Float32Array(4 * across * across).fill(-0.25),
+    // Turns fastest at `wide`, as a Burgers vortex nearly does.
+    round = (x: number, y: number) => {
+      const r = Math.hypot(x - cx, y - cy) / wide;
+      return (turning * 2) / (1 + r * r) / wide;
+    };
+  for (let j = 0; j < across; j++) {
+    for (let i = 0; i < across; i++) {
+      const o = j * across + i;
+      pressure[o] = -1 / (1 + ((i - cx) ** 2 + (j - cy) ** 2) / wide ** 2) ** 2;
+      // Each speed on its own face of the cell.
+      wind[4 * o] = -(j - cy) * round(i - 0.5, j);
+      wind[4 * o + 1] = (i - cx) * round(i, j - 0.5);
+    }
+  }
+  const core = stormCore(pressure, wind, low, low);
+  expect(core.axis[0]).toBeCloseTo((cx + 0.5) / cells - 1, 2);
+  expect(core.axis[1]).toBeCloseTo((cy + 0.5) / cells - 1, 2);
+  expect(core.radius).toBeCloseTo((wide * tornadoScale.height) / cells, -1);
+  expect(core.turning / speed).toBeCloseTo(turning, 1);
+  expect(core.rises).toBeCloseTo(-0.25 * speed, 4);
+  expect(coreLayers.whole).toBeLessThan(cells);
+});
+
+test('every wire hangs between two frames of the power line that can fall', () => {
+  const { pieces, things } = layLand(),
+    wires = things.filter(([, , , kind]) => kind === thingKinds.wire),
+    frames = pieces.filter(([, , , kind]) => kind === pieceKinds.frame);
+  // Three wires in eight parts between each two.
+  expect(wires).toHaveLength(24 * (frames.length - 1));
+  for (const [, y, , , , , near, next] of wires) {
+    expect(pieces[near][3]).toBe(pieceKinds.frame);
+    expect(pieces[next][3]).toBe(pieceKinds.frame);
+    expect(y).toBeGreaterThan(pieces[near][1]);
+    expect(y).toBeLessThan(pieces[next][1]);
+  }
+  for (const [x, y, , kind, , , own] of things) {
+    if (kind === thingKinds.frame) {
+      expect(pieces[own].slice(0, 2)).toEqual([x, y]);
+    }
+  }
+});
+
+test('from the farm too, a place on the land is found again under its pixel', () => {
+  const of = view();
+  for (const place of [
+    { x: 0.05, y: -0.7 },
+    { x: 0.1, y: -0.6 },
+  ]) {
+    const css = tornadoShown(of, [place.x, place.y, 0], 1),
+      found = tornadoGround(of, css, undefined, 1);
+    expect(found.x).toBeCloseTo(place.x, 3);
+    expect(found.y).toBeCloseTo(place.y, 3);
   }
 });

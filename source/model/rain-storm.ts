@@ -141,7 +141,7 @@ export function stormVerdict(
 ): string {
   if (!hit) {
     const what = hail && kind !== 'rain' ? 'The hail passed by' : 'It was only rain';
-    return warned === undefined ? `${what}. Well read.` : `${what}: the market closed for nothing.`;
+    return warned === undefined ? `${what}. Well read.` : `${what}: the warning was for nothing.`;
   }
   const houses = hit === 1 ? '1 house' : `${hit} houses`;
   if (warned === undefined) {
@@ -166,49 +166,55 @@ export function boltAt(since: number): Readonly<{ seed: number; light: number }>
 
 /** What stands in the town, in the numbers that fields/storm-town.wgsl gives them. */
 export const houseKinds = ['cottage', 'gable', 'flats', 'church', 'barn', 'glasshouse', 'tree'] as const;
-/** Km north and east of the town's middle, width and height as large as if on the land; then its walls and its roof. */
+/** Km that a house's own unit of width and height is in the picture. */
+export const houseUnit = 0.6;
+/** Km north and east of the town's middle, width and height in its own unit; then its walls and its roof. */
 type House = readonly [
   kind: (typeof houseKinds)[number],
   north: number,
   east: number,
   wide: number,
   tall: number,
-  walls?: number,
-  roof?: number,
+  walls: number,
+  roof: number,
 ];
-const houses: readonly House[] = [
-  ['glasshouse', -5.6, 7, 3.6, 0.8],
-  ['cottage', -0.9, 7.2, 2.4, 1.2, 1, 0],
-  ['tree', 1.4, 7.6, 1.3, 1.7],
-  ['barn', 5.2, 6.6, 3.2, 1.5, 2, 1],
-  ['gable', -8.9, 3.9, 2, 1.5, 0, 1],
-  ['cottage', -3.2, 3.6, 2.7, 1.9, 3, 0],
-  ['tree', -6, 4.1, 1.2, 1.6],
-  ['gable', 2.4, 3.4, 1.9, 1.7, 1, 2],
-  ['tree', 4.3, 3.7, 1.4, 1.9],
-  ['cottage', 8, 3.1, 2.5, 1.2, 0, 2],
-  ['cottage', -7.2, 0.4, 2.3, 1.3, 4, 1],
-  ['flats', -1.8, -0.2, 2.2, 3.6, 1],
-  ['church', 1.9, -0.4, 1.8, 2.1, 1, 3],
-  ['gable', 5.2, 0, 2.2, 1.6, 2, 0],
-  ['tree', 7.6, 0.4, 1.3, 1.7],
-  ['cottage', 10, -0.4, 2.1, 1.2, 1, 1],
-  ['tree', -9.8, -1, 1.5, 2],
-  ['gable', -4.9, -3.3, 2.1, 1.8, 3, 2],
-  ['cottage', -1.2, -3.8, 2.6, 1.3, 0, 0],
-  ['flats', 4.6, -3.6, 2.6, 2.6, 4],
-  ['cottage', 8, -3.8, 2.2, 1.5, 2, 1],
-  ['tree', 2.1, -4, 1.2, 1.6],
-  ['cottage', -7.7, -6, 2, 1.2, 1, 0],
-  ['gable', -2.7, -7, 1.8, 1.4, 4, 1],
-  ['cottage', 2.3, -7.1, 2.3, 1.3, 3, 2],
-  ['tree', 5.4, -6.8, 1.4, 1.8],
-];
+/** Streets of houses: flats round the church in the middle, then gables and cottages, halls and a glasshouse at the edge. */
+const houses: readonly House[] = Array.from({ length: 8 }, (_, row) =>
+  Array.from({ length: 11 }, (_, k): House => {
+    const at = 11 * row + k,
+      chance = (n: number) => (0.5 + 0.618034 * (at + 1) * (2 * n + 1)) % 1,
+      north = 2 * (k - 5) + (row % 2 ? 0.5 : -0.5) + 0.3 * (chance(1) - 0.5),
+      east = 2.15 * (row - 3.5) + 0.3 * (chance(2) - 0.5),
+      out = Math.hypot(north / 11.5, east / 9),
+      place = [north, east] as const,
+      look = [Math.floor(5 * chance(3)), Math.floor(4 * chance(4))] as const;
+    if (row === 4 && k === 5) {
+      return ['church', ...place, 1.7, 2.3, 1, 2];
+    }
+    if (row === 7 && k === 3) {
+      return ['glasshouse', ...place, 3, 0.8, 0, 0];
+    }
+    if (chance(5) < 0.17) {
+      return ['tree', ...place, 1.4, 1.8, 0, 0];
+    }
+    if (out < 0.5 && chance(6) < 0.6) {
+      return ['flats', ...place, 2.2 + 0.6 * chance(7), 2.4 + 1.2 * chance(8), ...look];
+    }
+    if (out > 0.75 && chance(6) < 0.25) {
+      return ['barn', ...place, 2.9, 1.4, ...look];
+    }
+    return chance(9) < 0.45
+      ? ['gable', ...place, 2 + 0.3 * chance(7), 1.5 + 0.3 * chance(8), ...look]
+      : ['cottage', ...place, 2.2 + 0.5 * chance(7), 1.2 + 0.3 * chance(8), ...look];
+  }),
+)
+  .flat()
+  .filter(([, north, east]) => Math.hypot(north / 11.5, east / 9) < 0.95);
 /** Four numbers of place and four of look for each, the front ones first (fields/storm-house.wgsl). */
 export const townHouses: Float32Array<ArrayBuffer> = Float32Array.from(
   houses
     .toSorted(([, , a], [, , b]) => b - a)
-    .flatMap(([kind, north, east, wide, tall, walls = 0, roof = 0], k) =>
+    .flatMap(([kind, north, east, wide, tall, walls, roof], k) =>
       [
         [north, east, wide, tall],
         [houseKinds.indexOf(kind), (0.5 + 0.618 * k) % 1, walls, roof],

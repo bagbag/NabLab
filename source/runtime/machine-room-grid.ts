@@ -1,5 +1,6 @@
 import type { GridFieldObject } from '../model/field-document';
 import { gridLattice } from '../model/grid-field';
+import { propaneAt, type HeatPumpReading } from '../model/heat-pump';
 import {
   airNews,
   dewPoint,
@@ -15,8 +16,9 @@ import {
   type Machines,
   type RoomWeather,
 } from '../model/two-machines';
-import { machineRoomView, type MachineRoomReading } from '../model/two-machines-scene';
+import { machineRoomView, type LoopReading, type MachineRoomReading } from '../model/two-machines-scene';
 import type { GridAdapter } from './grid-webgpu';
+import { createLoops } from './machine-loop';
 import { createRoomAir, type RoomOnChip } from './room-air';
 import type { WebGpuContext } from './webgpu-context';
 
@@ -26,16 +28,16 @@ export type MachineRoomPicture = Readonly<{
   air: GPUBuffer;
   trails: GPUBuffer;
   summer: boolean;
-  /** Scene seconds, for what flickers. */
-  time: number;
   wanted: number;
-  /** °C of the floor's water in and back, of the propane pipes, and of the boards. */
+  /** °C of the floor's water in and back, and of the boards. */
   water: readonly [number, number];
-  pipes: readonly [number, number];
   boards: number;
-  /** How fast the fans in the garden and on the roof turn, and how far each has. */
+  /** °C of the middle of the screed. */
+  screed: number;
+  /** How fast the fans in the garden and on the roof turn. */
   fans: readonly [number, number];
-  turned: readonly [number, number];
+  /** Of each machine in turn what machine-cutaway.wgsl reads: its slots, then its loop; and its parcels. */
+  machines: readonly Readonly<{ slots: readonly number[]; tells: Float32Array; specks: Float32Array }>[];
   /** 0 while hours go by in a moment: then nobody could follow the air. */
   calm: number;
   reading: MachineRoomReading;
@@ -63,6 +65,38 @@ const weatherOf = ({
   moisture,
 });
 
+/** What the labels at the parts and the diagram tell of a machine that runs. */
+function loopReading(
+  room: Machines,
+  kind: MachineKind,
+  now: HeatPumpReading,
+  intake: number,
+  weather: RoomWeather,
+): LoopReading {
+  const { condenser, evaporator, heating } = now,
+    { supply, back } = floorWater(room, weather);
+  return {
+    heating,
+    pressure: [evaporator.pressure, condenser.pressure],
+    boils: [evaporator.boiling, condenser.boiling],
+    suction: {
+      celsius: propaneAt(evaporator.pressure, now.suction).temperature,
+      enthalpy: now.suction,
+    },
+    discharge: { celsius: now.discharge.temperature, enthalpy: now.discharge.enthalpy },
+    beforeValve: {
+      celsius: propaneAt(condenser.pressure, now.beforeValve).temperature,
+      enthalpy: now.beforeValve,
+    },
+    flash: Math.max(0, now.flash.vapour),
+    opening: room.machine[kind].valve,
+    flow: 1000 * machineRoom.size * now.compressorFlow,
+    turns: room.machine[kind].speed,
+    leaves: kind === 'floor' ? [back, supply] : [intake, now.leaving.indoor],
+    drips: 60 * room.flows.dries,
+  };
+}
+
 /**
  * A room and its two machines as a grid: machines, water and surfaces on the processor, the air on the graphics chip, which
  * tells them how warm it is a few frames late. The grid's nodes publish the mean temperature of the air at their height.
@@ -84,14 +118,20 @@ export async function createMachineRoomAdapter(
     ahead = 0,
     lived = 0,
     calm = 1,
-    turned: readonly [number, number] = [0, 0],
     fans: readonly [number, number] = [0, 0],
-    pipes: readonly [number, number] = [20, 20],
+    loops!: ReturnType<typeof createLoops>,
+    /** Of each machine how far fan, compressor and pump have turned, and metres that the water has gone. */
+    moved: Record<MachineKind, [fan: number, compressor: number, pump: number, water: number]>,
+    /** Water on the wall unit's coil, 0 to 1, how far its drops have run, and °C of the air it blows. */
+    wet = 0,
+    drips = 0,
+    blown = 0,
     /** Seconds since a machine was last switched, and what each gave last for a kWh of electricity. */
     ran = 0,
     cop: MachineRoomReading['cop'] = {},
+    told: MachineRoomReading['loops'] = {},
     /** The readings, a little behind. */
-    slow!: Record<'head' | 'feels' | 'feet' | 'moves' | 'electric', number>;
+    slow!: Record<'head' | 'feels' | 'feet' | 'moves' | 'electric' | 'outdoors' | 'moist' | 'brings', number>;
   const alive = () => {
       if (disposed) {
         throw Error(`Grid '${node.id}' is disposed`);
@@ -100,13 +140,16 @@ export async function createMachineRoomAdapter(
     weather = () => ({ ...weatherOf(current.grid.params), runs }),
     tells = () => {
       const news = air.news(),
-        { machine, electric } = room.flows;
+        { machine, electric, outdoors, moist, brings } = room.flows;
       return {
         head: news.head,
         feels: felt(room, news),
         feet: news.ankles,
         moves: Math.abs(machine),
         electric,
+        outdoors: Math.abs(outdoors),
+        moist: Math.abs(moist),
+        brings: Math.abs(brings),
       };
     },
     begin = () => {
@@ -126,10 +169,14 @@ export async function createMachineRoomAdapter(
       ahead = 0;
       lived = 0;
       calm = 1;
-      turned = [0, 0];
       fans = [0, 0];
-      pipes = [room.surface.sides, room.surface.sides];
+      loops = createLoops(room.machine);
+      moved = { floor: [0, 0, 0, 0], unit: [0, 0, 0, 0] };
+      wet = 0;
+      drips = 0;
+      blown = airNews(settled.air).intake;
       cop = {};
+      told = {};
       slow = tells();
     };
   begin();
@@ -167,18 +214,27 @@ export async function createMachineRoomAdapter(
       runs === kind ? Math.min(1, 0.3 + room.machine[kind].speed / 90) : 0,
     );
     fans = [fans[0] + by * (speeds[0] - fans[0]), fans[1] + by * (speeds[1] - fans[1])];
-    turned = [turned[0] + 11 * fans[0] * seconds, turned[1] + 11 * fans[1] * seconds];
-    if (runs === 'unit' && reading) {
-      const coil = reading.heating ? reading.condenser : reading.evaporator;
-      pipes = [coil.pipes.compressor.temperature, coil.pipes.valve.temperature];
-    } else {
-      const rests = room.surface.sides;
-      pipes = [pipes[0] + 0.1 * by * (rests - pipes[0]), pipes[1] + 0.1 * by * (rests - pipes[1])];
+    machineKinds.forEach((kind, k) => {
+      const turns = runs === kind ? room.machine[kind].speed : 0,
+        by = [11 * fans[k], turns / 5, 9 * fans[k], 0.35 * fans[k]];
+      moved[kind].forEach((value, n) => (moved[kind][n] = value + by[n] * seconds));
+    });
+    if (runs && reading) {
+      loops[runs].advance(reading, seconds);
+      told = { ...told, [runs]: loopReading(room, runs, reading, air.news().intake, weather()) };
+      if (runs === 'unit') {
+        blown += by * (reading.leaving.indoor - blown);
+      }
     }
+    // A few tenths of a gram a second wet the whole coil within some seconds; what stands on it dries slowly.
+    wet +=
+      (1 - Math.exp(-seconds / (room.flows.dries > 0.01 ? 4 : 30))) *
+      (Math.min(1, room.flows.dries / 0.15) - wet);
+    drips += (0.1 + Math.min(1, room.flows.dries / 0.3)) * Number(room.flows.dries > 0.01) * seconds;
     ran += seconds;
     // The readings still follow the machine before, and a compressor that stands leaves nothing to divide by.
     if (runs && ran > 4 * follows && slow.electric > 0.1) {
-      cop = { ...cop, [runs]: slow.moves / slow.electric };
+      cop = { ...cop, [runs]: slow.brings / slow.electric };
     }
     calm += (1 - Math.exp(-seconds / 0.25)) * (Number(ahead <= 0) - calm);
     air.show(seconds, {
@@ -216,13 +272,33 @@ export async function createMachineRoomAdapter(
       return {
         ...air.picture,
         summer: !now.heating,
-        time: since,
         wanted: now.wanted,
         water: [supply, back] as const,
-        pipes,
         boards: room.surface.floor,
+        screed: room.screed,
         fans,
-        turned,
+        machines: machineKinds.map((kind, k) => {
+          const [fan, compressor, pump, run] = moved[kind];
+          return {
+            // As machine-cutaway.wgsl names them.
+            slots: [
+              Math.min(1, fans[k] / 0.3),
+              fan,
+              compressor,
+              pump,
+              room.machine[kind].valve,
+              Number(now.heating),
+              run,
+              supply,
+              back,
+              wet,
+              drips,
+              fans[k],
+            ],
+            tells: loops[kind].tells,
+            specks: loops[kind].specks,
+          };
+        }),
         calm,
         reading: {
           runs,
@@ -235,12 +311,21 @@ export async function createMachineRoomAdapter(
           feet: slow.feet,
           moves: slow.moves,
           electric: slow.electric,
+          outdoors: slow.outdoors,
+          moist: slow.moist,
+          metal: runs ? slow.brings - slow.moves - (runs === 'unit' ? slow.moist : 0) : 0,
           cop,
+          loops: told,
+          outside: now.outside,
+          screed: room.screed,
+          back,
+          toFloor: room.flows.toFloor,
           floor: room.surface.floor,
           wall: room.surface.left,
           glass: room.surface.glass,
           water: supply,
           dew: dewPoint(now.moisture),
+          blown: runs === 'unit' ? blown : undefined,
         },
       };
     },

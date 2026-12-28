@@ -20,12 +20,12 @@ export type FieldPiston = Readonly<{
   height: number;
   longest: number;
   length: number;
-  /** Where the lamp and the tray of ice stand along the cylinder, how far the glass over the ice has frosted, and seconds. */
-  lamp: number;
-  ice: number;
+  /** Where the heater and the cooler stand along the cylinder, and how far the glass over the cooler has frosted. */
+  heater: number;
+  cooler: number;
   frost: number;
-  /** What the gauge shows. */
-  pressure: number;
+  /** What the gauge shows, and scene seconds. */
+  bar: number;
   time: number;
 }>;
 
@@ -167,10 +167,10 @@ export async function createFieldPiston(shared: WebGpuContext) {
           piston.length,
           pistonParts.piston,
           pistonParts.rod,
-          piston.lamp,
-          piston.ice,
+          piston.heater,
+          piston.cooler,
           piston.frost,
-          piston.pressure,
+          piston.bar,
           piston.time,
           scale * Math.hypot(piston.along.x, piston.along.y),
           piston.count,

@@ -67,13 +67,14 @@ function lattice(
     },
   };
 }
+const standing = (definition: Partial<GridDefinition>): GridFieldObject => ({
+  ...scalarObjectDefaults('tunnel'),
+  motion: { mode: 'still' },
+  kind: 'grid',
+  grid: { ...defaultGridDefinition('lbm'), ...definition },
+});
 async function adapter(definition: Partial<GridDefinition>) {
-  const node: GridFieldObject = {
-    ...scalarObjectDefaults('tunnel'),
-    motion: { mode: 'still' },
-    kind: 'grid',
-    grid: { ...defaultGridDefinition('lbm'), ...definition },
-  };
+  const node = standing(definition);
   context ??= await createWebGpuContext();
   const result = await createGridAdapter(context, node, 0);
   created.push(result);
@@ -353,7 +354,7 @@ test('at Re 10000 the eddy viscosity keeps the cylinder bounded where plain BGK 
 }, 180_000);
 
 test.each([
-  ['grid-lbm-wind-tunnel', [-0.3, 0.1], [0.3, 0.49]],
+  ['grid-lbm-wind-tunnel', [-0.3, 0.1], [0.3, 0.43]],
   ['grid-lbm-karman', [-0.3, 0.4], [0.06, 0.5]],
   ['grid-lbm-car', [-0.3, 0.1], [0.21, 0.76]],
   ['grid-lbm-spinning-ball', [-0.3, 0.1], [0.24, 0.5]],
@@ -617,17 +618,19 @@ function sceneObstacles(
           children = node.children.filter(({ enabled }) => enabled).map((child) => depth(child, frame));
         return (x, y) => combine(children.map((child) => child(x, y)));
       }
-      const { shape, aspect = 1 } = (node as { producer: { shape: ShapeKind; aspect?: number } }).producer,
+      const { offset = 0 } = node as { offset?: number },
+        { shape, aspect = 1 } = (node as { producer: { shape: ShapeKind; aspect?: number } }).producer,
         c = Math.cos(-frame.rotation),
         s = Math.sin(-frame.rotation);
       return (x, y) =>
+        offset +
         frame.size *
-        shapeDistance(
-          shape,
-          aspect,
-          (c * (x - frame.x) - s * (y - frame.y)) / frame.size,
-          (s * (x - frame.x) + c * (y - frame.y)) / frame.size,
-        );
+          shapeDistance(
+            shape,
+            aspect,
+            (c * (x - frame.x) - s * (y - frame.y)) / frame.size,
+            (s * (x - frame.x) + c * (y - frame.y)) / frame.size,
+          );
     },
     groups = groupIds.map((groupId) =>
       depth(
@@ -681,7 +684,7 @@ async function meanForces(
 
 test('the car close behind the van drags less than the van and less than far behind it', async () => {
   const behind = async (rear: number) => {
-    const middle = (0.18 + rear) / 2;
+    const middle = (0.2 + rear) / 2;
     const [van, car] = await meanForces(
       sceneObstacles('grid-lbm-car', ['front', 'rear'], { rear: { x: rear } }),
       [
@@ -700,24 +703,75 @@ test('the car close behind the van drags less than the van and less than far beh
   expect(close.car, reading).toBeLessThan(0.8 * far.car);
 }, 300_000);
 
-test('the lift of the wing grows with its tilt, then levels off at the stall while the drag jumps', async () => {
-  const at = async (degrees: number) =>
-    (
-      await meanForces(
-        sceneObstacles('grid-lbm-wind-tunnel', ['wing'], { wing: { rotation: (degrees * Math.PI) / 180 } }),
-        undefined,
-        8,
-        // The stalled wake is irregular: a mean over 5 s still moves by a fifth.
-        20,
-      )
-    )[0];
-  const [gentle, steep, stalled] = [await at(4), await at(12), await at(16)],
-    reading = JSON.stringify({ gentle, steep, stalled });
-  expect(gentle.lift, reading).toBeGreaterThan(0.2);
-  expect(steep.lift - gentle.lift, reading).toBeGreaterThan(0.6);
-  // At the slope up to 12 degrees the next four would add half of that again.
-  expect(stalled.lift - steep.lift, reading).toBeLessThan((steep.lift - gentle.lift) / 4);
-  expect(stalled.drag, reading).toBeGreaterThan(3 * gentle.drag);
+test('the wing on its balance lifts and drags as the same model did in its own program', async () => {
+  const { document } = createFieldScene('grid-lbm-wind-tunnel'),
+    { grid } = descendants(document.root).find(({ kind }) => kind === 'grid') as GridFieldObject,
+    at = async (tilt: number) =>
+      (
+        await meanForces(
+          { grid: { ...grid, params: { ...grid.params, tilt } }, solid: () => 0 },
+          undefined,
+          8,
+          8,
+        )
+      )[0];
+  const [best, steep] = [await at(8), await at(16)],
+    reading = JSON.stringify({ best, steep });
+  // Measured in docs/field-experiments.md, "The wing": 0.82 and 0.071 at 8 degrees, 1.26 and 0.206 at 16.
+  expect(Math.abs(best.lift - 0.82), reading).toBeLessThan(0.05);
+  expect(Math.abs(best.drag - 0.071), reading).toBeLessThan(0.01);
+  expect(Math.abs(steep.lift - 1.26), reading).toBeLessThan(0.08);
+  expect(Math.abs(steep.drag - 0.206), reading).toBeLessThan(0.03);
+}, 300_000);
+
+test('a quick pull of the wing from 8 to 24 degrees lifts it far above what it holds there, drops it below and settles', async () => {
+  const { document } = createFieldScene('grid-lbm-wind-tunnel'),
+    node = descendants(document.root).find(({ kind }) => kind === 'grid') as GridFieldObject,
+    tilted = (tilt: number): GridDefinition => ({ ...node.grid, params: { ...node.grid.params, tilt } }),
+    plate = await adapter(tilted(8)),
+    sum = createPlaneSum(context!.device.gpu);
+  owned.push({ destroy: () => sum.dispose() });
+  plate.advance(8, output(plate), 0);
+  // Where `adapter` stood it: at the scene's place it would need new storage.
+  plate.update(standing(tilted(24)));
+  // 16 degrees at 60 a second.
+  const turn = 16 / 60;
+  plate.advance(turn, output(plate), 0);
+  expect(plate.wing!.tilt).toBeCloseTo(24, 1);
+  const lifts: number[] = [],
+    each = 0.05;
+  for (let k = 0; k < 150; k++) {
+    plate.advance(each, output(plate), 0);
+    const [x, y] = await sum.read(plate.inspect().meanSquare, plate.nodes, 2, {
+      x0: 0,
+      y0: 0,
+      x1: plate.nodes[0],
+      y1: plate.nodes[1],
+    });
+    lifts.push(lbmCoefficients(node.grid, node.grid.reynoldsLength!, [x, y]).lift);
+  }
+  expect(plate.halted).toBe(false);
+  // Means over half a second, by the seconds from the end of the turn to the end of each.
+  const wide = Math.round(0.5 / each),
+    means = lifts.slice(wide - 1).map((_, k) => mean(lifts.slice(k, k + wide))),
+    after = (k: number) => (k + wide) * each,
+    peak = Math.max(...means),
+    low = Math.min(...means.slice(means.indexOf(peak))),
+    settled = mean(lifts.slice(Math.round(5.5 / each))),
+    reading = JSON.stringify({
+      peak,
+      peakAt: after(means.indexOf(peak)),
+      low,
+      lowAt: after(means.indexOf(low)),
+      settled,
+    });
+  // docs/field-experiments.md, "The wing": 2.33 after 0.8 s, 1.16 after some 3.3 s, then 1.35 to 1.41.
+  expect(Math.abs(peak - 2.33), reading).toBeLessThan(0.2);
+  expect(after(means.indexOf(peak)), reading).toBeLessThan(1.3);
+  expect(Math.abs(low - 1.16), reading).toBeLessThan(0.12);
+  expect(after(means.indexOf(low)), reading).toBeGreaterThan(2.5);
+  expect(after(means.indexOf(low)), reading).toBeLessThan(4.5);
+  expect(Math.abs(settled - 1.38), reading).toBeLessThan(0.1);
 }, 300_000);
 
 test('a spinning cylinder is pulled up with the published force, and fast spin stops its shedding', async () => {

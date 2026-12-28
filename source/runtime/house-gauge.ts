@@ -9,9 +9,16 @@ import {
 } from '../model/house-scene';
 import { relativeHumidity } from '../model/humidity';
 
+/** The air through an opening in m³/h, inwards and outwards at once, and the height in metres each goes by. */
+export type HouseFlow = Readonly<
+  Record<'inward' | 'outward', Readonly<{ flow: number; at: number }>> & { id: string }
+>;
+
 /** What is measured in a house: per room of `houseRooms`, and for the whole of it. */
 export type HouseReading = Readonly<{
   rooms: readonly Readonly<{ fresh: number; celsius: number; humidity: number }>[];
+  /** What passes each window and, last, the flue's flap, shut or not. */
+  flows: readonly HouseFlow[];
   /** Times an hour that the air coming in would fill the house. */
   changes: number;
   /** °C of the air that a ventilation unit draws, or would. */
@@ -61,12 +68,15 @@ export function createHouseGauge(nx: number, ny: number, size: number) {
   // to let air in and out at once; what sinks in the flue beside smoke that rises turns before it reaches a room.
   const windows = houseOpenings
     .filter(({ kind }) => kind === 'window')
-    .map(({ gap: [from, to, low, high] }) => ({
+    .map(({ id, gap: [from, to, low, high] }) => ({
+      id,
       inward: from === 0 ? 1 : -1,
       line: nodes([(from + to) / 2, (from + to) / 2 + 1 / cells, low, high]),
     }));
   const flue = nodes([...houseLayout.chimney.flue, 7, 7 + 1 / cells]);
-  let changes: number | undefined;
+  let changes: number | undefined, flows: readonly HouseFlow[] | undefined;
+  /** World units a second summed over a line of cells, as m³/h through the house's depth. */
+  const cubicMetres = (3600 * houseMetres * houseLayout.depth) / cells;
   return (planes: Float32Array): HouseReading => {
     const mean = (at: readonly number[], offset: number) =>
       at.reduce((sum, node) => sum + planes[offset + node], 0) / at.length;
@@ -83,7 +93,41 @@ export function createHouseGauge(nx: number, ny: number, size: number) {
     const now = (3600 * inflow * houseMetres) / cells / houseArea;
     // Gusts and swirls in a window come and go within a second or two.
     changes = changes === undefined ? now : changes + 0.25 * (now - changes);
+    const passing = windows.map(({ id, inward, line }) => {
+        const through = (way: number) => {
+          let flow = 0,
+            height = 0;
+          for (const node of line) {
+            const part = Math.max(0, way * planes[2 * node]);
+            flow += part;
+            height += part * (top - (Math.floor(node / nx) + 0.5) / cells);
+          }
+          return { flow: cubicMetres * flow, at: flow > 0 ? height / flow : undefined };
+        };
+        return { id, inward: through(inward), outward: through(-inward) };
+      }),
+      down = cubicMetres * flue.reduce((sum, node) => sum + planes[2 * node + 1], 0),
+      last = flows;
+    flows = [
+      ...passing,
+      // On balance: what turns round within the flue passes nothing.
+      {
+        id: 'chimney-flap',
+        inward: { flow: Math.max(0, down), at: houseLayout.chimney.top },
+        outward: { flow: Math.max(0, -down), at: houseLayout.chimney.top },
+      },
+    ].map(({ id, inward, outward }, k) => {
+      const even = (now: { flow: number; at: number | undefined }, before?: { flow: number; at: number }) => {
+        const [, , low, high] = houseOpenings.find((opening) => opening.id === id)!.gap,
+          at = now.at ?? before?.at ?? (low + high) / 2;
+        return before
+          ? { flow: before.flow + 0.25 * (now.flow - before.flow), at: before.at + 0.25 * (at - before.at) }
+          : { flow: now.flow, at };
+      };
+      return { id, inward: even(inward, last?.[k].inward), outward: even(outward, last?.[k].outward) };
+    });
     return {
+      flows,
       rooms: rooms.map((at) => {
         const celsius = mean(at, 2 * count);
         return {

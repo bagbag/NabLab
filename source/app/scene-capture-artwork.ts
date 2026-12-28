@@ -5,6 +5,8 @@ import { tiltedView } from '../model/view-tilt';
 import { createViewTransform } from '../model/view-transform';
 import { waterLens } from '../model/water-lens';
 import type { FieldCaptureView, FieldLensFocusObservation } from '../runtime/field-session';
+import { spatialWorldFrames } from '../runtime/spatial-state';
+import { windWing } from '../runtime/wind-bodies';
 import { emptyStageBackground, isEmptyStage, usesEmptyStageBackground } from './empty-scene';
 import { planFlybySkin } from './flyby-skin';
 import { turnTrails } from './lagrange-skin';
@@ -15,7 +17,8 @@ import { planSceneCallouts, scenePresentationObjects } from './scene-callout-pla
 import { paintScenePresentation } from './scene-presentation-overlay';
 import { planSourceMarkers } from './source-marker-plan';
 import { planWaterLens } from './water-lens-skin';
-import { paintWindArrows, windArrows, windTunnelGrid } from './wind-skin';
+import { paintWindMarks, roomMarks, skinMarks } from './wind-marks';
+import { paintWindArrows, projectWindBody, windArrows, windTunnelGrid } from './wind-skin';
 
 /** Compose the accepted pane in the same task that copied its field pixels. */
 export function paintCapturedPresentation(
@@ -83,6 +86,23 @@ export function paintCapturedPresentation(
     const reading = tunnel && submitted.wind?.find((body) => body.id === id);
     if (wind && reading) {
       paintWindArrows(context, windArrows(wind, reading, tunnel.grid.params.inflow));
+    }
+  }
+  const place = tunnel && !document.symmetry && spatialWorldFrames(document.root, state).get(tunnel.id);
+  if (tunnel && place) {
+    if (!on(layerOf(look, 'field'))) {
+      paintWindMarks(context, roomMarks(tunnel, place, view));
+    }
+    const forces = submitted.wind?.find(({ id }) => id === tunnel.id),
+      wing = forces && windWing(tunnel, place, forces.setting);
+    if (wing) {
+      if (submitted.wingSkin) {
+        paintWindMarks(context, skinMarks(tunnel, place, view, forces.setting, submitted.wingSkin));
+      }
+      paintWindArrows(
+        context,
+        windArrows(projectWindBody(wing, view, false), forces, tunnel.grid.params.inflow),
+      );
     }
   }
 }

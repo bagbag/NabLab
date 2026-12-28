@@ -206,6 +206,16 @@ function wallReach(
   if (!parts.length || !parts.every((part) => part !== undefined)) {
     return undefined;
   }
+  if (instruction.method === 'intersection') {
+    // It is as deep as its shallowest part at most, so the box of any part holds: the smallest one.
+    const least = parts.reduce((a, b) =>
+      (b.x1 - b.x0) * (b.y1 - b.y0) < (a.x1 - a.x0) * (a.y1 - a.y0) ? b : a,
+    );
+    return {
+      ...least,
+      over: least.over + descriptor.offset + 0.5 * (descriptor.blendWidth ?? 0) * (parts.length - 1),
+    };
+  }
   return {
     x0: Math.min(...parts.map(({ x0 }) => x0)),
     y0: Math.min(...parts.map(({ y0 }) => y0)),

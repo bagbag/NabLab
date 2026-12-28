@@ -3,7 +3,7 @@ import type { FieldObjectDefinition } from './field-document';
 import type { FieldSelection } from './field-output';
 import type { GridDefinition, GridInput } from './grid-field';
 import { microphoneAt } from './microphone';
-import { box, circle, group, shape } from './poisson-scenes';
+import { box, circle, group } from './poisson-scenes';
 import type { ScenePlay } from './scene-play';
 import type { ObjectAppearance } from './scene-presentation';
 
@@ -13,8 +13,10 @@ export const growthSceneCatalogue = [
     fixed: ['storm-ground'],
     name: 'Lightning strike',
     group: 'Growth',
-    description: 'A bolt feels its way down from a storm cloud and strikes whatever reaches up to it.',
-    tryThis: 'Click Strike, then move the rod or a tree and strike again.',
+    description:
+      'A bolt feels its way down from a storm cloud over a plain and strikes whatever reaches up to it.',
+    tryThis:
+      'Click Strike. Then drag the low part of the cloud over the village and count how many of ten bolts take the church, not the mast.',
     play: {
       events: [{ buttons: [{ label: 'Strike', event: 'strike' }] }],
       sliders: [
@@ -70,6 +72,7 @@ export type GrowthSceneId = (typeof growthSceneCatalogue)[number]['id'];
 
 type GrowthMedium = Readonly<{ source: FieldObjectDefinition; input: GridInput }>;
 type GrowthScene = Readonly<{
+  appearance: 'growth-scene' | 'storm-plain';
   grid: Partial<GridDefinition> & Pick<GridDefinition, 'extent' | 'params'>;
   inputs: Readonly<Record<'conductor' | 'ground', GrowthMedium>>;
   others?: readonly FieldObjectDefinition[];
@@ -101,21 +104,28 @@ const thing = (
 /** The ground of Lightning strike, and the lowest place of its microphone, on the grass before what stands there. */
 export const stormGround = 0.93,
   stormFloor = stormGround + 0.015;
-const stormHouse = 0.1;
-/** Where it starts: before the door. */
-export const stormMicrophone = { x: stormHouse, y: stormFloor } as const;
+/** Metres that a world unit of it stands for: its cloud hangs low, at 370 m. */
+export const stormMetres = 500;
+/** Where it starts: out in the fields, so that one waits for the thunder. */
+export const stormMicrophone = { x: 1.15, y: stormFloor } as const;
+/** Half the heights of the lowest parts of what stands there, from which fields/field-lightning.wgsl draws them. */
+export const stormFeet = { mast: 0.12, church: 0.011, tree: 0.014 } as const;
 
 function lightning(): GrowthScene {
   const floor = stormGround;
-  const house = { x: stormHouse, half: 0.075, wall: 0.045 };
-  const tree = 0.98;
-  // It covers the sky, as charge would crowd at an end, and hangs lowest in the middle, where bolts start.
-  const cloud = Array.from({ length: 17 }, (_, k) => {
-    const x = 0.5 + 0.16 * (k - 8);
+  // A mast of 120 m, a church of 75 m and a tree of 32 m.
+  const nave = 0.222;
+  const tower = nave - 0.052;
+  const mast = 0.62;
+  const tree = 1.03;
+  // It covers the sky wherever it is dragged, as charge would crowd at an end, and hangs lowest in the middle, where bolts start.
+  const cloud = Array.from({ length: 27 }, (_, k) => {
+    const x = 0.5 + 0.16 * (k - 13);
     const belly = Math.exp(-(((x - 0.5) / 0.14) ** 2));
-    return [x, 0.035 - 0.035 * Math.abs(x - 0.5) + 0.085 * belly, 0.095 - 0.02 * belly] as const;
+    return [x, 0.035 - 0.035 * Math.abs(x - 0.5) + 0.14 * belly, 0.095 - 0.02 * belly] as const;
   });
   return {
+    appearance: 'storm-plain',
     grid: {
       size: 288,
       extent: { width: 2.2, height: 1 },
@@ -123,11 +133,19 @@ function lightning(): GrowthScene {
     },
     inputs: {
       conductor: bound(
-        thing(
-          'storm-cloud',
-          'Storm cloud',
-          'storm-cloud',
-          cloud.map(([x, y, radius], k) => circle(`cloud-${k + 1}`, `Cloud ${k + 1}`, x, y, radius)),
+        // In a union of its own, as a drag takes only such a body whole.
+        group(
+          'storm-sky',
+          'Sky',
+          [
+            thing(
+              'storm-cloud',
+              'Storm cloud',
+              'storm-cloud',
+              cloud.map(([x, y, radius], k) => circle(`cloud-${k + 1}`, `Cloud ${k + 1}`, x, y, radius)),
+            ),
+          ],
+          'union',
         ),
       ),
       ground: bound(
@@ -137,23 +155,20 @@ function lightning(): GrowthScene {
           [
             box('storm-ground', 'Ground', 0.5, floor + 0.05, 0.05, 2),
             {
-              ...box('storm-rod', 'Lightning rod', 0.5, floor - 0.11, 0.115, 0.005),
-              appearance: 'lightning-rod' as const,
+              ...box('storm-mast', 'Radio mast', mast, floor - stormFeet.mast, stormFeet.mast, 0.004),
+              appearance: 'radio-mast' as const,
             },
-            thing('storm-house', 'House', 'house', [
-              box('house-walls', 'Walls', house.x, floor - house.wall, house.wall, house.half),
-              shape(
-                'house-roof',
-                'Roof',
-                { x: house.x, y: floor - 2 * house.wall, size: 0.055, rotation: Math.PI / 4 },
-                { kind: 'shape', shape: 'box', aspect: 1 },
-              ),
+            thing('storm-church', 'Church', 'church', [
+              box('church-walls', 'Walls', nave, floor - stormFeet.church, stormFeet.church, 0.044),
+              box('church-roof', 'Roof', nave, floor - 0.032, 0.012, 0.038),
+              box('church-tower', 'Tower', tower, floor - 0.04, 0.04, 0.009),
+              box('church-spire', 'Spire', tower, floor - 0.112, 0.038, 0.004),
             ]),
             thing('storm-tree', 'Tree', 'tree', [
-              box('tree-trunk', 'Trunk', tree, floor - 0.04, 0.045, 0.009),
-              circle('tree-crown-a', 'Crown', tree - 0.028, floor - 0.1, 0.034),
-              circle('tree-crown-b', 'Crown', tree + 0.03, floor - 0.098, 0.032),
-              circle('tree-crown-c', 'Crown', tree, floor - 0.135, 0.036),
+              box('tree-trunk', 'Trunk', tree, floor - stormFeet.tree, stormFeet.tree, 0.003),
+              circle('tree-crown-a', 'Crown', tree - 0.008, floor - 0.036, 0.017),
+              circle('tree-crown-b', 'Crown', tree + 0.008, floor - 0.038, 0.017),
+              circle('tree-crown-c', 'Crown', tree, floor - 0.047, 0.017),
             ]),
           ],
           'union',
@@ -162,13 +177,18 @@ function lightning(): GrowthScene {
     },
     others: [microphoneAt(stormMicrophone.x, stormMicrophone.y)],
     output: { output: 'value' },
-    look: growthLook('storm', { line: 0, field: 0.9, threshold: 0.35, spread: 26, tint: '#b8b4ff' }),
-    camera: { x: 0.5, y: 0.52, zoom: 0.98 },
+    // The picture is the shader's own; switched on, the Field takes its place in the storm's colours.
+    look: {
+      ...growthLook('storm', { line: 0, field: 0.5, threshold: 0.75, spread: 26, tint: '#b8b4ff' }),
+      layers: [],
+    },
+    camera: { x: 0.5, y: 0.545, zoom: 1.2 },
   };
 }
 
 function crystal(): GrowthScene {
   return {
+    appearance: 'growth-scene',
     grid: {
       size: 288,
       extent: { width: 2, height: 1 },

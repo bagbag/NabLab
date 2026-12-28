@@ -1,0 +1,43 @@
+.main-explorer .motor-reach {
+  position: absolute;
+  z-index: 2;
+  border-radius: 50%;
+  cursor: grab;
+  touch-action: none;
+}
+
+.main-explorer .motor-reach:active {
+  cursor: grabbing;
+}
+
+.main-explorer .motor-power {
+  position: absolute;
+  z-index: 4;
+  top: var(--clear-top);
+  right: calc(var(--cover-right) + 0.5rem);
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 0.15rem 0.9rem;
+  align-items: baseline;
+  padding: 0.55rem 0.85rem;
+  border: 1px solid rgb(214 229 238 / 16%);
+  border-radius: 0.9rem;
+  background: rgb(21 34 44 / 88%);
+  color: #b3c4cd;
+  font-size: 0.85rem;
+  pointer-events: none;
+}
+
+.main-explorer .motor-power output {
+  min-width: 4rem;
+  color: #fff;
+  font-size: 1.1rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.main-explorer .motor-power small {
+  grid-column: 1 / -1;
+  text-align: right;
+}

@@ -59,11 +59,14 @@ function plate(nx: number, ny: number, crack: Crack) {
       const now = load(from),
         pull = (1.01 * tears.tip) / nextTurn(now).load,
         next = runCrack(from, { open: pull * now.open, slide: pull * now.slide }, this.depth);
+      this.cut(next);
+      return next;
+    },
+    cut(next: Crack) {
       cutCells(rest.cells, nx, next.path);
       if (!next.through) {
         settle();
       }
-      return next;
     },
   };
 }
@@ -95,6 +98,24 @@ test('the load at the tip follows the handbook while a crack runs straight throu
     crack = lab.run(crack);
   }
   expect(crack.path.every(({ y }) => Math.abs(y - ny / 2) < 1)).toBe(true);
+});
+
+test('under a pull that does not give way a crack runs through, faster and faster', () => {
+  const [nx, ny] = [64, 128];
+  let crack = slit(0, ny / 2, 0, 16);
+  const lab = plate(nx, ny, crack),
+    pull = (1.1 * tears.tip) / nextTurn(lab.load(crack)).load,
+    loads: number[] = [];
+  while (!crack.through && loads.length < 20) {
+    const { open, slide } = lab.load(crack),
+      load = { open: pull * open, slide: pull * slide };
+    loads.push(nextTurn(load).load / tears.tip);
+    crack = runCrack(crack, load, lab.depth);
+    lab.cut(crack);
+  }
+  expect(crack.through).toBe(true);
+  expect(loads.length).toBeGreaterThan(2);
+  expect(loads).toEqual(loads.toSorted((a, b) => a - b));
 });
 
 test('a slanted crack turns across the pull and runs on in one line', () => {

@@ -1,4 +1,5 @@
-// Clear plastic under load between two dark filters, or as it looks without them (runtime/field-plastic.ts). Places are
+// Clear plastic under load between two dark filters, or as it looks without them (runtime/field-plastic.ts), in its
+// workshop (field-plastic-room.wgsl) or alone. Places are
 // cells from the lower left corner. Colours are light, not what a screen is sent.
 struct View {
   across: vec2f, up: vec2f, origin: vec2f, raster: vec2f, // pixels: a cell right, a cell up, the lower left corner
@@ -6,6 +7,8 @@ struct View {
   single: f32,  // 1 for light of one colour
   filters: f32, // 1 between the filters
   pixel: f32,   // cells
+  // A piece that fell: its middle at rest and now, the cosine and sine of its turn, whether it did, and 1 in the workshop.
+  rest: vec2f, place: vec2f, turn: vec2f, fell: f32, room: f32,
 }
 @group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(1) var<storage, read> filled: array<u32>;
@@ -26,7 +29,7 @@ fn placed(at: vec2f) -> vec4f {
   let pixel = view.origin + at.x * view.across + at.y * view.up;
   return vec4f(pixel / view.raster * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0);
 }
-/** The bench: a filter that lets nothing through, or a lit table. */
+/** The ground where the shape is shown alone: a filter that lets nothing through, or a lit table. */
 fn bench(at: vec2f) -> vec3f {
   let away = (at - 0.5 * vec2f(SIZE)) / f32(SIZE.x);
   let lamp = exp(-3.0 * dot(away, away));
@@ -43,16 +46,26 @@ struct Sheet { @builtin(position) at: vec4f, @location(0) home: vec2f, }
 }
 @fragment fn sheet_fragment(in: Sheet) -> @location(0) vec4f { return vec4f(bench(in.home), 1.0); }
 
+/** How far a corner has moved. */
+fn moved_at(p: vec2u) -> vec2f {
+  let moved = shift[p.y * WIDE + p.x];
+  let pull = sums[HAND].zw;
+  // What is left of the bend from before it tore in two (`part_in_two` in plastic-grid.wgsl).
+  let bent = sums[HAND + 1u].y * shift[WIDE * (SIZE.y + 1u) + p.y * WIDE + p.x].xy;
+  return pull.x * moved.xy + pull.y * moved.zw + bent;
+}
 /** Every cell where its corners have gone to. */
 @vertex fn cell_vertex(@builtin(vertex_index) k: u32, @builtin(instance_index) i: u32) -> Sheet {
   let e = filled[i];
   let corner = array<vec2u, 6>(vec2u(0u), vec2u(1u, 0u), vec2u(0u, 1u), vec2u(0u, 1u), vec2u(1u, 0u), vec2u(1u))[k];
   let p = vec2u(e % SIZE.x, e / SIZE.x) + corner;
-  let moved = shift[p.y * WIDE + p.x];
-  let pull = sums[HAND].zw;
-  // What is left of the bend from before it tore in two (`part_in_two` in plastic-grid.wgsl).
-  let bent = sums[HAND + 1u].y * shift[WIDE * (SIZE.y + 1u) + p.y * WIDE + p.x].xy;
-  return Sheet(placed(vec2f(p) + pull.x * moved.xy + pull.y * moved.zw + bent), vec2f(p));
+  var at = vec2f(p) + moved_at(p);
+  // `part_in_two` marks the piece that came off with a 1.
+  if (view.fell > 0.0 && shift[p.y * WIDE + p.x].x > 0.5) {
+    let d = at - view.rest;
+    at = view.place + vec2f(view.turn.x * d.x - view.turn.y * d.y, view.turn.y * d.x + view.turn.x * d.y);
+  }
+  return Sheet(placed(at), vec2f(p));
 }
 fn depth_at(p: vec2i) -> vec2f {
   let c = vec2u(clamp(p, vec2i(0), vec2i(SIZE)));
@@ -95,6 +108,7 @@ fn stripes(delay: f32) -> vec3f {
   return mix(mix(white[i].rgb, white[i + 1u].rgb, min(k - f32(i), 1.0)), vec3f(0.5), blur);
 }
 
+/** The shape alone on its ground. */
 @fragment fn cell_fragment(in: Sheet) -> @location(0) vec4f {
   let depth = depth_of(in.home);
   let s = stress_of(in.home);

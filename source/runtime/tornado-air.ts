@@ -1,6 +1,6 @@
 import airWgsl from '../fields/tornado-air.wgsl?raw';
 import lookWgsl from '../fields/tornado-look.wgsl?raw';
-import { tornadoNumbers, tornadoScale, woodRadius } from '../model/tornado';
+import { coreLayers, stormCore, tornadoNumbers, tornadoScale, type StormCore } from '../model/tornado';
 import { landShader, layLand } from '../model/tornado-land';
 import type { WebGpuContext } from './webgpu-context';
 
@@ -99,15 +99,15 @@ export type StormStep = Readonly<{
   /** The updraft and the turning of the surroundings, as shares of `tornadoScale.speed`. */
   lift: number;
   spin: number;
+  /** How hard the ground holds the wind (`groundDrag`). */
+  drag: number;
   cold?: readonly [number, number];
-  rough?: readonly [number, number];
 }>;
-/** Set: how wide cold air comes down, how hard a wood holds the wind, and how strong gusts are. */
+/** Set: how wide cold air comes down, and how strong gusts are. */
 const heap = 0.7,
-  holds = 20,
   gusts = 0.1;
-/** Steps from the start of one of the two swirls to that of the other. */
-const half = 38;
+/** Steps from the start of one of the two swirls to that of the other: carried for longer, noise is drawn out into cloth. */
+const half = 18;
 /** How much each of the two swirls counts: nothing as it begins anew. */
 export const swirlShares = (step: number): readonly [number, number] => {
   const share = (at: number) => 1 - Math.abs((at % (2 * half)) / half - 1);
@@ -141,10 +141,16 @@ export type StormMeasure = Readonly<{
   drop: number;
   /** How high over the ground the cloud ends, in metres. */
   foot: number;
+  /** How many °C the coldest air at the ground is colder than that around it. */
+  chill: number;
 }>;
 
 /** The air of a storm on the chip, with what flies in it and what its picture reads. */
-export async function createTornadoAir(context: WebGpuContext, onMeasure: (measure: StormMeasure) => void) {
+export async function createTornadoAir(
+  context: WebGpuContext,
+  onMeasure: (measure: StormMeasure) => void,
+  onCore: (core: StormCore) => void,
+) {
   const { gpu } = context.device,
     { level, state, air, look } = await tornadoKernelsOf(context).kernels,
     owned: { destroy(): void }[] = [],
@@ -171,11 +177,14 @@ export async function createTornadoAir(context: WebGpuContext, onMeasure: (measu
     pressure = buffer(values, 'storage'),
     missing = buffer(values, 'storage'),
     around = buffer(4, 'storage'),
-    felt = buffer(4 * marks * marks, 'storage'),
-    reading = buffer(12, 'storage'),
-    staging = buffer(12, 'reading'),
+    felt = buffer(8 * marks * marks, 'storage'),
+    reading = buffer(16, 'storage'),
+    staging = buffer(16, 'reading'),
+    // Three layers of the wind and one of the pressure.
+    layer = across * across,
+    core = buffer(4 * 13 * layer, 'reading'),
     levels = buffer(2 * 256 * pressureLevels.length, 'uniform'),
-    hands = buffer(80, 'uniform'),
+    hands = buffer(64, 'uniform'),
     hour = buffer(32, 'uniform'),
     land = layLand().pieces,
     pieces = buffer(32 * land.length, 'storage'),
@@ -257,6 +266,7 @@ export async function createTornadoAir(context: WebGpuContext, onMeasure: (measu
     fills = 0,
     changes = 0,
     waits = false,
+    coreWaits = false,
     disposed = false;
   const run = (
     pass: GPUComputePassEncoder,
@@ -326,7 +336,7 @@ export async function createTornadoAir(context: WebGpuContext, onMeasure: (measu
         if (disposed) {
           return;
         }
-        const [speed, falls, foot] = new Uint32Array(staging.getMappedRange().slice(0));
+        const [speed, falls, foot, chill] = new Uint32Array(staging.getMappedRange().slice(0));
         staging.unmap();
         if (issued === fills) {
           const { speed: unit, height, cells } = tornadoScale;
@@ -334,6 +344,7 @@ export async function createTornadoAir(context: WebGpuContext, onMeasure: (measu
             wind: (speed / 1000) * unit,
             drop: ((falls / 1000) * unit ** 2 * 1.2) / 100,
             foot: (Math.min(foot, cells) / cells) * height,
+            chill: (chill / 1000) * tornadoScale.chill,
           });
         }
       },
@@ -390,8 +401,8 @@ export async function createTornadoAir(context: WebGpuContext, onMeasure: (measu
             time,
             ...fresh,
             ...relative(one.cold, 0, heap),
-            ...relative(one.rough, woodRadius, holds),
             ...one.place,
+            one.drag,
           ]),
         );
         gpu.queue.writeBuffer(hour, 0, new Float32Array([...one.place, ...one.moves, time]));
@@ -399,7 +410,7 @@ export async function createTornadoAir(context: WebGpuContext, onMeasure: (measu
           lastOne = k === steps.length - 1,
           measures = lastOne && !waits;
         if (measures) {
-          gpu.queue.writeBuffer(reading, 0, new Uint32Array([0, 0, 0xffff]));
+          gpu.queue.writeBuffer(reading, 0, new Uint32Array([0, 0, 0xffff, 0]));
         }
         const pass = encoder.beginComputePass({
           timestampWrites: context.profiling.timestampWrites(encoder, 'grid.steps'),
@@ -413,13 +424,43 @@ export async function createTornadoAir(context: WebGpuContext, onMeasure: (measu
         }
         pass.end();
         if (measures) {
-          encoder.copyBufferToBuffer(reading, 0, staging, 0, 12);
+          encoder.copyBufferToBuffer(reading, 0, staging, 0, 16);
         }
         context.submit(encoder);
         if (measures) {
           read();
         }
       });
+    },
+    /** Reads where the axis stands and how the air goes round it, unless the last answer is still on its way. */
+    readCore() {
+      if (coreWaits) {
+        return;
+      }
+      coreWaits = true;
+      const issued = fills,
+        encoder = gpu.createCommandEncoder(),
+        { low, whole } = coreLayers;
+      [low, low + 1, whole].forEach((k, n) =>
+        encoder.copyBufferToBuffer(states[now], 16 * layer * k, core, 16 * layer * n, 16 * layer),
+      );
+      encoder.copyBufferToBuffer(pressure, 4 * layer * whole, core, 48 * layer, 4 * layer);
+      context.submit(encoder);
+      core.mapAsync(0x01).then(
+        () => {
+          coreWaits = false;
+          if (disposed) {
+            return;
+          }
+          const all = new Float32Array(core.getMappedRange()),
+            part = (n: number, size = 4) => all.subarray(4 * layer * n, 4 * layer * n + size * layer);
+          if (issued === fills) {
+            onCore(stormCore(part(3, 1), part(2), part(0), part(1)));
+          }
+          core.unmap();
+        },
+        () => (coreWaits = false),
+      );
     },
     dispose() {
       disposed = true;

@@ -29,9 +29,15 @@ import { createBridgeAdapter, type BridgePicture } from './bridge-grid';
 import { buildingKernelsOf, createBuildingAdapter, type BuildingPicture } from './building-grid';
 import { createChainReaction, type ChainReaction, type ChainSettings } from './chain-reaction';
 import { cityKernelsOf, createCityAdapter, type CityPicture } from './city-grid';
+import {
+  cloudChamberKernelsOf,
+  createCloudChamberAdapter,
+  type CloudChamberPicture,
+} from './cloud-chamber-grid';
 import { poolKernelsOf } from './coil-pool';
 import { emitterWaveforms, wrapWaveTime } from './complex-plan';
 import { gasKernelsOf } from './compressor-gas';
+import { createDropAdapter, dropKernelsOf, type DropPicture } from './drop-grid';
 import { createFaultAdapter, faultKernelsOf, type FaultPicture } from './fault-grid';
 import type { FieldAtoms } from './field-atoms';
 import { pruneWgsl } from './field-wgsl';
@@ -78,12 +84,19 @@ import { createHeatPumpAdapter, type HeatPumpPicture } from './heat-pump-grid';
 import { tankKernelsOf } from './heat-tank';
 import { createMachineRoomAdapter, type MachineRoomPicture } from './machine-room-grid';
 import { magnetTableBytes } from './magnet-table';
+import { createMotorAdapter, loadMotorFields, motorFieldsLoaded, type MotorPicture } from './motor-grid';
 import { createPipelineCache, programCacheLimit, type PipelineCache } from './pipeline-cache';
 import { createPlasticAdapter, plasticKernelsOf, type PlasticPicture } from './plastic-grid';
 import { withRadar, type RadarReading } from './radar-grid';
 import { createRainAdapter, rainKernelsOf, type RainPicture, type Shower } from './rain-grid';
+import { reactorKernelsOf } from './reactor-core';
+import { createReactorAdapter, type ReactorPicture } from './reactor-grid';
 import { roomKernelsOf } from './room-air';
 import { createSandAdapter, sandKernelsOf, type SandPicture } from './sand-grid';
+import { createShipAdapter, shipKernelsOf, type ShipPicture } from './ship-grid';
+import { createSolarWindAdapter, solarWindKernelsOf, type SolarWindPicture } from './solar-wind-grid';
+import { createSteamAdapter, steamKernelsOf, type SteamPicture } from './steam-grid';
+import { createStirlingAdapter, type StirlingPicture } from './stirling-grid';
 import { withStorm, type StormPicture } from './storm-grid';
 import { createStringsAdapter, type StringsPicture } from './strings-grid';
 import { tornadoKernelsOf } from './tornado-air';
@@ -130,6 +143,13 @@ export type GridSolverRecord = Readonly<{
     write(before: CrankState, after: CrankState, slices: number): readonly number[];
     /** Sets it off on a turn and back. */
     turn(state: CrankState): CrankState;
+  }>;
+  /** A wing that a motor turns to the tilt the settings ask, a step an advance; `write` as a crank's. */
+  wing?: Readonly<{
+    start(definition: GridDefinition): WingState;
+    follow(state: WingState, definition: GridDefinition, seconds: number): WingState;
+    at: number;
+    write(before: WingState, after: WingState, slices: number): readonly number[];
   }>;
   /**
    * A piston the hand moves against its atoms, a step an advance; `write` as a crank's. The four words eight before the end
@@ -309,11 +329,15 @@ export type CrankState = Readonly<{
   drops: number;
 }>;
 
+/** The tilt a wing has turned to, in degrees. */
+export type WingState = Readonly<{ tilt: number }>;
+
 /**
  * Every row but those with an adapter of their own (runtime/city-grid.ts, bridge-grid.ts, heat-pump-grid.ts,
- * towers-grid.ts, sand-grid.ts,
- * glass-grid.ts, wine-grid.ts, plastic-grid.ts, building-grid.ts, rain-grid.ts, tree-grid.ts, fault-grid.ts,
- * strings-grid.ts, machine-room-grid.ts, tornado-grid.ts, avalanche-grid.ts).
+ * towers-grid.ts, sand-grid.ts, cloud-chamber-grid.ts, ship-grid.ts,
+ * glass-grid.ts, wine-grid.ts, drop-grid.ts, plastic-grid.ts, building-grid.ts, rain-grid.ts, tree-grid.ts, fault-grid.ts,
+ * strings-grid.ts, machine-room-grid.ts, tornado-grid.ts, avalanche-grid.ts, reactor-grid.ts, motor-grid.ts, stirling-grid.ts, solar-wind-grid.ts,
+ * steam-grid.ts).
  */
 type NodeSolver = Exclude<
   GridSolver,
@@ -322,17 +346,25 @@ type NodeSolver = Exclude<
   | 'heat-pump'
   | 'towers'
   | 'sand'
+  | 'cloud-chamber'
   | 'glass'
   | 'wine'
+  | 'drop'
+  | 'ship'
   | 'plastic'
   | 'building'
   | 'rain'
   | 'tree'
   | 'fault'
+  | 'steam'
   | 'strings'
   | 'machine-room'
   | 'tornado'
   | 'avalanche'
+  | 'reactor'
+  | 'motor'
+  | 'stirling'
+  | 'magnet-gas'
 >;
 function solverOf(solver: NodeSolver): GridSolverRecord {
   switch (solver) {
@@ -509,6 +541,8 @@ export type GridAdapter = {
   readonly halted: boolean;
   /** Where the crank stands, for a solver that turns one. */
   readonly crank: CrankState | undefined;
+  /** Where the wing stands, for a solver that can hold one. */
+  readonly wing?: WingState | undefined;
   /** Where the piston stands and what the atoms do, for a solver that has one. */
   readonly piston?: PistonState | undefined;
   /** Scene seconds since its Restart. */
@@ -543,14 +577,24 @@ export type GridAdapter = {
   readonly glass?: GlassPicture;
   /** What draws a wine glass, and how it fares. */
   readonly wine?: WinePicture;
+  /** What draws a glass drop, and how it fares. */
+  readonly drop?: DropPicture;
   /** What draws a shape of clear plastic, and how hard it is pulled. */
   readonly plastic?: PlasticPicture;
+  /** What draws an electric machine, and what it takes and gives. */
+  readonly motor?: MotorPicture;
+  /** What draws a Stirling engine, and what it takes and gives. */
+  readonly stirling?: StirlingPicture;
   /** What draws a house that falls in three dimensions, and how much of it stands. */
   readonly building?: BuildingPicture;
   /** What draws two plates along a fault, and their years and quakes. */
   readonly fault?: FaultPicture;
+  /** What draws a locomotive, and what its instruments say. */
+  readonly steam?: SteamPicture;
   /** What draws a room with two machines, and its readings. */
   readonly machineRoom?: MachineRoomPicture;
+  /** What draws the Earth in the solar wind, and its northern lights. */
+  readonly solarWind?: SolarWindPicture;
   /** What draws a cooling circuit, and its readings. */
   readonly heatPump?: HeatPumpPicture;
   /** What draws the shaken towers, and how they fare. */
@@ -562,8 +606,14 @@ export type GridAdapter = {
   readonly tornado?: TornadoPicture;
   /** What draws a mountainside under snow, and what became of it. */
   readonly avalanche?: AvalanchePicture;
+  /** What draws a reactor's core, its rods and its gauge. */
+  readonly reactor?: ReactorPicture;
   /** What draws sand, and where its load goes. */
   readonly sand?: SandPicture;
+  /** What draws a cloud chamber, and what stands in it. */
+  readonly cloudChamber?: CloudChamberPicture;
+  /** What draws a ship on the sea, and how it fares. */
+  readonly ship?: ShipPicture;
   /** What draws a land under rain, and the map its radar makes. */
   readonly rain?: RainPicture;
   readonly harbour?: HarbourPicture;
@@ -920,17 +970,25 @@ export function checkGridLimits(
     kind === 'heat-pump' ||
     kind === 'towers' ||
     kind === 'sand' ||
+    kind === 'cloud-chamber' ||
+    kind === 'ship' ||
     kind === 'glass' ||
     kind === 'wine' ||
+    kind === 'drop' ||
     kind === 'plastic' ||
+    kind === 'motor' ||
+    kind === 'stirling' ||
     kind === 'building' ||
     kind === 'rain' ||
     kind === 'tree' ||
     kind === 'fault' ||
+    kind === 'steam' ||
     kind === 'strings' ||
     kind === 'machine-room' ||
     kind === 'tornado' ||
-    kind === 'avalanche'
+    kind === 'avalanche' ||
+    kind === 'reactor' ||
+    kind === 'magnet-gas'
   ) {
     return;
   }
@@ -1314,44 +1372,59 @@ function solverSetsOf(context: WebGpuContext) {
   }
   return sets;
 }
+/** These work on the processor alone: nothing to compile. */
+const compilesNothing = (solver: GridSolver): solver is 'bridge' | 'towers' | 'strings' | 'stirling' =>
+  solver === 'bridge' || solver === 'towers' || solver === 'strings' || solver === 'stirling';
 /** Whether a grid of this solver can be created without waiting on a compile. */
 export function gridSolverReady(context: WebGpuContext, solver: GridSolver): boolean {
   return (
-    solver === 'bridge' ||
-    solver === 'towers' ||
-    solver === 'strings' ||
+    compilesNothing(solver) ||
     (solver === 'city'
       ? cityKernelsOf(context).ready
       : solver === 'heat-pump'
         ? gasKernelsOf(context).ready && poolKernelsOf(context).ready && tankKernelsOf(context).ready
         : solver === 'sand'
           ? sandKernelsOf(context).ready
-          : solver === 'glass'
-            ? glassKernelsOf(context).ready
-            : solver === 'tornado'
-              ? tornadoKernelsOf(context).ready
-              : solver === 'avalanche'
-                ? avalancheKernelsOf(context).ready
-                : solver === 'tree'
-                  ? treeKernelsOf(context).ready
-                  : solver === 'fault'
-                    ? faultKernelsOf(context).ready
-                    : solver === 'machine-room'
-                      ? roomKernelsOf(context).ready
-                      : solver === 'wine'
-                        ? wineKernelsOf(context).ready
-                        : solver === 'plastic'
-                          ? plasticKernelsOf(context).ready
-                          : solver === 'building'
-                            ? buildingKernelsOf(context).ready
-                            : solver === 'rain'
-                              ? rainKernelsOf(context).ready
-                              : solverSetsOf(context).ready(solver))
+          : solver === 'cloud-chamber'
+            ? cloudChamberKernelsOf(context).ready
+            : solver === 'ship'
+              ? shipKernelsOf(context).ready
+              : solver === 'glass'
+                ? glassKernelsOf(context).ready
+                : solver === 'reactor'
+                  ? reactorKernelsOf(context).ready
+                  : solver === 'tornado'
+                    ? tornadoKernelsOf(context).ready
+                    : solver === 'avalanche'
+                      ? avalancheKernelsOf(context).ready
+                      : solver === 'tree'
+                        ? treeKernelsOf(context).ready
+                        : solver === 'fault'
+                          ? faultKernelsOf(context).ready
+                          : solver === 'machine-room'
+                            ? roomKernelsOf(context).ready
+                            : solver === 'wine'
+                              ? wineKernelsOf(context).ready
+                              : solver === 'plastic'
+                                ? plasticKernelsOf(context).ready
+                                : solver === 'building'
+                                  ? buildingKernelsOf(context).ready
+                                  : solver === 'rain'
+                                    ? rainKernelsOf(context).ready
+                                    : solver === 'motor'
+                                      ? motorFieldsLoaded()
+                                      : solver === 'drop'
+                                        ? dropKernelsOf(context).ready
+                                        : solver === 'magnet-gas'
+                                          ? solarWindKernelsOf(context).ready
+                                          : solver === 'steam'
+                                            ? steamKernelsOf(context).ready
+                                            : solverSetsOf(context).ready(solver))
   );
 }
 /** Compiles a solver's pipelines ahead of the update that creates the first grid of it; rejects if the driver refuses one. */
 export async function compileGridSolver(context: WebGpuContext, solver: GridSolver): Promise<void> {
-  if (solver === 'bridge' || solver === 'towers' || solver === 'strings') {
+  if (compilesNothing(solver)) {
     return;
   }
   await (solver === 'city'
@@ -1364,27 +1437,41 @@ export async function compileGridSolver(context: WebGpuContext, solver: GridSolv
         ])
       : solver === 'sand'
         ? sandKernelsOf(context).kernels
-        : solver === 'glass'
-          ? glassKernelsOf(context).kernels
-          : solver === 'tornado'
-            ? tornadoKernelsOf(context).kernels
-            : solver === 'avalanche'
-              ? avalancheKernelsOf(context).kernels
-              : solver === 'tree'
-                ? treeKernelsOf(context).kernels
-                : solver === 'fault'
-                  ? faultKernelsOf(context).kernels
-                  : solver === 'machine-room'
-                    ? roomKernelsOf(context).kernels
-                    : solver === 'wine'
-                      ? wineKernelsOf(context).kernels
-                      : solver === 'plastic'
-                        ? plasticKernelsOf(context).kernels
-                        : solver === 'building'
-                          ? buildingKernelsOf(context).kernels
-                          : solver === 'rain'
-                            ? rainKernelsOf(context).kernels
-                            : solverSetsOf(context).get(solver));
+        : solver === 'cloud-chamber'
+          ? cloudChamberKernelsOf(context).kernels
+          : solver === 'ship'
+            ? shipKernelsOf(context).kernels
+            : solver === 'glass'
+              ? glassKernelsOf(context).kernels
+              : solver === 'reactor'
+                ? reactorKernelsOf(context).kernels
+                : solver === 'tornado'
+                  ? tornadoKernelsOf(context).kernels
+                  : solver === 'avalanche'
+                    ? avalancheKernelsOf(context).kernels
+                    : solver === 'tree'
+                      ? treeKernelsOf(context).kernels
+                      : solver === 'fault'
+                        ? faultKernelsOf(context).kernels
+                        : solver === 'machine-room'
+                          ? roomKernelsOf(context).kernels
+                          : solver === 'wine'
+                            ? wineKernelsOf(context).kernels
+                            : solver === 'plastic'
+                              ? plasticKernelsOf(context).kernels
+                              : solver === 'building'
+                                ? buildingKernelsOf(context).kernels
+                                : solver === 'rain'
+                                  ? rainKernelsOf(context).kernels
+                                  : solver === 'motor'
+                                    ? loadMotorFields()
+                                    : solver === 'drop'
+                                      ? dropKernelsOf(context).kernels
+                                      : solver === 'magnet-gas'
+                                        ? solarWindKernelsOf(context).kernels
+                                        : solver === 'steam'
+                                          ? steamKernelsOf(context).kernels
+                                          : solverSetsOf(context).get(solver));
 }
 
 /**
@@ -1406,6 +1493,9 @@ export async function createGridAdapter(
   if (node.grid.solver === 'bridge') {
     return createBridgeAdapter(context, node);
   }
+  if (node.grid.solver === 'drop') {
+    return createDropAdapter(context, node);
+  }
   if (node.grid.solver === 'glass') {
     return createGlassAdapter(context, node);
   }
@@ -1420,6 +1510,18 @@ export async function createGridAdapter(
   }
   if (node.grid.solver === 'machine-room') {
     return createMachineRoomAdapter(context, node);
+  }
+  if (node.grid.solver === 'motor') {
+    return createMotorAdapter(context, node, await loadMotorFields());
+  }
+  if (node.grid.solver === 'stirling') {
+    return createStirlingAdapter(context, node);
+  }
+  if (node.grid.solver === 'magnet-gas') {
+    return createSolarWindAdapter(context, node);
+  }
+  if (node.grid.solver === 'steam') {
+    return createSteamAdapter(context, node);
   }
   if (node.grid.solver === 'building') {
     return createBuildingAdapter(context, node);
@@ -1442,11 +1544,20 @@ export async function createGridAdapter(
   if (node.grid.solver === 'avalanche') {
     return createAvalancheAdapter(context, node);
   }
+  if (node.grid.solver === 'reactor') {
+    return createReactorAdapter(context, node);
+  }
   if (node.grid.solver === 'rain') {
     return createRainAdapter(context, node);
   }
   if (node.grid.solver === 'sand') {
     return createSandAdapter(context, node, onHalt);
+  }
+  if (node.grid.solver === 'cloud-chamber') {
+    return createCloudChamberAdapter(context, node);
+  }
+  if (node.grid.solver === 'ship') {
+    return createShipAdapter(context, node, onHalt);
   }
   const gpu = context.device.gpu,
     limits = context.capabilities.limits,
@@ -1739,6 +1850,7 @@ export async function createGridAdapter(
     // padded with zeros and wait for the init entry's rest state at the next compiled advance (undefined: all valid).
     valid: Readonly<{ x0: number; x1: number; y0: number; y1: number }> | undefined,
     crank = solver.crank?.start(node.grid),
+    wing = solver.wing?.start(node.grid),
     piston = solver.piston?.start(node.grid),
     heard: PistonHeard | undefined,
     cruise = solver.cruise?.follow(0, node.grid, 0),
@@ -2406,6 +2518,9 @@ export async function createGridAdapter(
     get crank() {
       return crank;
     },
+    get wing() {
+      return wing;
+    },
     get piston() {
       return piston;
     },
@@ -2649,6 +2764,7 @@ export async function createGridAdapter(
       uploaded = 'spent';
       watch = solver.screen?.watch();
       crank = solver.crank?.start(current.grid);
+      wing = solver.wing?.start(current.grid);
       piston = solver.piston?.start(current.grid);
       heard = undefined;
       cruise = solver.cruise?.follow(0, current.grid, 0);
@@ -2844,6 +2960,15 @@ export async function createGridAdapter(
           params.gpu,
           fillOffset + 4 + 4 * (solver.crank.at - 8),
           new Float32Array(solver.crank.write(before, crank, slices)),
+        );
+      }
+      if (solver.wing && wing && !halted) {
+        const before = wing;
+        wing = solver.wing.follow(before, current.grid, slices * slice);
+        gpu.queue.writeBuffer(
+          params.gpu,
+          fillOffset + 4 + 4 * (solver.wing.at - 8),
+          new Float32Array(solver.wing.write(before, wing, slices)),
         );
       }
       if (solver.piston && piston && !halted) {

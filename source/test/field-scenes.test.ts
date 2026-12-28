@@ -63,6 +63,7 @@ import { photonicCrystalSceneIds } from '../model/photonic-crystal-scene';
 import { kindOf } from '../model/quantity';
 import { createFieldRecipeLink } from '../model/recipe-link';
 import { resolveSlider } from '../model/scene-controls';
+import { labSetup, windLab } from '../model/wind-lab';
 import { windSceneCatalogue } from '../model/wind-scenes';
 import { createOrderedFieldProgram, prepareFieldProgram } from '../runtime/field-plan';
 import type { SpatialRuntimeState } from '../runtime/spatial-state';
@@ -476,12 +477,19 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     'building-fall',
     'glass-tension',
     'wine-glass',
+    'glass-drop',
     'force-lab',
+    'motor-lamps',
+    'stirling-engine',
     'fridge-cycle',
+    'steam-train',
     'sand-chains',
+    'cloud-chamber',
+    'load-the-ship',
     'magnet-table',
     'magnet-brake',
     'chain-reaction',
+    'reactor-rods',
     'gravity-rutherford',
     'thunder-valley',
     'grid-radar',
@@ -497,6 +505,7 @@ test('field scene catalog IDs produce typed preset workspaces and their real Loo
     'grid-elastic-conversion',
     'quake-fault',
     'house-two-machines',
+    'solar-wind',
     'gravity-solar-system',
     'gravity-binary-stars',
     'gravity-two-galaxies',
@@ -857,7 +866,7 @@ test('the one-particle double slit waits for the first particle and shows the wa
   expect(workspace.viewState.views.map(({ subject }) => kindOf(subject))).toEqual(['complex']);
 });
 
-test('every wind scene is one view: smoke lines over the pressure or the swirl, starting out of sight', () => {
+test('every wind scene is one view with smoke lines, which start out of sight or at the rake', () => {
   for (const { id } of windSceneCatalogue) {
     const { document, workspace } = createFieldScene(id);
     validateMainWorkspaceBindings(document, workspace);
@@ -867,8 +876,15 @@ test('every wind scene is one view: smoke lines over the pressure or the swirl, 
     const smoke = layerOf(look, 'ribbons')!;
     expect(on(smoke)).toBe(true);
     expect(smoke).toMatchObject({ follow: 'smoke', start: 'line' });
-    // A 16:9 picture shows x from -0.39.
-    expect((smoke.line as RibbonLine)[0][0]).toBeLessThan(-0.4);
+    const grid = document.root.children.find((node) => node.kind === 'grid')!,
+      [[x]] = smoke.line as RibbonLine;
+    if (grid.kind === 'grid' && labSetup(grid.grid)) {
+      expect(x).toBeGreaterThan(windLab.rake);
+      expect(x).toBeLessThan(windLab.pitot.x);
+    } else {
+      // A 16:9 picture shows x from -0.39.
+      expect(x).toBeLessThan(-0.4);
+    }
   }
 });
 

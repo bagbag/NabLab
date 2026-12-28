@@ -133,16 +133,16 @@ test('a steady push stops where the atoms push back too hard', async () => {
   expect(box.adapter.halted).toBe(false);
 });
 
-test('over the lamp the vapour pushes the free piston out, and over the ice the air pushes it back', async () => {
+test('over the heater the vapour pushes the free piston out, and over the cooler the air pushes it back', async () => {
   const box = await filled({ held: 0 });
   await box.run(240);
   expect(Math.abs(box.adapter.piston!.length - pistonAsked(box.adapter.definition))).toBeLessThan(18);
-  box.set({ lamp: 40 });
+  box.set({ heater: 40 });
   await box.run(300);
   const out = box.adapter.piston!;
   expect(out.length).toBeGreaterThan(100);
   expect(out.shown!.liquid).toBeLessThan(0.2);
-  box.set({ lamp: 150, ice: 40 });
+  box.set({ heater: 150, cooler: 40 });
   await box.run(400);
   expect(box.adapter.piston!.length).toBeLessThan(out.length - 20);
   expect(box.adapter.piston!.shown!.liquid).toBeGreaterThan(0.25);

@@ -1,5 +1,6 @@
 import gridCommonWgsl from '../fields/grid-common.wgsl?raw';
 import lbmWgsl from '../fields/grid-lbm.wgsl?raw';
+import nacaWgsl from '../fields/naca-wing.wgsl?raw';
 import treeAirWgsl from '../fields/tree-air.wgsl?raw';
 import { leafFolds, spreadCrown, treeStep, type Tree, type WindField } from '../model/tree';
 import type { WebGpuContext } from './webgpu-context';
@@ -36,6 +37,7 @@ async function buildKernels(context: WebGpuContext) {
       [
         'const LBM_VESSEL = false;\nconst LBM_AIR = false;\nconst LBM_CROWN = true;',
         gridCommonWgsl,
+        nacaWgsl,
         lbmWgsl,
         treeAirWgsl,
       ].join('\n'),

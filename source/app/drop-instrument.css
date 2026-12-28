@@ -1,0 +1,38 @@
+.main-explorer .drop-side {
+  position: absolute;
+  z-index: 4;
+  top: var(--clear-top);
+  right: calc(var(--cover-right) + 0.5rem);
+  min-width: 13rem;
+  margin: 0;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid rgb(214 229 238 / 16%);
+  border-radius: 0.9rem;
+  background: rgb(13 21 30 / 86%);
+  color: #b3c4cd;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.main-explorer .drop-side figcaption {
+  color: #fff;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.main-explorer .drop-side dl {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 0.15rem 0.8rem;
+  align-items: baseline;
+  margin: 0.4rem 0 0;
+}
+
+.main-explorer .drop-side dd {
+  margin: 0;
+  color: #fff;
+  font-size: 1rem;
+  font-weight: 600;
+  text-align: right;
+}

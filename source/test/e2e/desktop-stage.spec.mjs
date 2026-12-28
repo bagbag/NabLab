@@ -689,8 +689,8 @@ test('the room shows its devices off and its person speaks and follows a drag', 
 
   const art = page.locator('canvas[data-room]');
   await expect(art).toHaveAttribute('data-room', 'window on, radiator on, air conditioner on');
-  const person = page.locator('[data-room-person]');
-  await expect(person).toHaveAttribute('data-room-person', /chilly|comfortable|hot/);
+  const seat = page.locator('[data-room-seat]');
+  await expect(seat).toHaveAttribute('data-room-seat', /^[\d.]+ [\d.]+$/);
   // The window is worked by hand on the picture: a click opens it wide, the next shuts it.
   const sash = page.locator('[data-room-window]');
   await sash.click();
@@ -698,7 +698,7 @@ test('the room shows its devices off and its person speaks and follows a drag', 
   await sash.click();
   await expect(art).toHaveAttribute('data-room', 'window off, radiator on, air conditioner on');
   await sash.click();
-  const grip = page.getByRole('button', { name: 'Move the person', exact: true });
+  const grip = page.getByRole('button', { name: 'Move the armchair', exact: true });
   const before = await grip.boundingBox();
   expect(before.width).toBeGreaterThan(40);
   await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2);
@@ -707,9 +707,9 @@ test('the room shows its devices off and its person speaks and follows a drag', 
   await page.mouse.up();
   const after = await grip.boundingBox();
   expect(after.x).toBeCloseTo(before.x - 300, 0);
-  await expect(person).toHaveCount(1);
-  // Off the sofa the person stands, so the chest is higher, not where the pointer let go.
-  expect(before.y - after.y).toBeLessThan(80);
+  await expect(seat).toHaveCount(1);
+  // The armchair stays on the floor, wherever the pointer lets go.
+  expect(after.y).toBeCloseTo(before.y, 0);
 
   await openPanel(page, 'Objects');
   await page.getByRole('switch', { name: 'Enable Air conditioner', exact: true }).click();
@@ -1190,31 +1190,34 @@ test('the drafting cars show their drag and follow the pointer', async ({ page }
       timeout: 30_000,
     })
     .toBe(true);
-  // The rear car, just above and between its wheels: the arrow above it goes along.
+  // The rear car hangs a little below the arrow over its roof.
   const rearDrag = canvas.locator('[data-wind-arrow="drag"] text').last();
   const { x } = await rearDrag.boundingBox();
-  const wheels = canvas.locator('.wind-turning');
-  await expect(wheels).toHaveCount(4);
-  const [back, tail] = [await wheels.nth(2).boundingBox(), await wheels.nth(3).boundingBox()];
-  const grab = { x: (back.x + tail.x + tail.width) / 2, y: back.y - 4 };
+  const line = await canvas.locator('[data-wind-arrow="drag"] line').last().boundingBox();
+  const grab = { x: line.x + 4, y: line.y + 70 };
   await page.mouse.move(grab.x, grab.y);
   await page.mouse.down();
   await page.mouse.move(grab.x - 140, grab.y, { steps: 6 });
   await page.mouse.up();
   await expect.poll(async () => (await rearDrag.boundingBox()).x).toBeLessThan(x - 80);
 
-  // The van changes places with the smooth car on the scene card.
+  // The van changes places with the Ahmed body on the scene card.
   const rear = page.getByRole('group', { name: 'Rear', exact: true });
-  await rear.getByRole('button', { name: 'Box van', exact: true }).click();
-  await expect(rear.getByRole('button', { name: 'Box van', exact: true })).toHaveAttribute(
+  await rear.getByRole('button', { name: 'Panel van', exact: true }).click();
+  await expect(rear.getByRole('button', { name: 'Panel van', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
-  await expect(rear.getByRole('button', { name: 'Smooth car', exact: true })).toHaveAttribute(
+  await expect(rear.getByRole('button', { name: 'Ahmed body', exact: true })).toHaveAttribute(
     'aria-pressed',
     'false',
   );
-  await expect(wheels).toHaveCount(4);
+  // Without the one ahead it is measured alone.
+  await page.getByRole('switch', { name: 'Car in front', exact: true }).click();
+  await expect(canvas.locator('canvas[data-wind-bodies="1"]')).toHaveCount(1);
+  await expect(page.getByRole('region', { name: 'Wind tunnel', exact: true })).toContainText(
+    'Measuring alone',
+  );
   await page.screenshot({ path: info.outputPath('drafting-cars.png') });
 });
 

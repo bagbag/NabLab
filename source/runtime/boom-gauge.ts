@@ -23,7 +23,7 @@ export type BoomReading = Readonly<{
   sounds: readonly SceneSounding[];
 }>;
 
-/** The world's x at which a microphone comes in, to run past with the town. */
+/** The world's x at which a microphone comes in, to run past with the land. */
 const comesIn = -0.35;
 /** Scene seconds a full chart stays before the next microphone comes. */
 const stays = 3;
@@ -163,7 +163,7 @@ export function createBoomGauge(context: WebGpuContext) {
               row.filter(({ at }) => at > listens.from - shockWidth && at < listens.to),
               shockWidth,
             ).length;
-            // It creeps to a new place, so the town does not jump with it.
+            // It creeps to a new place, so the land does not jump with it.
             front = jump && (front === undefined ? jump.at : front + 0.2 * (jump.at - front));
             const place = comesIn + flown - since;
             const shocks = jumps(
@@ -172,7 +172,7 @@ export function createBoomGauge(context: WebGpuContext) {
               most,
             );
             coming = shocks.length > 0;
-            // The town runs past at the jet's speed; a slow jet's last shocks leave it at the speed of sound.
+            // The land runs past at the jet's speed; a slow jet's last shocks leave it at the speed of sound.
             const meets = Math.max(speed, boomSound),
               due = steady ? shocks.map(({ at, rise }) => ({ at: time + (at - place) / meets, rise })) : [],
               known = sounds.flatMap((sound) => {

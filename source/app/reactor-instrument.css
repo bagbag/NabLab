@@ -1,0 +1,148 @@
+.main-explorer .reactor-rod {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  margin: -1.375rem 0 0 -1.375rem;
+  border-radius: 50%;
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.main-explorer .reactor-rod i {
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 2px solid rgb(10 18 26 / 70%);
+  border-radius: 50%;
+  background:
+    linear-gradient(#33424e, #33424e) center 38% / 45% 2px no-repeat,
+    linear-gradient(#33424e, #33424e) center 62% / 45% 2px no-repeat,
+    #e8eef2;
+  box-shadow: 0 1px 6px rgb(0 0 0 / 55%);
+}
+
+.main-explorer .reactor-rod:hover i,
+.main-explorer .reactor-rod:active i {
+  background-color: #ffd58a;
+}
+
+.main-explorer .reactor-rod:focus-visible {
+  outline: 2px solid #ffd58a;
+}
+
+.main-explorer .reactor-state {
+  position: absolute;
+  z-index: 4;
+  top: var(--clear-top);
+  right: calc(var(--cover-right) + 0.5rem);
+  display: grid;
+  gap: 0.35rem;
+  width: 16rem;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid rgb(214 229 238 / 16%);
+  border-left: 4px solid #6db4e8;
+  border-radius: 0.9rem;
+  background: rgb(21 34 44 / 88%);
+  color: #b3c4cd;
+  font-size: 0.9375rem;
+  pointer-events: none;
+}
+
+.main-explorer .reactor-state[data-reactor-state='dropped'] {
+  border-left-color: #f0703c;
+}
+
+.main-explorer .reactor-state[data-reactor-state='2'] {
+  border-left-color: #a8dba0;
+}
+
+.main-explorer .reactor-state strong {
+  color: #fff;
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+
+.main-explorer .reactor-state output {
+  color: #fff;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.main-explorer .reactor-held,
+.main-explorer .reactor-gauge {
+  position: relative;
+  overflow: hidden;
+  height: 1.35rem;
+  border-radius: 0.35rem;
+  background: rgb(214 229 238 / 14%);
+}
+
+.main-explorer .reactor-held i,
+.main-explorer .reactor-gauge i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: #4f8a5b;
+}
+
+.main-explorer .reactor-gauge i {
+  background: #ef8f45;
+}
+
+.main-explorer .reactor-held em {
+  position: relative;
+  padding-left: 0.5rem;
+  color: #fff;
+  font-style: normal;
+  line-height: 1.35rem;
+}
+
+.main-explorer .reactor-gauge b {
+  position: absolute;
+  inset: 0 auto;
+  border: 2px solid #a8dba0;
+  border-radius: 0.2rem;
+}
+
+.main-explorer .reactor-gauge u {
+  position: absolute;
+  inset: 0 auto;
+  width: 3px;
+  background: #ff5a4d;
+}
+
+.main-explorer .reactor-state label {
+  pointer-events: auto;
+}
+
+.main-explorer .reactor-state input {
+  display: block;
+  width: 100%;
+  margin: 0.3rem 0 0;
+}
+
+.main-explorer .reactor-state small {
+  font-size: 0.8125rem;
+}
+
+.main-explorer .reactor-state small i {
+  display: inline-block;
+  width: 0.55rem;
+  height: 0.55rem;
+  margin-left: 0.35rem;
+  border-radius: 50%;
+  background: #ffcc6b;
+}
+
+.main-explorer .reactor-state small i:first-child {
+  margin-left: 0;
+}
+
+.main-explorer .reactor-state small i[data-kind='slow'] {
+  background: #4de0ff;
+}
+
+.main-explorer .reactor-state small i[data-kind='late'] {
+  background: #9e6bf2;
+}

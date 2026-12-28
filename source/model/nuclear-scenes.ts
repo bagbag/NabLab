@@ -1,6 +1,7 @@
 import type { Look } from '../looks';
 import type { GridFieldObject } from './field-document';
 import { defaultGridDefinition } from './grid-field';
+import { reactorGrid } from './reactor';
 import { scalarObjectDefaults } from './scalar-document';
 import type { ScenePlay } from './scene-play';
 
@@ -40,10 +41,70 @@ export const nuclearSceneCatalogue = [
       again: 'Fresh sheet',
     } satisfies ScenePlay,
   },
+  {
+    id: 'reactor-rods',
+    name: 'Steer a reactor',
+    group: 'Nuclei',
+    description:
+      'Fuel plates in water, cut open. Water slows the neutrons, control rods swallow them, steam calms the reaction. The city is lit from 10 % power. Not a real reactor: neutrons fly far slower, and 20 in 100 come late (in truth 0.65), so that one can steer.',
+    tryThis:
+      'Pull the rods up, one by one or all with the slider, until the whole city has light. At 120 % they drop and it goes dark.',
+    play: {
+      sliders: [],
+      choices: [
+        {
+          label: 'Late neutrons',
+          role: '@grid.params.late',
+          options: [
+            { label: 'On', value: 1 },
+            {
+              label: 'Off',
+              value: 0,
+              tryThis: 'Now all come at once. Draw the rods again: how fast does it climb?',
+            },
+          ],
+        },
+      ],
+      events: [{ buttons: [{ label: 'Drop the rods', event: 'drop' }] }],
+      again: 'Start again',
+    } satisfies ScenePlay,
+  },
 ] as const;
 export type NuclearSceneId = (typeof nuclearSceneCatalogue)[number]['id'];
 
-export function nucleiSheet(id: NuclearSceneId): Readonly<{ grid: GridFieldObject; look: Look }> {
+type Parts = Readonly<{ grid: GridFieldObject; look: Look }>;
+export const nuclearSceneParts = (id: NuclearSceneId): Parts =>
+  id === 'reactor-rods' ? reactorCore(id) : nucleiSheet(id);
+
+const reactorNodes = 64;
+/** The hall with the reactor's pool, and the city beside it. */
+export const reactorCamera = { x: 0.68, y: 0.406, zoom: 0.84 };
+
+function reactorCore(id: NuclearSceneId): Parts {
+  return {
+    grid: {
+      ...scalarObjectDefaults(`${id}-grid`),
+      name: 'Reactor core',
+      appearance: 'reactor-core',
+      frame: { x: 0.5, y: 0.5, size: 1, rotation: 0 },
+      motion: { mode: 'still' },
+      kind: 'grid',
+      grid: {
+        ...defaultGridDefinition('reactor'),
+        // The coarsest a grid may be; the camera makes up for how small that is.
+        size: reactorNodes,
+        extent: { width: reactorGrid.nx / reactorNodes, height: reactorGrid.ny / reactorNodes },
+      },
+    },
+    look: {
+      layers: [],
+      frame: { objects: 'skins' },
+      effects: { bloom: { field: 0.35, threshold: 0.75, spread: 26 } },
+    },
+  };
+}
+
+function nucleiSheet(id: NuclearSceneId): Parts {
   const definition = defaultGridDefinition('chain');
   return {
     grid: {

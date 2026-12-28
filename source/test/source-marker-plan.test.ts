@@ -136,14 +136,14 @@ test('each vehicle gets the force of its own stretch of the tunnel, and neither 
     const bodies = windBodies(grid, enabled, frames);
     expect(bodies.map(({ id, form }) => [id, form])).toEqual([
       ['front', 'front-van'],
-      ['rear', 'rear-smooth'],
+      ['rear', 'rear-ahmed'],
     ]);
     return windForceRegions(grid, frames.get(grid.id)!, bodies, [1000, 440]);
   };
   const [front, rear] = regions(0.86)!;
   expect(front.x1).toBe(rear.x0);
-  expect(front.x1).toBeGreaterThan(512 * (0.18 + 0.18 + 0.48));
-  expect(rear.x0).toBeLessThan(512 * (0.86 - 0.18 + 0.48));
+  expect(front.x1).toBeGreaterThan(512 * (0.2 + 0.18 + 0.48));
+  expect(rear.x0).toBeLessThan(512 * (0.86 - 0.17 + 0.48));
   expect(regions(0.4)).toBeUndefined();
 });
 
@@ -1033,10 +1033,12 @@ test('a drag takes a shape anywhere on its body and a point source near its cent
 });
 
 test('built-up bodies and wave fronts move whole, separate pieces alone', () => {
-  const wing = createFieldScene('grid-lbm-wind-tunnel').document;
-  expect(grabbed(wing, 0.3, 0.49)).toBe('wing');
-  // Inside the big circle that cuts the wing's upper side, but below the wing: open air.
-  expect(grabbed(wing, 0.27, 0.9)).toBeUndefined();
+  const cars = createFieldScene('grid-lbm-car').document;
+  expect(grabbed(cars, 0.2, 0.77)).toBe('front');
+  // Inside the big box that cuts the van's windscreen, but above the van: open air.
+  expect(grabbed(cars, 0.2, 0.4)).toBeUndefined();
+  // The tunnel's own wing is bolted to its strut.
+  expect(grabbed(createFieldScene('grid-lbm-wind-tunnel').document, 0.3, 0.43)).toBeUndefined();
   const cage = createPoissonScene('grid-poisson-faraday-cage').document;
   expect(grabbed(cage, 0.65, 0.5)).toBe('cage-ring');
   expect(grabbed(cage, 0.5, 0.5)).toBeUndefined();
@@ -1044,6 +1046,20 @@ test('built-up bodies and wave fronts move whole, separate pieces alone', () => 
   expect(grabbed(slits, 0.35, 0.5)).toBe('wall-middle');
   expect(grabbed(slits, 0.08, 0.5)).toBe('grid-double-slit-emitters');
   expect(grabbed(createFieldScene('caustics-pool').document, 0.28, 0.32)).toBe('drip-1');
+});
+
+test('under the storm the cloud, the mast, the church and the tree move whole', () => {
+  const storm = createFieldScene('grid-growth-lightning').document,
+    taken = (x: number, y: number) => grabbed(storm, x, y, ['storm-ground']);
+  expect(taken(0.5, 0.14)).toBe('storm-cloud');
+  // Also low down, where its picture hangs into the clear air.
+  expect(taken(0.5, 0.24)).toBe('storm-cloud');
+  expect(taken(0.1, 0.06)).toBe('storm-cloud');
+  expect(taken(0.624, 0.8)).toBe('storm-mast');
+  expect(taken(0.17, 0.83)).toBe('storm-church');
+  expect(taken(0.25, 0.92)).toBe('storm-church');
+  expect(taken(1.03, 0.89)).toBe('storm-tree');
+  expect(taken(0.3, 0.5)).toBeUndefined();
 });
 
 test('fixed objects exist and stay put', () => {

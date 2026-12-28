@@ -1,6 +1,7 @@
 import type { Look } from '../looks';
 import type { GridFieldObject } from './field-document';
 import { defaultGridDefinition } from './grid-field';
+import { cutaways } from './machine-cutaway';
 import { scalarObjectDefaults } from './scalar-document';
 import type { ScenePlay } from './scene-play';
 import { machineRoom, type MachineKind } from './two-machines';
@@ -13,27 +14,47 @@ export const machineRoomView = {
   sheet: [-4, -2, 10.2, 5.9875],
   /** Where the eye is, before the cut. */
   eye: [2.35, 1.72, -9],
-  /** How far behind the cut the wall unit's middle is, and the table's foot. */
-  unitAt: 1.45,
+  /** How far behind the cut the wall unit's middle is, which the cut goes through, and the table's foot. */
+  unitAt: 0.5,
   table: [1.95, 0, 2.05],
-  /** The mast with the air's probes, and the flat sensors on the tiles, the outer wall and the glass, with the depth last. */
-  sensors: {
-    mast: [3.43, 0, 1.35],
+  /** Where the readings hang: the armchair the air is measured round, the boards, the outer wall and the glass, with the depth last. */
+  readings: {
+    chair: [machineRoom.person.at, 0, 1.6],
     floor: [4.95, 0, 1.4],
     wall: [0.01, 1.35, 1.9],
     glass: [machineRoom.width - 0.01, 1.35, 0.9],
   },
-  /** The two fans outdoors: their middles and how large they are, in the garden and on the roof. */
-  fans: [
-    [6.86, 0.3, 0.5, 0.336],
-    [0.89, 3.83, 0.4, 0.232],
-  ],
+  /** How deep the open fronts of the outdoor units lie, in the garden and on the roof. */
+  fronts: [0.55, 0.44],
   /** Where the machines are pressed: left, lower, right and upper edge as drawn. */
   presses: {
-    unit: [0.2, 2.18, 0.67, 2.64],
-    floor: [6.14, -0.1, 7.28, 0.9],
-  } satisfies Record<MachineKind, readonly number[]>,
+    unit: [-0.03, 2.27, 0.52, 2.8],
+    floor: [6.18, -0.06, 7.51, 1.12],
+    roof: [0.5, 3.53, 1.72, 4.36],
+  } satisfies Record<MachineKind | 'roof', readonly number[]>,
 } as const;
+
+/** A machine's loop: bar, °C, kJ/kg, kW, and g/s of propane. */
+export type LoopReading = Readonly<{
+  heating: boolean;
+  /** Bar behind the valve and behind the compressor, and °C at which propane boils there. */
+  pressure: readonly [low: number, high: number];
+  boils: readonly [low: number, high: number];
+  /** °C and kJ/kg before the compressor, behind it, and before the valve. */
+  suction: LoopState;
+  discharge: LoopState;
+  beforeValve: LoopState;
+  /** The share that turns to gas in the valve, and how far that is open. */
+  flash: number;
+  opening: number;
+  flow: number;
+  turns: number;
+  /** °C of the air or water into the indoor coil and out of it. */
+  leaves: readonly [from: number, to: number];
+  /** g of water that a minute's air leaves on the wall unit's coil. */
+  drips: number;
+}>;
+type LoopState = Readonly<{ celsius: number; enthalpy: number }>;
 
 /** What the picture and its panel tell of the room. */
 export type MachineRoomReading = Readonly<{
@@ -50,15 +71,29 @@ export type MachineRoomReading = Readonly<{
   /** kW: what the machine gives to the room or takes out of it, and draws from the socket. */
   moves: number;
   electric: number;
-  /** The first over the second, of each machine as it ran last. */
+  /** kW between the machine and the air outdoors, and those of the vapour that the wall unit takes out of the room. */
+  outdoors: number;
+  moist: number;
+  /** kW more that the propane brings than the room gets: into the indoor coil's metal, or out of it (negative). */
+  metal: number;
+  /** What the propane moves over what the machine draws, of each as it ran last. */
   cop: Partial<Readonly<Record<MachineKind, number>>>;
-  /** °C of the tiles, the outer wall and the window's glass indoors. */
+  /** Of each machine as it ran last. */
+  loops: Partial<Readonly<Record<MachineKind, LoopReading>>>;
+  /** °C outdoors, of the screed and of the floor's water on its way back, and kW from the water into the floor. */
+  outside: number;
+  screed: number;
+  back: number;
+  toFloor: number;
+  /** °C of the boards, the outer wall and the window's glass indoors. */
   floor: number;
   wall: number;
   glass: number;
   /** °C of the water on its way into the floor, and of the dew point. */
   water: number;
   dew: number;
+  /** °C of the air that the wall unit blows, while it runs. */
+  blown?: number;
 }>;
 
 export const machineRoomSceneCatalogue = [
@@ -148,3 +183,10 @@ export function inRoomFrame(x: number, y: number) {
     y: ((top + bottom) / 2 - y) / (right - left),
   };
 }
+/** The fans outdoors, in the garden and on the roof: their middles in the room and how large they are. */
+export const outdoorFans = machineRoomView.fronts.map((z, k) => {
+  const [x, y, r] = cutaways[k ? 'unit' : 'floor'].fan,
+    [ex, ey, ez] = machineRoomView.eye,
+    far = (z - ez) / -ez;
+  return [ex + (x - ex) * far, ey + (y - ey) * far, z, r * far] as const;
+});

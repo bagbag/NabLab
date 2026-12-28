@@ -21,11 +21,11 @@ export const objectAppearances = [
   { id: 'house', name: 'House cut open' },
   { id: 'radiator', name: 'Radiator' },
   { id: 'campfire', name: 'Campfire' },
-  { id: 'growth-scene', name: 'Storm or frost' },
+  { id: 'growth-scene', name: 'Frost' },
+  { id: 'storm-plain', name: 'Plain under a storm' },
   { id: 'storm-cloud', name: 'Storm cloud' },
-  { id: 'lightning-rod', name: 'Lightning rod' },
-  { id: 'house', name: 'House' },
-  { id: 'tree', name: 'Tree' },
+  { id: 'radio-mast', name: 'Radio mast' },
+  { id: 'church', name: 'Church' },
   { id: 'ice-seed', name: 'Ice seed' },
   { id: 'quantum-apparatus', name: 'Electron gun and detector' },
   { id: 'quantum-stripes', name: 'Electron gun and stripes' },
@@ -49,10 +49,15 @@ export const objectAppearances = [
   { id: 'bridge', name: 'Bridge' },
   { id: 'glass-pane', name: 'Glass pane' },
   { id: 'wine-glass', name: 'Wine glass' },
+  { id: 'glass-drop', name: 'Glass drop' },
   { id: 'stressed-plastic', name: 'Clear plastic' },
+  { id: 'stirling-engine', name: 'Stirling engine' },
+  { id: 'electric-machine', name: 'Electric machine' },
   { id: 'building', name: 'Building' },
   { id: 'plates', name: 'Two plates' },
+  { id: 'steam-train', name: 'Steam train' },
   { id: 'machine-room', name: 'Room with two machines' },
+  { id: 'earth-in-wind', name: 'Earth in the solar wind' },
   { id: 'cooling-circuit', name: 'Cooling circuit' },
   { id: 'towers', name: 'Towers' },
   { id: 'tree', name: 'Tree' },
@@ -60,11 +65,14 @@ export const objectAppearances = [
   { id: 'tornado', name: 'Tornado' },
   { id: 'sand', name: 'Sand' },
   { id: 'avalanche', name: 'Snow on a slope' },
+  { id: 'ship', name: 'Ship and sea' },
   { id: 'weather', name: 'Land under rain' },
   { id: 'storm-land', name: 'Land with a storm' },
   { id: 'filings-paper', name: 'Iron filings on paper' },
   { id: 'bar-magnet', name: 'Bar magnet' },
   { id: 'nuclei-sheet', name: 'Sheet of nuclei' },
+  { id: 'reactor-core', name: 'Reactor core' },
+  { id: 'cloud-chamber', name: 'Cloud chamber' },
   { id: 'compass', name: 'Compass' },
   { id: 'blast-field', name: 'Open field' },
   { id: 'district', name: 'Town from above' },
@@ -76,7 +84,7 @@ export const objectAppearances = [
   { id: 'harbour', name: 'Harbour in fog' },
   { id: 'mountain', name: 'Mountain' },
   { id: 'microphone', name: 'Microphone' },
-  { id: 'boom-field', name: 'Town' },
+  { id: 'boom-field', name: 'Farmland' },
   { id: 'boom-jet', name: 'Jet' },
   { id: 'shock-tube-window', name: 'Shock tube window' },
   { id: 'flight', name: 'Knife-edge picture' },
@@ -101,15 +109,15 @@ export const objectAppearances = [
   { id: 'heat-sink', name: 'Heat sink' },
   { id: 'cloak-plate', name: 'Metal plate' },
   { id: 'schlieren-table', name: 'Schlieren table' },
-  { id: 'crate', name: 'Crate' },
-  { id: 'beach-ball', name: 'Beach ball' },
+  { id: 'test-block', name: 'Test block' },
+  { id: 'float', name: 'Float' },
   { id: 'drinking-glass', name: 'Drinking glass' },
   { id: 'table', name: 'Table' },
   { id: 'tap', name: 'Tap' },
   { id: 'wind-wing', name: 'Wing' },
   { id: 'wind-post', name: 'Post' },
-  { id: 'wind-van', name: 'Box van' },
-  { id: 'wind-car', name: 'Smooth car' },
+  { id: 'wind-van', name: 'Panel van' },
+  { id: 'wind-ahmed', name: 'Ahmed body' },
   { id: 'wind-ball', name: 'Spinning ball' },
 ] as const;
 export type ObjectAppearance = (typeof objectAppearances)[number]['id'];
@@ -129,12 +137,19 @@ export type DecorProp = Readonly<{
 }>;
 
 /** The room skin's °C for a Fluid grid's temperature, -1..1; 0 is comfortable. */
-export const roomCelsius = { zero: 22, perUnit: 14, chilly: 18, hot: 26 } as const;
-/** The room skin's figure and seat in shares of the air's width; heights stand on the floor. */
-export const roomLayout = {
-  person: { height: 0.3, seatedHeight: 0.24, headToChest: 0.09 },
-  sofa: { x: 0.5, width: 0.36, height: 0.152, seat: 0.12 },
-} as const;
+export const roomCelsius = { zero: 22, perUnit: 14 } as const;
+/** Metres to a world unit in the room, which makes its air 5.8 m wide and 3.1 m high. The air moves in true time. */
+export const roomMetres = 3.28125;
+/** How deep the room is, which its picture does not show, in metres. */
+export const roomDepth = 4;
+/**
+ * The room's temperature changes this many times faster than a real one's, so that it can be watched: the radiator and
+ * the air conditioner are that much stronger than a real 1.5 kW and 1.7 kW, and each kelvin lifts the air that much
+ * less, which leaves the air's speeds those of a real room. What is shown in m³/h and kW is a real unit's.
+ */
+export const roomHaste = 3;
+/** Metres over the floor at which the armchair's sensors measure, as ISO 7726 has them for someone who sits: ankles and head. */
+export const roomSeat = { heights: [0.1, 1.1], probe: 1.1 } as const;
 /**
  * The room's window in world units: the gap in the right-hand wall, the wall's thickness and the outdoor air the grid
  * holds beyond it. Its three sashes take each other's place, so exactly one is on.
@@ -149,17 +164,16 @@ export const roomWindow = {
 export type RoomOpening = keyof typeof roomWindow.sashes;
 /** From shut to wide open: a click on the window goes on along these, and round. */
 export const roomOpenings = ['shut', 'tilted', 'open'] as const satisfies readonly RoomOpening[];
-/** Where the room's person feels the air, standing on its floor or seated on the sofa at world `x`. */
-export function roomPersonSpot(
+/** Where the point probe is while it is the armchair's upper sensor, at world `x`. */
+export function roomSeatSpot(
   air: Readonly<{ left: number; right: number; floor: number }>,
   x: number,
-): Readonly<{ x: number; y: number; seated: boolean }> {
-  const width = air.right - air.left;
-  const { person, sofa } = roomLayout;
-  const inside = Math.max(air.left + 0.05 * width, Math.min(air.right - 0.05 * width, x));
-  const seated = Math.abs((inside - air.left) / width - sofa.x) < sofa.seat;
-  const height = (seated ? person.seatedHeight : person.height) - person.headToChest;
-  return { x: inside, y: air.floor - height * width, seated };
+): Readonly<{ x: number; y: number }> {
+  const margin = 0.05 * (air.right - air.left);
+  return {
+    x: Math.max(air.left + margin, Math.min(air.right - margin, x)),
+    y: air.floor - roomSeat.probe / roomMetres,
+  };
 }
 
 /**

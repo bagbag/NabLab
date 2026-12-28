@@ -985,11 +985,11 @@ test('dragging Threshold under Auto freezes level and range at what is shown, an
 
 test('threshold edits on a selected drawn quantity reach that output channel', async () => {
   const controller = await setup();
-  controller.handle({ kind: 'scene', id: 'grid-lbm-wind-tunnel' });
+  controller.handle({ kind: 'scene', id: 'grid-lbm-spinning-ball' });
   await idle();
   const view = activeView(controller.workspace.value, 0)!,
     pressure: FieldRef = {
-      object: 'grid-lbm-wind-tunnel-grid',
+      object: 'grid-lbm-spinning-ball-grid',
       kind: 'scalar',
       output: 'named',
       name: 'pressure',
@@ -1009,11 +1009,11 @@ test('threshold edits on a selected drawn quantity reach that output channel', a
 
 test('Fit current range targets a selected Layered quantity', async () => {
   const controller = await setup();
-  controller.handle({ kind: 'scene', id: 'grid-lbm-wind-tunnel' });
+  controller.handle({ kind: 'scene', id: 'grid-lbm-spinning-ball' });
   await idle();
   const view = activeView(controller.workspace.value, 0)!,
     pressure: FieldRef = {
-      object: 'grid-lbm-wind-tunnel-grid',
+      object: 'grid-lbm-spinning-ball-grid',
       kind: 'scalar',
       output: 'named',
       name: 'pressure',
@@ -1865,7 +1865,7 @@ test('with Keep current look, a scene carrying views keeps your views and their 
 });
 
 test.each([false, true])(
-  'the room brings its person and leaves a split you set up alone (Keep current look %s)',
+  'the room brings its armchair and leaves a split you set up alone (Keep current look %s)',
   async (value) => {
     const controller = await setup();
     const before = await threeViews(controller);
@@ -1876,7 +1876,7 @@ test.each([false, true])(
     expect(after.map((view) => view.id)).toEqual(before.map((view) => view.id));
     const { point } = initialMainRecipe('grid-fluid-room').workspace.probes;
     expect(controller.workspace.value.probes.point).toEqual({ ...point, view: before[0].id });
-    // Without Keep current look, A shows the furnished room.
+    // Without Keep current look, A shows the room.
     expect(after[0].look.frame?.objects === 'skins').toBe(!value);
     expect(controller.error.value).toBe('');
   },

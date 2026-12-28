@@ -113,11 +113,11 @@ test('nobody holding it, the piston waits, then goes where the atoms or the air 
   expect(after(0.02, 4)).toBe(0);
 });
 
-test('the lamp warms the glass and the ice cools it only from under it', () => {
+test('the heater warms the glass and the cooler cools it only from under it', () => {
   const { grid } = pistonSceneParts('piston-boiling').grid,
     at = (places: Readonly<Record<string, number>>) =>
       glassTemperature({ ...grid, params: { ...grid.params, ...places } });
   expect(at({})).toBe(grid.params.temperature);
-  expect(at({ lamp: 40 })).toBeGreaterThan(0.45);
-  expect(at({ ice: 40 })).toBeLessThan(0.37);
+  expect(at({ heater: 40 })).toBeGreaterThan(0.45);
+  expect(at({ cooler: 40 })).toBeLessThan(0.37);
 });

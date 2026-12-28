@@ -3,7 +3,7 @@
   z-index: 4;
   top: var(--clear-top);
   right: calc(var(--cover-right) + 0.5rem);
-  width: 13rem;
+  width: 15rem;
   margin: 0;
   padding: 0.65rem 0.85rem;
   border: 1px solid rgb(214 229 238 / 16%);
@@ -11,13 +11,24 @@
   background: rgb(21 34 44 / 88%);
   color: #b3c4cd;
   font-size: 0.85rem;
-  pointer-events: none;
 }
 
-.main-explorer .push-gauge figcaption {
+.main-explorer .push-gauge figcaption,
+.main-explorer .push-gauge button {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
+  gap: 0.5rem;
+}
+
+.main-explorer .push-gauge button {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
 }
 
 .main-explorer .push-gauge output {
@@ -31,4 +42,9 @@
   display: block;
   width: 100%;
   margin-top: 0.35rem;
+}
+
+.main-explorer .push-gauge span,
+.main-explorer .push-gauge output {
+  white-space: nowrap;
 }

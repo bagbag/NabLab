@@ -3,11 +3,13 @@ import { layerOf, on, type Look } from '../looks';
 import type { FieldDocument, FieldObjectDefinition, GridFieldObject } from '../model/field-document';
 import type { FieldRef } from '../model/field-output';
 import { tubeLayout, tubeSolution } from '../model/gas-tube-scene';
+import { stormFeet, stormMetres } from '../model/growth-scenes';
 import { microphoneOf } from '../model/microphone-object';
 import { antennaUp, vanAtta } from '../model/radar';
 import { vanAttaRow } from '../model/radar-scene';
 import type { ObjectAppearance } from '../model/scene-presentation';
 import { strikeDistance } from '../model/strike';
+import { facePoints } from '../model/thunder-echo';
 import {
   listenerPlace,
   thunderMetres,
@@ -29,6 +31,8 @@ export const airKinds = {
   'radar-range': 'radar',
   'boom-field': 'boom',
   'shock-tube-window': 'bubble',
+  'storm-plain': 'lightning',
+  campfire: 'campfire',
 } as const satisfies Partial<Record<ObjectAppearance, string>>;
 export type AirKind = (typeof airKinds)[keyof typeof airKinds];
 export const airKind = (appearance: ObjectAppearance | undefined): AirKind | undefined =>
@@ -43,13 +47,14 @@ export function airShown(
   look: Look,
   field: FieldRef | undefined,
 ): Readonly<{ kind: AirKind; shows: AirShows }> | undefined {
-  const kind = ['gas-dynamics', 'sound', 'radar'].includes(node.grid.solver)
+  const kind = ['gas-dynamics', 'sound', 'radar', 'growth', 'fluid'].includes(node.grid.solver)
     ? airKind(node.appearance)
     : undefined;
   if (!kind || look.frame?.objects !== 'skins') {
     return undefined;
   }
-  if (!on(layerOf(look, 'field'))) {
+  const drawn = layerOf(look, 'field');
+  if (!on(drawn) || (kind === 'campfire' && drawn?.draw === 'fire' && field?.output === 'value')) {
     return { kind, shows: look.frame.skinView === 'pressure' ? 'pressure' : 'gas' };
   }
   if (field?.object === node.id && field.output === 'named' && field.name === 'schlieren') {
@@ -63,7 +68,7 @@ export type AirPicture = Readonly<{
   kind: AirKind;
   x: Four;
   y: Four;
-  /** The first words of the density and pressure planes. */
+  /** The first words of the density and pressure planes, or of a bolt's light and its lines. */
   words: readonly [number, number];
   /** Of the gas at rest. */
   density: number;
@@ -150,7 +155,7 @@ function tubeThings(grid: GridFieldObject, frame: CompositionFrame, time: number
 }
 
 const bodies: readonly ObjectAppearance[] = ['flight-bullet', 'flight-wedge', 'flight-ball'];
-/** The jet, then where the shock stands on the ground, how far the town has run past and how fast; then how humid the air is. */
+/** The jet, then where the shock stands on the ground, how far the land has run past and how fast; then how humid the air is. */
 function boomThings(
   grid: GridFieldObject,
   index: ReadonlyMap<string, FieldObjectDefinition>,
@@ -170,6 +175,73 @@ function boomThings(
       [grid.grid.params.humidity, 0, 0, 0],
     ],
     ground: field ? field.y - field.size : 1e3,
+  };
+}
+
+/** How far the cloud was moved, then where the mast, the church and the tree stand, how they are turned and how large they are. */
+function lightningThings(
+  { grid: { inputs } }: GridFieldObject,
+  index: ReadonlyMap<string, FieldObjectDefinition>,
+  frames: ReadonlyMap<string, CompositionFrame>,
+): Pick<AirPicture, 'things' | 'ground'> {
+  const partsOf = (role: string) => {
+      const source = inputs[role] && index.get(inputs[role].object);
+      return source?.kind === 'group' && source.enabled ? source.children : [];
+    },
+    land = partsOf('ground'),
+    earth = land.find(({ appearance }) => !appearance),
+    ground = earth && frames.get(earth.id),
+    thing = (parts: readonly FieldObjectDefinition[], appearance: ObjectAppearance) => {
+      const node = parts.find((item) => item.enabled && item.appearance === appearance),
+        // By its first part, which of the things on the ground is the lowest.
+        part = node?.kind === 'group' ? node.children[0] : node,
+        frame = part && frames.get(part.id);
+      return frame && { frame, first: part.frame };
+    },
+    stands = (appearance: ObjectAppearance, half: number): Four => {
+      const frame = thing(land, appearance)?.frame;
+      return frame ? [frame.x, frame.y, frame.rotation, frame.size / half] : nothing;
+    },
+    cloud = thing(partsOf('conductor'), 'storm-cloud');
+  return {
+    things: [
+      cloud ? [cloud.frame.x - cloud.first.x, cloud.frame.y - cloud.first.y, 0, 0] : nothing,
+      stands('radio-mast', stormFeet.mast),
+      stands('church', stormFeet.church),
+      stands('tree', stormFeet.tree),
+      [
+        stormMetres * stormFeet.mast,
+        stormMetres * stormFeet.church,
+        stormMetres * stormFeet.tree,
+        stormMetres,
+      ],
+    ],
+    ground: ground ? ground.y - ground.size : 1e3,
+  };
+}
+
+/** The logs of a campfire, which burns at the lower edge of its grid. */
+function campfireThings(
+  { frame: { size }, grid: { inputs, extent }, id }: GridFieldObject,
+  index: ReadonlyMap<string, FieldObjectDefinition>,
+  frames: ReadonlyMap<string, CompositionFrame>,
+): Pick<AirPicture, 'things' | 'ground'> {
+  const source = inputs.dyeSource && index.get(inputs.dyeSource.object),
+    logs = (source?.kind === 'group' && source.enabled ? source.children : [])
+      .filter(({ enabled }) => enabled)
+      .slice(0, 3)
+      .map((log) => {
+        const wood = log.kind === 'group' ? log.children[0] : log,
+          [x, y, long, half] = boxOf(wood, frames);
+        return { at: [x, y, half ? frames.get(wood.id)!.rotation : 0, half] as const, long };
+      }),
+    { y, size: shown } = frames.get(id)!;
+  return {
+    things: [
+      ...[0, 1, 2].map((k): Four => logs[k]?.at ?? nothing),
+      [logs[0]?.long ?? 0, logs[1]?.long ?? 0, logs[2]?.long ?? 0, 0],
+    ],
+    ground: y + (extent.height * shown) / (2 * size),
   };
 }
 
@@ -236,6 +308,10 @@ export function airThings(
   switch (kind) {
     case 'boom':
       return boomThings(grid, index, frames, run);
+    case 'lightning':
+      return lightningThings(grid, index, frames);
+    case 'campfire':
+      return campfireThings(grid, index, frames);
     case 'bubble':
       return bubbleThings(grid, index, frames);
     case 'blast':
@@ -275,6 +351,7 @@ export function airThings(
   }
 }
 
+const noEcho = Array.from({ length: 2 * facePoints }, (): Four => [0, 0, -1, -1]);
 const noChannel = Array.from({ length: 8 }, (): Four => [0, 0, 0, 0]);
 /** What a valley's picture shows of its strikes; `listener` is the microphone, in the places' metres. */
 export function thunderPicture(
@@ -313,6 +390,10 @@ export function thunderPicture(
       ...Array.from(
         { length: shownStrikes },
         (_, slot) => strikes.findLast((one) => one.slot === slot)?.channel ?? noChannel,
+      ).flat(),
+      ...Array.from(
+        { length: shownStrikes },
+        (_, slot) => strikes.findLast((one) => one.slot === slot)?.echo ?? noEcho,
       ).flat(),
     ],
   };

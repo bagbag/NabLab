@@ -54,7 +54,6 @@ import {
   type FieldRef,
   type ScalarSelection,
 } from '../model/field-output';
-import { roomMetres } from '../model/field-scenes';
 import {
   activeView,
   activeViews,
@@ -80,7 +79,13 @@ import {
   type ScalarPolicy,
   type WorkspaceView,
 } from '../model/field-workspace';
-import { createFireListener, fireMicrophone, fryingSounds } from '../model/fire-sound';
+import {
+  createFireListener,
+  fireMicrophone,
+  flameCelsius,
+  fryingSounds,
+  type FireHeat,
+} from '../model/fire-sound';
 import { boomMicrophone } from '../model/gas-boom-scene';
 import { createShockListener } from '../model/gas-bubble-scene';
 import { createTubeListener, tubeLayout, tubeListener } from '../model/gas-tube-scene';
@@ -106,17 +111,21 @@ import { prepareLoopProbe, type LoopProbePlan } from '../model/loop-probe-plan';
 import { brakeTrack } from '../model/magnet-scenes';
 import { beforePicture, cottage, houseRoom, placeInCity } from '../model/microphone';
 import { microphoneOf, microphonePlaced } from '../model/microphone-object';
+import { holdsWing } from '../model/naca-wing';
 import { quakeGround, townForces, townNeighbour, townSurface, type TownFelt } from '../model/quake-ground';
 import { createShaking, createTownListener, rumbleSounds } from '../model/quake-sound';
 import { kindOf, typeOf } from '../model/quantity';
 import { radarThings, type RadarThing } from '../model/radar-scene';
 import { showerSeed } from '../model/rain';
+import type { ControlReading } from '../model/reactor';
 import type { SceneHearing } from '../model/scene-hearing';
-import type { BeachDepths, ObjectAppearance } from '../model/scene-presentation';
+import { roomMetres, type BeachDepths, type ObjectAppearance } from '../model/scene-presentation';
 import { tiltedRelief } from '../model/scene-relief';
 import { seaMicrophone } from '../model/sea-scenes';
+import type { SolarWindReading } from '../model/solar-wind-scene';
 import type { SpatialObjectBase } from '../model/spatial-document';
 import { sandSounds, surfSounds } from '../model/steady-sound';
+import { steamSounds, type SteamState } from '../model/steam-scene';
 import { mirrorImages, mirrorPoint } from '../model/symmetry';
 import { pitches, tone } from '../model/tone-sound';
 import type { MachineRoomReading } from '../model/two-machines-scene';
@@ -124,6 +133,7 @@ import type { ReliefMap } from '../model/view-tilt';
 import type { ViewPoint } from '../model/view-transform';
 import type { ViewCamera, ViewRaster } from '../model/view-transform';
 import { glassIndexIncrement } from '../model/wave-glass';
+import { labSetup } from '../model/wind-lab';
 import { windSpeed } from '../model/wind-scenes';
 import {
   airShown,
@@ -146,7 +156,9 @@ import type { ChainReadout } from './chain-reaction';
 import type { CityPicture, CityStanding } from './city-grid';
 import { createCityRoom } from './city-room';
 import { cityRumble, createCityListener } from './city-sounds';
+import type { CloudChamberReading } from './cloud-chamber-grid';
 import { createDirectionalCouplerReader, type DirectionalCouplerReading } from './directional-coupler-read';
+import type { DropReading } from './drop-grid';
 import {
   advanceEmitterHistory,
   seedEmitterHistory,
@@ -200,8 +212,10 @@ import {
   type FieldWebGpuView,
 } from './field-webgpu-view';
 import { prepareFieldDisplayWgsl, prepareFieldWgsl } from './field-wgsl';
+import type { FieldWind } from './field-wind';
 import { createFireEar } from './fire-ear';
 import { fixedStepsPerSecond, takeFixedSteps } from './fixed-steps';
+import { createFlumeGauge, type FlumeReading } from './flume-gauge';
 import { createGasSides, type GasSides } from './gas-sides';
 import { followGridBodies, movedByGrid } from './grid-body';
 import { lensFocusRegion } from './grid-lens-focus';
@@ -229,6 +243,7 @@ import { createHouseGauge, type HouseReading } from './house-gauge';
 import { createMachStemFinder, type MachStem } from './mach-stem';
 import { createMagnetGauge, type MagnetReading } from './magnet-gauge';
 import { createMagnetMotion, magnetPieces, onMagnets, packMagnetTable, type LaneWatch } from './magnet-table';
+import type { MotorReading } from './motor-grid';
 import { ObjectTrailHistory, trailSliceSamples, type ObjectTrail } from './object-trails';
 import { createOpticalHalfAdderReader, type OpticalHalfAdderReadout } from './optical-half-adder-read';
 import { createOpticalTwoBitAdder, type OpticalTwoBitReadout } from './optical-two-bit-adder';
@@ -242,7 +257,9 @@ import { quakeSkinWords } from './quake-skin';
 import type { RadarReading } from './radar-grid';
 import type { StormReading } from './rain-storm';
 import { readWords } from './read-words';
+import { createRoomGauge, type RoomReading } from './room-gauge';
 import type { SandReading } from './sand-grid';
+import type { ShipReading } from './ship-grid';
 import {
   advanceSpatialState,
   createSpatialState,
@@ -260,7 +277,8 @@ import {
   type MotionGroup,
   type WorldCursor,
 } from './spatial-state';
-import { createStrikeEar } from './strike-ear';
+import type { StirlingReading } from './stirling-grid';
+import { createStrikeEar, type Struck } from './strike-ear';
 import type { StringsReading } from './strings-grid';
 import { createSurfEar } from './surf-ear';
 import { createTapEar } from './tap-ear';
@@ -283,7 +301,8 @@ import {
 } from './webgpu-context';
 import type { WebGpuProfilerSample } from './webgpu-profiler';
 import { windBodies, windForceRegions } from './wind-bodies';
-import { createWindGauge, type WindReading } from './wind-gauge';
+import { createWindGauge, windHolds, type WindReading } from './wind-gauge';
+import { createWingHoles, type WingSkin } from './wind-holes';
 import type { WineReading } from './wine-grid';
 
 /** A surface is the canvas of the scene's view with this id. */
@@ -589,12 +608,18 @@ export type FieldSubmittedView = Readonly<{
   lensFocus?: FieldLensFocusBasis;
   /** A shown shock tube: the pressures at its gauges, and the scene seconds since its Restart. */
   tube?: Readonly<{ pressures: readonly number[]; since: number }>;
+  /** The hottest air of a campfire at `flameHeight`, in °C. */
+  flame?: number;
   /** What the buildings of a shown earthquake town went through. */
   town?: TownFelt;
   /** The pressures on the two sides of a shown box of gas. */
   sides?: GasSides;
   /** Where the shown bowl's crank stands, in turns since the drops went in. */
   crankTurns?: number;
+  /** What the gauges of a shown flume read. */
+  flume?: FlumeReading;
+  /** What the armchair's sensors and the unit in a shown room read. */
+  room?: RoomReading;
   /** The piston of a shown cylinder, and the scene seconds since its Restart. */
   piston?: PistonState & Readonly<{ since: number }>;
   /** The pressure at the house in a shown blast, and the stems its fronts stand on. */
@@ -609,6 +634,8 @@ export type FieldSubmittedView = Readonly<{
   /** What the shown radar has heard, if it has sent a pulse, and what stands in its air: only the picture writes that down. */
   radar?: Readonly<{ heard: RadarReading | undefined; things: readonly RadarThing[] }>;
   hearing?: SceneHearing;
+  /** What the bolts over a shown plain have struck since anything there was moved. */
+  struck?: Struck;
   /** A shown body in flight: its speed in speeds of sound, and its nose in the world. */
   flight?: Readonly<{ mach: number; nose: ViewPoint }>;
   /** The stopwatches of the shown magnetic brake. */
@@ -621,6 +648,8 @@ export type FieldSubmittedView = Readonly<{
   bridgeCrossing?: BridgeCrossing;
   /** The shown cooling circuit: its state, what went wrong, and the drop to follow. */
   heatPump?: PumpState;
+  /** How the shown glass drop fares. */
+  drop?: DropReading;
   /** How the shown towers fare. */
   towers?: TowersReading;
   /** How the shown strings swing. */
@@ -633,12 +662,25 @@ export type FieldSubmittedView = Readonly<{
   wine?: WineReading;
   /** What became of the shown mountainside. */
   avalanche?: AvalancheReading;
+  /** Rods, power and task of the shown reactor. */
+  reactor?: ControlReading;
   /** Where the load of the shown sand goes. */
   sand?: SandReading;
+  /** What stands in the shown cloud chamber. */
+  cloudChamber?: CloudChamberReading;
+  /** What the shown ship carries and how it fares. */
+  ship?: ShipReading;
   /** How hard the shown plastic is pulled. */
   plastic?: PlasticReading;
+  /** How the solar wind blows on the shown Earth, and its northern lights. */
+  solarWind?: SolarWindReading;
   /** The years and the quakes of the shown fault. */
   fault?: FaultReading;
+  /** What the shown electric machine takes and gives. */
+  motor?: MotorReading;
+  stirling?: StirlingReading;
+  /** What the shown locomotive's instruments say. */
+  steam?: SteamState;
   /** How the machines and the person in the shown room fare. */
   machineRoom?: MachineRoomReading;
   /** Whether the beam of the shown weather radar has turned at all, where rain is seen from near, and how its storm fares. */
@@ -651,6 +693,8 @@ export type FieldSubmittedView = Readonly<{
   cityBall?: CityPicture['ball'];
   /** The forces on the bodies in the shown wind tunnel. */
   wind?: readonly WindReading[];
+  /** What the air does along the skin of its wing. */
+  wingSkin?: WingSkin;
   beachDepths?: BeachDepths;
   pans?: readonly PanReading[];
   /** What a heat scene's thermometers read, in whole °C (thermometers.ts). */
@@ -2841,13 +2885,21 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         'strings',
         'tornado',
         'avalanche',
+        'reactor-core',
         'sand',
+        'cloud-chamber',
+        'ship',
         'glass-pane',
         'wine-glass',
+        'glass-drop',
         'stressed-plastic',
+        'electric-machine',
+        'stirling-engine',
         'building',
         'plates',
+        'steam-train',
         'machine-room',
+        'earth-in-wind',
         'weather',
         'harbour',
         'storm-land',
@@ -2875,6 +2927,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       strings = block?.strings && { ...block.strings, ...blockAxes! },
       tree = block?.tree && { ...block.tree, ...blockAxes!, shown: view.look.frame?.skinView },
       wine = block?.wine && { ...block.wine, ...blockAxes! },
+      reactor = block?.reactor && { ...block.reactor, ...blockAxes! },
       rain = block?.rain && {
         ...block.rain,
         frame: spatialWorldFrames(current.document.root, drawnSpatialState(current.state)).get(
@@ -2894,8 +2947,15 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           block.harbour.picture[0] * block.harbour.picture[1],
       },
       sand = block?.sand && { ...block.sand, ...blockAxes!, shown: view.look.frame?.skinView },
+      cloudChamber = block?.cloudChamber && { ...block.cloudChamber, ...blockAxes! },
+      ship = block?.ship && { ...block.ship, ...blockAxes!, shown: view.look.frame?.skinView },
       building = block?.building && {
         ...block.building,
+        ...blockAxes!,
+        shown: view.look.frame?.skinView,
+      },
+      solarWind = block?.solarWind && {
+        ...block.solarWind,
         ...blockAxes!,
         shown: view.look.frame?.skinView,
       },
@@ -2909,16 +2969,40 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         ...blockAxes!,
         shown: view.look.frame?.skinView,
       },
+      stirling = block?.stirling && { ...block.stirling, ...blockAxes! },
+      motor = block?.motor && { ...block.motor, ...blockAxes! },
+      steam = block?.steam && {
+        ...block.steam,
+        ...blockAxes!,
+        heat: view.look.frame?.skinView === 'heat',
+        board: !!(gridObject as GridFieldObject).grid.params.board,
+      },
       plastic = block?.plastic && {
         ...block.plastic,
         ...blockAxes!,
-        filters: view.look.frame?.skinView === 'forces',
+        filters: view.look.frame?.skinView === 'forces' || view.look.frame?.skinView === 'stripes',
+        room: view.look.frame?.skinView !== 'stripes',
       },
+      drop = block?.drop && { ...block.drop, ...blockAxes!, shown: view.look.frame?.skinView },
       glass = block?.glass && {
         ...block.glass,
         ...blockAxes!,
         shown: view.look.frame?.skinView,
       };
+    const tunnel =
+      gridObject?.kind === 'grid' &&
+      gridObject.appearance === 'wind-tunnel' &&
+      labSetup(gridObject.grid) &&
+      !current.document.symmetry &&
+      view.look.frame?.objects === 'skins' &&
+      enabledSourceLeaves(current.document.root, gridObject.id, current.state).length
+        ? grids.get(gridObject.id)
+        : undefined;
+    const wind = tunnel && {
+      ...windPicture(current, gridObject as GridFieldObject, tunnel),
+      open: look.shading !== 'shadingNone',
+      pressure: view.look.frame?.skinView === 'pressure',
+    };
     const magnetFrames =
       gridObject?.kind === 'grid' &&
       onMagnets(gridObject) &&
@@ -3070,7 +3154,12 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           words:
             pictured.kind === 'thunder' || pictured.kind === 'radar'
               ? [base + nx * ny, base]
-              : [base, base + gridOutputPlane(gridObject.grid, nx * ny, 'pressure').word],
+              : pictured.kind === 'lightning'
+                ? // Its light, then the lines of it behind all three outputs.
+                  [base, base + 3 * nx * ny]
+                : pictured.kind === 'campfire'
+                  ? [base + gridOutputPlane(gridObject.grid, nx * ny, 'value').word, 0]
+                  : [base, base + gridOutputPlane(gridObject.grid, nx * ny, 'pressure').word],
           density: density ?? 1,
           pressure: pressure ?? 1,
           ...(pictured.kind === 'thunder'
@@ -3113,18 +3202,27 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       ...(glass && { glass }),
       ...(plastic && { plastic }),
       ...(fault && { fault }),
+      ...(steam && { steam }),
       ...(machineRoom && { machineRoom }),
+      ...(motor && { motor }),
+      ...(stirling && { stirling }),
+      ...(solarWind && { solarWind }),
       ...(building && { building }),
       ...(heatPump && { heatPump }),
       ...(towers && { towers }),
       ...(block?.tornado && { tornado: block.tornado }),
+      ...(drop && { drop }),
       ...(tree && { tree }),
       ...(wine && { wine }),
       ...(strings && { strings }),
       ...(avalanche && { avalanche }),
+      ...(reactor && { reactor }),
       ...(sand && { sand }),
+      ...(cloudChamber && { cloudChamber }),
+      ...(ship && { ship }),
       ...(rain && { rain }),
       ...(harbour && { harbour }),
+      ...(wind && { wind }),
       ...(filings && { filings }),
       ...(air && { air }),
       ...(gridObject?.kind === 'grid' &&
@@ -3549,8 +3647,10 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       restarts: number;
       time: number;
       gauge: ReturnType<typeof createWindGauge>;
+      holes?: ReturnType<typeof createWingHoles>;
       pending?: Promise<void>;
       value?: readonly WindReading[];
+      skin?: WingSkin;
     }
   >();
   const valley = (
@@ -3584,12 +3684,15 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
   const townWreck = 0.045,
     cityWreck = 22;
   let waterEar: ReturnType<typeof createWaterEar> | undefined,
+    flumeGauge: ReturnType<typeof createFlumeGauge> | undefined,
+    roomGauge: ReturnType<typeof createRoomGauge> | undefined,
     strikeEar: ReturnType<typeof createStrikeEar> | undefined,
     tapEar: ReturnType<typeof createTapEar> | undefined,
     surfEar: ReturnType<typeof createSurfEar> | undefined,
     groundEar: ReturnType<typeof createGroundEar> | undefined,
     toneEar: ReturnType<typeof createToneEar> | undefined,
     fireEar: ReturnType<typeof createFireEar> | undefined,
+    fireHeat: FireHeat | undefined,
     cityRoom: ReturnType<typeof createCityRoom> | undefined;
   let peakGauges: ReturnType<typeof createPeakGauges> | undefined,
     wallGauges: ReturnType<typeof createWallGauges> | undefined,
@@ -3633,6 +3736,64 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
   const framesOf = (current: Scene) =>
     spatialWorldFrames(current.document.root, drawnSpatialState(current.state));
 
+  /** What the gauges in the flume of the dam read. */
+  function flumeOf(current: Scene, grid: GridFieldObject) {
+    const adapter = grids.get(grid.id);
+    if (grid.appearance !== 'water-tank' || !gridOutputs || !adapter || adapter.halted) {
+      return undefined;
+    }
+    const frames = framesOf(current),
+      [a, b, c, d, e, f] = gridCellTransform(grid, frames.get(grid.id)!),
+      block = current.index.get('test-block'),
+      at = block?.enabled ? frames.get(block.id) : undefined,
+      high = at && at.size * Math.hypot(a, d);
+    return (flumeGauge ??= createFlumeGauge(context!))(
+      adapter,
+      gridOutputs.gpu,
+      gridOutputLayout(current.document).offsets.get(grid.id)!,
+      at && block?.kind === 'field' && block.producer.kind === 'shape' && block.producer.shape === 'box'
+        ? {
+            x: a * at.x + b * at.y + c,
+            y: d * at.x + e * at.y + f,
+            halfWidth: high! * block.producer.aspect,
+            halfHeight: high!,
+            rotation: at.rotation + Math.atan2(d, a),
+          }
+        : undefined,
+    );
+  }
+
+  /** What the armchair's sensors and the unit's meters in a room read. */
+  function roomOf(current: Scene, grid: GridFieldObject) {
+    const adapter = grids.get(grid.id),
+      { vents } = grid.grid.inputs;
+    if (grid.appearance !== 'furnished-room' || !gridOutputs || !adapter || adapter.halted) {
+      return undefined;
+    }
+    const frames = framesOf(current),
+      [a, b, c, d, e, f] = gridCellTransform(grid, frames.get(grid.id)!),
+      cells = Math.hypot(a, d),
+      unit = vents && current.index.get(vents.object),
+      at = unit?.enabled ? frames.get(unit.id) : undefined,
+      down = ((vents?.mapping.direction ?? 0) * Math.PI) / 180;
+    return (roomGauge ??= createRoomGauge(context!))(
+      adapter,
+      gridOutputs.gpu,
+      gridOutputLayout(current.document).offsets.get(grid.id)!,
+      { first: -c / a, cells, floor: adapter.nodes[1] - 0.5 },
+      at && unit?.kind === 'field' && unit.producer.kind === 'shape' && unit.producer.shape === 'box'
+        ? {
+            x: a * at.x + b * at.y + c,
+            y: d * at.x + e * at.y + f,
+            along: cells * at.size * unit.producer.aspect,
+            across: cells * at.size,
+            blow: { x: Math.cos(down), y: Math.sin(down) },
+            world: { x: at.x, y: at.y },
+          }
+        : undefined,
+    );
+  }
+
   /** What the tube, the splashing water or the storm sounds like, for those that are listened to here. */
   function hearGrid(current: Scene, grid: GridFieldObject): Omit<SceneHearing, 'now'> | undefined {
     const adapter = grids.get(grid.id);
@@ -3672,17 +3833,15 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     };
     if (outputs && offset !== undefined && grid.appearance === 'campfire') {
       const { nx, ny } = gridLattice(grid.grid, grid.frame);
-      return fireSounds(
+      fireHeat = (fireEar ??= createFireEar(context!))(
         adapter.since,
-        (fireEar ??= createFireEar(context!))(
-          adapter.since,
-          outputs,
-          offset + gridOutputPlane(grid.grid, nx * ny, 'value').word,
-          [nx, ny],
-          1 / grid.grid.size,
-          heardAt(fireMicrophone),
-        ),
+        outputs,
+        offset + gridOutputPlane(grid.grid, nx * ny, 'value').word,
+        [nx, ny],
+        1 / grid.grid.size,
+        heardAt(fireMicrophone),
       );
+      return fireSounds(adapter.since, fireHeat);
     }
     if (outputs && offset !== undefined && solver === 'shallow-water' && edges === 'open') {
       const { nx, ny } = gridLattice(grid.grid, grid.frame),
@@ -3696,18 +3855,19 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         );
       return { sounds: [], steady: surf && surfSounds(surf) };
     }
-    if (solver !== 'growth' || !current.index.has('storm-house')) {
+    if (grid.appearance !== 'storm-plain') {
       return undefined;
     }
     const frames = framesOf(current),
       microphone = microphonePlaced(current.document.root);
     return {
-      sounds: (strikeEar ??= createStrikeEar(context!))(
+      sounds: (strikeEar ??= createStrikeEar(context!)).hear(
         adapter,
         () => framesOf(current).get(grid.id)!,
+        airThings('lightning', grid, current.index, frames, { time: 0, flown: 0, speed: 0 }).things,
         microphone,
       ),
-      room: microphone && houseRoom(microphone, boxOf(current.index.get('house-walls'), frames)),
+      room: microphone && houseRoom(microphone, boxOf(current.index.get('church-walls'), frames)),
     };
   }
 
@@ -4073,6 +4233,42 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     return appearance === 'quantum-apparatus' ? { hits: picture.hits } : undefined;
   }
 
+  /** The things of a scene that are switched on, by their ids. */
+  function standingIn({ document }: Pick<Scene, 'document'>, state: SpatialRuntimeState) {
+    const enabled = new Map<string, FieldObjectDefinition>();
+    const collect = (node: FieldObjectDefinition) => {
+      if (node.enabled && !state.poses[node.id]?.removed) {
+        enabled.set(node.id, node);
+        if (node.kind === 'group') {
+          node.children.forEach(collect);
+        }
+      }
+    };
+    collect(document.root);
+    return enabled;
+  }
+
+  /** What draws a laboratory tunnel and the wing or the cars in it. */
+  function windPicture(
+    current: Pick<Scene, 'document' | 'state'>,
+    grid: GridFieldObject,
+    { definition, nodes, wing }: GridAdapter,
+  ): Omit<FieldWind, 'open' | 'pressure'> {
+    const state = drawnSpatialState(current.state),
+      frames = spatialWorldFrames(current.document.root, state),
+      tilt = wing?.tilt ?? 0;
+    return {
+      frame: frames.get(grid.id)!,
+      grid: definition,
+      nodes,
+      // After the flow's two components, its swirl and its density.
+      word: gridOutputLayout(current.document).offsets.get(grid.id)! + 4 * nodes[0] * nodes[1],
+      tilt,
+      bodies: holdsWing(definition) ? [] : windBodies(grid, standingIn(current, state), frames),
+      time: current.state.time,
+    };
+  }
+
   async function windFor(current: Scene, grid: GridFieldObject, exact: boolean) {
     const adapter = grids.get(grid.id);
     if (!adapter || current.document.symmetry || adapter.halted || !adapter.definition.params.inflow) {
@@ -4088,19 +4284,11 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     // Lift and drag swing about once a second.
     if (!reading.pending && time - reading.time >= 0.05) {
       const state = drawnSpatialState(current.state);
-      const enabled = new Map<string, FieldObjectDefinition>();
-      const collect = (node: FieldObjectDefinition) => {
-        if (node.enabled && !state.poses[node.id]?.removed) {
-          enabled.set(node.id, node);
-          if (node.kind === 'group') {
-            node.children.forEach(collect);
-          }
-        }
-      };
-      collect(current.document.root);
+      const enabled = standingIn(current, state);
       const frames = spatialWorldFrames(current.document.root, state);
       const frame = frames.get(grid.id)!;
-      const bodies = windBodies(grid, enabled, frames);
+      const tilt = adapter.wing?.tilt ?? 0;
+      const bodies = windBodies(grid, enabled, frames, tilt);
       const regions = windForceRegions(grid, frame, bodies, adapter.nodes);
       const { definition } = adapter;
       reading.time = time;
@@ -4111,21 +4299,49 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       forceSum ??= createPlaneSum(context!.device.gpu);
       const { meanSquare } = adapter.inspect();
       const { inflow, viscosity, spin } = definition.params;
-      reading.pending = Promise.all(
-        bodies.map(async (body, at) => {
-          const sums = await forceSum!.read(meanSquare, adapter.nodes, 2, regions[at]);
-          const length = (definition.reynoldsLength ?? lbmReynoldsLengthRange.initial) * body.frame.size;
-          return reading.gauge(time, {
-            id: body.id,
-            key: JSON.stringify([body.form, length, inflow, viscosity]),
-            setting: spin ? 10 * spin : (body.frame.rotation * 180) / Math.PI,
-            passing: length / inflow,
-            ...lbmCoefficients(definition, length, [sums[0], sums[1]]),
-          });
-        }),
-      )
-        .then((value) => {
+      const setup = labSetup(definition),
+        outputs = gridOutputs?.gpu,
+        word = gridOutputLayout(current.document).offsets.get(grid.id),
+        // Cars measure anew wherever one of them has been moved to, or another stands ahead.
+        order = bodies.toSorted((a, b) => a.frame.x - b.frame.x),
+        placed = order.map(({ form, frame: { x } }) => `${form} ${x.toFixed(3)}`).join(' ');
+      reading.pending = Promise.all([
+        Promise.all(
+          bodies.map(async (body, at) => {
+            const sums = await forceSum!.read(meanSquare, adapter.nodes, 2, regions[at]);
+            const length = (definition.reynoldsLength ?? lbmReynoldsLengthRange.initial) * body.frame.size;
+            return reading.gauge(time, {
+              id: body.id,
+              key: JSON.stringify([body.form, length, inflow, viscosity]),
+              setting:
+                setup === 'cars'
+                  ? Number(order[0] !== body)
+                  : setup === 'wing'
+                    ? tilt
+                    : spin
+                      ? 10 * spin
+                      : (body.frame.rotation * 180) / Math.PI,
+              ...(setup === 'cars' ? { place: placed } : setup !== 'wing' && { place: '' }),
+              hold: setup ? windHolds[setup] : windHolds.ball,
+              passing: length / inflow,
+              ...lbmCoefficients(definition, length, [sums[0], sums[1]]),
+            });
+          }),
+        ),
+        setup === 'wing' && outputs && word !== undefined
+          ? (reading.holes ??= createWingHoles(context!))(
+              outputs,
+              word,
+              definition,
+              adapter.nodes,
+              tilt,
+              time,
+            )
+          : undefined,
+      ])
+        .then(([value, skin]) => {
           reading.value = value.every(({ drag, lift }) => Number.isFinite(drag + lift)) ? value : undefined;
+          reading.skin = reading.value && skin;
         })
         .catch(() => {
           // The picture is submitted without its instrument.
@@ -4138,7 +4354,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     if (exact) {
       await reading.pending;
     }
-    return reading.value;
+    return reading.value && { value: reading.value, skin: reading.skin };
   }
 
   async function renderViews(preview?: FieldLookPreview, only?: FieldSurfaceId): Promise<FieldDrawError[]> {
@@ -4257,16 +4473,24 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           heatPump = plan.request.heatPump && grid && grids.get(grid.id)?.heatPump,
           towers = plan.request.towers && grid && grids.get(grid.id)?.towers,
           sand = plan.request.sand && grid && grids.get(grid.id)?.sand,
+          ship = plan.request.ship && grid && grids.get(grid.id)?.ship,
           {
             building,
             plastic,
             tornado,
             tree,
             fault,
+            steam,
             machineRoom,
             wine: goblet,
             strings,
             avalanche,
+            reactor,
+            cloudChamber,
+            motor,
+            stirling,
+            drop,
+            solarWind,
           } = plan.request;
         const heat =
           presenting &&
@@ -4398,6 +4622,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             presenting && grid?.kind === 'grid' && grid.enabled
               ? await gatheredFor(current, grid, exact)
               : undefined,
+          flume = presenting && grid?.kind === 'grid' && grid.enabled && flumeOf(current, grid),
+          room = presenting && grid?.kind === 'grid' && grid.enabled && roomOf(current, grid),
           electrons = presenting && grid?.kind === 'grid' && grid.enabled && electronsOf(current, grid);
         const toned =
             !wind &&
@@ -4415,7 +4641,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           steady = toned
             ? [toned]
             : presenting && grid?.kind === 'grid' && grid.enabled
-              ? hearAir(current, grid, heat?.pans, wind)
+              ? hearAir(current, grid, heat?.pans, wind?.value)
               : undefined;
         await renderer.render(
           plan.root,
@@ -4438,6 +4664,10 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               ...(focus && { lensFocus: focus.basis }),
               ...(gauges && { tube: { pressures: gauges, since: grids.get(grid!.id)?.since ?? 0 } }),
               ...(ears && { hearing: { now: grids.get(grid!.id)!.since, ...ears } }),
+              ...(ears && grid?.appearance === 'storm-plain' && { struck: strikeEar?.struck }),
+              ...(ears &&
+                grid?.appearance === 'campfire' &&
+                fireHeat && { flame: flameCelsius(fireHeat.hottest) }),
               ...(town && { town }),
               ...(sides && { sides }),
               ...(crank && { crankTurns: crank.turns }),
@@ -4524,8 +4754,20 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
                 hearing: { now: grids.get(grid!.id)!.since, sounds: [], strings: strings.loan },
               }),
               ...(avalanche && { avalanche: avalanche.reading }),
+              ...(reactor && { reactor: reactor.reading }),
+              ...(drop && {
+                drop: drop.reading,
+                hearing: { now: grids.get(grid!.id)!.since, sounds: drop.sounds },
+              }),
               ...(sand && { sand: sand.reading }),
+              ...(cloudChamber && { cloudChamber: cloudChamber.reading }),
+              ...(ship && { ship: ship.reading }),
               ...(plastic && { plastic: plastic.reading }),
+              ...(solarWind && { solarWind: solarWind.reading }),
+              ...(steam && {
+                steam: { reading: steam.reading, indicator: steam.indicator },
+                hearing: { now: steam.since, sounds: [], steady: steamSounds(steam.reading) },
+              }),
               ...(fault && {
                 fault: fault.reading,
                 hearing: {
@@ -4536,6 +4778,11 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               }),
               ...(machineRoom && { machineRoom: machineRoom.reading }),
               ...(plan.request.harbour && { harbour: plan.request.harbour.reading }),
+              ...(motor && { motor: motor.reading }),
+              ...(stirling && {
+                stirling: stirling.reading,
+                hearing: { now: grids.get(grid!.id)!.since, sounds: [], steady: stirling.steady },
+              }),
               ...(plan.request.rain && {
                 rain: {
                   heard: plan.request.rain.turns > 0,
@@ -4544,9 +4791,11 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
                   storm: plan.request.rain.storm?.reading,
                 },
               }),
-              ...(wind && { wind }),
+              ...(wind && { wind: wind.value, ...(wind.skin && { wingSkin: wind.skin }) }),
               ...gathered,
               ...(electrons && { electrons }),
+              ...(flume && { flume }),
+              ...(room && { room }),
               ...(steady && { hearing: { now: current.state.time, sounds: [], steady } }),
               ...(beach && { beachDepths: beach }),
               ...heat,

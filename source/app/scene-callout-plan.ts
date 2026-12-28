@@ -7,6 +7,7 @@ import { houseMetres, houseSpot, houseSteam, isLit, openIn } from '../model/hous
 import { panLayout } from '../model/pan-scene';
 import {
   roomAc,
+  roomMetres,
   roomOpenings,
   roomWindow,
   type BeachDepths,
@@ -15,6 +16,7 @@ import {
 import { schlierenLayout } from '../model/schlieren-scene';
 import { clearEdges, viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import { fieldPalette } from '../palettes';
+import { airShown } from '../runtime/air-pictures';
 import type { FieldLensFocusObservation, FieldSubmittedView } from '../runtime/field-session';
 import { spatialWorldFrames, type SpatialRuntimeState } from '../runtime/spatial-state';
 import type { CampfireSkin } from './campfire-skin';
@@ -240,6 +242,7 @@ function planRoom(
     halfHeight: (extent.height * scale) / 2,
     rotation: frame.rotation,
     cell: scale / node.grid.size,
+    metre: scale / roomMetres,
     outside: leaks?.mapping.outside ?? 0,
     devices: [
       {
@@ -272,10 +275,9 @@ function planCampfire(
   objects: PresentationObjects,
   frames: ReadonlyMap<string, CompositionFrame>,
   view: ViewTransform,
+  look: Look | undefined,
 ): CampfireSkin {
-  const { inputs, extent } = node.grid;
-  const frame = frames.get(node.id)!;
-  const scale = (frame.size / node.frame.size) * view.pixelsPerWorld;
+  const { inputs } = node.grid;
   const logs: CampfireSkin['logs'][number][] = [];
   const unseen: string[] = inputs.leaks ? [inputs.leaks.object] : [];
   const visit = (object: FieldObjectDefinition | undefined) => {
@@ -297,10 +299,7 @@ function planCampfire(
   visit(inputs.dyeSource && objects.enabled.get(inputs.dyeSource.object));
   return {
     id: node.id,
-    ...viewWorldToCss(view, frame),
-    halfWidth: (extent.width * scale) / 2,
-    halfHeight: (extent.height * scale) / 2,
-    rotation: frame.rotation,
+    pictured: !!look && !!airShown(node, look, { object: node.id, output: 'value' }),
     logs,
     unseen,
   };
@@ -356,7 +355,7 @@ function planGrowth(
   return { covers, scale: view.pixelsPerWorld, things };
 }
 
-const waterBodies: readonly WaterBody['kind'][] = ['table', 'drinking-glass', 'crate', 'beach-ball', 'tap'];
+const waterBodies: readonly WaterBody['kind'][] = ['table', 'drinking-glass', 'test-block', 'float', 'tap'];
 
 /** Reads the whole document, since a tap that is shut off still hangs there. */
 function planWater(
@@ -531,7 +530,7 @@ export function planSceneCallouts(
     }
     if (grid.kind === 'grid' && grid.appearance === 'campfire' && grid.grid.solver === 'fluid') {
       frames ??= spatialWorldFrames(document.root, state);
-      callouts.push({ campfire: planCampfire(grid, objects, frames, view) });
+      callouts.push({ campfire: planCampfire(grid, objects, frames, view, look) });
     }
     if (grid.kind === 'grid' && grid.appearance === 'growth-scene' && grid.grid.solver === 'growth') {
       frames ??= spatialWorldFrames(document.root, state);

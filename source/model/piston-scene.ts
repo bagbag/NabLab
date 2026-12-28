@@ -4,22 +4,30 @@ import { defaultGridDefinition, gridLattice, type GridDefinition } from './grid-
 import { scalarObjectDefaults } from './scalar-document';
 import type { ScenePlay } from './scene-play';
 
+/**
+ * What the model's units are for argon (ε/k = 119.8 K, σ = 0.3405 nm): a temperature in K, a length in nm, a pressure in bar
+ * and an energy per atom in kJ/mol. The layer counts as one atom thick, which makes a push along a line a pressure. A flat
+ * layer boils far colder than real argon, so these say how large things are and no more.
+ */
+export const argon = { kelvin: 119.8, nanometres: 0.3405, bar: 419, kilojoules: 0.996 } as const;
+
 export const pistonSceneCatalogue = [
   {
     id: 'piston-boiling',
-    name: 'Boil it with a piston',
+    name: 'Boiling under a piston',
     group: 'Machines',
     description:
-      'A few hundred atoms that attract each other, as liquid and vapour in a glass cylinder. The lamp warms and the ice cools all of the glass at once.',
-    tryThis: 'Slide the lamp or the ice under the glass, then boil it without the flame.',
+      'A few hundred atoms that attract each other, as liquid and vapour in a glass cylinder. The heater warms and the cooler cools all of the glass at once. Numbers are those of argon, but in one flat layer: only their order of size is right.',
+    tryThis:
+      'Slide the heater or the cooler under the glass, and follow the curve. Then boil the argon without heat: pull the handle.',
     play: {
       sliders: [
         {
           label: 'Room',
           role: '@grid.params.temperature',
           range: [0.36, 0.45],
-          ends: ['cold', 'warm'],
-          wordsOnly: true,
+          times: argon.kelvin,
+          unit: ' K',
         },
       ],
       switches: [{ label: 'Heat exchange', role: '@grid.params.exchange' }],
@@ -55,17 +63,17 @@ export const pistonStroke = (definition: GridDefinition, length: number) =>
 /** The metal parts in atom sizes from the piston's face on: the piston, its rod and the handle at the rod's end. */
 export const pistonParts = { piston: 10, rod: 101, handle: 10 } as const;
 
-/** The glass's temperature over the lamp and over the ice (set). */
-const underGlass = { lamp: 0.52, ice: 0.35 } as const;
+/** The glass's temperature over the heater and over the cooler (set). */
+export const underGlass = { heater: 0.52, cooler: 0.35 } as const;
 /** Whether something that stands at `at` along the cylinder stands under its glass. */
 export const isUnder = (definition: GridDefinition, at: number) =>
   at > 0 && at < pistonRoom(definition).longest;
-/** The temperature of the glass: the room's, the lamp's or the ice's, and their middle with both under it. */
+/** The temperature of the glass: the room's, the heater's or the cooler's, and their middle with both under it. */
 export function glassTemperature(definition: GridDefinition) {
-  const { temperature, lamp, ice } = definition.params,
+  const { temperature, heater, cooler } = definition.params,
     under = [
-      ...(isUnder(definition, lamp) ? [underGlass.lamp] : []),
-      ...(isUnder(definition, ice) ? [underGlass.ice] : []),
+      ...(isUnder(definition, heater) ? [underGlass.heater] : []),
+      ...(isUnder(definition, cooler) ? [underGlass.cooler] : []),
     ];
   return under.length ? under.reduce((sum, one) => sum + one, 0) / under.length : temperature;
 }

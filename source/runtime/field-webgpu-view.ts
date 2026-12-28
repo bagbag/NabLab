@@ -8,6 +8,7 @@ import {
 
 import { sourceColorHex, sourceColorMixModes, sourceSrgbToLinear } from '../colors';
 import { supersamplings, type Supersampling } from '../display';
+import countrysideWgsl from '../fields/countryside.wgsl?raw';
 import isingArtWgsl from '../fields/field-art-ising.wgsl?raw';
 import liquidsArtWgsl from '../fields/field-art-liquids.wgsl?raw';
 import quakeArtWgsl from '../fields/field-art-quake.wgsl?raw';
@@ -56,7 +57,9 @@ import { createFieldCaustics, type FieldCaustics, type PoolFloor } from './field
 import { createFieldChain, type FieldChain } from './field-chain';
 import { createFieldCity, type FieldCity } from './field-city';
 import { createFieldCloud, type FieldCloud } from './field-cloud';
+import { createFieldCloudChamber, type FieldCloudChamber } from './field-cloud-chamber';
 import { composeGlow, composeSceneFormat, createFieldCompose, type FieldCompose } from './field-compose';
+import { createFieldDrop, type FieldDrop } from './field-drop';
 import { createFieldFault, type FieldFault } from './field-fault';
 import { createFieldFilings, type FieldFilings } from './field-filings';
 import { createFieldGlass, type FieldGlass } from './field-glass';
@@ -72,6 +75,7 @@ import { createFieldHarbour, type FieldHarbour } from './field-harbour';
 import { createFieldHeatPump, type FieldHeatPump } from './field-heat-pump';
 import { createFieldLight, type FieldLight, type LightPicture } from './field-light';
 import { createFieldMachineRoom, type FieldMachineRoom } from './field-machine-room';
+import { createFieldMotor, type FieldMotor } from './field-motor';
 import {
   createFieldParticles,
   type FieldParticleInspection,
@@ -83,8 +87,13 @@ import { toSelectionShape } from './field-plan';
 import { createFieldPlastic, type FieldPlastic } from './field-plastic';
 import { createFieldRain, type FieldRain } from './field-rain';
 import { createFieldRays, type LightRays } from './field-rays';
+import { createFieldReactor, type FieldReactor } from './field-reactor';
 import { createFieldSand, type FieldSand } from './field-sand';
 import type { FieldSurfaceId } from './field-session';
+import { createFieldShip, type FieldShip } from './field-ship';
+import { createFieldSolarWind, type FieldSolarWind } from './field-solar-wind';
+import { createFieldSteam, type FieldSteam } from './field-steam';
+import { createFieldStirling, type FieldStirling } from './field-stirling';
 import { createFieldStorm } from './field-storm';
 import { createFieldStrings, type FieldStrings } from './field-strings';
 import { createFieldTilt, reliefFormat } from './field-tilt';
@@ -100,6 +109,7 @@ import {
   type FieldDisplayWavePhaseDiagnostics,
   type FieldDisplayWgslPreparation,
 } from './field-wgsl';
+import { createFieldWind, type FieldWind } from './field-wind';
 import { createFieldWine, type FieldWine } from './field-wine';
 import { createOffsetRings, offsetRingsArtWgsl, type OffsetRings } from './offset-rings';
 import { createPipelineCache, programCacheLimit } from './pipeline-cache';
@@ -182,12 +192,22 @@ export type FieldViewRequest = Readonly<{
   glass?: FieldGlass;
   /** A wine glass, a loudspeaker and their table, drawn over the whole view. */
   wine?: FieldWine;
+  /** A drop of glass with its tank and its bench, drawn over the whole view. */
+  drop?: FieldDrop;
   /** A shape of clear plastic, drawn over the whole view. */
   plastic?: FieldPlastic;
+  /** The Earth in the solar wind, drawn over the whole view. */
+  solarWind?: FieldSolarWind;
   /** Two plates along a fault from above, drawn over the whole view. */
   fault?: FieldFault;
+  /** A locomotive and what its instruments say, drawn over the whole view. */
+  steam?: FieldSteam;
   /** A room cut open and the two machines that warm it, drawn over the whole view. */
   machineRoom?: FieldMachineRoom;
+  /** An electric machine cut across, drawn over the whole view. */
+  motor?: FieldMotor;
+  /** A Stirling engine in section, drawn over the whole view. */
+  stirling?: FieldStirling;
   heatPump?: FieldHeatPump;
   /** Three shaken towers, drawn over the whole view. */
   towers?: FieldTowers;
@@ -197,13 +217,20 @@ export type FieldViewRequest = Readonly<{
   tree?: FieldTree;
   /** Two strings on a cello, drawn over the whole view. */
   strings?: FieldStrings;
+  /** A reactor's core, drawn over the whole view. */
+  reactor?: FieldReactor;
   sand?: FieldSand;
   /** A mountainside under snow, drawn over the whole view. */
   avalanche?: FieldAvalanche;
+  cloudChamber?: FieldCloudChamber;
+  /** A ship on the sea, drawn over the whole view. */
+  ship?: FieldShip;
   /** A land under rain and the map of its radar, drawn over the whole view. */
   rain?: FieldRain;
   /** A bay in fog with the glow of a radar's echoes, drawn over the whole view. */
   harbour?: FieldHarbour;
+  /** The test section of a wind tunnel: its room behind the smoke, what stands in it before. */
+  wind?: FieldWind;
   /** The shown grid as a magnet table with its filings. */
   filings?: FieldFilings;
   /** The arrows read a magnetic potential: they show the field, not the slope. */
@@ -980,7 +1007,7 @@ function artModuleWgsl(
 ): string {
   const material =
     quakeGridBase !== undefined
-      ? `const ART_QUAKE_GRID=${quakeGridBase}u;\n${fringesWgsl}\n${quakeGroundWgsl}\n${quakeArtWgsl}\n${noSeaWgsl}`
+      ? `const ART_QUAKE_GRID=${quakeGridBase}u;\n${fringesWgsl}\n${quakeGroundWgsl}\n${countrysideWgsl}\n${quakeArtWgsl}\n${noSeaWgsl}`
       : waterGridBase === undefined
         ? `fn art_ground_material(world:vec2<f32>,under:vec4<f32>)->vec4<f32> { return under; }\n${noSeaWgsl}`
         : `const ART_BEACH_BIT=${beachMaterialBit}u;\nconst ART_TANK_BIT=${turntableBit}u;\nconst ART_WATER_GRID=${waterGridBase}u;\n${seaArtWgsl}\n@group(0) @binding(10) var seaNoise:texture_2d<f32>;\n@group(0) @binding(11) var seaRepeat:sampler;\n@group(0) @binding(12) var seaSwell:texture_2d<f32>;\n@group(0) @binding(13) var seaFloor:texture_2d<f32>;\n@group(0) @binding(14) var seaRest:texture_2d<f32>;`;
@@ -1453,9 +1480,14 @@ export async function createFieldWebGpuView(
     bridgeArt?.dispose();
     glassArt?.dispose();
     wineArt?.dispose();
+    dropArt?.dispose();
     plasticArt?.dispose();
     faultArt?.dispose();
+    steamArt?.dispose();
     machineRoomArt?.dispose();
+    motorArt?.dispose();
+    stirlingArt?.dispose();
+    solarWindArt?.dispose();
     buildingArt?.dispose();
     heatPumpArt?.dispose();
     towersArt?.dispose();
@@ -1463,8 +1495,12 @@ export async function createFieldWebGpuView(
     treeArt?.dispose();
     stringsArt?.dispose();
     harbourArt?.dispose();
+    reactorArt?.dispose();
+    windArt?.dispose();
     sandArt?.dispose();
     avalancheArt?.dispose();
+    cloudChamberArt?.dispose();
+    shipArt?.dispose();
     rainArt?.dispose();
     stormArt?.dispose();
     filingsArt?.dispose();
@@ -1590,21 +1626,30 @@ export async function createFieldWebGpuView(
   let cityArt: Awaited<ReturnType<typeof createFieldCity>> | undefined;
   let bridgeArt: Awaited<ReturnType<typeof createFieldBridge>> | undefined;
   let buildingArt: Awaited<ReturnType<typeof createFieldBuilding>> | undefined;
+  let dropArt: Awaited<ReturnType<typeof createFieldDrop>> | undefined;
   let glassArt: Awaited<ReturnType<typeof createFieldGlass>> | undefined;
   let wineArt: Awaited<ReturnType<typeof createFieldWine>> | undefined;
   let faultArt: Awaited<ReturnType<typeof createFieldFault>> | undefined;
+  let steamArt: Awaited<ReturnType<typeof createFieldSteam>> | undefined;
   let machineRoomArt: Awaited<ReturnType<typeof createFieldMachineRoom>> | undefined;
+  let solarWindArt: Awaited<ReturnType<typeof createFieldSolarWind>> | undefined;
   let plasticArt: Awaited<ReturnType<typeof createFieldPlastic>> | undefined;
+  let stirlingArt: Awaited<ReturnType<typeof createFieldStirling>> | undefined;
+  let motorArt: Awaited<ReturnType<typeof createFieldMotor>> | undefined;
   let towersArt: Awaited<ReturnType<typeof createFieldTowers>> | undefined;
   let tornadoArt: Awaited<ReturnType<typeof createFieldTornado>> | undefined;
   let treeArt: Awaited<ReturnType<typeof createFieldTree>> | undefined;
   let stringsArt: Awaited<ReturnType<typeof createFieldStrings>> | undefined;
+  let reactorArt: Awaited<ReturnType<typeof createFieldReactor>> | undefined;
   let heatPumpArt: Awaited<ReturnType<typeof createFieldHeatPump>> | undefined;
   let rainArt: Awaited<ReturnType<typeof createFieldRain>> | undefined;
   let avalancheArt: Awaited<ReturnType<typeof createFieldAvalanche>> | undefined;
   let harbourArt: Awaited<ReturnType<typeof createFieldHarbour>> | undefined;
+  let windArt: Awaited<ReturnType<typeof createFieldWind>> | undefined;
   let stormArt: Awaited<ReturnType<typeof createFieldStorm>> | undefined;
   let sandArt: Awaited<ReturnType<typeof createFieldSand>> | undefined;
+  let cloudChamberArt: Awaited<ReturnType<typeof createFieldCloudChamber>> | undefined;
+  let shipArt: Awaited<ReturnType<typeof createFieldShip>> | undefined;
   let vesselArt: Awaited<ReturnType<typeof createFieldVessel>> | undefined;
   let pistonArt: Awaited<ReturnType<typeof createFieldPiston>> | undefined;
   let filingsArt: Awaited<ReturnType<typeof createFieldFilings>> | undefined;
@@ -1904,6 +1949,10 @@ export async function createFieldWebGpuView(
           bridgeArt = await createFieldBridge(shared);
           counters.compileCount++;
         }
+        if (request.drop && !dropArt) {
+          dropArt = await createFieldDrop(shared);
+          counters.compileCount++;
+        }
         if (request.glass && !glassArt) {
           glassArt = await createFieldGlass(shared);
           counters.compileCount++;
@@ -1916,8 +1965,24 @@ export async function createFieldWebGpuView(
           plasticArt = await createFieldPlastic(shared);
           counters.compileCount++;
         }
+        if (request.solarWind && !solarWindArt) {
+          solarWindArt = await createFieldSolarWind(shared);
+          counters.compileCount++;
+        }
+        if (request.steam && !steamArt) {
+          steamArt = await createFieldSteam(shared);
+          counters.compileCount++;
+        }
         if (request.fault && !faultArt) {
           faultArt = await createFieldFault(shared);
+          counters.compileCount++;
+        }
+        if (request.motor && !motorArt) {
+          motorArt = await createFieldMotor(shared);
+          counters.compileCount++;
+        }
+        if (request.stirling && !stirlingArt) {
+          stirlingArt = await createFieldStirling(shared);
           counters.compileCount++;
         }
         if (request.machineRoom && !machineRoomArt) {
@@ -1946,6 +2011,10 @@ export async function createFieldWebGpuView(
           stringsArt = await createFieldStrings(shared);
           counters.compileCount++;
         }
+        if (request.reactor && !reactorArt) {
+          reactorArt = await createFieldReactor(shared);
+          counters.compileCount++;
+        }
         if (request.heatPump && !heatPumpArt) {
           heatPumpArt = await createFieldHeatPump(shared);
           counters.compileCount++;
@@ -1962,12 +2031,24 @@ export async function createFieldWebGpuView(
           harbourArt = await createFieldHarbour(shared);
           counters.compileCount++;
         }
+        if (request.wind && !windArt) {
+          windArt = await createFieldWind(shared);
+          counters.compileCount++;
+        }
         if (request.rain?.storm && !stormArt) {
           stormArt = await createFieldStorm(shared);
           counters.compileCount++;
         }
         if (request.sand && !sandArt) {
           sandArt = await createFieldSand(shared);
+          counters.compileCount++;
+        }
+        if (request.cloudChamber && !cloudChamberArt) {
+          cloudChamberArt = await createFieldCloudChamber(shared);
+          counters.compileCount++;
+        }
+        if (request.ship && !shipArt) {
+          shipArt = await createFieldShip(shared);
           counters.compileCount++;
         }
         if (request.vessel && !vesselArt) {
@@ -2378,6 +2459,9 @@ export async function createFieldWebGpuView(
         if (request.bridge) {
           bridgeArt!.prepare(encoder, request.bridge, createViewTransform(request.camera, request.raster));
         }
+        if (request.drop) {
+          dropArt!.prepare(request.drop, createViewTransform(request.camera, request.raster));
+        }
         if (request.glass) {
           glassArt!.prepare(request.glass, createViewTransform(request.camera, request.raster));
         }
@@ -2385,7 +2469,10 @@ export async function createFieldWebGpuView(
           wineArt!.prepare(request.wine, createViewTransform(request.camera, request.raster));
         }
         if (request.plastic) {
-          plasticArt!.prepare(request.plastic, createViewTransform(request.camera, request.raster));
+          plasticArt!.prepare(encoder, request.plastic, createViewTransform(request.camera, request.raster));
+        }
+        if (request.solarWind) {
+          solarWindArt!.prepare(request.solarWind, createViewTransform(request.camera, request.raster));
         }
         if (request.fault) {
           faultArt!.prepare(request.fault, createViewTransform(request.camera, request.raster));
@@ -2396,6 +2483,19 @@ export async function createFieldWebGpuView(
             request.machineRoom,
             createViewTransform(request.camera, request.raster),
           );
+        }
+        if (request.motor) {
+          motorArt!.prepare(request.motor, createViewTransform(request.camera, request.raster));
+        }
+        if (request.stirling) {
+          stirlingArt!.prepare(
+            encoder,
+            request.stirling,
+            createViewTransform(request.camera, request.raster),
+          );
+        }
+        if (request.steam) {
+          steamArt!.prepare(encoder, request.steam, createViewTransform(request.camera, request.raster));
         }
         if (request.building) {
           buildingArt!.prepare(
@@ -2421,6 +2521,9 @@ export async function createFieldWebGpuView(
         if (request.strings) {
           stringsArt!.prepare(request.strings, createViewTransform(request.camera, request.raster));
         }
+        if (request.reactor) {
+          reactorArt!.prepare(request.reactor, createViewTransform(request.camera, request.raster));
+        }
         if (request.heatPump) {
           heatPumpArt!.prepare(request.heatPump, createViewTransform(request.camera, request.raster));
         }
@@ -2443,6 +2546,17 @@ export async function createFieldWebGpuView(
         }
         if (request.sand) {
           sandArt!.prepare(request.sand, createViewTransform(request.camera, request.raster));
+        }
+        if (request.cloudChamber) {
+          cloudChamberArt!.prepare(request.cloudChamber, createViewTransform(request.camera, request.raster));
+        }
+        if (request.ship) {
+          shipArt!.prepare(
+            encoder,
+            request.ship,
+            createViewTransform(request.camera, request.raster),
+            (what) => shared.profiling.timestampWrites(encoder, `view.${what}.${surface}`),
+          );
         }
         if (request.vessel) {
           vesselArt!.prepare(
@@ -2475,6 +2589,14 @@ export async function createFieldWebGpuView(
           harbourArt!.prepare(
             encoder,
             request.harbour,
+            analytic.gridOutputs!,
+            createViewTransform(request.camera, request.raster),
+          );
+        }
+        if (request.wind) {
+          windArt!.prepare(
+            encoder,
+            request.wind,
             analytic.gridOutputs!,
             createViewTransform(request.camera, request.raster),
           );
@@ -2546,16 +2668,26 @@ export async function createFieldWebGpuView(
           cityArt!.draw(art);
         } else if (request.bridge) {
           bridgeArt!.draw(art);
+        } else if (request.drop) {
+          dropArt!.draw(art);
         } else if (request.glass) {
           glassArt!.draw(art);
         } else if (request.wine) {
           wineArt!.draw(art);
         } else if (request.plastic) {
           plasticArt!.draw(art);
+        } else if (request.solarWind) {
+          solarWindArt!.draw(art);
         } else if (request.fault) {
           faultArt!.draw(art);
+        } else if (request.steam) {
+          steamArt!.draw(art);
         } else if (request.machineRoom) {
           machineRoomArt!.draw(art);
+        } else if (request.stirling) {
+          stirlingArt!.draw(art);
+        } else if (request.motor) {
+          motorArt!.draw(art);
         } else if (request.towers) {
           towersArt!.draw(art);
         } else if (request.tornado) {
@@ -2564,6 +2696,8 @@ export async function createFieldWebGpuView(
           treeArt!.draw(art);
         } else if (request.strings) {
           stringsArt!.draw(art);
+        } else if (request.reactor) {
+          reactorArt!.draw(art);
         } else if (request.heatPump) {
           heatPumpArt!.draw(art);
         } else if (request.rain?.storm) {
@@ -2574,8 +2708,14 @@ export async function createFieldWebGpuView(
           avalancheArt!.draw(art);
         } else if (request.harbour) {
           harbourArt!.draw(art);
+        } else if (request.wind && !request.wind.open) {
+          windArt!.drawBack(art);
         } else if (request.sand) {
           sandArt!.draw(art);
+        } else if (request.cloudChamber) {
+          cloudChamberArt!.draw(art);
+        } else if (request.ship) {
+          shipArt!.draw(art);
         } else if (request.filings) {
           filingsArt!.draw(art);
         } else if (request.chain) {
@@ -2616,6 +2756,9 @@ export async function createFieldWebGpuView(
         if (particlesDrawn) {
           art.setBindGroup(0, common);
           particles!.draw(art);
+        }
+        if (request.wind) {
+          windArt!.drawFront(art);
         }
         if (request.atoms) {
           art.setBindGroup(0, common);

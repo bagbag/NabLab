@@ -8,10 +8,13 @@ import {
   townForces,
   townNeighbour,
   townSoft,
+  townKilometres,
   townSurface,
+  townTravel,
   type TownFelt,
 } from '../model/quake-ground';
 import type { ViewPoint } from '../model/view-transform';
+import { elasticSlice } from '../runtime/grid-solvers/elastic';
 
 type Label = Readonly<ViewPoint & { text: string; note?: string; align: CanvasTextAlign }>;
 type Shadow = Readonly<ViewPoint & { radius: number; from: number; to: number; color: string }>;
@@ -19,7 +22,7 @@ type Shadow = Readonly<ViewPoint & { radius: number; from: number; to: number; c
 export type QuakeSkin = Readonly<{
   labels: readonly Label[];
   /** Where the two waves' colours are named, where they are to be seen. */
-  key?: ViewPoint;
+  key?: ViewPoint & Readonly<{ p: string; s: string }>;
   shadows: readonly Shadow[];
 }>;
 
@@ -64,6 +67,14 @@ export function quakeSkin(
       const thing = [...enabled.values()].find((node) => node.appearance === appearance);
       return thing && quakeGroundPoint(grid, frames.get(grid.id)!, frames.get(thing.id)!).x;
     };
+    const origin = [...enabled.values()].find((node) => node.appearance === 'quake-origin'),
+      from = origin && quakeGroundPoint(grid, frames.get(grid.id)!, frames.get(origin.id)!),
+      station = siteOf('quake-seismograph'),
+      to = station === undefined ? undefined : { x: station, y: townSurface(station) },
+      // The quake starts GROUND_DELAY slices after Restart.
+      since = (felt?.since ?? 0) - 60 * elasticSlice(grid.grid),
+      [p, s] = from && to ? townTravel(grid.grid.params, from, to) : [Infinity, Infinity],
+      far = from && to ? townKilometres * Math.hypot(from.x - to.x, from.y - to.y) : 0;
     // Said once it has broken; whatever still stands whole when the shaking is over is said too.
     const whole = (felt?.since ?? 0) > 6 ? 'No damage' : '';
     const house = (force: number) =>
@@ -74,14 +85,28 @@ export function quakeSkin(
         ...(exaggeration === 1
           ? []
           : [belowKey(key, `Shaking drawn ${Number(exaggeration.toPrecision(2))}× larger`)]),
+        ...(from
+          ? [
+              label(
+                from.x,
+                from.y + 0.034,
+                `${(townKilometres * (from.y - townSurface(from.x))).toFixed(1)} km deep`,
+                undefined,
+                'center',
+              ),
+            ]
+          : []),
+        ...(station !== undefined && pixels > 1100
+          ? [label(station, townSurface(station) - 0.026, 'Seismograph', undefined, 'center')]
+          : []),
         ...(sand * pixels > 34 ? [label(x, surface + 0.5 * sand + 0.004, 'Sand', undefined, 'center')] : []),
         ...((clay - sand) * pixels > 26
           ? [label(x, surface + 0.5 * (sand + clay) + 0.004, 'Clay', undefined, 'center')]
           : []),
         ...(felt
           ? [
-              ...damage(siteOf('quake-house'), 0.064, house(felt.house)),
-              ...damage(townNeighbour, 0.064, house(felt.neighbour)),
+              ...damage(siteOf('quake-house'), 0.054, house(felt.house)),
+              ...damage(townNeighbour, 0.054, house(felt.neighbour)),
               ...damage(
                 siteOf('quake-tower'),
                 0.178,
@@ -91,7 +116,16 @@ export function quakeSkin(
           : []),
       ],
       // The ground's colours are its loads then. Inside the Earth the ring outside keeps the waves' own.
-      key: forces ? undefined : key,
+      key: forces
+        ? undefined
+        : {
+            ...key,
+            p: since > p ? `at the seismograph after ${p.toFixed(1)} s` : 'squeezes the ground, comes first',
+            s:
+              since > s
+                ? `${(s - p).toFixed(1)} s later: the quake is ${far.toFixed(1)} km away`
+                : 'shakes it sideways, comes second',
+          },
       shadows: [],
     };
   }
@@ -148,7 +182,7 @@ export function quakeSkin(
         : []),
       belowKey(key, `${faster}× faster than real`),
     ],
-    key,
+    key: { ...key, p: 'squeezes the ground, comes first', s: 'shakes it sideways, comes second' },
     shadows: at
       ? [arc(104, 256, shear, 1.315), arc(104, 140, squeeze, 1.335), arc(-140, -104, squeeze, 1.335)]
       : [],
@@ -188,8 +222,8 @@ export function paintQuakeSkin(context: CanvasRenderingContext2D, { labels, key,
     return;
   }
   [
-    { color: squeeze, text: 'P wave', note: 'squeezes the ground, comes first' },
-    { color: shear, text: 'S wave', note: 'shakes it sideways, comes second' },
+    { color: squeeze, text: 'P wave', note: key.p },
+    { color: shear, text: 'S wave', note: key.s },
   ].forEach(({ color, ...words }, row) => {
     const y = key.y + 42 * row;
     context.beginPath();

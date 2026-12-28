@@ -105,7 +105,7 @@ fn storm_fragment(@builtin(position) spot: vec4f) -> @location(0) vec4f {
     let town = length((p - view.town.xy) / vec2f(9.0, 11.5));
     let paved = 1.0 - smoothstep(0.80, 1.06, town + 0.35 * (rain_noise(p / 3.0, 97u) - 0.5));
     lit = mix(lit, vec3f(0.060, 0.058, 0.056), 0.62 * paved);
-    lit += vec3f(0.44, 0.21, 0.066) * (0.20 * exp(-town * town * 3.2) + 0.10 * exp(-town * town)) * (1.0 - 0.6 * view.town.z);
+    lit += vec3f(0.36, 0.21, 0.10) * (0.13 * exp(-town * town * 3.2) + 0.06 * exp(-town * town)) * (1.0 - 0.6 * view.town.z);
     // Out of the radar's reach it is evening only.
     lit *= 1.0 - 0.30 * smoothstep(REACH - 0.1, REACH + 0.6, level);
     let squash = 1.3 * css / k / mix(1.0, 0.6, abs(down) / max(level, 0.1));
@@ -127,7 +127,7 @@ fn storm_fragment(@builtin(position) spot: vec4f) -> @location(0) vec4f {
       }
     }
     lit += mix(vec3f(0.08, 0.13, 0.16), vec3f(0.18, 0.36, 0.46), map) * circle(level, REACH, squash);
-    if (view.more.y > 0.0) { lit += vec3f(0.10, 0.17, 0.21) * (circle(level, 20.0, squash) + circle(level, 40.0, squash)); }
+    lit += vec3f(0.055, 0.095, 0.115) * (circle(level, 20.0, squash) + circle(level, 40.0, squash));
     // The bolt lights the land about it.
     lit += (lit + 0.05) * vec3f(1.3, 1.5, 2.2) * view.town.w * 1.2 * exp(-length((p - view.bolt.xy) * vec2f(1.0, 0.8)) / 6.0);
     lit = mix(lit, haze * 0.85, 1.0 - smoothstep(-66.0, -50.0, down));

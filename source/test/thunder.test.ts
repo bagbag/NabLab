@@ -3,6 +3,7 @@ import { expect, test } from 'vite-plus/test';
 import { growBolt } from '../model/bolt';
 import { groundStrike, type Strike } from '../model/strike';
 import { heardThunder, thunder } from '../model/thunder';
+import { echoPath, echoPoints } from '../model/thunder-echo';
 import {
   listenerPlace,
   thunderGround,
@@ -92,4 +93,19 @@ test('behind a mountain a bolt that stays below its top is far softer than in th
         0,
       );
   expect(strength([{ x: 500, size: 1 }])).toBeLessThan(0.05 * strength([]));
+});
+
+const line = Array.from({ length: 8 }, (_, k) => [-100, 1440 - 180 * k, -100, 1350 - 180 * k] as const);
+
+test('the echo that the picture draws is at the microphone and elsewhere when the echo is heard', () => {
+  for (const [mountain, places] of [
+    [right, [760, 360, -200, -600]],
+    [left, [760, 360, -600]],
+  ] as const) {
+    const points = echoPoints([mountain], line);
+    for (const x of places) {
+      const drawn = echoPath(points, 0, 1, standing([mountain], x)) / 343;
+      expect(Math.abs(arrival([mountain], x, []).at - drawn)).toBeLessThan(2.5 / 60);
+    }
+  }
 });

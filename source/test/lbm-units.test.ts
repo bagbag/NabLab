@@ -5,7 +5,14 @@ import { decodeFieldRecipe, encodeFieldRecipe } from '../model/field-recipe';
 import { createFieldScene } from '../model/field-scenes';
 import { validateMainWorkspaceBindings } from '../model/field-workspace';
 import { defaultGridDefinition, validateGridDefinition, type GridDefinition } from '../model/grid-field';
-import { lbmInflowSpeed, lbmReynolds, lbmSlice, lbmStepsPerSecond } from '../runtime/grid-solvers/lbm';
+import {
+  followWing,
+  lbmInflowSpeed,
+  lbmReynolds,
+  lbmSlice,
+  lbmStepsPerSecond,
+  startWing,
+} from '../runtime/grid-solvers/lbm';
 
 const grid = (params: Record<string, number>, size = 384): GridDefinition => {
   const base = defaultGridDefinition('lbm');
@@ -41,7 +48,7 @@ test('Re = inflow · length / viscosity does not depend on the lattice speed', (
 
 test('each wind scene runs its own steps a second at its Reynolds number', () => {
   for (const [id, reynolds, rate] of [
-    ['grid-lbm-wind-tunnel', 3000, 1612.8],
+    ['grid-lbm-wind-tunnel', 10_000, 1612.8],
     ['grid-lbm-karman', 150, 1720.32],
     ['grid-lbm-car', 4000, 2150.4],
     ['grid-lbm-spinning-ball', 200, 2688],
@@ -117,4 +124,12 @@ test('a Flow setup uses earlier grid edits in the batch and restores the prior s
   expect(() =>
     applyFieldEdits(document, [{ kind: 'apply-grid-setup', target, preset: 'flows/creeping' }]),
   ).toThrow('Lower Inflow speed');
+});
+
+test('the wing turns to the tilt that is asked for, at most 60 degrees a second either way', () => {
+  const up = grid({ chord: 0.3, tilt: 24 });
+  expect(startWing(up).tilt).toBe(24);
+  expect(followWing({ tilt: 8 }, up, 0.1).tilt).toBeCloseTo(14, 9);
+  expect(followWing({ tilt: 23 }, up, 0.1).tilt).toBe(24);
+  expect(followWing({ tilt: 24 }, grid({ chord: 0.3, tilt: 0 }), 0.1).tilt).toBeCloseTo(18, 9);
 });

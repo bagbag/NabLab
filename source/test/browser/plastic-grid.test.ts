@@ -3,7 +3,11 @@ import { afterEach, expect, test } from 'vite-plus/test';
 import type { GridFieldObject } from '../../model/field-document';
 import { plastic, plasticSheet, plasticShapes, plasticView, type PlasticShape } from '../../model/plastic';
 import { nextTurn, tipLoads, tipOf } from '../../model/plastic-crack';
+import { hangingWeights } from '../../model/plastic-load';
 import { plasticSceneParts } from '../../model/plastic-scene';
+import { createViewTransform } from '../../model/view-transform';
+import { composeSceneFormat } from '../../runtime/field-compose';
+import { createFieldPlastic } from '../../runtime/field-plastic';
 import { createPlasticAdapter } from '../../runtime/plastic-grid';
 import { compilePlasticSolver, loadPlane } from '../../runtime/plastic-solve';
 import { readWords } from '../../runtime/read-words';
@@ -16,9 +20,9 @@ const { grid: node } = plasticSceneParts('force-lab'),
 let context: WebGpuContext | undefined;
 afterEach(() => context?.dispose());
 
-/** A shape that cannot tear, unless `params` say so. */
+/** A shape that cannot tear and carries no weights, unless `params` say so. */
 async function open(shape: PlasticShape, more: Readonly<Record<string, number>> = {}) {
-  const params = { tears: 0, ...more };
+  const params = { tears: 0, weights: 0, ...more };
   const made = await createWebGpuContext();
   context = made;
   const withParams = (next: Readonly<Record<string, number>>): GridFieldObject => ({
@@ -48,7 +52,7 @@ async function open(shape: PlasticShape, more: Readonly<Record<string, number>> 
     force: () => adapter.plastic!.reading.force,
     /** How far the spot goes for a pull of 1: aside and up for one to the right, then for one up. */
     gives: () => readWords(made, adapter.plastic!.sums, [{ word: 16, count: 4 }]),
-    torn: () => adapter.plastic!.reading.torn,
+    torn: () => !!adapter.plastic!.reading.torn,
     /** Whether no crack has run. */
     async whole() {
       const { depths } = plasticSheet(shape),
@@ -80,12 +84,12 @@ async function open(shape: PlasticShape, more: Readonly<Record<string, number>> 
 }
 
 test('the held spot stays under the hand, and swings back to rest', async () => {
-  const lab = await open('hook'),
+  const lab = await open('hook', { weights: 1 }),
     [x, y] = [0.52, 0.18];
-  await lab.frames(6);
-  // A light pull waits.
-  expect(lab.force()).toBeGreaterThan(0.3);
-  expect(lab.adapter.plastic!.reading.waits).toBeDefined();
+  await lab.frames(90);
+  expect(lab.force()).toBeCloseTo(0.05 * 9.81, 1);
+  expect(lab.adapter.plastic!.reading.spare).toBe(5);
+  // A hand takes the weight off.
   lab.hand(x, y);
   await lab.frames(6);
   expect(lab.force()).toBeLessThan(0.05);
@@ -100,10 +104,18 @@ test('the held spot stays under the hand, and swings back to rest', async () => 
   lab.use({ thickness: 2 * node.grid.params.thickness });
   await lab.frames(1);
   expect(lab.force() / force).toBeCloseTo(2, 2);
+  lab.use({ weights: 0 });
   lab.hand(x, y, false);
-  await lab.frames(60);
+  await lab.frames(70);
   expect(lab.force()).toBe(0);
   expect(Math.hypot(...(await lab.moved(x, y)))).toBe(0);
+  // It hangs there again once the hand has let go.
+  lab.hand(x, y);
+  await lab.frames(6);
+  lab.use({ weights: 1 });
+  lab.hand(x, y, false);
+  await lab.frames(150);
+  expect(lab.force()).toBeCloseTo(0.05 * 9.81, 1);
 });
 
 test('the hand stops where the plastic no longer goes up in step', async () => {
@@ -196,7 +208,7 @@ test('the load at the tip of the crack is what the model says', { timeout: 60000
 });
 
 test('nothing tears at the pull that waits', { timeout: 60000 }, async () => {
-  for (const shape of plasticShapes) {
+  for (const shape of plasticShapes.filter((name) => plasticSheet(name).start.share !== 'weights')) {
     const lab = await open(shape, { tears: 1 }),
       { x, y, way } = plasticSheet(shape).start,
       length = Math.hypot(...way);
@@ -239,7 +251,7 @@ test(
 );
 
 test('a hook that is pulled too hard tears in two, falls, and is whole again after a restart', async () => {
-  const lab = await open('hook', { tears: 1 }),
+  const lab = await open('hook', { tears: 1, weights: 1 }),
     [x, y] = [0.52, 0.18];
   lab.hand(x, y);
   await lab.frames(6);
@@ -253,14 +265,116 @@ test('a hook that is pulled too hard tears in two, falls, and is whole again aft
   expect(Math.hypot(...(await lab.moved(0.5, 0.52)))).toBe(0);
   expect(lab.force()).toBe(0);
   lab.hand(x, y, false);
-  await lab.frames(60);
-  expect(lab.torn()).toBe(false);
-  // Only the shank is left to be held.
-  lab.hand(x, y);
+  await lab.frames(120);
+  // It lies on the bench, below the picture's lower edge.
+  const { piece } = lab.adapter.plastic!;
+  expect(piece!.y).toBeLessThan(piece!.from.y - 100);
+  expect(piece!.y).toBeGreaterThan(hangingWeights.bench);
+  // Only the shank is left to be held, and a hold clears the bench.
+  lab.hand(0.5, 0.52);
   await lab.frames(8);
+  expect(lab.torn()).toBe(false);
   expect(lab.force()).toBe(0);
   lab.adapter.restart(0);
-  await lab.frames(8);
+  await lab.frames(40);
   expect(lab.force()).toBeGreaterThan(0.3);
   expect(await lab.whole()).toBe(true);
+});
+
+test(
+  'weights that the hook bears hang there, and one more tears it through',
+  { timeout: 60000 },
+  async () => {
+    const lab = await open('hook', { tears: 1, weights: 2 });
+    await lab.frames(180);
+    expect(lab.force()).toBeCloseTo(0.1 * 9.81, 1);
+    expect(await lab.whole()).toBe(true);
+    lab.use({ weights: 3 });
+    // No hand: only the third weight, which nothing takes back once a crack runs.
+    expect(await lab.until(lab.torn, 600)).toBe(true);
+    await lab.frames(120);
+    const { piece, weights, reading } = lab.adapter.plastic!;
+    expect(reading.torn).toBe('weights');
+    // Both lie on the bench, below the picture's lower edge.
+    expect(piece!.y).toBeLessThan(piece!.from.y - 150);
+    expect(piece!.y).toBeGreaterThan(hangingWeights.bench);
+    expect(weights!.hangs).toBe(false);
+    expect(weights!.y).toBeCloseTo(hangingWeights.bench + hangingWeights.hanger.foot, -1);
+    expect(weights!.blow.hard).toBeGreaterThan(0.3);
+    expect(reading.spare).toBeUndefined();
+    expect(lab.force()).toBe(0);
+    // Another thickness is another hook, which bears them.
+    lab.use({ weights: 3, thickness: 6 });
+    await lab.frames(180);
+    expect(lab.torn()).toBe(false);
+    expect(lab.force()).toBeCloseTo(0.15 * 9.81, 1);
+    expect(await lab.whole()).toBe(true);
+    // Shaved down under its load it tears.
+    lab.use({ weights: 3, thickness: 4 });
+    expect(await lab.until(lab.torn, 600)).toBe(true);
+  },
+);
+
+test('the picture is drawn in its workshop and alone', async () => {
+  const made = await createWebGpuContext();
+  context = made;
+  const adapter = await createPlasticAdapter(made, node),
+    [wide, high] = adapter.nodes,
+    outputs = made.device.createBuffer({ size: 4 * wide * high, usage: ['storage', 'copy_src'] }).gpu,
+    art = await createFieldPlastic(made),
+    { gpu } = made.device,
+    raster = { cssWidth: 256, cssHeight: 144, width: 256, height: 144 },
+    // GPUTextureUsage.RENDER_ATTACHMENT | COPY_SRC.
+    target = gpu.createTexture({
+      size: [raster.width, raster.height],
+      format: composeSceneFormat,
+      usage: 0x10 | 0x01,
+    });
+  adapter.advance(1 / 60, outputs, 0);
+  const middle = async (room: boolean) => {
+    const encoder = gpu.createCommandEncoder(),
+      bytes = gpu.createBuffer({ size: 2048 * raster.height, usage: 0x01 | 0x08 });
+    art.prepare(
+      encoder,
+      {
+        ...adapter.plastic!,
+        origin: { x: 0, y: 0.125 },
+        column: { x: 1 / wide, y: 0 },
+        row: { x: 0, y: 1 / wide },
+        nodes: adapter.nodes,
+        filters: true,
+        room,
+      },
+      createViewTransform({ x: 0.43, y: 0.589, zoom: 1.13 }, raster),
+    );
+    const pass = encoder.beginRenderPass({
+      colorAttachments: [{ view: target.createView(), loadOp: 'clear', storeOp: 'store' }],
+    });
+    art.draw(pass);
+    pass.end();
+    encoder.copyTextureToBuffer({ texture: target }, { buffer: bytes, bytesPerRow: 2048 }, [
+      raster.width,
+      raster.height,
+    ]);
+    made.submit(encoder);
+    await bytes.mapAsync(1);
+    const halves = new Uint16Array(bytes.getMappedRange().slice(0));
+    bytes.destroy();
+    /** How bright a pixel is, red to blue. */
+    return (x: number, y: number) =>
+      [...halves.subarray(1024 * y + 4 * x, 1024 * y + 4 * x + 3)].map(
+        // Half floats: light is never below 0.
+        (half) => 2 ** ((half >> 10) - 25) * (1024 + (half & 1023)),
+      );
+  };
+  const room = await middle(true),
+    alone = await middle(false);
+  // The bench is warm wood, and alone there is only the dark filter.
+  const [red, , blue] = room(230, 142);
+  expect(red).toBeGreaterThan(1.5 * blue);
+  expect(Math.max(...alone(230, 142))).toBeLessThan(0.02);
+  // The filters stay dark in both.
+  expect(Math.max(...room(100, 60))).toBeLessThan(0.05);
+  art.dispose();
+  adapter.dispose();
 });

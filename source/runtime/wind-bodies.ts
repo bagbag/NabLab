@@ -3,6 +3,7 @@ import { createCombiner } from '../field';
 import { shapeDistance } from '../fields/shape-field';
 import type { FieldObjectDefinition, GridFieldObject } from '../model/field-document';
 import { gridCellTransform } from '../model/grid-field';
+import { holdsWing, pivotPlace, sectionOutline } from '../model/naca-wing';
 import type { ObjectAppearance } from '../model/scene-presentation';
 import type { ViewPoint } from '../model/view-transform';
 import type { PlaneRegion } from './plane-sum';
@@ -51,13 +52,16 @@ function solidOf(node: FieldObjectDefinition, parent: CompositionFrame): Solid |
   const aspect = producer.shape === 'circle' ? 1 : producer.aspect;
   const cos = Math.cos(frame.rotation),
     sin = Math.sin(frame.rotation);
+  const rounded = node.offset ?? 0;
   return {
     depth: (x, y) => {
       const dx = (x - frame.x) / frame.size,
         dy = (y - frame.y) / frame.size;
-      return frame.size * shapeDistance(producer.shape, aspect, cos * dx + sin * dy, cos * dy - sin * dx);
+      return (
+        rounded + frame.size * shapeDistance(producer.shape, aspect, cos * dx + sin * dy, cos * dy - sin * dx)
+      );
     },
-    reach: Math.hypot(frame.x - 0.5, frame.y - 0.5) + frame.size * Math.hypot(aspect, 1),
+    reach: rounded + Math.hypot(frame.x - 0.5, frame.y - 0.5) + frame.size * Math.hypot(aspect, 1),
   };
 }
 
@@ -117,12 +121,47 @@ function formOutline(form: FieldObjectDefinition): readonly ViewPoint[] {
   return outline;
 }
 
-/** The bodies in a wind tunnel: the members of the union its Obstacles input reads that have a skin. */
+/** The wing that belongs to a tunnel itself, at the tilt it has now, in degrees; its id is the grid's. */
+export function windWing(
+  { id, grid }: GridFieldObject,
+  frame: CompositionFrame,
+  tilt: number,
+): WindBody | undefined {
+  if (!holdsWing(grid)) {
+    return undefined;
+  }
+  const { chord } = grid.params,
+    world = (x: number, y: number) => compositionTransformPoint(frame, 0.5 + x, 0.5 + y),
+    hub = world(pivotPlace.x, pivotPlace.y),
+    rotation = frame.rotation + (tilt * Math.PI) / 180,
+    place = { ...hub, size: chord * frame.size, rotation };
+  return {
+    id,
+    name: 'Wing',
+    form: id,
+    formName: 'NACA 0012',
+    appearance: 'wind-wing',
+    frame: { ...hub, size: frame.size, rotation },
+    rotation,
+    outline: sectionOutline.map(({ x, y }) => compositionTransformPoint(place, 0.5 + x, 0.5 + y)),
+  };
+}
+
+/**
+ * The bodies in a wind tunnel: its own wing, at `tilt` or else at the tilt it is set to, and the members of the union its
+ * Obstacles input reads that have a skin.
+ */
 export function windBodies(
   grid: GridFieldObject,
   enabled: ReadonlyMap<string, FieldObjectDefinition>,
   frames: ReadonlyMap<string, CompositionFrame>,
+  tilt = grid.grid.params.tilt,
 ): readonly WindBody[] {
+  const place = frames.get(grid.id),
+    wing = place && windWing(grid, place, tilt);
+  if (wing) {
+    return [wing];
+  }
   const input = grid.grid.inputs.obstacles;
   const obstacles = input && enabled.get(input.object);
   if (obstacles?.kind !== 'group') {

@@ -2,22 +2,63 @@ import type { CompositionFrame } from '../composition';
 import { districtListener, districtMetres, districtSteps, gaugeHigh } from '../model/district-scene';
 import type { GridFieldObject } from '../model/field-document';
 import { tubeLayout, tubeSolution } from '../model/gas-tube-scene';
+import { strikeDistance } from '../model/strike';
 import { surfacePole } from '../model/view-tilt';
 import { clearEdges, viewWorldToCss, type ViewTransform } from '../model/view-transform';
 import type { FieldSubmittedView } from '../runtime/field-session';
 import { BoomInstrument } from './boom-instrument';
 import { PushInstrument } from './push-instrument';
 import { RadarInstrument, RadarRings, RadarSizes } from './radar-instrument';
+import { SceneReading } from './scene-reading';
 import { ThunderInstrument } from './thunder-instrument';
 
 import './air-instruments.css';
 
 type Readings = Pick<
   FieldSubmittedView,
-  'push' | 'peaks' | 'boom' | 'stems' | 'thunder' | 'radar' | 'tube' | 'flight' | 'sides'
+  | 'flame'
+  | 'hearing'
+  | 'struck'
+  | 'push'
+  | 'peaks'
+  | 'boom'
+  | 'stems'
+  | 'thunder'
+  | 'radar'
+  | 'tube'
+  | 'flight'
+  | 'sides'
 >;
 
 const degrees = 180 / Math.PI;
+
+/** What the bolts have struck, how far from the microphone the last came down, and behind a click how long its thunder took. */
+function StrikeReading({ hearing: { now, sounds }, struck }: Required<Pick<Readings, 'hearing' | 'struck'>>) {
+  const last = sounds.at(-1);
+  if (last?.of.kind !== 'thunder') {
+    return null;
+  }
+  const { strike, listener, soundSpeed } = last.of.places,
+    metres = strikeDistance(strike, listener),
+    way = metres / soundSpeed,
+    since = Math.max(0, now - last.at);
+  return (
+    <SceneReading
+      rows={[
+        { label: 'Church : mast', value: `${struck.church} : ${struck.mast}` },
+        { label: 'Distance of the bolt', value: `${metres.toFixed(0)} m` },
+      ]}
+      more={[
+        {
+          label: since < way ? 'Since the flash' : 'Thunder after',
+          value: `${Math.min(way, since).toFixed(1)} s`,
+        },
+        { label: 'Hit ground or tree', value: `${struck.ground + struck.tree}` },
+      ]}
+      note='Hits since anything was moved'
+    />
+  );
+}
 
 /** Names the tallest front in sight that a shock and its echo from the ground have joined into, on the side it runs to. */
 function StemLabel({ stems, view }: { stems: NonNullable<Readings['stems']>; view: ViewTransform }) {
@@ -337,7 +378,7 @@ function PeakInstruments({
 
 /** What is written over the picture of a gas, from the readings of the frame it shows. */
 export function AirInstruments({
-  readings: { push, peaks, boom, stems, thunder, radar, tube, flight, sides },
+  readings: { flame, hearing, struck, push, peaks, boom, stems, thunder, radar, tube, flight, sides },
   grid,
   frame,
   view,
@@ -358,6 +399,13 @@ export function AirInstruments({
         {radar && <RadarSizes radar={radar} grid={grid.grid} frame={frame} view={view} />}
         {flight && <FlightInstruments flight={flight} view={view} />}
       </svg>
+      {hearing && struck && <StrikeReading hearing={hearing} struck={struck} />}
+      {flame !== undefined && (
+        <SceneReading
+          rows={[{ label: 'Hottest flame', value: `${10 * Math.round(flame / 10)} °C` }]}
+          note='30 cm over the ground'
+        />
+      )}
       {push && <PushInstrument trace={push} />}
       {thunder && <ThunderInstrument {...thunder} />}
       {radar && <RadarInstrument reading={radar.heard} grid={grid.grid} frame={frame} view={view} />}

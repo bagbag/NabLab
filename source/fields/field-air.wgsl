@@ -10,9 +10,11 @@ struct Air {
   ground: f32, // its surface, in the world's y
   knife: f32, // 1 for the knife-edge camera's picture, 2 where the view's own colours show the gas, 3 for its pressure
   shrink: vec2f, // the view's pixels in one of what lies behind
-  things: array<vec4f, 44>, // what the picture says they are
+  things: array<vec4f, 108>, // what the picture says they are
   still: vec4f, // for what is drawn once and then kept: from a pixel of the view to one of it, its scale and shift, and how many of the view's pixels one of it takes
   time: f32, // the scene's seconds
+  coarse: f32, // the same of the land, where it is kept apart from what lies behind it
+  strip: vec2f, // the pixels of what is kept on strips
 }
 @group(1) @binding(8) var<uniform> air: Air;
 @group(1) @binding(9) var<storage, read> airWords: array<f32>;
@@ -20,9 +22,9 @@ struct Air {
 @group(1) @binding(11) var airLinear: sampler;
 // What lies behind: for a picture with an air pass that pass, for the air pass what stands still.
 @group(1) @binding(12) var airBackdrop: texture_2d<f32>;
-@group(1) @binding(13) var airLight: texture_2d<f32>;
+@group(1) @binding(13) var airLight: texture_2d<f32>; // in a picture whose gas gives off no light, what stands still
 @group(1) @binding(14) var airFog: texture_2d<f32>; // grams in a cubic metre
-@group(1) @binding(15) var airAhead: texture_2d<f32>; // as wide as the light: how far fronts still have to come
+@group(1) @binding(15) var airAhead: texture_2d<f32>; // as wide as the light: how far fronts still have to come; or strips of land that runs past
 
 @vertex
 fn air_vertex(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {

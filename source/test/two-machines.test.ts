@@ -19,6 +19,7 @@ import {
   type MachineKind,
   type RoomWeather,
 } from '../model/two-machines';
+import { createLoop } from '../runtime/machine-loop';
 
 const winter = { heating: true, outside: -5, wanted: 21, sun: 0, moisture: 6 } as const,
   summer = { heating: false, outside: 33, wanted: 25, sun: 0.5, moisture: 11 } as const;
@@ -148,6 +149,42 @@ describe('a room with two machines', () => {
     const { came, lost } = room.sums;
     expect(Math.abs(came)).toBeGreaterThan(5);
     expect(Math.abs(heatIn(room) - before - (came - lost))).toBeLessThan(0.02 * (Math.abs(came) + lost));
+  });
+
+  it.each(
+    seasons.flatMap(([season, weather, from]) =>
+      machineKinds.map((runs) => ({ season, runs, weather, from })),
+    ),
+  )('shows energy and propane of the $runs in $season as they are', ({ weather, runs, from }) => {
+    const room = createMachineRoom(from, weather, { nx: 12 }),
+      machine = room.machine[runs],
+      loop = createLoop(runs, machine);
+    let kept = 0,
+      moved = 0,
+      given = 0,
+      brought = 0;
+    for (let k = 0; k < 1200; k++) {
+      stepMachineRoom(room, { ...weather, runs }, 0.05);
+      loop.advance(room.reading!, 0.05);
+      if (k >= 600) {
+        const { machine: gives, moist, electric, outdoors, brings } = room.flows;
+        // What comes from outdoors and the socket goes into the room; while it cools it goes the other way round.
+        kept += outdoors + electric - gives - moist;
+        moved += Math.abs(outdoors) + electric;
+        given += gives + moist;
+        brought += brings;
+      }
+    }
+    expect(Math.abs(kept) / moved).toBeLessThan(0.1);
+    // The COP's heat: over half a minute metal keeps little of it.
+    expect(Math.abs(brought / given - 1)).toBeLessThan(0.15);
+    // As many parcels outdoors as propane, within a tenth of all.
+    const parcels = loop.specks.length / 8,
+      outdoors = Array.from({ length: parcels }, (_, n) => loop.placeOf(n)).filter((at) => at < 16).length;
+    expect(
+      Math.abs(outdoors / parcels - machine.outdoor.mass / (machine.outdoor.mass + machine.indoor.mass)),
+    ).toBeLessThan(0.1);
+    expect(loop.specks.every(Number.isFinite)).toBe(true);
   });
 
   it('leaves the feet cold under warm air, not on a warm floor', () => {

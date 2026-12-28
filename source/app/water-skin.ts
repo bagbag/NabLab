@@ -1,9 +1,10 @@
+import { flumeMetres } from '../model/flume';
 import type { ViewTransform } from '../model/view-transform';
 
 type Box = Readonly<{ x: number; y: number; halfWidth: number; halfHeight: number; rotation: number }>;
 /** One thing in the water, drawn on the shape that holds it back or, for the tap, pours it. */
 export type WaterBody = Box &
-  Readonly<{ id: string; kind: 'crate' | 'beach-ball' | 'drinking-glass' | 'table' | 'tap'; on: boolean }>;
+  Readonly<{ id: string; kind: 'test-block' | 'float' | 'drinking-glass' | 'table' | 'tap'; on: boolean }>;
 export type WaterSkin = Box &
   Readonly<{
     id: string;
@@ -66,9 +67,9 @@ export function paintWater(
       2 * reach,
       2 * reach,
     );
-    rect('#a98360', -reach, halfHeight, 2 * reach, reach);
-    rect('#c49d76', -reach, halfHeight, 2 * reach, 0.03 * unit);
     if (!water.tank) {
+      rect('#a98360', -reach, halfHeight, 2 * reach, reach);
+      rect('#c49d76', -reach, halfHeight, 2 * reach, 0.03 * unit);
       // The water ends at the floor, so it runs off through a grating there.
       const bars = 60,
         bar = (2 * halfWidth) / bars;
@@ -80,6 +81,45 @@ export function paintWater(
     } else {
       const glass = 0.014 * unit;
       const top = -halfHeight - 0.03 * unit;
+      // The laboratory's floor, and the steel frame that the flume stands on.
+      const beam = 0.045 * unit;
+      const floor = halfHeight + glass + 0.085 * unit;
+      const steel = ['#7d8b93', '#b9c5ca', '#5f6d75', '#4a565d'];
+      rect(
+        blend(context.createLinearGradient(0, floor, 0, floor + 0.14 * unit), ['#8f999d', '#6d777c']),
+        -reach,
+        floor,
+        2 * reach,
+        reach,
+      );
+      rect('#5b656a', -reach, floor - 0.012 * unit, 2 * reach, 0.012 * unit);
+      for (let k = 0; k < 5; k++) {
+        const x = (-0.96 + 0.48 * k) * halfWidth;
+        rect(
+          'rgba(30,40,46,.35)',
+          x - 0.03 * unit,
+          floor + 0.008 * unit,
+          0.075 * unit,
+          0.01 * unit,
+          0.005 * unit,
+        );
+        rect(
+          blend(context.createLinearGradient(x, 0, x + 0.022 * unit, 0), steel),
+          x,
+          halfHeight + glass,
+          0.022 * unit,
+          0.085 * unit,
+        );
+        rect('#39444a', x - 0.014 * unit, floor + 0.002 * unit, 0.05 * unit, 0.01 * unit, 0.003 * unit);
+      }
+      rect(
+        blend(context.createLinearGradient(0, halfHeight + glass, 0, halfHeight + glass + beam), steel),
+        -halfWidth - 2 * glass,
+        halfHeight + glass,
+        2 * halfWidth + 4 * glass,
+        beam,
+        0.1 * beam,
+      );
       for (const side of [-1, 1]) {
         const x = side < 0 ? -halfWidth - glass : halfWidth;
         rect(
@@ -101,6 +141,9 @@ export function paintWater(
     }
   });
   context.restore();
+  if (water.tank) {
+    inBox(water, paintScale);
+  }
 
   for (const body of water.bodies) {
     const w = 2 * body.halfWidth;
@@ -109,11 +152,11 @@ export function paintWater(
     const y = -body.halfHeight;
     inBox(body, () => {
       switch (body.kind) {
-        case 'crate':
-          paintCrate(x, y, w, h);
+        case 'test-block':
+          paintBlock(x, y, w, h);
           break;
-        case 'beach-ball':
-          paintBall(body.halfHeight);
+        case 'float':
+          paintFloat(body.halfHeight);
           break;
         case 'drinking-glass':
           rect(
@@ -151,94 +194,108 @@ export function paintWater(
         context.strokeStyle = '#1a6fb0';
         context.lineWidth = 2;
         context.beginPath();
-        context.roundRect(x - 3, y - 3, w + 6, h + 6, body.kind === 'beach-ball' ? body.halfHeight + 3 : 3);
+        context.roundRect(x - 3, y - 3, w + 6, h + 6, body.kind === 'float' ? body.halfHeight + 3 : 3);
         context.stroke();
       }
     });
   }
 
-  function paintCrate(x: number, y: number, w: number, h: number) {
-    const board = 0.15 * Math.min(w, h);
-    rect('#9a6a3e', x, y, w, h, 0.02 * h);
-    for (let k = 0; k < 4; k++) {
-      rect(
-        k % 2 ? '#b9834f' : '#c08c58',
-        x + board,
-        y + board + (k * (h - 2 * board)) / 4,
-        w - 2 * board,
-        (h - 2 * board) / 4 - 0.012 * h,
-      );
+  /** On the front glass: a line for every half metre, and a rule in tenths up both ends, the right one with numbers. */
+  function paintScale() {
+    const metre = unit / flumeMetres;
+    context.fillStyle = 'rgba(24,52,70,.2)';
+    for (let k = 1; 0.5 * k < flumeMetres; k++) {
+      context.fillRect(-halfWidth, halfHeight - 0.5 * k * metre, 2 * halfWidth, 1);
     }
-    context.save();
-    context.beginPath();
-    context.rect(x + board, y + board, w - 2 * board, h - 2 * board);
-    context.clip();
-    context.strokeStyle = '#8d5f37';
-    context.lineWidth = 1.15 * board;
-    for (const [color, width] of [
-      ['#8a5c34', 1.2],
-      ['#d09c66', 1],
-    ] as const) {
-      context.strokeStyle = color;
-      context.lineWidth = width * board;
-      context.beginPath();
-      context.moveTo(x, y + h);
-      context.lineTo(x + w, y);
-      context.stroke();
+    for (let k = 1; 0.5 * k * metre < halfWidth; k++) {
+      for (const x of [-0.5 * k * metre, 0.5 * k * metre]) {
+        context.fillRect(x, -halfHeight, 1, unit);
+      }
     }
-    context.restore();
-    for (const [bx, by, bw, bh] of [
-      [x, y, w, board],
-      [x, y + h - board, w, board],
-      [x, y, board, h],
-      [x + w - board, y, board, h],
-    ] as const) {
-      rect('#8a5c34', bx, by, bw, bh, 0.1 * board);
-      rect(
-        '#d3a06a',
-        bx + 0.06 * board,
-        by + 0.06 * board,
-        bw - 0.12 * board,
-        bh - 0.12 * board,
-        0.1 * board,
-      );
-    }
-    context.fillStyle = '#6d5036';
-    for (const sx of [-1, 1]) {
-      for (const sy of [-1, 1]) {
-        context.beginPath();
-        context.arc(sx * (w / 2 - board / 2), sy * (h / 2 - board / 2), 0.12 * board, 0, 2 * Math.PI);
-        context.fill();
+    context.fillRect(0, -halfHeight, 1, unit);
+    context.font = `600 ${0.02 * unit}px system-ui`;
+    context.textBaseline = 'middle';
+    const wide = 0.044 * unit;
+    rect('rgba(247,250,250,.62)', halfWidth - wide, -halfHeight, wide, unit);
+    context.fillStyle = '#15232c';
+    context.textAlign = 'center';
+    for (let k = 1; k <= 10 * flumeMetres; k++) {
+      const y = halfHeight - (k * metre) / 10,
+        long = (k % 5 ? 0.18 : 0.3) * wide;
+      for (const x of [-halfWidth, halfWidth - long]) {
+        context.fillRect(x, y - 0.5, long, k % 5 ? 1 : 1.6);
+      }
+      if (k % 5 === 0) {
+        context.fillText((k / 10).toFixed(1), halfWidth - 0.62 * wide, y);
       }
     }
   }
 
-  function paintBall(r: number) {
+  /** The mark for a measured point: a circle in black and white quarters. */
+  function paintMark(r: number) {
+    context.beginPath();
+    context.arc(0, 0, r, 0, 2 * Math.PI);
+    context.fillStyle = '#f7f9f9';
+    context.fill();
+    context.fillStyle = '#14191c';
+    for (const from of [0, Math.PI]) {
+      context.beginPath();
+      context.moveTo(0, 0);
+      context.arc(0, 0, r, from, from + Math.PI / 2);
+      context.fill();
+    }
+    context.strokeStyle = '#14191c';
+    context.lineWidth = 0.12 * r;
+    context.beginPath();
+    context.arc(0, 0, r, 0, 2 * Math.PI);
+    context.stroke();
+  }
+
+  /** A block of grey plastic, hatched as cut through. */
+  function paintBlock(x: number, y: number, w: number, h: number) {
+    const edge = 0.025 * Math.min(w, h);
+    rect('#3d4950', x, y, w, h);
+    rect(
+      blend(context.createLinearGradient(x, y, x + 0.4 * w, y + h), ['#d3dadd', '#b4bec3', '#98a4aa']),
+      x + edge,
+      y + edge,
+      w - 2 * edge,
+      h - 2 * edge,
+    );
+    context.save();
+    context.beginPath();
+    context.rect(x + edge, y + edge, w - 2 * edge, h - 2 * edge);
+    context.clip();
+    context.strokeStyle = 'rgba(45,58,66,.35)';
+    context.lineWidth = 1;
+    const step = 0.11 * h;
+    context.beginPath();
+    for (let from = x - h; from < x + w; from += step) {
+      context.moveTo(from, y + h);
+      context.lineTo(from + h, y);
+    }
+    context.stroke();
+    context.restore();
+    paintMark(0.1 * Math.min(w, h));
+  }
+
+  /** A hollow float with a band at its middle. */
+  function paintFloat(r: number) {
     context.save();
     context.beginPath();
     context.arc(0, 0, r, 0, 2 * Math.PI);
     context.clip();
-    rect('#f7f4ea', -r, -r, 2 * r, 2 * r);
-    // Six gores meeting at a pole a little up and to the left.
-    ['#e2574c', '#f7f4ea', '#f0b83f', '#f7f4ea', '#3f8fc4', '#f7f4ea'].forEach((color, k) => {
-      context.fillStyle = color;
-      context.beginPath();
-      context.moveTo(-0.25 * r, -0.3 * r);
-      context.arc(0, 0, 1.2 * r, (k * Math.PI) / 3 + 0.3, ((k + 1) * Math.PI) / 3 + 0.3);
-      context.fill();
-    });
-    context.fillStyle = '#f7f4ea';
-    context.beginPath();
-    context.arc(-0.25 * r, -0.3 * r, 0.13 * r, 0, 2 * Math.PI);
-    context.fill();
+    rect('#d9622b', -r, -r, 2 * r, 2 * r);
+    rect('#eef1f0', -r, -0.2 * r, 2 * r, 0.4 * r);
     const light = context.createRadialGradient(-0.35 * r, -0.45 * r, 0.05 * r, -0.1 * r, -0.1 * r, 1.15 * r);
-    light.addColorStop(0, 'rgba(255,255,255,.65)');
-    light.addColorStop(0.3, 'rgba(255,255,255,0)');
-    light.addColorStop(0.7, 'rgba(30,40,70,.05)');
-    light.addColorStop(1, 'rgba(30,40,70,.45)');
+    light.addColorStop(0, 'rgba(255,255,255,.55)');
+    light.addColorStop(0.35, 'rgba(255,255,255,0)');
+    light.addColorStop(0.7, 'rgba(20,28,40,.1)');
+    light.addColorStop(1, 'rgba(20,28,40,.55)');
     context.fillStyle = light;
     context.fillRect(-r, -r, 2 * r, 2 * r);
     context.restore();
+    paintMark(0.16 * r);
   }
 
   /** The pipe is the shape, which the water leaves at its lower end; the handle and the arm to the wall come on top. */

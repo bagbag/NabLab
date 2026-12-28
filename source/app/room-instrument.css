@@ -1,0 +1,81 @@
+.main-explorer .room-seat {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  pointer-events: none;
+}
+
+.main-explorer .room-seat img {
+  position: absolute;
+  max-width: none;
+  background: radial-gradient(ellipse 42% 5% at 53% 91%, rgb(24 14 8 / 55%), transparent);
+}
+
+.main-explorer .room-seat i {
+  position: absolute;
+  width: 0.6rem;
+  height: 0.6rem;
+  border: 2px solid #22323e;
+  border-radius: 50%;
+  background: #fff;
+  transform: translate(-50%, -50%);
+}
+
+.main-explorer :is(.room-seat p, .room-unit) {
+  position: absolute;
+  margin: 0;
+  border-radius: 0.35em;
+  background: rgb(16 26 36 / 86%);
+  color: #fff;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.main-explorer .room-seat p {
+  display: flex;
+  gap: 0.6em;
+  align-items: baseline;
+  padding: 0.1em 0.6em;
+  transform: translate(0, -50%);
+}
+
+.main-explorer .room-seat[data-side='left'] p {
+  transform: translate(-100%, -50%);
+}
+
+.main-explorer :is(.room-seat span, .room-unit dt) {
+  color: #b9c6d2;
+}
+
+.main-explorer :is(.room-seat output, .room-unit dd) {
+  font-weight: 700;
+}
+
+.main-explorer .room-seat output {
+  font-size: 1.15em;
+}
+
+.main-explorer .room-seat .apart[data-too-much] output {
+  color: #ffb27a;
+}
+
+.main-explorer .room-unit {
+  z-index: 2;
+  display: grid;
+  grid-template-columns: auto auto;
+  column-gap: 0.9em;
+  padding: 0.3em 0.7em;
+  transform: translate(0.6em, -50%);
+  pointer-events: none;
+}
+
+.main-explorer .room-unit[data-side='left'] {
+  transform: translate(calc(-100% - 0.6em), -50%);
+}
+
+.main-explorer .room-unit dd {
+  margin: 0;
+  text-align: right;
+}

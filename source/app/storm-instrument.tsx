@@ -1,7 +1,20 @@
+import { useSignal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 
 import type { GridFieldObject } from '../model/field-document';
-import { rainColours, rainKm, slantedPlace, windColours, windward } from '../model/rain';
+import {
+  beamHeight,
+  rainColours,
+  rainDbz,
+  rainHeard,
+  rainKm,
+  rainReach,
+  rainRead,
+  slantedKm,
+  slantedPlace,
+  windColours,
+  windward,
+} from '../model/rain';
 import { stormTown } from '../model/rain-storm';
 import {
   clearEdges,
@@ -18,6 +31,8 @@ import { RainSide } from './rain-side';
 import './sand-instrument.css';
 import './storm-instrument.css';
 
+/** Echoes below this are the receiver's noise and what is next to nothing, in dBZ. */
+const faintest = 5;
 /** Km from the storm's foot to both sides where the hand takes hold of it. */
 const reach = 9;
 const keyStep = 26;
@@ -26,7 +41,7 @@ const keyStep = 26;
 export function StormInstrument({
   controller,
   grid,
-  reading: { foot, note, outcome },
+  reading: { foot, note, outcome, echo },
   close,
   inside,
   hand,
@@ -43,6 +58,8 @@ export function StormInstrument({
   view: ViewTransform;
 }) {
   const holding = useRef(false),
+    key = useRef<SVGSVGElement>(null),
+    pointer = useSignal<ViewPoint | undefined>(undefined),
     { frame } = grid,
     { params } = grid.grid,
     clear = clearEdges(view.raster),
@@ -67,8 +84,52 @@ export function StormInstrument({
     },
     [controller, grid.id],
   );
+  useEffect(() => {
+    // Whatever tool is on, and also while the hand holds the storm.
+    const stage = key.current!.parentElement!,
+      follow = (event: PointerEvent) => {
+        const box = stage.getBoundingClientRect();
+        pointer.value = { x: event.clientX - box.left, y: event.clientY - box.top };
+      };
+    stage.addEventListener('pointermove', follow, true);
+    return () => stage.removeEventListener('pointermove', follow, true);
+  }, [pointer]);
   return (
     <>
+      <svg class='storm-rings' aria-hidden='true'>
+        {[20, 40, rainReach].map((km) => {
+          const { x, y } = toCss(km, 0);
+          return (
+            <text key={km} x={x} y={y - 6} text-anchor='middle'>
+              {km} km
+            </text>
+          );
+        })}
+        {(
+          [
+            ['N', 0, -1],
+            ['S', 0, 1],
+            ['W', -1, 0],
+          ] as const
+        ).map(([name, east, south]) => {
+          const { x, y } = toCss(east * (rainReach + 2.5), south * (rainReach + 2.5));
+          return (
+            <text key={name} x={x} y={y + 4} text-anchor='middle'>
+              {name}
+            </text>
+          );
+        })}
+      </svg>
+      {pointer.value && (
+        <StormProbe
+          at={pointer.value}
+          km={slantedKm(frame, viewCssToWorld(view, pointer.value))}
+          echo={echo}
+          wind={wind}
+          tilt={params.tilt}
+          right={clear.right}
+        />
+      )}
       {hand && (
         <div
           class='sand-reach'
@@ -121,13 +182,14 @@ export function StormInstrument({
         </div>
       )}
       <svg
+        ref={key}
         class='storm-key'
         style={{
           left: `${clear.right - 12 - keyStep * colours.length}px`,
-          top: `${clear.bottom - 66}px`,
+          top: `${clear.bottom - 82}px`,
         }}
         width={keyStep * colours.length}
-        height={58}
+        height={74}
         role='img'
         aria-label={wind ? 'Colours of the wind' : 'Colours of the rain'}
       >
@@ -139,12 +201,72 @@ export function StormInstrument({
             </text>
           </g>
         ))}
-        <text y={37}>{wind ? 'Wind in m/s: green comes, red goes' : 'Rain in mm an hour'}</text>
-        <text class='small' y={52}>
+        {!wind &&
+          colours.map(([from], k) => (
+            <text key={from} class='small' x={k * keyStep + 1} y={51}>
+              {rainDbz(from).toFixed(0)}
+            </text>
+          ))}
+        <text y={wind ? 37 : 36}>
+          {wind ? 'Wind in m/s: green comes, red goes' : 'Rain in mm/h, from an echo in dBZ of'}
+        </text>
+        <text class='small' y={67}>
           Heights and town too large, 1 s is 1½ min
         </text>
       </svg>
     </>
+  );
+}
+
+/** What the radar measured under the pointer, and where its beam is there. */
+function StormProbe({
+  at,
+  km,
+  echo,
+  wind,
+  tilt,
+  right,
+}: {
+  at: ViewPoint;
+  km: ViewPoint;
+  echo?: Float32Array;
+  wind: boolean;
+  tilt: number;
+  /** Where the land ends, in CSS pixels. */
+  right: number;
+}) {
+  const far = Math.hypot(km.x, km.y);
+  if (far > rainReach) {
+    return null;
+  }
+  const heard = echo && rainHeard(echo, km),
+    azimuth = (Math.round((Math.atan2(km.x, -km.y) * 180) / Math.PI) + 360) % 360,
+    clear = heard && heard.dbz >= faintest;
+  return (
+    <div
+      class='storm-probe'
+      data-storm-probe={clear ? (wind ? heard.speed : heard.dbz).toFixed(1) : ''}
+      style={{
+        left: `${at.x}px`,
+        top: `${at.y}px`,
+        translate: at.x > right - 260 ? 'calc(-100% - 14px) 16px' : '16px 16px',
+      }}
+    >
+      <strong>
+        {!heard
+          ? 'Not scanned yet'
+          : !clear
+            ? 'No echo'
+            : wind
+              ? `${heard.speed < 0 ? '−' : '+'}${Math.abs(heard.speed).toFixed(1)} m/s`
+              : `${heard.dbz.toFixed(0)} dBZ`}
+      </strong>
+      {clear && !wind && <span>{rainRead(10 ** (heard.dbz / 10)).toPrecision(2)} mm/h</span>}
+      <small>
+        {far.toFixed(0)} km, {String(azimuth).padStart(3, '0')}°, beam{' '}
+        {(beamHeight(far, tilt) / 1e3).toFixed(2)} km up
+      </small>
+    </div>
   );
 }
 

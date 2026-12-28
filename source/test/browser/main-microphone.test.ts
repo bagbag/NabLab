@@ -60,7 +60,7 @@ async function open(scene: Parameters<typeof initialMainRecipe>[0]) {
 }
 
 test.for([
-  // Into the house, and into the air before the wall.
+  // Into the house or the church, and into the air before the wall.
   [
     'grid-gas-blast-wave',
     'Set it off',
@@ -68,7 +68,13 @@ test.for([
     [0.6, 0.6],
     { blast: { nearer: 1, over: 0, side: -0.6 } },
   ],
-  ['grid-growth-lightning', 'Strike', [0.12, 0.88], [0.3, 0.8], { places: { listener: [-400, 6] } }],
+  [
+    'grid-growth-lightning',
+    'Strike',
+    [0.222, 0.919],
+    [0.3, 0.8],
+    { places: { listener: [expect.closeTo(325), 6] } },
+  ],
 ] as const)(
   '%s is heard in the house and from the open air',
   { timeout: 60_000 },
@@ -105,7 +111,7 @@ test('thunder is heard from where the microphone is dragged, also past the edge 
   expect(places()[0].strike).toBe(strike);
 });
 
-test('under the jet it goes up and runs on with the town', async () => {
+test('under the jet it goes up and runs on with the land', async () => {
   const { at, drag } = await open('grid-gas-sonic-boom'),
     before = at();
   await drag(0.5, 0.64);

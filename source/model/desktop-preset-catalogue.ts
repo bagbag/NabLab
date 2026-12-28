@@ -40,6 +40,7 @@ import {
 import { gridSetupChoices } from './grid-setup-preset';
 import { kindOf } from './quantity';
 import { waveOverviewGrid } from './wave-setup-preset';
+import { labSetup } from './wind-lab';
 
 export const desktopPresetFamilies = handoff.types;
 
@@ -219,13 +220,14 @@ const openingViews: Readonly<Record<string, Readonly<{ label: string; hint?: str
       ['grid-oil-and-water', 'Mixture'],
       ['grid-lenia-gliders', 'Creatures'],
       ['grid-lenia-colony', 'Creatures'],
-      ['grid-lbm-wind-tunnel', 'Wind and forces'],
+      ['grid-lbm-wind-tunnel', 'Test section'],
       ['grid-lbm-karman', 'Wind and forces'],
-      ['grid-lbm-car', 'Wind and forces'],
+      ['grid-lbm-car', 'Test section'],
       ['grid-lbm-spinning-ball', 'Wind and forces'],
       ['grid-gas-box', 'Atoms'],
       ['grid-gas-dynamics-sod', 'Tube and curves'],
-      ['grid-gas-sonic-boom', 'Sky and town'],
+      ['grid-gas-sonic-boom', 'Sky and land'],
+      ['grid-growth-lightning', 'Storm'],
       ['grid-gas-shock-bubble', 'Tube and bubbles'],
       ['grid-gas-blast-wave', 'Blast'],
       ['grid-elastic-earthquake', 'Town'],
@@ -529,9 +531,15 @@ function familyShows(family: ShowFamily, context: ShowContext, match?: string): 
       preset.id === 'pressure' &&
       reference.look.frame?.objects === 'skins' &&
       gasPictures.includes(object.appearance);
-    const template: ShowTemplate = pushes
-      ? { layers: [], frame: { skinView: 'pressure', readout: false } }
-      : preset.look;
+    // So does the wind tunnel's test section.
+    const inLab =
+      family === 'flows' &&
+      preset.id === 'pressure' &&
+      reference.look.frame?.objects === 'skins' &&
+      object.kind === 'grid' &&
+      labSetup(object.grid) !== undefined;
+    const template: ShowTemplate =
+      pushes || inLab ? { layers: [], frame: { skinView: 'pressure', readout: false } } : preset.look;
     const lowered = lowerShowTemplate(template, reference, inlet, hasSkin(object));
     if (!lowered) {
       return [];
@@ -574,7 +582,11 @@ function familyShows(family: ShowFamily, context: ShowContext, match?: string): 
       {
         id: preset.id,
         label: preset.label,
-        hint: pushes ? 'Orange air pushes, blue air pulls, dark air is at rest.' : preset.hint,
+        hint: pushes
+          ? 'Orange air pushes, blue air pulls, dark air is at rest.'
+          : inLab
+            ? 'Blue air pulls, red air pushes. A line at every tenth of the oncoming pressure.'
+            : preset.hint,
         key: `${family}/${preset.id}`,
         look,
         lookId: 'custom',

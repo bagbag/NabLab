@@ -665,7 +665,7 @@ export type BridgeState = 'drawn' | 'crossing' | 'held' | 'broke' | 'folded' | '
 /** A frame never owes more seconds: a slow machine shows a slower bridge, not another one. */
 const mostSeconds = 0.05,
   /** Where a truck waits, and the seconds without half a metre of progress after which it is stuck. */
-  waits = -5,
+  waits = -2.4,
   patience = 4;
 
 /** One valley and the trucks that try its bridges, one after the other. All that happens is counted in steps, never in frames. */

@@ -4,19 +4,17 @@
 struct View {
   origin: vec2f, // device pixel of the room's lower left-hand corner in the cut plane
   scale: f32, // device pixels a metre
-  time: f32,
+  unused: f32,
   raster: vec2f,
   shown: f32, // 0 the room, 1 the air's temperature, 2 its movement
   wanted: f32,
-  supply: f32, // °C of the floor's water on its way in and back, and of the two propane pipes
+  supply: f32, // °C of the floor's water on its way in and back
   back: f32,
-  gas: f32,
-  liquid: f32,
-  garden: f32, // how fast each fan turns, 0 to 1
-  top: f32,
   floors: f32, // °C of the boards
   calm: f32, // 0 while an hour goes by in a moment
-  turned: vec2f, // how far each fan has turned
+  lamp: f32, // whether the wall unit runs
+  screed: f32, // °C of its middle
+  spare: vec2f,
 }
 @group(0) @binding(0) var<uniform> view: View;
 /** The room's air: °C and speed in each cell, from the floor up. */
@@ -68,22 +66,6 @@ fn stroke(p: vec2f, a: vec2f, b: vec2f) -> f32 {
 }
 fn over(below: vec3f, colour: vec3f, share: f32) -> vec3f { return mix(below, colour, clamp(share, 0.0, 1.0)); }
 
-/** The blades of a fan behind its guard, blurred as they turn. */
-fn fan(at: vec2f, below: vec3f, place: vec3f, r: f32, speed: f32, turned: f32, px: f32) -> vec3f {
-  let q = deep(at, place.z) - place.xy;
-  let d = length(q);
-  if (d > r) { return below; }
-  let turn = atan2(q.y, q.x) - 0.9 * d / r - turned;
-  let blade = fract(turn / 6.28318 * 3.0);
-  let blur = 0.04 + 0.3 * speed;
-  let on = smoothstep(0.0, blur, blade) * smoothstep(0.72 + blur, 0.72 - 0.4 * blur, blade);
-  let lit = 0.35 + 0.65 * blade;
-  let shape = on * smoothstep(r, r - 2.0 * px, d) * smoothstep(0.22 * r, 0.26 * r, d);
-  // The guard before it stays on top.
-  let guard = smoothstep(0.012, 0.03, below.x);
-  return below + shape * (1.0 - guard) * lit * vec3f(0.1, 0.12, 0.17);
-}
-
 /** The floor's pipes in the cut, larger than they are, with their water. */
 fn floorPipes(at: vec2f, below: vec3f, px: f32) -> vec3f {
   if (at.x < 0.0 || at.x > WIDE || at.y > 0.0 || at.y < -0.27) { return below; }
@@ -99,19 +81,23 @@ fn floorPipes(at: vec2f, below: vec3f, px: f32) -> vec3f {
   var c = below;
   if (at.y < -0.034) {
     let near = exp(-d / 0.03) * smoothstep(0.075, 0.05, abs(at.x - mid.x));
-    let all = 0.5 * (view.supply + view.back);
-    c += glow * by * 0.55 * near + warmth(all) * clamp(abs(all - view.wanted) / 9.0, 0.0, 1.0) * 0.16 * exp(-abs(at.y + 0.1) / 0.05);
+    c += glow * by * 0.55 * near;
+  }
+  // The screed and the boards in layers, as warm as the model has them: the face, and the screed's middle, which is that
+  // of all below it. The insulation has no temperature there and keeps its own colour.
+  if (at.y > -0.17) {
+    let layer = mix(view.floors, view.screed, smoothstep(0.012, 0.055, -at.y));
+    let far = clamp(abs(layer - view.wanted) / 7.0, 0.0, 1.0);
+    c = mix(c, c * warmth(layer) * 2.3 + 0.03 * warmth(layer), 0.75 * sqrt(far));
   }
   c = over(c, vec3f(0.33, 0.33, 0.34), smoothstep(0.034 + px, 0.034, d));
   let shine = 0.75 + 0.5 * smoothstep(0.02, 0.0, length(at - mid - vec2f(-0.008, 0.009)));
   return over(c, mix(vec3f(0.22, 0.28, 0.32), glow, 0.35 + 0.65 * by) * (0.35 + 0.75 * by) * shine, smoothstep(0.025 + px, 0.025, d));
 }
-fn pipe(at: vec2f, below: vec3f, a: vec2f, b: vec2f, c: vec2f, d: vec2f, wide: f32, core: vec3f, coat: vec3f, px: f32) -> vec3f {
-  let away = min(stroke(at, a, b), min(stroke(at, b, c), stroke(at, c, d)));
-  let round = 1.0 - away / wide;
-  var o = over(below, coat * (0.4 + 0.8 * round), smoothstep(wide + px, wide, away));
-  o = over(o, core * (0.6 + 0.6 * smoothstep(0.2, 1.0, round)), smoothstep(0.55 * wide + px, 0.55 * wide, away));
-  return o;
+/** What the eye makes of so much light. */
+fn shown_light(c: vec3f) -> vec3f {
+  let l = 1.15 * c;
+  return clamp(l * (2.51 * l + 0.03) / (l * (2.43 * l + 0.59) + 0.14), vec3f(0.0), vec3f(1.0));
 }
 
 @vertex fn room_vertex(@builtin(vertex_index) k: u32) -> @builtin(position) vec4f {
@@ -124,7 +110,6 @@ fn pipe(at: vec2f, below: vec3f, a: vec2f, b: vec2f, c: vec2f, d: vec2f, wide: f
   var c = kept.rgb;
   let z = kept.a;
   let room = at.x > 0.0 && at.x < WIDE && at.y > 0.0 && at.y < HIGH;
-  let t = view.time;
   if (room) {
     let quiet = select(0.0, 1.0, view.shown == 1.0);
     c *= select(select(1.0, 0.5, view.shown == 1.0), 0.28, view.shown == 2.0);
@@ -145,38 +130,14 @@ fn pipe(at: vec2f, below: vec3f, a: vec2f, b: vec2f, c: vec2f, d: vec2f, wide: f
       let by = (a.x - view.wanted) / 7.0;
       glow += warmth(a.x) * by * by / (0.04 + abs(by)) * z / 24.0;
     }
-    c = c + glow * mix(0.2, 0.75, quiet);
+    c = c + glow * mix(0.28, 0.75, quiet);
     // The light of the wall unit.
-    let led = deep(at, 1.0) - vec2f(0.226, 2.5);
-    if (view.top > 0.05) { c += vec3f(0.1, 0.9, 0.35) * (smoothstep(0.009, 0.004, length(led)) + 0.25 * exp(-length(led) / 0.02)); }
+    let led = deep(at, 0.3) - vec2f(0.303, 2.42);
+    if (view.lamp > 0.05) { c += vec3f(0.1, 0.9, 0.35) * (smoothstep(0.009, 0.004, length(led)) + 0.25 * exp(-length(led) / 0.02)); }
   } else {
     c = floorPipes(at, c, px);
-    let grey = vec3f(0.045);
-    let on = view.garden;
-    c = pipe(at, c, vec2f(WIDE - 0.02, -0.075), vec2f(WIDE + 0.4, -0.075), vec2f(WIDE + 0.4, 0.1), vec2f(WIDE + 0.5, 0.1), 0.026, mix(vec3f(0.1, 0.12, 0.14), warmth(view.supply), 0.25 + 0.75 * on), grey, px);
-    c = pipe(at, c, vec2f(WIDE - 0.02, -0.138), vec2f(WIDE + 0.46, -0.138), vec2f(WIDE + 0.46, 0.035), vec2f(WIDE + 0.5, 0.035), 0.026, mix(vec3f(0.1, 0.12, 0.14), warmth(view.back), 0.25 + 0.75 * on), grey, px);
-    let copper = vec3f(0.2, 0.09, 0.05);
-    c = pipe(at, c, vec2f(0.6, HIGH + ROOF + 0.17), vec2f(-0.12, HIGH + ROOF + 0.17), vec2f(-0.12, 2.6), vec2f(0.0, 2.6), 0.016, mix(copper, warmth(view.gas), view.top), copper * 0.5, px);
-    c = pipe(at, c, vec2f(0.6, HIGH + ROOF + 0.125), vec2f(-0.165, HIGH + ROOF + 0.125), vec2f(-0.165, 2.55), vec2f(0.0, 2.55), 0.012, mix(copper, warmth(view.liquid), view.top), copper * 0.5, px);
-    c = fan(at, c, GARDEN + vec3f(-0.14, 0.0, 0.0), 0.8 * GARDEN_HALF.y, view.garden, view.turned.x, px);
-    c = fan(at, c, TOP + vec3f(-0.11, 0.0, 0.0), 0.8 * TOP_HALF.y, view.top, view.turned.y, px);
-    if (at.y > GROUND && !SUMMER) { c += flakes(at, t, z); }
   }
-  // What the eye makes of so much light.
-  let l = 1.15 * c;
-  return vec4f(clamp(l * (2.51 * l + 0.03) / (l * (2.43 * l + 0.59) + 0.14), vec3f(0.0), vec3f(1.0)), 1.0);
-}
-fn flakes(at: vec2f, t: f32, z: f32) -> vec3f {
-  var sum = 0.0;
-  for (var k = 0; k < 3; k++) {
-    let size = 0.34 + 0.16 * f32(k);
-    let q = vec2f(at.x + 0.05 * sin(0.7 * t + 3.0 * at.y + f32(k)) + 0.03 * t, at.y + (0.16 + 0.07 * f32(k)) * t) / size;
-    let i = vec2i(floor(q));
-    let own = vec2f(chance(i, 101u + u32(k)), chance(i, 104u + u32(k)));
-    let d = length(q - floor(q) - 0.15 - 0.7 * own) * size;
-    sum += step(0.35, own.x) * smoothstep(0.011 + 0.003 * f32(k), 0.002, d) * (0.35 + 0.2 * f32(k));
-  }
-  return sum * vec3f(0.3, 0.34, 0.45) * smoothstep(0.3, 1.0, z);
+  return vec4f(shown_light(c), 1.0);
 }
 struct Ribbon {
   @builtin(position) at: vec4f,

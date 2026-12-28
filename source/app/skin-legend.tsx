@@ -15,6 +15,7 @@ const legends: Readonly<Partial<Record<Shown, readonly [name: string, from: stri
   tension: ['Inside the glass', 'pulled', 'pressed'],
   cracks: ['Cracks of this blow', 'first', 'last'],
   wind: ['Speed of the air', 'held up', 'faster'],
+  currents: ['Current', 'away from you', 'towards you'],
 };
 
 /** The key of a view of a scene's own things; `alone` where no instrument of the scene holds it. */

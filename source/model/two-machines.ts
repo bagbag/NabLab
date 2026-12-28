@@ -9,7 +9,6 @@ import {
 } from './heat-pump';
 import { saturation } from './humidity';
 import { stepRoomAir, stillAir, type RoomAir } from './room-air';
-import { roomLayout } from './scene-presentation';
 
 /**
  * A room with two machines outside it, each of which heats and cools: a monoblock that sends only water in, to the
@@ -18,7 +17,7 @@ import { roomLayout } from './scene-presentation';
  * gives is what it takes and its power. Only what the solids and the water store is a `faster`-th of the real heat.
  * kW, kJ, °C, m, s; W and J for a square metre.
  */
-const width = 1.75 / roomLayout.person.height,
+const width = 1.75 / 0.3, // 5.8 m, as the other room (`roomMetres` in scene-presentation.ts)
   /** 16:9 with the floor's thickness below it, as the other room. */
   height = (width * 0.943 * 9) / 16,
   depth = 4,
@@ -70,7 +69,7 @@ const { losses, unit, floor, person, size } = machineRoom,
   vapourHeat = 2.5,
   area = width * depth,
   volume = area * height,
-  /** Radiation between surfaces near 20 °C, W/(m²·K), for paint, plaster and tiles. */
+  /** Radiation between surfaces near 20 °C, W/(m²·K), for paint, plaster and waxed boards. */
   radiates = 5.1;
 /** The room's surfaces. The walls in front of and behind the cut lead to rooms as warm as this one. */
 const surfaces = {
@@ -152,8 +151,21 @@ export type Machines = {
   water: number;
   machine: Record<MachineKind, HeatPump>;
   asked: number;
-  /** kW as they are now: what a machine gives to the water or the air, uses, and what the room loses; g of water a second that the coil takes. */
-  flows: { machine: number; electric: number; toFloor: number; lost: number; dries: number };
+  /**
+   * kW as they are now: what a machine gives to the water or the air, uses, takes from the air outdoors (negative: gives
+   * to it), and what the room loses; g of water a second that the coil takes, and the kW of its vapour.
+   */
+  flows: {
+    machine: number;
+    electric: number;
+    outdoors: number;
+    toFloor: number;
+    lost: number;
+    dries: number;
+    moist: number;
+    /** What the propane brings to the indoor coil or takes there: its metal keeps the rest, or gives it back. */
+    brings: number;
+  };
   /** kJ since the start: from the machine and the sun, lost, and used from the socket. */
   sums: { came: number; lost: number; electric: number; heat: number };
   reading?: HeatPumpReading;
@@ -193,7 +205,7 @@ export function createMachines(
     water: celsius,
     machine: { floor: machine('floor'), unit: machine('unit') },
     asked: readySpeed,
-    flows: { machine: 0, electric: 0, toFloor: 0, lost: 0, dries: 0 },
+    flows: { machine: 0, electric: 0, outdoors: 0, toFloor: 0, lost: 0, dries: 0, moist: 0, brings: 0 },
     sums: { came: 0, lost: 0, electric: 0, heat: 0 },
     faster,
   };
@@ -367,7 +379,7 @@ export function stepMachines(room: Machines, weather: RoomWeather, news: AirNews
     /** W that each surface gets. */
     gets = Object.fromEntries(names.map((name) => [name, 0])) as Record<Surface, number>,
     sign = heating ? 1 : -1,
-    flows = { machine: 0, electric: 0, toFloor: 0, lost: 0, dries: 0 },
+    flows = { machine: 0, electric: 0, outdoors: 0, toFloor: 0, lost: 0, dries: 0, moist: 0, brings: 0 },
     pipes = floorWater(room, weather);
   flows.toFloor = (area * (pipes.mean - room.screed)) / floor.toScreed / 1000;
   if (runs !== 'floor' && !heating) {
@@ -434,6 +446,9 @@ export function stepMachines(room: Machines, weather: RoomWeather, news: AirNews
       90,
     );
     flows.electric = electric;
+    flows.brings =
+      size * now.compressorFlow * ((heating ? now.discharge.enthalpy : now.suction) - now.beforeValve) * sign;
+    flows.outdoors = size * (heating ? now.heatIn : -now.heatOut);
     room.sums.electric += electric * dt;
     room.sums.heat += sign * gives * dt;
     if (onWater) {
@@ -442,6 +457,7 @@ export function stepMachines(room: Machines, weather: RoomWeather, news: AirNews
     } else {
       warms = gives / wetter / carries;
       flows.dries = dries;
+      flows.moist = gives - gives / wetter;
     }
     flows.machine = onWater ? gives : gives / wetter;
   }

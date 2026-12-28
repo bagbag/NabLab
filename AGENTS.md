@@ -28,9 +28,10 @@ beside the featured scenes. A scene lands only if it holds up beside them.
 
 - **A place:** time of day, one main light, real materials and something of known size; never an object before
   an empty dark ground. The subject fills the free middle of a wide screen.
-- **A lab, not a playground:** scenes look technical and scientific: working equipment in true proportions, no
-  toys or cute props. One or two live readings with units are in the picture; curves, field views and key
-  numbers are one click away. Goals are experiments or measurements.
+- **Technical, not toy-like:** no toys, cartoon shapes or cute props. Machines and experiments may look like a
+  test bench. Homes, landscapes, weather and towns look like the real place, not like a lab. One or two live
+  readings with units are in the picture; curves, field views and key numbers are one click away. Goals are
+  experiments or measurements.
 - **Three moments:** something clear within 3 seconds of the first click, a "wow" with consequences within a
   minute, and a goal or puzzle that invites another try.
 - **Honest:** consequences come from the simulation where viable; the docs name what is only drawn.

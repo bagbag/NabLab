@@ -12,7 +12,7 @@ const GROWTH_KEY = 8u; // growth_key() once these numbers belong to this grid; a
 const GROWTH_TICK = 9u; // slices since this growth began, from 1
 const GROWTH_LANDED = 10u; // the tick a tip reached the ground, 0 before
 const GROWTH_ROUND = 11u; // growths so far, which seeds the chances: every bolt is another, and Restart replays them
-const GROWTH_STRIKE = 12u; // the ground cell that was reached, + 1; -1 once the next growth is asked for
+const GROWTH_STRIKE = 12u; // the ground cell that was reached, + 1; negative once the next growth is asked for
 const GROWTH_PEAK = 13u; // the strongest field beside the growth in this slice, 0 to grow nothing
 const GROWTH_ORIGIN = 14u; // where growth left the seed, + 1; negative in the slice it does
 const GROWTH_FRAMES = 15u; // advances since the last landing
@@ -114,7 +114,7 @@ fn growth_clock() {
   let landed = scalars[GROWTH_LANDED];
   let asked = slice.index == 0u && ps.a.y < 0.5 / GROWTH_RATE;
   if (asked && landed > 0.0) {
-    scalars[GROWTH_STRIKE] = -1.0;
+    scalars[GROWTH_STRIKE] = -abs(scalars[GROWTH_STRIKE]);
   }
   let over = scalars[GROWTH_STRIKE] < 0.0 || (growth_storm() && scalars[GROWTH_TICK] - landed >= ps.b.y);
   let due = landed > 0.0 && over && scalars[GROWTH_FRAMES] >= GROWTH_FLASH_FRAMES;
@@ -381,4 +381,11 @@ fn growth_output(@builtin(global_invocation_id) id: vec3u) {
   gridOutputs[at + 3u * n] = light;
   gridOutputs[at + 4u * n] = age;
   gridOutputs[at + 5u * n] = 0.0;
+  // For the scene's picture (fields/field-lightning.wgsl): how bright a flash is, the column it came down in,
+  // and whether it has.
+  if (i == 0u) {
+    gridOutputs[at + 6u * n] = flash;
+    gridOutputs[at + 6u * n + 1u] = f32((u32(max(abs(scalars[GROWTH_STRIKE]), 1.0)) - 1u) % ps.shape.nodes.x);
+    gridOutputs[at + 6u * n + 2u] = f32(landed > 0.0);
+  }
 }

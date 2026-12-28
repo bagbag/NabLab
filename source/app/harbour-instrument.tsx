@@ -195,7 +195,7 @@ function RadarReadout({ radar, felt }: Pick<HarbourReading, 'radar' | 'felt'>) {
         <dd>{radar ? bearing(radar.pulse.aim / degree) : '–'}</dd>
         <dt>Distance</dt>
         <dd>{echo ? metres(echo.distance) : '–'}</dd>
-        <dt>Level</dt>
+        <dt>Raw level</dt>
         <dd>{echo ? `${echo.level.toFixed(0).replace('-', '−')} dB` : '–'}</dd>
       </dl>
       <p>

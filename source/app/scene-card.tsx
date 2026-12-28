@@ -59,6 +59,7 @@ export function SceneCard({
   onIntent,
   onTryDrop,
   cloud,
+  later,
   children,
 }: Readonly<{
   scene: Readonly<{ id: string; tryThis?: string; play?: ScenePlay }>;
@@ -74,6 +75,8 @@ export function SceneCard({
   onTryDrop?: () => void;
   /** An electron cloud is shown in the round: what sets only the flat slice stays off the card. */
   cloud?: boolean;
+  /** Events that cannot happen yet: their buttons are inactive. */
+  later?: readonly string[];
   children?: ComponentChildren;
 }>) {
   const { document, selection } = card;
@@ -122,7 +125,12 @@ export function SceneCard({
   const grid = sceneGrid(document, view)?.id;
   const events = grid ? (play.events?.filter(offered) ?? []) : [];
   const press = ({ label, event }: SceneEvents['buttons'][number]) => (
-    <button key={event} type='button' disabled={disabled} onClick={() => card.trigger(grid!, event)}>
+    <button
+      key={event}
+      type='button'
+      disabled={disabled || later?.includes(event)}
+      onClick={() => card.trigger(grid!, event)}
+    >
       {label}
     </button>
   );

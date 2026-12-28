@@ -2875,6 +2875,23 @@
       ],
       "compare": []
     },
+    "cloud-chamber": {
+      "label": "Cloud chamber",
+      "matches": ["grid:cloud-chamber"],
+      "fallback": "scalar",
+      "views": [
+        {
+          "id": "droplets",
+          "label": "Droplets",
+          "hint": "The trails as you see them, lit from the side.",
+          "default": true,
+          "look": { "layers": [] }
+        }
+      ],
+      "setups": [],
+      "dials": [],
+      "compare": []
+    },
     "sand": {
       "label": "Sand",
       "matches": ["grid:sand"],
@@ -2905,6 +2922,29 @@
         { "label": "Friction", "role": "@grid.params.friction" },
         { "label": "Grains", "role": "@grid.params.grain" }
       ],
+      "compare": []
+    },
+    "ship": {
+      "label": "Ship and sea",
+      "matches": ["grid:ship"],
+      "fallback": "scalar",
+      "views": [
+        {
+          "id": "ship",
+          "label": "Ship and sea",
+          "default": true,
+          "hint": "Weight and buoyancy are drawn to one scale.",
+          "look": { "layers": [] }
+        },
+        {
+          "id": "pressure",
+          "label": "Water pressure",
+          "hint": "What the water presses with: a line every 10 kPa.",
+          "look": { "layers": [], "frame": { "skinView": "pressure" } }
+        }
+      ],
+      "setups": [],
+      "dials": [],
       "compare": []
     },
     "fault": {
@@ -2965,6 +3005,58 @@
       "dials": [],
       "compare": []
     },
+    "magnet-gas": {
+      "label": "Magnetised gas",
+      "matches": ["grid:magnet-gas"],
+      "fallback": "scalar",
+      "views": [
+        {
+          "id": "gas",
+          "label": "Gas",
+          "default": true,
+          "hint": "Squeezed gas is orange, thin hot gas violet.",
+          "look": { "layers": [], "frame": { "readout": false } }
+        },
+        {
+          "id": "field",
+          "label": "Field",
+          "hint": "The field lines alone: watch them part and join.",
+          "look": { "layers": [], "frame": { "skinView": "field", "readout": false } }
+        },
+        {
+          "id": "currents",
+          "label": "Currents",
+          "hint": "Where current flows, the field bends.",
+          "look": { "layers": [], "frame": { "skinView": "currents", "readout": false } }
+        }
+      ],
+      "setups": [],
+      "dials": [],
+      "compare": []
+    },
+    "steam": {
+      "label": "Steam locomotive",
+      "matches": ["grid:steam"],
+      "fallback": "scalar",
+      "views": [
+        {
+          "id": "pressure",
+          "label": "Pressure",
+          "default": true,
+          "hint": "Yellow steam pushes hardest, violet is spent.",
+          "look": { "layers": [], "frame": { "readout": false } }
+        },
+        {
+          "id": "heat",
+          "label": "Heat",
+          "hint": "From the fire through the tubes to the chimney.",
+          "look": { "layers": [], "frame": { "skinView": "heat", "readout": false } }
+        }
+      ],
+      "setups": [],
+      "dials": [],
+      "compare": []
+    },
     "plastic": {
       "label": "Clear plastic",
       "matches": ["grid:plastic"],
@@ -2982,10 +3074,50 @@
           "label": "Plastic",
           "hint": "The plastic as you see it, without the filters.",
           "look": { "layers": [], "frame": { "readout": false } }
+        },
+        {
+          "id": "stripes",
+          "label": "Only colours",
+          "hint": "The stripes alone, without the workshop.",
+          "look": { "layers": [], "frame": { "skinView": "stripes", "readout": false } }
         }
       ],
       "setups": [],
       "dials": [],
+      "compare": []
+    },
+    "stirling": {
+      "label": "Stirling engine",
+      "matches": ["grid:stirling"],
+      "fallback": "scalar",
+      "views": [
+        {
+          "id": "section",
+          "label": "Engine",
+          "hint": "Cut along its axis, with the air by its warmth.",
+          "default": true,
+          "look": { "layers": [], "frame": { "readout": false } }
+        }
+      ],
+      "setups": [],
+      "dials": [{ "label": "Brake", "role": "@grid.params.brake" }],
+      "compare": []
+    },
+    "motor": {
+      "label": "Electric machine",
+      "matches": ["grid:motor"],
+      "fallback": "scalar",
+      "views": [
+        {
+          "id": "section",
+          "label": "Machine",
+          "hint": "Cut across: iron, windings and the turning magnet.",
+          "default": true,
+          "look": { "layers": [], "frame": { "readout": false } }
+        }
+      ],
+      "setups": [],
+      "dials": [{ "label": "Houses on each coil", "role": "@grid.params.lamps" }],
       "compare": []
     },
     "wine": {
@@ -3034,6 +3166,35 @@
           "label": "Glass",
           "hint": "The pane as you see it, on a cutting mat.",
           "look": { "layers": [], "frame": { "readout": false } }
+        }
+      ],
+      "setups": [],
+      "dials": [],
+      "compare": []
+    },
+    "drop": {
+      "label": "Glass drop",
+      "matches": ["grid:drop"],
+      "fallback": "scalar",
+      "views": [
+        {
+          "id": "clear",
+          "label": "Glass",
+          "default": true,
+          "hint": "The drop as you see it.",
+          "look": { "layers": [], "frame": { "readout": false } }
+        },
+        {
+          "id": "forces",
+          "label": "Forces",
+          "hint": "Between crossed filters: more colours, more stress.",
+          "look": { "layers": [], "frame": { "skinView": "forces", "readout": false } }
+        },
+        {
+          "id": "tension",
+          "label": "Push and pull",
+          "hint": "Cut lengthwise: blue is pulled, orange is pressed.",
+          "look": { "layers": [], "frame": { "skinView": "tension", "readout": false } }
         }
       ],
       "setups": [],
@@ -3494,6 +3655,44 @@
         { "label": "Room temperature", "role": "@grid.params.temperature", "range": [0.36, 0.5] },
         { "label": "Atoms", "role": "@grid.params.count", "range": [500, 1200], "restartsOnRelease": true }
       ],
+      "compare": []
+    },
+    "reactor": {
+      "label": "Reactor core",
+      "matches": ["grid:reactor"],
+      "fallback": "scalar",
+      "views": [
+        {
+          "id": "core",
+          "label": "Core",
+          "hint": "Fuel, water, rods and the neutrons between them.",
+          "default": true,
+          "look": { "layers": [] }
+        },
+        {
+          "id": "heat",
+          "label": "Heat",
+          "hint": "Only the heat of fuel and water: bright is hot.",
+          "look": {
+            "layers": [
+              {
+                "kind": "field",
+                "draw": "palette",
+                "quantity": { "from": "subject-object", "output": "value" }
+              }
+            ],
+            "scales": [
+              {
+                "quantity": { "from": "subject-object", "output": "value" },
+                "palette": "inferno",
+                "colorRange": "field"
+              }
+            ]
+          }
+        }
+      ],
+      "setups": [],
+      "dials": [],
       "compare": []
     },
     "vessel": {

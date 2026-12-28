@@ -25,6 +25,51 @@
   cursor: pointer;
 }
 
+.main-explorer .storm-probe {
+  position: absolute;
+  z-index: 4;
+  display: grid;
+  grid-template-columns: auto auto;
+  column-gap: 0.7rem;
+  align-items: baseline;
+  justify-content: start;
+  padding: 0.35rem 0.65rem;
+  border-radius: 0.35rem;
+  background: rgb(13 24 33 / 86%);
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.main-explorer .storm-probe strong {
+  font-size: 1.1rem;
+}
+
+.main-explorer .storm-probe small {
+  grid-column: 1 / -1;
+  color: #b3c4cd;
+  font-size: 0.78rem;
+}
+
+.main-explorer .storm-rings {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.main-explorer .storm-rings text {
+  font: 500 12px system-ui;
+  fill: #c9dbe3;
+  stroke: rgb(5 10 16 / 60%);
+  stroke-width: 3px;
+  paint-order: stroke;
+}
+
 .main-explorer .storm-key {
   position: absolute;
   z-index: 3;

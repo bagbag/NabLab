@@ -58,8 +58,15 @@ const cracksFrom = once((steps: number) =>
     } as const;
   }),
 );
-/** The heat to the left and right of the microphone, by how near it is (`heardShare`), and all there is. */
-export type FireHeat = Readonly<{ heard: readonly [number, number]; all: number }>;
+/** World units over the ground at which the flames' heat is taken: 30 cm. */
+export const flameHeight = 0.15;
+/** A heat of the campfire's air in °C: 1 is 900 K above an evening of 10 °C. */
+export const flameCelsius = (heat: number) => 10 + 900 * heat;
+/**
+ * The heat to the left and right of the microphone, by how near it is (`heardShare`), all there is, and the hottest at
+ * `flameHeight`.
+ */
+export type FireHeat = Readonly<{ heard: readonly [number, number]; all: number; hottest: number }>;
 /** The heat over a campfire as it starts (runtime/fire-ear.ts), and the cracks a second at that. */
 const usualFire = 0.037,
   usualCracks = 2.6;
@@ -74,7 +81,10 @@ export function createFireListener() {
   let last = 0,
     chance = draws(5),
     sounds: readonly SceneSounding[] = [];
-  return (since: number, { heard, all }: FireHeat): Pick<SceneHearing, 'sounds' | 'steady'> => {
+  return (
+    since: number,
+    { heard, all }: Omit<FireHeat, 'hottest'>,
+  ): Pick<SceneHearing, 'sounds' | 'steady'> => {
     if (since < last) {
       last = since;
       chance = draws(5);

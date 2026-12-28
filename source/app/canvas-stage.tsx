@@ -41,16 +41,20 @@ import { BridgeInstrument, shownBridge } from './bridge-instrument';
 import { BuildingInstrument } from './building-instrument';
 import { ChainInstrument } from './chain-instrument';
 import { cityBlockGrid, CityInstrument, CityGrip } from './city-instrument';
+import { CloudChamberInstrument, shownCloudChamber } from './cloud-chamber-instrument';
 import { ContextPopover } from './context-popover';
 import { CursorReadout } from './cursor-readout';
+import { DropInstrument, shownDrop } from './drop-instrument';
 import { radioStrengthOutputs } from './emitter-skin';
 import { StageOcclusionContext } from './explorer-shell';
 import { FaultInstrument } from './fault-instrument';
 import { publishedViewOutput } from './field-probe-plan';
+import { FlumeInstrument } from './flume-instrument';
 import { FlybyInstrument } from './flyby-instrument';
 import { grabFlybyStart, planFlybySkin } from './flyby-skin';
 import { HarbourInstrument, shownHarbour } from './harbour-instrument';
 import { HeatPumpInstrument, shownCircuit } from './heat-pump-instrument';
+import { HouseFlows } from './house-flows';
 import { HouseOpenings } from './house-openings';
 import { HouseUnitFlow } from './house-unit-flow';
 import { turnTrails } from './lagrange-skin';
@@ -60,6 +64,7 @@ import { MachineRoomInstrument, shownMachineRoom } from './machine-room-instrume
 import { MagnetInstrument } from './magnet-instrument';
 import type { MainController, PresentedFieldScene } from './main-controller';
 import { mainSceneCatalog, quantityLabel } from './main-controls';
+import { MotorInstrument, shownMotor } from './motor-instrument';
 import { numberStep } from './number-step';
 import { ObjectPathOverlay } from './object-path-overlay';
 import { observeViewRaster } from './observe-view-raster';
@@ -70,6 +75,7 @@ import { PistonInstrument, shownPiston } from './piston-instrument';
 import { PlasticInstrument, shownPlastic } from './plastic-instrument';
 import { ProbeGeometryOverlay } from './probe-geometry-overlay';
 import { RainInstrument } from './rain-instrument';
+import { ReactorInstrument, shownReactor } from './reactor-instrument';
 import {
   recordPlateCorners,
   recordPlateGrid,
@@ -84,6 +90,7 @@ import {
   slingshotVelocity,
   throwVelocity,
 } from './release-plan';
+import { RoomUnit, roomAirOf } from './room-instrument';
 import { grabRoom } from './room-skin';
 import { SampleValueOverlay, type SampleValueLabel } from './sample-value-overlay';
 import { SandInstrument, shownSand } from './sand-instrument';
@@ -94,7 +101,9 @@ import { ScenePresentationOverlay } from './scene-presentation-overlay';
 import { SceneReading } from './scene-reading';
 import { grabSchlieren } from './schlieren-skin';
 import { ScreenInstrument } from './screen-instrument';
+import { ShipInstrument, shownShip } from './ship-instrument';
 import { SkinLegend } from './skin-legend';
+import { shownSolarWind, SolarWindInstrument } from './solar-wind-instrument';
 import {
   climbSelection,
   grabAt,
@@ -117,6 +126,8 @@ import {
   type SpatialEditPlanRequest,
   type SpatialEditTarget,
 } from './spatial-edit-plan';
+import { SteamInstrument } from './steam-instrument';
+import { StirlingInstrument, shownStirling } from './stirling-instrument';
 import { StormInstrument } from './storm-instrument';
 import { shownStrings, StringsInstrument } from './strings-instrument';
 import { shownTornado, TornadoInstrument } from './tornado-instrument';
@@ -533,19 +544,34 @@ export function CanvasStage({
   const tunnel = wipe
     ? undefined
     : windTunnelGrid(presentationObjects?.enabled.get(shownView.subject.object));
+  const tunnelFrame =
+    tunnel && presented && spatial && spatialWorldFrames(presented.document.root, spatial).get(tunnel.id);
   const city = wipe ? undefined : cityBlockGrid(presentationObjects?.enabled.get(shownView.subject.object));
   const bridge = wipe ? undefined : shownBridge(presentationObjects?.enabled.get(shownView.subject.object));
   const towers = wipe ? undefined : shownTowers(presentationObjects?.enabled.get(shownView.subject.object));
   const strings = wipe ? undefined : shownStrings(presentationObjects?.enabled.get(shownView.subject.object));
   const tornado = wipe ? undefined : shownTornado(presentationObjects?.enabled.get(shownView.subject.object));
+  const reactor = wipe ? undefined : shownReactor(presentationObjects?.enabled.get(shownView.subject.object));
   const tree = wipe ? undefined : shownTree(presentationObjects?.enabled.get(shownView.subject.object));
   const avalanche = wipe
     ? undefined
     : shownAvalanche(presentationObjects?.enabled.get(shownView.subject.object));
   const harbour = wipe ? undefined : shownHarbour(presentationObjects?.enabled.get(shownView.subject.object));
+  const solarWind = wipe
+    ? undefined
+    : shownSolarWind(presentationObjects?.enabled.get(shownView.subject.object));
   const sand = wipe ? undefined : shownSand(presentationObjects?.enabled.get(shownView.subject.object));
   const wine = wipe ? undefined : shownWine(presentationObjects?.enabled.get(shownView.subject.object));
+  const cloudChamber = wipe
+    ? undefined
+    : shownCloudChamber(presentationObjects?.enabled.get(shownView.subject.object));
+  const drop = wipe ? undefined : shownDrop(presentationObjects?.enabled.get(shownView.subject.object));
+  const ship = wipe ? undefined : shownShip(presentationObjects?.enabled.get(shownView.subject.object));
   const plastic = wipe ? undefined : shownPlastic(presentationObjects?.enabled.get(shownView.subject.object));
+  const stirling = wipe
+    ? undefined
+    : shownStirling(presentationObjects?.enabled.get(shownView.subject.object));
+  const motor = wipe ? undefined : shownMotor(presentationObjects?.enabled.get(shownView.subject.object));
   const circuit = wipe ? undefined : shownCircuit(presentationObjects?.enabled.get(shownView.subject.object));
   const machines = wipe
     ? undefined
@@ -553,10 +579,12 @@ export function CanvasStage({
   const bowl = wipe ? undefined : stirredBowl(presentationObjects?.enabled.get(shownView.subject.object));
   const cylinder = wipe ? undefined : shownPiston(presentationObjects?.enabled.get(shownView.subject.object));
   const shownNode = wipe ? undefined : presentationObjects?.enabled.get(shownView.subject.object),
+    shownRoom = shownNode && roomAirOf(controller.document.value, shownNode.id),
     valley = shownNode?.kind === 'grid' && shownNode.grid.solver === 'sound',
     glass = shownNode?.kind === 'grid' && shownNode.grid.solver === 'glass',
     building = shownNode?.kind === 'grid' && shownNode.grid.solver === 'building',
     plates = shownNode?.kind === 'grid' && shownNode.grid.solver === 'fault',
+    train = shownNode?.kind === 'grid' && shownNode.grid.solver === 'steam' ? shownNode : undefined,
     rain = shownNode?.kind === 'grid' && shownNode.grid.solver === 'rain' ? shownNode : undefined,
     air =
       shownNode?.kind === 'grid' && (airKind(shownNode.appearance) || shownNode.grid.solver === 'gas')
@@ -2251,10 +2279,10 @@ export function CanvasStage({
         } else if (active.kind === 'pan' && active.click) {
           const world = viewCssToWorld(active.view, active.css);
           if (
-            (city || valley || glass || wine || building || plates || harbour) &&
+            (city || valley || glass || drop || wine || building || plates || harbour || train) &&
             controller.dropByClick(surface, [world.x, world.y])
           ) {
-            // A click among the buildings sets off a charge, one in the valley a strike, one on glass a blow, one on a wine glass a tap, one on a fault a jolt, one into the fog a pulse.
+            // A click among the buildings sets off a charge, one in the valley a strike, one on glass a blow, one on a wine glass a tap, one on a fault a jolt, one into the fog a pulse, one on the glass drop is what comes next.
             clickDropped.current = true;
           } else if (active.click.id) {
             controller.selectObject(active.click.id);
@@ -2347,15 +2375,19 @@ export function CanvasStage({
         }
       }}
     >
-      {view && tunnel && presented && (
+      {view && tunnel && tunnelFrame && presented && (
         <WindInstruments
           key={tunnel.id}
           controller={controller}
           grid={tunnel}
+          frame={tunnelFrame}
           objects={presentationObjects!.enabled}
           markers={markers ?? []}
           readings={presented.submitted.wind ?? []}
+          skin={presented.submitted.wingSkin}
           view={view}
+          fieldShown={!!presentedLook && on(layerOf(presentedLook, 'field'))}
+          pressure={presentedLook?.frame?.skinView === 'pressure'}
         />
       )}
       {view && !wipe && presented && air && airFrame && (
@@ -2439,7 +2471,7 @@ export function CanvasStage({
         presentedLook?.frame?.skinView === 'pressure' && <SkinLegend shown='pressure' alone />}
       {view &&
         shownNode?.kind === 'grid' &&
-        shownNode.grid.solver === 'glass' &&
+        (shownNode.grid.solver === 'glass' || shownNode.grid.solver === 'drop') &&
         presentedLook?.frame?.skinView && <SkinLegend shown={presentedLook.frame.skinView} alone />}
       {view && circuit && presented?.submitted.heatPump && (
         <HeatPumpInstrument
@@ -2480,6 +2512,16 @@ export function CanvasStage({
           grid={tornado}
           reading={presented.submitted.tornado}
           surface={surface}
+          hand={currentTool === 'pan'}
+          view={view}
+        />
+      )}
+      {view && reactor && presented?.submitted.reactor && (
+        <ReactorInstrument
+          key={reactor.id}
+          controller={controller}
+          grid={reactor}
+          reading={presented.submitted.reactor}
           hand={currentTool === 'pan'}
           view={view}
         />
@@ -2530,6 +2572,17 @@ export function CanvasStage({
       {view && wine && presented?.submitted.wine && (
         <WineInstrument grid={wine} reading={presented.submitted.wine} view={view} />
       )}
+      {view && solarWind && presented?.submitted.solarWind && (
+        <SolarWindInstrument
+          key={solarWind.id}
+          controller={controller}
+          grid={solarWind}
+          reading={presented.submitted.solarWind}
+          hand={currentTool === 'pan'}
+          shown={presentedLook?.frame?.skinView}
+          view={view}
+        />
+      )}
       {view && presented?.submitted.fault && (
         <FaultInstrument reading={presented.submitted.fault} shown={presentedLook?.frame?.skinView} />
       )}
@@ -2542,6 +2595,17 @@ export function CanvasStage({
           view={view}
         />
       )}
+      {view && drop && presented?.submitted.drop && <DropInstrument reading={presented.submitted.drop} />}
+      {view && train && presented?.submitted.steam && (
+        <SteamInstrument
+          key={train.id}
+          controller={controller}
+          grid={train}
+          state={presented.submitted.steam}
+          shown={presentedLook?.frame?.skinView}
+          view={view}
+        />
+      )}
       {view && plastic && presented?.submitted.plastic && (
         <PlasticInstrument
           key={plastic.id}
@@ -2549,6 +2613,7 @@ export function CanvasStage({
           grid={plastic}
           reading={presented.submitted.plastic}
           hand={currentTool === 'pan'}
+          alone={presentedLook?.frame?.skinView === 'stripes'}
           view={view}
         />
       )}
@@ -2562,12 +2627,53 @@ export function CanvasStage({
           view={view}
         />
       )}
+      {view && cloudChamber && presented?.submitted.cloudChamber && (
+        <CloudChamberInstrument
+          key={cloudChamber.id}
+          controller={controller}
+          grid={cloudChamber}
+          reading={presented.submitted.cloudChamber}
+          hand={currentTool === 'pan'}
+          view={view}
+        />
+      )}
+      {view && stirling && presented?.submitted.stirling && (
+        <StirlingInstrument
+          key={stirling.id}
+          controller={controller}
+          grid={stirling}
+          reading={presented.submitted.stirling}
+          hand={currentTool === 'pan'}
+          view={view}
+        />
+      )}
+      {view && motor && presented?.submitted.motor && (
+        <MotorInstrument
+          key={motor.id}
+          controller={controller}
+          grid={motor}
+          reading={presented.submitted.motor}
+          hand={currentTool === 'pan'}
+          view={view}
+        />
+      )}
       {view && sand && presented?.submitted.sand && (
         <SandInstrument
           key={sand.id}
           controller={controller}
           grid={sand}
           reading={presented.submitted.sand}
+          shown={presentedLook?.frame?.skinView}
+          hand={currentTool === 'pan'}
+          view={view}
+        />
+      )}
+      {view && ship && presented?.submitted.ship && (
+        <ShipInstrument
+          key={ship.id}
+          controller={controller}
+          grid={ship}
+          reading={presented.submitted.ship}
           shown={presentedLook?.frame?.skinView}
           hand={currentTool === 'pan'}
           view={view}
@@ -2601,6 +2707,12 @@ export function CanvasStage({
           view={view}
         />
       )}
+      {view && shownNode?.kind === 'grid' && presented?.submitted.flume && (
+        <FlumeInstrument grid={shownNode} reading={presented.submitted.flume} view={view} />
+      )}
+      {view && shownRoom && showSkins && presented?.submitted.room?.unit && (
+        <RoomUnit view={view} air={shownRoom} unit={presented.submitted.room.unit} />
+      )}
       {view && cylinder && presented?.submitted.piston && (
         <PistonInstrument
           key={cylinder.id}
@@ -2617,6 +2729,13 @@ export function CanvasStage({
           {...overlayRaster(surfaceView.raster)}
           labels={controller.valueLabels.value.get(surface) ?? noLabels}
           unit={controller.outputUnits(presented && activeView(presented.workspace, surface)?.subject)}
+        />
+      )}
+      {view && shownNode?.kind === 'grid' && showSkins && presented?.submitted.house && (
+        <HouseFlows
+          document={controller.document.value}
+          view={view}
+          flows={presented.submitted.house.flows}
         />
       )}
       {view && !wipe && shownNode?.kind === 'grid' && shownNode.appearance === 'house' && (
@@ -2643,6 +2762,7 @@ export function CanvasStage({
           dyeGrids={markers?.flatMap(({ heaterRoom, id }) => (heaterRoom ? [id] : []))}
           seismographGrids={markers?.flatMap(({ quake, id }) => (quake ? [id] : []))}
           radioSignal={radioSignal}
+          seat={presented?.submitted.room}
           overview={overview}
           wipe={wipe}
         />

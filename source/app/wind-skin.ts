@@ -15,7 +15,6 @@ export type WindSkin = ViewPoint &
     outline: readonly ViewPoint[];
     selected: boolean;
   }>;
-export type RoadSkin = Readonly<{ y: number; left: number; right: number }>;
 
 export function projectWindBody(body: WindBody, view: ViewTransform, selected: boolean): WindSkin {
   return {
@@ -34,24 +33,6 @@ export function windTunnelGrid(object: FieldObjectDefinition | undefined): GridF
     : undefined;
 }
 
-export function projectRoad(
-  grid: GridFieldObject,
-  frame: ViewPoint & Readonly<{ size: number }>,
-  view: ViewTransform,
-): RoadSkin | undefined {
-  if (!grid.grid.params.road) {
-    return undefined;
-  }
-  const { width, height } = grid.grid.extent;
-  const at = (side: number) =>
-    viewWorldToCss(view, {
-      x: frame.x + (side * width * frame.size) / 2,
-      y: frame.y + (height * frame.size) / 2,
-    });
-  const { x: left, y } = at(-1);
-  return { y, left, right: at(1).x };
-}
-
 export function hitsWindBody({ outline }: WindSkin, point: ViewPoint): boolean {
   let inside = false;
   for (let k = 0, before = outline.length - 1; k < outline.length; before = k++) {
@@ -64,13 +45,9 @@ export function hitsWindBody({ outline }: WindSkin, point: ViewPoint): boolean {
   return inside;
 }
 
-/** The wheels of a vehicle in its own unit of length, from the road under its middle. They are drawn only: in two dimensions a wheel would dam the air under the car. */
-export const windWheels = {
-  'wind-van': { radius: 0.031, at: [-0.115, 0.11] },
-  'wind-car': { radius: 0.028, at: [-0.112, 0.112] },
-} as const;
-export const wheelsOf = (appearance: ObjectAppearance) =>
-  appearance === 'wind-van' || appearance === 'wind-car' ? windWheels[appearance] : undefined;
+/** A car model of the laboratory, which fields/field-wind.wgsl draws. */
+export const isCarModel = (appearance: ObjectAppearance) =>
+  appearance === 'wind-van' || appearance === 'wind-ahmed';
 
 const metal = [
   [0, '#f7fafd'],
@@ -79,20 +56,6 @@ const metal = [
   [1, '#4f5a68'],
 ] as const;
 const paints: Partial<Record<ObjectAppearance, readonly (readonly [number, string])[]>> = {
-  'wind-van': [
-    [0, '#ffffff'],
-    [0.6, '#e4e8ec'],
-    [0.62, '#f0a63a'],
-    [0.7, '#e08c22'],
-    [0.72, '#cfd5dc'],
-    [1, '#7f8995'],
-  ],
-  'wind-car': [
-    [0, '#ff9d8d'],
-    [0.35, '#e8432e'],
-    [0.75, '#b02318'],
-    [1, '#4d1210'],
-  ],
   'wind-ball': [
     [0, '#ffffff'],
     [0.6, '#ece7dc'],
@@ -100,65 +63,8 @@ const paints: Partial<Record<ObjectAppearance, readonly (readonly [number, strin
   ],
 };
 
-/** Details in the body's own unit of length, its middle at 0, inside its edge. */
-function paintDetails(context: CanvasRenderingContext2D, appearance: ObjectAppearance) {
-  const glass = '#1f3346';
-  if (appearance === 'wind-van') {
-    context.fillStyle = glass;
-    context.beginPath();
-    context.moveTo(-0.168, -0.078);
-    context.lineTo(-0.15, -0.096);
-    context.lineTo(-0.13, -0.096);
-    context.lineTo(-0.13, -0.068);
-    context.lineTo(-0.172, -0.068);
-    context.fill();
-    context.strokeStyle = '#8f99a5';
-    context.lineWidth = 0.0016;
-    context.strokeRect(-0.108, -0.166, 0.276, 0.112);
-    context.fillStyle = '#fff3c4';
-    context.fillRect(-0.18, -0.052, 0.01, 0.009);
-    context.fillStyle = '#d4322a';
-    context.fillRect(0.174, -0.06, 0.006, 0.016);
-  } else if (appearance === 'wind-car') {
-    context.fillStyle = glass;
-    context.beginPath();
-    context.moveTo(-0.082, -0.07);
-    context.quadraticCurveTo(-0.045, -0.096, -0.004, -0.096);
-    context.lineTo(-0.004, -0.07);
-    context.fill();
-    context.beginPath();
-    context.moveTo(0.004, -0.096);
-    context.quadraticCurveTo(0.06, -0.096, 0.1, -0.072);
-    context.lineTo(0.004, -0.07);
-    context.fill();
-    context.fillStyle = '#fff3c4';
-    context.beginPath();
-    context.ellipse(-0.166, -0.05, 0.009, 0.004, -0.3, 0, 2 * Math.PI);
-    context.fill();
-    context.fillStyle = '#ffb3a6';
-    context.fillRect(0.168, -0.055, 0.008, 0.007);
-    context.strokeStyle = '#7d1610';
-    context.lineWidth = 0.0014;
-    context.beginPath();
-    context.moveTo(0, -0.07);
-    context.lineTo(0.002, -0.034);
-    context.stroke();
-  }
-}
-
-export function paintWheel(context: CanvasRenderingContext2D, x: number, y: number, radius: number) {
-  context.beginPath();
-  context.arc(x, y, radius, 0, 2 * Math.PI);
-  context.fillStyle = '#11151c';
-  context.fill();
-  context.beginPath();
-  context.arc(x, y, 0.62 * radius, 0, 2 * Math.PI);
-  context.fillStyle = '#aab4c0';
-  context.fill();
-}
-
 export function paintWindBody(context: CanvasRenderingContext2D, skin: WindSkin) {
-  const { x, y, rotation, scale, outline, appearance, selected } = skin;
+  const { outline, appearance, selected } = skin;
   const ys = outline.map((point) => point.y);
   const top = Math.min(...ys),
     bottom = Math.max(...ys);
@@ -166,46 +72,32 @@ export function paintWindBody(context: CanvasRenderingContext2D, skin: WindSkin)
   outline.forEach((point, k) => (k ? path.lineTo(point.x, point.y) : path.moveTo(point.x, point.y)));
   path.closePath();
   context.save();
+  context.lineJoin = 'round';
+  if (isCarModel(appearance)) {
+    if (selected) {
+      context.strokeStyle = '#fff';
+      context.lineWidth = 2.5;
+      context.stroke(path);
+    }
+    context.restore();
+    return;
+  }
   const fill = context.createLinearGradient(0, top, 0, bottom);
   (paints[appearance] ?? metal).forEach(([at, color]) => fill.addColorStop(at, color));
   context.fillStyle = fill;
   context.fill(path);
-  context.save();
-  context.clip(path);
-  context.translate(x, y);
-  context.rotate(rotation);
-  context.scale(scale, scale);
-  paintDetails(context, appearance);
-  context.restore();
-  context.lineJoin = 'round';
   context.strokeStyle = selected ? '#fff' : '#0b1018c0';
   context.lineWidth = selected ? 2.5 : 1.5;
   context.stroke(path);
-  const wheels = wheelsOf(appearance);
-  for (const at of wheels?.at ?? []) {
-    paintWheel(context, x + at * scale, y - wheels!.radius * scale, wheels!.radius * scale);
-  }
   context.restore();
-}
-
-export function paintRoad(context: CanvasRenderingContext2D, { y, left, right }: RoadSkin, bottom: number) {
-  if (y >= bottom) {
-    return;
-  }
-  const asphalt = context.createLinearGradient(0, y, 0, bottom);
-  asphalt.addColorStop(0, '#3a414b');
-  asphalt.addColorStop(0.08, '#262c35');
-  asphalt.addColorStop(1, '#141921');
-  context.fillStyle = asphalt;
-  context.fillRect(left, y, right - left, bottom - y);
 }
 
 /** Pixels of an arrow per coefficient and unit of length, so each kind's arrows fit beside it. */
 const arrowReach: Partial<Record<ObjectAppearance, number>> = {
-  'wind-wing': 0.22,
+  'wind-wing': 0.17,
   'wind-post': 0.12,
   'wind-van': 0.3,
-  'wind-car': 0.3,
+  'wind-ahmed': 0.3,
   'wind-ball': 0.075,
 };
 export type WindArrow = Readonly<{
@@ -236,13 +128,13 @@ export function windArrows(
     },
     label: `${kind === 'lift' ? 'Lift' : 'Drag'} ${forces[kind].toFixed(2)}`,
   });
-  if (wheelsOf(appearance)) {
+  if (isCarModel(appearance)) {
     return [arrow('drag', { x, y: Math.min(...outline.map((point) => point.y)) - 0.03 * scale })];
   }
   return [arrow('lift', { x, y }), arrow('drag', { x, y })];
 }
 
-export const windArrowColor = { lift: '#8dffb8', drag: '#ffc65c' } as const;
+export const windArrowColor = { lift: '#ff8c26', drag: '#dfe8ea' } as const;
 /** The head of an arrow as the points of a triangle; an arrow too short to see has none. */
 export function arrowHead({ from, to }: WindArrow): readonly ViewPoint[] {
   const dx = to.x - from.x,

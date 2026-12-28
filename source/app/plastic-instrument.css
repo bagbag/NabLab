@@ -1,0 +1,33 @@
+.main-explorer .plastic-weights {
+  position: absolute;
+  z-index: 2;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.main-explorer .plastic-weights span {
+  position: absolute;
+  bottom: calc(100% + 0.35rem);
+  left: 50%;
+  padding: 0.25rem 0.6rem;
+  border-radius: 0.6rem;
+  background: rgb(21 34 44 / 88%);
+  color: #fff;
+  font-size: 0.85rem;
+  white-space: nowrap;
+  translate: -50%;
+}
+
+.main-explorer .plastic-weights:hover span {
+  background: rgb(47 74 92 / 92%);
+}
+
+.main-explorer .plastic-cm {
+  position: absolute;
+  color: #b3c4cd;
+  font-size: 0.8rem;
+  white-space: nowrap;
+  translate: -100% -50%;
+  pointer-events: none;
+}

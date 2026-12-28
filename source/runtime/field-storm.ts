@@ -167,7 +167,7 @@ export async function createFieldStorm(shared: WebGpuContext) {
             [storm.bolt.x, storm.bolt.y, rain.turns > 0 ? 1 : 0, storm.clouds.length],
             [...low, 9, coarse],
             [...high, shadeSize],
-            [rain.close ? 1 : 0, rain.sided ? 1 : 0, rain.since, fine],
+            [rain.close ? 1 : 0, 0, rain.since, fine],
             ...storm.clouds.flatMap(({ east, south, wide, top, base, anvil }, k) => [
               [east, south, wide, top],
               [base, anvil, k ? 0 : storm.bolt.seed, 0],

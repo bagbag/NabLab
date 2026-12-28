@@ -30,6 +30,33 @@ export function townSoft(x: number, softDepth: number) {
   return { clay, sand: 0.42 * clay * smoothstep(0.55, 0.7, x) };
 }
 
+/** Kilometres to a world unit in the ground under the town, which gives its rock real wave speeds: P 5 and S 2.9 km/s. */
+export const townKilometres = 20;
+/**
+ * Seconds that the P and the S wave take between two places under the town along the straight way, through `town_material`'s
+ * speeds. The first waves come a little sooner, round the soft ground.
+ */
+export function townTravel(
+  { pSpeed, sSpeed, softDepth }: Readonly<Record<string, number>>,
+  from: ViewPoint,
+  to: ViewPoint,
+): readonly [p: number, s: number] {
+  const steps = 48,
+    step = Math.hypot(to.x - from.x, to.y - from.y) / steps;
+  let p = 0,
+    s = 0;
+  for (let k = 0; k < steps; k++) {
+    const t = (k + 0.5) / steps,
+      x = from.x + (to.x - from.x) * t,
+      depth = from.y + (to.y - from.y) * t - townSurface(x),
+      { sand, clay } = townSoft(x, softDepth),
+      [fast, slow] = depth < sand ? [0.42, 0.3] : depth < clay ? [0.6, 0.47] : [1, 1];
+    p += step / (fast * pSpeed);
+    s += step / (slow * sSpeed);
+  }
+  return [p, s];
+}
+
 /** Where the town's second house stands, on the soft ground: QK_NEIGHBOUR in fields/field-art-quake.wgsl. */
 export const townNeighbour = 0.64;
 /** Rows of the first instrument plane that hold the largest force on a house and on the tower, and the forces that break
