@@ -36,6 +36,23 @@ beside the featured scenes. A scene lands only if it holds up beside them.
   minute, and a goal or puzzle that invites another try.
 - **Honest:** consequences come from the simulation where viable; the docs name what is only drawn.
 
+## Shared foundation
+
+Before writing drawing or solver code for a scene, look for it in what scenes already share: photographed
+surfaces (`source/model/surfaces.ts`), solid bodies with camera, sun and shadows ("For any scene of solid
+bodies" in [docs/field-experiments.md](docs/field-experiments.md)), a kept picture (`createStill`) and the
+solvers in `source/runtime/grid-solvers`.
+
+- **Use it, never copy it.** If it lacks something, extend the shared file in a small change of its own on
+  `main`, with before and after pictures of the scenes that use it. Other work then starts from that version.
+  A long-running copy takes over the shared files from `main` before it goes on.
+- **Share on the second use.** When a second scene needs the same code, move it to one file without scene
+  names. Never design shared code ahead of a scene that needs it.
+- **Keep it fast.** Share functions that a scene puts into its own shader with its own constants, not a system
+  with options. Grid size, resolution and which passes run stay with the scene.
+- **Leave alike but different code apart** when joining it would need options or cost speed. What makes a
+  scene's physics and look its own stays in the scene.
+
 ## While building
 
 - Run only the one to five test files your change can affect, never a full suite.
