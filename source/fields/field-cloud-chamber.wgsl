@@ -10,11 +10,6 @@ struct Drop { place: vec3f, radius: f32, weight: f32, reach: f32, cell: u32, rai
 @group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(1) var<storage, read> drops: array<Drop>;
 
-fn hash(p: vec2f) -> f32 {
-  var q = fract(vec3f(p.xyx) * 0.1031);
-  q += dot(q, q.yzx + 33.33);
-  return fract((q.x + q.y) * q.z);
-}
 fn noise(p: vec2f) -> f32 {
   let i = floor(p);
   let f = p - i;

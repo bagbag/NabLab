@@ -1,5 +1,9 @@
 import bridgeWgsl from '../fields/field-bridge.wgsl?raw';
 import fringesWgsl from '../fields/fringes.wgsl?raw';
+import hashWgsl from '../fields/hash.wgsl?raw';
+import noiseWgsl from '../fields/noise.wgsl?raw';
+import placedWgsl from '../fields/placed.wgsl?raw';
+import sheetWgsl from '../fields/sheet.wgsl?raw';
 import type { SkinView } from '../looks';
 import { beamKinds, bridgeGround, bridgeSite, truckLoads } from '../model/bridge';
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
@@ -98,7 +102,9 @@ function packJoints(frame: BridgeFrame, words: Float32Array) {
 /** Built on first use. */
 export async function createFieldBridge(shared: WebGpuContext) {
   const gpu = shared.device.gpu,
-    module = shared.device.createShader(`${constants}\n${fringesWgsl}\n${bridgeWgsl}`).gpu,
+    module = shared.device.createShader(
+      `${constants}\n${fringesWgsl}\n${hashWgsl}\n${noiseWgsl}\n${sheetWgsl}\n${placedWgsl}\n${bridgeWgsl}`,
+    ).gpu,
     // GPUShaderStage and GPUBufferUsage values as numbers: the globals are not in this build's types.
     layout = gpu.createBindGroupLayout({
       entries: [

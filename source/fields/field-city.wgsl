@@ -44,22 +44,10 @@ struct Crumb { at: vec2f, vel: vec2f, age: f32, heat: f32, pad: vec2f, }
 @group(0) @binding(8) var<storage, read> crumbs: array<Crumb>;
 @group(0) @binding(9) var blast: texture_2d<f32>; // `look` in city-air.wgsl
 
-struct Sheet { @builtin(position) at: vec4f, @location(0) world: vec2f, }
-fn placed(world: vec2f) -> vec4f {
-  let pixel = view.origin + world.x * view.across + world.y * view.up;
-  return vec4f(pixel / view.raster * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0);
-}
 /** Whether nothing within 2 m of a place is in the picture. */
 fn unseen(world: vec2f) -> bool {
   let past = abs(placed(world).xy) - 1.0;
   return any(past * view.raster > vec2f(4.0 * length(view.across)));
-}
-@vertex fn sheet_vertex(@builtin(vertex_index) k: u32) -> Sheet {
-  let uv = vec2f(f32((k << 1u) & 2u), f32(k & 2u));
-  let away = uv * view.raster - view.origin;
-  let area = view.across.x * view.up.y - view.across.y * view.up.x;
-  return Sheet(vec4f(uv * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0),
-    vec2f(away.x * view.up.y - away.y * view.up.x, away.y * view.across.x - away.x * view.across.y) / area);
 }
 @vertex fn dust_vertex(@builtin(vertex_index) k: u32) -> Sheet {
   let world = vec2f(DUST_LEFT, 0.0) + vec2f(f32(k & 1u), f32(k >> 1u)) * DUST_CELL * vec2f(dust_cells());

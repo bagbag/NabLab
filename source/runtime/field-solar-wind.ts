@@ -1,5 +1,8 @@
 import windWgsl from '../fields/field-solar-wind.wgsl?raw';
+import hashWgsl from '../fields/hash.wgsl?raw';
+import noiseWgsl from '../fields/noise.wgsl?raw';
 import lightsWgsl from '../fields/northern-lights.wgsl?raw';
+import sheetWgsl from '../fields/sheet.wgsl?raw';
 import type { SkinView } from '../looks';
 import { ballRadius } from '../model/solar-wind';
 import { groundWindow, windSpace } from '../model/solar-wind-scene';
@@ -22,7 +25,9 @@ export type FieldSolarWind = SolarWindPicture &
 /** Built on first use. */
 export async function createFieldSolarWind(shared: WebGpuContext) {
   const { gpu } = shared.device,
-    { gpu: module } = shared.device.createShader(`const EARTH = ${ballRadius};\n${lightsWgsl}\n${windWgsl}`),
+    { gpu: module } = shared.device.createShader(
+      `const EARTH = ${ballRadius};\n${lightsWgsl}\n${hashWgsl}\n${noiseWgsl}\n${sheetWgsl}\n${windWgsl}`,
+    ),
     [sheet, streak] = await Promise.all([
       gpu.createRenderPipelineAsync({
         layout: 'auto',

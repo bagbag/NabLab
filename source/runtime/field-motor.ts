@@ -1,4 +1,6 @@
 import motorWgsl from '../fields/field-motor.wgsl?raw';
+import hashWgsl from '../fields/hash.wgsl?raw';
+import noiseWgsl from '../fields/noise.wgsl?raw';
 import { fieldGrid, machine, machineScale } from '../model/motor-field';
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import { composeSceneFormat } from './field-compose';
@@ -26,6 +28,8 @@ const SLOT = ${real(machine.slot * mm)};
 const REMANENCE = ${real(machine.remanence)};
 const NODES = ${real(fieldGrid.nodes)};
 const CELL = ${real(fieldGrid.cell)};
+${hashWgsl}
+${noiseWgsl}
 ${motorWgsl}`;
 
 /** Built on first use. */

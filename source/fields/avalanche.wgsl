@@ -273,17 +273,6 @@ fn snow_count(@builtin(global_invocation_id) id: vec3u) {
   }
 }
 
-fn hash(p: vec2f) -> f32 {
-  var q = fract(vec3f(p.xyx) * 0.1031);
-  q += dot(q, q.yzx + 33.33);
-  return fract((q.x + q.y) * q.z);
-}
-fn noise(p: vec2f) -> f32 {
-  let i = floor(p);
-  let f = p - i;
-  let w = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i), hash(i + vec2f(1.0, 0.0)), w.x), mix(hash(i + vec2f(0.0, 1.0)), hash(i + 1.0), w.x), w.y);
-}
 // What a hand does, once a frame: it saws through the weak layer, wakes what it presses on and lets snow fall.
 @compute @workgroup_size(64)
 fn snow_hand(@builtin(global_invocation_id) id: vec3u) {

@@ -1,6 +1,7 @@
 import type { CompositionFrame } from '../composition';
 import windWgsl from '../fields/field-wind.wgsl?raw';
 import nacaWgsl from '../fields/naca-wing.wgsl?raw';
+import segmentDistanceWgsl from '../fields/segment-distance.wgsl?raw';
 import type { GridDefinition } from '../model/grid-field';
 import { viewWorldToCss, type ViewTransform } from '../model/view-transform';
 import { labSetup, smokeRakes, windLab, wingHub } from '../model/wind-lab';
@@ -51,7 +52,7 @@ export async function createFieldWind(shared: WebGpuContext) {
       `const WING_SMOKE = ${tubes(smokeRakes.wing)};`,
       `const CAR_SMOKE = ${tubes(smokeRakes.cars)};`,
     ].join('\n'),
-    module = shared.device.createShader(`${constants}\n${nacaWgsl}\n${windWgsl}`).gpu,
+    module = shared.device.createShader(`${constants}\n${nacaWgsl}\n${segmentDistanceWgsl}\n${windWgsl}`).gpu,
     pipeline = (vertex: string, fragment: string, targets: GPUColorTargetState[]) =>
       gpu.createRenderPipelineAsync({
         layout: 'auto',

@@ -1,4 +1,5 @@
 import chamberWgsl from '../fields/field-cloud-chamber.wgsl?raw';
+import hashWgsl from '../fields/hash.wgsl?raw';
 import type { PlateMaterial } from '../model/cloud-chamber-particles';
 import { chamberSize } from '../model/cloud-chamber-vapour';
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
@@ -18,7 +19,7 @@ const constants = `const SIZE = vec2f(${chamberSize[0]}, ${chamberSize[1]});\nco
 /** Built on first use. */
 export async function createFieldCloudChamber(shared: WebGpuContext) {
   const gpu = shared.device.gpu,
-    module = shared.device.createShader(`${constants}\n${chamberWgsl}`).gpu,
+    module = shared.device.createShader(`${constants}\n${hashWgsl}\n${chamberWgsl}`).gpu,
     // GPUShaderStage and GPUBufferUsage values as numbers: the globals are not in this build's types.
     layout = gpu.createBindGroupLayout({
       entries: [

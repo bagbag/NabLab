@@ -1,4 +1,6 @@
 import stirlingWgsl from '../fields/field-stirling.wgsl?raw';
+import hashWgsl from '../fields/hash.wgsl?raw';
+import noiseWgsl from '../fields/noise.wgsl?raw';
 import { crankAt, gasCells, places, stirling } from '../model/stirling';
 import { stirlingView } from '../model/stirling-scene';
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
@@ -33,6 +35,8 @@ const CRANK_HEAD = ${mm(headAt)};
 const OPEN_END = ${mm(places(0, stirling.longestThrow).piston + 0.006)};
 const CELLS = ${gasCells};
 const DOTS = ${real(dots)};
+${hashWgsl}
+${noiseWgsl}
 ${stirlingWgsl}`;
 
 /** Built on first use. What stands still is drawn once for a view and kept; what moves is drawn over it. */

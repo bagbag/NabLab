@@ -31,10 +31,6 @@ const FRINGE = 0.0014;
 const PULL = 0.004;
 
 fn light_of(c: vec3f) -> vec3f { return pow(max(c, vec3f(0.0)), vec3f(2.2)); }
-fn placed(world: vec2f) -> vec4f {
-  let pixel = view.origin + world.x * view.across + world.y * view.up;
-  return vec4f(pixel / view.raster * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0);
-}
 /** A line of a grid every `step` mm, 0 to 1. */
 fn ruled(at: vec2f, step: f32, wide: f32) -> f32 {
   let off = abs(fract(at / step + 0.5) - 0.5) * step;
@@ -54,14 +50,6 @@ fn struck(at: vec2f) -> f32 {
   return view.blow.w * ring * exp(-view.blow.z / 12.0);
 }
 
-struct Sheet { @builtin(position) at: vec4f, @location(0) world: vec2f, }
-@vertex fn sheet_vertex(@builtin(vertex_index) k: u32) -> Sheet {
-  let uv = vec2f(f32((k << 1u) & 2u), f32(k & 2u));
-  let away = uv * view.raster - view.origin;
-  let area = view.across.x * view.up.y - view.across.y * view.up.x;
-  return Sheet(vec4f(uv * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0),
-    vec2f(away.x * view.up.y - away.y * view.up.x, away.y * view.across.x - away.x * view.across.y) / area);
-}
 @fragment fn sheet_fragment(in: Sheet) -> @location(0) vec4f {
   let c = select(mat_at(in.world), vec3f(0.030, 0.036, 0.055), view.shown > 0.0);
   return vec4f(light_of(c), 1.0);

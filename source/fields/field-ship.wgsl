@@ -54,10 +54,6 @@ fn body(k: u32, what: u32) -> f32 { return more[BODY + 16u * k + what]; }
 fn pixels() -> f32 { return length(view.across); }
 /** How much of a pixel lies inside, for a distance that is negative inside. */
 fn within(d: f32) -> f32 { return clamp(0.5 - d * pixels(), 0.0, 1.0); }
-fn box(p: vec2f, half: vec2f) -> f32 {
-  let d = abs(p) - half;
-  return length(max(d, vec2f(0.0))) + min(max(d.x, d.y), 0.0);
-}
 fn line(p: vec2f, a: vec2f, b: vec2f) -> f32 {
   let way = b - a;
   return length(p - a - way * clamp(dot(p - a, way) / dot(way, way), 0.0, 1.0));
@@ -104,7 +100,7 @@ fn sky(p: vec2f) -> vec3f {
 }
 fn windows(q: vec2f, step_: vec2f, half: vec2f, seed: f32) -> f32 {
   let i = floor(q / step_);
-  let d = box(q - (i + 0.5) * step_, half);
+  let d = box_distance(q - (i + 0.5) * step_, half);
   return within(d) * step(0.45, hash(i.x + seed, i.y + 3.0 * seed));
 }
 /** A thing across the harbour: its colour under the haze of its distance, 0 near to 1 gone. */
@@ -124,13 +120,13 @@ fn luffing(c: vec3f, q_: vec2f, way: f32, haze: vec3f, away: f32) -> vec3f {
   if (q.x < -0.35 || q.x > 1.05 || q.y > 0.01 || q.y < -1.45) { return c; }
   let paint = vec3f(0.50, 0.37, 0.19);
   var d = min(line(q, vec2f(-0.17, 0.0), vec2f(-0.07, -0.34)), line(q, vec2f(0.17, 0.0), vec2f(0.07, -0.34))) - 0.018;
-  d = min(d, box(q - vec2f(0.0, -0.355), vec2f(0.11, 0.022)));
-  d = min(d, box(q - vec2f(0.0, -0.53), vec2f(0.035, 0.16)));
+  d = min(d, box_distance(q - vec2f(0.0, -0.355), vec2f(0.11, 0.022)));
+  d = min(d, box_distance(q - vec2f(0.0, -0.53), vec2f(0.035, 0.16)));
   var out = distant(c, paint, haze, away, d);
   // Machine house with its counterweight, and the cab.
-  out = distant(out, paint * 1.1, haze, away, box(q - vec2f(-0.04, -0.74), vec2f(0.15, 0.075)));
-  out = distant(out, vec3f(0.20, 0.26, 0.30), haze, away, box(q - vec2f(0.075, -0.755), vec2f(0.03, 0.030)));
-  out = distant(out, paint * 0.55, haze, away, box(q - vec2f(-0.20, -0.71), vec2f(0.035, 0.05)));
+  out = distant(out, paint * 1.1, haze, away, box_distance(q - vec2f(-0.04, -0.74), vec2f(0.15, 0.075)));
+  out = distant(out, vec3f(0.20, 0.26, 0.30), haze, away, box_distance(q - vec2f(0.075, -0.755), vec2f(0.03, 0.030)));
+  out = distant(out, paint * 0.55, haze, away, box_distance(q - vec2f(-0.20, -0.71), vec2f(0.035, 0.05)));
   // The jib, latticed, its tie and the rope.
   let foot = vec2f(0.08, -0.80);
   let head = vec2f(0.80, -1.36);
@@ -140,7 +136,7 @@ fn luffing(c: vec3f, q_: vec2f, way: f32, haze: vec3f, away: f32) -> vec3f {
   d = max(min(brace, abs(abs(off) - 0.024) - 0.006), max(-along, along - length(head - foot)));
   d = min(d, min(line(q, vec2f(-0.03, -0.81), vec2f(-0.02, -1.14)), line(q, vec2f(-0.02, -1.14), head)) - 0.006);
   d = min(d, line(q, head, vec2f(head.x + 0.01, -0.52)) - 0.003);
-  d = min(d, box(q - vec2f(head.x + 0.01, -0.50), vec2f(0.022, 0.022)));
+  d = min(d, box_distance(q - vec2f(head.x + 0.01, -0.50), vec2f(0.022, 0.022)));
   return distant(out, paint * 0.8, haze, away, d);
 }
 /** A coaster moored at the far quay, seen from the side. `q` from her stern at the waterline. */
@@ -151,14 +147,14 @@ fn moored(c: vec3f, q: vec2f, long_: f32, side: vec3f, haze: vec3f, away: f32) -
   let hull_ = max(max(sheer - q.y, q.y - 0.012), max(-q.x - 0.25 * q.y * 0.3, q.x - long_ + 0.35 * q.y));
   var out = distant(c, side, haze, away, hull_);
   out = distant(out, vec3f(0.40, 0.15, 0.11), haze, away, max(hull_, -q.y - 0.05));
-  let house = box(q - vec2f(0.30, -0.28), vec2f(0.19, 0.11));
-  out = distant(out, vec3f(0.84, 0.85, 0.83), haze, away, min(house, box(q - vec2f(0.33, -0.43), vec2f(0.12, 0.05))));
+  let house = box_distance(q - vec2f(0.30, -0.28), vec2f(0.19, 0.11));
+  out = distant(out, vec3f(0.84, 0.85, 0.83), haze, away, min(house, box_distance(q - vec2f(0.33, -0.43), vec2f(0.12, 0.05))));
   let pane = max(abs(fract(q.x / 0.055) - 0.5) * 0.055 - 0.011, min(abs(q.y + 0.44), abs(q.y + 0.31)) - 0.016);
   if (abs(q.x - 0.32) < 0.10 || (q.y > -0.37 && house < -0.02)) { out = distant(out, vec3f(0.20, 0.26, 0.31), haze, away, pane); }
-  out = distant(out, vec3f(0.16, 0.18, 0.20), haze, away, box(q - vec2f(0.16, -0.54), vec2f(0.04, 0.085)));
-  out = distant(out, vec3f(0.55, 0.20, 0.14), haze, away, box(q - vec2f(0.16, -0.55), vec2f(0.042, 0.022)));
+  out = distant(out, vec3f(0.16, 0.18, 0.20), haze, away, box_distance(q - vec2f(0.16, -0.54), vec2f(0.04, 0.085)));
+  out = distant(out, vec3f(0.55, 0.20, 0.14), haze, away, box_distance(q - vec2f(0.16, -0.55), vec2f(0.042, 0.022)));
   // Hatches and masts.
-  out = distant(out, side * 1.8, haze, away, box(q - vec2f(0.60 * long_, -0.19), vec2f(0.25 * long_, 0.025)));
+  out = distant(out, side * 1.8, haze, away, box_distance(q - vec2f(0.60 * long_, -0.19), vec2f(0.25 * long_, 0.025)));
   let masts = min(line(q, vec2f(0.42, -0.45), vec2f(0.42, -0.72)), line(q, vec2f(long_ - 0.16, -0.22), vec2f(long_ - 0.16, -0.60))) - 0.005;
   return distant(out, vec3f(0.25, 0.29, 0.32), haze, away, masts);
 }
@@ -178,20 +174,20 @@ fn far(p: vec2f, sky_: vec3f, gale: f32) -> vec3f {
     if (own > 0.74) {
       let q = p - (cell + vec2f(0.5 + 0.3 * (hash(cell.x, cell.y) - 0.5), 0.6)) * vec2f(0.10, 0.065);
       let wall = select(vec3f(0.85, 0.83, 0.77), vec3f(0.66, 0.44, 0.34), own > 0.90);
-      c = distant(c, wall, haze, 0.38, box(q, vec2f(0.022, 0.014)));
+      c = distant(c, wall, haze, 0.38, box_distance(q, vec2f(0.022, 0.014)));
       c = distant(c, vec3f(0.30, 0.20, 0.18), haze, 0.38, max(-q.y - 0.030 + 0.6 * abs(q.x), max(q.y + 0.014, abs(q.x) - 0.027)));
     }
   }
   // A church tower among them.
   let tower = p - vec2f(4.85, 2.30);
-  c = distant(c, vec3f(0.55, 0.47, 0.40), haze, 0.42, box(tower + vec2f(0.0, 0.16), vec2f(0.035, 0.16)));
+  c = distant(c, vec3f(0.55, 0.47, 0.40), haze, 0.42, box_distance(tower + vec2f(0.0, 0.16), vec2f(0.035, 0.16)));
   c = distant(c, vec3f(0.28, 0.42, 0.38), haze, 0.42, max(abs(tower.x) - 0.042 * clamp((tower.y + 0.55) / 0.23, 0.0, 1.0), max(-0.55 - tower.y, tower.y + 0.32)));
   if (p.y < 1.0 || p.y > 2.5) { return c; }
   // The far quay: a silo, warehouses, cranes and what lies there.
   let silo = p - vec2f(1.55, 2.43);
   let drums = abs(fract(silo.x / 0.13) - 0.5) * 2.0;
   c = distant(c, vec3f(0.74, 0.72, 0.66) * (1.06 - 0.22 * drums * drums), haze, 0.30, max(abs(silo.x) - 0.39, max(-0.62 - silo.y, silo.y)));
-  c = distant(c, vec3f(0.55, 0.55, 0.53), haze, 0.30, box(silo - vec2f(-0.20, -0.68), vec2f(0.10, 0.07)));
+  c = distant(c, vec3f(0.55, 0.55, 0.53), haze, 0.30, box_distance(silo - vec2f(-0.20, -0.68), vec2f(0.10, 0.07)));
   let brick = vec3f(0.55, 0.33, 0.26);
   c = warehouse(c, p - vec2f(2.75, 2.43), 0.55, 0.30, vec3f(0.58, 0.58, 0.55), haze, 0.32);
   c = warehouse(c, p - vec2f(4.15, 2.43), 0.50, 0.34, brick, haze, 0.32);
@@ -203,7 +199,7 @@ fn far(p: vec2f, sky_: vec3f, gale: f32) -> vec3f {
   c = moored(c, p - vec2f(1.05, 2.45), 1.9, vec3f(0.14, 0.24, 0.22), haze, 0.24);
   c = moored(c, p - vec2f(7.75, 2.47), 2.3, vec3f(0.13, 0.17, 0.24), haze, 0.18);
   // The quay wall under them all.
-  return distant(c, vec3f(0.26, 0.29, 0.30), haze, 0.28, box(p - vec2f(5.2, 2.448), vec2f(5.0, 0.014)));
+  return distant(c, vec3f(0.26, 0.29, 0.30), haze, 0.28, box_distance(p - vec2f(5.2, 2.448), vec2f(5.0, 0.014)));
 }
 fn far_water(p: vec2f) -> vec3f {
   let t = clamp((p.y - HORIZON) / 0.45, 0.0, 1.0);
@@ -235,7 +231,7 @@ fn plates(q: vec2f) -> f32 {
   for (var k = 0u; k < u32(body(HULL, B_SLABS)); k++) {
     if (k == 6u || k == 7u || k == 11u) { continue; }
     let o = SLAB + 8u * (first + k);
-    if (more[o + 2u] > 0.0) { d = min(d, box(turned(-more[o + 4u], q - CENTRE - vec2f(more[o], more[o + 1u])), vec2f(more[o + 2u], more[o + 3u]))); }
+    if (more[o + 2u] > 0.0) { d = min(d, box_distance(turned(-more[o + 4u], q - CENTRE - vec2f(more[o], more[o + 1u])), vec2f(more[o + 2u], more[o + 3u]))); }
   }
   return d;
 }
@@ -262,14 +258,14 @@ fn freighter(q: vec2f, under: vec3f, sea: f32, d: f32) -> vec3f {
   if (q.y < -0.60) {
     let grey = vec3f(0.60, 0.64, 0.65);
     // Exhaust, mast with lamp and radar, forward light.
-    c = mix(c, vec3f(0.20, 0.23, 0.25) * (0.8 + 0.5 * smoothstep(0.05, -0.02, abs(q.x - 0.36))), within(box(q - vec2f(0.34, -1.20), vec2f(0.055, 0.11))));
+    c = mix(c, vec3f(0.20, 0.23, 0.25) * (0.8 + 0.5 * smoothstep(0.05, -0.02, abs(q.x - 0.36))), within(box_distance(q - vec2f(0.34, -1.20), vec2f(0.055, 0.11))));
     c = mix(c, grey * 0.55, within(min(line(q, vec2f(0.70, -1.10), vec2f(0.70, -1.74)) - 0.007, line(q, vec2f(0.62, -1.52), vec2f(0.78, -1.52)) - 0.005)));
-    c = mix(c, grey * 0.8, within(box(q - vec2f(0.70, -1.60), vec2f(0.075, 0.012))));
+    c = mix(c, grey * 0.8, within(box_distance(q - vec2f(0.70, -1.60), vec2f(0.075, 0.012))));
     c = mix(c, grey * 0.55, within(line(q, vec2f(4.46, -0.80), vec2f(4.46, -1.22)) - 0.006));
     c = mix(c, vec3f(0.95, 0.93, 0.84), within(min(length(q - vec2f(0.70, -1.75)), length(q - vec2f(4.46, -1.23))) - 0.011));
     c = mix(c, grey * 0.85, within(min(rail(q, 0.03, 0.24, -0.79), rail(q, 4.02, 4.72, -0.76))));
     let h = q - HOUSE.xy;
-    let house = box(h, HOUSE.zw);
+    let house = box_distance(h, HOUSE.zw);
     var white = vec3f(0.70, 0.73, 0.73) * (0.80 + 0.20 * smoothstep(-HOUSE.z, HOUSE.z, h.x));
     white *= 0.96 + 0.05 * noise(h * vec2f(18.0, 6.0));
     white *= mix(0.82, 1.0, smoothstep(0.001, 0.005, abs(h.y - 0.02)));
@@ -277,12 +273,12 @@ fn freighter(q: vec2f, under: vec3f, sea: f32, d: f32) -> vec3f {
     let glass = max(max(pane - 0.049, abs(h.x) - 0.255), abs(h.y + 0.105) - 0.052);
     white = mix(white, vec3f(0.30, 0.34, 0.36), within(glass - 0.007));
     white = mix(white, mix(vec3f(0.10, 0.15, 0.18), vec3f(0.34, 0.44, 0.48), smoothstep(0.02, -0.03, h.y + 0.105 + 0.25 * (pane - 0.03))), within(glass));
-    let door = box(h - vec2f(0.19, 0.115), vec2f(0.042, 0.085)) - 0.010;
+    let door = box_distance(h - vec2f(0.19, 0.115), vec2f(0.042, 0.085)) - 0.010;
     white = mix(white, vec3f(0.46, 0.51, 0.53), within(door));
     white = mix(white, vec3f(0.30, 0.34, 0.36), within(abs(door) - 0.002));
     white = mix(white, vec3f(0.12, 0.16, 0.19), within(length(h - vec2f(-0.12, 0.11)) - 0.030));
     c = mix(c, white, within(house));
-    c = mix(c, vec3f(0.34, 0.38, 0.40), within(box(h + vec2f(0.0, HOUSE.w + 0.010), vec2f(0.335, 0.013))));
+    c = mix(c, vec3f(0.34, 0.38, 0.40), within(box_distance(h + vec2f(0.0, HOUSE.w + 0.010), vec2f(0.335, 0.013))));
   }
   let above = sheer(q.x) - q.y;
   let body = max(d, above);
@@ -313,7 +309,7 @@ fn freighter(q: vec2f, under: vec3f, sea: f32, d: f32) -> vec3f {
       let white_ = vec3f(0.88, 0.90, 0.88);
       out = mix(out, white_, within(min(marks(q, 0.33), marks(q, 4.12))));
       let ring = q - vec2f(0.74, -0.43);
-      out = mix(out, white_, within(min(abs(length(ring) - 0.046) - 0.0055, box(ring, vec2f(0.075, 0.0055)))));
+      out = mix(out, white_, within(min(abs(length(ring) - 0.046) - 0.0055, box_distance(ring, vec2f(0.075, 0.0055)))));
       out = mix(out, vec3f(0.07, 0.09, 0.10), within(length(q - vec2f(4.56, -0.60)) - 0.024));
       out = mix(out, out * vec3f(0.50, 0.80, 0.86) + vec3f(0.0, 0.03, 0.05), sea);
       shell = out;
@@ -342,7 +338,7 @@ fn crane(p: vec2f, under: vec3f) -> vec3f {
       let posts = abs(abs(u.x) - 0.046) - 0.009;
       c = mix(c, paint * (0.62 + 0.36 * step(0.0, u.x)), within(max(min(brace, posts), mast)));
     }
-    c = mix(c, paint * 0.66, within(box(u - vec2f(0.0, QUAY_TOP - 0.085), vec2f(0.115, 0.024)) - 0.006));
+    c = mix(c, paint * 0.66, within(box_distance(u - vec2f(0.0, QUAY_TOP - 0.085), vec2f(0.115, 0.024)) - 0.006));
     c = mix(c, vec3f(0.12, 0.14, 0.15), within(length(vec2f(abs(u.x) - 0.075, u.y - QUAY_TOP + 0.030)) - 0.028));
   }
   let arm = max(abs(p.y - ARM) - 0.050, max(1.20 - p.x, p.x - 6.60));
@@ -352,9 +348,9 @@ fn crane(p: vec2f, under: vec3f) -> vec3f {
     let chords = abs(abs(p.y - ARM) - 0.043) - 0.0075;
     c = mix(c, paint * (0.72 + 0.4 * step(p.y, ARM - 0.03)), within(max(min(brace, chords), arm)));
   }
-  let cab = box(p - vec2f(LEGS.y + 0.15, ARM + 0.135), vec2f(0.070, 0.075)) - 0.008;
+  let cab = box_distance(p - vec2f(LEGS.y + 0.15, ARM + 0.135), vec2f(0.070, 0.075)) - 0.008;
   c = mix(c, paint * 0.9, within(cab));
-  c = mix(c, vec3f(0.24, 0.32, 0.36), within(box(p - vec2f(LEGS.y + 0.16, ARM + 0.120), vec2f(0.050, 0.038))));
+  c = mix(c, vec3f(0.24, 0.32, 0.36), within(box_distance(p - vec2f(LEGS.y + 0.16, ARM + 0.120), vec2f(0.050, 0.038))));
   return c;
 }
 /** Trolley, rope and hook: the rope leans as its load swings. */
@@ -369,8 +365,8 @@ fn hook(p: vec2f, under: vec3f) -> vec3f {
   if (p.x < min(trolley.x, end_.x) - 0.2 || p.x > max(trolley.x, end_.x) + 0.2 || p.y < ARM - 0.05 || p.y > end_.y + 0.05) { return c; }
   let top = vec2f(0.0, -0.105);
   c = mix(c, vec3f(0.20, 0.17, 0.19), within(min(line(p, trolley + vec2f(-0.02, 0.0), end_ + top + vec2f(-0.012, 0.0)), line(p, trolley + vec2f(0.02, 0.0), end_ + top + vec2f(0.012, 0.0))) - 0.0045));
-  c = mix(c, vec3f(0.22, 0.20, 0.23), within(box(p - trolley, vec2f(0.095, 0.026)) - 0.006));
-  c = mix(c, vec3f(0.62, 0.55, 0.30), within(box(p - end_ + vec2f(0.0, 0.085), vec2f(0.028, 0.030)) - 0.010));
+  c = mix(c, vec3f(0.22, 0.20, 0.23), within(box_distance(p - trolley, vec2f(0.095, 0.026)) - 0.006));
+  c = mix(c, vec3f(0.62, 0.55, 0.30), within(box_distance(p - end_ + vec2f(0.0, 0.085), vec2f(0.028, 0.030)) - 0.010));
   c = mix(c, vec3f(0.16, 0.15, 0.17), within(max(abs(length(p - end_ + vec2f(0.0, 0.022)) - 0.024) - 0.007, p.x - end_.x - 0.016)));
   return c;
 }
@@ -392,7 +388,7 @@ fn quay(p: vec2f, under: vec3f, gale: f32) -> vec3f {
   c = mix(c, vec3f(0.04, 0.12, 0.16), 0.78 * smoothstep(LEVEL, BED + 0.2, p.y));
   c *= 1.0 - 0.35 * gale;
   // The tide staff: black and white by the half metre.
-  let staff = box(p - vec2f(QUAY - 0.075, 0.5 * (QUAY_TOP + 0.10 + BED)), vec2f(0.032, 0.5 * (BED - QUAY_TOP - 0.10)));
+  let staff = box_distance(p - vec2f(QUAY - 0.075, 0.5 * (QUAY_TOP + 0.10 + BED)), vec2f(0.032, 0.5 * (BED - QUAY_TOP - 0.10)));
   // Its left half has the metres, its right half a tick every 20 cm.
   let dark = select(step(fract((p.y - LEVEL) / 0.04), 0.35), step(0.5, fract(0.5 * floor((p.y - LEVEL) / 0.2))), p.x < QUAY - 0.075);
   c = mix(c, mix(vec3f(0.80, 0.83, 0.82), vec3f(0.12, 0.14, 0.15), dark) * mix(1.0, 0.30, smoothstep(LEVEL - 0.02, LEVEL + 0.5, p.y)), within(staff));
@@ -587,9 +583,9 @@ fn harbour(p: vec2f, uv: vec2f, rest: vec4f) -> vec4f {
   let post = vec2f(QUAY - 0.07, QUAY_TOP);
   if (p.x < QUAY + 0.1 && p.y > QUAY_TOP - 0.2) {
     c = quay(p, c, view.storm);
-    let fender = box(p - vec2f(QUAY + 0.022, QUAY_TOP + 0.36), vec2f(0.022, 0.26)) - 0.006;
+    let fender = box_distance(p - vec2f(QUAY + 0.022, QUAY_TOP + 0.36), vec2f(0.022, 0.26)) - 0.006;
     c = mix(c, vec3f(0.085, 0.095, 0.10) * (1.0 + 0.8 * step(0.5, fract(p.y / 0.13))), within(fender));
-    let bollard = min(box(p - post + vec2f(0.0, 0.05), vec2f(0.034, 0.05)), box(p - post + vec2f(0.0, 0.105), vec2f(0.055, 0.012)) - 0.007);
+    let bollard = min(box_distance(p - post + vec2f(0.0, 0.05), vec2f(0.034, 0.05)), box_distance(p - post + vec2f(0.0, 0.105), vec2f(0.055, 0.012)) - 0.007);
     c = mix(c, vec3f(0.12, 0.14, 0.15), within(bollard));
   }
   let rim = ship.xy + turned(ship.z, OUTLINE[0] - CENTRE + vec2f(0.05, 0.05));
@@ -652,7 +648,7 @@ fn steel_of(q: vec2f, half: vec2f) -> vec3f {
 /** The figures 0, 1, 2 and 5 and a t, one high about their middle; how far off their strokes are. */
 fn figure(q: vec2f, which: u32) -> f32 {
   switch (which) {
-    case 0u: { return abs(box(q, vec2f(0.06, 0.26)) - 0.19); }
+    case 0u: { return abs(box_distance(q, vec2f(0.06, 0.26)) - 0.19); }
     case 1u: { return min(line(q, vec2f(0.06, -0.45), vec2f(0.06, 0.45)), line(q, vec2f(0.06, -0.45), vec2f(-0.14, -0.27))); }
     case 2u: {
       let bow = select(9.0, abs(length(q - vec2f(0.0, -0.21)) - 0.24), q.y < -0.21 || (q.x > 0.0 && q.y < -0.06));
@@ -671,7 +667,7 @@ fn figure(q: vec2f, which: u32) -> f32 {
 }
 /** The weight on a plate, as written on it. */
 fn weight_of(q: vec2f, tonnes: u32, under: vec3f) -> vec3f {
-  let plate = box(q, vec2f(0.112, 0.062)) - 0.008;
+  let plate = box_distance(q, vec2f(0.112, 0.062)) - 0.008;
   if (plate > 0.01) { return under; }
   let high = 0.082;
   let d = min(min(figure((q - vec2f(-0.068, 0.0)) / high, tonnes / 10u), figure((q - vec2f(-0.012, 0.0)) / high, tonnes % 10u)), figure((q - vec2f(0.064, 0.0)) / high, 10u)) * high;
@@ -684,7 +680,7 @@ fn weight_of(q: vec2f, tonnes: u32, under: vec3f) -> vec3f {
   let q = in.local;
   let light = u32(body(in.id, B_THING)) == LIGHT_CRATE;
   let bright = 1.0 - 0.75 * view.storm;
-  let d = box(q, half - 0.008) - 0.008;
+  let d = box_distance(q, half - 0.008) - 0.008;
   var c = steel_of(q, half);
   if (light) { c = crate_of(q, half, f32(in.id)); }
   c = weight_of(q, select(HEAVY_TONNES, LIGHT_TONNES, light), c);

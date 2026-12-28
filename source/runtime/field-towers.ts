@@ -1,5 +1,10 @@
+import boxDistanceWgsl from '../fields/box-distance.wgsl?raw';
 import towersWgsl from '../fields/field-towers.wgsl?raw';
 import fringesWgsl from '../fields/fringes.wgsl?raw';
+import hashWgsl from '../fields/hash.wgsl?raw';
+import noiseWgsl from '../fields/noise.wgsl?raw';
+import placedWgsl from '../fields/placed.wgsl?raw';
+import sheetWgsl from '../fields/sheet.wgsl?raw';
 import type { SkinView } from '../looks';
 import { cableTop, heapSlope, towerSite } from '../model/tower-scene';
 import { crushedStorey, storeyStrength, towerBuild, weightRoom } from '../model/towers';
@@ -51,7 +56,9 @@ const constants = [
 /** Built on first use. */
 export async function createFieldTowers(shared: WebGpuContext) {
   const gpu = shared.device.gpu,
-    module = shared.device.createShader(`${constants}\n${fringesWgsl}\n${towersWgsl}`).gpu,
+    module = shared.device.createShader(
+      `${constants}\n${fringesWgsl}\n${hashWgsl}\n${noiseWgsl}\n${sheetWgsl}\n${placedWgsl}\n${boxDistanceWgsl}\n${towersWgsl}`,
+    ).gpu,
     // GPUShaderStage and GPUBufferUsage values as numbers: the globals are not in this build's types.
     layout = gpu.createBindGroupLayout({
       entries: [

@@ -29,21 +29,10 @@ const WHITE = vec3f(0.86, 0.94, 1.0);
 const LIES = HEAD;
 
 fn eye() -> vec3f { return vec3f(view.middle, 0.0) - AWAY * view.wide * AHEAD; }
-fn hash(p: vec2f) -> f32 {
-  var q = fract(vec3f(p.xyx) * 0.1031);
-  q += dot(q, q.yzx + 33.33);
-  return fract((q.x + q.y) * q.z);
-}
 fn hash3(p: vec3f) -> f32 {
   var q = fract(p * 0.1031);
   q += dot(q, q.zyx + 31.32);
   return fract((q.x + q.y) * q.z);
-}
-fn noise(p: vec2f) -> f32 {
-  let i = floor(p);
-  let f = p - i;
-  let w = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i), hash(i + vec2f(1.0, 0.0)), w.x), mix(hash(i + vec2f(0.0, 1.0)), hash(i + 1.0), w.x), w.y);
 }
 fn noise3(p: vec3f) -> f32 {
   let i = floor(p);
@@ -707,17 +696,9 @@ fn rim(start: vec3f, way: vec3f) -> vec2f {
   return vec2f(far, smoothstep(1.1 + soft, 0.5, abs(r - JAR + 0.9)));
 }
 
-struct Sheet { @builtin(position) at: vec4f, @location(0) spot: vec2f, }
-@vertex fn sheet_vertex(@builtin(vertex_index) k: u32) -> Sheet {
-  let uv = vec2f(f32((k << 1u) & 2u), f32(k & 2u));
-  let away = uv * view.raster - view.origin;
-  let area = view.across.x * view.up.y - view.across.y * view.up.x;
-  return Sheet(vec4f(uv * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0),
-    vec2f(away.x * view.up.y - away.y * view.up.x, away.y * view.across.x - away.x * view.across.y) / area);
-}
 @fragment fn sheet_fragment(in: Sheet) -> @location(0) vec4f {
   let start = eye();
-  let way = normalize(AWAY * AHEAD + in.spot.x * RIGHT + in.spot.y * UP);
+  let way = normalize(AWAY * AHEAD + in.world.x * RIGHT + in.world.y * UP);
   let grain = hash(in.at.xy);
   let far = meets_jar(start, way, false);
   let high = start.y + far * way.y;

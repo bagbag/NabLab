@@ -1,4 +1,7 @@
 import wineWgsl from '../fields/field-wine.wgsl?raw';
+import hashWgsl from '../fields/hash.wgsl?raw';
+import noiseWgsl from '../fields/noise.wgsl?raw';
+import sheetWgsl from '../fields/sheet.wgsl?raw';
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import { bowlRadius, bowlWall, wineGlass } from '../model/wine-glass';
 import { speakerBox, tableBelow } from '../model/wine-glass-break';
@@ -47,6 +50,9 @@ export async function createFieldWine(shared: WebGpuContext) {
         `const STRIPS = ${smooth.strips}u;`,
         `var<private> INNER: array<f32, ${profiles}> = array<f32, ${profiles}>(${list((share) => 1000 * (bowlRadius(share) - bowlWall(share) / 2))});`,
         `var<private> FOOT: array<f32, ${profiles}> = array<f32, ${profiles}>(${list(stemRadius)});`,
+        hashWgsl,
+        noiseWgsl,
+        sheetWgsl,
         wineWgsl,
       ].join('\n'),
     ),
@@ -74,7 +80,7 @@ export async function createFieldWine(shared: WebGpuContext) {
         primitive: { topology: 'triangle-list' },
       }),
     [room, shadow, mirrored, far, near, stem, water] = await Promise.all([
-      pipeline('room_vertex', 'room_fragment', false),
+      pipeline('sheet_vertex', 'room_fragment', false),
       pipeline('shadow_vertex', 'shadow_fragment'),
       pipeline('mirrored_vertex', 'mirrored_fragment'),
       pipeline('wall_vertex', 'far_fragment'),

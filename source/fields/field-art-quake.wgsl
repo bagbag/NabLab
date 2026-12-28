@@ -129,10 +129,6 @@ fn qk_box(p: vec2f, half: vec2f, round: f32) -> f32 {
   let d = abs(p) - half + round;
   return length(max(d, vec2f(0.0))) + min(max(d.x, d.y), 0.0) - round;
 }
-fn qk_line(p: vec2f, a: vec2f, b: vec2f) -> f32 {
-  let d = b - a;
-  return length(p - a - d * clamp(dot(p - a, d) / dot(d, d), 0.0, 1.0));
-}
 fn qk_noise(at: vec2f) -> f32 {
   let i = floor(at);
   let t = smoothstep(vec2f(0.0), vec2f(1.0), at - i);
@@ -545,7 +541,7 @@ fn qk_birds(at: vec2f, under: vec3f) -> vec3f {
       let p = at - home - perch - vec2f(way * (0.030 * own + 0.008 * own * own), -0.045 * own - 0.004 * own * own) - own * spread - wobble;
       let size = 0.0034;
       let flap = select(0.0, 0.85 * sin(own * (19.0 + 4.0 * qk_hash(n + 5.0)) + n), own > 0.0);
-      let wings = select(1.0, qk_line(vec2f(abs(p.x), p.y), vec2f(0.0), size * vec2f(cos(flap), -sin(flap))) - 0.0005, own > 0.0);
+      let wings = select(1.0, segment_distance(vec2f(abs(p.x), p.y), vec2f(0.0), size * vec2f(cos(flap), -sin(flap))) - 0.0005, own > 0.0);
       let body = length(p / vec2f(1.6, 1.0)) - 0.0008;
       color = mix(color, vec3f(0.045, 0.050, 0.065), qk_cover(min(wings, body)));
     }
@@ -871,8 +867,8 @@ fn qk_letter(p: vec2f, shear: bool) -> f32 {
   if (!shear) {
     // P: a stem with a bowl.
     let bowl = abs(length(max(vec2f(p.x - 0.05, 0.0), vec2f(0.0)) + vec2f(0.0, p.y - 0.22)) - 0.26);
-    return min(qk_line(p, vec2f(-0.22, -0.5), vec2f(-0.22, 0.48)),
-      select(min(qk_line(p, vec2f(-0.22, 0.48), vec2f(0.05, 0.48)), qk_line(p, vec2f(-0.22, -0.04), vec2f(0.05, -0.04))), bowl, p.x > 0.05));
+    return min(segment_distance(p, vec2f(-0.22, -0.5), vec2f(-0.22, 0.48)),
+      select(min(segment_distance(p, vec2f(-0.22, 0.48), vec2f(0.05, 0.48)), segment_distance(p, vec2f(-0.22, -0.04), vec2f(0.05, -0.04))), bowl, p.x > 0.05));
   }
   // S: two arcs turned against each other.
   let q = select(p, -p, p.y < 0.0) - vec2f(0.0, 0.245);

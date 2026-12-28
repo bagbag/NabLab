@@ -1,6 +1,8 @@
 import showWgsl from '../fields/avalanche-show.wgsl?raw';
 import coreWgsl from '../fields/avalanche.wgsl?raw';
 import dustWgsl from '../fields/city-dust.wgsl?raw';
+import hashWgsl from '../fields/hash.wgsl?raw';
+import noiseWgsl from '../fields/noise.wgsl?raw';
 import type { GridFieldObject } from '../model/field-document';
 import { gridLattice, type GridDefinition } from '../model/grid-field';
 import {
@@ -126,7 +128,9 @@ async function buildAvalancheKernels(context: WebGpuContext) {
       ],
     }),
     outputLayout = gpu.createBindGroupLayout({ entries: [buffer(0, 'storage')] });
-  const core = context.device.createShader(`${avalancheConstantsWgsl}\n${coreWgsl}\n${showWgsl}`).gpu,
+  const core = context.device.createShader(
+      `${avalancheConstantsWgsl}\n${hashWgsl}\n${noiseWgsl}\n${coreWgsl}\n${showWgsl}`,
+    ).gpu,
     dust = context.device.createShader(`${powderConstantsWgsl}\n${dustWgsl}`).gpu;
   const pipelines = async <Name extends string>(
     names: readonly Name[],

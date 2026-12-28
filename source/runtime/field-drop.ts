@@ -1,6 +1,9 @@
 import dropWgsl from '../fields/field-drop.wgsl?raw';
 import fringesWgsl from '../fields/fringes.wgsl?raw';
+import hashWgsl from '../fields/hash.wgsl?raw';
+import noiseWgsl from '../fields/noise.wgsl?raw';
 import pushColoursWgsl from '../fields/push-colours.wgsl?raw';
+import sheetWgsl from '../fields/sheet.wgsl?raw';
 import type { SkinView } from '../looks';
 import { dropStage } from '../model/drop-scene';
 import { dropRadius, glassDrop } from '../model/glass-drop';
@@ -51,7 +54,15 @@ const crumbs = 4,
     .join('\n')}\nconst NET_LOW = vec3f(${dropNet.low.join(', ')});\nconst CRUMBS = ${crumbs}u;\n`;
 
 /** All that the shader is made of. */
-export const dropPictureWgsl = [constants, dropWgsl, fringesWgsl, pushColoursWgsl].join('\n');
+export const dropPictureWgsl = [
+  constants,
+  hashWgsl,
+  noiseWgsl,
+  sheetWgsl,
+  dropWgsl,
+  fringesWgsl,
+  pushColoursWgsl,
+].join('\n');
 
 /** Built on first use. */
 export async function createFieldDrop(shared: WebGpuContext) {

@@ -36,17 +36,6 @@ const PI = 3.14159265;
 @vertex fn whole_vertex(@builtin(vertex_index) id: u32) -> @builtin(position) vec4f {
   return vec4f(vec2f(f32((id << 1u) & 2u), f32(id & 2u)) * 2.0 - 1.0, 0.0, 1.0);
 }
-fn hash(p: vec2f) -> f32 {
-  var q = fract(vec3f(p.x, p.y, p.x) * 0.1031);
-  q += dot(q, q.yzx + 33.33);
-  return fract((q.x + q.y) * q.z);
-}
-fn noise(p: vec2f) -> f32 {
-  let i = floor(p);
-  let f = p - i;
-  let w = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i), hash(i + vec2f(1.0, 0.0)), w.x), mix(hash(i + vec2f(0.0, 1.0)), hash(i + vec2f(1.0, 1.0)), w.x), w.y);
-}
 fn cloudy(p: vec2f) -> f32 { return 0.55 * noise(p) + 0.28 * noise(2.1 * p + 7.0) + 0.17 * noise(4.3 * p + 3.0); }
 fn line(x: f32, wide: f32, soft: f32) -> f32 { return 1.0 - smoothstep(wide - soft, wide + soft, abs(x - round(x))); }
 fn plane_at(pixel: vec2f) -> vec2f { return vec2f(pixel.x - view.middle.x, view.middle.y - pixel.y) / view.scale; }

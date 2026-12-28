@@ -37,30 +37,10 @@ const WARM = vec3f(1.0, 0.93, 0.80);
 const SHADE = vec3f(0.42, 0.56, 0.80);
 
 fn light_of(c: vec3f) -> vec3f { return pow(clamp(c, vec3f(0.0), vec3f(1.0)), vec3f(2.2)); }
-fn hash(p: vec2f) -> f32 {
-  var q = fract(vec3f(p.xyx) * 0.1031);
-  q += dot(q, q.yzx + 33.33);
-  return fract((q.x + q.y) * q.z);
-}
-fn noise(p: vec2f) -> f32 {
-  let i = floor(p);
-  let f = p - i;
-  let w = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i), hash(i + vec2f(1.0, 0.0)), w.x), mix(hash(i + vec2f(0.0, 1.0)), hash(i + 1.0), w.x), w.y);
-}
 /** Metres a pixel is wide. */
 fn pixel() -> f32 { return 1.0 / length(view.across); }
 fn inside(rim: f32) -> f32 { return clamp(0.5 - rim / pixel(), 0.0, 1.0); }
 fn turn(p: vec2f, a: f32) -> vec2f { return vec2f(cos(a) * p.x - sin(a) * p.y, sin(a) * p.x + cos(a) * p.y); }
-
-struct Sheet { @builtin(position) at: vec4f, @location(0) world: vec2f, }
-@vertex fn sheet_vertex(@builtin(vertex_index) k: u32) -> Sheet {
-  let uv = vec2f(f32((k << 1u) & 2u), f32(k & 2u));
-  let away = uv * view.raster - view.origin;
-  let area = view.across.x * view.up.y - view.across.y * view.up.x;
-  return Sheet(vec4f(uv * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0),
-    vec2f(away.x * view.up.y - away.y * view.up.x, away.y * view.across.x - away.x * view.across.y) / area);
-}
 
 // ---- The place ----
 /** The ground without its snow. */

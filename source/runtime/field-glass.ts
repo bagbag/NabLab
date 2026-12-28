@@ -1,6 +1,8 @@
 import glassWgsl from '../fields/field-glass.wgsl?raw';
 import fringesWgsl from '../fields/fringes.wgsl?raw';
+import placedWgsl from '../fields/placed.wgsl?raw';
 import pushColoursWgsl from '../fields/push-colours.wgsl?raw';
+import sheetWgsl from '../fields/sheet.wgsl?raw';
 import type { SkinView } from '../looks';
 import { glassPane, glassView } from '../model/glass-pane';
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
@@ -28,6 +30,8 @@ export async function createFieldGlass(shared: WebGpuContext) {
     { gpu: module } = shared.device.createShader(
       [
         `const HALF = vec2f(${glassPane.wide}.0, ${glassPane.high}.0);`,
+        sheetWgsl,
+        placedWgsl,
         glassWgsl,
         fringesWgsl,
         pushColoursWgsl,

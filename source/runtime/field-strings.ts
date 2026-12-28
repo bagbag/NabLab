@@ -1,4 +1,9 @@
+import boxDistanceWgsl from '../fields/box-distance.wgsl?raw';
 import stringsWgsl from '../fields/field-strings.wgsl?raw';
+import hashWgsl from '../fields/hash.wgsl?raw';
+import noiseWgsl from '../fields/noise.wgsl?raw';
+import segmentDistanceWgsl from '../fields/segment-distance.wgsl?raw';
+import sheetWgsl from '../fields/sheet.wgsl?raw';
 import { celloMap, celloMapped } from '../model/cello';
 import { stringPoints } from '../model/strings';
 import { stringsSite } from '../model/strings-scene';
@@ -23,7 +28,9 @@ const { nut, bridge, y: lies, wide, hair } = stringsSite,
 /** Built on first use. */
 export async function createFieldStrings(shared: WebGpuContext) {
   const gpu = shared.device.gpu,
-    module = shared.device.createShader(`${constants}\n${stringsWgsl}`).gpu,
+    module = shared.device.createShader(
+      `${constants}\n${hashWgsl}\n${noiseWgsl}\n${sheetWgsl}\n${boxDistanceWgsl}\n${segmentDistanceWgsl}\n${stringsWgsl}`,
+    ).gpu,
     // GPUShaderStage and GPUBufferUsage values as numbers: the globals are not in this build's types.
     layout = gpu.createBindGroupLayout({
       entries: [

@@ -1,4 +1,6 @@
 import tokamakWgsl from '../fields/field-tokamak.wgsl?raw';
+import hashWgsl from '../fields/hash.wgsl?raw';
+import noiseWgsl from '../fields/noise.wgsl?raw';
 import type { SkinView } from '../looks';
 import type { Ring } from '../model/tokamak';
 import { arch, coils, firstWall, machine, packs, shell, tokamakView } from '../model/tokamak-scene';
@@ -42,6 +44,8 @@ const BOX = vec4f(${[box.left, box.bottom, ...size].map(real).join(', ')});
 const CELLS = vec4f(${[box.left, box.bottom, size[0] / cells[0], size[1] / cells[1]].map(real).join(', ')});
 const PAIR = array<vec2f, 2>(${coils.slice(10).map(pair).join(', ')});
 const PACKS = array<vec4f, 6>(${packs.map((one) => `vec4f(${one.map(real).join(', ')})`).join(', ')});
+${hashWgsl}
+${noiseWgsl}
 ${tokamakWgsl}`;
 
 /** Share of what a cell of the ring sends out, all round, that falls on a square metre of each piece of the wall. */

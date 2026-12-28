@@ -55,10 +55,6 @@ fn fbm(p: vec2f, n: i32) -> f32 {
   }
   return sum;
 }
-fn box2(p: vec2f, half: vec2f) -> f32 {
-  let d = abs(p) - half;
-  return length(max(d, vec2f(0.0))) + min(max(d.x, d.y), 0.0);
-}
 fn over(a: vec2f, b: vec2f) -> vec2f { return select(a, b, b.x > a.x); }
 
 // ---- the land: how high it is and what it is ---------------------------------------------------------------------------
@@ -243,13 +239,13 @@ fn boat_up(q: vec2f, half: f32) -> vec2f {
   let rail = 0.62 + 0.55 * smoothstep(0.1, 1.0, t) + 0.12 * smoothstep(-0.5, -1.0, t);
   var r = select(vec2f(0.42 + 0.3 * smoothstep(0.3, 0.9, t), 1.0), vec2f(rail, 0.0), d > -0.13);
   if (half > 4.0) {
-    if (box2(q - vec2f(0.6, 0.0), vec2f(2.5, 0.68)) < 0.0) { r = vec2f(0.95, 4.0); }
-    if (box2(q - vec2f(-3.35, 0.0), vec2f(0.75, 0.95)) < 0.0) { r = vec2f(2.7, 2.0); }
+    if (box_distance(q - vec2f(0.6, 0.0), vec2f(2.5, 0.68)) < 0.0) { r = vec2f(0.95, 4.0); }
+    if (box_distance(q - vec2f(-3.35, 0.0), vec2f(0.75, 0.95)) < 0.0) { r = vec2f(2.7, 2.0); }
     if (length(q - vec2f(-3.9, 0.0)) < 0.28) { r = vec2f(3.3, 5.0); }
     if (length(q - vec2f(3.6, 0.0)) < 0.06) { r = vec2f(3.4, 3.0); }
   } else {
-    if (box2(q - vec2f(-0.12 * half, 0.0), vec2f(0.29 * half, 0.5)) < 0.0) { r = vec2f(1.65, 2.0); }
-    if (box2(q - vec2f(-0.12 * half, 0.0), vec2f(0.2 * half, 0.36)) < 0.0) { r = vec2f(1.85, 2.0); }
+    if (box_distance(q - vec2f(-0.12 * half, 0.0), vec2f(0.29 * half, 0.5)) < 0.0) { r = vec2f(1.65, 2.0); }
+    if (box_distance(q - vec2f(-0.12 * half, 0.0), vec2f(0.2 * half, 0.36)) < 0.0) { r = vec2f(1.85, 2.0); }
     if (length(q - vec2f(0.36 * half, 0.0)) < 0.06) { r = vec2f(3.3, 3.0); }
   }
   return r;

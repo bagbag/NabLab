@@ -1,5 +1,6 @@
 import roomWgsl from '../fields/field-plastic-room.wgsl?raw';
 import plasticWgsl from '../fields/field-plastic.wgsl?raw';
+import segmentDistanceWgsl from '../fields/segment-distance.wgsl?raw';
 import { plasticSheet, plasticView } from '../model/plastic';
 import { hangingWeights } from '../model/plastic-load';
 import { lightTable, whiteLight } from '../model/polarised-light';
@@ -48,7 +49,7 @@ const EDGE = 15.0;
 export async function createFieldPlastic(shared: WebGpuContext) {
   const { gpu } = shared.device,
     { nx, ny } = plasticView,
-    { gpu: module } = shared.device.createShader(constants + plasticWgsl + roomWgsl),
+    { gpu: module } = shared.device.createShader(constants + plasticWgsl + segmentDistanceWgsl + roomWgsl),
     // GPUShaderStage and GPUBufferUsage values as numbers: the globals are not in this build's types.
     layout = gpu.createBindGroupLayout({
       entries: [

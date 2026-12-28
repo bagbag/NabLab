@@ -1,4 +1,5 @@
 import type { CompositionFrame } from '../composition';
+import boxDistanceWgsl from '../fields/box-distance.wgsl?raw';
 import harbourWgsl from '../fields/field-harbour.wgsl?raw';
 import type { GridDefinition } from '../model/grid-field';
 import { bayGround, groundMap, moleHeads } from '../model/harbour';
@@ -39,7 +40,7 @@ export async function createFieldHarbour(shared: WebGpuContext) {
       `const GLOW_SECONDS = ${glowSeconds};`,
       `const FOG_COARSE = ${fogCoarse}.0;`,
     ].join('\n'),
-    module = shared.device.createShader(`${constants}\n${harbourWgsl}`).gpu,
+    module = shared.device.createShader(`${constants}\n${boxDistanceWgsl}\n${harbourWgsl}`).gpu,
     pipeline = (name: string, format: GPUTextureFormat) =>
       gpu.createRenderPipelineAsync({
         layout: 'auto',

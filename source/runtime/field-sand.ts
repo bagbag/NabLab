@@ -1,5 +1,7 @@
 import sandWgsl from '../fields/field-sand.wgsl?raw';
 import fringesWgsl from '../fields/fringes.wgsl?raw';
+import placedWgsl from '../fields/placed.wgsl?raw';
+import sheetWgsl from '../fields/sheet.wgsl?raw';
 import { skinViews, type SkinView } from '../looks';
 import { sandFringe, sandSilo, sandView, sandWalls } from '../model/sand';
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
@@ -21,7 +23,9 @@ export type FieldSand = SandPicture &
 /** Built on first use. */
 export async function createFieldSand(shared: WebGpuContext) {
   const gpu = shared.device.gpu,
-    module = shared.device.createShader([sandConstantsWgsl, fringesWgsl, sandWgsl].join('\n')).gpu,
+    module = shared.device.createShader(
+      [sandConstantsWgsl, fringesWgsl, sheetWgsl, placedWgsl, sandWgsl].join('\n'),
+    ).gpu,
     // GPUShaderStage and GPUBufferUsage values as numbers: the globals are not in this build's types.
     layout = gpu.createBindGroupLayout({
       entries: [

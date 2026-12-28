@@ -30,39 +30,11 @@ fn aside(c: vec3f, share: f32) -> vec3f {
 fn seen_through(c: vec3f, load: f32, own: f32, clear: f32) -> vec3f {
   return vec3f(0.10, 0.12, 0.15) + own * dot(c, vec3f(0.333)) + clear * fringes(rounds_at(6.0 * load), 0.0);
 }
-fn hash(p: vec2f) -> f32 {
-  var q = fract(vec3f(p.xyx) * 0.1031);
-  q += dot(q, q.yzx + 33.33);
-  return fract((q.x + q.y) * q.z);
-}
-fn noise(p: vec2f) -> f32 {
-  let i = floor(p);
-  let f = p - i;
-  let w = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i), hash(i + vec2f(1.0, 0.0)), w.x), mix(hash(i + vec2f(0.0, 1.0)), hash(i + 1.0), w.x), w.y);
-}
-fn placed(world: vec2f) -> vec4f {
-  let pixel = view.origin + world.x * view.across + world.y * view.up;
-  return vec4f(pixel / view.raster * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0);
-}
 /** Metres a pixel is wide. */
 fn pixel() -> f32 { return 1.0 / length(view.across); }
 /** How much of a pixel lies inside, from the metres to the rim. */
 fn inside(rim: f32) -> f32 { return clamp(0.5 - rim / pixel(), 0.0, 1.0); }
-fn box(p: vec2f, half: vec2f) -> f32 {
-  let d = abs(p) - half;
-  return length(max(d, vec2f(0.0))) + min(max(d.x, d.y), 0.0);
-}
 fn over(under: vec4f, c: vec3f, share: f32) -> vec4f { return vec4f(mix(under.rgb, c, share), under.a + share * (1.0 - under.a)); }
-
-struct Sheet { @builtin(position) at: vec4f, @location(0) world: vec2f, }
-@vertex fn sheet_vertex(@builtin(vertex_index) k: u32) -> Sheet {
-  let uv = vec2f(f32((k << 1u) & 2u), f32(k & 2u));
-  let away = uv * view.raster - view.origin;
-  let area = view.across.x * view.up.y - view.across.y * view.up.x;
-  return Sheet(vec4f(uv * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0),
-    vec2f(away.x * view.up.y - away.y * view.up.x, away.y * view.across.x - away.x * view.across.y) / area);
-}
 
 const SUN = vec2f(84.0, 5.0);
 fn sky(p: vec2f) -> vec3f {
@@ -118,15 +90,15 @@ fn street(p: vec2f) -> vec4f {
     let x = p.x - PLACES[k];
     if (abs(x) > 3.4 || p.y > 8.0) { continue; }
     if (k % 2 == 0) {
-      let trunk = inside(box(vec2f(x, p.y - 1.2), vec2f(0.11, 1.2)));
+      let trunk = inside(box_distance(vec2f(x, p.y - 1.2), vec2f(0.11, 1.2)));
       c = over(c, vec3f(0.17, 0.11, 0.11), trunk);
       let leaf = length((vec2f(x, p.y - 3.5)) * vec2f(1.0, 0.82)) - 1.35 - 0.55 * (noise(vec2f(x, p.y) * 2.1 + f32(k) * 9.0) - 0.5) - 0.3 * noise(vec2f(x, p.y) * 6.0);
       let lit = clamp(0.35 + 0.22 * x + 0.12 * (p.y - 3.0) + 0.35 * (noise(vec2f(x, p.y) * 5.0) - 0.5), 0.0, 1.0);
       c = over(c, mix(vec3f(0.10, 0.12, 0.13), vec3f(0.46, 0.35, 0.18), lit), inside(leaf));
     } else {
-      c = over(c, vec3f(0.13, 0.12, 0.15), inside(box(vec2f(x, p.y - 2.4), vec2f(0.07, 2.4))));
-      c = over(c, vec3f(0.13, 0.12, 0.15), inside(box(vec2f(x - 0.4, p.y - 4.8), vec2f(0.5, 0.06))));
-      c = over(c, vec3f(1.0, 0.86, 0.58), inside(box(vec2f(x - 0.75, p.y - 4.66), vec2f(0.24, 0.07))));
+      c = over(c, vec3f(0.13, 0.12, 0.15), inside(box_distance(vec2f(x, p.y - 2.4), vec2f(0.07, 2.4))));
+      c = over(c, vec3f(0.13, 0.12, 0.15), inside(box_distance(vec2f(x - 0.4, p.y - 4.8), vec2f(0.5, 0.06))));
+      c = over(c, vec3f(1.0, 0.86, 0.58), inside(box_distance(vec2f(x - 0.75, p.y - 4.66), vec2f(0.24, 0.07))));
     }
   }
   return c;
@@ -157,20 +129,20 @@ fn street(p: vec2f) -> vec4f {
     let x = q.x - AT[k];
     let pile = abs(abs(x) - 2.0) - 1.6;
     c = mix(c, concrete(q) * (0.62 - 0.25 * abs(pile + 0.35)), inside(max(abs(pile) - 0.42, max(-7.4 - p.y, p.y))));
-    let slab = box(vec2f(x, p.y + 1.35), vec2f(5.1, 1.35));
+    let slab = box_distance(vec2f(x, p.y + 1.35), vec2f(5.1, 1.35));
     c = mix(c, concrete(q) * mix(0.72, 1.0, smoothstep(-2.7, 0.0, p.y)), inside(slab));
   }
   // The pit of the one on bearings: concrete all round, its far wall in the shade.
   let x = q.x - AT[1];
   let half = HALF + view.pit.y;
-  let shell = box(vec2f(x, p.y + 0.5 * DEEP), vec2f(half + 0.75, 0.5 * DEEP));
+  let shell = box_distance(vec2f(x, p.y + 0.5 * DEEP), vec2f(half + 0.75, 0.5 * DEEP));
   c = mix(c, concrete(q) * mix(0.7, 1.05, smoothstep(-6.0, 0.0, p.y)), inside(shell));
   let hole = max(abs(x) - half, max(-PIT - p.y, p.y - 0.1));
   let lamp = exp(-0.16 * dot(vec2f(x * 0.6, p.y + 1.2), vec2f(x * 0.6, p.y + 1.2)));
   let back = mix(vec3f(0.12, 0.11, 0.145), vec3f(0.62, 0.47, 0.33), 0.72 * lamp) * (0.9 + 0.15 * noise(q * 1.7)) * (1.0 - 0.12 * step(0.94, fract(x * 0.35)));
   c = mix(c, back, inside(hole));
   // Rubber along the edge, where the slab would hit.
-  let pad = box(vec2f(abs(x) - half - 0.02, p.y + 0.62), vec2f(0.17, 0.5));
+  let pad = box_distance(vec2f(abs(x) - half - 0.02, p.y + 0.62), vec2f(0.17, 0.5));
   c = mix(c, mix(vec3f(0.09), vec3f(0.94, 0.72, 0.18), step(0.5, fract((p.y + abs(x)) * 1.6))), inside(pad));
   return vec4f(light_of(aside(c, 0.5)), 1.0);
 }
@@ -218,7 +190,7 @@ fn piston(under: vec4f, p: vec2f, a: vec2f, b: vec2f, thick: f32, hot: f32) -> v
       let y = p.y + 1.62;
       let bar = max(abs(y) - 0.2, abs(p.x - 0.5 * (from_ + to)) - 0.5 * abs(to - from_));
       c = over(c, aside(steel(y / 0.2) * vec3f(1.08, 0.62, 0.5), 0.7), inside(bar));
-      c = over(c, aside(vec3f(0.80, 0.22, 0.17) * (0.8 + 0.4 * smoothstep(-0.5, 0.5, y)), 0.7), inside(box(vec2f(p.x - to, y), vec2f(0.42, 0.42))));
+      c = over(c, aside(vec3f(0.80, 0.22, 0.17) * (0.8 + 0.4 * smoothstep(-0.5, 0.5, y)), 0.7), inside(box_distance(vec2f(p.x - to, y), vec2f(0.42, 0.42))));
     } else {
       c = piston(c, p, vec2f(base + side * wall, -2.05), vec2f(foot + side * 1.95, -2.05), 0.24, select(view.pit.w, 0.0, forces()));
     }
@@ -242,11 +214,11 @@ fn piston(under: vec4f, p: vec2f, a: vec2f, b: vec2f, thick: f32, hot: f32) -> v
     // Held fast, the model has no force in them.
     if (forces()) { bearer = select(seen_through(bearer, view.forces.y, 0.22, 0.85), aside(bearer, 0.5), view.locked > 0.0); }
     c = over(c, bearer, inside(body));
-    let end = min(box(vec2f(p.x - foot - 3.0 * f32(k), p.y + SLAB + 0.12), vec2f(wide + 0.28, 0.12)), box(vec2f(p.x - base - 3.0 * f32(k), p.y + PIT - 0.12), vec2f(wide + 0.28, 0.12)));
+    let end = min(box_distance(vec2f(p.x - foot - 3.0 * f32(k), p.y + SLAB + 0.12), vec2f(wide + 0.28, 0.12)), box_distance(vec2f(p.x - base - 3.0 * f32(k), p.y + PIT - 0.12), vec2f(wide + 0.28, 0.12)));
     c = over(c, aside(steel((p.x - foot - 3.0 * f32(k)) / (wide + 0.3)) * 0.9, 0.5), inside(end));
   }
   let x = p.x - foot;
-  let slab = box(vec2f(x, p.y + 0.5 * SLAB), vec2f(HALF, 0.5 * SLAB));
+  let slab = box_distance(vec2f(x, p.y + 0.5 * SLAB), vec2f(HALF, 0.5 * SLAB));
   c = over(c, aside(concrete(vec2f(x, p.y)) * mix(0.85, 1.25, smoothstep(-SLAB, 0.0, p.y)) + vec3f(0.18, 0.09, 0.03) * smoothstep(-0.14, 0.0, p.y), 0.5), inside(slab));
   return vec4f(light_of(c.rgb) * c.a, c.a);
 }
@@ -290,7 +262,7 @@ fn room(p: vec2f, bay: f32, own: vec2f, world: vec2f, lit: bool) -> vec3f {
     inner *= mix(1.0, 0.42, inside(p.y - thing) * step(0.35, hash(cell + floor(p.x * 1.4))));
     let someone = p - vec2f((floor(bay * 0.5) * 2.0 + 0.4 + 1.9 * mood) * BAY, 0.3);
     if (hash(cell + 8.0) > 0.62) {
-      inner *= mix(1.0, 0.25, max(inside(length(someone - vec2f(0.0, 1.62)) - 0.16), inside(box(someone - vec2f(0.0, 0.7), vec2f(0.17, 0.62)) - 0.08)));
+      inner *= mix(1.0, 0.25, max(inside(length(someone - vec2f(0.0, 1.62)) - 0.16), inside(box_distance(someone - vec2f(0.0, 0.7), vec2f(0.17, 0.62)) - 0.08)));
     }
     c = mix(inner, shine, 0.17 + 0.12 * streak);
   }
@@ -422,12 +394,12 @@ fn splits(p: vec2f, seed: f32) -> f32 {
   let p = in.p;
   var c = vec4f(0.0);
   let shade = 0.8 + 0.3 * smoothstep(-HALF, HALF, p.x);
-  c = over(c, vec3f(0.22, 0.20, 0.25), inside(box(p - vec2f(2.4, 3.0), vec2f(0.035, 1.1))));
+  c = over(c, vec3f(0.22, 0.20, 0.25), inside(box_distance(p - vec2f(2.4, 3.0), vec2f(0.035, 1.1))));
   c = over(c, vec3f(1.0, 0.25, 0.16), inside(length(p - vec2f(2.4, 4.0)) - 0.12));
-  c = over(c, vec3f(0.36, 0.31, 0.34) * shade, inside(box(p - vec2f(-1.6, 0.95), vec2f(1.5, 0.75))));
-  c = over(c, vec3f(0.24, 0.21, 0.25), inside(max(box(p - vec2f(-1.6, 0.95), vec2f(1.2, 0.5)), 0.09 - abs(fract(p.y * 3.4) - 0.5))));
-  c = over(c, vec3f(0.42, 0.35, 0.35) * shade, inside(box(p - vec2f(1.9, 1.05), vec2f(0.95, 0.9))));
-  c = over(c, vec3f(0.62, 0.52, 0.47) * shade, inside(box(p - vec2f(0.0, 0.2), vec2f(HALF + 0.12, 0.24))));
+  c = over(c, vec3f(0.36, 0.31, 0.34) * shade, inside(box_distance(p - vec2f(-1.6, 0.95), vec2f(1.5, 0.75))));
+  c = over(c, vec3f(0.24, 0.21, 0.25), inside(max(box_distance(p - vec2f(-1.6, 0.95), vec2f(1.2, 0.5)), 0.09 - abs(fract(p.y * 3.4) - 0.5))));
+  c = over(c, vec3f(0.42, 0.35, 0.35) * shade, inside(box_distance(p - vec2f(1.9, 1.05), vec2f(0.95, 0.9))));
+  c = over(c, vec3f(0.62, 0.52, 0.47) * shade, inside(box_distance(p - vec2f(0.0, 0.2), vec2f(HALF + 0.12, 0.24))));
   return vec4f(light_of(aside(c.rgb, 0.5)) * c.a, c.a);
 }
 
@@ -447,8 +419,8 @@ fn splits(p: vec2f, seed: f32) -> f32 {
   for (var side = -1.0; side < 2.0; side += 2.0) {
     // Rubber on brackets where it would hit.
     let stop_ = vec2f(side * (half.x + ROOM), w.y);
-    c = over(c, vec3f(0.27, 0.25, 0.30), inside(box(p - vec2f(side * (HALF - 0.3), w.y), vec2f(0.32, 0.8))));
-    c = over(c, aside(vec3f(0.95, 0.72, 0.20), 0.6), inside(box(p - stop_ - vec2f(side * 0.1, 0.0), vec2f(0.1, 0.62))));
+    c = over(c, vec3f(0.27, 0.25, 0.30), inside(box_distance(p - vec2f(side * (HALF - 0.3), w.y), vec2f(0.32, 0.8))));
+    c = over(c, aside(vec3f(0.95, 0.72, 0.20), 0.6), inside(box_distance(p - stop_ - vec2f(side * 0.1, 0.0), vec2f(0.1, 0.62))));
     c = piston(c, p, vec2f(side * (HALF - 0.3), w.y - 0.05), vec2f(w.x + side * (half.x - 0.1), w.y - 0.05), 0.2, select(view.hang.w, 0.0, forces()));
     // Two cables on each side, so it stays level.
     let a = vec2f(side * half.x * 0.62, -CABLE);
@@ -459,10 +431,10 @@ fn splits(p: vec2f, seed: f32) -> f32 {
     var thick = 0.055;
     if (forces()) { cable = seen_through(cable, view.forces.z, 0.22, 0.85); thick = 0.11; }
     c = over(c, cable, inside(off - thick));
-    c = over(c, vec3f(0.30, 0.28, 0.32), inside(box(p - a - vec2f(0.0, 0.1), vec2f(0.24, 0.17))));
+    c = over(c, vec3f(0.30, 0.28, 0.32), inside(box_distance(p - a - vec2f(0.0, 0.1), vec2f(0.24, 0.17))));
   }
   let r = p - w;
-  let drum = box(r, half - 0.22) - 0.22;
+  let drum = box_distance(r, half - 0.22) - 0.22;
   let n = r.x / half.x;
   let brass = mix(vec3f(0.36, 0.22, 0.09), vec3f(1.0, 0.80, 0.42), pow(max(0.0, 1.0 - abs(n - 0.32)), 1.7)) + vec3f(0.35, 0.28, 0.18) * smoothstep(0.10, 0.0, abs(n - 0.34));
   let seam = abs(fract(r.y / 0.44 + 0.5) - 0.5) * 0.44;
@@ -510,8 +482,8 @@ struct Heap { @builtin(position) at: vec4f, @location(0) p: vec2f, @location(1) 
       let half = full * select(vec2f(0.35 + 1.05 * own.x * own.x, 0.11 + 0.15 * own.y), vec2f(1.0 + 0.7 * own.x, 0.075), beam);
       // Its ends broke off slantwise.
       let end = abs(q.x + (own.y - 0.5) * 1.6 * q.y) - half.x + 0.1 * half.x * own.z;
-      let rim = select(max(end, abs(q.y) - half.y), box(q, half), beam);
-      let shade = smoothstep(0.35, 0.0, box(q + vec2f(0.0, 0.14), half));
+      let rim = select(max(end, abs(q.y) - half.y), box_distance(q, half), beam);
+      let shade = smoothstep(0.35, 0.0, box_distance(q + vec2f(0.0, 0.14), half));
       c = vec4f(c.rgb * (1.0 - 0.6 * shade), c.a);
       // Lit from above and from the low sun on the right.
       let lit = clamp(0.5 + 0.5 * q.y / half.y, 0.0, 1.0) * 0.7 + 0.3 * clamp(0.5 + 0.45 * side - 0.6 * angle, 0.0, 1.0);

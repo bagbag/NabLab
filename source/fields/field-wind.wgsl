@@ -49,10 +49,6 @@ fn line(d: f32, wide: f32) -> f32 {
   return exp(-square(d / w)) * wide / w;
 }
 fn deeper(p: vec2f, s: f32) -> vec2f { return EYE + (p - EYE) / s; }
-fn segment(p: vec2f, a: vec2f, b: vec2f) -> f32 {
-  let d = b - a;
-  return length(p - a - d * clamp(dot(p - a, d) / dot(d, d), 0.0, 1.0));
-}
 fn comb(x: f32, step_: f32) -> f32 { return abs(x / step_ - round(x / step_)) * step_; }
 
 fn sbox(p: vec2f, half: vec2f, r: f32) -> f32 {
@@ -230,7 +226,7 @@ fn mount(p: vec2f, below: vec3f) -> vec3f {
   c = mix(c, metal((q.x - hub.x) / 0.0036, light), soft(strut, 0.0005));
   c = mix(c, metal((q.x - hub.x) / 0.0066, 0.72 * light), soft(sleeve, 0.0005));
   let foot = vec2f(hub.x + 0.12, 0.824);
-  let rod = segment(q, aft, foot);
+  let rod = segment_distance(q, aft, foot);
   let across = (q.x - mix(aft.x, foot.x, (q.y - aft.y) / (foot.y - aft.y))) / 0.0026;
   c = mix(c, metal(across, light), soft(rod - 0.0026, 0.0005));
   // Its drive: a threaded spindle nut.

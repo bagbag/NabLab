@@ -21,17 +21,6 @@ const WHEEL = 110.0;
 fn light_of(c: vec3f) -> vec3f { return pow(max(c, vec3f(0.0)), vec3f(2.2)); }
 fn square(x: f32) -> f32 { return x * x; }
 fn cover(depth: f32) -> f32 { return clamp(depth / view.pixel + 0.5, 0.0, 1.0); }
-fn hash(p: vec2f) -> f32 {
-  var q = fract(vec3f(p.x, p.y, p.x) * 0.1031);
-  q += dot(q, q.yzx + 33.33);
-  return fract((q.x + q.y) * q.z);
-}
-fn noise(p: vec2f) -> f32 {
-  let i = floor(p);
-  let f = p - i;
-  let w = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i), hash(i + vec2f(1.0, 0.0)), w.x), mix(hash(i + vec2f(0.0, 1.0)), hash(i + vec2f(1.0, 1.0)), w.x), w.y);
-}
 /** How deep a point lies in a box with round corners, below 0 outside. */
 fn box(p: vec2f, low: vec2f, high: vec2f, round: f32) -> f32 {
   let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + round;

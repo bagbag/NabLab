@@ -12,39 +12,11 @@ struct View {
 @group(0) @binding(2) var<storage, read> map: array<vec4f>;
 
 fn light_of(c: vec3f) -> vec3f { return pow(max(c, vec3f(0.0)), vec3f(2.2)); }
-fn hash(p: vec2f) -> f32 {
-  var q = fract(vec3f(p.xyx) * 0.1031);
-  q += dot(q, q.yzx + 33.33);
-  return fract((q.x + q.y) * q.z);
-}
-fn noise(p: vec2f) -> f32 {
-  let i = floor(p);
-  let f = p - i;
-  let w = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i), hash(i + vec2f(1.0, 0.0)), w.x), mix(hash(i + vec2f(0.0, 1.0)), hash(i + 1.0), w.x), w.y);
-}
 /** Metres a pixel is wide. */
 fn pixel() -> f32 { return 1.0 / length(view.across); }
 /** How much of a pixel lies inside, from the metres to the rim. */
 fn inside(rim: f32) -> f32 { return clamp(0.5 - rim / pixel(), 0.0, 1.0); }
 fn soft(rim: f32, blur: f32) -> f32 { return 1.0 - smoothstep(-blur, blur, rim); }
-fn box(p: vec2f, half: vec2f) -> f32 {
-  let d = abs(p) - half;
-  return length(max(d, vec2f(0.0))) + min(max(d.x, d.y), 0.0);
-}
-fn capsule(p: vec2f, a: vec2f, b: vec2f) -> f32 {
-  let d = b - a;
-  return length(p - a - d * clamp(dot(p - a, d) / dot(d, d), 0.0, 1.0));
-}
-
-struct Sheet { @builtin(position) at: vec4f, @location(0) world: vec2f, }
-@vertex fn sheet_vertex(@builtin(vertex_index) k: u32) -> Sheet {
-  let uv = vec2f(f32((k << 1u) & 2u), f32(k & 2u));
-  let away = uv * view.raster - view.origin;
-  let area = view.across.x * view.up.y - view.across.y * view.up.x;
-  return Sheet(vec4f(uv * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0),
-    vec2f(away.x * view.up.y - away.y * view.up.x, away.y * view.across.x - away.x * view.across.y) / area);
-}
 
 fn mapped(p: vec2f) -> vec3f {
   let q = vec2f((p.x - MAP_X) / MAP_CELL, abs(p.y) / MAP_CELL);
@@ -58,11 +30,11 @@ fn mapped(p: vec2f) -> vec3f {
 /** The fingerboard's rim. */
 fn board(p: vec2f) -> f32 {
   let half = 0.047 + 0.012 * (p.x - NUT) / 0.55;
-  return max(abs(p.y) - half, box(p - vec2f(NUT + 0.272, 0.0), vec2f(0.272, 0.1)));
+  return max(abs(p.y) - half, box_distance(p - vec2f(NUT + 0.272, 0.0), vec2f(0.272, 0.1)));
 }
 fn tailpiece(p: vec2f) -> f32 {
   let half = 0.031 + 0.10 * (p.x - 0.425) * step(0.425, p.x) * 0.9;
-  return max(abs(p.y) - half, box(p - vec2f(0.53, 0.0), vec2f(0.108, 0.2)));
+  return max(abs(p.y) - half, box_distance(p - vec2f(0.53, 0.0), vec2f(0.108, 0.2)));
 }
 fn pegbox(p: vec2f) -> f32 {
   let half = mix(0.022, 0.049, smoothstep(-0.66, NUT, p.x));
@@ -102,7 +74,7 @@ fn top(p: vec2f, d: vec3f) -> vec3f {
   let shine = pow(max(0.0, dot(normalize(light + vec3f(0.0, 0.0, 1.0)), normal)), 90.0);
   c += vec3f(1.0, 0.86, 0.66) * 0.22 * shine;
   // A window lies on the varnish.
-  let glass = soft(box((p - vec2f(0.46, 0.118)) * mat2x2f(0.98, 0.2, -0.2, 0.98), vec2f(0.075, 0.018)), 0.02);
+  let glass = soft(box_distance((p - vec2f(0.46, 0.118)) * mat2x2f(0.98, 0.2, -0.2, 0.98), vec2f(0.075, 0.018)), 0.02);
   c += vec3f(0.95, 0.9, 0.85) * 0.09 * glass;
   // Two black lines with a light one between are let into the rim.
   let purfling = abs(deep - 0.0062);
@@ -159,10 +131,10 @@ fn bow_at(p: vec2f) -> Bow {
   let bend = 0.0165 - 0.006 * (1.0 - pow(q.y / HAIR, 2.0));
   let thick = 0.0046 - 0.0011 * (q.y / HAIR);
   return Bow(
-    box(q, vec2f(0.0062, HAIR)),
+    box_distance(q, vec2f(0.0062, HAIR)),
     max(abs(q.x - bend) - thick, abs(q.y + 0.017) - HAIR - 0.045),
-    box(q - vec2f(0.0065, -HAIR - 0.004), vec2f(0.0125, 0.026)) - 0.002,
-    box(q - vec2f(0.0065, HAIR + 0.008), vec2f(0.0115, 0.012)) - 0.002);
+    box_distance(q - vec2f(0.0065, -HAIR - 0.004), vec2f(0.0125, 0.026)) - 0.002,
+    box_distance(q - vec2f(0.0065, HAIR + 0.008), vec2f(0.0115, 0.012)) - 0.002);
 }
 fn bow_shadow(p: vec2f, blur: f32) -> f32 {
   let b = bow_at(p);
@@ -171,12 +143,12 @@ fn bow_shadow(p: vec2f, blur: f32) -> f32 {
 fn peg(p: vec2f, c: vec3f, x: f32, side: f32, turned: f32) -> vec3f {
   let q = vec2f(p.x - x, p.y * side);
   var o = c;
-  let shaft = box(q - vec2f(0.0, 0.03), vec2f(0.0052, 0.055));
+  let shaft = box_distance(q - vec2f(0.0, 0.03), vec2f(0.0052, 0.055));
   // The flat head shows its face or its edge.
   let face = 0.007 + 0.013 * abs(cos(turned));
   let head = length((q - vec2f(0.0, 0.102)) * vec2f(0.021 / face, 1.0)) - 0.021;
   let rim = min(shaft, head * face / 0.021);
-  o *= 1.0 - 0.5 * soft(min(box(q - vec2f(0.007, 0.03 - 0.012 * side), vec2f(0.0052, 0.055)), length((q - vec2f(0.007, 0.102 - 0.012 * side)) * vec2f(0.021 / face, 1.0)) - 0.021), 0.008);
+  o *= 1.0 - 0.5 * soft(min(box_distance(q - vec2f(0.007, 0.03 - 0.012 * side), vec2f(0.0052, 0.055)), length((q - vec2f(0.007, 0.102 - 0.012 * side)) * vec2f(0.021 / face, 1.0)) - 0.021), 0.008);
   let round = clamp(q.x / select(0.0052, face, head < shaft), -1.0, 1.0);
   let lit = 0.35 + 0.65 * exp(-pow((round + 0.4) / 0.35, 2.0));
   o = mix(o, vec3f(0.30, 0.165, 0.10) * (0.5 + lit), inside(rim));
@@ -204,14 +176,14 @@ fn peg(p: vec2f, c: vec3f, x: f32, side: f32, turned: f32) -> vec3f {
     let s = p + vec2f(-0.012, 0.018);
     var dark = 0.62 * soft(board(s), 0.010);
     dark = max(dark, 0.55 * soft(tailpiece(s), 0.009));
-    dark = max(dark, 0.62 * soft(box(p - vec2f(BRIDGE + 0.014, -0.012), vec2f(0.014, 0.053)), 0.010));
+    dark = max(dark, 0.62 * soft(box_distance(p - vec2f(BRIDGE + 0.014, -0.012), vec2f(0.014, 0.053)), 0.010));
     t *= 1.0 - dark;
     c = mix(c, t, body);
   }
   // Head and fingerboard.
   if (neck < 0.01) {
     var t = vec3f(0.55, 0.255, 0.095) * (0.72 + 0.35 * noise(p * vec2f(60.0, 14.0))) * (0.62 + 0.55 * smoothstep(-0.05, 0.04, p.y));
-    t = mix(t, vec3f(0.05, 0.03, 0.025), inside(box(p - vec2f(-0.505, 0.0), vec2f(0.075, 0.019)) - 0.006));
+    t = mix(t, vec3f(0.05, 0.03, 0.025), inside(box_distance(p - vec2f(-0.505, 0.0), vec2f(0.075, 0.019)) - 0.006));
     let curl = p - vec2f(-0.685, 0.0);
     let far = length(curl);
     let turn = fract(far / 0.0145 + atan2(curl.y, curl.x) / 6.2832);
@@ -235,7 +207,7 @@ fn peg(p: vec2f, c: vec3f, x: f32, side: f32, turned: f32) -> vec3f {
     }
     c = mix(c, t, inside(wood));
   }
-  let nut = box(p - vec2f(NUT, 0.0), vec2f(0.0045, 0.049)) - 0.001;
+  let nut = box_distance(p - vec2f(NUT, 0.0), vec2f(0.0045, 0.049)) - 0.001;
   c = mix(c, vec3f(0.93, 0.87, 0.74) * (0.78 + 0.25 * smoothstep(0.005, -0.005, p.x - NUT)), inside(nut));
   if (tail < 0.004) {
     var t = ebony(p, 0.045, 1.0);
@@ -256,7 +228,7 @@ fn peg(p: vec2f, c: vec3f, x: f32, side: f32, turned: f32) -> vec3f {
     let glow = select(vec3f(0.55, 0.80, 1.0), vec3f(1.0, 0.86, 0.50), k == 0u);
     c = mix(c, glow, 0.17 * band + 0.30 * edge);
   }
-  let saddle = box(p - vec2f(BRIDGE, 0.0), vec2f(0.0058, 0.052)) - 0.0012;
+  let saddle = box_distance(p - vec2f(BRIDGE, 0.0), vec2f(0.0058, 0.052)) - 0.0012;
   if (saddle < 0.004) {
     let across = (p.x - BRIDGE) / 0.0065;
     var t = vec3f(0.90, 0.69, 0.42) * (0.80 + 0.22 * noise(p * vec2f(900.0, 60.0)) + 0.16 * noise(p * vec2f(300.0, 25.0)));
@@ -285,8 +257,8 @@ fn peg(p: vec2f, c: vec3f, x: f32, side: f32, turned: f32) -> vec3f {
     let fades = 1.0 - smoothstep(0.055, 0.15, p.y);
     let middle = mix(tip.x, end.x, (p.y - tip.y) / (end.y - tip.y));
     let wide = 0.0115 + 0.0022 * smoothstep(LOW, 0.05, p.y);
-    let rim = capsule(p, tip, end) - wide;
-    c *= 1.0 - 0.55 * fades * soft(capsule(p + vec2f(-0.008, 0.010), tip, end) - wide, 0.008);
+    let rim = segment_distance(p, tip, end) - wide;
+    c *= 1.0 - 0.55 * fades * soft(segment_distance(p + vec2f(-0.008, 0.010), tip, end) - wide, 0.008);
     let v = (p.x - middle) / wide;
     var skin = vec3f(0.90, 0.63, 0.49) * (0.70 + 0.42 * exp(-pow((v + 0.28) / 0.62, 2.0)));
     skin = mix(skin, vec3f(0.62, 0.33, 0.26), 0.35 * smoothstep(0.55, 1.0, abs(v)));
@@ -310,11 +282,11 @@ fn peg(p: vec2f, c: vec3f, x: f32, side: f32, turned: f32) -> vec3f {
   let stick = vec3f(0.48, 0.17, 0.075) * (0.45 + 0.35 * noise(vec2f(q.x * 700.0, q.y * 30.0))) + vec3f(0.85, 0.55, 0.38) * 0.75 * exp(-pow((round + 0.35) / 0.28, 2.0));
   c = mix(c, stick, inside(bow.stick));
   // Its grip: silver thread and leather.
-  let grip = inside(box(q - vec2f(0.0125, -HAIR + 0.075), vec2f(0.0058, 0.045)));
+  let grip = inside(box_distance(q - vec2f(0.0125, -HAIR + 0.075), vec2f(0.0058, 0.045)));
   c = mix(c, mix(vec3f(0.30), vec3f(0.92, 0.92, 0.95), 0.5 + 0.5 * sin(q.y * 2600.0)) * (0.55 + 0.6 * exp(-pow((round + 0.3) / 0.5, 2.0))), grip);
   c = mix(c, vec3f(0.085, 0.075, 0.075) + 0.16 * smoothstep(0.004, -0.016, q.x) * vec3f(1.0), inside(bow.frog));
   c = mix(c, vec3f(0.88, 0.93, 0.95) * (0.8 + 0.25 * noise(q * 700.0)), inside(length(q - vec2f(0.0065, -HAIR - 0.006)) - 0.0062));
-  c = mix(c, vec3f(0.80, 0.80, 0.83) * (0.8 + 0.3 * smoothstep(0.008, -0.008, q.x)), inside(box(q - vec2f(0.001, -HAIR + 0.024), vec2f(0.0085, 0.004))));
+  c = mix(c, vec3f(0.80, 0.80, 0.83) * (0.8 + 0.3 * smoothstep(0.008, -0.008, q.x)), inside(box_distance(q - vec2f(0.001, -HAIR + 0.024), vec2f(0.0085, 0.004))));
   c = mix(c, vec3f(0.93, 0.88, 0.78), inside(bow.tip));
   if (view.on >= 0.0) {
     // Where it holds the string.

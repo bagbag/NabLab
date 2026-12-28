@@ -44,10 +44,6 @@ fn box_from(p: vec2f, middle: vec2f, half_size: vec2f, round_by: f32) -> f32 {
   let d = abs(p - middle) - half_size + round_by;
   return length(max(d, vec2f(0.0))) + min(max(d.x, d.y), 0.0) - round_by;
 }
-fn line_from(p: vec2f, a: vec2f, b: vec2f) -> f32 {
-  let d = b - a;
-  return length(p - a - d * clamp(dot(p - a, d) / dot(d, d), 0.0, 1.0));
-}
 fn covers(d: f32) -> f32 { return clamp(0.5 - d / view.pixel, 0.0, 1.0); }
 fn soft(d: f32, by: f32) -> f32 { return 1.0 - smoothstep(-by, by, d); }
 /** Light as a camera takes it: bright places fade into white. */
@@ -78,15 +74,15 @@ fn sky(y: f32) -> vec3f {
   return mix(vec3f(0.62, 0.23, 0.06), mix(vec3f(0.26, 0.11, 0.16), vec3f(0.040, 0.062, 0.16), smoothstep(330.0, 760.0, y)), smoothstep(100.0, 430.0, y));
 }
 fn hammer(p: vec2f) -> f32 {
-  return min(line_from(p, vec2f(0.0, -190.0), vec2f(0.0, 150.0)) - 14.0, box_from(p, vec2f(0.0, 165.0), vec2f(74.0, 27.0), 12.0));
+  return min(segment_distance(p, vec2f(0.0, -190.0), vec2f(0.0, 150.0)) - 14.0, box_from(p, vec2f(0.0, 165.0), vec2f(74.0, 27.0), 12.0));
 }
 fn spanner(p: vec2f) -> f32 {
   let jaw = max(length(p - vec2f(0.0, 165.0)) - 47.0, -box_from(p, vec2f(0.0, 205.0), vec2f(20.0, 48.0), 4.0));
   let ring = max(length(p + vec2f(0.0, 185.0)) - 37.0, 19.0 - length(p + vec2f(0.0, 185.0)));
-  return min(line_from(p, vec2f(0.0, -165.0), vec2f(0.0, 130.0)) - 17.0, min(jaw, ring));
+  return min(segment_distance(p, vec2f(0.0, -165.0), vec2f(0.0, 130.0)) - 17.0, min(jaw, ring));
 }
 fn driver(p: vec2f) -> f32 {
-  return min(line_from(p, vec2f(0.0, -10.0), vec2f(0.0, 140.0)) - 20.0, line_from(p, vec2f(0.0, -150.0), vec2f(0.0, 0.0)) - 7.0);
+  return min(segment_distance(p, vec2f(0.0, -10.0), vec2f(0.0, 140.0)) - 20.0, segment_distance(p, vec2f(0.0, -150.0), vec2f(0.0, 0.0)) - 7.0);
 }
 fn tools(p: vec2f) -> f32 {
   return min(min(hammer(p - vec2f(-102.0, 470.0)), spanner(p - vec2f(-262.0, 440.0))), min(driver(p - vec2f(-376.0, 500.0)), hammer(p - vec2f(-500.0, 440.0))));
@@ -105,7 +101,7 @@ fn wall(p: vec2f) -> vec3f {
     var o = sky(p.y);
     o = mix(o, vec3f(0.045, 0.036, 0.050), soft(p.y - 150.0 - 40.0 * sin(0.0065 * p.x + 1.0) - 22.0 * sin(0.017 * p.x), 22.0));
     let t = p - vec2f(1330.0, 250.0);
-    let tree = min(length(t * vec2f(1.0, 0.85)) - 92.0, line_from(t, vec2f(0.0, -150.0), vec2f(0.0)) - 9.0) + 34.0 * (clouds(0.03 * p) - 0.5);
+    let tree = min(length(t * vec2f(1.0, 0.85)) - 92.0, segment_distance(t, vec2f(0.0, -150.0), vec2f(0.0)) - 9.0) + 34.0 * (clouds(0.03 * p) - 0.5);
     o = mix(o, vec3f(0.036, 0.032, 0.036), soft(tree, 20.0));
     let s = p - vec2f(1206.0, 236.0);
     o += vec3f(0.95, 0.50, 0.15) * exp(-0.00042 * dot(s, s)) + vec3f(0.32, 0.115, 0.025) * exp(-0.00004 * dot(s, s));
@@ -321,7 +317,7 @@ fn crank_drawn(p: vec2f, held: vec2f) -> vec4f {
   let way = normalize(d);
   let q = p - GEAR.xy;
   let across = q.x * way.y - q.y * way.x;
-  let arm = line_from(p, GEAR.xy, end) - 11.0;
+  let arm = segment_distance(p, GEAR.xy, end) - 11.0;
   var c = over(vec4f(0.0), steel_bar(clamp(across / 11.0, -1.0, 1.0)), covers(arm));
   let z = (p - end) / 22.0;
   let r = length(z);

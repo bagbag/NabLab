@@ -33,17 +33,6 @@ struct Knot { z: f32, r: f32, out: f32, up: f32, round: f32, a: f32, b: f32, c: 
 const PI = 3.14159265;
 const EYE = MIDDLE - AWAY * AHEAD;
 
-fn hash(p: vec2f) -> f32 {
-  var q = fract(vec3f(p.xyx) * 0.1031);
-  q += dot(q, q.yzx + 33.33);
-  return fract((q.x + q.y) * q.z);
-}
-fn noise(p: vec2f) -> f32 {
-  let i = floor(p);
-  let f = p - i;
-  let w = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i), hash(i + vec2f(1.0, 0.0)), w.x), mix(hash(i + vec2f(0.0, 1.0)), hash(i + 1.0), w.x), w.y);
-}
 fn placed(at: vec3f) -> vec4f {
   let start = at - MIDDLE;
   // The share of its distance to the eye: what is behind the eye has none and is cut away.
@@ -157,16 +146,8 @@ fn room(start: vec3f, way: vec3f) -> vec3f {
   c += seen * (0.10 + 0.9 * mirrors(-way.z));
   return mix(c, wall, smoothstep(350.0, 900.0, length(at)));
 }
-struct Sheet { @builtin(position) at: vec4f, @location(0) spot: vec2f, }
-@vertex fn room_vertex(@builtin(vertex_index) k: u32) -> Sheet {
-  let uv = vec2f(f32((k << 1u) & 2u), f32(k & 2u));
-  let away = uv * view.raster - view.origin;
-  let area = view.across.x * view.up.y - view.across.y * view.up.x;
-  return Sheet(vec4f(uv * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0),
-    vec2f(away.x * view.up.y - away.y * view.up.x, away.y * view.across.x - away.x * view.across.y) / area);
-}
 @fragment fn room_fragment(in: Sheet) -> @location(0) vec4f {
-  let way = normalize(AWAY * AHEAD + in.spot.x * RIGHT + in.spot.y * UP);
+  let way = normalize(AWAY * AHEAD + in.world.x * RIGHT + in.world.y * UP);
   let grey = (hash(in.at.xy) - 0.5) / 700.0;
   return vec4f(max(room(EYE, way) + grey, vec3f(0.0)), 1.0);
 }

@@ -26,32 +26,8 @@ fn light_of(own: vec3f) -> vec3f {
   let c = select(own, vec3f(0.16, 0.18, 0.22) * min(1.6 * dot(own, vec3f(0.3, 0.55, 0.15)), 1.2), view.look.x > 0.0);
   return pow(max(c, vec3f(0.0)), vec3f(2.2));
 }
-fn hash(p: vec2f) -> f32 {
-  var q = fract(vec3f(p.xyx) * 0.1031);
-  q += dot(q, q.yzx + 33.33);
-  return fract((q.x + q.y) * q.z);
-}
-fn noise(p: vec2f) -> f32 {
-  let i = floor(p);
-  let f = p - i;
-  let w = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i), hash(i + vec2f(1.0, 0.0)), w.x), mix(hash(i + vec2f(0.0, 1.0)), hash(i + 1.0), w.x), w.y);
-}
-fn placed(world: vec2f) -> vec4f {
-  let pixel = view.origin + world.x * view.across + world.y * view.up;
-  return vec4f(pixel / view.raster * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0);
-}
 /** Metres a pixel is wide. */
 fn pixel() -> f32 { return 1.0 / length(view.across); }
-
-struct Sheet { @builtin(position) at: vec4f, @location(0) world: vec2f, }
-@vertex fn sheet_vertex(@builtin(vertex_index) k: u32) -> Sheet {
-  let uv = vec2f(f32((k << 1u) & 2u), f32(k & 2u));
-  let away = uv * view.raster - view.origin;
-  let area = view.across.x * view.up.y - view.across.y * view.up.x;
-  return Sheet(vec4f(uv * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0),
-    vec2f(away.x * view.up.y - away.y * view.up.x, away.y * view.across.x - away.x * view.across.y) / area);
-}
 
 fn ground(x: f32) -> f32 {
   for (var k = 1; k < GROUND_COUNT; k++) {

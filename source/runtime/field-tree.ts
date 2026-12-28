@@ -1,5 +1,9 @@
 import treeWgsl from '../fields/field-tree.wgsl?raw';
 import fringesWgsl from '../fields/fringes.wgsl?raw';
+import hashWgsl from '../fields/hash.wgsl?raw';
+import noiseWgsl from '../fields/noise.wgsl?raw';
+import placedWgsl from '../fields/placed.wgsl?raw';
+import sheetWgsl from '../fields/sheet.wgsl?raw';
 import type { SkinView } from '../looks';
 import { grounds, groundKinds, plateTilt, type Tree } from '../model/tree';
 import { leavesEach, moteSeconds, mostLeaves, motes as moteCount } from '../model/tree-leaves';
@@ -62,7 +66,9 @@ export async function createFieldTree(shared: WebGpuContext) {
       `const ROOTLETS = ${rootletsEach}u;`,
       `const MOTE_SECONDS = ${moteSeconds};`,
     ].join('\n'),
-    module = shared.device.createShader(`${constants}\n${fringesWgsl}\n${treeWgsl}`).gpu,
+    module = shared.device.createShader(
+      `${constants}\n${fringesWgsl}\n${hashWgsl}\n${noiseWgsl}\n${sheetWgsl}\n${placedWgsl}\n${treeWgsl}`,
+    ).gpu,
     // GPUShaderStage and GPUBufferUsage values as numbers: the globals are not in this build's types.
     layout = gpu.createBindGroupLayout({
       entries: [

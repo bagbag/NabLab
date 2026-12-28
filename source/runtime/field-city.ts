@@ -5,6 +5,8 @@ import viewsWgsl from '../fields/field-city-views.wgsl?raw';
 import cityWgsl from '../fields/field-city.wgsl?raw';
 import fogWgsl from '../fields/fog.wgsl?raw';
 import fringesWgsl from '../fields/fringes.wgsl?raw';
+import placedWgsl from '../fields/placed.wgsl?raw';
+import sheetWgsl from '../fields/sheet.wgsl?raw';
 import { skinViews, type SkinView } from '../looks';
 import { cityBodies, cityQuake, cityStreets, cityView, soilEdges } from '../model/city-block';
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
@@ -65,6 +67,8 @@ export async function createFieldCity(shared: WebGpuContext) {
         fogWgsl,
         countrysideWgsl,
         surfaceShader(surfaces),
+        sheetWgsl,
+        placedWgsl,
         cityWgsl,
         eveningWgsl,
         fringesWgsl,

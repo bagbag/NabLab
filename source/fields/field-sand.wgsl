@@ -24,21 +24,9 @@ fn noise(p: vec2f) -> f32 {
   let w = f * f * (3.0 - 2.0 * f);
   return mix(mix(hash(i.x, i.y), hash(i.x + 1.0, i.y), w.x), mix(hash(i.x, i.y + 1.0), hash(i.x + 1.0, i.y + 1.0), w.x), w.y);
 }
-fn placed(world: vec2f) -> vec4f {
-  let pixel = view.origin + world.x * view.across + world.y * view.up;
-  return vec4f(pixel / view.raster * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0);
-}
 fn pixels() -> f32 { return length(view.across); }
 fn covered(c: vec3f, alpha: f32) -> vec4f { return vec4f(light_of(c) * alpha, alpha); }
 
-struct Sheet { @builtin(position) at: vec4f, @location(0) world: vec2f, }
-@vertex fn sheet_vertex(@builtin(vertex_index) k: u32) -> Sheet {
-  let uv = vec2f(f32((k << 1u) & 2u), f32(k & 2u));
-  let away = uv * view.raster - view.origin;
-  let area = view.across.x * view.up.y - view.across.y * view.up.x;
-  return Sheet(vec4f(uv * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0),
-    vec2f(away.x * view.up.y - away.y * view.up.x, away.y * view.across.x - away.x * view.across.y) / area);
-}
 @fragment fn sheet_fragment(in: Sheet) -> @location(0) vec4f {
   let p = in.world;
   let own = shows() == OWN;

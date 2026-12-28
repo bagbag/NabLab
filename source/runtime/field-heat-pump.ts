@@ -1,4 +1,6 @@
 import pumpWgsl from '../fields/field-heat-pump.wgsl?raw';
+import hashWgsl from '../fields/hash.wgsl?raw';
+import noiseWgsl from '../fields/noise.wgsl?raw';
 import {
   chamberAt,
   circledTo,
@@ -194,7 +196,7 @@ const headFloats = 64,
 /** Built on first use. */
 export async function createFieldHeatPump(shared: WebGpuContext) {
   const gpu = shared.device.gpu,
-    module = shared.device.createShader(`${constants}\n${pumpWgsl}`).gpu,
+    module = shared.device.createShader(`${constants}\n${hashWgsl}\n${noiseWgsl}\n${pumpWgsl}`).gpu,
     // GPUShaderStage and GPUBufferUsage values as numbers: the globals are not in this build's types.
     layout = gpu.createBindGroupLayout({
       entries: [

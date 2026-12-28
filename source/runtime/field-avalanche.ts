@@ -1,4 +1,7 @@
 import avalancheWgsl from '../fields/field-avalanche.wgsl?raw';
+import hashWgsl from '../fields/hash.wgsl?raw';
+import noiseWgsl from '../fields/noise.wgsl?raw';
+import sheetWgsl from '../fields/sheet.wgsl?raw';
 import { barrierHeight, groundAt } from '../model/snowslide';
 import { viewWorldToCss, type ViewPoint, type ViewTransform } from '../model/view-transform';
 import { avalancheConstantsWgsl, avalancheStands, boulder, snowfallHalf, snowLumps } from './avalanche-data';
@@ -23,7 +26,9 @@ const viewFloats = 24 + 4 * avalancheStands,
 /** Built on first use. */
 export async function createFieldAvalanche(shared: WebGpuContext) {
   const gpu = shared.device.gpu,
-    module = shared.device.createShader(`${avalancheConstantsWgsl}\n${avalancheWgsl}`).gpu,
+    module = shared.device.createShader(
+      `${avalancheConstantsWgsl}\n${hashWgsl}\n${noiseWgsl}\n${sheetWgsl}\n${avalancheWgsl}`,
+    ).gpu,
     // GPUShaderStage, GPUBufferUsage and GPUTextureUsage values as numbers: the globals are not in this build's types.
     layout = gpu.createBindGroupLayout({
       entries: [

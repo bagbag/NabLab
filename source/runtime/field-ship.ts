@@ -1,3 +1,4 @@
+import boxDistanceWgsl from '../fields/box-distance.wgsl?raw';
 import shipWgsl from '../fields/field-ship.wgsl?raw';
 import type { SkinView } from '../looks';
 import { crateTonnes, forceScale, shipCrane, shipHull, shipQuay, shipThings, shipView } from '../model/ship';
@@ -49,6 +50,7 @@ export const fieldShipWgsl = [
   `const LIGHT_CRATE = ${shipThings.indexOf('light')}u;`,
   `const LIGHT_TONNES = ${crateTonnes.light}u;`,
   `const HEAVY_TONNES = ${crateTonnes.heavy}u;`,
+  boxDistanceWgsl,
   shipWgsl,
 ].join('\n');
 
