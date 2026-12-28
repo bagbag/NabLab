@@ -4,10 +4,12 @@
 //
 // `backdrop` is what stands still, drawn once for a view: its light, and how far behind the plane it is. `plan` is what
 // stands in the plane now, 8 texels a metre: its building, its place there in metres, and 64 times its kind and one plus
-// how far back it runs. Colors are light, and leave through `eve_tone`.
+// how far back it runs. `flanks` is what the picture shows of the sides that run back. Colors are light, and leave through
+// `eve_tone`.
 
 @group(1) @binding(0) var backdrop: texture_2d<f32>;
 @group(1) @binding(1) var plan: texture_2d<f32>;
+@group(1) @binding(2) var flanks: texture_2d<f32>;
 
 const EVE_EYE = vec3f(125.0, 22.0, -230.0);
 const EVE_SUN = normalize(vec3f(-0.79, 0.29, -0.52)); // low on the left behind the eye
@@ -301,6 +303,11 @@ fn eve_ground(p: vec3f, foot: vec2f) -> vec3f {
   return vec4f(seen.color, seen.far);
 }
 
+/** How far a piece runs back: its building's depth, but steel masts and what has come loose are thin. */
+fn eve_deep(kind: u32, cell: vec4f, loose: bool) -> f32 {
+  let thin = loose || (kind == 1u && ((cell.z == 12.0 && cell.y > 179.0) || cell.z == 9.0));
+  return select(EVE_DEEP[u32(cell.z)], 1.2, thin);
+}
 /** Its line of the plan for a piece that is where `in` says. */
 @fragment fn eve_plan_fragment(in: Chunk) -> @location(0) vec4f {
   let u = in.local;
@@ -308,9 +315,8 @@ fn eve_ground(p: vec3f, foot: vec2f) -> vec3f {
   if (any(abs(u) > vec2f(0.56)) || (kind != 2u && dot(u, in.pane.xy) > in.pane.z)) { discard; }
   let loose = in.info.y == 0u;
   if (loose && kind == 2u) { discard; }
-  var deeps = EVE_DEEP;
   let place = 0.5 * (in.cell.xy + 0.5) + u * view.side;
-  return vec4f(in.cell.z, place, 64.0 * f32(kind + 1u) + select(deeps[u32(in.cell.z)], 1.2, loose || (kind == 1u && ((in.cell.z == 12.0 && place.y > 90.0) || in.cell.z == 9.0))));
+  return vec4f(in.cell.z, place, 64.0 * f32(kind + 1u) + eve_deep(kind, in.cell, loose));
 }
 fn eve_plan(p: vec2f) -> vec4f {
   let size = vec2i(textureDimensions(plan));
@@ -489,70 +495,120 @@ fn eve_piece(in: Chunk, kind: u32, loose: bool, own: f32, place: vec2f, from_bre
   open *= (0.60 + 0.40 * smoothstep(0.0, 9.0, world.y)) * (0.45 + 0.55 * dust.y);
   return c * (EVE_SUNLIGHT * sun * max(0.0, dot(n, EVE_SUN)) + open * eve_sky_light(n) + fire);
 }
-/** What runs back from the plane, by the ray through `q`: its light, and 0 in alpha where the ray meets nothing. */
-fn eve_side(q: vec2f) -> vec4f {
-  if (q.y < 0.0 || q.y > 102.0) { return vec4f(0.0); }
-  let run = (q - EVE_EYE.xy) / -EVE_EYE.z;
-  let most = 17.0;
-  let steps = clamp(i32(ceil(most * max(abs(run.x), abs(run.y)) * 8.0)), 1, 72);
-  for (var k = 1; k <= steps; k++) {
-    var z = most * (f32(k) - 0.5) / f32(steps);
-    var p = q + z * run;
-    var there = eve_plan(p);
-    if (there.w == 0.0 || z >= eve_runs(there)) { continue; }
-    let kind = u32(there.w / 64.0) - 1u;
-    let b = u32(there.x);
-    let turn = sign(run.x);
-    let beside = eve_plan(p - vec2f(turn * 0.15, 0.0));
-    let flat_ = beside.w == 0.0 || z >= eve_runs(beside);
-    let n = select(vec3f(0.0, -sign(run.y), 0.0), vec3f(-turn, 0.0, 0.0), flat_);
-    // Back to where the ray came into that texel, or the side would show their steps.
-    let middle = (floor(p * 8.0) + 0.5) / 8.0;
-    let enters = (middle - sign(run) / 16.0 - q) / run;
-    z = clamp(select(enters.y, enters.x, flat_), max(0.0, z - most / f32(steps)), z);
-    p = q + z * run;
-    there = vec4f(there.x, there.yz + p - middle, there.w);
-    let foot = 2.0 / length(view.across);
-    var at = vec2f(select(there.y, z, flat_), select(z, there.z, flat_));
-    let place = vec3f(p, z);
-    var sun = 0.0;
-    if (dot(n, EVE_SUN) > 0.0) { sun = eve_over(place) * eve_past(place) * hazy(p).z; }
-    let fire = eve_flash(p);
-    let light = EVE_SUNLIGHT * sun * max(0.0, dot(n, EVE_SUN)) + (0.5 + 0.5 * smoothstep(0.0, 12.0, p.y)) * mix(0.5, 1.0, hazy(p).y) * eve_sky_light(n) + 0.8 * fire;
-    var storeys = EVE_STOREY;
-    var wides = EVE_WIDE;
-    let outer = flat_ && min(there.y, wides[b] - there.y) < 5.1 && kind != 3u;
-    let id = vec2f(floor(at.x / 3.0), 90.0 + f32(b));
-    if (outer && storeys[b] > 0.0 && there.z > 6.0) {
-      // A glazed side with its floors.
-      let floor_ = floor(there.z / storeys[b]);
-      let bar = vec2f(fract(at.x / 1.5), fract(there.z / storeys[b]));
-      let mine = vec2f(id.x + 40.0 * floor_, id.y);
-      let lit = step(0.82, country_hash(mine + 3.0));
-      let mirrored = select(mix(vec3f(0.16, 0.17, 0.24), vec3f(0.30, 0.32, 0.44), smoothstep(10.0, 90.0, p.y)), mix(vec3f(0.55, 0.36, 0.26), vec3f(0.95, 0.60, 0.40), smoothstep(10.0, 60.0, p.y)), turn > 0.0);
-      var c = 0.40 * mirrored * (0.8 + 0.4 * country_hash(mine)) + lit * vec3f(1.15, 0.46, 0.10) + 0.05 * light;
-      let frame = max(smoothstep(0.80 - foot / storeys[b], 0.80, bar.y), smoothstep(0.40 - 0.4 * foot, 0.42, abs(bar.x - 0.5)) * 0.6);
-      c = mix(c, vec3f(0.23, 0.225, 0.215) * light, frame);
-      return vec4f(c, 1.0);
+struct Flank {
+  @builtin(position) at: vec4f, @location(0) spot: vec3f, @location(1) place: vec2f, // metres behind the plane, and in its building
+  @location(2) @interpolate(flat) n: vec2f, @location(3) @interpolate(flat) kind: u32, @location(4) @interpolate(flat) b: u32,
+}
+/** What is left of a stretch, first to last, of the line `from_ + s * along` where `dot(n, it) <= most`. */
+fn eve_kept(stretch: vec2f, from_: vec2f, along: vec2f, n: vec2f, most: f32) -> vec2f {
+  let rises = dot(n, along);
+  let room = most - dot(n, from_);
+  if (abs(rises) < 1e-5) { return select(vec2f(1.0, -1.0), stretch, room >= 0.0); }
+  let ends = room / rises;
+  return select(vec2f(max(stretch.x, ends), stretch.y), vec2f(stretch.x, min(stretch.y, ends)), rises > 0.0);
+}
+/** The sides of a piece that look to the eye, two of its square and the one where a slope or a curve trims it, run back. */
+@vertex fn eve_flank_vertex(@builtin(vertex_index) k: u32, @builtin(instance_index) i: u32) -> Flank {
+  var out: Flank;
+  out.at = vec4f(2.0, 2.0, 0.0, 1.0);
+  let p = pieces[i];
+  let kind = p.info & 7u;
+  let loose = ((p.info >> 4u) & 7u) == 0u;
+  if ((p.info & 136u) != 0u || kind > 6u || (loose && kind == 2u)) { return out; }
+  let own = fixtures[i];
+  let deep = eve_deep(kind, own.cell, loose);
+  if (deep == 0.0) { return out; }
+  let middle = vec2f(vec2i((p.metre << 16u) >> 16u, p.metre >> 16u)) + p.off;
+  let right = vec2f(cos(p.angle), sin(p.angle));
+  let up = vec2f(-right.y, right.x);
+  let wide = view.side * select(1.032, 1.8 * LOOSE[kind], loose);
+  // The way to the eye as the piece has it, and all else in its sides from its middle.
+  let eye = vec2f(dot(EVE_EYE.xy - middle, right), dot(EVE_EYE.xy - middle, up)) / wide;
+  let trim = select(own.pane.xyz, vec3f(0.0), kind == 2u);
+  let trimmed = any(trim.xy != vec2f(0.0));
+  let side = k / 6u;
+  var n = trim.xy;
+  var from_ = trim.xy * trim.z;
+  var stretch = vec2f(-1.0, 1.0);
+  if (side < 2u) {
+    let positive = eye[side] > 0.0;
+    n = vec2f(0.0);
+    n[side] = select(-1.0, 1.0, positive);
+    from_ = 0.5 * n;
+    // Nothing shows where the next piece holds on and runs back as far.
+    let next = own.links[side + select(2u, 0u, positive)];
+    let other = u32(max(next, 0));
+    if (next >= 0 && bonds[2u * select(other, i, positive) + side].alive > 0.0
+      && eve_deep(pieces[other].info & 7u, fixtures[other].cell, false) >= deep) { return out; }
+    stretch = vec2f(-0.5, 0.5);
+  } else if (!trimmed) { return out; }
+  if (dot(n, eye - from_) <= 0.0) { return out; }
+  let along = vec2f(-n.y, n.x);
+  if (side == 2u) {
+    for (var c = 0u; c < 2u; c++) {
+      var edge = vec2f(0.0);
+      edge[c] = 1.0;
+      stretch = eve_kept(eve_kept(stretch, from_, along, edge, 0.5), from_, along, -edge, 0.5);
     }
-    var c = eve_own(kind, b, at, foot, false).color;
-    if (kind == 5u) {
-      let course = floor(at.y / 1.5);
-      let stone = vec2f(at.x / 2.0 + 0.5 * f32(i32(course) & 1), course);
-      let joint = min(abs(fract(at.y / 1.5 + 0.5) - 0.5) * 1.5, abs(fract(stone.x + 0.5) - 0.5) * 2.0);
-      c *= (0.74 + 0.5 * country_hash(floor(stone))) * (1.0 - 0.5 * smoothstep(0.05 + 0.4 * foot, 0.02, joint));
-    }
-    if (kind == 2u) { return vec4f(0.10 * light + vec3f(0.02), 1.0); }
-    if (flat_ && ((b == 4u && there.z > 3.0) || (kind == 3u && (b == 8u || b == 10u) && !eve_tiled(b, there.yz)) || (b == 11u && kind == 4u))) {
-      // Windows in a wall.
-      let hole = vec2f(abs(fract(at.x / 3.0) - 0.5) * 3.0 - 0.5, abs(fract(at.y / 3.0) - 0.5) * 3.0 - 0.7);
-      let lit = step(0.80, country_hash(vec2f(floor(at.x / 3.0) + 40.0 * floor(at.y / 3.0), id.y)));
-      let glass = vec3f(0.05, 0.055, 0.075) + 0.06 * light + lit * vec3f(1.15, 0.46, 0.10);
-      return vec4f(mix(c * light, glass, smoothstep(0.5 * foot, -0.5 * foot, max(hole.x, hole.y))), 1.0);
-    }
-    return vec4f(c * light, 1.0);
+  } else if (trimmed) { stretch = eve_kept(stretch, from_, along, trim.xy, trim.z); }
+  if (stretch.x >= stretch.y) { return out; }
+  let corner = array(vec2u(0u, 0u), vec2u(1u, 0u), vec2u(0u, 1u), vec2u(0u, 1u), vec2u(1u, 0u), vec2u(1u, 1u))[k % 6u];
+  let u = from_ + stretch[corner.x] * along;
+  let world = middle + wide * (u.x * right + u.y * up);
+  let back = deep * f32(corner.y);
+  // Farther back it draws together about the eye. What is nearer has the greater depth, from 1 in the plane to 0 at 18 m.
+  let far = 1.0 - back / EVE_EYE.z;
+  let least = 1.0 / (1.0 - 18.0 / EVE_EYE.z);
+  let seen = placed(EVE_EYE.xy + (world - EVE_EYE.xy) / far);
+  out.at = vec4f(seen.xy * far, (1.0 - least * far) / (1.0 - least), far);
+  out.spot = vec3f(world, back);
+  out.place = 0.5 * (own.cell.xy + 0.5) + u * view.side;
+  out.n = n.x * right + n.y * up;
+  out.kind = kind;
+  out.b = u32(own.cell.z);
+  return out;
+}
+@fragment fn eve_flank_fragment(in: Flank) -> @location(0) vec4f {
+  let kind = in.kind;
+  let b = in.b;
+  let p = in.spot.xy;
+  let z = in.spot.z;
+  let n = vec3f(in.n, 0.0);
+  let upright = abs(n.x) > abs(n.y);
+  let foot = 2.0 / length(view.across);
+  let at = select(vec2f(in.place.x, z), vec2f(z, in.place.y), upright);
+  var sun = 0.0;
+  if (dot(n, EVE_SUN) > 0.0) { sun = eve_over(in.spot) * eve_past(in.spot) * hazy(p).z; }
+  let light = EVE_SUNLIGHT * sun * max(0.0, dot(n, EVE_SUN)) + (0.5 + 0.5 * smoothstep(0.0, 12.0, p.y)) * mix(0.5, 1.0, hazy(p).y) * eve_sky_light(n) + 0.8 * eve_flash(p);
+  let id = vec2f(floor(at.x / 3.0), 90.0 + f32(b));
+  let storey = EVE_STOREY[b];
+  if (upright && min(in.place.x, EVE_WIDE[b] - in.place.x) < 5.1 && kind != 3u && storey > 0.0 && in.place.y > 6.0) {
+    // A glazed side with its floors.
+    let bar = vec2f(fract(at.x / 1.5), fract(in.place.y / storey));
+    let mine = vec2f(id.x + 40.0 * floor(in.place.y / storey), id.y);
+    let lit = step(0.82, country_hash(mine + 3.0));
+    let mirrored = select(mix(vec3f(0.16, 0.17, 0.24), vec3f(0.30, 0.32, 0.44), smoothstep(10.0, 90.0, p.y)), mix(vec3f(0.55, 0.36, 0.26), vec3f(0.95, 0.60, 0.40), smoothstep(10.0, 60.0, p.y)), n.x < 0.0);
+    let c = 0.40 * mirrored * (0.8 + 0.4 * country_hash(mine)) + lit * vec3f(1.15, 0.46, 0.10) + 0.05 * light;
+    let frame = max(smoothstep(0.80 - foot / storey, 0.80, bar.y), smoothstep(0.40 - 0.4 * foot, 0.42, abs(bar.x - 0.5)) * 0.6);
+    return vec4f(mix(c, vec3f(0.23, 0.225, 0.215) * light, frame), 1.0);
   }
-  return vec4f(0.0);
+  if (kind == 2u) { return vec4f(0.10 * light + vec3f(0.02), 1.0); }
+  let tiles = kind == 3u && eve_tiled(b, in.place);
+  var c = eve_own(kind, b, at, foot, tiles).color;
+  if (kind == 5u) {
+    let course = floor(at.y / 1.5);
+    let stone = vec2f(at.x / 2.0 + 0.5 * f32(i32(course) & 1), course);
+    let joint = min(abs(fract(at.y / 1.5 + 0.5) - 0.5) * 1.5, abs(fract(stone.x + 0.5) - 0.5) * 2.0);
+    c *= (0.74 + 0.5 * country_hash(floor(stone))) * (1.0 - 0.5 * smoothstep(0.05 + 0.4 * foot, 0.02, joint));
+  }
+  if (upright && ((b == 4u && in.place.y > 3.0) || (kind == 3u && (b == 8u || b == 10u) && !tiles) || (b == 11u && kind == 4u))) {
+    // Windows in a wall.
+    let hole = vec2f(abs(fract(at.x / 3.0) - 0.5) * 3.0 - 0.5, abs(fract(at.y / 3.0) - 0.5) * 3.0 - 0.7);
+    let lit = step(0.80, country_hash(vec2f(floor(at.x / 3.0) + 40.0 * floor(at.y / 3.0), id.y)));
+    let glass = vec3f(0.05, 0.055, 0.075) + 0.06 * light + lit * vec3f(1.15, 0.46, 0.10);
+    return vec4f(mix(c * light, glass, smoothstep(0.5 * foot, -0.5 * foot, max(hole.x, hole.y))), 1.0);
+  }
+  return vec4f(c * light, 1.0);
 }
 /** The charge as it stands ready: a plain steel drum on a pallet, with a lamp on it. */
 fn eve_charge(behind: vec3f, world: vec2f) -> vec3f {
@@ -575,7 +631,7 @@ fn eve_sheet(in: Sheet) -> vec4f {
   let there = clamp(view.raster - abs(view.raster - at), vec2f(0.5 * view.laid.w), view.raster - view.laid.w) / view.laid.w;
   // How far it is must not be mixed across an edge.
   let back = vec4f(textureSampleLevel(backdrop, smooth_clamp, there / view.raster, 0.0).rgb, textureLoad(backdrop, vec2i(there), 0).a);
-  let side = eve_side(in.world);
+  let side = textureLoad(flanks, vec2i(in.at.xy), 0);
   var c = side.rgb;
   if (side.a == 0.0) {
     c = back.rgb;

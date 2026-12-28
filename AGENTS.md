@@ -81,6 +81,10 @@ Nothing lands on `main` before these hold:
 
 ## Speed
 
+Draw what is solid as surfaces with a depth, never by a search along the ray in every pixel. Search only
+through what is see-through (cloud, smoke, fire), and keep what stands still instead of drawing it again
+(`createStill`).
+
 Speed is measured once, at the very end, when all planned work is built: one `--alone` run over the affected
 scenes by the session that combines, before the user tests it. The aim at 5120 pixels wide is at least 120
 frames per second in high power mode and 50 in low power mode. Fix a scene below it, or show the user what the

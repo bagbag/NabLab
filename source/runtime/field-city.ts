@@ -49,6 +49,7 @@ const thermalSteps = 17,
 const planScale = 8,
   airCell = 0.25,
   airLeft = -21;
+const depths = 'depth16unorm';
 const surfaces = ['gravel', 'grass', 'brick', 'tiled'] as const;
 
 /** Built on first use. */
@@ -88,21 +89,25 @@ export async function createFieldCity(shared: WebGpuContext) {
         { binding: 12, visibility: 2, texture: {} },
       ],
     }),
-    // What stands still behind a whole city, and what stands in its plane now.
-    stage = gpu.createBindGroupLayout({
-      entries: [0, 1].map((binding) => ({ binding, visibility: 2, texture: {} })),
-    }),
+    // What stands still behind a whole city, what stands in its plane now, and the sides that run back from it.
+    stageOf = (bindings: readonly number[]) =>
+      gpu.createBindGroupLayout({
+        entries: bindings.map((binding) => ({ binding, visibility: 2, texture: {} })),
+      }),
+    stage = stageOf([0, 1, 2]),
+    planStage = stageOf([1]),
     photographs = await createSurfaces(shared, surfaces),
     pipeline = (
       name: string,
       topology: GPUPrimitiveTopology,
       vertex = name,
       blend?: GPUBlendState,
-      alone = false,
+      stands: GPUBindGroupLayout | null = stage,
+      deep = false,
     ) =>
       gpu.createRenderPipelineAsync({
         layout: gpu.createPipelineLayout({
-          bindGroupLayouts: alone ? [layout, null, photographs.layout] : [layout, stage, photographs.layout],
+          bindGroupLayouts: [layout, stands, photographs.layout],
         }),
         vertex: { module, entryPoint: `${vertex}_vertex` },
         fragment: {
@@ -111,9 +116,12 @@ export async function createFieldCity(shared: WebGpuContext) {
           targets: [{ format: composeSceneFormat, ...(blend && { blend }) }],
         },
         primitive: { topology },
+        ...(deep && {
+          depthStencil: { format: depths, depthWriteEnabled: true, depthCompare: 'greater' },
+        }),
       }),
     over = { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } as const;
-  const [sheet, built, heap, piece, crumb, dust, crane, behind, planned] = await Promise.all([
+  const [sheet, built, heap, piece, crumb, dust, crane, behind, planned, flank] = await Promise.all([
     pipeline('sheet', 'triangle-list'),
     pipeline('built', 'triangle-strip'),
     pipeline('heap', 'triangle-strip', 'dust', { color: over, alpha: over }),
@@ -121,18 +129,20 @@ export async function createFieldCity(shared: WebGpuContext) {
     pipeline('crumb', 'triangle-strip'),
     pipeline('dust', 'triangle-strip', 'dust', { color: over, alpha: over }),
     pipeline('crane', 'triangle-strip', 'crane', { color: over, alpha: over }),
-    pipeline('eve_backdrop', 'triangle-list', 'sheet', undefined, true),
-    pipeline('eve_plan', 'triangle-strip', 'piece', undefined, true),
+    pipeline('eve_backdrop', 'triangle-list', 'sheet', undefined, null),
+    pipeline('eve_plan', 'triangle-strip', 'piece', undefined, null),
+    pipeline('eve_flank', 'triangle-list', 'eve_flank', undefined, planStage, true),
   ]);
   const params = gpu.createBuffer({ size: viewBytes, usage: 0x40 | 0x08 }),
     planParams = gpu.createBuffer({ size: viewBytes, usage: 0x40 | 0x08 }),
     sampler = gpu.createSampler({ magFilter: 'linear', minFilter: 'linear' });
-  const target = (size: readonly [number, number]) =>
-    gpu.createTexture({ size: [...size], format: composeSceneFormat, usage: 0x10 | 0x04 });
+  const target = (size: readonly [number, number], format: GPUTextureFormat = composeSceneFormat) =>
+    gpu.createTexture({ size: [...size], format, usage: 0x10 | 0x04 });
   const still = createStill();
   let bound: Readonly<{ pieces: GPUBuffer; group: GPUBindGroup; planGroup: GPUBindGroup }> | undefined,
-    textures = [target([1, 1]), target([1, 1])],
+    textures = [target([1, 1]), target([1, 1]), target([1, 1]), target([1, 1], depths)],
     staged: GPUBindGroup | undefined,
+    planStaged: GPUBindGroup | undefined,
     count = 0,
     moves = false,
     rig: (typeof bars)[keyof typeof bars] | undefined;
@@ -224,17 +234,18 @@ export async function createFieldCity(shared: WebGpuContext) {
         bound = { pieces: city.pieces, group: groupOf(params), planGroup: groupOf(planParams) };
       }
       if (pictured) {
-        const sizes = [[width, height], planSize] as const;
+        const sizes = [[width, height], planSize, [width, height], [width, height]] as const;
         sizes.forEach((size, k) => {
           if (textures[k].width !== size[0] || textures[k].height !== size[1]) {
             const old = textures[k];
             shared.deferCleanup(() => old.destroy());
-            textures[k] = target(size);
+            textures[k] = target(size, old.format);
             staged = undefined;
+            planStaged = undefined;
           }
         });
         const paint = (
-          at: 0 | 1,
+          at: 0 | 1 | 2,
           pipe: GPURenderPipeline,
           group: GPUBindGroup,
           vertices: number,
@@ -250,10 +261,21 @@ export async function createFieldCity(shared: WebGpuContext) {
                 storeOp: 'store',
               },
             ],
+            ...(at === 2 && {
+              depthStencilAttachment: {
+                view: textures[3].createView(),
+                depthClearValue: 0,
+                depthLoadOp: 'clear',
+                depthStoreOp: 'discard',
+              },
+            }),
           });
           pass.setViewport(0, 0, textures[at].width / coarse, textures[at].height / coarse, 0, 1);
           pass.setPipeline(pipe);
           pass.setBindGroup(0, group);
+          if (at === 2) {
+            pass.setBindGroup(1, planStaged!);
+          }
           pass.setBindGroup(2, photographs.group);
           pass.draw(vertices, instances);
           pass.end();
@@ -262,10 +284,16 @@ export async function createFieldCity(shared: WebGpuContext) {
           paint(0, behind, bound.group, 3, 1, redrawn);
         }
         paint(1, planned, bound.planGroup, 4, count);
+        planStaged ??= gpu.createBindGroup({
+          layout: planStage,
+          entries: [{ binding: 1, resource: textures[1].createView() }],
+        });
+        // Six corners for each of the three sides of a piece that can show.
+        paint(2, flank, bound.group, 18, count);
       }
       staged ??= gpu.createBindGroup({
         layout: stage,
-        entries: textures.map((one, binding) => ({ binding, resource: one.createView() })),
+        entries: textures.slice(0, 3).map((one, binding) => ({ binding, resource: one.createView() })),
       });
     },
     draw(pass: GPURenderPassEncoder) {

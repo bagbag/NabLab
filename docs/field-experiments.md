@@ -1724,11 +1724,13 @@ value. There is no registry, plugin or general framework.
   - Big city is an evening after rain (`fields/city-evening.wgsl`), seen from one place 230 m before the
     street and 22 m up. Set it off fires the drum that stands at the foot of the tallest tower. All is
     computed in one upright plane; the buildings run back from it by what `EVE_DEEP` says, broken pieces by
-    1.2 m. What stands there now is drawn once a frame into a plan of 8 texels a metre, through which the
-    sides, their shadows and the light on the street behind are found. What stands still, sky, rows of houses,
-    street, cars, lamps and park, is drawn once for a view and kept while it moves, as in Blast wave
-    (`createStill` in `runtime/air-pictures.ts`). Only drawn: all depth, that still picture, and the shade of
-    a row of houses behind the eye. Fire and dust are flat. The other views stay as in the other streets.
+    1.2 m. The sides that run back are surfaces with a depth of their own (`eve_flank`): each piece draws
+    those of its sides that look to the eye and that no joined neighbour covers. What stands there now is also
+    drawn once a frame into a plan of 8 texels a metre, through which their shadows and the light on the
+    street behind are found. What stands still, sky, rows of houses, street, cars, lamps and park, is drawn
+    once for a view and kept while it moves, as in Blast wave (`createStill` in `runtime/air-pictures.ts`).
+    Only drawn: all depth, that still picture, and the shade of a row of houses behind the eye. Fire and dust
+    are flat. The other views stay as in the other streets.
   - Scenes (`model/city-scenes.ts`): `city-collapse`, `city-big`, `city-ground`, `city-quake`. Tests:
     `source/test/city-street.test.ts` (every street's buildings stand apart, with room for the ball),
     `source/test/rubble-sound.test.ts` (a whole city is hardly louder than a street) and
