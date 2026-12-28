@@ -35,19 +35,23 @@ fn shadow_at(p: vec3f) -> vec3f {
   let d = p - eye.sun_middle.xyz;
   return vec3f(dot(d, eye.sun_right.xyz), dot(d, eye.sun_up.xyz), 0.5 + 0.02 * dot(d, eye.sun.xyz));
 }
-fn hash3(p: vec3f) -> f32 {
-  var q = fract(p * 0.1031);
-  q += dot(q, q.zyx + 31.32);
-  return fract((q.x + q.y) * q.z);
-}
+/** Chance at each place of a lattice that goes on without end, and at its neighbors in y, in z and in both. */
+@group(1) @binding(1) var chances: texture_3d<f32>;
 fn noise3(p: vec3f) -> f32 {
-  let i = floor(p);
-  let f = p - i;
+  let i = vec3i(floor(p));
+  let f = fract(p);
   let w = f * f * (3.0 - 2.0 * f);
-  let a = mix(vec4f(hash3(i), hash3(i + vec3f(0.0, 1.0, 0.0)), hash3(i + vec3f(0.0, 0.0, 1.0)), hash3(i + vec3f(0.0, 1.0, 1.0))),
-    vec4f(hash3(i + vec3f(1.0, 0.0, 0.0)), hash3(i + vec3f(1.0, 1.0, 0.0)), hash3(i + vec3f(1.0, 0.0, 1.0)), hash3(i + vec3f(1.0))), w.x);
+  let last = vec3i(textureDimensions(chances)) - 1;
+  // Mixed here, as a sampler's steps would show in the dents of metal close up.
+  let a = mix(textureLoad(chances, i & last, 0), textureLoad(chances, (i + vec3i(1, 0, 0)) & last, 0), w.x);
   let b = mix(a.xz, a.yw, w.y);
   return mix(b.x, b.y, w.z);
+}
+/** The same for what is soft, mixed by the sampler in a single look: flames ask for it dozens of times in a pixel. */
+fn soft3(p: vec3f) -> f32 {
+  let i = floor(p);
+  let f = p - i;
+  return textureSampleLevel(chances, evenly, (i + f * f * (3.0 - 2.0 * f) + 0.5) / vec3f(textureDimensions(chances)), 0.0).x;
 }
 /** Light from the sky, the horizon toward the sun and the land, for a face that looks this way: `rough` 1 takes from all sides. */
 fn around(n: vec3f, rough: f32) -> vec3f {

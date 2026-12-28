@@ -2610,10 +2610,13 @@ value. There is no registry, plugin or general framework.
     near half is sawn away. `fields/loco-place.wgsl` puts each moving group in its place once a picture from
     the solver's numbers, `fields/loco-look.wgsl` says what each part is made of. Steam, water, fire and smoke
     lie on the planes of the saw (`fields/loco-fluids.wgsl`) and thin or thicken with the metal behind them.
+    The flames, long sums along each line of sight, are painted at half the picture's size and laid between
+    the metal by its depth; close up they took three quarters of a picture's time before.
   - For any scene of solid bodies: `model/solid-shapes.ts`, `model/solid-camera.ts` (an eye that looks level
     and can go round), `runtime/solid-scene.ts` (shadows, picture, shade in corners, even edges; several
     pictures of one scene) and `fields/solid-light.wgsl` (light and materials), with the photographs of
-    `model/surfaces.ts`.
+    `model/surfaces.ts`. Its grain comes out of a small table of chance: `noise3` for metal and wood, `soft3`,
+    a single look, for flames, steam and smoke.
   - Place (`fields/loco-land.wgsl`): a valley early in the morning, the sun low ahead of the train and on the
     eye's side. Trees, tufts of grass, three slopes in the distance and the sky are painted once at the start
     (`model/loco-growth.ts`, `fields/loco-bake.wgsl`, `runtime/loco-land.ts`); a picture only stands them up

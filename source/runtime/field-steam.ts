@@ -34,7 +34,8 @@ export type FieldSteam = SteamPicture &
     enlarged: boolean;
   }>;
 
-const surfaces: readonly SurfaceName[] = ['ballast', 'grass', 'straw', 'soil', 'country'],
+const fireFormat = 'rgba16float',
+  surfaces: readonly SurfaceName[] = ['ballast', 'grass', 'straw', 'soil', 'country'],
   /** Vertices and copies of what grows and lies in the valley, as the numbers in fields/loco-land.wgsl. */
   land = {
     ground: [2 * 97, 84],
@@ -85,39 +86,55 @@ export async function createFieldSteam(shared: WebGpuContext) {
           visibility: 2,
           texture: { viewDimension: '2d-array' as const },
         })),
-        { binding: 9, visibility: 2, texture: {} },
+        ...[9, 16].map((binding) => ({ binding, visibility: 2, texture: {} })),
         ...[10, 11].map((binding) => ({ binding, visibility: 2, sampler: {} })),
       ],
     }),
     scene = await createSolidScene(shared, steamPictureShader, own, surfaces),
-    [valley, placing, solid, ground, heavens, shades, trees, near, beyond, planes, air] = await Promise.all([
-      paintLocoLand(shared, scene.module),
-      gpu.createComputePipelineAsync({
-        layout: 'auto',
-        compute: { module: scene.module, entryPoint: 'loco_place' },
-      }),
-      scene.pipeline('solid', 'solid', { bodies: true }),
-      scene.pipeline('land3', 'land3', { topology: 'triangle-strip' }),
-      scene.pipeline('heavens', 'heavens', { behind: true }),
-      scene.pipeline('shade', 'shade', { darkens: true }),
-      scene.pipeline('tree', 'tree'),
-      scene.pipeline('tuft', 'tuft', { constants: { BEYOND: 0 } }),
-      scene.pipeline('tuft', 'tuft', { constants: { BEYOND: 1 } }),
-      scene.finish('plane', 'plane'),
-      scene.finish('air3', 'air3'),
-    ]),
+    [valley, placing, solid, ground, heavens, shades, trees, near, beyond, planes, air, burning] =
+      await Promise.all([
+        paintLocoLand(shared, scene.module),
+        gpu.createComputePipelineAsync({
+          layout: 'auto',
+          compute: { module: scene.module, entryPoint: 'loco_place' },
+        }),
+        scene.pipeline('solid', 'solid', { bodies: true }),
+        scene.pipeline('land3', 'land3', { topology: 'triangle-strip' }),
+        scene.pipeline('heavens', 'heavens', { behind: true }),
+        scene.pipeline('shade', 'shade', { darkens: true }),
+        scene.pipeline('tree', 'tree'),
+        scene.pipeline('tuft', 'tuft', { constants: { BEYOND: 0 } }),
+        scene.pipeline('tuft', 'tuft', { constants: { BEYOND: 1 } }),
+        scene.finish('plane', 'plane'),
+        scene.finish('air3', 'air3'),
+        scene.finish('fire', 'fire', 'triangle-strip', fireFormat),
+      ]),
     { engine, track, poles } = layLoco(),
     [machineBodies, trackBodies, poleBodies] = [engine, track, poles].map((made) => scene.bodies(made)),
     params = gpu.createBuffer({ size: 16, usage: 0x40 | 0x08 }),
     /** `Placed` for each group and the slope. */
     places = gpu.createBuffer({ size: 16 * (locoGroups.length + 1), usage: 0x80 }),
     whole = scene.picture(),
-    close = scene.picture();
+    close = scene.picture(),
+    texture = (width: number, height: number) =>
+      gpu.createTexture({ size: [width, height], format: fireFormat, usage: 0x10 | 0x04 }),
+    /** For the pass that paints the flames, which cannot read them. */
+    blank = texture(1, 1);
   let box: Readonly<{ left: number; top: number; wide: number; high: number }> | undefined,
     size = [0, 0],
     /** What the kept picture was drawn from. */
     kept = '',
-    bound: Readonly<{ machine: GPUBuffer; group: GPUBindGroup; moves: GPUBindGroup }> | undefined;
+    bound:
+      | Readonly<{
+          machine: GPUBuffer;
+          group: GPUBindGroup;
+          /** The same without the picture of the flames. */
+          painting: GPUBindGroup;
+          moves: GPUBindGroup;
+        }>
+      | undefined,
+    /** The flames, half as large as the picture. */
+    fires: GPUTexture | undefined;
   shared.assertAlive();
   return {
     prepare(encoder: GPUCommandEncoder, steam: FieldSteam, view: ViewTransform) {
@@ -127,19 +144,28 @@ export async function createFieldSteam(shared: WebGpuContext) {
         eye = steamEye(steam, view),
         room =
           steam.enlarged && steamTells(steam, heat) ? steamLayout(view.raster, steam, heat).close : undefined;
-      if (bound?.machine !== machine) {
+      const words = solidEyeWords(eye, view.raster, steamStand, steam.since),
+        half = [words[14], words[15]].map((side) => Math.ceil(side / 2));
+      if (bound?.machine !== machine || fires?.width !== half[0] || fires.height !== half[1]) {
+        const old = fires,
+          made = (fires = texture(half[0], half[1]));
+        shared.deferCleanup(() => old?.destroy());
         const buffers = (them: readonly (readonly [number, GPUBuffer])[]) =>
           them.map(([binding, buffer]) => ({ binding, resource: { buffer } }));
-        kept = '';
-        bound = {
-          machine,
-          group: gpu.createBindGroup({
+        const group = (flames: GPUTexture) =>
+          gpu.createBindGroup({
             layout: own,
             entries: [
               ...buffers([params, machine, seen, film, puffs, places].map((buffer, k) => [k, buffer])),
               ...valley.entries,
+              { binding: 16, resource: flames.createView() },
             ],
-          }),
+          });
+        kept = '';
+        bound = {
+          machine,
+          group: group(made),
+          painting: group(blank),
           moves: gpu.createBindGroup({
             layout: placing.getBindGroupLayout(0),
             entries: buffers([
@@ -149,7 +175,7 @@ export async function createFieldSteam(shared: WebGpuContext) {
           }),
         };
       }
-      const { group, moves } = bound,
+      const { group, painting, moves } = bound,
         /** To both sides of the middle, as far as the window shows. */
         track3 = 3 + 2 * Math.min(4, Math.ceil(((cssWidth / eye.reach) * steamStand.away) / 2 / trackLong));
       size = [width, height];
@@ -160,8 +186,7 @@ export async function createFieldSteam(shared: WebGpuContext) {
         high: Math.round((room.bottom - room.top) * dense),
       };
       gpu.queue.writeBuffer(params, 0, new Float32Array([steam.since, +heat, 0, 0]));
-      const words = solidEyeWords(eye, view.raster, steamStand, steam.since),
-        // Until it sets off, and while the scene is paused, only steam, water and flames move, and those `draw` draws.
+      const // Until it sets off, and while the scene is paused, only steam, water and flames move, and those `draw` draws.
         now = [
           steam.changes,
           heat,
@@ -171,64 +196,70 @@ export async function createFieldSteam(shared: WebGpuContext) {
           box?.wide,
           box?.high,
         ].join();
-      if (now === kept) {
-        return;
-      }
-      kept = now;
-      const moving = encoder.beginComputePass();
-      moving.setPipeline(placing);
-      moving.setBindGroup(0, moves);
-      moving.dispatchWorkgroups(1);
-      moving.end();
-      whole.prepare(
-        encoder,
-        group,
-        words,
-        (pass) => {
-          pass.setPipeline(solid);
-          machineBodies.draw(pass);
-          trackBodies.draw(pass, track3);
-          poleBodies.draw(pass, 3);
-          for (const [what, [corners, copies]] of [
-            [near, land.near],
-            [ground, land.ground],
-            [shades, land.shades],
-            [beyond, land.beyond],
-            [trees, land.trees],
-            [heavens, [3, 1]],
-          ] as const) {
-            pass.setPipeline(what);
-            pass.draw(corners, copies);
-          }
-        },
-        (pass) => {
-          machineBodies.draw(pass, 1, false);
-          trackBodies.draw(pass, 3, false);
-        },
-      );
-      if (box) {
-        const { left, top, wide, high } = box;
-        close.prepare(
+      if (now !== kept) {
+        kept = now;
+        const moving = encoder.beginComputePass();
+        moving.setPipeline(placing);
+        moving.setBindGroup(0, moves);
+        moving.dispatchWorkgroups(1);
+        moving.end();
+        whole.prepare(
           encoder,
           group,
-          solidEyeWords(
-            steamCloseEye(view, steamSlope(steam.reading), wide / dense, high / dense),
-            { width: wide, height: high, cssWidth: wide / dense, cssHeight: high / dense },
-            steamCloseStand,
-            steam.since,
-            [left, top],
-          ),
+          words,
           (pass) => {
             pass.setPipeline(solid);
             machineBodies.draw(pass);
-            trackBodies.draw(pass, 1);
-            pass.setPipeline(ground);
-            pass.draw(land.ground[0], land.ground[1]);
-            pass.setPipeline(heavens);
-            pass.draw(3);
+            trackBodies.draw(pass, track3);
+            poleBodies.draw(pass, 3);
+            for (const [what, [corners, copies]] of [
+              [near, land.near],
+              [ground, land.ground],
+              [shades, land.shades],
+              [beyond, land.beyond],
+              [trees, land.trees],
+              [heavens, [3, 1]],
+            ] as const) {
+              pass.setPipeline(what);
+              pass.draw(corners, copies);
+            }
+          },
+          (pass) => {
+            machineBodies.draw(pass, 1, false);
+            trackBodies.draw(pass, 3, false);
           },
         );
+        if (box) {
+          const { left, top, wide, high } = box;
+          close.prepare(
+            encoder,
+            group,
+            solidEyeWords(
+              steamCloseEye(view, steamSlope(steam.reading), wide / dense, high / dense),
+              { width: wide, height: high, cssWidth: wide / dense, cssHeight: high / dense },
+              steamCloseStand,
+              steam.since,
+              [left, top],
+            ),
+            (pass) => {
+              pass.setPipeline(solid);
+              machineBodies.draw(pass);
+              trackBodies.draw(pass, 1);
+              pass.setPipeline(ground);
+              pass.draw(land.ground[0], land.ground[1]);
+              pass.setPipeline(heavens);
+              pass.draw(3);
+            },
+          );
+        }
       }
+      const pass = encoder.beginRenderPass({
+        colorAttachments: [{ view: fires!.createView(), loadOp: 'clear', storeOp: 'store' }],
+      });
+      whole.bind(pass, painting);
+      pass.setPipeline(burning);
+      pass.draw(4);
+      pass.end();
     },
     draw(pass: GPURenderPassEncoder) {
       const { group } = bound!,
@@ -256,7 +287,8 @@ export async function createFieldSteam(shared: WebGpuContext) {
     },
     dispose() {
       [scene, whole, close, valley, machineBodies, trackBodies, poleBodies].forEach((one) => one.dispose());
-      params.destroy();
+      [params, blank].forEach((one) => one.destroy());
+      fires?.destroy();
       places.destroy();
     },
   };

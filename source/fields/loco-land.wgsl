@@ -147,21 +147,21 @@ fn card_corner(i: u32) -> vec2f { return vec2f(f32(i == 1u || i == 2u || i == 4u
   return Card(shown_at(world), world, vec2f(mix(c.x, 1.0 - c.x, tree.turned), 1.0 - c.y), vec3f(tree.kind, tree.chance, 1.0 - 2.0 * tree.turned));
 }
 fn grown_at(uv: vec2f, layer: i32, one: vec2f, other: vec2f) -> vec4f { return textureSampleGrad(grown, framed, uv, layer, one, other); }
-fn card_look(in: Card, tint: vec3f, thin: f32) -> vec4f {
+/** The light on a picture of leaves; what is no leaf is left out before any light is worked out. */
+fn card_look(in: Card, tint: vec3f, thin: f32) -> vec3f {
   let one = dpdx(in.uv);
   let other = dpdy(in.uv);
   let layer = i32(in.own.x + 0.5);
   let c = grown_at(in.uv, layer, one, other);
+  if (c.a < 0.30) { discard; }
   let shape = textureSampleGrad(grown_shape, framed, in.uv, layer, one, other);
   let m = normalize(2.0 * shape.xyz - 1.0 + vec3f(0.0, 0.0, 1e-3));
   let n = normalize(eye.right.xyz * m.x * in.own.z + vec3f(0.0, m.y, 0.0) - eye.ahead.xyz * m.z);
   let light = leaf_light(c.rgb / max(c.a, 0.02) * tint, n, shape.a, normalize(in.world - eye.at.xyz), thin);
-  return vec4f(exposed(hazed(light, in.world)), clamp((c.a - 0.30) / max(0.25, fwidth(c.a)) + 0.5, 0.0, 1.0));
+  return exposed(hazed(light, in.world));
 }
 @fragment fn tree_fragment(in: Card) -> @location(0) vec4f {
-  let c = card_look(in, mix(vec3f(0.90, 0.98, 0.90), vec3f(1.22, 1.04, 0.86), in.own.y), 1.0);
-  if (c.a < 0.5) { discard; }
-  return c;
+  return vec4f(card_look(in, mix(vec3f(0.90, 0.98, 0.90), vec3f(1.22, 1.04, 0.86), in.own.y), 1.0), 1.0);
 }
 /** A tree's shadow, long over the field. */
 const SHADE_STEPS = 10u;
@@ -204,8 +204,7 @@ const TUFT_ROW = 46u;
   return out;
 }
 @fragment fn tuft_fragment(in: Card) -> @location(0) vec4f {
-  var c = card_look(in, mix(vec3f(0.98, 0.86, 0.66), vec3f(0.74, 0.84, 0.78), in.own.y), 0.75);
-  if (c.a < 0.5) { discard; }
+  let c = card_look(in, mix(vec3f(0.98, 0.86, 0.66), vec3f(0.74, 0.84, 0.78), in.own.y), 0.75);
   let sun = sunny(in.world + vec3f(0.0, 0.05, 0.0), vec3f(0.0, 1.0, 0.0));
-  return vec4f(c.rgb * mix(0.50, 1.0, sun), c.a);
+  return vec4f(c * mix(0.50, 1.0, sun), 1.0);
 }

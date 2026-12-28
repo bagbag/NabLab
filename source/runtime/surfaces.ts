@@ -161,6 +161,7 @@ export async function createSurfaces(shared: WebGpuContext, names: readonly Surf
           mipmapFilter: 'linear',
           addressModeU: 'repeat',
           addressModeV: 'repeat',
+          addressModeW: 'repeat',
           maxAnisotropy: 4,
         }),
         colors.createView({ dimension: '2d-array' }),

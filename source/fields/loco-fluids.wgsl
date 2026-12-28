@@ -32,7 +32,7 @@ fn before(front_: Fluid, back_: Fluid) -> Fluid { return Fluid(front_.light + (1
 /** Steam is a thin bright mist: some of its light has the color of its pressure, and the metal behind stays to be seen. */
 fn steam_tint(bar: f32) -> vec3f { return mix(vec3f(0.42, 0.44, 0.45), 1.40 * light_of(steam_at(bar)), 0.68 + 0.32 * view.heat); }
 fn steam_mist(bar: f32, p: vec2f, thick: f32) -> Fluid {
-  let wisps = noise3(vec3f(p * 13.0 + vec2f(0.5 * view.time, 0.0), 0.9 * view.time)) * 0.65 + noise3(vec3f(p * 31.0 - vec2f(0.8 * view.time, 0.0), 1.4 * view.time)) * 0.35;
+  let wisps = soft3(vec3f(p * 13.0 + vec2f(0.5 * view.time, 0.0), 0.9 * view.time)) * 0.65 + soft3(vec3f(p * 31.0 - vec2f(0.8 * view.time, 0.0), 1.4 * view.time)) * 0.35;
   let cover = mix(thick * (0.62 + 0.76 * wisps), 0.85, 0.8 * view.heat);
   return Fluid(steam_tint(bar) * cover, cover);
 }
@@ -55,13 +55,13 @@ fn flames(q: vec3f, way: vec3f, long: f32) -> Fluid {
     let above = smoothstep(-0.03, 0.12, p.y - arch) * step(3.70, p.x);
     let lean = vec3f(p.x + 0.40 * up * (1.0 - above) - 0.5 * above * (p.y - 2.1), p.y, p.z);
     let rise = vec3f(0.35 * above * t, -(1.5 + 0.5 * machine.draught) * t, 0.0);
-    let wave = noise3(lean * vec3f(4.2, 1.9, 4.2) + rise * vec3f(1.6, 1.2, 1.0));
+    let wave = soft3(lean * vec3f(4.2, 1.9, 4.2) + rise * vec3f(1.6, 1.2, 1.0));
     // Where even the finest waves could not make a flame, none are looked up.
     let needs = 0.52 - 0.20 * (1.0 - up) + 0.13 * up;
     if (0.55 * wave + 0.45 < needs) { continue; }
-    let lick = noise3(lean * vec3f(10.0, 4.4, 10.0) + rise * 2.1 + 3.0 * wave);
+    let lick = soft3(lean * vec3f(10.0, 4.4, 10.0) + rise * 2.1 + 3.0 * wave);
     if (0.55 * wave + 0.33 * lick + 0.12 < needs) { continue; }
-    let hair = noise3(lean * vec3f(24.0, 10.0, 24.0) + rise * 4.0 + 2.0 * lick);
+    let hair = soft3(lean * vec3f(24.0, 10.0, 24.0) + rise * 4.0 + 2.0 * lick);
     let body_ = 0.55 * wave + 0.33 * lick + 0.12 * hair;
     let thick = smoothstep(0.52, 0.80, body_ + 0.20 * (1.0 - up) - 0.13 * up);
     let core = thick * (1.0 - 0.7 * up);
@@ -74,11 +74,44 @@ fn flames(q: vec3f, way: vec3f, long: f32) -> Fluid {
   }
   return sum;
 }
+/** The flames are soft, and their sums are long: a picture half as large holds them (`fire_fragment`), made anew each time. */
+@group(0) @binding(16) var fires: texture_2d<f32>;
+const BOX = vec4f(2.70, 4.64, 1.25, 2.74); // the firebox: left, right, low, high
+@vertex fn fire_vertex(@builtin(vertex_index) i: u32) -> Plane {
+  let q = vec3f(select(BOX.x, BOX.y, (i & 1u) == 1u), select(BOX.z, BOX.w, i > 1u), PLANE_AT[1]);
+  return Plane(shown_at(leaned(q, tilt())), q);
+}
+@fragment fn fire_fragment(in: Plane) -> @location(0) vec4f {
+  let at = 2.0 * in.at.xy;
+  let world = sight(at);
+  let own = NEAREST / in.at.z;
+  let long = max(0.0, far_at(vec2i(at)) - own) * length(world);
+  let out = flames(in.q, upright_way(normalize(world)), long);
+  return vec4f(out.light, out.cover);
+}
+/** The flames at a place of the picture with metal this far behind them: of the four nearest, those that end as far off. */
+fn fire_at(at: vec2f, far: f32) -> Fluid {
+  let last = vec2i(textureDimensions(fires)) - 1;
+  let q = 0.5 * at - 0.5;
+  let first = vec2i(floor(q));
+  let f = fract(q);
+  var sum = vec4f(0.0);
+  var weight = 0.0;
+  for (var k = 0; k < 4; k++) {
+    let step_ = vec2i(k & 1, k >> 1u);
+    let there = clamp(first + step_, vec2i(0), last);
+    let near = mix(1.0 - f, f, vec2f(step_));
+    let w = near.x * near.y * exp(-30.0 * abs(far_at(2 * there + 1) - far)) + 1e-6;
+    sum += w * textureLoad(fires, there, 0);
+    weight += w;
+  }
+  return Fluid(sum.rgb / weight, sum.a / weight);
+}
 /** Water and steam in the boiler: the level is the computed one, and level it stays. */
 fn kettle(q: vec3f, way: vec3f, long: f32) -> Fluid {
   let surface_ = CEILING + water_up() - tilt() * (q.x - 3.70) + 0.004 * sin(q.x * 23.0 + 3.0 * view.time) * sin(q.x * 7.0 + 1.7 * view.time);
   let steam_ = steam_tint(machine.bar);
-  let drift = noise3(vec3f(q.xy * 3.5 + vec2f(0.12 * view.time, -0.08 * view.time), 0.2 * view.time)) * 0.6 + noise3(vec3f(q.xy * 9.0 - vec2f(0.2 * view.time, 0.0), 0.3 * view.time)) * 0.4;
+  let drift = soft3(vec3f(q.xy * 3.5 + vec2f(0.12 * view.time, -0.08 * view.time), 0.2 * view.time)) * 0.6 + soft3(vec3f(q.xy * 9.0 - vec2f(0.2 * view.time, 0.0), 0.3 * view.time)) * 0.4;
   let mist = 1.0 - exp(-min(long, 0.7) * 0.9);
   // Thin enough to see the plates and stays behind it, thick enough for its colour to be read.
   let steam_cover = 0.12 + 0.34 * mist * (0.35 + 1.3 * drift);
@@ -90,7 +123,7 @@ fn kettle(q: vec3f, way: vec3f, long: f32) -> Fluid {
     let meets = under_ / min(falls, -1e-4);
     if (falls < 0.0 && meets < long) {
       let p = q + way * meets;
-      let boils = noise3(vec3f(p.x * 16.0, 2.6 * view.time, p.z * 16.0)) * smoothstep(5.6, 4.4, p.x) + 0.4 * noise3(vec3f(p.x * 30.0, 3.4 * view.time, p.z * 30.0));
+      let boils = soft3(vec3f(p.x * 16.0, 2.6 * view.time, p.z * 16.0)) * smoothstep(5.6, 4.4, p.x) + 0.4 * soft3(vec3f(p.x * 30.0, 3.4 * view.time, p.z * 30.0));
       let skin = mix(vec3f(0.060, 0.150, 0.190), vec3f(0.55, 0.66, 0.68), clamp(0.18 + 0.75 * smoothstep(0.45, 0.85, boils), 0.0, 1.0));
       let short_cover = 0.12 + 0.26 * (1.0 - exp(-meets * 0.9));
       let short = Fluid(steam_ * short_cover, short_cover);
@@ -123,12 +156,13 @@ fn kettle(q: vec3f, way: vec3f, long: f32) -> Fluid {
     w.cover = max(w.cover, 0.35 * shine);
   }
   // The surface from the side: a bright line with foam under it.
-  let foam = exp(-under_ * 34.0) * (0.3 + 0.7 * noise3(vec3f(q.x * 40.0, q.y * 40.0, 3.0 * view.time)));
+  let foam = exp(-under_ * 34.0) * (0.3 + 0.7 * soft3(vec3f(q.x * 40.0, q.y * 40.0, 3.0 * view.time)));
   w.light += vec3f(0.55, 0.66, 0.68) * (0.55 * foam + 0.6 * smoothstep(0.006, 0.0, under_));
   w.cover = clamp(w.cover + 0.4 * foam, 0.0, 1.0);
   return w;
 }
-fn inside3(q: vec3f, way: vec3f, long: f32) -> Fluid {
+/** `at` is the place in the picture, `far` how far ahead the metal behind it is. */
+fn inside3(q: vec3f, way: vec3f, long: f32, at: vec2f, far: f32) -> Fluid {
   let p = q.xy;
   var out = Fluid(vec3f(0.0), 0.0);
   let pipe_ = min(max(blast_of(p) - 0.070, p.y - 2.10), nozzle_of(p)) - RIM;
@@ -143,7 +177,7 @@ fn inside3(q: vec3f, way: vec3f, long: f32) -> Fluid {
     let mid_ = 1.0 - pow(row_of(p) / 0.0222, 2.0);
     out = Fluid(mix(glows * runs * (0.35 + 1.5 * mid_) * 1.35, light_of(by_heat(t)), view.heat), mix(0.62, 1.0, view.heat));
   } else if (room < 0.0) {
-    out = flames(q, way, long);
+    out = fire_at(at, far);
     out = Fluid(mix(out.light, light_of(by_heat(mix(machine.fire, gas_at(p.x), 0.5))), 0.85 * view.heat), mix(out.cover, 1.0, 0.85 * view.heat));
   } else if (live < 0.0) {
     out = steam_mist(machine.chest_bar, p, 0.46);
@@ -151,7 +185,7 @@ fn inside3(q: vec3f, way: vec3f, long: f32) -> Fluid {
     out = steam_mist(machine.pipe, p, 0.55);
   } else if (smoke < 0.0) {
     let t = gas_at(9.0);
-    let swirl = noise3(vec3f(p.x * 3.0 - 1.2 * view.time, p.y * 3.0 - 0.5 * view.time, 0.4 * view.time)) * 0.65 + noise3(vec3f(p * 8.0 - vec2f(1.6 * view.time, 0.0), view.time)) * 0.35;
+    let swirl = soft3(vec3f(p.x * 3.0 - 1.2 * view.time, p.y * 3.0 - 0.5 * view.time, 0.4 * view.time)) * 0.65 + soft3(vec3f(p * 8.0 - vec2f(1.6 * view.time, 0.0), view.time)) * 0.35;
     let haze_ = 1.0 - exp(-min(long, 0.7) * (0.35 + 1.6 * swirl));
     out = Fluid(vec3f(0.060, 0.056, 0.054) * haze_, 0.75 * haze_);
     let along_ = (p.y - 2.18) / 1.82;
@@ -159,7 +193,7 @@ fn inside3(q: vec3f, way: vec3f, long: f32) -> Fluid {
       // The blast up the chimney, that draws the smoke along.
       let a = (p.x - STACK) / (0.050 + 0.155 * along_);
       let blows = clamp(max(6.0 * machine.pipe - 6.05, 0.0) + 0.7 * machine.puff + 0.25 * machine.blower, 0.0, 1.0);
-      let rolls = noise3(vec3f(p.x * 12.0, p.y * 4.5 - 11.0 * view.time, 0.7 * view.time)) * 0.6 + noise3(vec3f(p.x * 26.0, p.y * 11.0 - 21.0 * view.time, view.time)) * 0.4;
+      let rolls = soft3(vec3f(p.x * 12.0, p.y * 4.5 - 11.0 * view.time, 0.7 * view.time)) * 0.6 + soft3(vec3f(p.x * 26.0, p.y * 11.0 - 21.0 * view.time, view.time)) * 0.4;
       let j = clamp(exp(-1.5 * a * a) * (0.25 + 1.3 * rolls) * blows, 0.0, 0.9);
       out = before(Fluid(vec3f(0.66, 0.68, 0.70) * j, j), out);
     }
@@ -217,7 +251,7 @@ fn cylinder3(q: vec3f, long: f32) -> Fluid {
   } else if (q.x < 2.60 && q.z < -0.05) {
     if (q.y < CEILING + water_up() + tilt() * 1.16) { out = Fluid(vec3f(0.05, 0.22, 0.34), 0.75); }
   } else {
-    out = inside3(q, way, long);
+    out = inside3(q, way, long, at.xy, seen_.x);
   }
   return vec4f(shone(out.light), out.cover) * seen_.y;
 }

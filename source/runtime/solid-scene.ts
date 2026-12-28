@@ -10,7 +10,23 @@ const /** What is drawn is already as a screen takes it: edges come out even. */
   depths = 'depth32float',
   shadowSize = [4096, 1536] as const,
   /** Bytes of `Eye`. */
-  eyeBytes = 128;
+  eyeBytes = 128,
+  /** Places along each side of the lattice of chance, a power of two. */
+  lattice = 64;
+/** For `noise3`: at each place its own number and those of its neighbors in y, in z and in both. */
+function latticeChances() {
+  const last = lattice - 1,
+    own = Uint8Array.from({ length: lattice ** 3 }, (_, k) => {
+      const mixed = Math.imul(k ^ (k >>> 7), 0x9e3779b1);
+      return Math.imul(mixed ^ (mixed >>> 15), 0x85ebca6b) >>> 24;
+    });
+  return Uint8Array.from({ length: 4 * own.length }, (_, k) => {
+    const x = (k >> 2) & last,
+      y = ((k >> 2) / lattice + (k & 1)) & last,
+      z = ((k >> 2) / lattice ** 2 + ((k >> 1) & 1)) & last;
+    return own[x + lattice * (y + lattice * z)];
+  });
+}
 /** What a scene's shader is given in front of itself: the photographed surfaces it uses, light and materials. */
 export const solidShader = (names: readonly SurfaceName[]) => surfaceShader(names) + light;
 /** Bodies as `createSolids` gives them. */
@@ -31,7 +47,10 @@ export async function createSolidScene(
     surfaces = await createSurfaces(shared, names),
     // GPUShaderStage, GPUBufferUsage and GPUTextureUsage values as numbers: the globals are not in this build's types.
     eyes = gpu.createBindGroupLayout({
-      entries: [{ binding: 0, visibility: 3, buffer: { type: 'uniform' } }],
+      entries: [
+        { binding: 0, visibility: 3, buffer: { type: 'uniform' } },
+        { binding: 1, visibility: 2, texture: { viewDimension: '3d' } },
+      ],
     }),
     shade = gpu.createBindGroupLayout({
       entries: [
@@ -138,6 +157,12 @@ export async function createSolidScene(
       gpu.createTexture({ size: [...size], format, usage: 0x10 | 0x04 }),
     shadows = texture(shadowSize, depths),
     blank = texture([1, 1], 'rg16float'),
+    chances = gpu.createTexture({
+      size: [lattice, lattice, lattice],
+      dimension: '3d',
+      format: 'rgba8unorm',
+      usage: 0x04 | 0x02,
+    }),
     shadeGroup = gpu.createBindGroup({
       layout: shade,
       entries: [
@@ -149,6 +174,12 @@ export async function createSolidScene(
       ],
     });
   shared.assertAlive();
+  gpu.queue.writeTexture(
+    { texture: chances },
+    latticeChances(),
+    { bytesPerRow: 4 * lattice, rowsPerImage: lattice },
+    [lattice, lattice, lattice],
+  );
   return {
     module,
     pipeline,
@@ -177,7 +208,10 @@ export async function createSolidScene(
       const eye = gpu.createBuffer({ size: eyeBytes, usage: 0x40 | 0x08 }),
         eyeGroup = gpu.createBindGroup({
           layout: eyes,
-          entries: [{ binding: 0, resource: { buffer: eye } }],
+          entries: [
+            { binding: 0, resource: { buffer: eye } },
+            { binding: 1, resource: chances.createView() },
+          ],
         });
       let targets: GPUTexture[] = [],
         groups: readonly GPUBindGroup[] = [];
@@ -250,12 +284,16 @@ export async function createSolidScene(
             last.end();
           });
         },
-        /** The finished picture; what the scene draws over it next can look up how far off the bodies are. */
-        show(pass: GPURenderPassEncoder, group: GPUBindGroup) {
+        /** For what the scene draws with a pipeline of `finish`: it can look up how far off the bodies are. */
+        bind(pass: GPURenderPassEncoder, group: GPUBindGroup) {
           pass.setBindGroup(0, group);
           pass.setBindGroup(1, eyeGroup);
           pass.setBindGroup(2, surfaces.group);
           pass.setBindGroup(3, groups[2]);
+        },
+        /** The finished picture; all stays bound for what the scene draws over it. */
+        show(pass: GPURenderPassEncoder, group: GPUBindGroup) {
+          this.bind(pass, group);
           pass.setPipeline(finished);
           pass.draw(3);
         },
@@ -266,7 +304,7 @@ export async function createSolidScene(
     },
     dispose() {
       surfaces.dispose();
-      [shadows, blank].forEach((one) => one.destroy());
+      [shadows, blank, chances].forEach((one) => one.destroy());
     },
   };
 }
