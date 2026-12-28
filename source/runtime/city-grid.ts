@@ -111,11 +111,11 @@ const near = 12,
   dustCell = 0.25,
   dustLeft = -21,
   sweeps = 14,
-  paramBytes = 160,
+  paramBytes = 288,
   /** Sums a cell of what stirs the air: filled, its push along x and y, dust, fallen, of that brick, filled by what stops fire. */
   stirred = 7,
-  /** So many charges can burn at once. */
-  burning = 3,
+  /** So many charges can burn at once; then the one that has burnt the most of its time gives way. */
+  burning = 8,
   /** What the read takes of the tally: a runaway and what stands of each building. The body held comes behind it. */
   readBytes = 4 * (1 + cityMost),
   /** Where the tally keeps what is heard, behind the bodies and the two words of the air, and how long that is. */
@@ -126,6 +126,8 @@ export const citySleepFrom = heardFrom + heardBytes;
 const rockTopAt = citySleepFrom + 4 * cityMost + 4 * 2048;
 /** Parts of a unit in which the energy that landed is counted. */
 export const landedUnits = 256;
+/** A charge burns for up to this long, by its own chance (`charge_of` in fields/city-dust.wgsl), s. */
+const burnsFor = (strength: number) => 4 * 1.3 * ((strength / 2600) ** 0.33) ** 1.5;
 /** Worked out from the stiffest vibration of the joints, a slice of 0.78 ms still holds with 0.5 m pieces, and it goes as their side. */
 const sliceSeconds = (side: number) => 0.0005 * (side / cityPiece);
 /** A frame never owes more: a slow machine shows a slower city, not a frozen one. */
@@ -485,6 +487,8 @@ export async function createCityAdapter(
     // Whether the air has yet to come to rest after a charge.
     blew = false,
     charge: CityCharge | undefined,
+    /** Set off since the last frame. */
+    fresh: CityCharge[] = [],
     fires: readonly CityCharge[] = [],
     knocks: (readonly number[])[] = [],
     // The last one in the ground, whose gas does the pushing, and whether that still has to be laid.
@@ -629,6 +633,10 @@ export async function createCityAdapter(
       time,
       ...(charge ? [charge.x, charge.y, charge.strength, charge.start] : [0, 0, 0, 0]),
     ]);
+    // Those before it whose front may still be on its way: a second takes it 420 m.
+    fires
+      .filter((one) => one !== charge && time - one.start <= 1)
+      .forEach(({ x, y, strength, start }, k) => f.set([x, y, strength, start], 40 + 4 * k));
     new Uint32Array(bytes)[10] = block.count;
     const onChain = current.grid.params.tool === tools.ball;
     f.set(
@@ -703,6 +711,7 @@ export async function createCityAdapter(
     groundSpeed = 0;
     rewinding = true;
     charge = undefined;
+    fresh = [];
     buried = undefined;
     wind.forget();
   };
@@ -864,6 +873,7 @@ export async function createCityAdapter(
   };
   const setOff = ({ x, y, strength }: Omit<CityCharge, 'start'>) => {
     charge = { x, y, strength: strength * current.grid.params.strength, start: time };
+    fresh.push(charge);
     wind.setOff(charge);
   };
   /**
@@ -1023,9 +1033,15 @@ export async function createCityAdapter(
         encoder = gpu.createCommandEncoder();
         lay();
       }
-      if (charge && charge !== fires[0]) {
-        fires = [charge, ...fires].slice(0, burning);
-        wakeRound(charge);
+      if (fresh.length) {
+        const spent = ({ strength, start }: CityCharge) => (time - start) / burnsFor(strength);
+        fires = [...fresh.toReversed(), ...fires];
+        while (fires.length > burning) {
+          const gone = fires.reduce((most, one) => (spent(one) > spent(most) ? one : most));
+          fires = fires.filter((one) => one !== gone);
+        }
+        fresh.forEach(wakeRound);
+        fresh = [];
       }
       since += seconds;
       const { pace } = current.grid.params;
@@ -1065,7 +1081,10 @@ export async function createCityAdapter(
       const f = new Float32Array(words);
       f[0] = step;
       f.set([cellMetres(), cityView.ground, time, state.block.ground, current.grid.params.dust], 4);
-      fires.forEach(({ x, y, strength, start }, k) => f.set([x, y, strength, start], 12 + 4 * k));
+      // Only what still burns, packed to the front: the shader stops at the first empty one.
+      fires
+        .filter((one) => time - one.start <= burnsFor(one.strength))
+        .forEach(({ x, y, strength, start }, k) => f.set([x, y, strength, start], 12 + 4 * k));
       gpu.queue.writeBuffer(airParams, 0, words);
       if (output?.buffer !== outputs) {
         output = {

@@ -23,7 +23,7 @@ struct Step {
   spare: u32,
 }
 // `at` counts from `Built.home`, so that rounding stays small; at.w is the kind in its lowest three bits and above them the
-// sides whose joints are gone and which have parted. vel.w counts those joints, or is when a pane burst. spin.w is the share of a charge's push that gets there.
+// sides whose joints are gone and which have parted. vel.w counts those joints, or is when a pane burst. spin.w is how many pieces are in the way of each charge of `charge`, 3 bits each, the last one lowest.
 struct Piece { at: vec4f, turn: vec4f, vel: vec4f, spin: vec4f, }
 // half.w is the mass; look: storey, painted side, chance, and above 0 what never moves; home.w: the number of its house, or its own if it is of none.
 struct Built { half: vec4f, look: vec4f, home: vec4f, }
@@ -57,7 +57,8 @@ struct Charge { at: vec4f, when: f32, }
 @group(0) @binding(8) var<storage, read_write> sums: array<Sum>;
 // By quarters of the ground and by kinds the joints that broke and the energy that landed, then what stands of each house, and the fastest speed.
 @group(0) @binding(9) var<storage, read_write> tally: array<atomic<u32>>;
-@group(0) @binding(10) var<storage, read_write> charge: Charge;
+// The last charges, the newest first: as many may still push at once.
+@group(0) @binding(10) var<storage, read_write> charge: array<Charge, PUSHES>;
 // Where each piece in a bin is, and the next one there: most are ruled out by this alone.
 @group(0) @binding(11) var<storage, read_write> spots: array<Spot>;
 // How many pairs there are, then the touch of each.
@@ -72,7 +73,7 @@ struct Rest { at: vec3f, least: atomic<u32>, }
 // for all that hang together with it. Then the list of the joints.
 @group(0) @binding(15) var<storage, read_write> awake: array<atomic<u32>>;
 // `charge` for `gather`, which has no room for one more storage buffer.
-@group(0) @binding(16) var<uniform> burst: Charge;
+@group(0) @binding(16) var<uniform> burst: array<Charge, PUSHES>;
 
 const NEAR = 32u;
 const NONE = 0xffffffffu;
@@ -425,15 +426,17 @@ fn gather(@builtin(global_invocation_id) id: vec3u) {
       touches[slot].slide = slide;
     } else if (any(touches[slot].slide != vec3f(0.0))) { touches[slot].slide = vec3f(0.0); }
   }
-  // The charge presses on what faces it, as far as it is not sheltered.
+  // Each charge presses on what faces it, as far as it is not sheltered.
   var blown = vec4f(0.0);
-  if (burst.at.w > 0.0) {
-    let way = place(i) - burst.at.xyz;
+  for (var k = 0u; k < PUSHES && burst[k].at.w > 0.0; k++) {
+    let way = place(i) - burst[k].at.xyz;
     let far = max(length(way), 0.5);
-    let blow = blow_at(far, burst.at.w);
-    let since = now.time - burst.when - blow.starts;
+    let blow = blow_at(far, burst[k].at.w);
+    let since = now.time - burst[k].when - blow.starts;
     if (since > -now.dt && since < blow.lasts) {
-      let peak = thrown_back(blow.peak) * p.spin.w;
+      var share = 1.0;
+      for (var n = (u32(p.spin.w) >> (3u * k)) & 7u; n > 0u; n--) { share *= SHELTERED; }
+      let peak = thrown_back(blow.peak) * share;
       let d = way / far;
       let e = abs(back(p.turn, d));
       let H = own.half.xyz;
@@ -701,25 +704,28 @@ fn aim() {
     from_.z = max(from_.z, 2.0 + radius);
     let flies = THROWN_FOR * far / THROWN_FROM;
     let speed = (goal - from_) / flies + vec3f(0.0, 0.0, 0.5 * GRAVITY * flies);
-    pieces[i] = Piece(vec4f(from_, f32(BALL)), vec4f(0.0, 0.0, 0.0, 1.0), vec4f(speed, 1.0), vec4f(0.0, 0.0, 0.0, 1.0));
+    pieces[i] = Piece(vec4f(from_, f32(BALL)), vec4f(0.0, 0.0, 0.0, 1.0), vec4f(speed, 1.0), vec4f(0.0));
     return;
   }
   let spot = now.aim.xyz + long * (1.0 - first) * now.eye.xyz - select(0.0, 1.0, first < 1.0) * now.eye.xyz;
-  charge = Charge(vec4f(spot.xy, max(spot.z, 0.4), now.reach), now.time);
+  for (var k = PUSHES - 1u; k > 0u; k--) { charge[k] = charge[k - 1u]; }
+  charge[0] = Charge(vec4f(spot.xy, max(spot.z, 0.4), now.reach), now.time);
 }
 /** What stands between it and a piece keeps most of the push off. */
 @compute @workgroup_size(64)
 fn shelter(@builtin(global_invocation_id) id: vec3u) {
   let i = id.x;
   if (i >= now.count) { return; }
-  let way = place(i) - charge.at.xyz;
+  let way = place(i) - charge[0].at.xyz;
   var free = 1.0;
+  var between_ = 0u;
   for (var j = 0u; j < now.count && free > 0.02; j++) {
-    if (j != i && kind_of(pieces[j]) != SHARDS && enters(j, charge.at.xyz, way) < 0.98) { free *= SHELTERED; }
+    if (j != i && kind_of(pieces[j]) != SHARDS && enters(j, charge[0].at.xyz, way) < 0.98) { free *= SHELTERED; between_++; }
   }
-  pieces[i].spin.w = free;
+  // The counts of those before move up, and the oldest goes.
+  pieces[i].spin.w = f32((u32(pieces[i].spin.w) % (1u << (3u * (PUSHES - 1u)))) * 8u + between_);
   let far = length(way);
-  let blow = blow_at(far, charge.at.w);
+  let blow = blow_at(far, charge[0].at.w);
   if (blow.peak * free > ROUSES) { rouse(i, blow.starts + blow.lasts + AWAKE); }
 }
 /** How much of each house is still within a metre of where it was built, panes left out, and how fast the fastest piece is. */

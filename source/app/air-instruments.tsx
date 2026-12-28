@@ -20,6 +20,7 @@ type Readings = Pick<
   | 'hearing'
   | 'struck'
   | 'push'
+  | 'losses'
   | 'peaks'
   | 'boom'
   | 'stems'
@@ -378,7 +379,7 @@ function PeakInstruments({
 
 /** What is written over the picture of a gas, from the readings of the frame it shows. */
 export function AirInstruments({
-  readings: { flame, hearing, struck, push, peaks, boom, stems, thunder, radar, tube, flight, sides },
+  readings: { flame, hearing, struck, push, losses, peaks, boom, stems, thunder, radar, tube, flight, sides },
   grid,
   frame,
   view,
@@ -406,7 +407,7 @@ export function AirInstruments({
           note='30 cm over the ground'
         />
       )}
-      {push && <PushInstrument trace={push} />}
+      {push && <PushInstrument trace={push} losses={losses} />}
       {thunder && <ThunderInstrument {...thunder} />}
       {radar && <RadarInstrument reading={radar.heard} grid={grid.grid} frame={frame} view={view} />}
       {boom && <BoomInstrument reading={boom} />}

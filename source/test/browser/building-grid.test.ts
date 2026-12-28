@@ -4,7 +4,7 @@ import { pieceMass, type BuildingPiece } from '../../model/building';
 import { blockPieces, buildingPlaces } from '../../model/building-block';
 import { buildingSceneParts } from '../../model/building-scene';
 import { buildingBalls, streetBodies } from '../../model/building-street';
-import { createBuildingAdapter } from '../../runtime/building-grid';
+import { createBuildingAdapter, drawnCharges } from '../../runtime/building-grid';
 import type { GridAdapter } from '../../runtime/grid-webgpu';
 import { createWebGpuContext, type WebGpuContext } from '../../runtime/webgpu-context';
 
@@ -84,6 +84,15 @@ async function open(
       }
     },
     charge: async () => [...(await read(adapter.building!.charge)).subarray(0, 3)],
+    /** The charges that are drawn, the oldest first: where and when each went off. */
+    async fires() {
+      const f = await read(adapter.building!.fires),
+        [count, first] = new Uint32Array(f.buffer);
+      return Array.from({ length: count }, (_, k) => {
+        const o = 4 + 8 * ((first + k) % drawnCharges);
+        return { at: [...f.subarray(o, o + 3)], when: f[o + 4] };
+      });
+    },
     /** Where each piece is, how it lies and moves, and the energy of all: of motion, height, bent joints and pressed contacts. */
     async state() {
       const { pieces: all, bonds, pushes, sums } = adapter.building!,
@@ -291,6 +300,64 @@ test('a small charge high up blows panes out and leaves the house standing, and 
   expect(burst(second)).toBeGreaterThan(burst(first) + 3);
   // What burst before has not come back.
   expect(first.lie.every(({ burst: gone }, i) => !gone || second.lie[i].burst)).toBe(true);
+});
+
+test('charges in quick succession each keep their place and time, and the first pushes to its end', async () => {
+  const { adapter, click, run, state, fires } = await open(0.4),
+    burst = ({ lie }: State) => lie.flatMap((piece, i) => (piece.burst ? [i] : [])),
+    spots: readonly Vector[] = [
+      [2, 4.6, 13],
+      [-4, 4.6, 13],
+      [4, 4.6, 7],
+      [-2, 4.6, 4],
+    ];
+  click(spots[0]);
+  await run(2);
+  const alone = burst(await state()),
+    [lonely] = await fires();
+  adapter.restart(0);
+  await run(0.1);
+  expect(await fires()).toEqual([]);
+  spots.forEach(click);
+  await run(2);
+  const all = await fires();
+  expect(all).toHaveLength(4);
+  expect(all[0]).toEqual(lonely);
+  all.forEach(({ at, when }, k) => {
+    expect(at[0]).toBeCloseTo(spots[k][0] - (eye[0] * (spots[k][2] - at[2])) / eye[2], 1);
+    // They go off one after the other, not at once.
+    expect(when).toBeGreaterThan(k ? all[k - 1].when + 0.15 : -1);
+  });
+  const after = new Set(burst(await state()));
+  expect(alone.length).toBeGreaterThan(10);
+  expect(alone.filter((i) => !after.has(i))).toEqual([]);
+
+  // Past the most that are drawn, the oldest gives way.
+  for (let k = 4; k <= drawnCharges; k++) {
+    click(spots[0]);
+  }
+  await run(2.5);
+  const full = await fires();
+  expect(full).toHaveLength(drawnCharges);
+  expect(full[0]).toEqual(all[1]);
+});
+
+test('a push that is still on its way reaches its end, though the next charge has gone off', async () => {
+  const { adapter, click, run, state } = await open(1.4),
+    burst = ({ lie }: State) => lie.flatMap((piece, i) => (piece.burst ? [i] : []));
+  // So far off that its front needs a quarter of a second, longer than the next one waits.
+  click([0, 85, 0]);
+  await run(1);
+  const alone = burst(await state());
+  expect(alone.length).toBeGreaterThan(10);
+  adapter.restart(0);
+  await run(0.1);
+  click([0, 85, 0]);
+  // Too far off to break anything.
+  click([0, 400, 0]);
+  await run(1);
+  const after = new Set(burst(await state()));
+  expect(alone.filter((i) => !after.has(i))).toEqual([]);
 });
 
 test('a thrown ball goes where the click was, breaks a hole, pushes a car, and is gone after Replay', async () => {

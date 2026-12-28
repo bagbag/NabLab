@@ -22,7 +22,7 @@
 }
 
 /* What stands over the picture keeps a dark rim. */
-.main-explorer .steam-drawing :is(.steam-title, .steam-force) {
+.main-explorer .steam-drawing :is(.steam-title, .steam-force, .steam-bar) {
   fill: #e6eef0;
   font-weight: 500;
   paint-order: stroke;
@@ -30,12 +30,6 @@
   stroke-linejoin: round;
   stroke-opacity: 0.75;
   stroke-width: 4px;
-}
-
-.main-explorer .steam-drawing .steam-inside {
-  fill: #0b1318;
-  font-size: 1.08em;
-  font-weight: 600;
 }
 
 .main-explorer .steam-drawing .steam-value {
@@ -252,12 +246,32 @@
   font-weight: 600;
 }
 
-.main-explorer .steam-drawing .steam-bar[data-dark] {
-  fill: #0b1318;
-}
-
 .main-explorer .steam-drawing .steam-bar[data-small] {
   font-size: 1.05em;
+}
+
+/* What else there is to see, one click away */
+.main-explorer .steam-more {
+  position: absolute;
+  display: flex;
+  gap: 0.4rem;
+  pointer-events: auto;
+}
+
+.main-explorer .steam-more button {
+  padding: 0.25rem 0.85rem;
+  border: 1px solid rgb(214 229 238 / 26%);
+  border-radius: 1rem;
+  background: rgb(12 19 22 / 78%);
+  color: inherit;
+  font: inherit;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+
+.main-explorer .steam-more button[aria-pressed='true'] {
+  background: #e6eef0;
+  color: #0b1318;
 }
 
 /* What matters now, over the cab */

@@ -25,6 +25,7 @@ import {
 import type { ViewPoint } from '../model/view-transform';
 import { avalancheKernelsOf, createAvalancheAdapter, type AvalanchePicture } from './avalanche-grid';
 import { withCharges, type Charge } from './blast-charges';
+import { withBolt, type BoltPicture } from './bolt-grid';
 import { createBridgeAdapter, type BridgePicture } from './bridge-grid';
 import { buildingKernelsOf, createBuildingAdapter, type BuildingPicture } from './building-grid';
 import { createChainReaction, type ChainReaction, type ChainSettings } from './chain-reaction';
@@ -59,7 +60,7 @@ import { elasticSolver } from './grid-solvers/elastic';
 import { fluidSolver } from './grid-solvers/fluid';
 import { gasSolver } from './grid-solvers/gas';
 import { gasDynamicsSolver } from './grid-solvers/gas-dynamics';
-import { growthSolver } from './grid-solvers/growth';
+import { givenGrowthSolver, growthSolver } from './grid-solvers/growth';
 import { houseSolver } from './grid-solvers/house';
 import { lbmSolver } from './grid-solvers/lbm';
 import { leniaSolver } from './grid-solvers/lenia';
@@ -99,6 +100,7 @@ import { createSteamAdapter, steamKernelsOf, type SteamPicture } from './steam-g
 import { createStirlingAdapter, type StirlingPicture } from './stirling-grid';
 import { withStorm, type StormPicture } from './storm-grid';
 import { createStringsAdapter, type StringsPicture } from './strings-grid';
+import { createTokamakAdapter, type TokamakPicture } from './tokamak-grid';
 import { tornadoKernelsOf } from './tornado-air';
 import { createTornadoAdapter, type TornadoPicture } from './tornado-grid';
 import { createTowersAdapter, type TowersPicture } from './towers-grid';
@@ -337,7 +339,7 @@ export type WingState = Readonly<{ tilt: number }>;
  * towers-grid.ts, sand-grid.ts, cloud-chamber-grid.ts, ship-grid.ts,
  * glass-grid.ts, wine-grid.ts, drop-grid.ts, plastic-grid.ts, building-grid.ts, rain-grid.ts, tree-grid.ts, fault-grid.ts,
  * strings-grid.ts, machine-room-grid.ts, tornado-grid.ts, avalanche-grid.ts, reactor-grid.ts, motor-grid.ts, stirling-grid.ts, solar-wind-grid.ts,
- * steam-grid.ts).
+ * steam-grid.ts, tokamak-grid.ts).
  */
 type NodeSolver = Exclude<
   GridSolver,
@@ -364,6 +366,7 @@ type NodeSolver = Exclude<
   | 'reactor'
   | 'motor'
   | 'stirling'
+  | 'tokamak'
   | 'magnet-gas'
 >;
 function solverOf(solver: NodeSolver): GridSolverRecord {
@@ -555,12 +558,16 @@ export type GridAdapter = {
   readonly published?: number;
   /** The strikes of a valley under thunderclouds. */
   readonly storm?: StormPicture;
+  /** The bolt over a plain, grown in space. */
+  readonly bolt?: BoltPicture;
   /** What a radar has heard of its last pulse. */
   readonly radar?: RadarReading;
   /** A radar's waves run faster than anyone can follow, since many pulses are due. */
   readonly quick?: boolean;
   /** The charges that went off lately in a gas that has them. */
   readonly charges?: readonly Charge[];
+  /** Whether the scene's own charge has not gone off yet. */
+  readonly hangs?: boolean;
   /** The speed the state has been brought to, for a solver that does so. */
   readonly cruise: number | undefined;
   /** The sheet of nuclei, for a solver that runs one. */
@@ -585,6 +592,8 @@ export type GridAdapter = {
   readonly motor?: MotorPicture;
   /** What draws a Stirling engine, and what it takes and gives. */
   readonly stirling?: StirlingPicture;
+  /** What draws a tokamak, and how its ring fares. */
+  readonly tokamak?: TokamakPicture;
   /** What draws a house that falls in three dimensions, and how much of it stands. */
   readonly building?: BuildingPicture;
   /** What draws two plates along a fault, and their years and quakes. */
@@ -978,6 +987,7 @@ export function checkGridLimits(
     kind === 'plastic' ||
     kind === 'motor' ||
     kind === 'stirling' ||
+    kind === 'tokamak' ||
     kind === 'building' ||
     kind === 'rain' ||
     kind === 'tree' ||
@@ -1373,8 +1383,14 @@ function solverSetsOf(context: WebGpuContext) {
   return sets;
 }
 /** These work on the processor alone: nothing to compile. */
-const compilesNothing = (solver: GridSolver): solver is 'bridge' | 'towers' | 'strings' | 'stirling' =>
-  solver === 'bridge' || solver === 'towers' || solver === 'strings' || solver === 'stirling';
+const compilesNothing = (
+  solver: GridSolver,
+): solver is 'bridge' | 'towers' | 'strings' | 'stirling' | 'tokamak' =>
+  solver === 'bridge' ||
+  solver === 'towers' ||
+  solver === 'strings' ||
+  solver === 'stirling' ||
+  solver === 'tokamak';
 /** Whether a grid of this solver can be created without waiting on a compile. */
 export function gridSolverReady(context: WebGpuContext, solver: GridSolver): boolean {
   return (
@@ -1514,6 +1530,9 @@ export async function createGridAdapter(
   if (node.grid.solver === 'motor') {
     return createMotorAdapter(context, node, await loadMotorFields());
   }
+  if (node.grid.solver === 'tokamak') {
+    return createTokamakAdapter(context, node);
+  }
   if (node.grid.solver === 'stirling') {
     return createStirlingAdapter(context, node);
   }
@@ -1561,7 +1580,7 @@ export async function createGridAdapter(
   }
   const gpu = context.device.gpu,
     limits = context.capabilities.limits,
-    solver = solverOf(node.grid.solver),
+    solver = node.appearance === 'storm-plain' ? givenGrowthSolver : solverOf(node.grid.solver),
     roles = gridMediumRoles(node.grid.solver),
     indexStride = Math.max(16, limits.minUniformBufferOffsetAlignment),
     // Only the wave and light rows read their sources; binding them elsewhere would cost every row a storage buffer per stage.
@@ -3342,9 +3361,11 @@ export async function createGridAdapter(
   };
   return node.grid.solver === 'sound'
     ? withStorm(adapter)
-    : node.grid.solver === 'radar'
-      ? (node.appearance === 'harbour' ? withHarbour : withRadar)(adapter, node, context)
-      : node.appearance === 'blast-field' || node.appearance === 'district'
-        ? withCharges(adapter, node.frame)
-        : adapter;
+    : node.appearance === 'storm-plain'
+      ? withBolt(adapter, context)
+      : node.grid.solver === 'radar'
+        ? (node.appearance === 'harbour' ? withHarbour : withRadar)(adapter, node, context)
+        : node.appearance === 'blast-field' || node.appearance === 'district'
+          ? withCharges(adapter, node.frame)
+          : adapter;
 }

@@ -13,7 +13,6 @@ import {
   diagramPlace,
   heatColour,
   heatTank,
-  houseGets,
   joins,
   mistakeTexts,
   partSentence,
@@ -186,6 +185,7 @@ function Curve({
 }) {
   const { propane, passing, wet, dry } = coilCurve(state, above),
     { reading } = state,
+    turns = !!state.turn && state.turn !== 'waits',
     warmSide = above === reading.heating,
     { what: medium, celsius: came } = passes(state)[warmSide ? 'warm' : 'cold'],
     wide = coil.right - coil.left,
@@ -243,7 +243,7 @@ function Curve({
           ),
       )}
       {/* While the machine turns round, the propane passes its boiling point any way. */}
-      {(state.turn === 'turns' ? [] : names).map(([from, to, name], k, { length }) => {
+      {(turns ? [] : names).map(([from, to, name], k, { length }) => {
         const last = k === length - 1,
           // About half its width.
           half = 0.255 * name.length * letters,
@@ -265,7 +265,7 @@ function Curve({
           )
         );
       })}
-      {state.turn !== 'turns' && (
+      {!turns && (
         <text
           class='pump-end'
           x={middle * wide}
@@ -414,7 +414,8 @@ export function HeatPumpInstrument({
     warns = !!wrong && mistake !== 'caught',
     { into, drive, out, keeps, electric, settled, efficiency, lasting, best } = pumpBalance(reading),
     // Beside a tank it never settles, and counts what its metal keeps; stalled or turning round it says nothing.
-    counts = settled || (!!state.tank && turn !== 'turns' && mistake !== 'stalled'),
+    turns = !!turn && turn !== 'waits',
+    counts = !turns && (settled || (!!state.tank && mistake !== 'stalled')),
     // What goes into the house and into the air outside, below 0 out of it.
     [house, outdoors] = heating ? [out, -into] : [-into, out],
     ideal = best(state.outside),
@@ -533,17 +534,10 @@ export function HeatPumpInstrument({
     ask([set('tap', params.tap > 0 ? 0 : 1)], 'tap');
     controller.endPropertyGesture(owner);
   };
-  /** Turns the machine round, with the temperatures of the other season, as the card does. */
-  const next = houseGets[params.cools > 0 ? 0 : 1];
+  /** Turns only the way round: the weather is the card's. */
   const turnRound = () => {
-    controller.beginPropertyGesture('pump-turn', next.label, owner);
-    ask(
-      [
-        set('cools', next.value),
-        ...Object.entries(next.sets).map(([role, value]) => set(role.slice('@grid.params.'.length), value)),
-      ],
-      'turn',
-    );
+    controller.beginPropertyGesture('pump-turn', 'Four-way valve', owner);
+    ask([set('cools', params.cools > 0 ? 0 : 1)], 'turn');
     controller.endPropertyGesture(owner);
   };
   /** Changes the superheat that the valve holds. */
@@ -753,7 +747,7 @@ export function HeatPumpInstrument({
         style={{ '--x': coil.left + (state.tank ? 14 : 0), '--y': tight ? 312 : 326 }}
       >
         <output data-pump-cop>
-          {electric > 0 ? (counts && state.tank ? lasting : efficiency).toFixed(1) : '–'}
+          {electric > 0 && !turns ? (counts && state.tank ? lasting : efficiency).toFixed(1) : '–'}
         </output>
         <span>
           <b>
@@ -761,10 +755,10 @@ export function HeatPumpInstrument({
               ? heating
                 ? 'kW of heat for 1 kW of electricity (COP)'
                 : 'kW of cold for 1 kW of electricity'
-              : `Settling: the machine ${keeps > 0 ? 'stores' : 'gives back'} ${kilowatts(Math.abs(keeps))}`}
+              : `${turns ? 'Turning round' : 'Settling'}: the machine ${keeps > 0 ? 'stores' : 'gives back'} ${kilowatts(Math.abs(keeps))}`}
           </b>
           <small>
-            {turn === 'turns'
+            {turns
               ? 'It counts again once it runs the other way.'
               : state.tank && counts && !settled
                 ? `${keeps > 0 ? 'Its metal stores' : 'Its metal gives back'} ${kilowatts(Math.abs(keeps))} meanwhile`
@@ -962,7 +956,7 @@ export function HeatPumpInstrument({
       {hand && !straight && (
         <div
           class='pump-grip pump-tap'
-          title={`Switch to ${next.label.toLowerCase()}`}
+          title={`Turn the four-way valve to ${params.cools > 0 ? 'heating' : 'cooling'}`}
           data-pump-turn
           style={{
             '--x': fourWay.left - 14,

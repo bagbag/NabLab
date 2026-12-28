@@ -147,6 +147,7 @@ export const qualityTable: Readonly<{
     wine: { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },
     drop: { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },
     plastic: { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },
+    tokamak: { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },
     stirling: { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },
     motor: { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },
     'heat-pump': { timeStep: { fast: 1, default: 1, accurate: 1 }, params: {} },

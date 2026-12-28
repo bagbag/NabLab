@@ -608,6 +608,11 @@ export function openingView(document: FieldDocument, { camera }: MainWorkspace):
                   : node.grid.extent;
     const width = (frame.size * extent.width) / 2,
       height = (frame.size * extent.height) / 2;
+    if (node.appearance === 'blast-field') {
+      // From the charge to the house.
+      const x = (at: number) => frame.x + frame.size * (at - 0.5);
+      return [{ left: x(0.17), right: x(1.25), top: frame.y, bottom: frame.y + height }];
+    }
     if (node.appearance === 'glass-tube') {
       // The gauges stand above the tube and the screen below it.
       const y = (at: number) => frame.y + frame.size * (at - 0.5);
@@ -1628,7 +1633,8 @@ export class MainController {
     const flat = (tilt: ViewTilt): ViewTilt => ({
         ...tilt,
         turn: 0,
-        pitch: 0,
+        // A scene that stands in the round on its own place looks level without the tilt.
+        pitch: tilt.round === 0 ? tiltPitchLimit : 0,
         ...(tilt.cloud && { cloud: { ...tilt.cloud, opened: 0 } }),
       }),
       // Its own object, so that a move still under way sees it was taken over.

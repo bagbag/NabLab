@@ -90,6 +90,7 @@ const ownSeconds = {
   'wine-glass': 13.5,
   'motor-lamps': 1.6,
   'stirling-engine': 8,
+  'fusion-reactor': 9,
   'glass-drop': 12.9,
   'building-fall': 3.2,
   'quake-fault': 11.6,

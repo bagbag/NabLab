@@ -1023,24 +1023,37 @@ value. There is no registry, plugin or general framework.
     planes by position. Side leaders 0 lets a single branch leave the seed.
   - Drawing: `strands` on the row publishes one word a node (the neighbour it joins, width and brightness),
     and `fp_strands` draws the lines from them per pixel, so they stay sharp on a coarse grid.
-  - The bolt thunders at the microphone out in the field (`runtime/strike-ear.ts`), with the sound of the
-    mountains' scene and a world unit taken as 500 m. Once a branch lands, the way it took and the cell it hit
-    are read back once. Side branches are left out. The reading counts the hits on church and mast since the
-    cloud or anything on the ground was last moved, and says how far off the bolt came down; More adds how
-    long its thunder took and the hits on ground or tree. Distances count from at least 60 m beside the bolt:
-    struck itself, the microphone would hear nothing any more.
+  - The bolts of Lightning strike grow in space: the same rule in a box of cells of 7 m, as deep as the storm
+    is high (`model/space-bolt.ts`), in a worker, one bolt ahead (`runtime/bolt-grid.ts`). While something is
+    moved none is grown; until one that was asked for is ready, the cloud glows. A round takes four sweeps of
+    the field, and the strongest tip waits two rounds. Growing from a point at a tenth of that pace and
+    slower, it has a fractal dimension of 2.5 at exponent 1 and 1.9 to 2.1 at exponent 2 (Satpathy, Phys. Rev.
+    B 33, 5093, 1986: 2.5 and 2.1); at the scene's pace it is denser. In space 2.5 gives too many branches, so
+    its Straightness starts at 3. The solver's own slices rest there: it keeps the clock and the flashes, and
+    shows the grown bolt. Growth speed sets how fast it comes down, not how it branches.
+  - Those bolts thunder at the microphone out in the field (`runtime/strike-ear.ts`), with the sound of the
+    mountains' scene and a world unit taken as 500 m, by how far each part of the struck path is, its depth
+    included. Side branches are left out. The reading counts the hits on church and mast since the cloud or
+    anything on the ground was last moved, and says how far off the bolt came down; More adds how long its
+    thunder took and the hits on ground or tree. Distances count from at least 60 m beside the bolt: struck
+    itself, the microphone would hear nothing any more.
   - Scenes (`growth-scenes.ts`): `grid-growth-lightning`, a cloud at 340 m over a plain with a radio mast of
     120 m, a church of 75 m and a tree of 32 m, and `grid-growth-crystal`, frost from a seed inside a round
     ground that is not drawn.
   - Lightning strike is pictured by `fields/field-lightning.wgsl` through `runtime/field-air.ts`: dusk under
-    the storm, seen from 8 m over a field path, 900 m before the upright plane in which the bolt, mast, church
-    and tree stand; what is nearer or farther is drawn larger or smaller. The bolt, the glow around it and the
-    strength of a flash are the solver's (the plane behind its lines), and a flash lights clouds, land and
-    what stands there from where the bolt came down. Once it has landed, what grew last is drawn thinner and
-    dimmer. The shape of the cloud, rain, hills, fields and houses are only drawn: a bolt passes the houses
-    by, and the grid's columns of 1.7 m make the spire's tip a little thicker for it than it looks. Light, Age
-    and Potential show the bare field.
-  - Test: `source/test/browser/grid-growth.test.ts`.
+    the storm, seen from 8 m over a field path, 900 m before the upright plane in which mast, church and tree
+    stand; what is nearer or farther is drawn larger or smaller. The bolt's pieces are drawn where they grew,
+    up to 250 m before and behind that plane: near ones thicker and brighter, far ones behind rain, cloud and
+    what stands there. In the stroke a branch is as bright as its current and as wide as the root of it; the
+    current is taken as its share of all that hangs on the bolt, as if every metre held the same charge.
+    Before that all glow about alike. Rain, land and houses are lit from where the bolt is, the cloud from its
+    lowest point, which every bolt leaves within some 15 m; and houses and trees of the village throw shadows
+    away from it; those of the church and the mast lie along the sight's edge and are left out. Only drawn are
+    the finer bends within a cell, the shape of the cloud, rain, hills, fields and houses: a bolt passes the
+    houses by, and cells of 7 m make the mast and the spire thicker for it than they look. Light and Age show
+    the bolt from the front, Potential the upright plane of mast and church, before the bolt and, once it has
+    landed, with it.
+  - Tests: `source/test/space-bolt.test.ts` and `source/test/browser/grid-growth.test.ts`.
 - <a id="gas-dynamics"></a>**Gas dynamics (fx-0maku, ruling fx-k7fy1).** The row `gas-dynamics`
   (`runtime/grid-solvers/gas-dynamics.ts`, `fields/grid-gas-dynamics.wgsl`; not the particle `gas` row): the
   Euler equations of an ideal gas, γ = 1.4, in world units and scene seconds.
@@ -1151,21 +1164,59 @@ value. There is no registry, plugin or general framework.
     Faster than sound 680. Twice the size costs eight times as much. At 672 the blast and the bubbles can fall
     below 50 frames a second at 5120 pixels wide in low power mode; a finer boom looks the same but for
     thinner lines.
-  - Scene `grid-gas-blast-wave` (Blast wave): open country by day with a stone wall and a farmhouse (a world
-    unit is 55 m). The button Set it off sets off the first charge, or the Hand, which sets one off where it
-    clicks and drags the wall and the house. `fields/field-blast.wgsl` draws the air as the eye would see it:
-    the density's slope bends and shades the landscape behind, dense air is misty and hot gas glows by its
-    temperature, from white through red to smoke. The front and its echo from the ground join into a Mach
-    stem, which is named beside its middle while it stands clear and in sight (`runtime/mach-stem.ts`). The
-    strongest pressure at the house stands in the corner and a click charts how it went
-    (`runtime/push-gauge.ts`). The Schlieren and Mach buttons draw those outputs. Pressure is a picture of its
-    own (`air_push` in `fields/field-air.wgsl`), as in every scene that this file draws: orange pushes, blue
-    pulls and air at rest is dark, on one scale for the charge and for weak fronts far away. Each charge is
-    heard at the microphone, which starts at the house, when its front gets there (`runtime/blast-charges.ts`,
-    which foretells the time from a fit to the running scene, since a sound takes a second to work out; its
-    front alone comes in a quarter of that). `model/blast-sound.ts` makes it and `model/surroundings.ts` what
-    trees and hills throw back. At the house the wall delays it but does not dull it
-    ([microphone](#microphone)).
+  - Scene `grid-gas-blast-wave` (Blast wave): farmland on an evening after rain, with a concrete wall and a
+    farmhouse (a world unit is 55 m, a scene second 45 ms). The first charge hangs as a drum on a mast. Set it
+    off starts afresh and sets off that one; a click with the Hand sets off another where it is, and the drum
+    stays until it goes off itself or a click hits it. The Hand also drags the wall and the house.
+    - `fields/blast-place.wgsl` draws the place once for a view, in one-point perspective from 86 m before the
+      upright plane in which the air is computed: what stands in the plane is where the solver has it, and the
+      wall (26 m) and the house (12 m) run back from it, which the gas does not know. While the view moves,
+      the kept picture is laid under it as in the storm valley; where that leaves too much bare, or a thing is
+      dragged, it is drawn with half the pixels each way (a quarter on a very fine screen) and in full 0.15 s
+      after it rests. Paused, every frame is drawn in full. The drum and what is broken are drawn anew in
+      their part of the picture alone.
+    - The air is drawn as the eye would see it: the density's slope bends and shades the land behind, damp air
+      turns to mist and hot gas glows by its temperature, from white through red to soot. The front and its
+      echo from the ground join into a Mach stem, which is named beside its middle while it stands clear and
+      in sight (`runtime/mach-stem.ts`). Only drawn: the light of the fire on the land, as of one glowing ball
+      as large and bright as the hot gas, the dust, which rises where the pressure at the ground does, the
+      fire's folds finer than a cell, and how much of the mist lies before the wall and the house (15 %).
+    - The windows (`model/blast-house.ts`): each of the 22 is a pane of 4 mm float glass held along its edges,
+      0.43 by 0.80 m, that swings (14 ms) under the pressure that the solver has before it
+      (`runtime/blast-house-air.ts`, every frame) and breaks once it bends as far as under the steady push it
+      bears. So a short push must be stronger than a long one, and suction breaks panes too. It bears what
+      Roark's plate formula gives for a stress of 55 to 105 MPa, spread around the 80 MPa of Cormie, Mays and
+      Smith (Blast Effects on Buildings, 2009) for so short a load: 8 to 16 kPa. The solver has no air before
+      the front, so its load is an estimate: half of what the wall facing the wave feels, and towards the
+      other wall what that feels.
+    - Tiles lift where the air over the roof pulls harder than 3 to 5 kPa, the range that Mercx et al. (see
+      City from above) name for the first tiles to go. The suction and the wind there set how fast.
+    - The gas feels none of this: it takes the house as whole and shut. The pieces are only drawn: they start
+      with the computed speed, then fall freely, without wind and 8 times faster than the air's slow motion.
+    - What breaks behind the wall at x 0.9 (on the slider the charge's radius; it starts at 0.055):
+
+      | Radius | Windows, wall | Windows, no wall | Tiles, wall | Tiles, no wall |
+      | ------ | ------------- | ---------------- | ----------- | -------------- |
+      | 0.0125 | 3 of 22       | 12               | 16 %        | 51 %           |
+      | 0.018  | 8             | 13               | 47 %        | 68 %           |
+      | 0.025  | 9             | 17               | 56 %        | 75 %           |
+      | 0.055  | 22            | 22               | 100 %       | 100 %          |
+
+      At 0.0125 the wall saves most at 0.9: at 0.7, 0.8 and 0.97 eight windows break. A wave that spreads in
+      two dimensions weakens more slowly than a real one: farther than five charge radii off it is 3 to 4
+      times as strong, so more breaks here than around such a charge.
+
+    - The broken windows and the strongest pressure at the house stand in the corner; a click charts how that
+      went and tells what broke on each side (`runtime/push-gauge.ts`). A Restart makes the house whole.
+    - The Schlieren and Mach buttons draw those outputs. Pressure is a picture of its own (`air_push` in
+      `fields/field-air.wgsl`), as in every scene that this file draws: orange pushes, blue pulls and air at
+      rest is dark, on one scale for the charge and for weak fronts far away.
+    - Each charge is heard at the microphone, which starts at the house, when its front gets there
+      (`runtime/blast-charges.ts`, which foretells the time from a fit to the running scene, since a sound
+      takes a second to work out; its front alone comes in a quarter of that). `model/blast-sound.ts` makes it
+      and `model/surroundings.ts` what trees and hills throw back. At the house the wall delays it but does
+      not dull it ([microphone](#microphone)). Breaking glass and falling tiles make no sound.
+    - Tests: `blast-house.test.ts`, one of the model and one in the browser with and without the wall.
   - Scene `grid-gas-district` (City from above, `model/district-scene.ts`): an invented district of twelve
     houses with a narrow street, a square and a town hall. Nothing goes off by itself: Set it off or a click
     does it, and a click first sets off only its own charge. The button starts the town over; the damage of
@@ -1560,9 +1611,11 @@ value. There is no registry, plugin or general framework.
     time, so a replay burns alike and the next charge does not. The heat swells for about a tenth of a second,
     rises, rolls, cools and ends as dust; it does not push the pieces. Within reach of a burning charge the
     air stops at whatever fills over 0.6 of a 0.5 m cell. Glass does not count, for it gives way at once, nor
-    do the posts of a frame, since fire goes round them. The last three charges burn at once. Their light is
-    dimmed by the wall on its way, from a wandering place in the fire, and averaged over some steps for soft
-    shadows.
+    do the posts of a frame, since fire goes round them. Up to eight charges burn at once; a ninth takes the
+    place of the one that has burnt the largest share of its time. A pane feels the front of each while it is
+    on its way. There is one set of gas pieces for a charge in the ground, so a second one takes them over.
+    Their light is dimmed by the wall on its way, from a wandering place in the fire, and averaged over some
+    steps for soft shadows.
   - Light goes through the dust along straight rays, three from the sky and one from the low sun on the left.
     It shades the dust, the pieces and the street behind it. Buildings throw no shadow in it. The round
     billows in the shading are noise, not flow.
@@ -1635,8 +1688,8 @@ value. There is no registry, plugin or general framework.
     but each other, push what they hit and leak out through cracks. A pressure pulse as in the air left two
     craters with a mound between them. Its fire is drawn on that gas and does not reach the air's; the pulse
     of a charge in the air moves only the soil's top metre.
-  - A charge's size goes up to 16, those of the ball, the stone and the shaking to 4: a heavier ball fills the
-    street, and a size of 4 shakes harder than any real earthquake.
+  - A charge's size goes up to 16, over the whole city to 64, those of the ball, the stone and the shaking to
+    4: a heavier ball fills the street, and a size of 4 shakes harder than any real earthquake.
   - It is heard from 115 m in front (`runtime/city-sounds.ts`). A charge is a blast (`model/blast-sound.ts`),
     muffled in a house and only a deep thump in the ground. For the rest the solver keeps two running totals
     by quarter of the street (20 m, or 63 m of the whole city) and kind of piece: joints broken, and energy
@@ -1668,6 +1721,14 @@ value. There is no registry, plugin or general framework.
     `source/test/browser/main-city-sound.test.ts` (dragged while it is heard, a pane that breaks, houses of
     other streets), `source/test/microphone-scenes.test.ts` (where it starts and how far it goes) and
     `source/test/browser/scene-sound.test.ts` (no click).
+  - Big city is an evening after rain (`fields/city-evening.wgsl`), seen from one place 230 m before the
+    street and 22 m up. Set it off fires the drum that stands at the foot of the tallest tower. All is
+    computed in one upright plane; the buildings run back from it by what `EVE_DEEP` says, broken pieces by
+    1.2 m. What stands there now is drawn once a frame into a plan of 8 texels a metre, through which the
+    sides, their shadows and the light on the street behind are found. What stands still, sky, rows of houses,
+    street, cars, lamps and park, is drawn once for a view and kept while it moves, as in Blast wave
+    (`createStill` in `runtime/air-pictures.ts`). Only drawn: all depth, that still picture, and the shade of
+    a row of houses behind the eye. Fire and dust are flat. The other views stay as in the other streets.
   - Scenes (`model/city-scenes.ts`): `city-collapse`, `city-big`, `city-ground`, `city-quake`. Tests:
     `source/test/city-street.test.ts` (every street's buildings stand apart, with room for the ball),
     `source/test/rubble-sound.test.ts` (a whole city is hardly louder than a street) and
@@ -1880,6 +1941,9 @@ value. There is no registry, plugin or general framework.
     and single late pieces are still heard), and that the single house is heard three times as wide as it is.
     Test: `source/test/building-sound.test.ts`. A ball has no bang, only what it breaks and what lands. What
     hits a car or a neighbour is not told apart.
+  - Charges clicked in quick succession go off one after the other, 0.15 s of the house's time apart. The last
+    three push at once, so that a front on its way reaches its end. The last 16 are drawn, each with its
+    flash, fire and soot; then the oldest gives way.
   - Once all is slower than 3 cm/s and 20 s have passed, nothing is worked out until the next charge.
   - It starts in real time: at a pace of 0.6 things fall as if gravity were 0.36 of ours (the pace squared),
     and with the slow motion of a busy chip on top it looked like the moon, where it is 0.17.
@@ -2217,35 +2281,79 @@ value. There is no registry, plugin or general framework.
   - Goals on the card: frost by hand, the most power by brake and stroke, and running on ice, which it does
     only with a short stroke. Nothing counts them.
   - Scene (`model/stirling-scene.ts`): `stirling-engine`. Tests: `source/test/stirling.test.ts`.
+- <a id="fusion-reactor"></a>**Fusion reactor.** The row `tokamak` (`runtime/tokamak-grid.ts`, run in
+  `runtime/tokamak-worker.ts`, picture in `runtime/field-tokamak.ts` and `fields/field-tokamak.wgsl`) is an
+  invented tokamak of ITER's size, cut in half: a ring of hot gas that magnets keep off the wall, in real
+  time. It is a simulation, not a formula: `model/tokamak.ts` works out forces, currents and heat anew 60
+  times a second. The user starts it, drags the ring and sets heating and current.
+  - Worked out: the field of ring, coils and wall together (Grad-Shafranov equation on 65 × 129 nodes with a
+    free edge); from it the ring's shape, its last closed surface and where it touches. The ring has no mass:
+    in each step it moves just so far that the currents which this wakes in the wall balance the forces on it.
+    So a tall ring drifts by itself, the faster the taller it is. Heat goes through 32 shells of the ring, out
+    to the wall along the field, and off as light; the tiles take it up in six layers and pass it to water.
+  - Set, not found: how fast heat leaks through the ring (0.1, less with more current) and that it leaks 60
+    times faster once the safety factor falls below 2, where real rings kink; the gas's density; how much
+    metal the wall gives off; and 50 mm of copper behind the tiles, with gaps at the two coils that steer.
+    With the steel vessel alone the ring would be lost in about a tenth of a second, too fast for a hand. The
+    coils' currents for 9, 10.5 and 12 MA are fitted beforehand. Start skips the minute in which a real
+    current rises. Tiles get no hotter than 3422 °C, where tungsten melts; the melting is left out.
+  - The hand is a spring of 0.25 MA for each metre that the pointer is ahead of the ring, up to 0.6 MA in the
+    pair of coils in the vessel. "Machine steers" does the same from place and speed, while no hand holds it.
+  - Checks (`source/test/tokamak.test.ts`): an exact solution of the equation, the field that Shafranov's
+    formula asks for (about 1 %), a shell whose drift is known (within 12 %), and the wires' own flux. The
+    heat is held 0.5 to 1 times as long as the ITER scaling says, by the leak that was set, so this is no
+    proof. After the first touch the ring shrinks in jumps: how it ends is rough.
+  - Drawn only: colours and brightness of the gas and of the white flash where it lies on the wall (its place
+    and strength are worked out), its streaks (they do follow the field), the sparks (as many as the heat into
+    the wall asks for, where the ring touches), how the ring's light falls off on the cut faces, coils and
+    floor, the last half second of its glow, and hall and D-shaped coils. The tiles glow by their worked-out
+    warmth, so only a hard blow makes them red. The wall that is drawn is the one that is worked with.
+  - The machine is drawn once for a view and kept, coarser while the view moves; a frame draws the ring and
+    its light. The nodes publish million °C. There is no sound.
+  - Scene (`model/tokamak-scene.ts`): `fusion-reactor`. The panel keeps the longest time by hand, one for all
+    currents.
 - <a id="fridge-cycle"></a>**How a heat pump works.** The row `heat-pump` (`runtime/heat-pump-grid.ts`,
   picture in `runtime/field-heat-pump.ts` and `fields/field-heat-pump.wgsl`) runs a heat pump cut open:
   propane boils in the outside air's heat, a compressor squeezes it, it turns liquid as it heats water or a
   room's air, and a valve lets it back. Switched to cooling, a four-way valve turns that round: the water or
   the room's air boils it, and the outside air turns it liquid.
-  - It is one model with its sides given: which coil is the warm one follows from the four-way valve's slider
-    (`slider`, 0 to 1), and all else follows from that. The coils keep their places in the picture, the
-    house's above and the outside air's below, and the names go by place or by what happens there: `upper` and
-    `lower`, `condenser` and `evaporator`. The slider is pushed by the pressures, as a real one: it starts
-    only while they are more than 1 bar apart, so in a machine that has stood for a minute or so the switch
-    waits for the compressor, and the sentence says so. Just after it was switched off, what its coils still
-    hold is enough to push it. Once it moves it goes to its end. It takes 0.7 s, a real one a tenth of that,
-    so that one sees it. The coils swap roles in its middle; that a real valve joins all its pipes for that
-    moment is left out. Liquid left in the coil that was warm boils off or comes along with the gas, into the
-    separator. The pressures meet after about 2 s and have built up the other way after 12 to 24 s; mass is
-    kept, and the energy adds up within 2% (`source/test/heat-pump.test.ts`).
+  - It is one model with its sides given: the four-way valve's slider (`slider`, 0 to 1) says how far each
+    coil's pipe is open to the squeezed gas and to the compressor's inlet, and all else follows from that. The
+    warm coil is the one with the higher pressure at that moment. The coils keep their places in the picture,
+    the house's above and the outside air's below, and the names go by place or by what happens there: `upper`
+    and `lower`, `condenser` and `evaporator`.
+  - **The switch-over is computed.** The slider is pushed by the pressures, as a real one: it starts only
+    while they are more than 1 bar apart, so in a machine that has stood for a minute or so the switch waits
+    for the compressor, and the sentence says so. Once it moves it goes to its end. On its way its cup's rim
+    stands over ports that are open on both sides, so squeezed gas rushes right to the inlet and into the cold
+    coil. The valve's chamber, the separator and the two coils are four pressures that are solved together at
+    each step's end (`turn` in `model/heat-pump.ts`); gas streams by the root of the fall in pressure, at most
+    at the speed of sound. So the compressor runs light at once, the coils' pressures meet after about 5 s and
+    build up the other way within 20 s, the liquid's valve lets propane run back, and liquid left in the coil
+    that was warm boils off or comes along into the separator. Each opening between two cells has one flow of
+    mass and one of heat, so mass is kept, and the energy adds up within 2% (`source/test/heat-pump.test.ts`).
+    No pressure, flow, heat or power jumps, with any compressor, also with a second click while it slides
+    (`source/test/four-way-valve.test.ts`).
+    - Set, not computed: the bore of 10 mm, the 1 bar, and the slider's time of about 1 to 1.5 s, slower as
+      the pressures meet. A real one takes a tenth of a second; slower, it is seen.
+    - The valve's bore costs a little pressure all the time: the usual winter day gets 4.45 kW of heat for
+      each kW, not 4.5.
+    - Names, arrows, colours and sentences go by what each part does at that moment. Meanwhile the picture
+      shows no COP, as the machine stores heat or gives it back.
   - Between the four-way valve and the compressor stands a **liquid separator** (`separator` in
     `model/heat-pump.ts`), as gas can be squeezed and liquid cannot. It holds 0.75 l (chosen: more than twice
-    what comes after a switch) and is solved with the cold coil at one pressure, so mass and heat stay whole.
-    Liquid stays at its bottom and the compressor draws gas from its top through a bent pipe. A small hole low
-    in that takes back at most 7% liquid by mass, with the oil: after a switch it is empty in one to two
-    minutes, after a long rest or with too much propane in three to five. A real hole is to that end; its size
-    is chosen, and oil is not modelled. With the right filling the compressor gets no more than that after a
-    switch, a start after hours of standing or with the valve fully open (without the separator it was up to
-    half). With too much propane it fills to the pipe's end at 0.8 of its height after a switch, and up to two
-    thirds of what the compressor draws is liquid. Above 10% the rolling piston, the piston and the turbo
-    wheel stop, as liquid cannot be squeezed; a heater of 1.5 kW boils the separator down to 0.6 of its height
-    and they start again (`lock` in `model/heat-pump.ts`, all three chosen). With 0.7 kg that happens about
-    every 23 s. The scroll, whose spirals can give way, runs on. While nothing is drawn it takes no part.
+    what comes after a switch) and has a pressure of its own, so mass and heat stay whole. Liquid stays at its
+    bottom and the compressor draws gas from its top through a bent pipe. A small hole low in that takes back
+    at most 7% liquid by mass, with the oil: after a switch it is empty in about 45 s, with 0.5 kg of propane
+    in two minutes, and after an hour's rest in four. A real hole is to that end; its size is chosen, and oil
+    is not modelled. With the right filling the compressor gets no more than that after a switch, a start
+    after hours of standing or with the valve fully open (without the separator it was up to half). With too
+    much propane it fills to the pipe's end at 0.8 of its height after a switch, and up to nine tenths of what
+    the compressor draws is liquid. Above 10% the rolling piston, the piston and the turbo wheel stop, as
+    liquid cannot be squeezed; a heater of 1.5 kW boils the separator down to 0.6 of its height and they start
+    again (`lock` in `model/heat-pump.ts`, all three chosen). With 0.7 kg that happens about every 40 s after
+    a switch to cooling. The scroll, whose spirals can give way, runs on. While nothing is drawn it takes no
+    part.
   - Liquid that comes with the gas is seen as drops in the pipes, faster than the gas. In the picture the
     level rises only while drops fall in, about a second behind the model's, and what spills over is said and
     shown once it stands at the pipe's end there. The small rest that comes through the hole is not drawn in
@@ -2271,14 +2379,20 @@ value. There is no registry, plugin or general framework.
   - Grid settings: `simple` (below), `speed` (turns a second; the turbo wheel makes 105 times as many),
     `compressor`, `valve` with `auto` (1: it keeps the gas `superheat` kelvin above its boiling point),
     `filling` (kg of propane, 0.10 to 0.70; a change goes through a bottle at the upper coil's pipe, about
-    0.03 kg a second), `cools` (1: asked to cool), `outside` (the outside air in °C), `indoors` (0 and 1 water
-    for a floor or for radiators, which are fan coils when it cools and differ only in what the card sets; 2
-    air; 3 a buffer tank, below, with a `coil` or without), `waterIn` and `waterOut`, `flow` (litres a minute,
-    3 to 40) with `pump` (1: the pump finds the flow for the wanted outlet), and `room` (the room's air).
-    Heating and Cooling set the weather and the water with them: 7 °C outside and 30 to 35 °C, or 32 °C and 23
-    to 18 °C for a cooled floor; a fan coil gets 12 to 7 °C. A hand on the valve or the pump in the picture
-    sets `auto` or `pump` to 0 in the same edit; asking for an outlet gives the pump back to itself. Water out
-    stays at least 1 K above Water in, or below it when it cools (`field-edits.ts`).
+    0.03 kg a second), `cools` (how the four-way valve is asked to stand; 1: to cool), `season` (1: summer),
+    `outside` (the outside air in °C), `indoors` (0 and 1 water for a floor or for radiators, which are fan
+    coils when it cools and differ only in what the card sets; 2 air; 3 a buffer tank, below, with a `coil` or
+    without), `waterIn` and `waterOut`, `flow` (litres a minute, 3 to 40) with `pump` (1: the pump finds the
+    flow for the wanted outlet), and `room` (the room's air). Heating and Cooling set the season and turn the
+    valve with it: 7 °C outside and water of 30 to 35 °C, or 32 °C and 23 to 18 °C for a cooled floor; a fan
+    coil gets 12 to 7 °C. The outside air, the water that comes in and the room's air glide there within 17 s
+    (`inSeason` in `model/heat-pump-scene.ts`; set), as a day does not change with a valve. A click on the
+    four-way valve sets `cools` alone. The card then marks neither Heating nor Cooling and says which way the
+    machine runs in which season: turned to cool at 7 °C it takes heat out of the house's water and heat runs
+    downhill, with little work. Real machines thaw their outer coil that way; frost is left out here. A hand
+    on the valve or the pump in the picture sets `auto` or `pump` to 0 in the same edit; asking for an outlet
+    gives the pump back to itself. Water out stays at least 1 K above Water in, or below it when it cools
+    (`field-edits.ts`).
   - It opens settled, as after minutes of running with its settings, and so does Replay. While it changes, the
     heat that goes out is not what comes in: the metal and the propane keep some or give it back (`stored` in
     `model/heat-pump.ts`), which the picture says instead of a COP. The nodes publish the temperature in °C of
@@ -2299,6 +2413,10 @@ value. There is no registry, plugin or general framework.
     warm coil's liquid is a shallow layer whose level the model gives; drops and surges from the valve make
     waves on it that nothing else feels. `model/compressor-rooms.ts` gives what moves in the compressor; the
     shader draws the metal from it and the gas runs into it.
+  - As the coils change roles the pool fades out within half a second, is laid in the other coil by the
+    model's liquid, and fades in; between, the liquid's level is drawn. The gas particles in the valve leave
+    by one port at a time, which changes as the cup passes the middle; the arrows and the parcels in the pipes
+    show the flow through both.
   - The cold coil's liquid, in whichever coil that is, is a pool that boils (`fields/coil-pool.wgsl`, run by
     `runtime/coil-pool.ts`): some 50 000 particles in a straight channel of 1020 by 86 cells, moved as in
     `splash` (affine PIC/FLIP and the multigrid pressure solve) in slices of 1/120 s. A bubble is a disc in
@@ -2430,9 +2548,9 @@ value. There is no registry, plugin or general framework.
     its own into a double pipe, boils there at a middle pressure against the main liquid and joins the gas
     half way through the turn. At −15 °C outside and water of 30 to 35 °C the scroll gives 3.9 kW instead of
     3.2, at a COP of 3.1 instead of 2.8; at 7 °C the heat gains 7 to 12% and the COP 3%.
-    - The card has no switch for it with a piston or a turbo wheel, nor while it cools (`offersInjection`):
-      the double pipe lies behind the valve then. In a trial of the model it brought a cooling scroll 9% more
-      cold for the same COP.
+    - With a piston or a turbo wheel, and while it cools, its switch stays on the card but waits and says why
+      (`injectionWaits`): while it cools, the double pipe lies behind the valve. In a trial of the model it
+      brought a cooling scroll 9% more cold for the same COP.
     - What it brings is told against the same machine without it, which runs along from the moment it is
       switched on (`without` in `runtime/heat-pump-grid.ts`). The heat shows it within seconds. The COP dips
       at first and settles after about half a minute.
@@ -2447,17 +2565,17 @@ value. There is no registry, plugin or general framework.
     outside air and the water that leaves.
   - Scene (`model/heat-pump-scene.ts`): `fridge-cycle`. Tests: `source/test/heat-pump.test.ts` (the model),
     `source/test/gas-injection.test.ts`, `source/test/compressors.test.ts` (the four kinds),
-    `source/test/heat-pump-flow.test.ts` (the parcels against it), `source/test/browser/coil-pool.test.ts`
-    (the pool against it, also switched off and started flooded), `source/test/browser/heat-tank.test.ts` (the
-    tank's water beside the machine: heat, layers, tap, and the coil) and
-    `source/test/heat-pump-scene.test.ts` (the balance, the tank with a stirred stand-in for its water, the
-    pump's search and its limits, the curves, each mistake and its label, the card's settings and Undo, the
-    switch to cooling, injection's gain, the simple machine's balance, the drop's way round).
+    `source/test/four-way-valve.test.ts` (the switch-over without jumps), `source/test/heat-pump-flow.test.ts`
+    (the parcels against it), `source/test/browser/coil-pool.test.ts` (the pool against it, also switched off
+    and started flooded), `source/test/browser/heat-tank.test.ts` (the tank's water beside the machine: heat,
+    layers, tap, and the coil) and `source/test/heat-pump-scene.test.ts` (the balance, the tank with a stirred
+    stand-in for its water, the pump's search and its limits, the curves, each mistake and its label, the
+    card's settings and Undo, the switch to cooling, injection's gain, the simple machine's balance, the
+    drop's way round).
 - <a id="steam-train"></a>**Steam locomotive.** The row `steam` (`runtime/steam-grid.ts`, solver in
-  `fields/steam-gas.wgsl`; picture in `runtime/field-steam.ts` and `fields/field-steam.wgsl`, instruments in
-  `app/steam-instrument.tsx`, both placed by `model/steam-view.ts`) runs a tank engine with three carriages
-  over a hill, in real time. The same runs on the processor in `model/locomotive.ts`, which the tests compare
-  with.
+  `fields/steam-gas.wgsl`; picture in `runtime/field-steam.ts`, instruments in `app/steam-instrument.tsx`,
+  both placed by `model/steam-view.ts`) runs a tank engine with three carriages over a hill, in real time. The
+  same runs on the processor in `model/locomotive.ts`, which the tests compare with.
   - Engine: sizes of the Hungarian class 375.5 (cylinders 41 by 60 cm, driving wheels 1.18 m, 52.8 t with 30.8
     on the driven wheels), the connecting rod to the rear driven axle. The real two-cylinder 375.5 had a
     superheater and piston valves; this one has neither, but slide valves and saturated steam.
@@ -2480,30 +2598,40 @@ value. There is no registry, plugin or general framework.
   - What is off: sound in this steam runs at 60 m/s, eight times too slow. The engine therefore pulls a
     seventh to a fifth less at 13 km/h than with sound two to three times faster, on about the same steam for
     its work (worked out with a shorter connecting rod).
-  - Time: 55 µs a step, each one pass. Most groups of it take some columns of a cylinder; one more turns the
-    crank with the push of the step before, and every eighth time does what changes slowly. The cost has not
-    been measured.
+  - Time: 73 µs a step, each one pass. Most groups of it take some columns of a cylinder; one more turns the
+    crank with the push of the step before, and every sixth time does what changes slowly. With 55 µs, work
+    and steam came out the same to about 1% on the processor, from standstill to 34 radians a second; at that
+    speed 80 µs still ran and 88 µs did not.
   - Published: one block, `steamNames` in `model/steam-scene.ts`, with the indicator diagram behind it, for
     picture and gauges.
-  - Picture: the engine in true proportions, cut open. What stands still is drawn once into a texture in the
-    engine's own frame, with holes where the insides show, and again only for another size or view (in Heat
-    also as water or fire change by some degrees). Insides, handles and all that rolls are drawn each time, in
-    boxes of their own; the steam in the air at a fraction of the size.
-  - Place (`fields/field-steam-land.wgsl`): a valley early in the morning, the low sun beyond the hills ahead,
-    which lights the edges and rims that look towards it. Sky, hills, wooded slopes with a village, and hedges
-    are drawn once into four rings and slide by their distance; the fields, the telegraph line and the bank
-    with its ditch are drawn each time. All of it is only drawn, but it goes by as the train does, and sinks
-    as it climbs.
+  - Picture: solid bodies, built once by `model/loco-parts.ts` with the shapes of `model/solid-shapes.ts`; the
+    near half is sawn away. `fields/loco-place.wgsl` puts each moving group in its place once a picture from
+    the solver's numbers, `fields/loco-look.wgsl` says what each part is made of. Steam, water, fire and smoke
+    lie on the planes of the saw (`fields/loco-fluids.wgsl`) and thin or thicken with the metal behind them.
+  - For any scene of solid bodies: `model/solid-shapes.ts`, `model/solid-camera.ts` (an eye that looks level
+    and can go round), `runtime/solid-scene.ts` (shadows, picture, shade in corners, even edges; several
+    pictures of one scene) and `fields/solid-light.wgsl` (light and materials), with the photographs of
+    `model/surfaces.ts`.
+  - Place (`fields/loco-land.wgsl`): a valley early in the morning, the sun low ahead of the train and on the
+    eye's side. Trees, tufts of grass, three slopes in the distance and the sky are painted once at the start
+    (`model/loco-growth.ts`, `fields/loco-bake.wgsl`, `runtime/loco-land.ts`); a picture only stands them up
+    at their distance, so each passes at its own speed. All of it is only drawn, but it goes by as the train
+    does, and sinks as it climbs. Until it sets off the bodies' picture is kept, so grass and trees stand
+    still and only steam, water and fire move.
   - Computed in it: pressures in both views, cell by cell in the near cylinder; piston, valve, crosshead, rod
     and wheels; water level; fire and coal; the gas along the tubes (the boiler's own exchange, over their
-    length); metal of the cylinder; puffs out of the chimney, each let go where the engine was. Only drawn:
-    the shapes of flames, bubbles, smoke and jets, coal, sand, landscape, and the link between lever and
-    valve, which follows both ends but not its true curve. The bunker's water does not go down, and the walls
-    around fire and smoke take a share of the gas's temperature.
-  - Instruments, on panels over the bank (the diagram once the wheels turn): forces along the rail to one
-    scale with the most the rail bears; the indicator diagram as it is drawn, in its place the grip curve
-    while the wheels slip; in a window from about 2000 pixels on the near cylinder enlarged. Pull is a mean
-    over 2 s, while slipping that of the moment. Views: Pressure and Heat.
+    length); metal of the cylinder and of the piston; puffs out of the chimney, each let go where the engine
+    was. Only drawn: the shapes of flames, bubbles, smoke and jets, coal, sand, landscape, how deep steam and
+    water look, and the link between lever and valve, which follows both ends but not its true curve. The
+    bunker's water does not go down, and the walls around fire and smoke take a share of the gas's
+    temperature. In Heat the boiler's plates have the water's temperature, and what is grey has none worked
+    out.
+  - Instruments: speed, pull and the scale of the colors. One click more shows the indicator diagram as it is
+    drawn (in its place the grip curve while the wheels slip; in Heat the gas from fire to chimney), boiler,
+    hill and power, and in a window from about 2000 pixels on the near cylinder enlarged, a second picture of
+    the same bodies. Another click shows the forces along the rail to one scale with the most the rail bears.
+    Pull is a mean over 2 s, while slipping that of the moment. Views: Pressure and Heat. Tilt goes round the
+    engine. A Probe reads the cell of the near cylinder that is shown under it.
   - Controls: Auto, You drive (steam, lever, brake; so it opens) or All by hand; All controls lays out each
     one with Auto and Hand. The handles on the engine can be clicked too: a click takes that control over.
   - Sound: the hiss of the chimney by what leaves it, and the whistle, three tones as strong as the boiler's
@@ -2511,7 +2639,8 @@ value. There is no registry, plugin or general framework.
   - Whistle: it takes steam from the boiler while its cord is held, by Napier's rule for a slit of 1.5 cm²
     (set), a quarter of a kilogram a second at 12 bar. The crew calls once before it sets off.
   - Tests: `source/test/steam-engine.test.ts`, `source/test/locomotive.test.ts`,
-    `source/test/steam-view.test.ts`, `source/test/browser/steam-grid.test.ts`.
+    `source/test/steam-view.test.ts`, `source/test/solid-shapes.test.ts`,
+    `source/test/browser/steam-grid.test.ts`.
 - <a id="save-the-tower"></a>**Save the tower.** The row `towers` (`runtime/towers-grid.ts`, picture in
   `runtime/field-towers.ts` and `fields/field-towers.wgsl`) shakes three equal towers: a plain one, one on
   soft bearings, one with a heavy weight hung at its top. Nothing moves until Shake, Blow or a hand starts it,
@@ -3544,8 +3673,9 @@ value. There is no registry, plugin or general framework.
   it is clicked. Machines, water and surfaces run on the processor (`model/two-machines.ts`), the air on the
   chip (`runtime/room-air.ts`, `fields/room-air.wgsl`). `model/room-air.ts` is the same air in plain numbers,
   which the tests compare with.
-  - Machines: both are the circuit of How a heat pump works, made 0.6 times as large (set). Electricity and
-    heat are what it gives; no scale is put on them.
+  - Machines: both are the circuit of How a heat pump works, made 0.6 times as large (set). A change of season
+    starts this room again, settled, so no switch-over of a four-way valve is seen here. Electricity and heat
+    are what it gives; no scale is put on them.
   - Air: 146 by 77 cells of 4 cm, 20 slices a second. It rises by its warmth, and heat goes through the cells'
     sides, so none is lost. The wall unit draws in 500 m³/h and blows it out at 4 m/s, 60° down when it warms
     and 10° when it cools (set). The section is flat: swirls live longer than in a real room.

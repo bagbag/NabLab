@@ -7,14 +7,15 @@ struct View {
   drop: vec2f, at_valve: vec2f, // °C in the upper and the lower coil's pipe at the valve
   circled: f32, by_pressure: f32, bars: vec2f, // the angle that a scroll has come to; 1 where propane is coloured by pressure; ln of bar on both sides
   fill: vec4f, // how much of the pipes is liquid: the upper coil's to the compressor and to the valve, the lower one's to the valve and to the compressor
-  kilowatts: vec4f, // of heat: from the cold side, of the compressor, to the warm side; and the electricity
+  kilowatts: vec4f, // of heat: from the air into the lower coil, of the compressor, from the upper coil into the house, each below 0 the other way; and the electricity
   run: vec4f, // units that the water, the air and the heat have come, and turns of the water pump
   water: f32, fans: f32, outdoor: f32, indoor: f32, // 1 where there is water indoors; turns of the fans; °C of what comes in on both sides
-  metal: vec4f, // °C of the compressor's; 1 where the upper coil is the warm one; the middle of the four-way valve's cup; 1 where there is neither that valve nor a separator: both pipes run straight
+  metal: vec4f, // °C of the compressor's; 1 where the upper coil has the higher pressure; the middle of the four-way valve's cup; 1 where there is neither that valve nor a separator: both pipes run straight
   separator: vec4f, // how high liquid stands in it, 0 to 1, how much of the pipe out of it is liquid, and how much its surface shakes
   tank: vec4f, // 1 where there is a tank, 1 while its tap is open, units that the tap's water has come, and 1 with a coil in it
   branch: vec4f, // of gas injection: 1 where there is its branch, ln of bar in it, °C at which it boils and of its gas
   joins: vec4f, // how far its valve is open, °C of the main liquid behind the double pipe, how far up in there all has boiled, how far the port's flap is open
+  turning: vec4f, // 1 where the pool lies in the lower coil, how well it is seen, 0 to 1, and how far the propane in the upper and in the lower coil is squeezed
   cells: array<vec4f, CELLS>, // °C, vapour, kW from the air, °C of the metal; the upper coil first
   passed: array<vec4f, CELLS>, // °C of the water or air that has passed each cell, and the kW of all cells on its left
   piped: array<vec4f, PIPED>, // °C along each coil's pipe to the four-way valve, from the coil on, the upper one's first
@@ -59,9 +60,12 @@ fn placed(at: vec2f) -> vec4f {
   let pixel = view.origin + at.x * view.across + at.y * view.down;
   return vec4f(pixel / view.raster * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0);
 }
-/** Whether the upper coil is the warm one, and 1 on the side of a coil that has the squeezed gas. */
-fn heats() -> bool { return view.metal.y > 0.5; }
-fn hot_side(upper: bool) -> f32 { return f32(upper == heats()); }
+/** How far the propane on the side of a coil is squeezed: 0 at the low pressure, 1 at the high one. */
+fn hot_side(upper: bool) -> f32 { return select(view.turning.w, view.turning.z, upper); }
+/** How well the pool is seen in a coil: elsewhere the liquid's level is drawn. */
+fn pooled(upper: bool) -> f32 { return select(0.0, view.turning.y, upper == (view.turning.x < 0.5)); }
+/** Whether a coil gives heat off, to the house or to the air. */
+fn gives_heat(upper: bool) -> bool { return select((view.kilowatts.x < 0.0), (view.kilowatts.z > 0.0), upper); }
 /** Units of the machine in one of what is drawn: the valve and the compressor have their own. */
 var<private> measure: f32 = 1.0;
 /** Units a pixel is wide. */
@@ -73,7 +77,7 @@ fn box(p: vec2f, half: vec2f, r: f32) -> f32 {
   return length(max(q, vec2f(0.0))) + min(max(q.x, q.y), 0.0) - r;
 }
 /** How much of the pipe back to the liquid separator is liquid. */
-fn cold_fill() -> f32 { return select(view.fill.x, view.fill.w, heats()); }
+fn cold_fill() -> f32 { return mix(view.fill.x, view.fill.w, clamp((view.metal.z - 0.5 * (PORTS.x + PORTS.y)) / (0.5 * (PORTS.z - PORTS.x)), 0.0, 1.0)); }
 fn heat_colour(celsius: f32) -> vec3f {
   for (var k = 1; k < HEAT_COUNT; k++) {
     if (celsius < HEAT[k].x) {
@@ -168,7 +172,7 @@ fn pool_cell(p: vec2i) -> f32 {
   return pool[q.y * POOL.x + q.x];
 }
 fn pool_at(p: vec2f) -> f32 {
-  let q = p - vec2f(COIL.x, select(UPPER, LOWER, heats()) - HALF) - 0.5;
+  let q = p - vec2f(COIL.x, select(UPPER, LOWER, view.turning.x > 0.5) - HALF) - 0.5;
   let base = vec2i(floor(q));
   let t = q - floor(q);
   return mix(mix(pool_cell(base), pool_cell(base + vec2i(1, 0)), t.x),
@@ -260,6 +264,11 @@ fn cup_box(p: vec2f, more: f32) -> f32 {
   let half = vec2f(CUP.x - CUP.z + more, CUP.y - CUP.z + more);
   return max(box(p - vec2f(view.metal.z, ROOM4.z), half, 9.0 + more), ROOM4.z - FOUR_WALL - p.y);
 }
+/** How deep inside one of the four-way valve's openings: each reaches 24 into the chamber, so that no edge is drawn where they join. */
+fn turner_opening(p: vec2f) -> f32 {
+  let roof = FOUR_PORT - min(abs(p.x - PORTS.x), min(abs(p.x - PORTS.y), abs(p.x - PORTS.z)));
+  return max(min(roof, ROOM4.z + 24.0 - p.y), min(PIPE.x - abs(p.x - PORTS.x), p.y - ROOM4.w + 24.0));
+}
 /** Of what is open to gas on the right side: how deep inside, how far out from a pipe's middle, -1 to 1, and whether it is squeezed. */
 fn gas_ways(p: vec2f) -> vec3f {
   if (straight()) {
@@ -268,8 +277,10 @@ fn gas_ways(p: vec2f) -> vec3f {
     let half = straight_half(p.y);
     return vec3f(half - abs(off), off / half, hot_side(upper));
   }
-  var best = vec3f(-chamber_box(p), 0.0, 1.0);
-  if (cup_box(p, 0.0) < 0.0) { return vec3f(-cup_box(p, 0.0), 0.0, 0.0); }
+  // Only at the chamber itself: the openings go on without an end.
+  let opening = select(-1000.0, turner_opening(p), chamber_box(p) < FOUR_WALL + 9.0);
+  var best = vec3f(max(-chamber_box(p), opening), 0.0, 1.0);
+  if (cup_box(p, 0.0) < 0.0) { return vec3f(max(-cup_box(p, 0.0), opening), 0.0, 0.0); }
   let from_upper = gas_line(p, true);
   let from_lower = gas_line(p, false);
   let back = back_line(p);
@@ -407,8 +418,8 @@ struct Stream { @builtin(position) at: vec4f, @location(0) p: vec2f, @location(1
   var high = vec2f(HEAT_LANE.x + 70.0, COMPRESSOR.y - 60.0);
   if (i == 0u) { low = vec2f(COIL.x - 20.0, COMPRESSOR.y + 60.0); high = vec2f(HEAT_LANE.x + 70.0, LOWER - HALF + deep); }
   if (i == 2u) {
-    low = vec2f(select(0.0, PIPES.y - 60.0, heats()), PIPES.z - 90.0);
-    high = vec2f(select(PIPES.x + 20.0, OUTLET + 40.0, heats()), PIPES.z + 90.0);
+    low = vec2f(select(0.0, PIPES.y - 60.0, gives_heat(true)), PIPES.z - 90.0);
+    high = vec2f(select(PIPES.x + 20.0, OUTLET + 40.0, gives_heat(true)), PIPES.z + 90.0);
   }
   if (i == 3u) { low = vec2f(COMPRESSOR.x, COMPRESSOR.y - 40.0); high = vec2f(OUTLET + 20.0, COMPRESSOR.y + 40.0); }
   let part = quad(k, low, high, i);
@@ -426,13 +437,11 @@ fn lane(p: vec2f, y: f32, up: f32) -> vec2f {
 const HOT = vec3f(1.0, 0.36, 0.72);
 const CURRENT = vec3f(1.0, 0.84, 0.16);
 /**
- * Heat, which is no stuff: light with soft edges, as wide as it is much. It gathers along the cold coil, takes up what
- * the electricity adds in the compressor, and goes off along the warm one, whichever of them is above.
+ * Heat, which is no stuff: light with soft edges, as wide as it is much. It gathers along a coil that takes it in, takes up
+ * what the electricity adds in the compressor, and goes off along one that gives it off.
  */
 @fragment fn heat_fragment(s: Stream) -> @location(0) vec4f {
-  let into = max(view.kilowatts.x, 0.0) * HEAT_LANE.z;
   let drive = max(view.kilowatts.y, 0.0) * HEAT_LANE.z;
-  let out = max(view.kilowatts.z, 0.0) * HEAT_LANE.z;
   var off = 0.0; // across, 0 in the middle to 1 at the edge
   var wide = 0.0;
   var along = 0.0;
@@ -440,13 +449,16 @@ const CURRENT = vec3f(1.0, 0.84, 0.16);
   var yellow = 0.0;
   if (s.which < 2u) {
     let upper = s.which == 1u;
-    let hot = upper == heats();
+    let hot = gives_heat(upper);
+    let own = select(view.kilowatts.x, view.kilowatts.z, upper);
+    let other = select(-view.kilowatts.z, view.kilowatts.x, upper);
+    let into = max(other, 0.0) * HEAT_LANE.z;
     let side = select(1.0, -1.0, upper);
     // The fins' or the shell's edge that faces the compressor.
     let edge = select(LOWER - HALF - WALL + 4.0, UPPER + select(HALF + WALL + FIN, WATER.y, view.water > 0.5) - 6.0, upper);
-    let all = select(into, out, hot);
+    let all = abs(own) * HEAT_LANE.z;
     let passed = passed_at(min(s.p.x, COIL.y), select(1, 0, upper)).y * select(1.0, -1.0, hot);
-    wide = select(all, clamp(clamp(passed, 0.0, 40.0) * HEAT_LANE.z, 0.0, select(into, max(out, into + drive), hot)), s.p.x < COIL.y);
+    wide = select(all, clamp(clamp(passed, 0.0, 40.0) * HEAT_LANE.z, 0.0, select(all, max(all, into + drive), hot)), s.p.x < COIL.y);
     let at = lane(s.p, edge - side * 0.5 * all, side);
     // Along the coil it lies on the edge.
     let d = select(-at.x, side * (edge - s.p.y) - 0.5 * wide, s.p.x < COIL.y);
@@ -461,11 +473,11 @@ const CURRENT = vec3f(1.0, 0.84, 0.16);
   } else if (s.which == 2u) {
     if (view.water < 0.5) { discard; }
     // Round the pipe, half of it on each side: it leaves with the water, or comes with it.
-    wide = select(into, out, heats());
+    wide = abs(view.kilowatts.z) * HEAT_LANE.z;
     off = max(abs(s.p.y - PIPES.z) - PIPES.w - 7.0, 0.0) / max(0.5 * wide, 0.5);
     along = s.p.x;
     there = select(smoothstep(0.0, 200.0, s.p.x) * smoothstep(PIPES.x, PIPES.x - 130.0, s.p.x),
-      smoothstep(PIPES.y + 20.0, PIPES.y + 150.0, s.p.x) * smoothstep(OUTLET + 24.0, OUTLET - 240.0, s.p.x), heats());
+      smoothstep(PIPES.y + 20.0, PIPES.y + 150.0, s.p.x) * smoothstep(OUTLET + 24.0, OUTLET - 240.0, s.p.x), gives_heat(true));
     there *= step(PIPES.w, abs(s.p.y - PIPES.z)) * 0.8;
   } else {
     wide = max(view.kilowatts.w, 0.0) * HEAT_LANE.z;
@@ -918,7 +930,7 @@ fn separator_at(p: vec2f, line: Line) -> vec4f {
     let n = normalize(vec2f(box(middle + vec2f(e, 0.0), round, PIPE.z) - d, box(middle + vec2f(0.0, e), round, PIPE.z) - d) + 1e-5);
     let celsius = liquid_celsius(p.y);
     var stuff = piped_stuff(celsius, hot_side(upper), select(view.fill.z, view.fill.y, upper));
-    if (upper != heats()) { stuff = with_pool(stuff, p, celsius, true); }
+    stuff = mix(stuff, with_pool(stuff, p, celsius, true), pooled(upper));
     let c = tube(p, Line(n, d, 0.0), select(PIPE.y, PIPE.x, upper), celsius, stuff);
     return over(c.rgb, c.a);
   }
@@ -938,7 +950,7 @@ fn separator_at(p: vec2f, line: Line) -> vec4f {
   let line = gas_line(p, upper);
   let celsius = piped_at(upper, line.along);
   var stuff = piped_stuff(celsius, hot_side(upper), select(view.fill.w, view.fill.x, upper));
-  if (upper != heats()) { stuff = with_pool(stuff, p, celsius, false); }
+  stuff = mix(stuff, with_pool(stuff, p, celsius, false), pooled(upper));
   all = laid(all, tube(p, line, select(PIPE.y, straight_half(p.y), straight()), celsius, stuff));
   if (upper && !straight()) {
     for (var k = 0; k < 2; k++) {
@@ -978,12 +990,14 @@ fn from_line(p: vec2f, a: vec2f, b: vec2f) -> f32 {
 }
 /** In the compressor's own measure: from the pipe round in the housing and through the chamber's wall, or behind a scroll's plate. */
 fn port_channel(p: vec2f) -> f32 {
-  let start = PORT_FROM / length(PORT_FROM);
   if (view.kind > 0.5) { return from_line(p, PORT_FROM, PLATE_PORTS.xy) - PORT_ROUND.z; }
   let end = vec2f(cos(PORT_ROUND.y), sin(PORT_ROUND.y));
   let angle = atan2(p.y, p.x);
+  let start = vec2f(-sqrt(square(PORT_ROUND.x) - square(PORT_ENTERS)), PORT_ENTERS);
   let ring = select(1000.0, abs(length(p) - PORT_ROUND.x), angle > atan2(start.y, start.x) && angle < PORT_ROUND.y);
-  return min(ring, min(from_line(p, HOUSING * start, PORT_ROUND.x * start), from_line(p, PORT_ROUND.x * end, (CHAMBER - 2.0) * end))) - PORT_ROUND.z;
+  let way = min(min(ring, from_line(p, vec2f(PORT_FROM.x, PORT_ENTERS), start)), min(from_line(p, PORT_FROM - vec2f(0.0, 12.0), vec2f(PORT_FROM.x, PORT_ENTERS)), from_line(p, PORT_ROUND.x * end, (CHAMBER - 2.0) * end)));
+  // It ends at the wall that the piston rolls on.
+  return max(way - PORT_ROUND.z, CHAMBER - length(p));
 }
 /** How deep a place lies in the branch. */
 fn branch_depth(p: vec2f) -> f32 {
@@ -1076,13 +1090,13 @@ fn port_at(p: vec2f, under: vec3f) -> vec3f {
   }
   var c = mix(under, middle_gas(view.branch.w), within(channel));
   c *= 1.0 - 0.55 * within(abs(channel) - 1.2) * step(CHAMBER, r);
-  // Its flap, held at one side.
+  // Its flap, held at one side: it opens towards the chamber, clear of the piston.
   let end = vec2f(cos(PORT_ROUND.y), sin(PORT_ROUND.y));
-  let q = p - (CHAMBER - 1.0) * end;
+  let q = p - (CHAMBER + 11.0) * end;
   let along = dot(q, vec2f(-end.y, end.x));
-  let bent = square(clamp((along + 8.0) / 16.0, 0.0, 1.0)) * 9.0 * view.joins.w;
-  let flap = max(abs(dot(q, -end) - bent) - 1.6, abs(along) - 8.0);
-  return mix(c, vec3f(0.93, 0.80, 0.48), within(flap));
+  let bent = square(clamp((along + 5.0) / 10.0, 0.0, 1.0)) * 8.0 * view.joins.w;
+  let flap = max(abs(dot(q, -end) - bent) - 1.6, abs(along) - 5.0);
+  return lay(c, vec3f(0.93, 0.80, 0.48), within(flap));
 }
 
 @vertex fn turner_vertex(@builtin(vertex_index) k: u32) -> Part {
@@ -1101,18 +1115,15 @@ fn turner_at(p: vec2f) -> vec4f {
   var c = warmed(metal(STEEL * 1.12, outer, n, 6.0, p), view.discharge);
   var a = within(outer);
   // Rings that hold the pipes in its roof, and the one below.
-  // Each opening reaches 24 into the chamber, so that no edge is drawn where they join.
-  var hole = 1000.0;
   for (var k = 0; k < 3; k++) {
     let ring = box(p - vec2f(PORTS[k], ROOM4.z - FOUR_WALL - 3.0), vec2f(PIPE.y + 11.0, 6.0), 2.0);
     c = mix(c, metal(STEEL * 1.25, ring, vec2f(0.0, -1.0), 3.0, p), within(ring));
     a = max(a, within(ring));
-    hole = min(hole, max(abs(p.x - PORTS[k]) - FOUR_PORT, p.y - ROOM4.z - 24.0));
   }
   let ring = box(p - vec2f(PORTS.x, ROOM4.w + FOUR_WALL + 3.0), vec2f(PIPE.x + 11.0, 6.0), 2.0);
   c = mix(c, metal(STEEL * 1.25, ring, vec2f(0.0, 1.0), 3.0, p), within(ring));
   a = max(a, within(ring));
-  hole = min(hole, max(abs(p.x - PORTS.x) - PIPE.x, ROOM4.w - 24.0 - p.y));
+  let hole = -turner_opening(p);
   let open = min(room, hole);
   var stuff = gas_of(view.discharge, 1.0) * (0.86 + 0.14 * smoothstep(0.0, 9.0, -open));
   let cup = cup_box(p, 0.0);
@@ -1131,6 +1142,8 @@ fn turner_at(p: vec2f) -> vec4f {
   c = mix(c, stuff, within(open));
   c *= 1.0 - 0.55 * within(abs(open) - 1.1);
   bare *= within(open);
+  // In the rings the pipes' own gas goes over into the valve's.
+  a *= 1.0 - within(hole) * smoothstep(FOUR_WALL - 3.0, FOUR_WALL + 8.0, room);
   return vec4f(c, a);
 }
 @fragment fn turner_fragment(s: Part) -> @location(0) vec4f {
@@ -1206,7 +1219,8 @@ fn turner_at(p: vec2f) -> vec4f {
     let height = level_at(s.p.x, i32(s.which));
     let t = p.y / HALF;
     let squeezed = hot_side(s.which == 0u);
-    let cold = squeezed < 0.5;
+    let pool_seen = pooled(s.which == 0u);
+    let cold = pool_seen > 0.0;
     // Gas in the pool's bubbles is as light as the gas above it.
     let round = t * select(1.0, smoothstep(12.0, 4.0, height), cold && p.y > 0.0);
     var stuff = gas_of(state.x, squeezed) * (1.12 - 0.5 * round * round);
@@ -1218,6 +1232,7 @@ fn turner_at(p: vec2f) -> vec4f {
     let bent = level_at(spot - 24.0, i32(s.which)) - 2.0 * level_at(spot, i32(s.which)) + level_at(spot + 24.0, i32(s.which));
     liquid *= 1.0 + clamp(-0.03 * bent, -0.06, 0.14) * exp(-max(depth, 0.0) / 45.0);
     var bright = 0.0;
+    let gas = stuff;
     if (cold) {
       let edge = pool_depth(s.p);
       let lit = dot(edge.yz, LIGHT);
@@ -1227,10 +1242,12 @@ fn turner_at(p: vec2f) -> vec4f {
       let line = within(abs(edge.x) - 1.0) * (0.55 + 0.3 * abs(lit)) + 0.4 * within(abs(edge.x + 3.0) - 0.8) * smoothstep(0.86, 0.97, lit);
       stuff = mix(stuff, mix(propane_colour(state.x, squeezed), vec3f(1.0), 0.6), line);
     }
-    let there = smoothstep(0.4, 3.0, height) * f32(!cold);
-    stuff = mix(stuff, liquid, within(-depth) * there);
+    let there = smoothstep(0.4, 3.0, height);
+    var still = mix(gas, liquid, within(-depth) * there);
     // Its surface, unless the pipe is full.
-    stuff = mix(stuff, mix(propane_colour(state.x, squeezed), vec3f(1.0), 0.55), 0.8 * within(abs(depth) - 1.3) * there * step(height, 2.0 * HALF - 1.5));
+    still = mix(still, mix(propane_colour(state.x, squeezed), vec3f(1.0), 0.55), 0.8 * within(abs(depth) - 1.3) * there * step(height, 2.0 * HALF - 1.5));
+    stuff = mix(still, stuff, pool_seen);
+    bright *= pool_seen;
     stuff *= mix(0.72 + 0.28 * smoothstep(0.0, 14.0, -inner), 1.0, bright);
     c = mix(c, stuff, within(inner));
   }
@@ -1366,12 +1383,7 @@ fn rolling_piston(p: vec2f, housing: vec3f) -> vec3f {
     bare = 1.0;
     var stuff = drawn_liquid(squeezed_gas(room.ways[select(BEHIND, AHEAD, around > touch)]), p.y, CHAMBER, 70.0);
     stuff *= 0.7 + 0.3 * smoothstep(0.0, 14.0, -chamber);
-    // The outlet's flap of spring steel is part of the wall until it lifts.
-    let along = clamp((-angle - 0.36) / 0.82, 0.0, 1.0);
     c = mix(c, stuff, within(chamber));
-    if (angle < -0.34 && angle > -1.2) {
-      c = lay(c, vec3f(0.93, 0.80, 0.48), within(abs(r - CHAMBER - 1.5 - 9.0 * room.outlet * along * along) - 1.9));
-    }
     // The vane that parts the two rooms: it slides on the piston.
     let edge = centre.x + sqrt(max(0.0, PISTON * PISTON - centre.y * centre.y));
     let vane = max(abs(p.y) - 6.0, edge - 2.0 - p.x);
@@ -1396,6 +1408,23 @@ fn rolling_piston(p: vec2f, housing: vec3f) -> vec3f {
     let spoke = vec2f(cos(touch), sin(touch));
     let key = box(vec2f(dot(p, spoke) - 13.0, p.x * spoke.y - p.y * spoke.x), vec2f(5.0, 3.5), 1.0);
     c = lay(c, vec3f(0.13, 0.15, 0.17), within(key));
+  return c;
+}
+/** What of it lies in front of the chamber's edge: the vane's way into its slot, and the outlet's flap. */
+fn rolling_front(p: vec2f, under: vec3f) -> vec3f {
+  let r = length(p);
+  let slot = CHAMBER + GROOVE + 5.0;
+  let edge = (CHAMBER - PISTON) * cos(ROUND * view.turn) + sqrt(max(0.0, PISTON * PISTON - square((CHAMBER - PISTON) * sin(ROUND * view.turn))));
+  let vane = max(abs(p.y) - 6.0, max(max(edge, CHAMBER - 8.0) - p.x, p.x - slot));
+  var c = lay(under, under * 0.4, within(max(abs(p.y) - 7.5, max(CHAMBER + 1.0 - p.x, p.x - slot - 1.5))));
+  c = lay(c, vec3f(0.62, 0.67, 0.71) * (1.0 - 0.05 * p.y), within(vane));
+  // Of spring steel: held at the wall beside the outlet's right edge, it lies over the whole opening until it lifts.
+  let angle = -atan2(p.y, p.x);
+  if (angle > 0.27 && angle < 1.2) {
+    let along = clamp((angle - 0.36) / 0.82, 0.0, 1.0);
+    let root = (GROOVE - 1.0) * (1.0 - smoothstep(0.29, 0.44, angle));
+    c = lay(c, vec3f(0.93, 0.80, 0.48), within(abs(r - CHAMBER - 1.5 - root - 9.0 * room.outlet * along * along) - 1.9));
+  }
   return c;
 }
 fn piston_machine(p: vec2f, housing: vec3f) -> vec3f {
@@ -1563,9 +1592,10 @@ fn compressor_at(s: Part) -> vec4f {
   }
   c *= 1.0 - 0.55 * within(abs(chamber) - 1.3) * (1.0 - duct);
   bare = mix(duct, bare, within(chamber));
+  if (view.kind < 0.5) { c = rolling_front(p, c); }
   if (injected()) {
-    c = port_at(p, c);
     bare = max(bare, within(port_channel(p)) * step(-HOUSING, -r));
+    c = port_at(p, c);
   }
   c = mix(warmed(c, view.metal.x), c, min(1.0, bare + soaked * within(chamber)));
   return vec4f(c, a);
@@ -1612,7 +1642,8 @@ fn soft_grain(s: Speck, grain: Grain, squeezed: f32, off: f32) -> vec4f {
     let depth = y - HALF + level_at(s.p.x, select(1, 0, upper));
     // Of the cold coil only gas is drawn as grains.
     there = within(abs(y) - HALF + 2.0) * select(smoothstep(0.0, 5.0, depth), smoothstep(3.0, -3.0, depth), gas);
-    if (upper != heats()) { there = within(abs(y) - HALF + 2.0) * smoothstep(1.0, -3.0, pool_depth(s.p).x); }
+    let pool_seen = pooled(upper);
+    if (pool_seen > 0.0) { there = mix(there, within(abs(y) - HALF + 2.0) * smoothstep(1.0, -3.0, pool_depth(s.p).x), pool_seen); }
   } else if (s.p.x < COIL.x) {
     let half = liquid_half(s.p);
     let edge = liquid_line(s.p);

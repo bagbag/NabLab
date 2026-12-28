@@ -64,6 +64,7 @@ export const gridSolvers = [
   'wine',
   'motor',
   'stirling',
+  'tokamak',
   'building',
   'rain',
   'tree',
@@ -1485,7 +1486,7 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       // on soil shakes by the waves of a fault under it.
       { key: 'tool', label: 'Wreck it with', min: 0, max: 3, initial: 0, integer: true, step: 1 },
       // How strong a charge or the shaking is, and how heavy the ball or a stone.
-      { key: 'strength', label: 'Size of charge, ball, stone or shaking', min: 0.25, max: 16, initial: 1 },
+      { key: 'strength', label: 'Size of charge, ball, stone or shaking', min: 0.25, max: 64, initial: 1 },
       // What stands there, in the order of `cityStreets` (model/city-block.ts).
       { key: 'street', label: 'Street', min: 0, max: 6, initial: 0, integer: true, step: 1 },
       // What the houses stand on: 0 a fixed floor, or soil with streets of its own: 1 loose, 2 firm, 3 soft, 4 stiff.
@@ -1672,6 +1673,9 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       },
       // Whether the board with all controls is open.
       { key: 'board', label: 'All controls', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      // Whether the diagrams and the enlarged cylinder are shown, and the forces on the engine.
+      { key: 'diagram', label: 'Diagram', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      { key: 'forces', label: 'Forces', min: 0, max: 1, initial: 0, integer: true, step: 1 },
       { key: 'throttle', label: 'Steam', min: 0, max: 1, initial: 0 },
       // How far the valve travels, and so for how long steam comes in; below 0 the wheels turn the other way.
       { key: 'lever', label: 'Valve lever', min: -1, max: 1, initial: 1 },
@@ -1766,6 +1770,19 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     outputs: [{ selection: { output: 'value' }, label: 'Temperature in °C', units: 'dimensionless' }],
     edges: ['open'],
   },
+  tokamak: {
+    label: 'Fusion reactor',
+    // The steps are fixed (model/tokamak.ts): the time step does not apply.
+    timeStep: { key: 'timeStep', label: 'Time step', min: 1, max: 1, initial: 1 },
+    params: [
+      { key: 'heating', label: 'Heating (MW)', min: 0, max: 120, initial: 100 },
+      { key: 'current', label: 'Current in the ring (MA)', min: 9, max: 12, initial: 9 },
+      { key: 'steers', label: 'Machine steers', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+    ],
+    roles: [],
+    outputs: [{ selection: { output: 'value' }, label: 'Temperature in million °C', units: 'dimensionless' }],
+    edges: ['open'],
+  },
   'heat-pump': {
     label: 'Cooling circuit',
     // The step is fixed (runtime/heat-pump-grid.ts): the time step does not apply.
@@ -1783,8 +1800,10 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       // K of superheat that the valve holds while it sets itself, and kg of propane in the machine.
       { key: 'superheat', label: 'Superheat wanted (K)', min: 0, max: 20, initial: 5 },
       { key: 'filling', label: 'Propane (kg)', min: 0.1, max: 0.7, initial: 0.36, step: 0.01 },
-      // Whether it is asked to cool the house (1): then the four-way valve turns the propane round.
+      // Whether the four-way valve is asked to turn the propane round, so that the machine cools the house (1).
       { key: 'cools', label: 'Cools the house', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      // Winter or summer (1): the card's temperatures and what can stand indoors go by it.
+      { key: 'season', label: 'Summer', min: 0, max: 1, initial: 0, integer: true, step: 1 },
       // What it heats or cools, in the order of `indoorKinds` (model/heat-pump-scene.ts): two kinds of water, air, or a tank.
       {
         key: 'indoors',

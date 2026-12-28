@@ -108,8 +108,8 @@ export type LocoSetup = SteamSetup &
 export const usualLocoSetup: LocoSetup = {
   fineness: 2,
   sound: 60,
-  /** Short enough for 34 radians a second, which the train reaches unbraked down the hill. */
-  step: 5.5e-5,
+  /** Short enough for 34 radians a second, which the train reaches unbraked down the hill: 8.8e-5 is not. */
+  step: 4.4e-4 / 6,
   walls: true,
   slips: true,
   angle: 0.6,

@@ -20,6 +20,7 @@ import { isQuakeOrigin } from '../model/quake-ground';
 import { typeOf } from '../model/quantity';
 import type { ProbePoint } from '../model/scalar-probes';
 import { decorKinds, type DecorProp } from '../model/scene-presentation';
+import { steamAxes, steamProbeView, steamSlope } from '../model/steam-view';
 import { valleyMove } from '../model/thunder-scene';
 import { biggestLump, tidalSystem, tideAtStart } from '../model/tide';
 import { levelView, tiltedView } from '../model/view-tilt';
@@ -130,6 +131,7 @@ import { SteamInstrument } from './steam-instrument';
 import { StirlingInstrument, shownStirling } from './stirling-instrument';
 import { StormInstrument } from './storm-instrument';
 import { shownStrings, StringsInstrument } from './strings-instrument';
+import { TokamakInstrument, shownTokamak } from './tokamak-instrument';
 import { shownTornado, TornadoInstrument } from './tornado-instrument';
 import { shownTowers, TowerInstrument } from './tower-instrument';
 import { shownTree, TreeInstrument } from './tree-instrument';
@@ -568,6 +570,7 @@ export function CanvasStage({
   const drop = wipe ? undefined : shownDrop(presentationObjects?.enabled.get(shownView.subject.object));
   const ship = wipe ? undefined : shownShip(presentationObjects?.enabled.get(shownView.subject.object));
   const plastic = wipe ? undefined : shownPlastic(presentationObjects?.enabled.get(shownView.subject.object));
+  const tokamak = wipe ? undefined : shownTokamak(presentationObjects?.enabled.get(shownView.subject.object));
   const stirling = wipe
     ? undefined
     : shownStirling(presentationObjects?.enabled.get(shownView.subject.object));
@@ -585,6 +588,10 @@ export function CanvasStage({
     building = shownNode?.kind === 'grid' && shownNode.grid.solver === 'building',
     plates = shownNode?.kind === 'grid' && shownNode.grid.solver === 'fault',
     train = shownNode?.kind === 'grid' && shownNode.grid.solver === 'steam' ? shownNode : undefined,
+    probeView =
+      surfaceView && train && presented?.submitted.steam
+        ? steamProbeView(surfaceView, steamAxes(train), steamSlope(presented.submitted.steam.reading))
+        : surfaceView,
     rain = shownNode?.kind === 'grid' && shownNode.grid.solver === 'rain' ? shownNode : undefined,
     air =
       shownNode?.kind === 'grid' && (airKind(shownNode.appearance) || shownNode.grid.solver === 'gas')
@@ -1859,7 +1866,7 @@ export function CanvasStage({
           if (!outputAvailable) {
             return;
           }
-          const world = point(event.clientX, event.clientY);
+          const world = viewCssToWorld(probeView!, logicalPoint(event.clientX, event.clientY));
           const probePoint: ProbePoint = [world.x, world.y];
           const probes = workspace.probes;
           if (workspace.tool === 'point') {
@@ -2637,6 +2644,16 @@ export function CanvasStage({
           view={view}
         />
       )}
+      {view && tokamak && presented?.submitted.tokamak && (
+        <TokamakInstrument
+          key={tokamak.id}
+          controller={controller}
+          grid={tokamak}
+          moment={presented.submitted.tokamak}
+          hand={currentTool === 'pan'}
+          view={view}
+        />
+      )}
       {view && stirling && presented?.submitted.stirling && (
         <StirlingInstrument
           key={stirling.id}
@@ -2758,7 +2775,7 @@ export function CanvasStage({
           labelOf={labelProbeOutput}
           lineStart={lineStart.value}
           loopDraft={loopDraft.value?.view === surface ? loopDraft.value.vertices : undefined}
-          view={view}
+          view={probeView!}
           dyeGrids={markers?.flatMap(({ heaterRoom, id }) => (heaterRoom ? [id] : []))}
           seismographGrids={markers?.flatMap(({ quake, id }) => (quake ? [id] : []))}
           radioSignal={radioSignal}
@@ -2771,7 +2788,7 @@ export function CanvasStage({
         controller={controller}
         surface={surface}
         host={host}
-        view={view}
+        view={probeView}
         quiet={pulled !== null || !!lens}
         labelOf={labelProbeOutput}
         wipe={wipe}

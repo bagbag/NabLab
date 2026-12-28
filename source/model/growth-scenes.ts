@@ -108,6 +108,18 @@ export const stormGround = 0.93,
 export const stormMetres = 500;
 /** Where it starts: out in the fields, so that one waits for the thunder. */
 export const stormMicrophone = { x: 1.15, y: stormFloor } as const;
+/**
+ * The edge of its cloud, as `plain_cloud` in fields/field-lightning.wgsl draws it without the lumps: its underside with the low
+ * part, then back above every view.
+ */
+export const stormCloudEdge = [
+  ...Array.from({ length: 151 }, (_, k) => {
+    const off = (k - 75) / 50;
+    return { x: 0.5 + off, y: stormGround - (396 - 60 * Math.exp(-((off / 0.25) ** 2))) / stormMetres };
+  }),
+  { x: 2, y: -1 },
+  { x: -1, y: -1 },
+];
 /** Half the heights of the lowest parts of what stands there, from which fields/field-lightning.wgsl draws them. */
 export const stormFeet = { mast: 0.12, church: 0.011, tree: 0.014 } as const;
 
@@ -129,7 +141,7 @@ function lightning(): GrowthScene {
     grid: {
       size: 288,
       extent: { width: 2.2, height: 1 },
-      params: { exponent: 2.5, speed: 200, leaders: 0, flash: 1, pause: 2, storm: 0 },
+      params: { exponent: 3, speed: 200, leaders: 0, flash: 1, pause: 2, storm: 0 },
     },
     inputs: {
       conductor: bound(

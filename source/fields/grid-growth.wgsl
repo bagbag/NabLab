@@ -8,7 +8,9 @@
 // the solve's sums and, in the slots it leaves free, the numbers below; plane 1 the tick a cell grew at (0 empty),
 // plane 2 the neighbour it grew from (1 to 8 in reading order), plane 3 whether it lies on the struck path.
 
-const GROWTH_KEY = 8u; // growth_key() once these numbers belong to this grid; a resample or Restart leaves another
+// growth_key() once these numbers belong to this grid; a resample or Restart leaves another. Negative where the growth is given
+// (runtime/bolt-grid.ts): then no slice runs, plane 0 past these numbers holds the potential, and the ticks may lie ahead.
+const GROWTH_KEY = 8u;
 const GROWTH_TICK = 9u; // slices since this growth began, from 1
 const GROWTH_LANDED = 10u; // the tick a tip reached the ground, 0 before
 const GROWTH_ROUND = 11u; // growths so far, which seeds the chances: every bolt is another, and Restart replays them
@@ -339,7 +341,8 @@ fn growth_output(@builtin(global_invocation_id) id: vec3u) {
   }
   let n = ps_n();
   let i = ps_node(id);
-  let phi = current[4u * i];
+  let given = scalars[GROWTH_KEY] < 0.0;
+  let phi = select(current[4u * i], select(1.0, scalars[i], i > 15u), given);
   let tick = scalars[GROWTH_TICK];
   let landed = scalars[GROWTH_LANDED];
   let since = (tick - landed) / GROWTH_RATE;
@@ -354,7 +357,7 @@ fn growth_output(@builtin(global_invocation_id) id: vec3u) {
 
   var light = 0.0;
   var age = 0.0;
-  if (growth_grown(i)) {
+  if (growth_grown(i) && scalars[n + i] <= tick) {
     let born = scalars[n + i];
     let parent = scalars[2u * n + i];
     let old = (tick - born) / GROWTH_RATE;
@@ -381,11 +384,12 @@ fn growth_output(@builtin(global_invocation_id) id: vec3u) {
   gridOutputs[at + 3u * n] = light;
   gridOutputs[at + 4u * n] = age;
   gridOutputs[at + 5u * n] = 0.0;
-  // For the scene's picture (fields/field-lightning.wgsl): how bright a flash is, the column it came down in,
-  // and whether it has.
+  // For the scene's picture (fields/field-lightning.wgsl): how bright a flash is, the struck path and the other branches once it
+  // has landed, and how many seconds ago the bolt set out.
   if (i == 0u) {
     gridOutputs[at + 6u * n] = flash;
-    gridOutputs[at + 6u * n + 1u] = f32((u32(max(abs(scalars[GROWTH_STRIKE]), 1.0)) - 1u) % ps.shape.nodes.x);
-    gridOutputs[at + 6u * n + 2u] = f32(landed > 0.0);
+    gridOutputs[at + 6u * n + 1u] = select(0.0, mix(0.35, 1.0, power) * exp(-max(stroke.x - 0.3, 0.0) / 1.1) * left, landed > 0.0);
+    gridOutputs[at + 6u * n + 2u] = select(0.0, max(0.3, 0.7 * power) * exp(-since / 0.35) * left, landed > 0.0);
+    gridOutputs[at + 6u * n + 3u] = tick / GROWTH_RATE;
   }
 }

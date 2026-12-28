@@ -165,6 +165,7 @@ import { stirlingSceneCatalogue, stirlingSceneParts, type StirlingSceneId } from
 import { stringsSceneCatalogue, stringsSceneParts, type StringsSceneId } from './strings-scene';
 import { thunderScene, thunderSceneCatalogue, thunderSceneId } from './thunder-scene';
 import { moonPieces, nearestMoon, pieceMass, tidePlanetRadius } from './tide';
+import { tokamakSceneCatalogue, tokamakSceneParts, type TokamakSceneId } from './tokamak-scene';
 import { pitches, toneMicrophones } from './tone-sound';
 import { tornadoSceneCatalogue, tornadoSceneParts, type TornadoSceneId } from './tornado-scene';
 import { towerSceneCatalogue, towerSceneParts, type TowerSceneId } from './tower-scene';
@@ -1562,14 +1563,14 @@ export const fieldScenePresets = [
     group: 'Shocks and blasts',
     description:
       'A charge goes off above the ground. Its shock front and the echo from the ground join into one stronger front, the Mach stem, and a wall takes the worst of it. Behind the front the air thins and cools, and in damp air a cloud shows there for a moment.',
-    tryThis: 'Set it off, or click in the air. Drag the wall, house or microphone.',
+    tryThis: 'Set it off, or click for another charge. The wall can save windows from a small one.',
     play: {
       events: [{ buttons: [{ label: 'Set it off', event: startEvent }] }],
       sliders: [
         {
           label: 'Charge',
           role: '@grid.params.burstRadius',
-          range: [0.025, 0.08],
+          range: [0.01, 0.08],
           ends: ['small', 'big'],
           wordsOnly: true,
         },
@@ -1647,6 +1648,7 @@ export const fieldScenePresets = [
   ...plasticSceneCatalogue,
   ...motorSceneCatalogue,
   ...stirlingSceneCatalogue,
+  ...tokamakSceneCatalogue,
   ...heatPumpSceneCatalogue,
   ...steamSceneCatalogue,
   ...sandSceneCatalogue,
@@ -2525,6 +2527,7 @@ type WaveSceneId = Exclude<
   | PlasticSceneId
   | MotorSceneId
   | StirlingSceneId
+  | TokamakSceneId
   | BuildingSceneId
   | HeatPumpSceneId
   | SandSceneId
@@ -5652,8 +5655,10 @@ const pressureOf = (object: string) =>
 export function createGasDynamicsScene(id: GasDynamicsSceneId, seed = 17): FieldScene {
   validateSeed(seed);
   if (id === blastSceneId) {
-    const { grid, solids, microphone, look } = blastScene();
-    return sceneRecipe(id, seed, [grid, solids, microphone], null, pressureOf(grid.id), [], look);
+    const { grid, solids, microphone, look } = blastScene(),
+      scene = sceneRecipe(id, seed, [grid, solids, microphone], null, pressureOf(grid.id), [], look);
+    // Near enough for the house, with the sky the front runs up into.
+    return { ...scene, workspace: { ...scene.workspace, camera: { x: 0.625, y: 0.57, zoom: 1.25 } } };
   }
   if (id === districtSceneId) {
     const { grid, houses, gauges, look } = districtScene();
@@ -6658,6 +6663,7 @@ function createBuiltScene(
     | PlasticSceneId
     | MotorSceneId
     | StirlingSceneId
+    | TokamakSceneId
     | BuildingSceneId
     | FaultSceneId
     | MachineRoomSceneId
@@ -6705,13 +6711,15 @@ function createBuiltScene(
                                         ? motorSceneParts(id)
                                         : id === 'stirling-engine'
                                           ? stirlingSceneParts(id)
-                                          : id === 'glass-drop'
-                                            ? dropSceneParts(id)
-                                            : id === 'solar-wind'
-                                              ? solarWindSceneParts(id)
-                                              : id === 'steam-train'
-                                                ? steamSceneParts(id)
-                                                : citySceneParts(id);
+                                          : id === 'fusion-reactor'
+                                            ? tokamakSceneParts(id)
+                                            : id === 'glass-drop'
+                                              ? dropSceneParts(id)
+                                              : id === 'solar-wind'
+                                                ? solarWindSceneParts(id)
+                                                : id === 'steam-train'
+                                                  ? steamSceneParts(id)
+                                                  : citySceneParts(id);
   const { grid, look } = parts;
   const scene = sceneRecipe(
     id,
@@ -6746,6 +6754,7 @@ function createBuiltScene(
     'force-lab': { x: 0.4297, y: 0.589, zoom: 1.13 },
     'motor-lamps': { x: 0.5, y: 0.5, zoom: 0.665 },
     'stirling-engine': { x: 0.5, y: 0.5, zoom: 1 },
+    'fusion-reactor': { x: 0.5, y: 0.5, zoom: 1.1 },
     'building-fall': { x: 0.428, y: 0.42, zoom: 2.4 },
     'quake-fault': { x: 0.5, y: 0.5, zoom: 2.5 },
     'steam-train': steamCamera,
@@ -7050,6 +7059,7 @@ function authoredFieldScene(id: FieldSceneId, seed: number): FieldScene {
     case 'force-lab':
     case 'motor-lamps':
     case 'stirling-engine':
+    case 'fusion-reactor':
     case 'building-fall':
     case 'quake-fault':
     case 'steam-train':

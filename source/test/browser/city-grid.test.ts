@@ -520,6 +520,32 @@ const chargeAt = (adapter: GridAdapter, x: number, y: number) =>
     rotation: 0,
   });
 
+test('charges in quick succession all burn on, and past the most that can, the oldest gives way', async () => {
+  const { run, adapter } = await open(chimneyStump()),
+    where = () => adapter.city!.charges.map(({ x }) => Math.round(x));
+  await run(0.1);
+  // Within one frame, then one a frame.
+  for (const x of [10, 20]) {
+    chargeAt(adapter, x, 5);
+  }
+  await run(0.1);
+  for (const x of [30, 40]) {
+    chargeAt(adapter, x, 5);
+    await run(0.1);
+  }
+  expect(where()).toEqual([40, 30, 20, 10]);
+  for (const x of [45, 50, 55, 60, 65]) {
+    chargeAt(adapter, x, 5);
+    await run(0.1);
+  }
+  // Both of the first frame are as far gone: one of them went.
+  expect(where().slice(0, 7)).toEqual([65, 60, 55, 50, 45, 40, 30]);
+  expect(where()).toHaveLength(8);
+  adapter.restart(0);
+  await run(0.1);
+  expect(where()).toEqual([]);
+});
+
 test('a charge in a room tears the frame round it, and more of it than one as near outside', async () => {
   const torn: number[] = [];
   // The middle of a room, 1.75 m from its columns; then as far from the front.

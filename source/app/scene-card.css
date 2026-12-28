@@ -208,6 +208,19 @@
   cursor: pointer;
 }
 
+.scene-card-switch small {
+  display: block;
+  padding-bottom: 0.4rem;
+  color: rgb(214 229 238 / 72%);
+  font-size: 0.85rem;
+  font-weight: 400;
+}
+
+.main-controls .scene-card-switch input:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 .scene-card-switches {
   border-bottom: 1px solid rgb(214 229 238 / 16%);
 }

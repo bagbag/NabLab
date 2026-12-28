@@ -1,13 +1,16 @@
 // After field-air.wgsl and countryside.wgsl: a village at dusk under a low thundercloud, seen from a field path before it. A
 // world unit is as many metres as things[4].w says (model/growth-scenes.ts), so mast, church, tree and cloud stand in true
-// proportions. The bolt comes down in one upright plane, PLAIN_FAR off; what stands nearer is drawn larger, what stands
-// farther smaller, as from an eye PLAIN_EYE over the ground.
+// proportions. Mast, church and tree stand in one upright plane, PLAIN_FAR off; what is nearer is drawn larger, what is
+// farther smaller, as from an eye PLAIN_EYE over the ground. The bolt comes down in space, on both sides of that plane.
 // Sky and cloud (lightning_sky) and all that stands (lightning_land) are drawn once and kept. The sky's alpha says how much of
-// a flash it sends back, the land's how much of the sky it hides. The bolt, its glow and how bright it flashes are the
-// solver's: air.words is the first word of its light and of its lines, which the flash follows (`growth_output` in
-// fields/grid-growth.wgsl).
-// things[0]: how far the cloud was moved, right and down. things[1] to [3]: the mast, the church and the tree; the place of
-// the middle of its lowest part, its turn, and its size, 0 without one. things[4]: where their feet are under those.
+// a flash it sends back, the land's how much of the sky it hides. The bolt's pieces come from model/space-bolt.ts, and how bright
+// it flashes from the solver: air.words is the first word of its light and of its lines, which the flash follows
+// (`growth_output` in fields/grid-growth.wgsl).
+// things[0]: how far the cloud was moved, right and down; the bolt leaves it within 15 m of its lowest point, from where the
+// cloud is lit, so that sky and cloud can stay as they are. things[1] to [3]: the mast, the church and the tree; the place of the middle of its lowest part, its turn, and its
+// size, 0 without one. things[4]: where their feet are under those, and metres to a world unit. things[5]: where the lower part
+// of the bolt came down, to the right and behind the plane, how many seconds it took, and how far the cloud glows before one. From things[6] on 12 points of the
+// struck path from the cloud down.
 
 const PLAIN_EYE = 8.0;
 const PLAIN_FAR = 900.0;
@@ -69,6 +72,14 @@ fn plain_west(p: vec2f) -> vec3f {
   // The sun has just gone down there.
   let sun = vec2f((p.x + 225.0) / 95.0, up / 15.0);
   return gold * (0.10 + 0.90 * side) + vec3f(1.30, 0.58, 0.12) * exp(-dot(sun, sun)) + vec3f(0.085, 0.125, 0.175) * (0.6 + 0.4 * side);
+}
+
+// Curtains of rain that hang from the cloud behind the plain: how much of what is behind them they hide, and their threads.
+fn plain_curtain(p: vec2f) -> vec2f {
+  let lean = p.x - 0.16 * p.y;
+  let curtain = exp(-pow((lean - 285.0) / 88.0, 2.0)) + 0.6 * exp(-pow((lean - 440.0) / 70.0, 2.0)) + 0.35 * exp(-pow((lean + 395.0) / 40.0, 2.0));
+  let thread = 0.62 + 0.55 * country_octaves(vec2f(lean / 15.0, p.y / 900.0));
+  return vec2f(clamp(0.80 * curtain * thread, 0.0, 0.85) * smoothstep(215.0, 90.0, p.y), thread);
 }
 
 @fragment
@@ -149,12 +160,10 @@ fn lightning_sky(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
     flash = mix(flash, glow, hides);
   }
   // Rain hangs from it on the right.
-  let lean = p.x - 0.16 * p.y;
-  let curtain = exp(-pow((lean - 285.0) / 88.0, 2.0)) + 0.6 * exp(-pow((lean - 440.0) / 70.0, 2.0)) + 0.35 * exp(-pow((lean + 395.0) / 40.0, 2.0));
-  let thread = 0.62 + 0.55 * country_octaves(vec2f(lean / 15.0, p.y / 900.0));
-  let rain = clamp(0.80 * curtain * thread, 0.0, 0.85) * smoothstep(215.0, 90.0, p.y);
-  colour = mix(colour, vec3f(0.040, 0.054, 0.078) + 0.10 * plain_west(p), rain);
-  flash = mix(flash, 0.16 * thread, rain);
+  let rain = plain_curtain(p);
+  let thread = rain.y;
+  colour = mix(colour, vec3f(0.040, 0.054, 0.078) + 0.10 * plain_west(p), rain.x);
+  flash = mix(flash, 0.34 * thread * 170.0 / (170.0 + abs(p.x - air.things[4].w * air.things[0].x)), rain.x);
   // Two ranges of low hills with woods, far off.
   for (var k = 0; k < 2; k++) {
     let near = f32(k);
@@ -171,100 +180,102 @@ fn lightning_sky(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
 fn lightning_word(plane: u32, at: vec2i) -> f32 {
   return airWords[air.words[plane] + u32(at.y) * u32(air.x.w) + u32(at.x)];
 }
-// The solver's light, then for the picture: how near the struck path is, and whether a line passes close by.
-@fragment
-fn lightning_gather(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
-  let at = vec2i(pixel.xy);
-  let size = vec2i(i32(air.x.w), i32(air.y.w));
-  var path = 0.0;
-  var near = 0.0;
-  for (var k = 0; k < 81; k++) {
-    let step = vec2i(k % 9, k / 9) - 4;
-    let node = at + step;
-    if (any(node < vec2i(0)) || any(node >= size)) {
-      continue;
-    }
-    let word = lightning_word(1u, node);
-    if (word >= 1.0) {
-      near = max(near, step_near(step));
-      path += lightning_struck(word) * exp(-dot(vec2f(step), vec2f(step)) / 7.0);
+struct BoltPiece { from_: vec4f, to: vec4f, born: f32, main: f32, free: vec2f }
+@group(2) @binding(0) var<storage, read> boltPieces: array<BoltPiece>;
+struct Stroke {
+  @builtin(position) at: vec4f,
+  @location(0) p: vec2f, // in metres of the plane
+  @location(1) clear: f32, // how much of it the cloud lets through
+  @location(2) @interpolate(flat) from_: vec4f, // in that plane, the root of its current, and how far behind it
+  @location(3) @interpolate(flat) to: vec4f,
+  @location(4) @interpolate(flat) grew: vec2f,
+}
+// A place in space as the eye sees it in the plane.
+fn plain_seen(at: vec3f) -> vec2f {
+  return vec2f(0.0, PLAIN_EYE) + (at.xy - vec2f(0.0, PLAIN_EYE)) * PLAIN_FAR / (PLAIN_FAR + at.z);
+}
+@vertex
+fn lightning_stroke_vertex(@builtin(vertex_index) corner: u32, @builtin(instance_index) index: u32) -> Stroke {
+  let piece = boltPieces[index];
+  let from_ = plain_seen(piece.from_.xyz);
+  let to = plain_seen(piece.to.xyz);
+  let long = to - from_;
+  let along = select(long / max(length(long), 1e-4), vec2f(1.0, 0.0), length(long) < 1e-4);
+  let ends = vec2f(f32(corner == 1u || corner == 2u || corner == 4u), f32(corner == 2u || corner == 4u || corner == 5u));
+  let reach = select(2.6, 11.0, piece.main > 0.0);
+  let p = mix(from_, to, ends.x) + reach * ((2.0 * ends.x - 1.0) * along + (2.0 * ends.y - 1.0) * vec2f(-along.y, along.x));
+  let world = vec2f(p.x / air.things[4].w + 0.5, air.ground - p.y / air.things[4].w);
+  let css = view.transform0.x * (world - view.transform0.zw) + vec2f(view.transform0.y, view.transform2.w);
+  let end = mix(piece.from_.xyz, piece.to.xyz, ends.x);
+  var before = 0.0;
+  if (end.y > 250.0) {
+    let sight = end + vec3f(0.0, -PLAIN_EYE, PLAIN_FAR);
+    for (var k = 0; k < 7; k++) {
+      before += smoothstep(-9.0, 16.0, plain_cloud(vec3f(0.0, PLAIN_EYE, 0.0) + (1.0 - 0.035 * f32(k)) * sight, 0.4));
     }
   }
-  return vec4f(lightning_word(0u, at), path, near, 1.0);
-}
-fn step_near(step: vec2i) -> f32 {
-  return select(0.0, 1.0, max(abs(step.x), abs(step.y)) < 4);
-}
-// Whether a line is of the path that was struck, which `growth_output` draws wider than all others.
-fn lightning_struck(word: f32) -> f32 {
-  return select(0.0, 1.0, (i32(word) >> 4) > 5);
-}
-
-// Ends of the bolt's pieces sit off the nodes at random, as in fp_strand_point (runtime/field-wgsl.ts).
-fn lightning_joint(node: vec2i) -> vec2f {
-  var h = vec2u(node + vec2i(4096)) * vec2u(1664525u, 1013904223u);
-  h = (h ^ (h.yx >> vec2u(16u))) * vec2u(2654435761u, 3266489917u);
-  h = (h ^ (h.yx >> vec2u(13u))) * vec2u(668265263u, 374761393u);
-  return vec2f(node) + 0.8 * (vec2f(h >> vec2u(16u)) / 65535.0 - 0.5);
+  return Stroke(v_ndc(css), p, exp(-3.2 * before), vec4f(from_, piece.from_.wz), vec4f(to, piece.to.wz), vec2f(piece.born, piece.main));
 }
 // How bright the struck path is here, then the other branches, then the light of both in the air close by.
-fn lightning_bolt(cell: vec2f, flash: f32) -> vec4f {
-  let plane = u32(air.x.w) * u32(air.y.w);
-  let landed = airWords[air.words.y + 3u * plane + 2u];
-  let size = vec2i(i32(air.x.w), i32(air.y.w));
-  let nearest = vec2i(floor(cell + 0.5));
-  var light = vec4f(0.0);
-  for (var k = 0; k < 25; k++) {
-    let node = nearest + vec2i(k % 5, k / 5) - 2;
-    if (any(node < vec2i(0)) || any(node >= size)) {
-      continue;
-    }
-    let word = lightning_word(1u, node);
-    if (word < 1.0) {
-      continue;
-    }
-    let code = i32(word) & 15;
-    let own = fract(word);
-    let from_ = lightning_joint(node);
-    var way = vec2f(0.0);
-    if (code < 9) {
-      let j = code - select(1, 0, code > 4);
-      way = lightning_joint(node + vec2i(j % 3, j / 3) - 1) - from_;
-    }
-    let off = cell - from_;
-    let d = length(off - way * clamp(dot(off, way) / max(dot(way, way), 1e-6), 0.0, 1.0));
-    let ends = 1.0 - smoothstep(1.4, 2.0, d);
-    if (lightning_struck(word) > 0.0) {
-      let thick = 0.11 + 0.36 * sqrt(flash);
-      light.x = max(light.x, own * exp(-pow(d / thick, 2.0)));
-      light.z = max(light.z, own * exp(-1.7 * d) * ends);
-    } else {
-      // What grew last is its tips: once the bolt has landed, they are thinner and die away towards their ends.
-      let born = (fract(airWords[air.words.y + plane + u32(node.y) * u32(air.x.w) + u32(node.x)]) - 0.25) / 0.74;
-      let tip = landed * smoothstep(0.25, 1.0, born);
-      let lit = own * (1.0 - 0.72 * tip);
-      light.y = max(light.y, lit * exp(-pow(d / mix(0.15, 0.07, tip), 2.0)));
-      light.w = max(light.w, lit * lit * exp(-2.6 * d) * ends);
-    }
+@fragment
+fn lightning_stroke(piece: Stroke) -> @location(0) vec4f {
+  let news = air.words.y + 3u * u32(air.x.w) * u32(air.y.w);
+  let old = airWords[news + 3u] - piece.grew.x * air.things[5].z;
+  if (old < 0.0) {
+    discard;
   }
-  return light;
+  let main = piece.grew.y > 0.0;
+  let way = piece.to.xy - piece.from_.xy;
+  let off = piece.p - piece.from_.xy;
+  let share = clamp(dot(off, way) / max(dot(way, way), 1e-6), 0.0, 1.0);
+  let d = length(off - share * way);
+  let wide = mix(piece.from_.z, piece.to.z, share);
+  let depth = mix(piece.from_.w, piece.to.w, share);
+  let scale = PLAIN_FAR / (PLAIN_FAR + depth);
+  // It feels its way down dim, but for its tips; then what was struck flashes and the rest dies away.
+  // Before that all carry about the same; in the stroke each branch only what hangs on it, and is as bright and as wide.
+  let feels = 0.30 + 0.55 * exp(-old / 0.15);
+  let since = airWords[news + 3u] - air.things[5].z;
+  let strokes_ = 1.0 - exp(-max(since, 0.0) / 0.03);
+  let struck = airWords[news + 1u];
+  var own = feels;
+  if (struck > 0.0) {
+    own = select(airWords[news + 2u], struck, main);
+  }
+  // Air and rain take light on the way: what comes towards the eye is brighter.
+  own *= piece.clear * clamp(exp(-depth / select(150.0, 700.0, main)), 0.12, 1.6) * (1.0 - plain_curtain(piece.p).x * smoothstep(-60.0, 160.0, depth));
+  if (!main) {
+    own *= mix(0.55, 0.15 + 1.05 * min(wide * wide / 0.13, 1.0), strokes_);
+  }
+  // What stands hides what is behind it.
+  if (piece.p.y > PLAIN_EYE && depth > -5.0) {
+    own *= 1.0 - textureLoad(airFog, vec2i(plain_still(piece.at.xy, air.coarse) * view.transform1.yz), 0).a * smoothstep(-5.0, 15.0, depth);
+  }
+  let pixel = 0.7 * air.things[4].w * length(v_world(vec2f(1.0, 0.0)) - v_world(vec2f(0.0)));
+  let asked = scale * scale * select(mix(0.20, 0.07 + 1.05 * min(wide, 0.55), strokes_), 0.19 + 0.62 * sqrt(airWords[news]), main);
+  let thick = max(asked, pixel);
+  let core = own * exp(-d * d / (thick * thick)) * mix(1.0, asked / thick, 0.7);
+  if (main) {
+    return vec4f(core, 0.0, own * (exp(-0.98 * d) + 0.42 * exp(-d * d / 21.0)) * smoothstep(11.0, 8.0, d), 0.0);
+  }
+  return vec4f(0.0, core, 0.0, own * own * exp(-1.5 * d / scale) * smoothstep(2.6, 1.6, d));
 }
 
 // How much of a flash reaches a place `scale` times as large as in the bolt's plane: `flash` is its brightness and where it came
-// down. The channel is a tall line, so its light falls off as one over the way.
-fn plain_reach(x: f32, scale: f32, flash: vec2f) -> f32 {
-  return flash.x * 62.0 / (62.0 + length(vec2f((x - flash.y) / scale, PLAIN_FAR / scale - PLAIN_FAR)));
+// down, to the right and behind the plane. The channel is a tall line, so its light falls off as one over the way.
+fn plain_reach(x: f32, scale: f32, flash: vec3f) -> f32 {
+  return flash.x * 62.0 / (62.0 + length(vec2f((x - flash.y) / scale, PLAIN_FAR / scale - PLAIN_FAR - flash.z)));
 }
 // What a stand looks like at dusk: by the sky above, the light in the west and a flash, which only lights what is turned to it.
-fn plain_lit(what: Stand, at: vec2f, scale: f32, flash: vec2f) -> vec3f {
+fn plain_lit(what: Stand, at: vec2f, scale: f32, flash: vec3f) -> vec3f {
   let west = plain_west(vec2f(at.x, PLAIN_EYE + 22.0));
   let shaped = 0.5 + 0.5 * what.lean.y;
-  let towards = normalize(vec3f((flash.y - at.x) / scale, 95.0, PLAIN_FAR / scale - PLAIN_FAR + 22.0));
+  let towards = normalize(vec3f((flash.y - at.x) / scale, 95.0, PLAIN_FAR / scale - PLAIN_FAR - flash.z + 22.0));
   return what.colour * (vec3f(0.060, 0.074, 0.108) * shaped + 0.44 * west * stand_lit(what.lean, vec3f(-0.90, 0.16, 0.40)) +
     PLAIN_FLASH * (6.2 * plain_reach(at.x, scale, flash) * stand_lit(what.lean, towards) + 0.42 * flash.x * shaped));
 }
 // Lays a stand over what is behind it: colour, and in w how much of the sky still shows.
-fn plain_put(behind: vec4f, what: Stand, at: vec2f, scale: f32, flash: vec2f, windows: f32) -> vec4f {
+fn plain_put(behind: vec4f, what: Stand, at: vec2f, scale: f32, flash: vec3f, windows: f32) -> vec4f {
   if (what.cover <= 0.0) {
     return behind;
   }
@@ -327,8 +338,43 @@ fn plain_own(world: vec2f, thing: vec4f, foot: f32) -> vec2f {
   return vec2f(c * off.x + s * off.y, foot - (c * off.y - s * off.x));
 }
 
+// How much of the bolt's light reaches a place of the ground (to the right, and away from the eye) past the houses and trees of
+// the rows before it. They stand up into the lower part of the channel, so their shadows point away from it and fade with the way.
+fn plain_shade(at: vec2f, flash: vec3f) -> f32 {
+  if (flash.x <= 0.003) {
+    return 1.0;
+  }
+  let foot = vec2f(flash.y, PLAIN_FAR + flash.z);
+  let way = at - foot;
+  let far = length(way);
+  var hidden = 0.0;
+  for (var k = 0; k < 5; k++) {
+    let row = array(vec4f(0.66, -150.0, 190.0, 4.0), vec4f(0.86, -165.0, 170.0, 11.0), vec4f(1.22, -262.0, 58.0, 23.0), vec4f(1.30, -45.0, 50.0, 31.0), vec4f(2.30, -262.0, 32.0, 57.0))[k];
+    // Where the light to that place crosses the row.
+    let t = (PLAIN_FAR / row.x - foot.y) / select(way.y, 1e-3, abs(way.y) < 1e-3);
+    if (t <= 0.0 || t >= 1.0) {
+      continue;
+    }
+    let x = foot.x + t * way.x - row.y / row.x;
+    if (abs(x) > row.z) {
+      continue;
+    }
+    let lot = floor(x / 20.0);
+    let kind = vec2f(country_hash(vec2f(lot, row.w)), country_hash(vec2f(lot + 45.0, row.w)));
+    let middle = 20.0 * (lot + 0.5) - 3.0 * (country_hash(vec2f(lot + 21.0, row.w)) - 0.5);
+    let gap = floor(x / 20.0 + 0.5);
+    let grown = country_hash(vec2f(gap, row.w + 60.0));
+    let tree = 20.0 * gap - 5.0 * (grown - 0.5);
+    let soft = 0.6 + 2.5 * (1.0 - t);
+    let house = 9.5 * smoothstep(6.5 + soft, 6.5 - soft, abs(x - middle)) * step(kind.y, 0.85);
+    let crown = (7.0 + 8.0 * grown) * smoothstep(3.6 + soft, 3.6 - soft, abs(x - tree)) * step(0.30, grown);
+    hidden = max(hidden, atan(max(house, crown) / ((1.0 - t) * far)) / atan(340.0 / far));
+  }
+  return 1.0 - min(hidden, 1.0);
+}
+
 // The wet ground, which runs back to the horizon. `p` is where the line of sight meets the bolt's plane.
-fn plain_ground(p: vec2f, dot_: f32, flash: vec2f) -> vec3f {
+fn plain_ground(p: vec2f, dot_: f32, flash: vec3f) -> vec3f {
   let scale = max((PLAIN_EYE - p.y) / PLAIN_EYE, 0.01);
   let at = vec2f(p.x / scale, PLAIN_FAR / scale);
   let soft = vec2f(dot_ / scale, dot_ * PLAIN_FAR / (PLAIN_EYE * scale * scale));
@@ -370,8 +416,9 @@ fn plain_ground(p: vec2f, dot_: f32, flash: vec2f) -> vec3f {
   let mirrored = vec2f(p.x, 2.0 * PLAIN_EYE - p.y);
   let west = plain_west(vec2f(p.x, PLAIN_EYE + 26.0 + 30.0 * scale));
   let haze = exp(-scale / 0.10);
-  let far = length(vec2f((p.x - flash.y) / scale, at.y - PLAIN_FAR));
-  let burst = flash.x * (3.2 / (1.0 + far * far / 14000.0) + 0.42);
+  let off_ = vec2f(at.x - flash.y, at.y - PLAIN_FAR - flash.z);
+  let far = length(off_);
+  let burst = flash.x * ((3.2 / (1.0 + far * far / 14000.0) + 0.55 * exp(-far / 700.0)) * plain_shade(at, flash) + 0.20);
   var colour = own * (vec3f(0.105, 0.125, 0.170) + 0.34 * west * (0.35 + 0.9 * mix(tufts, tip, grass)) + PLAIN_FLASH * burst);
   // Water shows the sky low over the far side, and the channel as a long streak towards the eye.
   let ripple = 11.0 * (country_octaves(vec2f(at.x / 0.7, at.y / 5.0) + 4.0) - 0.5);
@@ -385,7 +432,7 @@ fn plain_ground(p: vec2f, dot_: f32, flash: vec2f) -> vec3f {
 
 // Houses, trees and lamps of the village in one row that is `scale` times as large as in the bolt's plane, `half_` metres to
 // both sides of `mid`.
-fn plain_row(behind: vec4f, p: vec2f, dot_: f32, flash: vec2f, scale: f32, mid: f32, half_: f32, seed: f32, thin: f32) -> vec4f {
+fn plain_row(behind: vec4f, p: vec2f, dot_: f32, flash: vec3f, scale: f32, mid: f32, half_: f32, seed: f32, thin: f32) -> vec4f {
   let at = vec2f((p.x - mid) / scale, (p.y - PLAIN_EYE * (1.0 - scale)) / scale);
   if (abs(at.x) > half_ + 12.0 || at.y > 21.0 || at.y < -1.5) {
     return behind;
@@ -416,7 +463,7 @@ fn plain_row(behind: vec4f, p: vec2f, dot_: f32, flash: vec2f, scale: f32, mid: 
 }
 
 // All that stands on the plain, and the plain: colour and how much of the sky it hides.
-fn plain_land(world: vec2f, p: vec2f, dot_: f32, flash: vec2f) -> vec4f {
+fn plain_land(world: vec2f, p: vec2f, dot_: f32, flash: vec3f) -> vec4f {
   let mast = air.things[1];
   let foot = plain_own(world, mast, air.things[4].x);
   let under = smoothstep(PLAIN_EYE + 0.3 * dot_, PLAIN_EYE - 0.3 * dot_, p.y);
@@ -445,7 +492,7 @@ fn plain_land(world: vec2f, p: vec2f, dot_: f32, flash: vec2f) -> vec4f {
     c = plain_row(c, p, dot_, flash, 0.86, -165.0, 170.0, 11.0, 0.8);
   }
   if (mast.w > 0.0 && abs(foot.x) < 72.0 && foot.y < 124.0 && foot.y > -1.0) {
-    c = plain_put(c, plain_mast(foot, dot_ / mast.w), p, 1.0, flash * vec2f(1.6, 1.0), 0.0);
+    c = plain_put(c, plain_mast(foot, dot_ / mast.w), p, 1.0, flash * vec3f(1.6, 1.0, 1.0), 0.0);
     // Its lamps warn aircraft.
     for (var j = 1; j < 4; j++) {
       let lamp = foot - vec2f(0.0, 39.7 * f32(j));
@@ -475,7 +522,7 @@ fn plain_land(world: vec2f, p: vec2f, dot_: f32, flash: vec2f) -> vec4f {
 fn lightning_land(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
   let world = v_world(pixel.xy * air.coarse);
   let dot_ = 0.7 * air.things[4].w * length(v_world((pixel.xy + vec2f(1.0, 0.0)) * air.coarse) - world);
-  return plain_land(world, plain_at(world), dot_, vec2f(0.0));
+  return plain_land(world, plain_at(world), dot_, vec3f(0.0));
 }
 
 // Rain close by: streaks as wide as `lane` metres of the bolt's plane allow, which a flash shows best.
@@ -499,32 +546,32 @@ fn lightning_picture(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
   let still = plain_still(pixel.xy, air.still.w);
   let sky = textureSampleLevel(airBackdrop, airLinear, still, 0.0);
   // The solver's flash, and where the bolt came down; before any has it is dark.
-  let news = air.words.y + 3u * u32(air.x.w) * u32(air.y.w);
-  let flash = vec2f(airWords[news], metres * ((airWords[news + 1u] - air.x.z) / air.x.x - 0.5));
+  let flash = vec3f(airWords[air.words.y + 3u * u32(air.x.w) * u32(air.y.w)], air.things[5].xy);
   var land = textureLoad(airFog, vec2i(plain_still(pixel.xy, air.coarse) * view.transform1.yz), 0);
   if (flash.x > 0.003 && land.a > 0.0) {
     land = plain_land(world, p, dot_, flash);
   }
   var colour = sky.rgb + sky.a * flash.x * PLAIN_FLASH * (0.6 + 0.4 * exp(-sky.a));
-  let cell = air_cell(world);
-  var bolt = vec4f(0.0);
-  if (all(cell > vec2f(-0.5)) && cell.x < air.x.w && cell.y < air.y.w) {
-    let near = air_smooth(airState, cell);
-    // The cloud hides the bolt, the more the deeper within, and glows round it.
-    var hides = 1.0;
-    if (near.z > 0.0 && p.y > 270.0) {
-      var before = 0.0;
-      for (var k = 0; k < 7; k++) {
-        let share = 1.0 - 0.035 * f32(k);
-        before += smoothstep(-9.0, 16.0, plain_cloud(vec3f(share * p.x, PLAIN_EYE + share * (p.y - PLAIN_EYE), share * PLAIN_FAR), 0.6));
-      }
-      hides = exp(-3.2 * before);
+  let bolt = textureLoad(airState, vec2i(pixel.xy), 0);
+  // Rain and air all round the channel take its light; between bolts the cloud flickers from within.
+  var round_ = 0.0;
+  if (flash.x > 0.003) {
+    var far = 1e4;
+    for (var k = 6; k < 17; k++) {
+      let from_ = plain_seen(air.things[k].xyz);
+      let way = plain_seen(air.things[k + 1].xyz) - from_;
+      far = min(far, length(p - from_ - way * clamp(dot(p - from_, way) / max(dot(way, way), 1e-3), 0.0, 1.0)));
     }
-    if (near.z > 0.0) {
-      bolt = lightning_bolt(cell, flash.x) * vec4f(hides, hides, sqrt(hides), hides);
-    }
-    colour += vec3f(0.30, 0.33, 0.78) * near.x * (0.25 + 1.0 * sky.a) + vec3f(0.40, 0.46, 1.0) * near.y * (0.012 + 0.10 * flash.x) * sqrt(hides);
+    round_ = 0.30 * flash.x * exp(-far / 48.0);
+  } else {
+    let cell = clamp(air_cell(world), vec2f(0.0), vec2f(air.x.w, air.y.w) - 1.001);
+    let at = vec2i(cell);
+    let f = cell - floor(cell);
+    round_ = mix(mix(lightning_word(0u, at), lightning_word(0u, at + vec2i(1, 0)), f.x), mix(lightning_word(0u, at + vec2i(0, 1)), lightning_word(0u, at + vec2i(1, 1)), f.x), f.y);
   }
+  // While a bolt that was asked for still grows, the cloud glows where it will leave it.
+  colour += 0.26 * sky.a * air.things[5].w * PLAIN_FLASH;
+  colour += vec3f(0.30, 0.33, 0.78) * round_ * (0.25 + 1.0 * sky.a);
   colour = colour * (1.0 - land.a) + land.rgb;
   colour += vec3f(0.42, 0.42, 1.0) * (bolt.z * (0.16 + 0.95 * flash.x) + 0.34 * bolt.w);
   colour = mix(colour, vec3f(0.80, 0.80, 1.45), smoothstep(0.05, 0.6, bolt.y));

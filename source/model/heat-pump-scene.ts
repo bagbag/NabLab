@@ -52,8 +52,8 @@ export const heatTank = {
 /** The card's settings that only one of the two ways, or of the two machines, has. */
 const whenFull = { role: '@grid.params.simple', value: 0 } as const,
   whenSimple = { role: '@grid.params.simple', value: 1 } as const,
-  whenHeating = { role: '@grid.params.cools', value: 0 } as const,
-  whenCooling = { role: '@grid.params.cools', value: 1 } as const,
+  whenWinter = { role: '@grid.params.season', value: 0 } as const,
+  whenSummer = { role: '@grid.params.season', value: 1 } as const,
   whenTank = { role: '@grid.params.indoors', value: indoorKinds.indexOf('tank') } as const;
 
 const heats = [
@@ -70,12 +70,13 @@ const heats = [
   },
   { label: 'Air', value: 2, tryThis: 'Make the room warmer, or the outside colder.' },
 ] as const;
-/** What the four-way valve is turned to, from the card or by a click on it. */
-export const houseGets = [
+/** The season, with the way round that belongs to it. A click on the four-way valve turns only that. */
+const houseGets = [
   {
     label: 'Heating',
     value: 0,
     sets: {
+      '@grid.params.cools': 0,
       '@grid.params.indoors': 0,
       '@grid.params.outside': 7,
       '@grid.params.waterIn': 30,
@@ -88,6 +89,7 @@ export const houseGets = [
     label: 'Cooling',
     value: 1,
     sets: {
+      '@grid.params.cools': 1,
       '@grid.params.indoors': 0,
       '@grid.params.outside': 32,
       '@grid.params.waterIn': 23,
@@ -104,7 +106,7 @@ export const heatPumpSceneCatalogue = [
     group: 'Machines',
     description:
       'A heat pump cut open: propane boils in the cold air outside, gets squeezed, and turns liquid where it warms the house water. Heat never goes from cold to warm by itself, but the boiling point of propane follows its pressure, and that does the trick.',
-    tryThis: 'Click the valve over the compressor: the machine turns round and cools.',
+    tryThis: 'Click the valve over the compressor: gas rushes across, and the machine turns round.',
     play: {
       choices: [
         {
@@ -117,6 +119,7 @@ export const heatPumpSceneCatalogue = [
               value: 1,
               // The full one's compressor, propane and injection wait as they are (`simplified`).
               sets: {
+                '@grid.params.season': 0,
                 '@grid.params.cools': 0,
                 '@grid.params.indoors': 0,
                 '@grid.params.waterIn': 30,
@@ -132,14 +135,25 @@ export const heatPumpSceneCatalogue = [
         { label: 'Heats', role: '@grid.params.indoors', when: whenSimple, options: heats },
         {
           label: 'The house gets',
-          role: '@grid.params.cools',
+          role: '@grid.params.season',
           when: whenFull,
           options: houseGets,
+          apart: [
+            {
+              when: [whenWinter, { role: '@grid.params.cools', value: 1 }],
+              tryThis:
+                'Cooling in winter: heat runs downhill out of the house, as when a real one thaws its outer coil.',
+            },
+            {
+              when: [whenSummer, { role: '@grid.params.cools', value: 0 }],
+              tryThis: 'Heating in summer: heat runs downhill into the house.',
+            },
+          ],
         },
         {
           label: 'Heats',
           role: '@grid.params.indoors',
-          when: [whenFull, whenHeating],
+          when: [whenFull, whenWinter],
           options: [
             ...heats,
             {
@@ -153,7 +167,7 @@ export const heatPumpSceneCatalogue = [
         {
           label: 'Cools',
           role: '@grid.params.indoors',
-          when: whenCooling,
+          when: whenSummer,
           options: [
             {
               label: 'Floor',
@@ -173,7 +187,7 @@ export const heatPumpSceneCatalogue = [
         {
           label: 'Into the tank',
           role: '@grid.params.coil',
-          when: [whenFull, whenHeating, whenTank],
+          when: [whenFull, whenWinter, whenTank],
           list: 'tight',
           options: [
             { label: 'Direct', value: 0 },
@@ -205,29 +219,30 @@ export const heatPumpSceneCatalogue = [
         {
           label: 'Injection',
           role: '@grid.params.injection',
+          when: whenFull,
           tryThis: 'The colder outside, the more injection brings: go down to −15 °C.',
         },
       ],
       sliders: [
-        { label: 'Water in', role: '@grid.params.waterIn', unit: '°C', range: [15, 65], when: whenHeating },
-        { label: 'Water out', role: '@grid.params.waterOut', unit: '°C', range: [20, 70], when: whenHeating },
-        { label: 'Room air', role: '@grid.params.room', unit: '°C', range: [15, 60], when: whenHeating },
+        { label: 'Water in', role: '@grid.params.waterIn', unit: '°C', range: [15, 65], when: whenWinter },
+        { label: 'Water out', role: '@grid.params.waterOut', unit: '°C', range: [20, 70], when: whenWinter },
+        { label: 'Room air', role: '@grid.params.room', unit: '°C', range: [15, 60], when: whenWinter },
         {
           label: 'Outside air',
           role: '@grid.params.outside',
           unit: '°C',
           range: [-20, 20],
-          when: whenHeating,
+          when: whenWinter,
         },
-        { label: 'Water in', role: '@grid.params.waterIn', unit: '°C', range: [8, 30], when: whenCooling },
-        { label: 'Water out', role: '@grid.params.waterOut', unit: '°C', range: [5, 25], when: whenCooling },
-        { label: 'Room air', role: '@grid.params.room', unit: '°C', range: [16, 35], when: whenCooling },
+        { label: 'Water in', role: '@grid.params.waterIn', unit: '°C', range: [8, 30], when: whenSummer },
+        { label: 'Water out', role: '@grid.params.waterOut', unit: '°C', range: [5, 25], when: whenSummer },
+        { label: 'Room air', role: '@grid.params.room', unit: '°C', range: [16, 35], when: whenSummer },
         {
           label: 'Outside air',
           role: '@grid.params.outside',
           unit: '°C',
           range: [20, 45],
-          when: whenCooling,
+          when: whenSummer,
         },
         {
           label: 'Compressor',
@@ -376,6 +391,7 @@ export const simplified = <Params extends CircuitParams>(params: Params): Params
   params.simple
     ? {
         ...params,
+        season: 0,
         cools: 0,
         compressor: 0,
         filling: heatPumpMachine.charge,
@@ -385,18 +401,23 @@ export const simplified = <Params extends CircuitParams>(params: Params): Params
     : params;
 /** The scene's machine with the pump of the house's water. */
 export type Circuit = { pump: HeatPump; litres: number };
-/** A tank is for warm water only: where the machine cools it has a floor's water. */
-export const indoorsOf = ({ indoors, cools }: CircuitParams): Indoors =>
-  cools && indoorKinds[indoors] === 'tank' ? 'floor' : indoorKinds[indoors];
-/** With a tank the water comes in as warm as at its bottom. */
+/** A tank is for warm water only: in summer the machine has a floor's water. */
+export const indoorsOf = ({ indoors, season }: CircuitParams): Indoors =>
+  season && indoorKinds[indoors] === 'tank' ? 'floor' : indoorKinds[indoors];
+/** With a tank the water comes in as warm as at its bottom. Turned round, the machine takes its heat, and stops before it freezes. */
 export const fromTank = (params: CircuitParams, bottom: number): CircuitParams => ({
   ...params,
   waterIn: bottom,
   waterOut: bottom + heatTank.lift,
+  speed: params.speed * (params.cools ? Math.max(0, Math.min(1, (bottom - 3) / 3)) : 1),
 });
-/** Whether gas injection can be had: the simple machine has none, not every compressor has room for its port, and while the machine cools, what gets to the double pipe has boiled already. */
-export const offersInjection = ({ simple, cools, compressor }: CircuitParams) =>
-  !simple && !cools && takesInjection(compressorKinds[compressor]);
+/** Why gas injection cannot be had now: not every compressor has room for its port, and while the machine cools, what gets to the double pipe has boiled already. */
+export const injectionWaits = ({ cools, compressor }: CircuitParams) =>
+  cools
+    ? 'Only while the machine heats'
+    : takesInjection(compressorKinds[compressor])
+      ? undefined
+      : 'Only with Rolling or Scroll';
 export const circuitInputs = (params: CircuitParams, litres: number): HeatPumpInputs => ({
   outdoor: { temperature: params.outside, flow: 1, medium: 'air' },
   indoor:
@@ -408,7 +429,7 @@ export const circuitInputs = (params: CircuitParams, litres: number): HeatPumpIn
   speed: params.speed,
   superheat: params.superheat,
   charge: params.filling,
-  injection: params.injection > 0 && offersInjection(params),
+  injection: params.injection > 0 && !injectionWaits(params),
   ...(params.auto === 0 && { valve: params.valve }),
 });
 export function runCircuit(circuit: Circuit, params: CircuitParams, seconds: number) {
@@ -422,13 +443,35 @@ export function runCircuit(circuit: Circuit, params: CircuitParams, seconds: num
       // By itself it moves the water that carries the heat between the two temperatures, a step at a time. While it heats,
       // that is what comes in: going by what goes out it would come too late, and slow water hold up a machine that
       // starts again.
+      // Turned round by hand, the water changes by as much the other way.
       const { heating, heatIn, power } = readHeatPump(circuit.pump, inputs),
-        warms = heating ? heatIn + power : -heatIn,
-        wanted = params.pump ? warms / (params.waterOut - params.waterIn) / litre : params.flow;
+        heat = Math.abs(heating ? heatIn + power : heatIn),
+        wanted = params.pump ? heat / Math.abs(params.waterOut - params.waterIn) / litre : params.flow;
       circuit.litres +=
         (Math.max(slowest, Math.min(fastest, wanted)) - circuit.litres) * (params.pump ? 0.2 : 2) * dt;
     }
   }
+}
+/** The weather and what comes in from the house do not jump with the season: these come to their settings in so many seconds. */
+const drifting = ['outside', 'waterIn', 'room'] as const;
+export const seasonTakes = 17;
+/** By how much each was off as the season changed, and the seconds since. */
+export type Season = Readonly<{ off: readonly number[]; since: number }>;
+export const seasonFrom = (shown: CircuitParams, next: CircuitParams): Season => ({
+  off: drifting.map((key) => shown[key] - next[key]),
+  since: 0,
+});
+/** The settings on the way there. */
+export function inSeason<Params extends CircuitParams>(params: Params, season: Season | undefined): Params {
+  if (!season || season.since >= seasonTakes) {
+    return params;
+  }
+  const t = season.since / seasonTakes,
+    left = 1 - t * t * (3 - 2 * t);
+  return {
+    ...params,
+    ...Object.fromEntries(drifting.map((key, k) => [key, params[key] + left * season.off[k]])),
+  };
 }
 /** The machine as it stands after minutes with these settings. */
 export function settledCircuit(params: CircuitParams): Circuit {
@@ -554,14 +597,12 @@ export type PumpState = Readonly<{
         gap: number | undefined;
       }>
     | undefined;
-  /** Whether it is asked to cool the house; which way it runs is `heating` of the reading. */
-  cools: boolean;
   /** With gas injection, the same machine without it. */
   without: HeatPumpReading | undefined;
   /** °C of the air outside, and of the water or the air that comes in from the house. */
   outside: number;
   inside: number;
-  /** While the four-way valve waits for pressure to move, and from its move on until the pressures have built up again. */
+  /** While the four-way valve waits for pressure to move, and from its move on what the machine is at until the pressures have built up again. */
   turn: PumpTurn | undefined;
   mistake: PumpMistake | undefined;
   /** The drop to follow. */
@@ -581,27 +622,58 @@ export function atValve(reading: HeatPumpReading) {
   return coilsOf({ ...reading, heating }).map((coil) => (coil === into ? flash : coil.pipes.valve));
 }
 
-export type PumpTurn = 'waits' | 'turns';
-/** How far the four-way valve is with what is asked of it. */
+/** °C and state of the gas in each coil's pipe to the four-way valve: the squeezed gas where that goes, else what the coil gives. */
+export function atTurner(reading: HeatPumpReading) {
+  const { pressed } = reading.turner;
+  return coilsOf(reading).map((coil, k) =>
+    (k ? pressed.outdoor : pressed.indoor) > 0 ? reading.discharge : coil.pipes.compressor,
+  );
+}
+
+/** The slider waits, slides, has slid while the pressures still even out, or they build up the other way. */
+export type PumpTurn = 'waits' | 'rushes' | 'evens' | 'builds';
+/** How far the machine is with what is asked of the four-way valve. */
 export function pumpTurn(
-  { slider, condenser, evaporator }: HeatPumpReading,
+  reading: HeatPumpReading,
   { cools, speed }: CircuitParams,
   before: PumpTurn | undefined,
 ): PumpTurn | undefined {
+  const { slider, heating, condenser, evaporator } = reading;
   if (slider % 1) {
-    return 'turns';
+    return 'rushes';
   }
   if (slider !== cools) {
     return 'waits';
   }
   // Switched off, nothing builds up again: what stands in the coils pushed the slider.
+  if (!before || !speed) {
+    return;
+  }
+  if (heating === !!cools) {
+    return 'evens';
+  }
+  // Where heat runs downhill anyway they stay close to each other.
   const built = condenser.pressure - evaporator.pressure > heatPumpMachine.slider.least;
-  return before === 'turns' && speed > 0 && !built ? 'turns' : undefined;
+  return built || stored(reading).settled ? undefined : 'builds';
 }
 export const turnTexts: Readonly<Record<PumpTurn, string>> = {
   waits: 'Not switched yet: the four-way valve waits for the compressor’s pressure to push it.',
-  turns: 'Switched: the pressures even out, then build up the other way.',
+  rushes: 'The valve slides: squeezed gas rushes into the cold coil.',
+  evens: 'Switched: the pressures even out, and the compressor has hardly anything to squeeze against.',
+  builds: 'The pressures have met. Now they build up the other way.',
 };
+/** What the propane does in the upper coil or the lower one. While the machine turns round, that hangs on whether its metal is still warmer than boiling propane. */
+export function coilDoes({ reading, turn }: PumpState, upper: boolean): 'boils' | 'turns liquid' | undefined {
+  const coil = coilsOf(reading)[upper ? 0 : 1];
+  if (!turn || turn === 'waits') {
+    return coil === reading.evaporator ? 'boils' : 'turns liquid';
+  }
+  const wet = coil.cells.flatMap(({ vapour }, k) =>
+      vapour > 0 && vapour < 1 ? [coil.wall[k] - coil.boiling] : [],
+    ),
+    over = wet.reduce((sum, kelvin) => sum + kelvin, 0) / wet.length;
+  return over > 0.3 ? 'boils' : over < -0.3 ? 'turns liquid' : undefined;
+}
 
 /** What went wrong, if anything did. One that shows already stays a little longer, so that it does not flicker. */
 export function pumpMistake(
@@ -627,10 +699,10 @@ export function pumpMistake(
   }
   const propane = propaneIn(pump),
     slowed = pump.speed < params.speed - 2,
-    // How much further than asked the water is warmed or cooled.
+    // How much further than asked the water is warmed or cooled, whichever of the two it is.
     amiss =
       params.pump && indoorsOf(params) !== 'air'
-        ? (reading.leaving.indoor - params.waterOut) * (params.cools ? -1 : 1)
+        ? Math.abs(reading.leaving.indoor - params.waterIn) - Math.abs(params.waterOut - params.waterIn)
         : 0;
   return past(pump.separator ? 'liquid' : 'unguarded', reading.liquidDrawn, 0.1, 0.075)
     ? pump.separator
@@ -764,8 +836,8 @@ export function pumpPlates(state: PumpState): readonly PumpPlate[] {
     [aboveIs, belowIs] = heating
       ? (['condenser', 'evaporator'] as const)
       : (['evaporator', 'condenser'] as const),
-    turnsLiquid = 'turns liquid',
-    boils = 'boils',
+    /** What the pressure means there. */
+    [aboveDoes, belowDoes] = [true, false].map((upper) => coilDoes(state, upper)),
     { water, coil, casing, fourWay, separator } = cutaway,
     { straight } = reading,
     left = casing.left - 10,
@@ -788,7 +860,7 @@ export function pumpPlates(state: PumpState): readonly PumpPlate[] {
           plate(
             aboveIs,
             degrees(above.boiling),
-            heating ? turnsLiquid : boils,
+            aboveDoes ?? 'would boil',
             'left',
             left,
             130,
@@ -824,7 +896,7 @@ export function pumpPlates(state: PumpState): readonly PumpPlate[] {
           plate(aboveIs, degrees(leaving.indoor), 'water out', 'right', right, 118, right + 44, water.y),
           plate(
             aboveIs,
-            `${heating ? 'Turns liquid' : 'Boils'} at ${degrees(above.boiling)}`,
+            `${aboveDoes === 'boils' ? 'Boils' : aboveDoes ? 'Turns liquid' : 'Would boil'} at ${degrees(above.boiling)}`,
             '',
             'middle',
             834,
@@ -900,16 +972,7 @@ export function pumpPlates(state: PumpState): readonly PumpPlate[] {
           ),
         ]),
     // Beside the machine: under the coil it would cover a fan.
-    plate(
-      belowIs,
-      degrees(below.boiling),
-      heating ? boils : turnsLiquid,
-      'left',
-      left,
-      716,
-      coil.left + 40,
-      760,
-    ),
+    plate(belowIs, degrees(below.boiling), belowDoes ?? 'would boil', 'left', left, 716, coil.left + 40, 760),
   ];
 }
 
@@ -948,11 +1011,10 @@ export type CurvePoint = readonly [at: number, celsius: number];
  * liquid and all gas, or its nearer end; between them it boils or turns liquid.
  */
 export function coilCurve({ reading, indoors, inside: came }: PumpState, upper: boolean) {
-  const { discharge } = reading,
-    which = upper ? 0 : 1,
+  const which = upper ? 0 : 1,
     side = coilsOf(reading)[which],
     { cells, after, boiling } = side,
-    [from, to] = [atValve(reading)[which], side === reading.condenser ? discharge : side.pipes.compressor],
+    [from, to] = [atValve(reading)[which], atTurner(reading)[which]],
     last = cells.length - 1,
     water = upper && indoors !== 'air';
   // From the left end to the right one, as the picture has them.

@@ -2,6 +2,7 @@ import type { GridFieldObject } from '../model/field-document';
 import { gridLattice } from '../model/grid-field';
 import { propaneAt, propaneIn, readHeatPump } from '../model/heat-pump';
 import {
+  atTurner,
   atValve,
   circuitInputs,
   cutaway,
@@ -9,9 +10,11 @@ import {
   fromTank,
   heatTank,
   indoorsOf,
+  inSeason,
   pumpMistake,
   pumpTurn,
   runCircuit,
+  seasonFrom,
   settledCircuit,
   simplified,
   stageOf,
@@ -19,6 +22,7 @@ import {
   type PumpMistake,
   type PumpState,
   type PumpTurn,
+  type Season,
 } from '../model/heat-pump-scene';
 import { createCoilPool, type CoilPool, type PoolPicture } from './coil-pool';
 import { createCompressorGas, type CompressorGas, type GasPicture } from './compressor-gas';
@@ -82,6 +86,8 @@ export async function createHeatPumpAdapter(
     flow!: PumpFlow,
     mistake: PumpMistake | undefined,
     turn: PumpTurn | undefined,
+    /** On the way from one season to the other. */
+    season: Season | undefined,
     state!: PumpState;
   const nodes = (): readonly [number, number] => {
     const { nx, ny } = gridLattice(current.grid, current.frame);
@@ -89,8 +95,9 @@ export async function createHeatPumpAdapter(
   };
   const asked = (node = current) => simplified(node.grid.params),
     tanked = (node: GridFieldObject) => indoorsOf(asked(node)) === 'tank';
+  const aims = () => (tanked(current) ? fromTank(asked(), tank.news().drawn) : asked());
   /** The settings as the machine has them: with a tank its water comes from there. */
-  const settings = () => (tanked(current) ? fromTank(asked(), tank.news().drawn) : asked());
+  const settings = () => inSeason(aims(), season);
   const read = () => {
     const params = settings(),
       inputs = circuitInputs(params, circuit.litres),
@@ -103,7 +110,7 @@ export async function createHeatPumpAdapter(
       };
     turn = pumpTurn(reading, params, turn);
     // While it turns round, everything is out of order and nothing is wrong.
-    mistake = turn === 'turns' ? undefined : pumpMistake(reading, circuit, params, mistake);
+    mistake = turn && turn !== 'waits' ? undefined : pumpMistake(reading, circuit, params, mistake);
     return { inputs, reading };
   };
   const injects = () => circuitInputs(asked(), 0).injection;
@@ -132,7 +139,6 @@ export async function createHeatPumpAdapter(
             gap: current.grid.params.coil > 0 ? tank.news().gap : undefined,
           }
         : undefined,
-      cools: !inputs.heating,
       without: compared(),
       outside: inputs.outdoor.temperature,
       inside: inputs.indoor.temperature,
@@ -147,6 +153,7 @@ export async function createHeatPumpAdapter(
     if (tanked(current)) {
       tank.fill();
     }
+    season = undefined;
     circuit = runningCircuit(settings());
     without = injects() ? settledCircuit({ ...settings(), injection: 0 }) : undefined;
     flow = createPumpFlow(read().reading);
@@ -302,7 +309,7 @@ export async function createHeatPumpAdapter(
       state.outside,
       ...both.flatMap(({ cells }) => cells.map(({ temperature }) => temperature)),
       ...atValve(state.reading).map(({ temperature }) => temperature),
-      ...both.map((own) => (own === evaporator ? own.pipes.compressor : discharge).temperature),
+      ...atTurner(state.reading).map(({ temperature }) => temperature),
       ...both[0].after,
       leaving.indoor,
       discharge.temperature,
@@ -357,8 +364,12 @@ export async function createHeatPumpAdapter(
     update(next) {
       alive();
       const filled = tanked(current),
-        other = current.grid.params.simple !== next.grid.params.simple;
+        other = current.grid.params.simple !== next.grid.params.simple,
+        was = current.grid.params.season !== next.grid.params.season && settings();
       current = next;
+      if (was) {
+        season = seasonFrom(was, aims());
+      }
       if (other) {
         // The simple machine and the full one are two: the other stands there running.
         begin();
@@ -393,6 +404,9 @@ export async function createHeatPumpAdapter(
       steps += taken;
       if (taken) {
         without = injects() ? (without ?? structuredClone(circuit)) : undefined;
+        if (season) {
+          season = { ...season, since: season.since + taken * slice };
+        }
         runCircuit(circuit, settings(), taken * slice);
         if (without) {
           runCircuit(without, { ...settings(), injection: 0 }, taken * slice);
@@ -403,6 +417,7 @@ export async function createHeatPumpAdapter(
           draws = current.grid.params.tap * heatTank.draws;
         tank.run(
           {
+            // Turned round, it takes heat out of it.
             heat: reading.heating ? reading.heatOut : -reading.heatIn,
             flow: circuit.litres,
             draws,

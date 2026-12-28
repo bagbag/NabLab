@@ -40,6 +40,7 @@ const families = {
   wine: 'wine',
   motor: 'motor',
   stirling: 'stirling',
+  tokamak: 'tokamak',
   building: 'building',
   'heat-pump': 'heat-pump',
   towers: 'towers',

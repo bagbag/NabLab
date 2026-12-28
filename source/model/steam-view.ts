@@ -3,7 +3,9 @@ import type { GridFieldObject } from './field-document';
 import { gridCellAxes } from './grid-field';
 import { locoBoiler } from './loco-boiler';
 import { indicatorMarks } from './loco-gauges';
-import { gripAt, locomotive } from './locomotive';
+import { cylinderAt } from './loco-parts';
+import { gripAt, locomotive, slopeAt } from './locomotive';
+import { solidEye, solidMeets, solidShown, type SolidEye, type SolidStand } from './solid-camera';
 import type { SteamReading, SteamState } from './steam-scene';
 import {
   clearEdges,
@@ -37,20 +39,93 @@ export function steamStands({ origin, column, row }: SteamAxes, view: ViewTransf
   const metre = steamFrame.wide / wide,
     along = (pivot - left) * metre - 0.5,
     down = steamFrame.high - 0.5,
-    rail = viewWorldToCss(view, {
+    // The bodies are in the round themselves; the plane that the solver knows stays flat.
+    flat = { ...view, tilt: undefined, pixelsPerWorld: view.tilt?.flat ?? view.pixelsPerWorld },
+    rail = viewWorldToCss(flat, {
       x: origin.x + along * column.x + down * row.x,
       y: origin.y + along * column.y + down * row.y,
     });
-  return { scale: view.pixelsPerWorld * Math.hypot(column.x, column.y) * metre, rail };
+  return { scale: flat.pixelsPerWorld * Math.hypot(column.x, column.y) * metre, rail };
 }
-export type SteamStand = ReturnType<typeof steamStands>;
-/** CSS pixels of a place on the engine, m from its rear and above the rail, on this slope. */
-export function steamPlace({ scale, rail }: SteamStand, slope: number, x: number, y: number) {
+/** The eye stands by the line, a little over the rails; the morning's sun is low, ahead of the train and on the eye's side. */
+export const steamStand: SolidStand = {
+  middle: [pivot, 1.75, 0],
+  away: 24,
+  high: 3.1,
+  lift: 6,
+  turns: 0.65,
+  sun: { way: [0.8, 0.27, 0.56], middle: [2.6, 1.6, 0], across: 13.5, up: 4.6 },
+};
+/** The near cylinder once more, enlarged: its middle on the engine, metres across, and an eye of its own close by. */
+export const steamClose = { x: 7.5, y: 0.722, wide: 1.4 } as const;
+export const steamCloseStand: SolidStand = {
+  ...steamStand,
+  middle: [steamClose.x, steamClose.y, cylinderAt],
+  away: 7,
+  high: 1.15,
+  lift: 1.5,
+};
+/** The slope under the engine, a height for a length. */
+export const steamSlope = ({ place }: SteamReading) => slopeAt(place - locomotive.vehicles[0]);
+/** `wide` and `high`: the size of its picture in CSS pixels. The cylinder stays in its middle as the engine tilts. */
+export function steamCloseEye(view: ViewTransform, slope: number, wide: number, high: number) {
+  const scale = wide / steamClose.wide,
+    up = slope * (steamClose.x - pivot);
+  return solidEye(view, { x: wide / 2, y: high / 2 + up * scale, scale }, steamCloseStand);
+}
+export function steamEye(axes: SteamAxes, view: ViewTransform) {
+  const { scale, rail } = steamStands(axes, view);
+  return solidEye(view, { x: rail.x, y: rail.y - steamStand.middle[1] * scale, scale }, steamStand);
+}
+/** CSS pixels of a place on the engine, m from its rear, above the rail and before the plane it is sawn along, on this slope. */
+export function steamPlace(eye: SolidEye, slope: number, x: number, y: number, z = 0) {
   const across = x - pivot,
     long = Math.hypot(1, slope);
+  return solidShown(eye, [pivot + (across - slope * y) / long, (y + slope * across) / long, z]);
+}
+
+const { bore } = locomotive.size,
+  cell = locomotive.size.stroke / 48,
+  /** Heights on the engine of the grid's rows: the bore from its lowest place, the ports, the chest. */
+  risen = [
+    [0, 0.59 - bore / 2],
+    [16, 0.59 + bore / 2],
+    [18, 0.925],
+    [steamFrame.high, 1.125],
+  ] as const;
+/** Along `risen`, from one of its two columns to the other. */
+function along(value: number, from: 0 | 1) {
+  const k = Math.max(0, risen.slice(1, -1).findLastIndex((mark) => mark[from] <= value) + 1),
+    [low, up] = [risen[k], risen[k + 1]];
+  return low[1 - from] + ((value - low[from]) / (up[from] - low[from])) * (up[1 - from] - low[1 - from]);
+}
+/** The view for the probes: what they read are the cells of the near cylinder, each where the picture shows its steam. */
+export function steamProbeView(view: ViewTransform, axes: SteamAxes, slope: number): ViewTransform {
+  const eye = steamEye(axes, view),
+    { origin, column, row } = axes,
+    middle = steamFrame.wide / 2 - 0.5,
+    square = 1 + slope * slope;
   return {
-    x: rail.x + (scale * (across - slope * y)) / long,
-    y: rail.y - (scale * (y + slope * across)) / long,
+    ...view,
+    tilt: undefined,
+    own: {
+      toCss: ({ x, y }) =>
+        steamPlace(
+          eye,
+          slope,
+          7.52 - ((x - origin.x) / column.x - middle) * cell,
+          along((y - origin.y) / row.y + 0.5, 0),
+          cylinderAt,
+        ),
+      toWorld: (css) => {
+        const met = solidMeets(eye, css.x, css.y, cylinderAt),
+          [across, up] = [met.x - pivot, met.y].map((value) => value / Math.sqrt(square));
+        return {
+          x: origin.x + (middle - (pivot + across + slope * up - 7.52) / cell) * column.x,
+          y: origin.y + (along(up - slope * across, 1) - 0.5) * row.y,
+        };
+      },
+    },
   };
 }
 
@@ -90,13 +165,20 @@ export function steamLayout(raster: ViewRaster, node: SteamAxes, heat: boolean) 
       top: top + (big ? 40 : 34),
       bottom: bottom - (big ? 62 : 42),
     };
-  return { big, room: { ...room, top, bottom }, dials, close, chart, legend: room.right - legend };
+  return {
+    big,
+    room: { ...room, top, bottom },
+    /** Where the panels begin: with the diagrams, or with speed and pull alone. */
+    panel: (open: boolean) => (open ? top : bottom - (2.5 * dials) / (big ? 7 : 7.2)),
+    dials,
+    close,
+    chart,
+    legend: room.right - legend,
+  };
 }
 /** Whether there is something to tell beside the gauges: in Pressure once the wheels have turned a little. */
 export const steamTells = ({ reading, indicator }: SteamState, heat: boolean) =>
   heat ? reading.time > 0 : indicator.some((bar) => bar > 0);
-/** The middle of the enlarged part on the engine, and how many metres of it are shown across. */
-export const steamClose = { x: 7.5, y: 0.722, wide: 1.3 } as const;
 
 // ---- Colours ----
 type Rgb = readonly [number, number, number];

@@ -30,7 +30,7 @@
 
 /* Beside a scene's gauge, which has the corner. */
 .main-explorer:has(.push-gauge) .skin-legend[data-alone] {
-  right: calc(var(--cover-right) + 14rem);
+  right: calc(var(--cover-right) + 16rem);
 }
 
 .main-explorer:has(.boom-gauge) .skin-legend[data-alone] {

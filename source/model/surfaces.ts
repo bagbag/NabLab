@@ -10,6 +10,16 @@ export const surfaces = [
    */
   { name: 'soil', source: 'farm_soil', metres: 2, relief: 0.09, hue: 0.6, rough: 0.95, grain: false },
   { name: 'gravel', source: 'gravel_floor_02', metres: 2, relief: 0.035, hue: 0.6, rough: 0.9, grain: false },
+  /** Broken stone of a railway's bed: shown somewhat larger than the photograph's, whose stones are smaller. */
+  {
+    name: 'ballast',
+    source: 'gravel_stones',
+    metres: 2.6,
+    relief: 0.045,
+    hue: 0.5,
+    rough: 0.9,
+    grain: false,
+  },
   { name: 'grass', source: 'leafy_grass', metres: 2, relief: 0.08, hue: 0.6, rough: 0.9, grain: false },
   { name: 'straw', source: 'withered_grass', metres: 2, relief: 0.08, hue: 0.6, rough: 0.9, grain: false },
   {

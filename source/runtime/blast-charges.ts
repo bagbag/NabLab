@@ -1,6 +1,6 @@
 import type { CompositionFrame } from '../composition';
 import { detourOf, overOutline } from '../model/crest';
-import { blastMicrophone } from '../model/gas-blast-scene';
+import { blastMetres as metres, blastMicrophone } from '../model/gas-blast-scene';
 import { gasGamma } from '../model/grid-field';
 import { houseRoom } from '../model/microphone';
 import type { BlastRecipe, SceneSounding } from '../model/scene-hearing';
@@ -13,20 +13,23 @@ export type Charge = Readonly<{ at: number; x: number; y: number; radius: number
 
 /** Scene seconds after a charge when it has passed the microphone and died away. */
 const heardSeconds = 14;
-/** The house is 0.18 wide and stands for one of 10 m. */
-const metres = 55;
+/** A click this close to the first charge sets off that one. */
+const near = 0.02;
 
 /** The grid of a scene with charges, which stays in its `frame`; it remembers when and where they went off. */
 export function withCharges(grid: GridAdapter, frame: CompositionFrame): GridAdapter {
   let charges: readonly Charge[] = [],
     wanted: { x: number; y: number }[] = [],
-    // The scene's own goes off as its time starts, unless a click starts it.
-    own = true;
+    // The scene's own goes off as its time starts, unless a click starts it; then it goes on hanging there.
+    own = true,
+    hangs = true;
   const preparePokes: GridAdapter['preparePokes'] = (pokes, ...rest) => {
     const commit = grid.preparePokes(pokes, ...rest);
     return () => {
       commit();
+      const { burstX, burstY } = grid.definition.params;
       own = false;
+      hangs &&= !pokes.some(({ x, y }) => Math.hypot(x - frame.x - burstX, y - frame.y - burstY) < near);
       wanted.push(...pokes);
     };
   };
@@ -36,6 +39,9 @@ export function withCharges(grid: GridAdapter, frame: CompositionFrame): GridAda
       get charges() {
         return charges;
       },
+      get hangs() {
+        return hangs;
+      },
       preparePokes,
       poke(...[pokes, world]: Parameters<GridAdapter['poke']>) {
         preparePokes(pokes, world)();
@@ -43,7 +49,7 @@ export function withCharges(grid: GridAdapter, frame: CompositionFrame): GridAda
       restart(sceneTime: number) {
         charges = [];
         wanted = [];
-        own = true;
+        own = hangs = true;
         grid.restart(sceneTime);
       },
       advance(...[seconds, ...rest]: Parameters<GridAdapter['advance']>) {
@@ -51,6 +57,7 @@ export function withCharges(grid: GridAdapter, frame: CompositionFrame): GridAda
           { burstRadius: radius, burstX, burstY } = definition.params,
           more: Charge[] = wanted.map(({ x, y }) => ({ at: since, x, y, radius }));
         if (own && since === 0 && seconds > 0) {
+          hangs = false;
           more.push({ at: 0, x: frame.x + burstX, y: frame.y + burstY, radius });
         }
         wanted = [];

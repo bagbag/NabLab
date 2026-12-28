@@ -1,5 +1,6 @@
 import { useSignal } from '@preact/signals';
 
+import type { HouseLosses } from '../model/blast-house';
 import { pushTraceSeconds, type PushTrace } from '../runtime/push-gauge';
 
 import './push-instrument.css';
@@ -7,10 +8,10 @@ import './push-instrument.css';
 const chart = { width: 180, height: 62 } as const;
 
 /**
- * The strongest pressure at a sheltered house of the last seconds; a click shows how it went: a jump, a decay and a pull
- * below the air at rest.
+ * How many windows of a house a blast broke and the strongest pressure there of the last seconds; a click shows how it went,
+ * a jump, a decay and a pull below the air at rest, and what broke on each side.
  */
-export function PushInstrument({ trace }: { trace: PushTrace }) {
+export function PushInstrument({ trace, losses }: { trace: PushTrace; losses?: HouseLosses }) {
   const open = useSignal(false);
   const newest = trace.at(-1)?.time ?? 0,
     strongest = Math.max(1, ...trace.map(({ push }) => push)),
@@ -20,12 +21,18 @@ export function PushInstrument({ trace }: { trace: PushTrace }) {
     y = (push: number) => (chart.height * (high - push)) / (high - low);
   return (
     <figure class='push-gauge'>
-      <figcaption>
-        <button type='button' aria-expanded={open.value} onClick={() => (open.value = !open.value)}>
-          <span>At the house {open.value ? '▾' : '▸'}</span>
-          <output data-push>{strongest.toFixed(2)} × calm air</output>
-        </button>
-      </figcaption>
+      {losses && (
+        <figcaption>
+          <span>Windows broken</span>
+          <output data-broken>
+            {losses.broken} of {losses.of}
+          </output>
+        </figcaption>
+      )}
+      <button type='button' aria-expanded={open.value} onClick={() => (open.value = !open.value)}>
+        <span>At the house {open.value ? '▾' : '▸'}</span>
+        <output data-push>{strongest.toFixed(2)} × calm air</output>
+      </button>
       {open.value && (
         <svg
           viewBox={`0 0 ${chart.width} ${chart.height}`}
@@ -41,6 +48,18 @@ export function PushInstrument({ trace }: { trace: PushTrace }) {
             stroke-linejoin='round'
           />
         </svg>
+      )}
+      {open.value && losses && (
+        <dl>
+          <dt>Left wall</dt>
+          <dd>{losses.sides.left} of 8</dd>
+          <dt>Front</dt>
+          <dd>{losses.sides.front} of 6</dd>
+          <dt>Right wall</dt>
+          <dd>{losses.sides.right} of 8</dd>
+          <dt>Tiles off</dt>
+          <dd>{Math.round(100 * losses.tiles)} %</dd>
+        </dl>
       )}
     </figure>
   );

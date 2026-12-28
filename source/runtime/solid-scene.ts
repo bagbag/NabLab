@@ -1,0 +1,272 @@
+import light from '../fields/solid-light.wgsl?raw';
+import { cornerBytes } from '../model/solid-shapes';
+import type { SurfaceName } from '../model/surfaces';
+import { composeSceneFormat } from './field-compose';
+import { createSurfaces, surfaceShader } from './surfaces';
+import type { WebGpuContext } from './webgpu-context';
+
+const /** What is drawn is already as a screen takes it: edges come out even. */
+  paint = 'rgba8unorm',
+  depths = 'depth32float',
+  shadowSize = [4096, 1536] as const,
+  /** Bytes of `Eye`. */
+  eyeBytes = 128;
+/** What a scene's shader is given in front of itself: the photographed surfaces it uses, light and materials. */
+export const solidShader = (names: readonly SurfaceName[]) => surfaceShader(names) + light;
+/** Bodies as `createSolids` gives them. */
+export type SolidBodies = Readonly<{ corners: Uint8Array; indices: Uint32Array; bold: number }>;
+
+/**
+ * Draws solid bodies: their shadows, the picture itself, the shade in their corners. The scene brings its own shader behind
+ * `solidShader`, whose group 0 is its own, and says what to draw in each pass.
+ */
+export async function createSolidScene(
+  shared: WebGpuContext,
+  code: string,
+  own: GPUBindGroupLayout,
+  names: readonly SurfaceName[],
+) {
+  const { gpu } = shared.device,
+    { gpu: module } = shared.device.createShader(code),
+    surfaces = await createSurfaces(shared, names),
+    // GPUShaderStage, GPUBufferUsage and GPUTextureUsage values as numbers: the globals are not in this build's types.
+    eyes = gpu.createBindGroupLayout({
+      entries: [{ binding: 0, visibility: 3, buffer: { type: 'uniform' } }],
+    }),
+    shade = gpu.createBindGroupLayout({
+      entries: [
+        { binding: 0, visibility: 2, texture: { sampleType: 'depth' } },
+        { binding: 1, visibility: 2, sampler: { type: 'comparison' } },
+      ],
+    }),
+    done = gpu.createBindGroupLayout({
+      entries: [
+        { binding: 2, visibility: 2, texture: {} },
+        { binding: 3, visibility: 2, texture: { sampleType: 'depth' } },
+        { binding: 4, visibility: 2, texture: {} },
+      ],
+    }),
+    over = { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } as const,
+    corners: GPUVertexBufferLayout = {
+      arrayStride: cornerBytes,
+      attributes: [
+        { shaderLocation: 0, offset: 0, format: 'float32x3' },
+        { shaderLocation: 1, offset: 12, format: 'snorm8x4' },
+        { shaderLocation: 2, offset: 16, format: 'uint32' },
+      ],
+    },
+    layout = (...groups: GPUBindGroupLayout[]) => gpu.createPipelineLayout({ bindGroupLayouts: groups }),
+    whole = layout(own, eyes, surfaces.layout, shade),
+    finishing = layout(own, eyes, surfaces.layout, done),
+    /** In the picture itself: with solid bodies' corners, or without any. */
+    pipeline = (
+      vertex: string,
+      fragment: string,
+      {
+        bodies = false,
+        darkens = false,
+        topology = 'triangle-list',
+        constants,
+        behind = false,
+      }: Readonly<{
+        bodies?: boolean;
+        /** Lies on what is there: its color comes over it by its cover. */
+        darkens?: boolean;
+        topology?: GPUPrimitiveTopology;
+        constants?: Record<string, number>;
+        /** Only where nothing else is. */
+        behind?: boolean;
+      }> = {},
+    ) =>
+      gpu.createRenderPipelineAsync({
+        layout: whole,
+        vertex: {
+          module,
+          entryPoint: `${vertex}_vertex`,
+          ...(bodies && { buffers: [corners] }),
+          ...(constants && { constants }),
+        },
+        fragment: {
+          module,
+          entryPoint: `${fragment}_fragment`,
+          targets: [{ format: paint, ...(darkens && { blend: { color: over, alpha: over } }) }],
+        },
+        primitive: { topology },
+        depthStencil: {
+          format: depths,
+          depthWriteEnabled: !behind && !darkens,
+          depthCompare: behind ? 'equal' : 'greater',
+        },
+      }),
+    /** Over the finished picture. */
+    finish = (
+      vertex: string,
+      fragment: string,
+      topology: GPUPrimitiveTopology = 'triangle-strip',
+      format: GPUTextureFormat = composeSceneFormat,
+    ) =>
+      gpu.createRenderPipelineAsync({
+        layout: finishing,
+        vertex: { module, entryPoint: `${vertex}_vertex` },
+        fragment: {
+          module,
+          entryPoint: `${fragment}_fragment`,
+          targets: [
+            { format, ...(topology === 'triangle-strip' && { blend: { color: over, alpha: over } }) },
+          ],
+        },
+        primitive: { topology },
+      }),
+    [shadow, shades, softened, finished] = await Promise.all([
+      gpu.createRenderPipelineAsync({
+        layout: layout(own, eyes),
+        vertex: { module, entryPoint: 'shadow_vertex', buffers: [corners] },
+        primitive: { topology: 'triangle-list' },
+        depthStencil: {
+          format: depths,
+          depthWriteEnabled: true,
+          depthCompare: 'greater',
+          depthBias: -2,
+          depthBiasSlopeScale: -2,
+        },
+      }),
+      finish('finish', 'corners', 'triangle-list', 'rg16float'),
+      finish('finish', 'soften', 'triangle-list', 'rg16float'),
+      finish('finish', 'finish', 'triangle-list'),
+    ]),
+    texture = (size: readonly number[], format: GPUTextureFormat) =>
+      gpu.createTexture({ size: [...size], format, usage: 0x10 | 0x04 }),
+    shadows = texture(shadowSize, depths),
+    blank = texture([1, 1], 'rg16float'),
+    shadeGroup = gpu.createBindGroup({
+      layout: shade,
+      entries: [
+        { binding: 0, resource: shadows.createView() },
+        {
+          binding: 1,
+          resource: gpu.createSampler({ compare: 'greater', magFilter: 'linear', minFilter: 'linear' }),
+        },
+      ],
+    });
+  shared.assertAlive();
+  return {
+    module,
+    pipeline,
+    finish,
+    /** On the chip; `draw` asks for as many copies as wanted, without what is small where that does not show. */
+    bodies({ corners: made, indices, bold }: SolidBodies) {
+      const [points, order] = [made, indices].map((data, k) => {
+        const buffer = gpu.createBuffer({ size: data.byteLength, usage: (k ? 0x10 : 0x20) | 0x08 });
+        gpu.queue.writeBuffer(buffer, 0, data as Uint8Array<ArrayBuffer>);
+        return buffer;
+      });
+      return {
+        draw(pass: GPURenderPassEncoder, copies = 1, small = true) {
+          pass.setVertexBuffer(0, points);
+          pass.setIndexBuffer(order, 'uint32');
+          pass.drawIndexed(small ? indices.length : bold, copies);
+        },
+        dispose() {
+          points.destroy();
+          order.destroy();
+        },
+      };
+    },
+    /** A picture of the scene with its own eye and size. All share the shadows, which one of them draws. */
+    picture() {
+      const eye = gpu.createBuffer({ size: eyeBytes, usage: 0x40 | 0x08 }),
+        eyeGroup = gpu.createBindGroup({
+          layout: eyes,
+          entries: [{ binding: 0, resource: { buffer: eye } }],
+        });
+      let targets: GPUTexture[] = [],
+        groups: readonly GPUBindGroup[] = [];
+      const resize = (width: number, height: number) => {
+        if (targets[0]?.width === width && targets[0].height === height) {
+          return;
+        }
+        const old = targets;
+        shared.deferCleanup(() => old.forEach((one) => one.destroy()));
+        targets = [
+          texture([width, height], paint),
+          texture([width, height], depths),
+          ...[0, 1].map(() => texture([Math.ceil(width / 2), Math.ceil(height / 2)], 'rg16float')),
+        ];
+        groups = [blank, targets[2], targets[3]].map((corner) =>
+          gpu.createBindGroup({
+            layout: done,
+            entries: [targets[0], targets[1], corner].map((one, k) => ({
+              binding: k + 2,
+              resource: one.createView(),
+            })),
+          }),
+        );
+      };
+      return {
+        /** `words` are `solidEyeWords`; `drawing` draws everything, `throwing` what throws shadows. */
+        prepare(
+          encoder: GPUCommandEncoder,
+          group: GPUBindGroup,
+          words: Float32Array<ArrayBuffer>,
+          drawing: (pass: GPURenderPassEncoder) => void,
+          throwing?: (pass: GPURenderPassEncoder) => void,
+        ) {
+          resize(words[14], words[15]);
+          gpu.queue.writeBuffer(eye, 0, words);
+          const [picture, depth, corner, soft] = targets,
+            begin = (color: GPURenderPassColorAttachment[], deep?: GPUTexture) => {
+              const pass = encoder.beginRenderPass({
+                colorAttachments: color,
+                ...(deep && {
+                  depthStencilAttachment: {
+                    view: deep.createView(),
+                    depthClearValue: 0,
+                    depthLoadOp: 'clear',
+                    depthStoreOp: 'store',
+                  },
+                }),
+              });
+              pass.setBindGroup(0, group);
+              pass.setBindGroup(1, eyeGroup);
+              return pass;
+            };
+          if (throwing) {
+            const dark = begin([], shadows);
+            dark.setPipeline(shadow);
+            throwing(dark);
+            dark.end();
+          }
+          const pass = begin([{ view: picture.createView(), loadOp: 'clear', storeOp: 'store' }], depth);
+          pass.setBindGroup(2, surfaces.group);
+          pass.setBindGroup(3, shadeGroup);
+          drawing(pass);
+          pass.end();
+          [shades, softened].forEach((what, k) => {
+            const last = begin([{ view: [corner, soft][k].createView(), loadOp: 'clear', storeOp: 'store' }]);
+            last.setBindGroup(2, surfaces.group);
+            last.setBindGroup(3, groups[k]);
+            last.setPipeline(what);
+            last.draw(3);
+            last.end();
+          });
+        },
+        /** The finished picture; what the scene draws over it next can look up how far off the bodies are. */
+        show(pass: GPURenderPassEncoder, group: GPUBindGroup) {
+          pass.setBindGroup(0, group);
+          pass.setBindGroup(1, eyeGroup);
+          pass.setBindGroup(2, surfaces.group);
+          pass.setBindGroup(3, groups[2]);
+          pass.setPipeline(finished);
+          pass.draw(3);
+        },
+        dispose() {
+          [...targets, eye].forEach((one) => one.destroy());
+        },
+      };
+    },
+    dispose() {
+      surfaces.dispose();
+      [shadows, blank].forEach((one) => one.destroy());
+    },
+  };
+}

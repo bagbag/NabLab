@@ -3,6 +3,7 @@ import { expect, test } from 'vitest';
 import type { GridFieldObject } from '../model/field-document';
 import { createFieldScene } from '../model/field-scenes';
 import { indicatorMarks } from '../model/loco-gauges';
+import { cylinderAt } from '../model/loco-parts';
 import { gripAt, locomotive } from '../model/locomotive';
 import { steamNames, steamReading } from '../model/steam-scene';
 import {
@@ -12,12 +13,14 @@ import {
   indicatorLoops,
   steamAxes,
   steamCamera,
+  steamEye,
   steamForces,
   steamLayout,
   steamPlace,
+  steamProbeView,
   steamStands,
 } from '../model/steam-view';
-import { createViewTransform } from '../model/view-transform';
+import { createViewTransform, viewCssToWorld, viewWorldToCss } from '../model/view-transform';
 
 const grid = createFieldScene('steam-train').document.root.children.find(
     (object): object is GridFieldObject => object.kind === 'grid',
@@ -38,9 +41,11 @@ test.each([
 ])('the engine and its instruments share a window of %i × %i', (width, height, big) => {
   const axes = steamAxes(grid),
     screen = raster(width, height),
-    stand = steamStands(axes, createViewTransform(steamCamera, screen)),
-    rear = steamPlace(stand, 0, 0, 0),
-    front = steamPlace(stand, 0, 11, 4.1),
+    view = createViewTransform(steamCamera, screen),
+    stand = steamStands(axes, view),
+    eye = steamEye(axes, view),
+    rear = steamPlace(eye, 0, 0, 0),
+    front = steamPlace(eye, 0, 11, 4.1),
     layout = steamLayout(screen, axes, false);
   expect(front.x - rear.x).toBeCloseTo(11 * stand.scale, 3);
   expect(rear.x).toBeGreaterThan(0);
@@ -56,12 +61,38 @@ test.each([
   }
 });
 
-test('the engine turns about its middle with the slope and keeps its size', () => {
-  const stand = { scale: 100, rail: { x: 500, y: 400 } },
-    [rear, front] = [0, 11].map((x) => steamPlace(stand, 0.025, x, 0));
-  expect(steamPlace(stand, 0.025, 5.5, 0)).toEqual({ x: 500, y: 400 });
-  expect(Math.hypot(front.x - rear.x, front.y - rear.y)).toBeCloseTo(1100, 6);
+test('from the side the sawn plane lies flat: the engine turns about its middle with the slope and keeps its size', () => {
+  const view = createViewTransform(steamCamera, raster(1440, 900)),
+    { scale, rail } = steamStands(steamAxes(grid), view),
+    eye = steamEye(steamAxes(grid), view),
+    [rear, middle, front] = [0, 5.5, 11].map((x) => steamPlace(eye, 0.025, x, 0));
+  expect(middle.x).toBeCloseTo(rail.x, 6);
+  expect(middle.y).toBeCloseTo(rail.y, 6);
+  expect(Math.hypot(front.x - rear.x, front.y - rear.y)).toBeCloseTo(11 * scale, 6);
   expect(front.y).toBeLessThan(rear.y);
+});
+
+test('turned as from the side, a probe reads the cell whose steam is shown under it', () => {
+  const axes = steamAxes(grid),
+    slope = 0.03;
+  for (const tilt of [undefined, { turn: 0.5, pitch: 0.9, height: 1, round: 0 }]) {
+    const view = createViewTransform({ ...steamCamera, tilt }, raster(1440, 900)),
+      probes = steamProbeView(view, axes, slope),
+      // The bore's middle and the chest's floor, in the middle between both ends.
+      cell = (css: { x: number; y: number }) => {
+        const { x, y } = viewCssToWorld(probes, css);
+        return [(x - axes.origin.x) / axes.column.x + 0.5, (y - axes.origin.y) / axes.row.y + 0.5];
+      },
+      bore = steamPlace(steamEye(axes, view), slope, 7.52, 0.59, cylinderAt),
+      chest = steamPlace(steamEye(axes, view), slope, 7.52 - 10 * 0.0125, 0.925, cylinderAt);
+    expect(cell(bore)[0]).toBeCloseTo(45, 4);
+    expect(cell(bore)[1]).toBeCloseTo(8, 4);
+    expect(cell(chest)[0]).toBeCloseTo(55, 4);
+    expect(cell(chest)[1]).toBeCloseTo(18, 4);
+    const back = viewWorldToCss(probes, viewCssToWorld(probes, chest));
+    expect(back.x).toBeCloseTo(chest.x, 4);
+    expect(back.y).toBeCloseTo(chest.y, 4);
+  }
 });
 
 test('forces: steady on the hill the pull is what holds the train back', () => {

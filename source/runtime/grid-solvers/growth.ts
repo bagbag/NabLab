@@ -53,3 +53,5 @@ export const growthSolver: GridSolverRecord = {
   groups: (entry, nodes) => (single.includes(entry) ? [1, 1] : poissonSolveGroups(entry, nodes)),
   poke: () => [],
 };
+/** For bolts that grow elsewhere (`bolt-grid.ts`): the grid only shows them. */
+export const givenGrowthSolver: GridSolverRecord = { ...growthSolver, sequence: () => [] };

@@ -220,3 +220,36 @@ test('the pressure drawn in the compressor stays near what the machine has while
     }
   }
 });
+
+test('the squeezed gas goes to its coil: none of it is in the pipe from the four-way valve to the separator', () => {
+  const machine = run(),
+    { fourWay, pipe, separator } = cutaway;
+  for (const [seconds, inputs] of [
+    // Also as it has just been filled.
+    [0.1, usual],
+    [6, usual],
+    // Its hot gas flows back for a moment as another compressor starts.
+    [0.5, { ...usual, compressor: 'piston' }],
+    [1.5, { ...usual, compressor: 'piston' }],
+    [30, summer],
+  ] as const) {
+    machine.seconds(seconds, inputs);
+    const { evaporator, discharge } = machine.read(inputs),
+      warm = (evaporator.pipes.compressor.temperature + discharge.temperature) / 2;
+    let there = 0,
+      hot = 0;
+    for (let i = 0; i < machine.flow.count(); i++) {
+      const grain = machine.flow.grains.subarray(grainFloats * i, grainFloats * (i + 1));
+      if (
+        Math.abs(grain[0] - fourWay.back) < pipe.low &&
+        grain[1] > fourWay.bottom &&
+        grain[1] < separator.top
+      ) {
+        there++;
+        hot += +(grain[6] > warm);
+      }
+    }
+    expect(there).toBeGreaterThan(20);
+    expect(hot).toBe(0);
+  }
+});

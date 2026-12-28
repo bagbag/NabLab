@@ -67,7 +67,7 @@ function kept({ indoor, outdoor, separator, metal: compressor, injection }: Heat
 describe('gas injection', () => {
   it('splits the propane over both paths and brings it together again, and so the heat', () => {
     const { pump, now } = settled(at(-15, 30, { injection: true })),
-      { injection, condenser, compressorFlow, valveFlow, power, suction } = now,
+      { injection, condenser, turner, compressorFlow, valveFlow, power, suction } = now,
       { branch, injected, outlet, boiled, enters } = injection!;
     expect(propaneIn(pump)).toBeCloseTo(heatPumpMachine.charge, 9);
     expect(injected).toBeGreaterThan(0.15 * compressorFlow);
@@ -80,9 +80,9 @@ describe('gas injection', () => {
     );
     // The double pipe: what the main liquid loses is what the branch gets.
     expect((valveFlow * (outlet - now.beforeValve)) / (branch * (boiled - outlet))).toBeCloseTo(1, 2);
-    // The compressor: both streams and its work come out at the top.
+    // The compressor: both streams and its work come out at the top, into the four-way valve's chamber.
     const out = (compressorFlow * suction + injected * enters + power) / (compressorFlow + injected);
-    expect(propaneAt(condenser.pressure, out).temperature).toBeCloseTo(now.squeezed, 6);
+    expect(propaneAt(turner.pressure, out).temperature).toBeCloseTo(now.squeezed, 6);
     expect(now.heatOut / (now.heatIn + power)).toBeCloseTo(1, 2);
   });
 

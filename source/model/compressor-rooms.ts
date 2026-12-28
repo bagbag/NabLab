@@ -33,7 +33,7 @@ export const wheel = { eye: 17, rim: 58, blades: 9, lean: 0.9, housing: [79, 97]
 export const injectionPorts = {
   /** Where the pipe comes to the housing. */
   from: [-91, -94],
-  rolling: { round: 114, angle: 1.528 * Math.PI, half: 5.5 },
+  rolling: { enters: -84, round: 114, angle: 1.528 * Math.PI, half: 5.5 },
   scroll: [
     [-34, -21.5],
     [33, 21.5],

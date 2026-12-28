@@ -121,9 +121,9 @@ test('the pool keeps to the model’s liquid: boiling, switched off, and as a fl
   }
   expect((await pump.look()).bubbles).toBeGreaterThan(10);
 
-  // Turned round, the pool is the upper coil's.
-  pump.set({ cools: 1, outside: 32, waterIn: 23, waterOut: 18 });
-  for (const seconds of [2, 3, 20]) {
+  // Turned round, the pool is the upper coil's, once that has the lower pressure: the pressures meet after some 6 seconds.
+  pump.set({ season: 1, cools: 1, outside: 32, waterIn: 23, waterOut: 18 });
+  for (const seconds of [3, 6, 20]) {
     await pump.seconds(seconds);
     const now = await pump.look();
     expect(now.wrong).toBe(0);

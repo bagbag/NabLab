@@ -62,6 +62,8 @@ export type ViewTransform = Readonly<{
   pixelsPerWorld: number;
   /** Set by `tiltedView` alone: the view then maps to and from points on the surface. */
   tilt?: TiltedSurface;
+  /** The view of a scene that maps between window and world in its own way, for the probes. */
+  own?: Readonly<{ toCss: (point: ViewPoint) => ViewPoint; toWorld: (point: ViewPoint) => ViewPoint }>;
 }>;
 
 export const viewZoomRange = Object.freeze({ min: 0.25, max: 32 });
@@ -163,6 +165,9 @@ function placeFrame(raster: ViewRaster, short: number): { fit: number; center: V
 }
 
 export function viewWorldToCss(view: ViewTransform, point: ViewPoint): ViewPoint {
+  if (view.own) {
+    return view.own.toCss(point);
+  }
   if (view.tilt) {
     return tiltedCss(view, view.tilt, point);
   }
@@ -173,6 +178,9 @@ export function viewWorldToCss(view: ViewTransform, point: ViewPoint): ViewPoint
 }
 
 export function viewCssToWorld(view: ViewTransform, point: ViewPoint): ViewPoint {
+  if (view.own) {
+    return view.own.toWorld(point);
+  }
   if (view.tilt) {
     return tiltedWorld(view, view.tilt, point);
   }

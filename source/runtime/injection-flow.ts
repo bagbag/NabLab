@@ -36,9 +36,11 @@ const { injection: at, valve, compressor } = cutaway,
     rolling: track(
       [
         ...before,
+        scaled(from[0], rolling.enters),
         // Round in the housing, and through the chamber's wall.
         ...Array.from({ length: 9 }, (_, k) => {
-          const start = Math.atan2(from[1], from[0]) + 2 * Math.PI,
+          const { enters, round } = rolling,
+            start = Math.atan2(enters, -Math.sqrt(round ** 2 - enters ** 2)) + 2 * Math.PI,
             angle = start + ((rolling.angle - start) * k) / 8;
           return scaled(rolling.round * Math.cos(angle), rolling.round * Math.sin(angle));
         }),

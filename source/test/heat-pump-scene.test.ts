@@ -25,6 +25,7 @@ import {
 import {
   resolveChoice,
   resolveSlider,
+  isSet,
   resolveSwitch,
   setsItself,
   type SceneControlChange,
@@ -129,7 +130,7 @@ function turnedTo(params: Params) {
 }
 
 const water = { indoors: 0, waterIn: 30, waterOut: 35 };
-const summer = { cools: 1, outside: 32, waterIn: 23, waterOut: 18, room: 26 };
+const summer = { season: 1, cools: 1, outside: 32, waterIn: 23, waterOut: 18, room: 26 };
 const plate = (state: PumpState, what: string) =>
   pumpPlates(state).find((each) => each.what === what || each.value.startsWith(what))!.value;
 
@@ -138,7 +139,8 @@ test('it opens as it runs, and what it takes in and what drives it is what it gi
     balance = pumpBalance(state().reading);
   expect(balance.settled).toBe(true);
   expect(balance.out).toBeCloseTo(balance.into + balance.drive, 6);
-  expect(balance.efficiency).toBeCloseTo(4.5, 1);
+  // With what the four-way valve's ports cost: 4.5 without.
+  expect(balance.efficiency).toBeCloseTo(4.45, 1);
   expect(plate(state(), 'water out')).toBe(degrees(35));
   expect(state().litres).toBeGreaterThan(12);
   expect(state().litres).toBeLessThan(17);
@@ -322,7 +324,7 @@ const slider = (from: typeof scene.document, label: string) =>
     sliders.find(
       (each) =>
         each.label === label &&
-        [each.when].flat().every((when) => when.value === circuit(from).grid.params.cools),
+        [each.when].flat().every((when) => when.value === circuit(from).grid.params.season),
     )!,
     from,
     view,
@@ -361,10 +363,10 @@ test('the tank has its tap on the card, and its water no settings; cooling goes 
   expect(params(pick(pick(open, 1, 0), 1, 3)).tap).toBe(0);
 });
 
-test('injection is offered where the compressor and the way round allow it, and tells what it brings', async () => {
+test('injection waits where the compressor or the way round has no use for it, and tells what it brings', async () => {
   const [, injection] = heatPumpSceneCatalogue[0].play.switches;
-  const offered = (params: Params) =>
-    resolveSwitch(
+  const waits = (params: Params) =>
+    !!resolveSwitch(
       injection,
       applyFieldEdits(
         scene.document,
@@ -376,9 +378,9 @@ test('injection is offered where the compressor and the way round allow it, and 
         })),
       ).document,
       view,
-    ) !== undefined;
-  expect([0, 1, 2, 3].map((compressor) => offered({ compressor }))).toEqual([true, false, true, false]);
-  expect(offered({ cools: 1 })).toBe(false);
+    )!.waits;
+  expect([0, 1, 2, 3].map((compressor) => waits({ compressor }))).toEqual([false, true, false, true]);
+  expect(waits({ cools: 1 })).toBe(true);
 
   const machine = await run({ outside: -15 }),
     before = machine.state().reading.heatOut;
@@ -399,7 +401,7 @@ test('injection is offered where the compressor and the way round allow it, and 
 });
 
 test('the simple machine runs without what it leaves out, and the full one gets its compressor and propane back', async () => {
-  const before = { compressor: 2, filling: 0.7, outside: 0, speed: 50, cools: 1, injection: 1 },
+  const before = { compressor: 2, filling: 0.7, outside: 0, speed: 50, season: 1, cools: 1, injection: 1 },
     from = applyFieldEdits(
       scene.document,
       Object.entries(before).map(([parameter, value]) => ({
@@ -411,9 +413,9 @@ test('the simple machine runs without what it leaves out, and the full one gets 
     ).document,
     simple = after(from, resolveChoice(machines, from, view)!.pick('1')).document,
     params = circuit(simple).grid.params;
-  expect(params).toMatchObject({ ...before, simple: 1, cools: 0, ...water });
+  expect(params).toMatchObject({ ...before, simple: 1, season: 0, cools: 0, ...water });
   const [, injection] = heatPumpSceneCatalogue[0].play.switches;
-  expect(resolveSwitch(injection, simple, view)).toBeUndefined();
+  expect(isSet(injection.when, simple, view)).toBe(false);
 
   // In the weather that the full machine stands in here.
   const machine = await run({ ...params, outside: 7, speed: 60 }),
@@ -480,7 +482,7 @@ test('switched to cooling it says what happens, and then takes the heat out of t
   };
   all = changed(summer);
   seconds(60);
-  expect(told).toEqual(['turns', undefined]);
+  expect(told).toEqual(['rushes', 'evens', 'builds', undefined]);
   const { heating, leaving } = reading(),
     balance = pumpBalance(reading());
   expect(heating).toBe(false);
@@ -496,11 +498,12 @@ test('switched to cooling it says what happens, and then takes the heat out of t
   told.length = 0;
   seconds(20);
   expect(told).toEqual(['waits']);
-  expect(reading().heating).toBe(false);
+  expect(reading().slider).toBe(1);
   all = changed({});
   told.length = 0;
   seconds(40);
-  expect(told).toEqual(['waits', 'turns', undefined]);
+  // The house is the warmer side already, and so has the higher pressure.
+  expect(told).toEqual(['waits', 'rushes', undefined]);
   expect(reading().heating).toBe(true);
 });
 
@@ -524,7 +527,7 @@ test.each([
   for (let k = 0; k < 600; k++) {
     runCircuit(circuit, all, 0.1);
     turn = pumpTurn(reading(), all, turn);
-    turned ||= turn === 'turns';
+    turned ||= turn === 'rushes';
   }
   expect(turned).toBe(true);
   expect(turn).toBeUndefined();
@@ -582,9 +585,10 @@ test('the marked drop goes round through all four parts, and stops with the mach
     machine.seconds(5, 0.2);
   }
   expect(machine.state().mistake).toBe('even');
-  // The picture is behind after such steps.
-  machine.seconds(5, 10);
+  // The picture is behind after such steps, and the last bit of the pressures still evens out.
+  machine.seconds(10, 5);
   const { x, y } = machine.state().drop;
   machine.seconds(2);
-  expect(Math.hypot(machine.state().drop.x - x, machine.state().drop.y - y)).toBeLessThan(2);
+  // Running, it goes hundreds of pixels in that time; in a coil the last of the gas still creeps.
+  expect(Math.hypot(machine.state().drop.x - x, machine.state().drop.y - y)).toBeLessThan(6);
 });

@@ -52,6 +52,7 @@ export const objectAppearances = [
   { id: 'glass-drop', name: 'Glass drop' },
   { id: 'stressed-plastic', name: 'Clear plastic' },
   { id: 'stirling-engine', name: 'Stirling engine' },
+  { id: 'tokamak', name: 'Fusion reactor' },
   { id: 'electric-machine', name: 'Electric machine' },
   { id: 'building', name: 'Building' },
   { id: 'plates', name: 'Two plates' },

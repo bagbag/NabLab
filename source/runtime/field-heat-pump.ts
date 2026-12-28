@@ -177,6 +177,7 @@ const constants = [
   `const JACKET = ${vector(injection.jacket.top, injection.jacket.bottom, injection.jacket.inside, injection.jacket.half)};`,
   `const THIN = ${vector(injection.half, injection.thin, injection.wall)};`,
   `const PORT_FROM = ${vector(...injectionPorts.from)};`,
+  `const PORT_ENTERS = ${injectionPorts.rolling.enters}.0;`,
   // Its angle as atan2 has it.
   `const PORT_ROUND = ${vector(injectionPorts.rolling.round, injectionPorts.rolling.angle - 2 * Math.PI, injectionPorts.rolling.half)};`,
   `const PLATE_PORTS = ${vector(...injectionPorts.scroll.flat())};`,
@@ -187,7 +188,7 @@ const constants = [
     pressureColours.map(([bar, ...rgb]) => [Math.log(bar), ...rgb] as const),
   ),
 ].join('\n');
-const headFloats = 60,
+const headFloats = 64,
   pipedAt = headFloats + 16 * cells;
 
 /** Built on first use. */
@@ -291,7 +292,7 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
   return {
     /** Writes what `draw` reads. */
     prepare(pump: FieldHeatPump, view: ViewTransform) {
-      const { state, flow, gas: pressed, nodes, column, row, origin, byPressure } = pump;
+      const { state, flow, gas: pressed, pool, nodes, column, row, origin, byPressure } = pump;
       if (drawn?.gas !== pressed || drawn.tank !== pump.tank) {
         drawn = {
           gas: pressed,
@@ -315,12 +316,15 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
         { level, stir, full } = flow.separator(),
         spilled = full ? Math.max(0, liquidDrawn - hole) : 0,
         [above, below] = coilsOf(state.reading),
+        gas = roomGas(state.reading),
+        // Apart by a bit also where both coils have the same pressure.
+        bars = [Math.log(gas.low), Math.max(Math.log(gas.high), Math.log(gas.low) + 0.05)],
+        squeezed = (bar: number) => (Math.log(bar) - bars[0]) / (bars[1] - bars[0]),
         // Down through the valve is more than 0.
         falls = valveFlow ? valveFlow > 0 === heating : heating,
         both = atValve(state.reading),
         turns = flow.turns(),
         turn = turns % 1,
-        gas = roomGas(state.reading),
         branch = state.reading.injection,
         filled = ({ density }: { density: number }, { liquidDensity, gasDensity }: typeof above) =>
           liquidHeight((density - gasDensity) / (liquidDensity - gasDensity));
@@ -347,15 +351,14 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
         both[1].temperature,
         circledTo(turns),
         +byPressure,
-        Math.log(gas.low),
-        Math.log(gas.high),
+        ...bars,
         filled(above.pipes.compressor, above),
         filled(above.pipes.valve, above),
         filled(below.pipes.valve, below),
         filled(below.pipes.compressor, below),
-        heatIn,
+        heating ? heatIn : -heatOut,
         power,
-        heatOut,
+        heating ? heatOut : -heatIn,
         electric,
         ...flow.run(),
         +(state.indoors !== 'air'),
@@ -386,6 +389,10 @@ export async function createFieldHeatPump(shared: WebGpuContext) {
               flow.port(),
             ]
           : Array<number>(8).fill(0)),
+        +pool.lower,
+        pool.share,
+        squeezed(above.pressure),
+        squeezed(below.pressure),
       ]);
       words.set(flow.piped, pipedAt);
       wet = state.indoors !== 'air';

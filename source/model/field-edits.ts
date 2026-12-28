@@ -506,10 +506,10 @@ type ScalarAggregatePatch = Readonly<{
   warp?: Partial<ShapeWarp> | null;
 }>;
 
-/** Water leaves a heat pump warmer than it came in, or colder where it cools: whichever of the two was changed takes the other along. */
+/** Water is asked to leave a heat pump warmer than it came in, or colder in summer: whichever of the two was changed takes the other along. */
 function waterInOrder(before: GridDefinition, grid: GridDefinition): GridDefinition {
-  const { waterIn, waterOut, cools } = grid.params,
-    least = cools ? -1 : 1;
+  const { waterIn, waterOut, season } = grid.params,
+    least = season ? -1 : 1;
   if (grid.solver !== 'heat-pump' || (waterOut - waterIn) * least >= 1) {
     return grid;
   }

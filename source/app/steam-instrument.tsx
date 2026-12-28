@@ -3,7 +3,8 @@ import { useEffect, useMemo, useRef } from 'preact/hooks';
 
 import type { SkinView } from '../looks';
 import type { GridFieldObject } from '../model/field-document';
-import { heightAt, locoHill, locomotive, slopeAt } from '../model/locomotive';
+import { cylinderAt } from '../model/loco-parts';
+import { heightAt, locoHill, locomotive } from '../model/locomotive';
 import { boilingAt } from '../model/steam-engine';
 import { ownCoal, steamAdvice, steamHands, type SteamReading, type SteamState } from '../model/steam-scene';
 import {
@@ -19,10 +20,12 @@ import {
   pistonStands,
   slipping,
   steamAxes,
-  steamClose,
+  steamCloseEye,
   steamForces,
   steamLayout,
+  steamEye,
   steamPlace,
+  steamSlope,
   steamStands,
   steamTells,
   sweptAll,
@@ -333,7 +336,7 @@ function Profile({
     }),
     now = at(reading.place, heightAt(reading.place)),
     top = at(locoHill.top, heightAt(locoHill.top)),
-    grade = Math.round(1000 * slopeAt(reading.place - locomotive.vehicles[0])),
+    grade = Math.round(1000 * steamSlope(reading)),
     late = reading.place > locoHill.top;
   return (
     <g class='steam-hill'>
@@ -393,66 +396,56 @@ function Legend({ x, top, bottom, heat }: { x: number; top: number; bottom: numb
 /** What is written on the enlarged cylinder. */
 function CloseUp({
   rect,
+  view,
+  slope,
   place,
   reading,
   heat,
 }: {
   rect: SteamRect;
-  place: (x: number, y: number) => ViewPoint;
+  view: ViewTransform;
+  slope: number;
+  place: (x: number, y: number, z?: number) => ViewPoint;
   reading: SteamReading;
   heat: boolean;
 }) {
-  const metre = (rect.right - rect.left) / steamClose.wide,
-    at = (x: number, y: number) => ({
-      x: (rect.left + rect.right) / 2 + (x - steamClose.x) * metre,
-      y: (rect.top + rect.bottom) / 2 - (y - steamClose.y) * metre,
-    }),
+  const own = steamCloseEye(view, slope, rect.right - rect.left, rect.bottom - rect.top),
+    at = (x: number, y: number) => {
+      const shown = steamPlace(own, slope, x, y, cylinderAt);
+      return { x: rect.left + shown.x, y: rect.top + shown.y };
+    },
     piston = pistonStands(reading),
     force = pistonForce(reading),
     rod = at((piston - 0.0375 + 7.1575) / 2, 0.7),
     head = at((piston + 0.0375 + 7.8825) / 2, 0.55),
     chest = at(7.52, 1.078),
     push = at(piston, 0.445),
-    say = (bar: number) => (heat ? `${number(boilingAt(bar))} °C` : `${number(bar, 1)} bar`),
-    dark = (bar: number) => bar > 5 || undefined;
+    say = (bar: number) => (heat ? `${number(boilingAt(bar))} °C` : `${number(bar, 1)} bar`);
   return (
     <g class='steam-close'>
       {/* From the cylinder on the engine. */}
       {!heat && (
         <path
           class='steam-leads'
-          d={`${path([place(6.98, 0.3), { x: rect.left + 14, y: rect.top }])}${path([place(8.06, 0.3), { x: rect.right - 14, y: rect.top }])}`}
+          d={`${path([place(6.98, 0.3, cylinderAt), { x: rect.left + 14, y: rect.top }])}${path([place(8.06, 0.3, cylinderAt), { x: rect.right - 14, y: rect.top }])}`}
         />
       )}
-      <rect
-        x={rect.left}
-        y={rect.top}
-        width={rect.right - rect.left}
-        height={rect.bottom - rect.top}
-        rx={14}
-      />
+      <rect x={rect.left} y={rect.top} width={rect.right - rect.left} height={rect.bottom - rect.top} />
       <text x={rect.left} y={rect.bottom + 19}>
         near cylinder, enlarged
       </text>
       {/* Where the piston leaves no room, its pressure stands in the diagram. */}
       {piston - 7.195 > 0.2 && (
-        <text class='steam-bar' data-dark={dark(reading.right)} x={rod.x} y={rod.y} text-anchor='middle'>
+        <text class='steam-bar' x={rod.x} y={rod.y} text-anchor='middle'>
           {say(reading.right)}
         </text>
       )}
       {7.845 - piston > 0.2 && (
-        <text class='steam-bar' data-dark={dark(reading.left)} x={head.x} y={head.y} text-anchor='middle'>
+        <text class='steam-bar' x={head.x} y={head.y} text-anchor='middle'>
           {say(reading.left)}
         </text>
       )}
-      <text
-        class='steam-bar'
-        data-dark={dark(reading.chest_bar)}
-        data-small
-        x={chest.x}
-        y={chest.y}
-        text-anchor='middle'
-      >
+      <text class='steam-bar' data-small x={chest.x} y={chest.y} text-anchor='middle'>
         chest {say(reading.chest_bar)}
       </text>
       {!heat && Math.abs(force) > 8 && (
@@ -473,7 +466,7 @@ function Cooling({
   layout: { room },
   reading,
 }: {
-  place: (x: number, y: number) => ViewPoint;
+  place: (x: number, y: number, z?: number) => ViewPoint;
   layout: Layout;
   reading: SteamReading;
 }) {
@@ -560,7 +553,7 @@ function Forces({
   big,
 }: {
   big: boolean;
-  place: (x: number, y: number) => ViewPoint;
+  place: (x: number, y: number, z?: number) => ViewPoint;
   scale: number;
   reading: SteamReading;
   slips: boolean;
@@ -569,7 +562,7 @@ function Forces({
     /** m a kN. */
     long = 0.046,
     from = 5.125,
-    at = (kilonewtons: number, down = -0.085) => place(from + long * kilonewtons, down),
+    at = (kilonewtons: number, down = -0.085) => place(from + long * kilonewtons, down, cylinderAt),
     /** Its weight hangs here, of which the driven wheels carry the most. */
     heavy = place(5.5, 1.5),
     against = hill + rolling + brakes,
@@ -661,6 +654,8 @@ export function SteamInstrument({
     { reading } = state,
     heat = shown === 'heat',
     board = !!params.board,
+    /** What the diagrams tell takes the room under the track; without them speed, pull and the colours stand in a corner. */
+    open = !!params.diagram,
     slip = Math.abs(reading.slip),
     slips = slip > (slipped.current ? slipping.to : slipping.from) && reading.time > 0;
   slipped.current = slips;
@@ -668,32 +663,36 @@ export function SteamInstrument({
     /** The diagram comes with the first turn of the wheels. */
     drawn = steamTells(state, false),
     axes = steamAxes(grid),
-    slope = slopeAt(reading.place - locomotive.vehicles[0]),
+    slope = steamSlope(reading),
     stand = steamStands(axes, view),
     layout = steamLayout(raster, axes, heat),
-    place = (x: number, y: number) => steamPlace(stand, slope, x, y);
+    eye = steamEye(axes, view),
+    place = (x: number, y: number, z?: number) => steamPlace(eye, slope, x, y, z);
   const drawing = useMemo(() => {
     const { room, big, dials, close, chart, legend } = layout,
       r = dials / (big ? 7 : 7.2),
       { pull, limit } = steamForces(reading),
       runs = reading.time > 0,
-      enlarged = steamTells(state, heat) ? close : undefined,
+      enlarged = open && steamTells(state, heat) ? close : undefined,
       small = big ? 14 : 12,
       steam = place(7.25, 2.84),
       fire = place(3.3, 2.42),
       /** Quiet ground for what is read: left and right edge, and the foot where it is not the usual one. */
-      panels: readonly (readonly [left: number, right: number, foot?: number])[] = heat
-        ? [
-            [place(2.75, 0).x - (big ? 66 : 54), room.right + 4],
-            ...(enlarged ? [[enlarged.left - 12, enlarged.right + 12] as const] : []),
-          ]
-        : [
-            [room.left - 12, room.left + dials + 10, runs ? undefined : room.top + 2.55 * r],
-            ...(drawn ? [[chart.left - (big ? 58 : 40), room.right + 4] as const] : []),
-          ],
+      top = layout.panel(open),
+      panels: readonly (readonly [left: number, right: number, foot?: number])[] = !open
+        ? [[room.left - 12, room.left + (2 * dials) / 3 + (big ? 168 : 118)]]
+        : heat
+          ? [
+              [place(2.75, 0).x - (big ? 66 : 54), room.right + 4],
+              ...(enlarged ? [[enlarged.left - 12, enlarged.right + 12] as const] : []),
+            ]
+          : [
+              [room.left - 12, room.left + dials + 10, runs ? undefined : room.top + 2.55 * r],
+              ...(drawn ? [[chart.left - (big ? 58 : 40), room.right + 4] as const] : []),
+            ],
       dial = (k: number) => ({
         x: room.left + r + (k * dials) / 3 + (k ? 4 * k : 0),
-        y: room.top + r + 6,
+        y: top + r + 6,
         r,
       });
     return (
@@ -711,16 +710,16 @@ export function SteamInstrument({
               class='steam-panel'
               fill-rule='evenodd'
               // The enlarged cylinder is part of the picture below: it needs an opening.
-              d={`${rounded({ left, right, top: room.top - 14, bottom: foot }, 12)}${enlarged && enlarged.left > left && enlarged.right < right ? rounded(enlarged, 14) : ''}`}
+              d={`${rounded({ left, right, top: top - 14, bottom: foot }, 12)}${enlarged && enlarged.left > left && enlarged.right < right ? rounded(enlarged, 0) : ''}`}
             />
           ))}
         {!board && (
           <>
-            {runs && !heat && (
+            {runs && !!params.forces && (
               <Forces place={place} scale={stand.scale} reading={reading} slips={slips} big={big} />
             )}
             {!heat && (
-              <text class='steam-inside' x={steam.x} y={steam.y} text-anchor='middle'>
+              <text class='steam-title' x={steam.x} y={steam.y} text-anchor='middle'>
                 {number(reading.bar, 1)} bar, {number(reading.boiler_celsius)} °C
               </text>
             )}
@@ -729,22 +728,24 @@ export function SteamInstrument({
                 {number(10 * Math.round(reading.fire / 10))} °C
               </text>
             )}
-            {heat ? (
+            {heat && open ? (
               <Cooling place={place} layout={layout} reading={reading} />
             ) : (
               <>
+                {open && (
+                  <Dial
+                    {...dial(2)}
+                    most={16}
+                    step={4}
+                    value={reading.bar}
+                    text={number(reading.bar, 1)}
+                    unit='bar'
+                    name='boiler'
+                    danger={13}
+                  />
+                )}
                 <Dial
                   {...dial(0)}
-                  most={16}
-                  step={4}
-                  value={reading.bar}
-                  text={number(reading.bar, 1)}
-                  unit='bar'
-                  name='boiler'
-                  danger={13}
-                />
-                <Dial
-                  {...dial(1)}
                   most={40}
                   step={10}
                   value={Math.abs(3.6 * reading.speed)}
@@ -753,7 +754,7 @@ export function SteamInstrument({
                   name='speed'
                 />
                 <Dial
-                  {...dial(2)}
+                  {...dial(1)}
                   most={120}
                   step={20}
                   value={Math.abs(pull)}
@@ -762,7 +763,7 @@ export function SteamInstrument({
                   name='pull at the rail'
                   mark={runs ? limit : undefined}
                 />
-                {runs && (
+                {open && runs && (
                   <Profile
                     left={room.left}
                     right={room.left + dials}
@@ -771,7 +772,8 @@ export function SteamInstrument({
                     reading={reading}
                   />
                 )}
-                {drawn &&
+                {open &&
+                  drawn &&
                   (slips ? (
                     <Grip rect={chart} reading={reading} />
                   ) : (
@@ -779,16 +781,27 @@ export function SteamInstrument({
                   ))}
               </>
             )}
-            {enlarged && <CloseUp rect={enlarged} place={place} reading={reading} heat={heat} />}
-            {(heat || drawn) && (
-              <Legend
-                x={legend}
-                top={chart.top}
-                bottom={heat || !big ? chart.bottom - (heat ? 0 : 40) : chart.top + 150}
+            {enlarged && (
+              <CloseUp
+                rect={enlarged}
+                view={view}
+                slope={slope}
+                place={place}
+                reading={reading}
                 heat={heat}
               />
             )}
-            {drawn && !heat && (
+            {(!open || heat || drawn) && (
+              <Legend
+                x={open ? legend : room.left + (2 * dials) / 3 + (big ? 44 : 26)}
+                top={open ? chart.top : top + 18}
+                bottom={
+                  !open ? room.bottom - 6 : heat || !big ? chart.bottom - (heat ? 0 : 40) : chart.top + 150
+                }
+                heat={heat}
+              />
+            )}
+            {open && drawn && !heat && (
               <g class='steam-sums'>
                 {(
                   [
@@ -818,7 +831,7 @@ export function SteamInstrument({
         )}
       </svg>
     );
-  }, [state, grid, shown, slips, drawn, raster, pixelsPerWorld, center.x, center.y, camera.x, camera.y]);
+  }, [state, grid, shown, slips, drawn, raster, pixelsPerWorld, center.x, center.y, camera]);
 
   const set = (values: Readonly<Record<string, number>>, key: string) =>
       void controller
@@ -949,8 +962,27 @@ export function SteamInstrument({
       >
         {advice}
       </p>
+      {!board && (
+        <div
+          class='steam-more'
+          style={{ left: `${layout.room.left - 12}px`, top: `${layout.panel(open) - 48}px` }}
+          onPointerDown={off}
+          onPointerUp={off}
+        >
+          {(['diagram', 'forces'] as const).map((key) => (
+            <button
+              key={key}
+              type='button'
+              aria-pressed={!!params[key]}
+              onClick={() => set({ [key]: +!params[key] }, key)}
+            >
+              {key === 'diagram' ? (heat ? 'Gas and cylinder' : 'Diagram and cylinder') : 'Forces'}
+            </button>
+          ))}
+        </div>
+      )}
       {handles.map(([key, name, x, y, aside, up, click]) => {
-        const at = place(x, y),
+        const at = place(x, y, key === 'drains' ? cylinderAt : 0),
           hand = steamHands.find((one) => one.key === key),
           own = hand?.own ?? ownCoal,
           now = !hand ? 0 : params[own] ? params[hand.key] : reading[hand.key];

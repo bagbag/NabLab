@@ -57,8 +57,8 @@ export const iron = { conducts: 50, holds: 3.9e6 },
   lagging = 3,
   /** Of steam: W/(m K) that it conducts, and Pa s of its toughness. */
   steamFlow = { conducts: 0.027, tough: 1.3e-5 },
-  /** Steps of the gas between two of the metal. */
-  soaks = 8,
+  /** Steps of the gas between two of the metal: an even number, for the chip's two buffers. */
+  soaks = 6,
   /** J/kg: what the books add to the gas's own p/((γ - 1) ρ), so that a kilogram of steam counts about its true heat. */
   hidden = 5e5,
   /**

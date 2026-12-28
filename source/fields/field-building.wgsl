@@ -19,6 +19,8 @@ struct Built { half: vec4f, look: vec4f, home: vec4f, }
 struct Bond { a: vec4f, b: vec4f, axis: vec4f, bend: vec4f, section: vec4f, bent: vec4f, state: vec4f, ends: vec4u, }
 struct Sum { force: vec4f, turning: vec4f, blown: vec4f, fell: vec4f, hard: vec4f, }
 struct Charge { at: vec4f, when: f32, }
+// The charges that are drawn, a ring: `count` of them, the oldest in slot `first`.
+struct Fires { count: u32, first: u32, slots: array<Charge, CHARGES>, }
 // body: which box of the street it goes with, from 1 on, counted from the house's last piece.
 struct Thing { at: vec4f, half: vec4f, body: vec4f, }
 @group(0) @binding(0) var<uniform> view: View;
@@ -30,7 +32,7 @@ struct Thing { at: vec4f, half: vec4f, body: vec4f, }
 @group(0) @binding(5) var<storage, read> rest: array<Piece>;
 /** The six sides of each piece, x-, x+, y- and so on: push or pull, how much more of it at the edges, and shear. */
 @group(0) @binding(6) var<storage, read> loads: array<vec4f>;
-@group(0) @binding(7) var<uniform> charge: Charge;
+@group(0) @binding(7) var<uniform> fires: Fires;
 @group(0) @binding(8) var<storage, read> things: array<Thing>;
 @group(0) @binding(9) var<uniform> light_drawn: vec4u;
 @group(1) @binding(0) var shades: texture_depth_2d_array;
@@ -90,12 +92,12 @@ fn sky_at(at: vec3f, n: vec3f) -> f32 {
   }
   return sum / max(all, 1e-3) * clamp(0.55 + 0.45 * n.z, 0.12, 1.0);
 }
-/** Seconds since the last charge, or below 0 without one. */
-fn burst_age() -> f32 { return select(-1.0, view.now.x - charge.when, charge.at.w > 0.0); }
+/** The `k`th of the charges that are drawn, the oldest first. */
+fn charge_at(k: u32) -> Charge { return fires.slots[(fires.first + k) % CHARGES]; }
 /** How hot its ball of fire still is, from 1 on. */
 fn heat(age: f32) -> f32 { return exp(-pow(max(age, 0.0) / 0.85, 1.6)); }
 /** The middle of that ball, which rises while it cools, and how far it reaches. */
-fn ball_of(age: f32) -> vec4f {
+fn ball_of(charge: Charge, age: f32) -> vec4f {
   let size = charge.at.w * (0.27 * (1.0 - exp(-10.0 * age)) + 0.16 * (1.0 - exp(-0.45 * age)));
   return vec4f(charge.at.xyz + vec3f(-0.02, 0.0, 0.0) * charge.at.w * age + vec3f(0.0, 0.0, 0.35 * size + 0.8 * charge.at.w * (1.0 - exp(-0.2 * age))), size);
 }
@@ -108,11 +110,15 @@ fn lit(colour: vec3f, at: vec3f, n: vec3f, sky: f32, spread: f32) -> vec3f {
   let bounce = vec3f(0.36, 0.22, 0.13) * clamp(0.5 - 0.5 * n.z, 0.0, 1.0) * (0.25 + 0.75 * sky);
   var light = SKY * sky * 1.05 + bounce;
   if (s > 0.0) { light += SUN * s * sun_at(at, n, spread); }
-  let age = burst_age();
-  let burst = flash(age);
-  if (burst > 0.01) {
-    let way = ball_of(age).xyz - at;
-    light += vec3f(11.0, 4.6, 1.3) * burst * charge.at.w * max(0.0, 0.2 + 0.8 * dot(n, normalize(way))) / (14.0 + dot(way, way)) * 2.4;
+  for (var k = 0u; k < fires.count; k++) {
+    let charge = charge_at(k);
+    let age = view.now.x - charge.when;
+    if (age >= 3.0) { continue; }
+    let burst = flash(age);
+    if (burst > 0.01) {
+      let way = ball_of(charge, age).xyz - at;
+      light += vec3f(11.0, 4.6, 1.3) * burst * charge.at.w * max(0.0, 0.2 + 0.8 * dot(n, normalize(way))) / (14.0 + dot(way, way)) * 2.4;
+    }
   }
   return colour * light;
 }
@@ -567,11 +573,15 @@ fn within(x: f32, from_: f32, to: f32) -> f32 { return smoothstep(from_ - 0.02, 
   let beyond = max(max(-40.0 - p.x, p.x - 40.0), max(-38.0 - p.y, p.y - 42.0));
   colour = mix(colour, asphalt, max(road, step_up(0.0, beyond)));
   // Soot stays where a charge went off.
-  if (burst_age() > 0.0) { colour *= 1.0 - 0.75 * smoothstep(1.0, 0.2, length(at_burst(p)) + 0.5 * (g - 0.5)); }
+  var soot = 0.0;
+  for (var k = 0u; k < fires.count; k++) {
+    soot = max(soot, smoothstep(1.0, 0.2, length(at_burst(charge_at(k), p)) + 0.5 * (g - 0.5)));
+  }
+  colour *= 1.0 - 0.75 * soot;
   let seen = tone(lit(colour, in.at, vec3f(0.0, 0.0, 1.0), in.sky, 2.0) + colour * lamps(p) + indoors);
   return mix(aside(seen), vec4f(FAR, 1.0), smoothstep(HAZE.x, HAZE.y, length(p)));
 }
-fn at_burst(p: vec2f) -> vec2f { return (p - charge.at.xy) / (0.17 * charge.at.w * smoothstep(0.35, 0.1, charge.at.z / charge.at.w) + 0.01); }
+fn at_burst(charge: Charge, p: vec2f) -> vec2f { return (p - charge.at.xy) / (0.17 * charge.at.w * smoothstep(0.35, 0.1, charge.at.z / charge.at.w) + 0.01); }
 /** The pools of light under the street lamps. */
 fn lamps(p: vec2f) -> vec3f {
   var sum = 0.0;
@@ -846,18 +856,34 @@ const PUFF_LASTS = 5.0;
 // pixel goes through a cloud whose shape is noise that turns about a ring, up in the middle and down outside.
 /** How deep the picture is, in metres (`buildingEye`). */
 const DEEP = 400.0;
-struct Fire { @builtin(position) pos: vec4f, @location(0) at: vec3f, @location(1) @interpolate(flat) ball: vec4f, @location(2) @interpolate(flat) age: f32, }
+struct Fire { @builtin(position) pos: vec4f, @location(0) at: vec3f, @location(1) @interpolate(flat) ball: vec4f, @location(2) @interpolate(flat) age: f32, @location(3) @interpolate(flat) seed: f32, }
 const FIRE_LASTS = 7.0;
 const FIRE_STEPS = 40;
-@vertex fn fire_vertex(@builtin(vertex_index) v: u32) -> Fire {
-  let age = burst_age();
-  if (age < 0.0 || age > FIRE_LASTS) { return Fire(NOWHERE, vec3f(0.0), vec4f(0.0), 0.0); }
-  let ball = ball_of(age);
+/** The charge whose ball is the `i`th from the far side: one fire lies over another in that order. */
+fn farthest(i: u32) -> Charge {
+  for (var k = 0u; k < fires.count; k++) {
+    let own = charge_at(k);
+    let depth = dot(ball_of(own, view.now.x - own.when).xyz, view.toward.xyz);
+    var behind_it = 0u;
+    for (var j = 0u; j < fires.count; j++) {
+      let other = charge_at(j);
+      let there = dot(ball_of(other, view.now.x - other.when).xyz, view.toward.xyz);
+      behind_it += u32(there < depth || (there == depth && j < k));
+    }
+    if (behind_it == i) { return own; }
+  }
+  return charge_at(0u);
+}
+@vertex fn fire_vertex(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Fire {
+  let charge = farthest(i);
+  let age = view.now.x - charge.when;
+  if (age < 0.0 || age > FIRE_LASTS) { return Fire(NOWHERE, vec3f(0.0), vec4f(0.0), 0.0, 0.0); }
+  let ball = ball_of(charge, age);
   let across = normalize(cross(vec3f(0.0, 0.0, 1.0), view.toward.xyz + vec3f(1e-4, 0.0, 0.0)));
   let up = cross(view.toward.xyz, across);
   let at = ball.xyz + 1.35 * ball.w * (QUAD[v].x * across + QUAD[v].y * up + view.toward.xyz);
   let p = view.eye * vec4f(at, 1.0);
-  return Fire(vec4f(p.xy, clamp(p.z, 0.0, 1.0), 1.0), at, ball, age);
+  return Fire(vec4f(p.xy, clamp(p.z, 0.0, 1.0), 1.0), at, ball, age, fract(charge.when * 0.37 + 0.21));
 }
 struct Cloud { thick: f32, hot: f32, }
 fn cloud(q: vec3f, age: f32, seed: f32) -> Cloud {
@@ -880,7 +906,7 @@ fn cloud(q: vec3f, age: f32, seed: f32) -> Cloud {
 @fragment fn fire_fragment(in: Fire) -> @location(0) vec4f {
   let size = in.ball.w;
   let age = in.age;
-  let seed = fract(charge.when * 0.37 + 0.21);
+  let seed = in.seed;
   // Metres from the near side of its box to what stands behind, or to the far side.
   let wall = (textureLoad(behind, vec2i(in.pos.xy), 0) - in.pos.z) * DEEP;
   let far = min(2.7 * size, wall);

@@ -10,7 +10,9 @@ import {
   type FieldObjectDefinition,
   type GridFieldObject,
 } from '../model/field-document';
+import { blastSight } from '../model/gas-blast-scene';
 import { gridCellAxes, gridLattice, quantumPacketCell, quantumScreenCell } from '../model/grid-field';
+import { stormCloudEdge } from '../model/growth-scenes';
 import { quakeGrid, type TownFelt } from '../model/quake-ground';
 import type { ShapeProducer } from '../model/scalar-document';
 import { mirrorImages, mirrorPoint } from '../model/symmetry';
@@ -401,6 +403,7 @@ export function planSourceMarkers(
         'stressed-plastic',
         'electric-machine',
         'stirling-engine',
+        'tokamak',
         'building',
         'plates',
         'steam-train',
@@ -999,6 +1002,21 @@ function bodyBounds(node: FieldObjectDefinition, frames: ReadonlyMap<string, Com
   return { left: x - reach, right: x + reach, top: y - reach, bottom: y + reach };
 }
 
+/** The low part of a storm cloud as it is drawn, wherever its discs were moved: they reach far past the view. */
+function cloudOutline(
+  disc: FieldObjectDefinition,
+  frames: ReadonlyMap<string, CompositionFrame>,
+  view: ViewTransform,
+): GrabRing {
+  const { x, y } = frames.get(disc.id)!;
+  return {
+    kind: 'outline',
+    points: stormCloudEdge.map((at) =>
+      viewWorldToCss(view, { x: at.x + x - disc.frame.x, y: at.y + y - disc.frame.y }),
+    ),
+  };
+}
+
 /**
  * A mountain's edge as it is drawn: its cliffs and ledges, down to the ground. Its shapes are smooth and go on below.
  */
@@ -1029,6 +1047,9 @@ function bodyOutline(
 ): GrabRing {
   if (node.appearance === 'mountain') {
     return mountainOutline(frames.get(node.id)!, view);
+  }
+  if (node.appearance === 'storm-cloud') {
+    return cloudOutline(node.children[0], frames, view);
   }
   const { left, right, top, bottom } = bodyBounds(node, frames);
   const x = (left + right) / 2,
@@ -1081,6 +1102,11 @@ export function grabAt(
     const { x, y } = centre(id);
     return Math.hypot(cssPoint.x - x, cssPoint.y - y);
   };
+  // How deep the pointer is in a body, also in what is drawn of it behind the plane it lies in.
+  const depthIn = (node: FieldObjectDefinition) => {
+    const depths = blastSight(node.appearance, world).flatMap((at) => bodyDepth(node, frames, at) ?? []);
+    return depths.length ? Math.max(...depths) : undefined;
+  };
   let nearest = Infinity;
   let found: { id: string; ring: () => GrabRing } | undefined;
   // Later objects draw on top, so they win a tie; inside a body or skin the gap is 0.
@@ -1110,7 +1136,7 @@ export function grabAt(
         method === 'intersection' ||
         (method === 'union' && combineOf(parent) === 'union')
       ) {
-        const depth = bodyDepth(node, frames, world);
+        const depth = depthIn(node);
         if (depth !== undefined) {
           offer(node.id, Math.max(0, -depth * view.pixelsPerWorld), bodyGrabCss, () =>
             bodyOutline(node, frames, view),
@@ -1155,7 +1181,7 @@ export function grabAt(
         halfHeight = frame.size + node.offset;
       // A shape sunk below its own edge has no body to press; its centre stands for it.
       if (halfWidth > 0 && halfHeight > 0) {
-        const depth = bodyDepth(node, frames, world)!;
+        const depth = depthIn(node)!;
         offer(node.id, Math.max(0, -depth * view.pixelsPerWorld), bodyGrabCss, () => {
           const width = halfWidth * view.pixelsPerWorld + ringGapCss,
             height = halfHeight * view.pixelsPerWorld + ringGapCss,

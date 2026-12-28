@@ -1,5 +1,6 @@
 import wgsl from '../fields/surfaces.wgsl?raw';
 import { surfaceNumbers, type SurfaceName } from '../model/surfaces';
+import ballast from './surfaces/ballast.webp';
 import bark from './surfaces/bark.webp';
 import boards from './surfaces/boards.webp';
 import brick from './surfaces/brick.webp';
@@ -15,6 +16,7 @@ import type { WebGpuContext } from './webgpu-context';
 const pictures: Readonly<Record<SurfaceName, string>> = {
     soil,
     gravel,
+    ballast,
     grass,
     straw,
     boards,

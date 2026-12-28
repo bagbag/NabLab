@@ -97,6 +97,7 @@ import { createFieldStirling, type FieldStirling } from './field-stirling';
 import { createFieldStorm } from './field-storm';
 import { createFieldStrings, type FieldStrings } from './field-strings';
 import { createFieldTilt, reliefFormat } from './field-tilt';
+import { createFieldTokamak, type FieldTokamak } from './field-tokamak';
 import { createFieldTornado } from './field-tornado';
 import { createFieldTowers, type FieldTowers } from './field-towers';
 import { createFieldTree, type FieldTree } from './field-tree';
@@ -208,6 +209,8 @@ export type FieldViewRequest = Readonly<{
   motor?: FieldMotor;
   /** A Stirling engine in section, drawn over the whole view. */
   stirling?: FieldStirling;
+  /** A tokamak cut in half, drawn over the whole view. */
+  tokamak?: FieldTokamak;
   heatPump?: FieldHeatPump;
   /** Three shaken towers, drawn over the whole view. */
   towers?: FieldTowers;
@@ -1487,6 +1490,7 @@ export async function createFieldWebGpuView(
     machineRoomArt?.dispose();
     motorArt?.dispose();
     stirlingArt?.dispose();
+    tokamakArt?.dispose();
     solarWindArt?.dispose();
     buildingArt?.dispose();
     heatPumpArt?.dispose();
@@ -1634,6 +1638,7 @@ export async function createFieldWebGpuView(
   let machineRoomArt: Awaited<ReturnType<typeof createFieldMachineRoom>> | undefined;
   let solarWindArt: Awaited<ReturnType<typeof createFieldSolarWind>> | undefined;
   let plasticArt: Awaited<ReturnType<typeof createFieldPlastic>> | undefined;
+  let tokamakArt: Awaited<ReturnType<typeof createFieldTokamak>> | undefined;
   let stirlingArt: Awaited<ReturnType<typeof createFieldStirling>> | undefined;
   let motorArt: Awaited<ReturnType<typeof createFieldMotor>> | undefined;
   let towersArt: Awaited<ReturnType<typeof createFieldTowers>> | undefined;
@@ -1979,6 +1984,10 @@ export async function createFieldWebGpuView(
         }
         if (request.motor && !motorArt) {
           motorArt = await createFieldMotor(shared);
+          counters.compileCount++;
+        }
+        if (request.tokamak && !tokamakArt) {
+          tokamakArt = await createFieldTokamak(shared);
           counters.compileCount++;
         }
         if (request.stirling && !stirlingArt) {
@@ -2454,7 +2463,7 @@ export async function createFieldWebGpuView(
             );
         }
         if (request.city) {
-          cityArt!.prepare(request.city, createViewTransform(request.camera, request.raster));
+          cityArt!.prepare(encoder, request.city, createViewTransform(request.camera, request.raster));
         }
         if (request.bridge) {
           bridgeArt!.prepare(encoder, request.bridge, createViewTransform(request.camera, request.raster));
@@ -2486,6 +2495,9 @@ export async function createFieldWebGpuView(
         }
         if (request.motor) {
           motorArt!.prepare(request.motor, createViewTransform(request.camera, request.raster));
+        }
+        if (request.tokamak) {
+          tokamakArt!.prepare(encoder, request.tokamak, createViewTransform(request.camera, request.raster));
         }
         if (request.stirling) {
           stirlingArt!.prepare(
@@ -2684,6 +2696,8 @@ export async function createFieldWebGpuView(
           steamArt!.draw(art);
         } else if (request.machineRoom) {
           machineRoomArt!.draw(art);
+        } else if (request.tokamak) {
+          tokamakArt!.draw(art);
         } else if (request.stirling) {
           stirlingArt!.draw(art);
         } else if (request.motor) {

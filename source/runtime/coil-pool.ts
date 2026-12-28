@@ -16,7 +16,8 @@ const { coil, pipe } = cutaway,
   scale = cells / volume;
 /** The pool's picture, a float a cell in rows from the coil's upper left corner: over 0.5 is liquid. */
 export const poolSize = size;
-export type PoolPicture = Readonly<{ buffer: GPUBuffer; offset: number }>;
+/** `lower`: in which coil it lies; `share`: how well it is seen, 0 to 1. */
+export type PoolPicture = Readonly<{ buffer: GPUBuffer; offset: number; lower: boolean; share: number }>;
 export type CoilPool = Awaited<ReturnType<typeof createCoilPool>>;
 
 const perCell = 4,
@@ -32,7 +33,9 @@ const perCell = 4,
   /** Slices a second at least. */
   slices = 120,
   /** Seconds in which bubbles find their places when a pool is laid anew. */
-  settling = 1.2;
+  settling = 1.2,
+  /** And in which it goes from the picture of one coil and comes in the other's. */
+  fades = 0.5;
 type Evaporator = HeatPumpReading['evaporator'];
 
 /**
@@ -150,7 +153,8 @@ export async function createCoilPool(context: WebGpuContext) {
     /** So many particles have been in use at most. */
     slots = 0,
     /** Whether it lies in the lower coil. */
-    lower: boolean | undefined,
+    lower = false,
+    share = 1,
     /** Particles that the valve still owes, and kg boiled in each piece as it was last. */
     owed = 0,
     /** Slices that the clock is ahead of it. */
@@ -306,13 +310,31 @@ export async function createCoilPool(context: WebGpuContext) {
     boiled = [...stock.boiled];
   }
   return {
-    picture: { buffer: more, offset: 4 * before } satisfies PoolPicture,
+    picture: {
+      buffer: more,
+      offset: 4 * before,
+      get lower() {
+        return lower;
+      },
+      get share() {
+        return share;
+      },
+    } satisfies PoolPicture,
     fill,
-    /** As the four-way valve turns, the pool is laid in the other coil, still: its pressure falls and it comes to the boil. */
+    /**
+     * Once the other coil has the lower pressure, the pool goes from the picture and is laid there, still: it comes to the
+     * boil as that pressure falls. Meanwhile the liquid's level is drawn (heat-pump-flow.ts).
+     */
     run(reading: HeatPumpReading, seconds: number) {
       if (reading.heating !== lower) {
+        share -= seconds / fades;
+        if (share > 0) {
+          return;
+        }
+        share = 0;
         fill(reading, false);
       }
+      share = Math.min(1, share + seconds / fades);
       due += seconds * slices;
       const taken = takeFixedSteps(due);
       if (taken) {

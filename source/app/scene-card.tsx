@@ -12,6 +12,8 @@ import {
   familyPlay,
   freshDrops,
   onlyRoad,
+  changedApart,
+  isSet,
   resolveChoice,
   resolveSlider,
   resolveSwitch,
@@ -117,8 +119,7 @@ export function SceneCard({
   );
   const valueOf = (role: SceneSlider['role']) =>
     resolveSlider({ label: role, role } as SceneSlider, document, view)?.value;
-  const offered = ({ when }: Readonly<{ when?: SceneChoice['when'] }>) =>
-    !when || [when].flat().every(({ role, value }) => valueOf(role) === value);
+  const offered = ({ when }: Readonly<{ when?: SceneChoice['when'] }>) => isSet(when, document, view);
   const flatOnly = ({ role }: SceneSlider) => ['tilt', 'turn', '@look.brightness'].includes(role);
   const switches = play.switches?.filter((item) => (!item.shakes || !calm) && offered(item));
   const choices = play.choices?.filter(offered);
@@ -161,7 +162,11 @@ export function SceneCard({
     ...small(play.food, card.freshFood),
   ];
   const hint =
-    switches?.find((item) => item.tryThis && resolveSwitch(item, document, view)?.on)?.tryThis ??
+    choices?.map((item) => changedApart(item, document, view)).find(Boolean)?.tryThis ??
+    switches?.find((item) => {
+      const now = item.tryThis && resolveSwitch(item, document, view);
+      return now && now.on && !now.waits;
+    })?.tryThis ??
     choices
       ?.flatMap((item): readonly Readonly<{ tryThis?: string }>[] => {
         if (item.among !== undefined) {
@@ -212,13 +217,16 @@ export function SceneCard({
     return (
       resolved && (
         <label class='scene-card-switch' key={item.label}>
-          {item.label}
+          <span>
+            {item.label}
+            {resolved.waits && <small>{resolved.waits}</small>}
+          </span>
           <input
             type='checkbox'
             role='switch'
             aria-label={name}
-            checked={resolved.on}
-            disabled={disabled}
+            checked={resolved.on && !resolved.waits}
+            disabled={disabled || !!resolved.waits}
             onChange={(event) => {
               card.begin(`scene-card:${name}`, name);
               apply(name, resolved.change(event.currentTarget.checked));

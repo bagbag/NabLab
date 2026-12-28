@@ -118,6 +118,8 @@ export type SceneChoice = Readonly<{
   /** A list that opens, where the options are too many for a row or two of buttons, or only where the card is too tall. */
   list?: true | 'tight';
   when?: SceneWhen;
+  /** While something else that its options set was changed by hand, none of them is picked, and this is the hint. */
+  apart?: readonly Readonly<{ when: SceneWhen; tryThis: string }>[];
 }> &
   (
     | Readonly<{ options: readonly Readonly<{ label: string; of: string }>[]; role?: never; among?: never }>

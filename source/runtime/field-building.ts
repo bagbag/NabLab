@@ -6,7 +6,7 @@ import { blockKinds, houseFaces, type BuildingPlace } from '../model/building-bl
 import { buildingBalls, streetBodies, streetKinds, streets, townBeyond } from '../model/building-street';
 import { tiltedView } from '../model/view-tilt';
 import type { ViewPoint, ViewTransform } from '../model/view-transform';
-import type { BuildingPicture } from './building-grid';
+import { drawnCharges, type BuildingPicture } from './building-grid';
 import { composeSceneFormat } from './field-compose';
 import type { WebGpuContext } from './webgpu-context';
 
@@ -197,6 +197,7 @@ export async function createFieldBuilding(shared: WebGpuContext, place: Building
         `const ASIDE = ${reach.aside}.0;`,
         `const BEFORE = ${reach.before}.0;`,
         `const PANE_SHARDS = ${paneShards}u;`,
+        `const CHARGES = ${drawnCharges}u;`,
         ...streetKinds.map((kind, k) => `const ${kind.toUpperCase()} = ${k}.0;`),
         ...Object.entries(streets).map(
           ([name, ends]) => `const ${name.toUpperCase()} = vec2f(${ends.map((x) => x.toFixed(2)).join()});`,
@@ -442,7 +443,7 @@ export async function createFieldBuilding(shared: WebGpuContext, place: Building
     shaded = -1,
     turn = 0,
     stale = 0;
-  const bind = ({ pieces, built, bonds, sums, rest, charge, pushes, links, count }: BuildingPicture) => {
+  const bind = ({ pieces, built, bonds, sums, rest, fires, pushes, links, count }: BuildingPicture) => {
     const loads = gpu.createBuffer({ size: 96 * count, usage: 0x80 }),
       group = (layout: GPUBindGroupLayout, items: Readonly<Record<number, GPUBuffer>>, dynamic?: GPUBuffer) =>
         gpu.createBindGroup({
@@ -460,7 +461,7 @@ export async function createFieldBuilding(shared: WebGpuContext, place: Building
       loads,
       scene: group(
         sceneLayout,
-        { 0: uniform, 1: pieces, 2: built, 3: bonds, 4: sums, 5: rest, 6: loads, 7: charge, 8: street },
+        { 0: uniform, 1: pieces, 2: built, 3: bonds, 4: sums, 5: rest, 6: loads, 7: fires, 8: street },
         which,
       ),
       bears: group(bearLayout, { 1: pieces, 3: bonds, 10: pushes, 11: links, 12: loads }),
@@ -570,7 +571,7 @@ export async function createFieldBuilding(shared: WebGpuContext, place: Building
           puffs: puffsBefore(behind),
         };
       }
-      const { count, joints, steel, panes, time, dusty } = drawn!,
+      const { count, joints, steel, panes, time, dusty, kept } = drawn!,
         dusts = dusty && time > 0;
       if (dusts) {
         const behind = targets.behind.createView(),
@@ -603,7 +604,7 @@ export async function createFieldBuilding(shared: WebGpuContext, place: Building
         pass.setPipeline(dust);
         pass.draw(6, joints + count);
         pass.setPipeline(fire);
-        pass.draw(6);
+        pass.draw(6, kept);
         pass.end();
       }
       const pass = encoder.beginRenderPass({

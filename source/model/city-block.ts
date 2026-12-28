@@ -1095,7 +1095,8 @@ export const cityStreets: readonly Street[] = [
     crane: 88,
     sleeps: true,
     sling: 97,
-    foot: { x: 114.75, y: 2, strength: 2900 },
+    // Between the columns of the tallest tower's hall, as strong as one by hand.
+    foot: { x: 186.75, y: 1.4, strength: 1200 },
     air: { x: 137, y: 34, strength: 14000 },
     // The same two columns as in the first street.
     cut: { from: [119, 1.7], to: [124, 1.7], strength: 300 },

@@ -3,11 +3,12 @@
 struct View {
   across: vec2f, up: vec2f, origin: vec2f, raster: vec2f, // pixels: a metre right, a metre up, the street's left end
   time: f32, side: f32, ground: f32, street: f32, // ground: how far it has moved aside; street: how high it lies on its soil
-  pulses: array<vec4f, CHARGES>, // x, y, strength, start of the last charges, the newest first
+  pulses: array<vec4f, 3>, // x, y, strength, start of the last charges, the newest first
   gas: vec4f, // the first piece of a buried charge's gas and its start, then where the soil's grains end on the left and right
   look: vec4f, // which view (fields/field-city-views.wgsl), how fast the ground moves aside, 1 with hills behind the street, and where the sling stands
-  crane: vec2f, wide: f32, pad: f32, // how far right of its place it stands, and 1 over a whole city, whose sky is higher
+  crane: vec2f, wide: f32, waits: f32, // how far right of its place it stands, 1 over a whole city (fields/city-evening.wgsl), and 1 while a charge stands ready there
   faults: array<vec4f, QUAKES>, // where each slipped first in the rock, how strongly (0 without one) and how many seconds ago, the newest first
+  laid: vec4f, // how the backdrop of a whole city lies under the view: a pixel times x and shifted by yz is its place in it, and w pixels take one of its
 }
 struct Piece { off: vec2f, vel: vec2f, angle: f32, spin: f32, metre: i32, info: u32, }
 struct Bond { stretch: f32, bend: f32, worn: f32, alive: f32, }
@@ -194,6 +195,7 @@ fn earth(place: vec2f, deep: f32) -> vec3f {
 }
 @fragment fn sheet_fragment(sheet: Sheet) -> @location(0) vec4f {
   if (shows() == SCHLIEREN) { return knife_edge(sheet.world, sheet.at.xy); }
+  if (evening()) { return eve_sheet(sheet); }
   var in = sheet;
   // The soil lies on the rock as far as that rises or sinks.
   if (view.street > 0.0 && in.world.y < rock_seen(vec2f(in.world.x, 0.0)).w) {
@@ -456,6 +458,7 @@ fn shard_of(place: vec2f, pane: vec4f) -> vec2f {
     from_break = rough(u, in.info.z, place, in.cell.z);
     if (from_break < 0.0) { discard; }
   }
+  if (evening()) { return vec4f(eve_tone(eve_piece(in, kind, loose, own, place, from_break)), 1.0); }
   let b = in.cell.z;
   var c = vec3f(0.5);
   var light = 0.0;
@@ -520,6 +523,7 @@ fn heaped(world: vec2f) -> vec2f { return textureSampleLevel(heap, smooth_clamp,
   let cover = smoothstep(0.12, 0.3, closed + 0.1 * (grain - 0.5)) * smoothstep(0.3, 0.46, mass.x + 0.3 * (grain - 0.5) + 0.12 * smoothstep(1.5, 0.0, in.world.y - view.street));
   if (cover < 0.004) { discard; }
   let red = clamp(mass.y / max(mass.x, 0.01), 0.0, 1.0);
+  if (evening()) { return vec4f(eve_tone(eve_rubble(in.world, red, grain)) * cover, cover); }
   let c = else_seen(shaded(mix(vec3f(0.27, 0.245, 0.235), vec3f(0.27, 0.15, 0.125), red), in.world) * (0.45 + 0.75 * grain) * (0.75 + 0.35 * smoothstep(0.0, 12.0, in.world.y - view.street)), 0.2 + 0.08 * grain);
   return vec4f(light_of(c + 0.35 * c * min(glow(in.world), vec3f(6.0))) * cover, cover);
 }
@@ -554,6 +558,10 @@ struct Bit { @builtin(position) at: vec4f, @location(0) local: vec2f, @location(
   if (kind == 2u) { c = vec3f(0.42, 0.47, 0.52) + 0.25 * pow(abs(cos(spin)), 9.0); }
   if (kind == 3u) { c = vec3f(0.52, 0.27, 0.19); }
   if (kind == 4u) { c = vec3f(0.62, 0.56, 0.47); }
+  if (evening()) {
+    out.c = eve_tone(eve_crumb(c * (0.7 + 0.5 * turn), own.at) + 6.0 * own.heat * own.heat * vec3f(1.0, 0.36 * own.heat, 0.07 * own.heat));
+    return out;
+  }
   // Against the sky a crumb is dark, and what flies long and high fades from view.
   c = shaded(c * (0.7 + 0.5 * turn), own.at) * mix(1.0, 0.45, smoothstep(2.0, 14.0, own.at.y - view.street));
   c += 0.35 * c * min(glow(own.at), vec3f(6.0));
@@ -589,6 +597,7 @@ fn foggy(world: vec2f) -> vec4f {
 }
 @fragment fn dust_fragment(in: Sheet) -> @location(0) vec4f {
   if (shows() == SCHLIEREN) { discard; }
+  if (evening()) { return eve_dust(in.world); }
   let uv = (in.world - vec2f(DUST_LEFT, 0.0)) / (DUST_CELL * vec2f(dust_cells()));
   let here = textureSampleLevel(haze, smooth_clamp, uv, 0.0);
   if (shows() == DUST) {

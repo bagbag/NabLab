@@ -4,11 +4,14 @@ import { gasShape as solid, gasUnion as union } from './gas-parts';
 import { defaultGridDefinition } from './grid-field';
 import { microphoneAt } from './microphone';
 import { scalarObjectDefaults, type ShapeProducer } from './scalar-document';
+import type { ViewPoint } from './view-transform';
 
 export const blastSceneId = 'grid-gas-blast-wave';
 
 const box = (aspect: number): ShapeProducer => ({ kind: 'shape', shape: 'box', aspect });
 
+/** Metres a world unit: the house is 0.18 wide and stands for one of 10 m. */
+export const blastMetres = 55;
 /** The world's y of the ground, which leaves room for the bars under it. */
 export const blastGround = 0.785;
 const ground = blastGround,
@@ -17,6 +20,26 @@ const ground = blastGround,
 export const blastMicrophone = { x: house.x - house.half, y: ground - house.tall } as const;
 /** A 16:9 window shows -0.37 to 1.37 across; the air runs on past it so no edge shows. */
 const air = { left: -0.55, right: 1.55, top: -0.12, bottom: ground + 0.02 };
+
+/**
+ * The picture's depth, which the air does not have: the eye's x in the world, its metres over the ground and before the plane
+ * of the air, and how many metres things run back from that plane.
+ */
+export const blastEye = { x: 0.44, up: 4.3, before: 86 } as const;
+export const blastDeep = { house: 12, wall: 26 } as const;
+/** The places in the plane that lie on one line of sight with a place on the picture, as far as a thing runs back. */
+export function blastSight(appearance: string | undefined, at: ViewPoint): readonly ViewPoint[] {
+  const deep =
+    appearance === 'blast-wall' ? blastDeep.wall : appearance === 'blast-house' ? blastDeep.house : undefined;
+  if (!deep) {
+    return [at];
+  }
+  const up = ground - blastEye.up / blastMetres;
+  return Array.from({ length: 17 }, (_, k) => {
+    const far = 1 + (deep * k) / 16 / blastEye.before;
+    return { x: blastEye.x + (at.x - blastEye.x) * far, y: up + (at.y - up) * far };
+  });
+}
 
 /** An explosion in the open, with a wall and a house to shelter behind. */
 export function blastScene(): Readonly<{

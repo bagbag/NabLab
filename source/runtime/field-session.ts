@@ -27,6 +27,7 @@ import {
 } from '../looks';
 import { createWindListener, fanSounds, roomAirSounds } from '../model/air-sound';
 import { analysisCellCap, analysisLattice, drawnSamples } from '../model/analysis-lattice';
+import { houseLosses, type HouseLosses } from '../model/blast-house';
 import { createBuildingListener } from '../model/building-sound';
 import { fullFan } from '../model/chip-scene';
 import { cityQuake, cityShakesSoil, wholeCity } from '../model/city-block';
@@ -127,6 +128,7 @@ import type { SpatialObjectBase } from '../model/spatial-document';
 import { sandSounds, surfSounds } from '../model/steady-sound';
 import { steamSounds, type SteamState } from '../model/steam-scene';
 import { mirrorImages, mirrorPoint } from '../model/symmetry';
+import type { TokamakMoment } from '../model/tokamak-run';
 import { pitches, tone } from '../model/tone-sound';
 import type { MachineRoomReading } from '../model/two-machines-scene';
 import type { ReliefMap } from '../model/view-tilt';
@@ -143,12 +145,15 @@ import {
   boxOf,
   countedStrike,
   listenerWord,
+  stormPlaces,
   thunderPicture,
   valleyPlaces,
 } from './air-pictures';
 import type { AvalancheReading } from './avalanche-grid';
 import { beachDepthSites } from './beach-depth';
 import { createBlastListener } from './blast-charges';
+import { actsSeconds, createBlastHouse } from './blast-house-air';
+import type { BoltPicture } from './bolt-grid';
 import { createBoomGauge, type BoomReading } from './boom-gauge';
 import type { BridgeCrossing } from './bridge-grid';
 import type { BuildingPicture } from './building-grid';
@@ -278,7 +283,7 @@ import {
   type WorldCursor,
 } from './spatial-state';
 import type { StirlingReading } from './stirling-grid';
-import { createStrikeEar, type Struck } from './strike-ear';
+import { createStrikeEar } from './strike-ear';
 import type { StringsReading } from './strings-grid';
 import { createSurfEar } from './surf-ear';
 import { createTapEar } from './tap-ear';
@@ -624,6 +629,8 @@ export type FieldSubmittedView = Readonly<{
   piston?: PistonState & Readonly<{ since: number }>;
   /** The pressure at the house in a shown blast, and the stems its fronts stand on. */
   push?: PushTrace;
+  /** What blasts did to a shown house. */
+  losses?: HouseLosses;
   /** The gauges of a shown town, and where its latest charge went off. */
   peaks?: Readonly<{ gauges: readonly PeakGauge[]; from: ViewPoint }>;
   /** What a microphone under a shown jet has heard. */
@@ -634,8 +641,8 @@ export type FieldSubmittedView = Readonly<{
   /** What the shown radar has heard, if it has sent a pulse, and what stands in its air: only the picture writes that down. */
   radar?: Readonly<{ heard: RadarReading | undefined; things: readonly RadarThing[] }>;
   hearing?: SceneHearing;
-  /** What the bolts over a shown plain have struck since anything there was moved. */
-  struck?: Struck;
+  /** What the bolts over a shown plain have struck since all stands as it does. */
+  struck?: BoltPicture['struck'];
   /** A shown body in flight: its speed in speeds of sound, and its nose in the world. */
   flight?: Readonly<{ mach: number; nose: ViewPoint }>;
   /** The stopwatches of the shown magnetic brake. */
@@ -679,6 +686,7 @@ export type FieldSubmittedView = Readonly<{
   /** What the shown electric machine takes and gives. */
   motor?: MotorReading;
   stirling?: StirlingReading;
+  tokamak?: TokamakMoment;
   /** What the shown locomotive's instruments say. */
   steam?: SteamState;
   /** How the machines and the person in the shown room fare. */
@@ -2895,6 +2903,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         'stressed-plastic',
         'electric-machine',
         'stirling-engine',
+        'tokamak',
         'building',
         'plates',
         'steam-train',
@@ -2916,7 +2925,12 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       ),
       nodes: block.nodes,
     };
-    const city = block?.city && { ...block.city, ...blockAxes!, shown: view.look.frame?.skinView },
+    const city = block?.city && {
+        ...block.city,
+        ...blockAxes!,
+        shown: view.look.frame?.skinView,
+        clock: current.state.time,
+      },
       bridge = block?.bridge && { ...block.bridge, ...blockAxes!, shown: view.look.frame?.skinView },
       heatPump = block?.heatPump && {
         ...block.heatPump,
@@ -2970,12 +2984,20 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         shown: view.look.frame?.skinView,
       },
       stirling = block?.stirling && { ...block.stirling, ...blockAxes! },
+      tokamak = block?.tokamak && {
+        ...block.tokamak,
+        ...blockAxes!,
+        shown: view.look.frame?.skinView,
+      },
       motor = block?.motor && { ...block.motor, ...blockAxes! },
       steam = block?.steam && {
         ...block.steam,
         ...blockAxes!,
         heat: view.look.frame?.skinView === 'heat',
-        board: !!(gridObject as GridFieldObject).grid.params.board,
+        // The board with all controls stands where it would.
+        enlarged:
+          !!(gridObject as GridFieldObject).grid.params.diagram &&
+          !(gridObject as GridFieldObject).grid.params.board,
       },
       plastic = block?.plastic && {
         ...block.plastic,
@@ -3132,6 +3154,17 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       const light = gridRays(current.document, state, gridObject.grid);
       lightRays = light && { light, level: gridObject.grid.params.rays };
     }
+    if (gridObject?.kind === 'grid') {
+      grids
+        .get(gridObject.id)
+        ?.bolt?.look(
+          stormPlaces(
+            gridObject,
+            current.index,
+            spatialWorldFrames(current.document.root, drawnSpatialState(current.state)),
+          ),
+        );
+    }
     let air: FieldViewRequest['air'];
     if (
       gridObject?.kind === 'grid' &&
@@ -3147,6 +3180,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         air = {
           ...pictured,
           time: grids.get(gridObject.id)?.since ?? 0,
+          clock: current.state.time,
           // The picture of thunder counts in the bolts' marks, two to a cell.
           ...(pictured.kind === 'thunder'
             ? { x: [2 * a, 2 * b, 2 * c + 0.5, 2 * nx], y: [2 * d, 2 * e, 2 * f + 0.5, 2 * ny] }
@@ -3170,6 +3204,9 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
                 speed: grids.get(gridObject.id)?.cruise ?? 0,
                 front: boomGauge?.front,
                 quick: grids.get(gridObject.id)?.quick,
+                bolt: grids.get(gridObject.id)?.bolt,
+                hangs: grids.get(gridObject.id)?.hangs,
+                damage: pictured.kind === 'blast' ? blastHouse?.damage(`${current.restarts}`) : undefined,
               })),
         };
       }
@@ -3206,6 +3243,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       ...(machineRoom && { machineRoom }),
       ...(motor && { motor }),
       ...(stirling && { stirling }),
+      ...(tokamak && { tokamak }),
       ...(solarWind && { solarWind }),
       ...(building && { building }),
       ...(heatPump && { heatPump }),
@@ -3697,6 +3735,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
   let peakGauges: ReturnType<typeof createPeakGauges> | undefined,
     wallGauges: ReturnType<typeof createWallGauges> | undefined,
     pushGauge: ReturnType<typeof createPushGauge> | undefined,
+    blastHouse: ReturnType<typeof createBlastHouse> | undefined,
     thunderGauge: ReturnType<typeof createPushGauge> | undefined,
     stemFinder: ReturnType<typeof createMachStemFinder> | undefined,
     gasSides: ReturnType<typeof createGasSides> | undefined;
@@ -3861,12 +3900,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     const frames = framesOf(current),
       microphone = microphonePlaced(current.document.root);
     return {
-      sounds: (strikeEar ??= createStrikeEar(context!)).hear(
-        adapter,
-        () => framesOf(current).get(grid.id)!,
-        airThings('lightning', grid, current.index, frames, { time: 0, flown: 0, speed: 0 }).things,
-        microphone,
-      ),
+      sounds: (strikeEar ??= createStrikeEar())(adapter, microphone),
       room: microphone && houseRoom(microphone, boxOf(current.index.get('church-walls'), frames)),
     };
   }
@@ -4489,6 +4523,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             cloudChamber,
             motor,
             stirling,
+            tokamak,
             drop,
             solarWind,
           } = plan.request;
@@ -4503,6 +4538,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             : undefined;
         const { air } = plan.request;
         let push: PushTrace | undefined,
+          losses: HouseLosses | undefined,
           stems: readonly MachStem[] | undefined,
           heard: ThunderTrace | undefined;
         const charges = grid && air?.kind === 'blast' ? grids.get(grid.id)?.charges : undefined;
@@ -4567,6 +4603,13 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         if (presenting && air?.kind === 'blast' && gridOutputs) {
           const { time } = current.state;
           if (air.things[1][2]) {
+            const run = `${current.restarts}`,
+              { since } = grids.get(grid!.id)!;
+            blastHouse ??= createBlastHouse(context!);
+            if (charges?.some(({ at }) => since - at < actsSeconds)) {
+              await blastHouse.follow(run, air, gridOutputs.gpu, since, exact);
+            }
+            losses = houseLosses(blastHouse.damage(run));
             push = await (pushGauge ??= createPushGauge(context!)).read(
               `${current.restarts}:${air.things[1].join()}`,
               time,
@@ -4664,7 +4707,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               ...(focus && { lensFocus: focus.basis }),
               ...(gauges && { tube: { pressures: gauges, since: grids.get(grid!.id)?.since ?? 0 } }),
               ...(ears && { hearing: { now: grids.get(grid!.id)!.since, ...ears } }),
-              ...(ears && grid?.appearance === 'storm-plain' && { struck: strikeEar?.struck }),
+              ...(ears && { struck: grids.get(grid!.id)!.bolt?.struck }),
               ...(ears &&
                 grid?.appearance === 'campfire' &&
                 fireHeat && { flame: flameCelsius(fireHeat.hottest) }),
@@ -4673,6 +4716,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               ...(crank && { crankTurns: crank.turns }),
               ...(moved && moved.piston && { piston: { ...moved.piston, since: moved.since } }),
               ...(push && { push }),
+              ...(losses && { losses }),
               ...(peaks && { peaks }),
               ...(district && { hearing: district }),
               ...(boom && { boom, hearing: { now: current.state.time, sounds: boom.sounds } }),
@@ -4779,6 +4823,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               ...(machineRoom && { machineRoom: machineRoom.reading }),
               ...(plan.request.harbour && { harbour: plan.request.harbour.reading }),
               ...(motor && { motor: motor.reading }),
+              ...(tokamak && { tokamak: tokamak.moment }),
               ...(stirling && {
                 stirling: stirling.reading,
                 hearing: { now: grids.get(grid!.id)!.since, sounds: [], steady: stirling.steady },

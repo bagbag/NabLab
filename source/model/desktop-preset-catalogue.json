@@ -2769,7 +2769,7 @@
         {
           "id": "street",
           "label": "Street",
-          "hint": "The buildings and their dust at dusk.",
+          "hint": "Buildings and dust in the evening.",
           "default": true,
           "look": { "layers": [] }
         },
@@ -3084,6 +3084,29 @@
       ],
       "setups": [],
       "dials": [],
+      "compare": []
+    },
+    "tokamak": {
+      "label": "Fusion reactor",
+      "matches": ["grid:tokamak"],
+      "fallback": "scalar",
+      "views": [
+        {
+          "id": "reactor",
+          "label": "Reactor",
+          "hint": "Cut in half: the far half of machine and ring.",
+          "default": true,
+          "look": { "layers": [], "frame": { "readout": false } }
+        },
+        {
+          "id": "field",
+          "label": "Field",
+          "hint": "Field lines. The gold ones close: they hold the ring.",
+          "look": { "layers": [], "frame": { "skinView": "field", "readout": false } }
+        }
+      ],
+      "setups": [],
+      "dials": [{ "label": "Heating (MW)", "role": "@grid.params.heating" }],
       "compare": []
     },
     "stirling": {

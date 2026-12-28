@@ -30,7 +30,7 @@ import { flybySystem, setFlybySpeed } from './flyby';
 import { emitterUnits, gridNeededSize } from './grid-field';
 import { gridDial, gridPresetDials } from './grid-setup-preset';
 import { compressorKinds } from './heat-pump';
-import { indoorsOf, offersInjection, simplified, turnsOf, type Indoors } from './heat-pump-scene';
+import { indoorsOf, injectionWaits, simplified, turnsOf, type Indoors } from './heat-pump-scene';
 import { lagrangeSystem, setPlanetRatio } from './lagrange';
 import {
   level,
@@ -47,6 +47,7 @@ import {
   type SceneStart,
   type SceneSlider,
   type SceneSwitch,
+  type SceneWhen,
   type ViewRole,
 } from './scene-play';
 import { moonStart, nearestMoon, setMoon, tidalSystem } from './tide';
@@ -69,6 +70,8 @@ export type ResolvedSlider = Readonly<{
   times?: number;
   /** Something else moves it now: these words stand in place of its value, and taking hold of it ends that. */
   itself?: string;
+  /** Why it does nothing now, and what would change that. */
+  waits?: string;
   change: (value: number) => SceneControlChange;
 }>;
 
@@ -612,9 +615,6 @@ export function resolveSlider(
   if (machine && !also && idle[indoorsOf(machine)].some((key) => role === `@grid.params.${key}`)) {
     return;
   }
-  if (machine && role === '@grid.params.injection' && !offersInjection(machine)) {
-    return;
-  }
   return {
     value: dial.value,
     min: dial.min,
@@ -622,6 +622,7 @@ export function resolveSlider(
     integer: dial.setting.integer,
     restart: dial.restart,
     ...(machine && role === turnsRole && { times: turnsOf(compressorKinds[machine.compressor], 1) }),
+    ...(machine && role === '@grid.params.injection' && { waits: injectionWaits(machine) }),
     // With the hand on the pump the outlet follows its flow, until it is asked for again.
     ...(machine && role === waterOutRole && machine.pump === 0 && { itself: 'by the pump' }),
     change: (value) => ({
@@ -633,6 +634,16 @@ export function resolveSlider(
   };
 }
 
+/** Whether the setting has this value, or each of several has its own. */
+export const isSet = (when: SceneWhen | undefined, document: FieldDocument, view: WorkspaceView) =>
+  !when ||
+  [when]
+    .flat()
+    .every(({ role, value }) => resolveSlider({ label: role, role }, document, view)?.value === value);
+/** What else was changed by hand, so that none of the choice's options holds. */
+export const changedApart = (item: SceneChoice, document: FieldDocument, view: WorkspaceView) =>
+  item.apart?.find(({ when }) => isSet(when, document, view));
+
 export function resolveChoice(
   item: SceneChoice,
   document: FieldDocument,
@@ -642,7 +653,7 @@ export function resolveChoice(
     const slider = resolveSlider({ label: item.label, role: item.role }, document, view);
     return (
       slider && {
-        picked: String(slider.value),
+        ...(!changedApart(item, document, view) && { picked: String(slider.value) }),
         pick: (value) => {
           const change = slider.change(Number(value)),
             sets = item.options.find((option) => String(option.value) === value)?.sets;
@@ -722,10 +733,12 @@ export function resolveSwitch(
   item: SceneSwitch,
   document: FieldDocument,
   view: WorkspaceView,
-): Readonly<{ on: boolean; change: (on: boolean) => SceneControlChange }> | undefined {
+): Readonly<{ on: boolean; waits?: string; change: (on: boolean) => SceneControlChange }> | undefined {
   if (item.role !== undefined) {
     const slider = resolveSlider({ label: item.label, role: item.role }, document, view);
-    return slider && { on: slider.value > 0, change: (value) => slider.change(value ? 1 : 0) };
+    return (
+      slider && { on: slider.value > 0, waits: slider.waits, change: (value) => slider.change(value ? 1 : 0) }
+    );
   }
   if (item.reverse !== undefined) {
     const node = place(document, item.reverse)?.node;

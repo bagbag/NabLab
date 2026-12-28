@@ -43,7 +43,7 @@ fn burning(k: u32) -> f32 {
 }
 /** Whether a place lies where fire can reach, so that the air there feels each wall. */
 fn fiery(p: vec2f) -> bool {
-  for (var k = 0u; k < CHARGES; k++) {
+  for (var k = 0u; k < CHARGES && air.charges[k].z > 0.0; k++) {
     if (burning(k) >= 0.0 && distance(p, air.charges[k].xy) < 2.5 * charge_of(air.charges[k]).reach) { return true; }
   }
   return false;
@@ -145,7 +145,7 @@ fn burn(was: vec4f, p: vec2f) -> vec4f {
   let slot = stir_slot(p);
   if (solid(p)) { return vec4f(vec2f(f32(stirred[slot + 1]), f32(stirred[slot + 2])) / f32(stirred[slot]), 0.0, 0.0); }
   var next = was;
-  for (var k = 0u; k < CHARGES; k++) {
+  for (var k = 0u; k < CHARGES && air.charges[k].z > 0.0; k++) {
     let t = burning(k);
     if (t < 0.0) { continue; }
     let charge = air.charges[k];
@@ -179,7 +179,7 @@ fn burn(was: vec4f, p: vec2f) -> vec4f {
 fn cooled(heat: f32) -> f32 {
   if (heat <= 0.0) { return 0.0; }
   var rate = 3.0;
-  for (var k = 0u; k < CHARGES; k++) {
+  for (var k = 0u; k < CHARGES && air.charges[k].z > 0.0; k++) {
     if (burning(k) >= 0.0) { rate = min(rate, 0.95 / charge_of(air.charges[k]).life); }
   }
   return max(heat * exp(-rate * air.dt) - 0.05 * air.dt, 0.0);
@@ -188,7 +188,7 @@ fn cooled(heat: f32) -> f32 {
 fn swelling(p: vec2f, heat: f32) -> f32 {
   if (heat < 0.02) { return 0.0; }
   var sum = 0.0;
-  for (var k = 0u; k < CHARGES; k++) {
+  for (var k = 0u; k < CHARGES && air.charges[k].z > 0.0; k++) {
     let t = burning(k);
     if (t < 0.0) { continue; }
     let own = charge_of(air.charges[k]);
@@ -237,7 +237,7 @@ fn dust_odd(@builtin(global_invocation_id) id: vec3u) { relax(vec2i(i32(2u * id.
 /** The light of the charges at a place: what stands between throws a shadow. */
 fn flash(p: vec2f) -> f32 {
   var sum = 0.0;
-  for (var k = 0u; k < CHARGES; k++) {
+  for (var k = 0u; k < CHARGES && air.charges[k].z > 0.0; k++) {
     let t = burning(k);
     if (t < 0.0) { continue; }
     let own = charge_of(air.charges[k]);

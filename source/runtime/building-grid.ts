@@ -17,6 +17,10 @@ export type BuildingPicture = Readonly<{
   pushes: GPUBuffer;
   links: GPUBuffer;
   sums: GPUBuffer;
+  /** How many charges are kept, the slot of the oldest, and by slots where and when they went off (field-building.wgsl). */
+  fires: GPUBuffer;
+  kept: number;
+  /** Where and when the last one went off. */
   charge: GPUBuffer;
   /** The pieces where they came to rest under their own weight. */
   rest: GPUBuffer;
@@ -49,6 +53,10 @@ export const chargeReach = 23;
 /** The radius of a ball of size 1 in metres, and steel over concrete's density. */
 const ballRadius = 1,
   steel = 3.27;
+/** Charges whose push is kept (fields/building.wgsl). They go off 0.15 s apart, and a front needs 0.45 s for 150 m. */
+const pushesAtOnce = 3;
+/** So many charges are drawn at once, each with its flash, fire and soot; then the oldest gives way. */
+export const drawnCharges = 16;
 const near = 32,
   /** Steps between two searches for neighbours. What tears apart does not feel each other until the next one: with 8 steps walls
    * ended up in slabs. */
@@ -69,6 +77,7 @@ const near = 32,
   calm = { speed: 0.03, after: 20 };
 export const buildingConstants = [
   `const LINKS = ${buildingLinks}u;`,
+  `const PUSHES = ${pushesAtOnce}u;`,
   `const KINDS = ${buildingKinds.length}u;`,
   `const STANDS = ${stands}u;`,
   `const HOUSES = ${mostHouses}u;`,
@@ -231,7 +240,7 @@ export function packBuilding({ houses, things }: BuildingPlace) {
     links = new Int32Array(buildingLinks * count),
     filled = Array.from({ length: count }, () => 0);
   pieces.forEach((piece, i) => {
-    states.set([0, 0, 0, piece.kind, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1], 16 * i);
+    states.set([0, 0, 0, piece.kind, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0], 16 * i);
     built.set(
       [
         ...piece.half,
@@ -248,12 +257,12 @@ export function packBuilding({ houses, things }: BuildingPlace) {
   });
   // A ball is nowhere until it is thrown.
   for (let i = own; i < cars; i++) {
-    states.set([0, 0, 0, 3, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1], 16 * i);
+    states.set([0, 0, 0, 3, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0], 16 * i);
     built[12 * i + 11] = i;
   }
   street.forEach(({ at, half, parked }, k) => {
     const i = cars + k;
-    states.set([0, 0, 0, 4, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1], 16 * i);
+    states.set([0, 0, 0, 4, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0], 16 * i);
     built.set(
       [
         ...half,
@@ -332,6 +341,8 @@ export async function createBuildingAdapter(
     rewinding = false,
     looked = -Infinity,
     looking = false,
+    /** Charges set off so far. */
+    fired = 0,
     /** Balls thrown so far. */
     thrown = 0,
     /** Houses so far: what was read of an old one says nothing about the next. */
@@ -368,7 +379,9 @@ export async function createBuildingAdapter(
     pairs = buffer(4 * (pairsEach * count + 1), 0x80),
     presses = buffer(48 * count * near, 0x80),
     tally = buffer(4 * (stands + mostHouses + 1), 0x84),
-    charge = buffer(32, 0xc4),
+    charge = buffer(32 * pushesAtOnce, 0xc4),
+    // Four words, then 32 bytes a charge.
+    fires = buffer(16 + 32 * drawnCharges, 0x44),
     slots = buffer(slotStride * slotsPerSubmit, 0x40),
     spread = buffer(16, 0x40),
     state = [pieces, bonds, touches, rests, awake] as const,
@@ -418,7 +431,8 @@ export async function createBuildingAdapter(
   /** Runs `some` steps, at most `slotsPerSubmit`, and takes the clock along. */
   const run = (encoder: GPUCommandEncoder, some: number, drag: number, breaking: number) => {
     const words = new ArrayBuffer(slotStride * slotsPerSubmit),
-      // The push of the last one is over by then.
+      // Apart enough that the kept pushes last long enough, and that the oldest of the drawn charges is 2.4 s old when it
+      // gives way.
       poke = breaking > 0 && (lit === undefined || time - lit > 0.15) ? pokes.shift() : undefined;
     for (let k = 0; k < Math.max(1, some); k++) {
       new Uint32Array(words, slotStride * k, 2).set([count, joints]);
@@ -465,6 +479,16 @@ export async function createBuildingAdapter(
       steps++;
     }
     pass.end();
+    if (poke && !poke.aim[3]) {
+      // Only the shader knows where it went off: it is copied from there.
+      encoder.copyBufferToBuffer(charge, 0, fires, 16 + 32 * (fired % drawnCharges), 32);
+      fired++;
+      gpu.queue.writeBuffer(
+        fires,
+        0,
+        new Uint32Array([Math.min(fired, drawnCharges), fired > drawnCharges ? fired % drawnCharges : 0]),
+      );
+    }
     time += some * buildingStep;
     moved += Number(some > 0);
   };
@@ -488,6 +512,8 @@ export async function createBuildingAdapter(
     steps = 0;
     pokes = [];
     thrown = 0;
+    fired = 0;
+    gpu.queue.writeBuffer(fires, 0, new Uint32Array(2));
     lit = undefined;
     rewinding = true;
     looked = -Infinity;
@@ -618,6 +644,8 @@ export async function createBuildingAdapter(
         pushes,
         links,
         sums,
+        fires,
+        kept: Math.min(fired, drawnCharges),
         charge,
         rest: rest[0],
         count: own,

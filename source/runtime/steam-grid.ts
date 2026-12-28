@@ -38,6 +38,8 @@ export type SteamPicture = Readonly<{
   puffs: GPUBuffer;
   /** Scene seconds, for what is only drawn. */
   since: number;
+  /** Another number whenever the machine is not as it was. */
+  changes: number;
 }> &
   SteamState;
 
@@ -384,6 +386,8 @@ export async function createSteamAdapter(
     since = 0,
     owed = 0,
     rewinding = true,
+    /** Rises with every change of the machine on the chip. */
+    changes = 0,
     /** It was told to set off, or somebody gave steam: until then all stands still. */
     goes = false,
     /** Shovels to throw with the next picture. */
@@ -468,7 +472,7 @@ export async function createSteamAdapter(
     chain: undefined,
     atoms: undefined,
     get steam() {
-      return { machine, seen, film, puffs, since, reading, indicator };
+      return { machine, seen, film, puffs, since, changes, reading, indicator };
     },
     fits: ({ grid }) => grid.solver === 'steam',
     update(next) {
@@ -499,6 +503,7 @@ export async function createSteamAdapter(
       if (rewinding) {
         rewind();
         rewinding = false;
+        changes++;
       }
       since += seconds;
       owed = goes ? owed + seconds / slice : 0;
@@ -538,6 +543,7 @@ export async function createSteamAdapter(
         look();
       }
       time += slices * slice;
+      changes += slices;
       return slices;
     },
     body: () => undefined,

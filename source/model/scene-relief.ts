@@ -53,6 +53,8 @@ const sceneRounds: Readonly<Record<string, ViewTilt | undefined>> = {
   'building-fall': { turn: 0.55, pitch: 1.05, height: 1, round: 0.105 },
   // From the plain, as steep as it goes.
   tornado: { turn: 0, pitch: tiltPitchLimit, height: 1, round: 0 },
+  // From a little before it; without Tilt from the side, where the section reads as a drawing does.
+  'steam-train': { turn: 0.44, pitch: 0.85 * tiltPitchLimit, height: 1, round: 0 },
 };
 
 /** How the open scene lies once tilted: in the round, a cloud, a relief, or nothing where it has no tilted view. */

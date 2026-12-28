@@ -117,7 +117,7 @@ export const citySceneCatalogue = [
     group: 'Buildings',
     description:
       'Sixteen buildings in one street, from a castle to two high-rises, all computed with the air between them. A house that nothing moves sleeps until a blast wave, a ball or a neighbour reaches it.',
-    tryThis: 'Click at the foot of the tallest tower. Drag the microphone indoors.',
+    tryThis: 'Set it off, or click anywhere for a charge. Drag the microphone indoors.',
     play: {
       switches: [{ label: 'Dust', role: '@grid.params.dust' }],
       choices: [
@@ -125,7 +125,7 @@ export const citySceneCatalogue = [
           label: 'Wreck it with',
           role: '@grid.params.tool',
           options: [
-            { label: 'Charge', value: 0, sets: { '@grid.params.pace': 0.5, '@grid.params.strength': 3 } },
+            { label: 'Charge', value: 0, sets: { '@grid.params.pace': 0.5, '@grid.params.strength': 16 } },
             {
               label: 'Ball',
               value: 1,
@@ -145,7 +145,7 @@ export const citySceneCatalogue = [
         {
           label: 'Size',
           role: '@grid.params.strength',
-          range: [0.25, 16],
+          range: [0.25, 64],
           when: { role: '@grid.params.tool', value: 0 },
           scale: 'log',
           ends: ['small', 'big'],
@@ -168,6 +168,12 @@ export const citySceneCatalogue = [
         },
         { label: 'Time', role: '@grid.params.pace', range: [0.05, 1], scale: 'log', ends: ['slow', 'real'] },
         { label: 'Humidity', role: '@grid.params.humidity', range: [0, 0.98], times: 100, unit: '%' },
+      ],
+      events: [
+        {
+          when: { role: '@grid.params.tool', value: 0 },
+          buttons: [{ label: 'Set it off', event: 'foot' }],
+        },
       ],
       again: 'Replay',
     } satisfies ScenePlay,
@@ -234,7 +240,7 @@ export type CitySceneId = (typeof citySceneCatalogue)[number]['id'];
 /** What a scene changes of the city's own settings. */
 const settings: Readonly<Record<CitySceneId, Readonly<Record<string, number>>>> = {
   'city-collapse': {},
-  'city-big': { street: 6, strength: 3, pace: 0.5 },
+  'city-big': { street: 6, strength: 16, pace: 0.5 },
   'city-ground': { ground: 2, strength: 2.7 },
   'city-quake': { ground: 3, tool: 3, street: 1, strength: 2.6, pace: 0.6 },
 };

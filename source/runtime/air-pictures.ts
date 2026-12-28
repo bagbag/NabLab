@@ -1,13 +1,16 @@
 import type { CompositionFrame } from '../composition';
 import { layerOf, on, type Look } from '../looks';
+import { houseWindows, type HouseDamage } from '../model/blast-house';
 import type { FieldDocument, FieldObjectDefinition, GridFieldObject } from '../model/field-document';
 import type { FieldRef } from '../model/field-output';
+import { blastEye } from '../model/gas-blast-scene';
 import { tubeLayout, tubeSolution } from '../model/gas-tube-scene';
 import { stormFeet, stormMetres } from '../model/growth-scenes';
 import { microphoneOf } from '../model/microphone-object';
 import { antennaUp, vanAtta } from '../model/radar';
 import { vanAttaRow } from '../model/radar-scene';
 import type { ObjectAppearance } from '../model/scene-presentation';
+import type { StormPlaces } from '../model/space-bolt';
 import { strikeDistance } from '../model/strike';
 import { facePoints } from '../model/thunder-echo';
 import {
@@ -18,6 +21,7 @@ import {
   type ThunderPlaces,
 } from '../model/thunder-scene';
 import type { ViewPoint, ViewTransform } from '../model/view-transform';
+import type { BoltPicture, ShownBolt } from './bolt-grid';
 import { flashOf, leaderSeconds, shownStrikes, type StormPicture } from './storm-grid';
 
 type Four = readonly [number, number, number, number];
@@ -79,12 +83,16 @@ export type AirPicture = Readonly<{
   shows: AirShows;
   /** Scene seconds since Restart. */
   time: number;
+  /** The scene's clock, which stands still only while the scene is paused. */
+  clock: number;
   /** Up to 12, whose meaning is the picture's. */
   things: readonly Four[];
   /** Where a town's gauges stand. */
   gauges?: readonly Readonly<{ id: string; name: string; x: number; y: number }>[];
   /** Which published state it shows, where the grid says so: with all else the same, the picture stays. */
   state?: number;
+  /** The bolt over a plain while any of it is bright. */
+  bolt?: ShownBolt;
 }>;
 
 const nothing: Four = [0, 0, 0, 0];
@@ -107,19 +115,38 @@ export function boxOf(
     : nothing;
 }
 
+/** Two windows each, when they broke (-1 while whole) and how fast; then a row of tiles each, when, the share, and how fast. */
+function damageThings({ windows, roof }: HouseDamage): readonly Four[] {
+  const pane = (k: number) => [windows[k].at ?? -1, windows[k].speed] as const;
+  return [
+    ...Array.from({ length: windows.length / 2 }, (_, k): Four => [...pane(2 * k), ...pane(2 * k + 1)]),
+    ...roof.map(({ at, share, right, up }): Four => [at ?? -1, share, right, up]),
+  ];
+}
+
 function blastThings(
   grid: GridFieldObject,
   index: ReadonlyMap<string, FieldObjectDefinition>,
   frames: ReadonlyMap<string, CompositionFrame>,
+  { hangs, damage }: AirRun,
 ): Pick<AirPicture, 'things' | 'ground'> {
   const box = (appearance: ObjectAppearance): Four => {
     const thing = walls(grid, index).find((node) => node.appearance === appearance),
       shape = thing?.kind === 'group' ? thing.children[0] : thing;
     return boxOf(shape, frames);
   };
-  const [, y, , half] = box('blast-field');
+  const [, y, , half] = box('blast-field'),
+    { params } = grid.grid,
+    { x, y: middle, size } = frames.get(grid.id)!;
   return {
-    things: [box('blast-wall'), box('blast-house'), [grid.grid.params.humidity, 0, 0, 0]],
+    things: [
+      box('blast-wall'),
+      box('blast-house'),
+      [params.humidity, 0, 0, 0],
+      // Where the first charge stands, and whether it still does.
+      [x + size * params.burstX, middle + size * params.burstY, 0, hangs === false ? 0 : 1],
+      ...(damage ? damageThings(damage) : []),
+    ],
     ground: half ? y - half : 1e3,
   };
 }
@@ -178,12 +205,12 @@ function boomThings(
   };
 }
 
-/** How far the cloud was moved, then where the mast, the church and the tree stand, how they are turned and how large they are. */
-function lightningThings(
+/** How far the cloud was moved, and where the mast, the church and the tree stand, how they are turned and how large they are. */
+export function stormPlaces(
   { grid: { inputs } }: GridFieldObject,
   index: ReadonlyMap<string, FieldObjectDefinition>,
   frames: ReadonlyMap<string, CompositionFrame>,
-): Pick<AirPicture, 'things' | 'ground'> {
+): StormPlaces & Pick<AirPicture, 'ground'> {
   const partsOf = (role: string) => {
       const source = inputs[role] && index.get(inputs[role].object);
       return source?.kind === 'group' && source.enabled ? source.children : [];
@@ -204,19 +231,52 @@ function lightningThings(
     },
     cloud = thing(partsOf('conductor'), 'storm-cloud');
   return {
+    cloud: cloud ? [cloud.frame.x - cloud.first.x, cloud.frame.y - cloud.first.y] : [0, 0],
+    mast: stands('radio-mast', stormFeet.mast),
+    church: stands('church', stormFeet.church),
+    tree: stands('tree', stormFeet.tree),
+    ground: ground ? ground.y - ground.size : 1e3,
+  };
+}
+
+/** Seconds after it landed that a bolt still glows. */
+const boltGlows = 7;
+/** Points of the struck path that the picture is lit from. */
+const lightPoints = 12;
+/** What the picture of a plain under a storm reads (fields/field-lightning.wgsl), with the bolt on show there. */
+function lightningThings(
+  { cloud: [right, down], mast, church, tree, ground }: ReturnType<typeof stormPlaces>,
+  time: number,
+  { shown, charge = 0 }: Partial<BoltPicture> = {},
+): Pick<AirPicture, 'things' | 'ground' | 'bolt'> {
+  const path = shown?.bolt.path ?? [],
+    low = path.filter(([, y]) => y < 150),
+    middle = (k: 0 | 2) => low.reduce((sum, at) => sum + at[k], 0) / Math.max(1, low.length);
+  return {
     things: [
-      cloud ? [cloud.frame.x - cloud.first.x, cloud.frame.y - cloud.first.y, 0, 0] : nothing,
-      stands('radio-mast', stormFeet.mast),
-      stands('church', stormFeet.church),
-      stands('tree', stormFeet.tree),
+      [right, down, 0, 0],
+      mast,
+      church,
+      tree,
       [
         stormMetres * stormFeet.mast,
         stormMetres * stormFeet.church,
         stormMetres * stormFeet.tree,
         stormMetres,
       ],
+      [
+        middle(0),
+        middle(2),
+        shown ? shown.lands - shown.start : 1,
+        charge * (0.8 + 0.2 * Math.sin(17 * time)),
+      ],
+      ...Array.from({ length: path.length && lightPoints }, (_, k): Four => {
+        const [x, y, z] = path[Math.round((k * (path.length - 1)) / (lightPoints - 1))];
+        return [x, y, z, 0];
+      }),
     ],
-    ground: ground ? ground.y - ground.size : 1e3,
+    ground,
+    ...(shown && time < shown.lands + boltGlows && { bolt: shown }),
   };
 }
 
@@ -296,6 +356,10 @@ export type AirRun = Readonly<{
   front?: number;
   /** A radar's waves run too fast to follow. */
   quick?: boolean;
+  bolt?: BoltPicture;
+  /** Whether a blast's first charge still hangs there, and what the blasts did to the house. */
+  hangs?: boolean;
+  damage?: HouseDamage;
 }>;
 
 export function airThings(
@@ -304,18 +368,18 @@ export function airThings(
   index: ReadonlyMap<string, FieldObjectDefinition>,
   frames: ReadonlyMap<string, CompositionFrame>,
   run: AirRun,
-): Pick<AirPicture, 'things' | 'ground' | 'gauges'> {
+): Pick<AirPicture, 'things' | 'ground' | 'gauges' | 'bolt'> {
   switch (kind) {
     case 'boom':
       return boomThings(grid, index, frames, run);
     case 'lightning':
-      return lightningThings(grid, index, frames);
+      return lightningThings(stormPlaces(grid, index, frames), run.time, run.bolt);
     case 'campfire':
       return campfireThings(grid, index, frames);
     case 'bubble':
       return bubbleThings(grid, index, frames);
     case 'blast':
-      return blastThings(grid, index, frames);
+      return blastThings(grid, index, frames, run);
     case 'district':
       return {
         things: walls(grid, index)
@@ -410,6 +474,31 @@ export function countedStrike(strikes: StormPicture['strikes']) {
 /** Every frame asks, and a strike has some two thousand pieces. */
 const distances = new WeakMap<ThunderPlaces, number>();
 
+/** Whether a blast has broken anything of the house. */
+export const blastBroke = ({ things }: AirPicture) =>
+  things.slice(4).some(([a, , c], k) => a >= 0 || (k < houseWindows.length / 2 && c >= 0));
+/** What of a blast's kept picture changes by itself, and where: left, top, right and bottom in the world. */
+export function blastPatches({
+  things,
+  ground,
+}: AirPicture): readonly Readonly<{ of: string; where: Four }>[] {
+  const [, [house, y, half, tall], , [x, up, , hangs], ...damage] = things,
+    // The house runs back towards the eye.
+    back = 0.16 * (blastEye.x - house);
+  return [
+    { of: `${hangs}`, where: [x - 0.45, up - 0.03, x + 0.03, ground] },
+    {
+      of: damage.map(([a, b, c], k) => (k < houseWindows.length / 2 ? [a < 0, c < 0] : b.toFixed(1))).join(),
+      where: [
+        house - half - 0.02 + Math.min(0, back),
+        y - tall - half - 0.05,
+        house + half + 0.02 + Math.max(0, back),
+        ground,
+      ],
+    },
+  ];
+}
+
 /** How a picture drawn for one view is laid under another: a pixel times `scale` and shifted is its place in it. */
 export type Laid = Readonly<{ scale: number; x: number; y: number }>;
 /** A share of the view that may stay uncovered, and how much larger a kept picture may be shown, before it is drawn afresh. */
@@ -431,6 +520,43 @@ export function laidUnder(from: ViewTransform, to: ViewTransform): Laid | undefi
     y = shift('y', height / cssHeight),
     bare = Math.max(-x / width, -y / height, x / width + scale - 1, y / height + scale - 1);
   return bare > bareShare * scale || scale < 1 / mostGrown ? undefined : { scale, x, y };
+}
+
+/** How many of the view's pixels one takes, each way, of what is drawn while the view moves. */
+export type Coarse = 1 | 2 | 4;
+/** The pixels of a view past which what lies behind is drawn with fewer: a 4K screen's 8.3 million do. */
+export const finePixels = 6e6;
+/** Milliseconds a view must rest before what was kept while it moved is drawn afresh in full. */
+const restsAfter = 150;
+/** What of a picture stands still and is kept while the view moves: for which view, and how coarse, it was last drawn. */
+export function createStill() {
+  let still: Readonly<{ view: ViewTransform; coarse: Coarse; stands: string }> | undefined,
+    // The last view and scene time, and since when that view rests.
+    last: Readonly<{ view: string; time: number; since: number }> | undefined;
+  return {
+    /**
+     * How coarse to draw it now, 0 to go on with what there is: while the view moves it is only laid under it, and drawn
+     * `moving` where that leaves too much bare or something in it moves, which `stands` tells.
+     */
+    redraws(view: ViewTransform, stands: string, time: number, moving: Coarse): 0 | Coarse {
+      const name = JSON.stringify(view),
+        now = performance.now(),
+        // A scene that stands still draws no later frame that could make up for a coarse one.
+        halted = last?.time === time;
+      last = { view: name, time, since: last?.view === name && still?.stands === stands ? last.since : now };
+      const fits = still?.stands === stands && laidUnder(still.view, view),
+        settled = still?.coarse === 1 && still.stands === stands && JSON.stringify(still.view) === name,
+        coarse = !still || halted || now - last.since > restsAfter ? (settled ? 0 : 1) : fits ? 0 : moving;
+      if (coarse) {
+        still = { view, coarse, stands };
+      }
+      return coarse;
+    },
+    laid: (view: ViewTransform): Laid => (still && laidUnder(still.view, view)) ?? { scale: 1, x: 0, y: 0 },
+    get coarse(): Coarse {
+      return still?.coarse ?? 1;
+    },
+  };
 }
 
 /** Where a valley's mountains and the microphone in it stand. */

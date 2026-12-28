@@ -1,15 +1,26 @@
-import steamLandWgsl from '../fields/field-steam-land.wgsl?raw';
 import steamPictureWgsl from '../fields/field-steam.wgsl?raw';
+import bakeWgsl from '../fields/loco-bake.wgsl?raw';
+import fluidsWgsl from '../fields/loco-fluids.wgsl?raw';
+import landWgsl from '../fields/loco-land.wgsl?raw';
+import lookWgsl from '../fields/loco-look.wgsl?raw';
+import placeWgsl from '../fields/loco-place.wgsl?raw';
+import { layLoco, locoGroups, locoWords, trackLong } from '../model/loco-parts';
+import { solidEyeWords } from '../model/solid-camera';
 import {
-  steamClose,
+  steamCloseEye,
+  steamCloseStand,
   steamColoursWgsl,
+  steamEye,
   steamLayout,
-  steamStands,
+  steamSlope,
+  steamStand,
   steamTells,
   type SteamAxes,
 } from '../model/steam-view';
+import type { SurfaceName } from '../model/surfaces';
 import type { ViewTransform } from '../model/view-transform';
-import { composeSceneFormat } from './field-compose';
+import { paintLocoLand } from './loco-land';
+import { createSolidScene, solidShader } from './solid-scene';
 import { steamPictureConstants, type SteamPicture } from './steam-grid';
 import type { WebGpuContext } from './webgpu-context';
 
@@ -19,221 +30,234 @@ export type FieldSteam = SteamPicture &
   Readonly<{
     /** Temperatures in place of pressures. */
     heat: boolean;
-    /** The board with all controls is open: it stands where the enlarged cylinder would. */
-    board: boolean;
+    /** The near cylinder once more, enlarged, beside its diagram. */
+    enlarged: boolean;
   }>;
 
-/** Texels across the still parts: the least that is a good sixth more than the picture shows, so that turning them blurs nothing. */
-const widths = [2048, 3072, 4608, 6144] as const,
-  /** Metres of them across and up, and the boxes: as `KEPT` and `BOXES` in the shader. */
-  kept = { across: 11.2, up: 4.05 },
-  /** Texels round each of the valley's four rings, and up: `LAND_LONG` and from `LAND_FOOT` to `LAND_TOP` in its shader. */
-  landSize = [4096, 1024, 4] as const,
-  /** The air is kept about this many pixels wide. */
-  airWide = 1280,
-  words = 16;
+const surfaces: readonly SurfaceName[] = ['ballast', 'grass', 'straw', 'soil', 'country'],
+  /** Vertices and copies of what grows and lies in the valley, as the numbers in fields/loco-land.wgsl. */
+  land = {
+    ground: [2 * 97, 84],
+    trees: [6, 14 * 8],
+    shades: [60, 14 * 8],
+    near: [6, 46 * 42],
+    beyond: [6, 46 * 30],
+  },
+  long = Math.hypot(...steamStand.sun.way),
+  /** Low in the morning, before the engine and on the eye's side. */
+  light = `const SUN_WAY = vec3f(${steamStand.sun.way.map((value) => (value / long).toFixed(5)).join(', ')});
+const SUNLIGHT = vec3f(5.2, 3.45, 1.90);
+const ZENITH = vec3f(0.150, 0.235, 0.370);
+const HORIZON = vec3f(0.92, 0.72, 0.52);
+const LAND_COLOR = vec3f(0.080, 0.078, 0.036);
+`;
 /** What the shader is given in front of itself. */
-export const steamPictureShader = `${steamPictureConstants}\n${steamColoursWgsl}\nconst LAND_WIDE = ${landSize[0]}.0;\n${steamPictureWgsl}\n${steamLandWgsl}`;
+export const steamPictureShader = [
+  // Every pixel of a triangle is of the same material, so its neighbours take the same way through the choice of them.
+  'diagnostic(off, derivative_uniformity);',
+  steamPictureConstants,
+  steamColoursWgsl,
+  steamPictureWgsl,
+  locoWords,
+  light,
+  solidShader(surfaces),
+  placeWgsl,
+  lookWgsl,
+  landWgsl,
+  fluidsWgsl,
+  bakeWgsl,
+].join('\n');
 
 /** Built on first use. */
 export async function createFieldSteam(shared: WebGpuContext) {
   const { gpu } = shared.device,
-    { gpu: module } = shared.device.createShader(steamPictureShader),
-    // GPUShaderStage, GPUBufferUsage and GPUTextureUsage values as numbers: the globals are not in this build's types.
-    layout = gpu.createBindGroupLayout({
+    // GPUShaderStage and GPUBufferUsage values as numbers: the globals are not in this build's types.
+    storage = { type: 'read-only-storage' } as const,
+    own = gpu.createBindGroupLayout({
       entries: [
         { binding: 0, visibility: 3, buffer: { type: 'uniform' } },
-        { binding: 1, visibility: 3, buffer: { type: 'read-only-storage' } },
-        ...[2, 3, 4].map((binding) => ({
+        { binding: 1, visibility: 3, buffer: storage },
+        ...[2, 3].map((binding) => ({ binding, visibility: 2, buffer: storage })),
+        { binding: 4, visibility: 3, buffer: storage },
+        { binding: 5, visibility: 1, buffer: storage },
+        ...[6, 7, 8].map((binding) => ({
           binding,
           visibility: 2,
-          buffer: { type: 'read-only-storage' as const },
+          texture: { viewDimension: '2d-array' as const },
         })),
-        { binding: 5, visibility: 2, texture: {} },
-        { binding: 6, visibility: 2, texture: {} },
-        { binding: 7, visibility: 2, sampler: {} },
-        { binding: 8, visibility: 2, texture: { viewDimension: '2d-array' } },
-        { binding: 9, visibility: 2, sampler: {} },
+        { binding: 9, visibility: 2, texture: {} },
+        ...[10, 11].map((binding) => ({ binding, visibility: 2, sampler: {} })),
       ],
     }),
-    pipelineLayout = gpu.createPipelineLayout({ bindGroupLayouts: [layout] }),
-    blend = { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } as const,
-    pipeline = (
-      vertex: 'whole' | 'part' | 'close' | 'land',
-      fragment: string,
-      format = composeSceneFormat as GPUTextureFormat,
-    ) =>
-      gpu.createRenderPipelineAsync({
-        layout: pipelineLayout,
-        vertex: { module, entryPoint: `${vertex}_vertex` },
-        fragment: {
-          module,
-          entryPoint: `${fragment}_fragment`,
-          targets: [
-            { format, ...(format === composeSceneFormat && { blend: { color: blend, alpha: blend } }) },
-          ],
-        },
-        primitive: { topology: vertex === 'whole' || vertex === 'land' ? 'triangle-list' : 'triangle-strip' },
+    scene = await createSolidScene(shared, steamPictureShader, own, surfaces),
+    [valley, placing, solid, ground, heavens, shades, trees, near, beyond, planes, air] = await Promise.all([
+      paintLocoLand(shared, scene.module),
+      gpu.createComputePipelineAsync({
+        layout: 'auto',
+        compute: { module: scene.module, entryPoint: 'loco_place' },
       }),
-    [lands, keeps, breathes, sky, inside, still, handles, carriage, rolls, ground, close] = await Promise.all(
-      [
-        pipeline('land', 'land', 'rgba8unorm'),
-        pipeline('whole', 'keep', 'rgba8unorm'),
-        pipeline('whole', 'air', 'rgba16float'),
-        pipeline('whole', 'sky'),
-        pipeline('part', 'inside'),
-        pipeline('part', 'kept'),
-        pipeline('part', 'handles'),
-        pipeline('part', 'carriage'),
-        pipeline('part', 'rolls'),
-        pipeline('whole', 'ground'),
-        pipeline('close', 'close'),
-      ],
-    ),
-    sampler = gpu.createSampler({ magFilter: 'linear', minFilter: 'linear' }),
-    rings = gpu.createSampler({ magFilter: 'linear', minFilter: 'linear', addressModeU: 'repeat' }),
-    texture = (size: readonly number[], format: GPUTextureFormat) =>
-      gpu.createTexture({ size: [...size], format, usage: 0x10 | 0x04 }),
-    uniform = () => gpu.createBuffer({ size: 4 * words, usage: 0x40 | 0x08 }),
-    params = uniform(),
-    keepParams = uniform(),
-    blank = texture([1, 1], 'rgba8unorm'),
-    /** Hills, woods and hedges: drawn before the first picture. */
-    land = texture(landSize, 'rgba8unorm');
-  let landed = false,
-    parts: GPUTexture | undefined,
-    air: GPUTexture | undefined,
-    /** What the still parts were drawn for. */
-    drawnFor = '',
-    enlarged = false,
-    bound:
-      | Readonly<{
-          machine: GPUBuffer;
-          land: GPUBindGroup;
-          keep: GPUBindGroup;
-          breathe: GPUBindGroup;
-          draw: GPUBindGroup;
-        }>
-      | undefined;
+      scene.pipeline('solid', 'solid', { bodies: true }),
+      scene.pipeline('land3', 'land3', { topology: 'triangle-strip' }),
+      scene.pipeline('heavens', 'heavens', { behind: true }),
+      scene.pipeline('shade', 'shade', { darkens: true }),
+      scene.pipeline('tree', 'tree'),
+      scene.pipeline('tuft', 'tuft', { constants: { BEYOND: 0 } }),
+      scene.pipeline('tuft', 'tuft', { constants: { BEYOND: 1 } }),
+      scene.finish('plane', 'plane'),
+      scene.finish('air3', 'air3'),
+    ]),
+    { engine, track, poles } = layLoco(),
+    [machineBodies, trackBodies, poleBodies] = [engine, track, poles].map((made) => scene.bodies(made)),
+    params = gpu.createBuffer({ size: 16, usage: 0x40 | 0x08 }),
+    /** `Placed` for each group and the slope. */
+    places = gpu.createBuffer({ size: 16 * (locoGroups.length + 1), usage: 0x80 }),
+    whole = scene.picture(),
+    close = scene.picture();
+  let box: Readonly<{ left: number; top: number; wide: number; high: number }> | undefined,
+    size = [0, 0],
+    /** What the kept picture was drawn from. */
+    kept = '',
+    bound: Readonly<{ machine: GPUBuffer; group: GPUBindGroup; moves: GPUBindGroup }> | undefined;
   shared.assertAlive();
   return {
-    /** Draws the still parts where they changed, the small air, and writes what `draw` reads. */
     prepare(encoder: GPUCommandEncoder, steam: FieldSteam, view: ViewTransform) {
-      const { machine, seen, film, puffs, reading, heat } = steam,
+      const { machine, seen, film, puffs, heat } = steam,
         { width, height, cssWidth } = view.raster,
         dense = width / cssWidth,
-        { scale, rail } = steamStands(steam, view),
-        plan = steamLayout(view.raster, steam, heat),
-        enlarge = !steam.board && steamTells(steam, heat) ? plan.close : undefined,
-        smaller = Math.max(1, Math.round(width / airWide)),
-        needs = 1.16 * kept.across * scale * dense,
-        wide = widths.find((most) => most >= needs) ?? widths[widths.length - 1],
-        partsSize = [wide, Math.round((wide * kept.up) / kept.across)] as const,
-        airSize = [Math.ceil(width / smaller), Math.ceil(height / smaller)] as const,
-        renew = (old: GPUTexture | undefined, size: readonly [number, number], format: GPUTextureFormat) => {
-          if (old?.width === size[0] && old.height === size[1]) {
-            return old;
-          }
-          shared.deferCleanup(() => old?.destroy());
-          bound = undefined;
-          return texture(size, format);
-        },
-        paint = (target: GPUTexture, pipeline_: GPURenderPipeline, group: GPUBindGroup, layer = 0) => {
-          const pass = encoder.beginRenderPass({
-            colorAttachments: [
-              {
-                view: target.createView({ dimension: '2d', baseArrayLayer: layer, arrayLayerCount: 1 }),
-                loadOp: 'clear',
-                storeOp: 'store',
-              },
-            ],
-          });
-          pass.setPipeline(pipeline_);
-          pass.setBindGroup(0, group);
-          pass.draw(3, 1, 0, layer);
-          pass.end();
-        };
-      const before = parts;
-      parts = renew(parts, partsSize, 'rgba8unorm');
-      air = renew(air, airSize, 'rgba16float');
+        eye = steamEye(steam, view),
+        room =
+          steam.enlarged && steamTells(steam, heat) ? steamLayout(view.raster, steam, heat).close : undefined;
       if (bound?.machine !== machine) {
-        const group = (buffer: GPUBuffer, parts_: GPUTexture, air_: GPUTexture, land_ = land) =>
-          gpu.createBindGroup({
-            layout,
-            entries: [
-              ...[buffer, machine, seen, film, puffs].map((item) => ({ buffer: item })),
-              parts_.createView(),
-              air_.createView(),
-              sampler,
-              land_.createView({ dimension: '2d-array' }),
-              rings,
-            ].map((resource, binding) => ({ binding, resource })),
-          });
+        const buffers = (them: readonly (readonly [number, GPUBuffer])[]) =>
+          them.map(([binding, buffer]) => ({ binding, resource: { buffer } }));
+        kept = '';
         bound = {
           machine,
-          land: group(params, blank, blank, blank),
-          keep: group(keepParams, blank, blank),
-          breathe: group(params, blank, blank),
-          draw: group(params, parts, air),
+          group: gpu.createBindGroup({
+            layout: own,
+            entries: [
+              ...buffers([params, machine, seen, film, puffs, places].map((buffer, k) => [k, buffer])),
+              ...valley.entries,
+            ],
+          }),
+          moves: gpu.createBindGroup({
+            layout: placing.getBindGroupLayout(0),
+            entries: buffers([
+              [1, machine],
+              [13, places],
+            ]),
+          }),
         };
       }
-      const box = enlarge ?? { left: 0, top: 0, right: 0, bottom: 0 },
-        data = new Float32Array([
-          width,
-          height,
-          dense,
-          scale * dense,
-          rail.x * dense,
-          rail.y * dense,
-          steam.since,
-          +heat,
-          ...[box.left, box.top, box.right, box.bottom].map((side) => side * dense),
-          steamClose.x,
-          steamClose.y,
-          ((box.right - box.left) * dense) / steamClose.wide,
-          smaller,
-        ]);
-      enlarged = !!enlarge;
-      gpu.queue.writeBuffer(params, 0, data);
-      if (!landed) {
-        landed = true;
-        for (let layer = 0; layer < landSize[2]; layer++) {
-          paint(land, lands, bound.land, layer);
-        }
+      const { group, moves } = bound,
+        /** To both sides of the middle, as far as the window shows. */
+        track3 = 3 + 2 * Math.min(4, Math.ceil(((cssWidth / eye.reach) * steamStand.away) / 2 / trackLong));
+      size = [width, height];
+      box = room && {
+        left: Math.round(room.left * dense),
+        top: Math.round(room.top * dense),
+        wide: Math.round((room.right - room.left) * dense),
+        high: Math.round((room.bottom - room.top) * dense),
+      };
+      gpu.queue.writeBuffer(params, 0, new Float32Array([steam.since, +heat, 0, 0]));
+      const words = solidEyeWords(eye, view.raster, steamStand, steam.since),
+        // Until it sets off, and while the scene is paused, only steam, water and flames move, and those `draw` draws.
+        now = [
+          steam.changes,
+          heat,
+          ...words.filter((_, k) => k !== 3),
+          box?.left,
+          box?.top,
+          box?.wide,
+          box?.high,
+        ].join();
+      if (now === kept) {
+        return;
       }
-      // In the temperature view the walls follow water and fire, a few degrees at a time.
-      const now = [
-        wide,
-        (scale * 1000).toFixed(0),
-        dense,
-        heat && [Math.round(reading.boiler_celsius / 5), Math.round(reading.fire / 40)],
-      ].join();
-      if (parts !== before || now !== drawnFor) {
-        drawnFor = now;
-        gpu.queue.writeBuffer(keepParams, 0, data.with(0, partsSize[0]).with(1, partsSize[1]));
-        paint(parts, keeps, bound.keep);
+      kept = now;
+      const moving = encoder.beginComputePass();
+      moving.setPipeline(placing);
+      moving.setBindGroup(0, moves);
+      moving.dispatchWorkgroups(1);
+      moving.end();
+      whole.prepare(
+        encoder,
+        group,
+        words,
+        (pass) => {
+          pass.setPipeline(solid);
+          machineBodies.draw(pass);
+          trackBodies.draw(pass, track3);
+          poleBodies.draw(pass, 3);
+          for (const [what, [corners, copies]] of [
+            [near, land.near],
+            [ground, land.ground],
+            [shades, land.shades],
+            [beyond, land.beyond],
+            [trees, land.trees],
+            [heavens, [3, 1]],
+          ] as const) {
+            pass.setPipeline(what);
+            pass.draw(corners, copies);
+          }
+        },
+        (pass) => {
+          machineBodies.draw(pass, 1, false);
+          trackBodies.draw(pass, 3, false);
+        },
+      );
+      if (box) {
+        const { left, top, wide, high } = box;
+        close.prepare(
+          encoder,
+          group,
+          solidEyeWords(
+            steamCloseEye(view, steamSlope(steam.reading), wide / dense, high / dense),
+            { width: wide, height: high, cssWidth: wide / dense, cssHeight: high / dense },
+            steamCloseStand,
+            steam.since,
+            [left, top],
+          ),
+          (pass) => {
+            pass.setPipeline(solid);
+            machineBodies.draw(pass);
+            trackBodies.draw(pass, 1);
+            pass.setPipeline(ground);
+            pass.draw(land.ground[0], land.ground[1]);
+            pass.setPipeline(heavens);
+            pass.draw(3);
+          },
+        );
       }
-      paint(air, breathes, bound.breathe);
     },
     draw(pass: GPURenderPassEncoder) {
-      pass.setBindGroup(0, bound!.draw);
-      // Which box of the shader's `BOXES`, and how many.
-      for (const [what, vertices, first = 0, count = 1] of [
-        [sky, 3],
-        [carriage, 4, 6],
-        [inside, 4, 1, 2],
-        [still, 4],
-        [handles, 4, 3, 3],
-        [rolls, 4, 7],
-        [ground, 3],
-        ...(enlarged ? [[close, 4] as const] : []),
-      ] as const) {
-        pass.setPipeline(what);
-        pass.draw(vertices, count, 0, first);
+      const { group } = bound!,
+        over = (what: GPURenderPipeline, count: number, first: number) => {
+          pass.setPipeline(what);
+          pass.draw(4, count, 0, first);
+        };
+      whole.show(pass, group);
+      over(planes, 2, 0);
+      over(planes, 1, 3);
+      over(air, 1, 0);
+      over(air, 1, 2);
+      over(planes, 1, 2);
+      over(air, 1, 1);
+      if (box) {
+        const { left, top, wide, high } = box;
+        pass.setViewport(left, top, wide, high, 0, 1);
+        pass.setScissorRect(left, top, wide, high);
+        close.show(pass, group);
+        over(planes, 1, 2);
+        over(air, 1, 1);
+        pass.setViewport(0, 0, size[0], size[1], 0, 1);
+        pass.setScissorRect(0, 0, size[0], size[1]);
       }
     },
     dispose() {
-      [params, keepParams, blank, land, parts, air].forEach((item) => item?.destroy());
+      [scene, whole, close, valley, machineBodies, trackBodies, poleBodies].forEach((one) => one.dispose());
+      params.destroy();
+      places.destroy();
     },
   };
 }

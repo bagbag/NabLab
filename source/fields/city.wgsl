@@ -11,6 +11,7 @@ struct City {
   bins: vec4f, // their side, how many across and up, and the first piece of gas
   gas: vec4f, // of a charge in the ground: mass and stiffness of a piece, start (below 0 without one), the street's height
   street: vec4f, // how wide it is, 1 where its houses sleep, how wide a quarter of it is for what is heard, and how far right the crane stands
+  earlier: array<vec4f, CHARGES>, // as `pulse`, of those before it that are still on their way, packed to the front
 }
 // The place is a whole metre and the rest of it, so that single precision resolves the sag of a standing wall.
 struct Piece { off: vec2f, vel: vec2f, angle: f32, spin: f32, metre: i32, info: u32, }
@@ -282,11 +283,21 @@ fn blown_along(p: vec2f, vel: vec2f, wide: f32, m: f32) -> vec2f {
  * What a pane feels of the blast that runs along the fronts of the buildings, towards the one who looks: no wall stands in
  * its way there, so it is that of the air of the street without walls, once it has come this far.
  */
-fn along_the_front(p: vec2f) -> f32 {
-  let r = distance(p, city.pulse.xy);
-  if (city.pulse.z == 0.0 || city.time + f32(slice.x) * city.dt < city.pulse.w + r / 420.0) { return 0.0; }
-  let away = max(r, 2.0) / pow(city.pulse.z / 1000.0, 1.0 / 3.0);
+fn front_at(p: vec2f, pulse: vec4f) -> f32 {
+  let r = distance(p, pulse.xy);
+  if (pulse.z == 0.0 || city.time + f32(slice.x) * city.dt < pulse.w + r / 420.0) { return 0.0; }
+  let away = max(r, 2.0) / pow(pulse.z / 1000.0, 1.0 / 3.0);
   return 86700.0 / (away * away * away) + 350.0 / away;
+}
+fn passing(p: vec2f, pulse: vec4f) -> bool {
+  let since = city.time - pulse.w - distance(p, pulse.xy) / 420.0;
+  return since >= 0.0 && since <= 0.02;
+}
+/** The strongest of the charges' fronts that have come this far. */
+fn along_the_front(p: vec2f) -> f32 {
+  var most = front_at(p, city.pulse);
+  for (var k = 0u; k < CHARGES && city.earlier[k].z > 0.0; k++) { most = max(most, front_at(p, city.earlier[k])); }
+  return most;
 }
 
 /**
@@ -294,10 +305,15 @@ fn along_the_front(p: vec2f) -> f32 {
  * weight brings down the frame they fly into.
  */
 fn blown_off(p: vec2f, vel: vec2f) -> vec2f {
-  let way = p - city.pulse.xy;
+  // By the newest charge, unless the front of an earlier one is just passing.
+  var pulse = city.pulse;
+  for (var k = 0u; k < CHARGES && city.earlier[k].z > 0.0 && !passing(p, pulse); k++) {
+    if (passing(p, city.earlier[k])) { pulse = city.earlier[k]; }
+  }
+  if (city.time > pulse.w + distance(p, pulse.xy) / 420.0 + 0.02) { return vec2f(0.0); }
+  let way = p - pulse.xy;
   let r = max(length(way), 0.01);
-  if (city.time > city.pulse.w + r / 420.0 + 0.02) { return vec2f(0.0); }
-  return max(0.0, min(12.0, along_the_front(p) / 40.0) - dot(vel, way) / r) / 0.005 * way / r;
+  return max(0.0, min(12.0, front_at(p, pulse) / 40.0) - dot(vel, way) / r) / 0.005 * way / r;
 }
 
 /** How far the air on any side of a piece is off its pressure at rest. */

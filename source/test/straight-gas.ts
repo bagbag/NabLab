@@ -57,7 +57,7 @@ export function straightGas(): CompressorGas {
 
 /** Stands in for the pool in the cold coil. */
 export const noPool = (): CoilPool => ({
-  picture: { buffer: {} as GPUBuffer, offset: 0 },
+  picture: { buffer: {} as GPUBuffer, offset: 0, lower: true, share: 1 },
   fill: () => undefined,
   run: () => undefined,
   inspect() {

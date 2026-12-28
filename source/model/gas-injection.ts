@@ -1,4 +1,12 @@
-import { boilingAt, otherCompressors, propaneAt, squeeze, steepness, type CompressorKind } from './heat-pump';
+import {
+  boilingAt,
+  otherCompressors,
+  propaneAt,
+  settleRoom,
+  squeeze,
+  steepness,
+  type CompressorKind,
+} from './heat-pump';
 
 /**
  * Gas injection for the heat pump's very cold days. Behind the warm coil a part of the liquid branches off through a
@@ -254,23 +262,11 @@ export function stepInjection(state: InjectionState, flows: InjectionFlows, on: 
           state.valve * (1 + 0.1 * dt * Math.max(-5, Math.min(5, superheat - gasInjection.superheat))),
         )
       : 0;
-  // kJ without the work of its pressure: a bar times a cubic metre is 100 kJ.
   const inside =
     state.mass * state.enthalpy -
     100 * state.pressure * volume +
     dt * (branch * boiled - injected * state.enthalpy);
-  state.mass += dt * (branch - injected);
-  let [low, high] = [0.72, 37.5];
-  for (let n = 0; n < 30; n++) {
-    const pressure = (low + high) / 2;
-    if (propaneAt(pressure, (inside + 100 * pressure * volume) / state.mass).density * volume > state.mass) {
-      high = pressure;
-    } else {
-      low = pressure;
-    }
-  }
-  state.pressure = (low + high) / 2;
-  state.enthalpy = (inside + 100 * state.pressure * volume) / state.mass;
+  Object.assign(state, settleRoom(state.mass + dt * (branch - injected), inside, volume));
   state.metal = state.metal.map((temperature, k) => temperature + (dt * heat[k]) / (metal / cells));
   state.valve = Math.min(1, Math.max(state.valve - 0.2 * dt, wanted));
   state.cooled = cooled;
