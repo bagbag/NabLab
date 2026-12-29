@@ -107,6 +107,7 @@ import type { PumpState } from '../model/heat-pump-scene';
 import { createKnockListener } from '../model/knock-sound';
 import { turnStarts } from '../model/lagrange';
 import { squareLattice, type Lattice } from '../model/lattice';
+import { createLocoListener } from '../model/loco-sound';
 import type { LoopProbe } from '../model/loop-probe';
 import { prepareLoopProbe, type LoopProbePlan } from '../model/loop-probe-plan';
 import { brakeTrack } from '../model/magnet-scenes';
@@ -126,7 +127,8 @@ import { seaMicrophone } from '../model/sea-scenes';
 import type { SolarWindReading } from '../model/solar-wind-scene';
 import type { SpatialObjectBase } from '../model/spatial-document';
 import { sandSounds, surfSounds } from '../model/steady-sound';
-import { steamSounds, type SteamState } from '../model/steam-scene';
+import type { SteamState } from '../model/steam-scene';
+import { steamTells } from '../model/steam-view';
 import { mirrorImages, mirrorPoint } from '../model/symmetry';
 import type { TokamakMoment } from '../model/tokamak-run';
 import { pitches, tone } from '../model/tone-sound';
@@ -2997,7 +2999,9 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         // The board with all controls stands where it would.
         enlarged:
           !!(gridObject as GridFieldObject).grid.params.diagram &&
-          !(gridObject as GridFieldObject).grid.params.board,
+          !(gridObject as GridFieldObject).grid.params.board &&
+          steamTells(block.steamLook!, view.look.frame?.skinView === 'heat'),
+        wagons: (gridObject as GridFieldObject).grid.params.wagons,
       },
       plastic = block?.plastic && {
         ...block.plastic,
@@ -3712,6 +3716,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
     tubeSounds = createTubeListener(tubeListener),
     shockSounds = createShockListener(),
     knockSounds = createKnockListener(),
+    locoSounds = createLocoListener(),
     fireSounds = createFireListener(),
     windSounds = createWindListener(),
     townSounds = createTownListener(),
@@ -4502,6 +4507,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           grids.get(grid.id)?.hearFrom?.(microphonePlaced(current.document.root));
         }
         const city = grid && grids.get(grid.id)?.city,
+          steamLook = grid && grids.get(grid.id)?.steamLook,
           bridge = grid && grids.get(grid.id)?.bridge,
           pane = grid && grids.get(grid.id)?.glass,
           heatPump = plan.request.heatPump && grid && grids.get(grid.id)?.heatPump,
@@ -4514,7 +4520,6 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             tornado,
             tree,
             fault,
-            steam,
             machineRoom,
             wine: goblet,
             strings,
@@ -4808,9 +4813,12 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               ...(ship && { ship: ship.reading }),
               ...(plastic && { plastic: plastic.reading }),
               ...(solarWind && { solarWind: solarWind.reading }),
-              ...(steam && {
-                steam: { reading: steam.reading, indicator: steam.indicator },
-                hearing: { now: steam.since, sounds: [], steady: steamSounds(steam.reading) },
+              ...(steamLook && {
+                steam: steamLook,
+                hearing: {
+                  now: grids.get(grid!.id)!.since,
+                  ...locoSounds(grids.get(grid!.id)!.since, steamLook, steamLook.late),
+                },
               }),
               ...(fault && {
                 fault: fault.reading,

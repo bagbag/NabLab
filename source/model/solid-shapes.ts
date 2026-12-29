@@ -125,6 +125,28 @@ const inset = (ring: readonly Point[], by: number) =>
   });
 
 // ---- Outlines
+/** Numbers in twos and threes as places. */
+export const pairs = (...flat: readonly number[]): Point[] =>
+  Array.from({ length: flat.length / 2 }, (_, k): Point => [flat[2 * k], flat[2 * k + 1]]);
+export const triples = (...flat: readonly number[]): Place[] =>
+  Array.from({ length: flat.length / 3 }, (_, k): Place => [flat[3 * k], flat[3 * k + 1], flat[3 * k + 2]]);
+/** A path whose bends start `r` before each corner. */
+export const bent = (path: readonly Place[], r: number, steps = 6): Place[] =>
+  path.flatMap((p, k): Place[] => {
+    const [a, b] = [path[k - 1], path[k + 1]];
+    if (!a || !b) {
+      return [p];
+    }
+    const [from, to] = [a, b].map((end) => {
+      const way = add(end, p, -1),
+        long = Math.hypot(...way);
+      return add(p, way, Math.min(0.48, r / long));
+    });
+    return Array.from({ length: steps }, (_, n) => {
+      const t = n / (steps - 1);
+      return add(add(add([0, 0, 0], from, (1 - t) ** 2), p, 2 * t * (1 - t)), to, t * t);
+    });
+  });
 export const oblong = (left: number, right: number, low: number, high: number, r = 0, steps = 4): Point[] =>
   r
     ? (
@@ -344,8 +366,14 @@ export function createSolids(sawn: Readonly<Record<number, number>>) {
           }
         }
       },
-      /** A closed outline of (across the path, along z) that follows a path. */
-      swept(path: readonly Place[], section: readonly Point[], material: number, ends = true) {
+      /** A closed outline of (across the path, along z) that follows a path; `stuff` gives its sides materials of their own. */
+      swept(
+        path: readonly Place[],
+        section: readonly Point[],
+        material: number,
+        ends = true,
+        stuff: readonly number[] = [],
+      ) {
         const chance = random(),
           ring = area(section) > 0 ? section : section.toReversed(),
           marks = path.map((at, k) => {
@@ -360,13 +388,13 @@ export function createSolids(sawn: Readonly<Record<number, number>>) {
           }),
           put = (k: number, [u, v]: Point, wide = marks[k].wide) =>
             add(add([0, 0, 0], marks[k].across, u * wide), marks[k].side, v);
-        for (const { a, b, from, to } of sides(ring)) {
+        for (const [n, { a, b, from, to }] of sides(ring).entries()) {
           for (let k = 0; k + 1 < path.length; k++) {
-            const on = (n: number, p: Point) => add(marks[n].at, put(n, p));
+            const on = (mark: number, p: Point) => add(marks[mark].at, put(mark, p));
             face(
               [on(k, a), on(k, b), on(k + 1, b), on(k + 1, a)],
               [put(k, from, 1), put(k, to, 1), put(k + 1, to, 1), put(k + 1, from, 1)],
-              material,
+              stuff[n] ?? material,
               chance,
             );
           }
@@ -388,8 +416,17 @@ export function createSolids(sawn: Readonly<Record<number, number>>) {
       pipe(path: readonly Place[], r: number, material: number, steps = 12, ends = true) {
         solids.swept(path, round(0, 0, r, steps), material, ends);
       },
-      /** The half of a pipe that lies behind the plane of its path, with its wall sawn through. */
-      halfPipe(path: readonly Place[], inner: number, outer: number, material: number, steps = 12) {
+      /** The half of a pipe that lies behind the plane of its path, with its wall sawn through and `inside` on its bore. */
+      halfPipe(
+        path: readonly Place[],
+        inner: number,
+        outer: number,
+        material: number,
+        steps = 12,
+        inside = material,
+      ) {
+        const arc = <T>(value: T) => Array.from({ length: steps }, () => value),
+          lip = sawn[material] ?? material;
         solids.swept(
           path,
           [
@@ -397,7 +434,48 @@ export function createSolids(sawn: Readonly<Record<number, number>>) {
             ...round(0, 0, inner, steps, 2 * Math.PI, Math.PI),
           ],
           material,
+          true,
+          [...arc(material), lip, ...arc(inside), lip],
         );
+      },
+      /** A rugged surface through rows of places, its edges half rounded off; it looks toward +z. */
+      sheet(rows: readonly (readonly Place[])[], material: number) {
+        const at = (j: number, k: number) =>
+          rows[Math.max(0, Math.min(rows.length - 1, j))][Math.max(0, Math.min(rows[0].length - 1, k))];
+        const smoothed = rows.map((row, j) =>
+          row.map((_, k) =>
+            unit(cross(add(at(j, k + 1), at(j, k - 1), -1), add(at(j + 1, k), at(j - 1, k), -1))),
+          ),
+        );
+        for (let j = 0; j + 1 < rows.length; j++) {
+          for (let k = 0; k + 1 < rows[j].length; k++) {
+            const [p, q, r, s] = [
+                [j, k],
+                [j, k + 1],
+                [j + 1, k + 1],
+                [j + 1, k],
+              ],
+              depth = ([y, x]: number[]) => rows[y][x][2];
+            // Cut along the diagonal that stays level, so that no step is cut across its grain into teeth.
+            for (const three of Math.abs(depth(p) - depth(r)) <= Math.abs(depth(q) - depth(s))
+              ? [
+                  [p, q, r],
+                  [p, r, s],
+                ]
+              : [
+                  [p, q, s],
+                  [q, r, s],
+                ]) {
+              const [a, b, c] = three.map(([y, x]) => rows[y][x]),
+                flat = unit(cross(add(b, a, -1), add(c, a, -1)));
+              face(
+                [a, b, c],
+                three.map(([y, x]) => unit(add(smoothed[y][x], flat))),
+                material,
+              );
+            }
+          }
+        }
       },
       /** A round head on a face that looks along `out`. */
       rivet(at: Place, out: Place, r: number, material: number, steps = 8) {

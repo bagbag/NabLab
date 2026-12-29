@@ -4,9 +4,19 @@ import type { Place } from './solid-shapes';
  * Trees and tufts of grass as they grow, piece by piece: limbs, leaves, needles, blades. The scene draws each kind once
  * into a picture and stands that picture up in the valley (runtime/loco-land.ts). Only for the look.
  */
-export const growthKinds = ['oak', 'ash', 'birch', 'spruce', 'tuft', 'herbs'] as const;
+export const growthKinds = ['oak', 'ash', 'birch', 'spruce', 'tuft', 'herbs', 'fern'] as const;
 /** What a piece is made of, as `HUES` in fields/loco-bake.wgsl. */
-const stuff = { bark: 0, birch: 1, oak: 2, light: 3, needle: 4, blade: 5, straw: 6, flower: 7 } as const;
+const stuff = {
+  bark: 0,
+  birch: 1,
+  oak: 2,
+  light: 3,
+  needle: 4,
+  blade: 5,
+  straw: 6,
+  flower: 7,
+  frond: 8,
+} as const;
 /** Floats a piece: from here so wide, to there so wide, the way it looks, how open it lies to the sky; what it is. */
 export const pieceWords = 12;
 
@@ -224,6 +234,39 @@ export function grow() {
         r * (0.75 + 0.5 * random()),
       ] as const;
     });
+  /** A fern from one root: fronds that rise, arch over and hang, each with its rows of small leaves. */
+  const fern = () => {
+    const out: Pieces = [];
+    for (let k = 0; k < 17; k++) {
+      const side = 2 * ((k + 0.5) / 17) - 1,
+        reach = 0.44 * side + 0.08 * (random() - 0.5),
+        rise = (0.62 - 0.3 * side * side) * (0.7 + 0.5 * random()),
+        deep = 0.25 * (2 * random() - 1),
+        at = (t: number): Place => [reach * t, rise * (2.4 * t - 1.7 * t * t), deep * t];
+      for (let m = 0; m < 24; m++) {
+        const t = m / 24,
+          here = at(t),
+          next = at(t + 1 / 24),
+          along = unit(add(next, here, -1)),
+          long = 0.085 * Math.sin(Math.PI * (0.1 + 0.88 * t));
+        piece(out, here, 0.0035, next, 0.003, [0, 0, 1], 0.3 + 0.6 * t, stuff.frond);
+        for (const turn of [-1, 1]) {
+          const way: Place = [-along[1] * turn + 0.5 * along[0], along[0] * turn + 0.5 * along[1], 0];
+          piece(
+            out,
+            here,
+            0.01,
+            add(here, way, long),
+            0.002,
+            add([0, 0.5, 1], onBall(), 0.3),
+            0.25 + 0.75 * t,
+            stuff.frond,
+          );
+        }
+      }
+    }
+    return out;
+  };
   return [
     leafy(heap(15, 0.27, 0.3, 0.86, 0.125), {
       trunk: 0.52,
@@ -255,5 +298,6 @@ export function grow() {
     spruce(),
     grass(520, 0.16, 0),
     grass(330, 0.42, 14),
+    fern(),
   ].map((pieces) => Float32Array.from(pieces));
 }

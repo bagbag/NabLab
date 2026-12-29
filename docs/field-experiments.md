@@ -2574,77 +2574,143 @@ value. There is no registry, plugin or general framework.
     stand-in for its water, the pump's search and its limits, the curves, each mistake and its label, the
     card's settings and Undo, the switch to cooling, injection's gain, the simple machine's balance, the
     drop's way round).
-- <a id="steam-train"></a>**Steam locomotive.** The row `steam` (`runtime/steam-grid.ts`, solver in
-  `fields/steam-gas.wgsl`; picture in `runtime/field-steam.ts`, instruments in `app/steam-instrument.tsx`,
-  both placed by `model/steam-view.ts`) runs a tank engine with three carriages over a hill, in real time. The
-  same runs on the processor in `model/locomotive.ts`, which the tests compare with.
-  - Engine: sizes of the Hungarian class 375.5 (cylinders 41 by 60 cm, driving wheels 1.18 m, 52.8 t with 30.8
-    on the driven wheels), the connecting rod to the rear driven axle. The real two-cylinder 375.5 had a
-    superheater and piston valves; this one has neither, but slide valves and saturated steam.
-  - Steam: both cylinders in full, 90 by 25 cells each with chest and ports, an ideal gas with γ = 1.135 moved
-    by waves (MUSCL-Hancock, HLLC; `model/engine-gas.ts`). Piston and valve are walls that move through the
-    cells. Steam turns to water on colder metal and back (Callendar and Nicolson 1897;
-    `model/steam-engine.ts`), and slips under the moving valve. Dixwell's measured engine checks one such
-    cylinder.
-  - Wheels: Walschaerts' gear with its real joints; two cranks a quarter turn apart; grip that falls as the
-    wheels slip (Polach 2005), on dew or sand.
-  - Boiler and fire (`model/loco-boiler.ts`): puffs through the blast pipe draw air through the coal (Zeuner
-    1863), the fire boils the water, and the water stays level while the engine tilts. Dry, the firebox's lead
-    plug melts.
-  - Crew (`model/loco-crew.ts`): rules as a person would follow them. Each control is the crew's or the
-    player's by itself.
-  - Set, not worked out: the stores are far smaller than a real engine's (500 to 720 kg of water, 28 kg of
-    coal alight at the start), so that a hill of a few hundred metres empties them; how fast coal burns and
-    water boils is not changed. Also the crew's rules, how far dew lowers the grip, and what `loco-boiler.ts`
-    and `locomotive.ts` call set.
-  - What is off: sound in this steam runs at 60 m/s, eight times too slow. The engine therefore pulls a
-    seventh to a fifth less at 13 km/h than with sound two to three times faster, on about the same steam for
-    its work (worked out with a shorter connecting rod).
-  - Time: 73 µs a step, each one pass. Most groups of it take some columns of a cylinder; one more turns the
-    crank with the push of the step before, and every sixth time does what changes slowly. With 55 µs, work
-    and steam came out the same to about 1% on the processor, from standstill to 34 radians a second; at that
-    speed 80 µs still ran and 88 µs did not.
-  - Published: one block, `steamNames` in `model/steam-scene.ts`, with the indicator diagram behind it, for
-    picture and gauges.
-  - Picture: solid bodies, built once by `model/loco-parts.ts` with the shapes of `model/solid-shapes.ts`; the
-    near half is sawn away. `fields/loco-place.wgsl` puts each moving group in its place once a picture from
-    the solver's numbers, `fields/loco-look.wgsl` says what each part is made of. Steam, water, fire and smoke
-    lie on the planes of the saw (`fields/loco-fluids.wgsl`) and thin or thicken with the metal behind them.
-    The flames, long sums along each line of sight, are painted at half the picture's size and laid between
-    the metal by its depth; close up they took three quarters of a picture's time before.
+- <a id="steam-train"></a>**Steam locomotive.** The row `steam` runs a compound Mallet of 1949 with 0 to 10
+  coal wagons over a hill, in real time. The rear cylinders use the steam first, the front ones use it once
+  more. Steam, valves, metal, cranks, grip and train run on the graphics chip, one dispatch for each picture
+  (`runtime/mallet-chip.ts`, `fields/mallet.wgsl`); its answer comes a picture later. Boiler, fire and crew
+  need no more than that and stay on the processor, in `model/steam-run.ts` with what the picture shows;
+  `runtime/steam-grid.ts` hands it back to the chip. Numbers and hill are in `model/mallet.ts`. Picture in
+  `runtime/field-steam.ts`, instruments in `app/steam-instrument.tsx`, both placed by `model/steam-view.ts`.
+  - Sizes: `model/loco-sizes.ts` is the one list, a 2-6-6-2. Bodies, valve gear, picture and calculation read
+    it. Numbers marked `set` are estimated.
+  - Steam: 251 slices from the regulator to the chimney, laid out by `model/loco-steam.ts` and
+    `line-engine.ts`: mass, momentum and heat, at the true speed of sound, 8,500 steps a second or more
+    (`fields/steam-line.wgsl`: MUSCL-Hancock, HLLC). Water and steam are in balance, so it is wet, dry or
+    superheated by itself (`model/steam-state.ts`, within 1.5% of the steam tables' density up to 15 bar).
+    Iron all along the way takes heat and gives it back (`fields/steam-cylinder.wgsl`; Dittus and Boelter,
+    Callendar and Nicolson 1897). Against 1,488 slices in 64 bits the work of a turn is within 0.5% in normal
+    driving, within 4 kJ on a short lever at 60 km/h, where hardly any is left, and within 4% in full reverse;
+    the tests keep those numbers. Dixwell's measured engine checks one such cylinder.
+  - Compound or boost: the intercepting valve starts the front with live steam at reduced pressure and changes
+    over by itself within the first turn. Boost holds it there: both units get live steam and both beat up the
+    chimney. That is about a third more pull at walking pace, and twice the steam. It costs coal and water,
+    not pressure: at 15 to 25 km/h on the climb the stronger blast keeps the boiler over 15 bar.
+  - Relief valves on each cylinder end open at 16.5 bar behind and 10.5 in front (the front's and all areas
+    are estimated). At speed with a short lever they blow, and pressures above 16 bar have the scale's last
+    color.
+  - Wheels: Walschaerts' gear with its real rods (`model/loco-gear.ts`); each unit has its own crank, its own
+    weight on the rail and its own sand, so each can slip alone. Grip falls as wheels slip (Polach 2005;
+    `model/rail-grip.ts`).
+  - Brakes: iron blocks on the driven wheels, tender and wagons, that grip less the faster the wheel turns
+    (Karwatzki); the air takes its time to reach them, longer with more wagons.
+  - The cut side is the engine's right one, though on the real one the intercepting valve sat on the left.
+  - Boiler and fire (`model/mallet-boiler.ts`): the jet at the nozzle draws air through the coal (Zeuner
+    1863), the fire boils the water, whose surface sloshes in ten cells with slope and pull. Dry, the
+    firebox's lead plug melts and drowns the fire.
+  - Crew (`model/mallet-crew.ts`): rules as a person would follow them, that also hold when it acts once a
+    picture on what it saw one picture ago. On the slope its brake holds what the steam does not yet push. 8
+    wagons start there, after a minute or two where the cranks stand badly; 9 and 10 are too heavy, by hand
+    too. Each control is the crew's or the player's by itself.
+  - Set, not worked out: the crew's rules, how far dew lowers the grip, the hill (47 in 1000, short and steep,
+    so that it takes two minutes) and what the files call set. The cylinders' ends are chambers of slices: a
+    jet's swirl in them is not in it, and what a valve edge or a sharp turn costs comes from books.
+  - Tasks: over the hill with 6 wagons (the crew needs 100 s), least coal with 5 in at most 110 s, a start on
+    the full slope with 8 (only with boost and sand; if wheels spin, ease the steam), a stop at the mark. In a
+    script by hand the first took 86 s, the second 48 kg.
+  - Published: one block, `steamNames` in `model/steam-scene.ts`; beside it the steam at 16 places along each
+    of 13 ways (`steamStrips`), °C of both near cylinders' metal, and the chimney's last 256 puffs (kg/s, °C,
+    coal, place), one each 31 ms.
+  - Picture: solid bodies, built once by `model/loco-parts.ts`, `loco-body.ts` and `loco-motion.ts` with the
+    shapes of `model/solid-shapes.ts`; the near half is sawn away. `fields/loco-place.wgsl` puts each moving
+    group in its place once a picture from the solver's numbers, `fields/loco-look.wgsl` says what each part
+    is made of. Steam, water, fire and smoke lie on the planes of the saw (`fields/loco-fluids.wgsl`) and thin
+    or thicken with the metal behind them. The flames, long sums along each line of sight, are painted at half
+    the picture's size and laid between the metal by its depth.
+  - Each near unit is one volume of steam: its pipes, chest, ways, cylinder and the valve's hollow
+    (`fields/loco-flow.wgsl`, `runtime/loco-flow.ts`). Its walls are one function (`fields/loco-rooms.wgsl`,
+    sizes and pipes from `model/loco-rooms.ts`) for flow, fill and dots, so an opening is wherever there is no
+    wall. Where a pipe comes into the casting, the casting's edge is that pipe's own outline (`mouth`). A flat
+    flow with momentum is solved in the cut in steps of at most 1/170 s (longer only where a picture takes in
+    more than 1/30 s), for both units side by side on 256 × 216 cells of 1 cm. Steam goes many cells in a
+    picture, so a long step would fold its swing into zigzags; for the same reason its swing is averaged wider
+    the more cells it goes. Each room's steam swells as its kg and the piston say. What follows from that for
+    the ways into a cylinder, the passage to the receiver and the pipes is set there, so a shut room has no
+    net flow.
+  - One set of dots rides on it and on along the pipes. They come and go evenly everywhere and stand for no
+    kg: colour shows pressure, dots show motion. A dot's trail is the way that the flow of this moment leads
+    to it, not the path it took, so it does not kink when the steam turns, drawn as a curve through 12 places.
+    The exhaust's go on through the nozzle, faster as it narrows, to its mouth, where the white jet begins;
+    that the steam whitens over the nozzle's last 9 cm is drawn, by the jet's own light and thickness. A pipe
+    takes over a room's swirls where the solved part ends and evens them out over a bore and a half. Up to the
+    piston's highest speed dots go as fast as the steam, above it only a little faster for each doubling.
+  - The intercepting valve sits in the rear cylinders' casting between chest and receiver (after a handbook of
+    the American Locomotive Company, 1914; its sizes are set). In a start and in boost it is shut: new steam
+    comes behind it by a passage and the reducing valve, and the rear's spent steam leaves by a pipe of its
+    own.
+  - Set or only drawn there: the flow is flat and does not thin where it is throttled, it calms in a quarter
+    of a second, loses its small swirls and carries fast jets on slower than they are; new steam passes behind
+    the valve's body; the hollow has one speed, and a pipe's flow goes over evenly along its whole length from
+    one end's to the other's. The kg are averaged over 0.3 s, in the cylinder over less when it turns fast.
+    How the three small valves move is drawn, and boost's own pipe shows no steam.
+  - The exhaust is one calculated flow from the nozzle to the sky. Smokebox and chimney have cells of 3 cm and
+    steps of 1/240 s (`fields/loco-chimney.wgsl`, `runtime/loco-chimney.ts`), the air round the train wider
+    ones and steps of 1/60 s (`fields/loco-exhaust.wgsl`, `runtime/loco-exhaust.ts`). Told are the engine's
+    kg/s of steam at the nozzle and of gas at the tubes, and how black it is; walls and pressure do the rest.
+    Over the first metre above the rim both hold the stream, and the picture passes from one to the other
+    there. Set or only drawn: eddies smaller than a cell and how hard they mix, so that the jet fills the
+    chimney as it should; the share of drops in the steam at the nozzle (none in what a standing engine lets
+    go), how fast drops dry and grow; folds in the trail far behind. The flow has air of one weight only, so
+    it keeps the exhaust's push, not its volume. Far up in the side wind the trail gains up to a seventh in
+    kg.
+  - Fire (`fields/loco-fire.wgsl`): the gas in firebox and combustion chamber flows in three dimensions
+    through cells of 4 cm, 60 steps a second, pulled by the boiler's draught. Coal gas and air burn where they
+    mix, gas without air turns to soot, and flames are that soot at its calculated heat. Set or only drawn:
+    where the bed gives gas, how fast it mixes, burns and cools, and the arch's glow. It does not act back:
+    heat and air for the engine are those of `model/mallet-boiler.ts`.
+  - Steam near the ground (`fields/loco-low.wgsl`): cocks, relief valves, glands and the injector's overflow
+    let out small puffs with the engine's kg of that moment, which mix, rise and dry but do not push each
+    other. The near side's cocks blow only 2 % of their steam, or it would hide the engine that is cut open
+    there. The generator's wisp and the far air pump's puffs are only drawn, and boiler and engine lose
+    nothing by them.
   - For any scene of solid bodies: `model/solid-shapes.ts`, `model/solid-camera.ts` (an eye that looks level
     and can go round), `runtime/solid-scene.ts` (shadows, picture, shade in corners, even edges; several
     pictures of one scene) and `fields/solid-light.wgsl` (light and materials), with the photographs of
     `model/surfaces.ts`. Its grain comes out of a small table of chance: `noise3` for metal and wood, `soft3`,
     a single look, for flames, steam and smoke.
-  - Place (`fields/loco-land.wgsl`): a valley early in the morning, the sun low ahead of the train and on the
-    eye's side. Trees, tufts of grass, three slopes in the distance and the sky are painted once at the start
+  - Place (`fields/loco-land.wgsl`): a valley at dusk, the sun low ahead of the train and on the eye's side.
+    Trees, tufts of grass, three slopes in the distance and the sky are painted once at the start
     (`model/loco-growth.ts`, `fields/loco-bake.wgsl`, `runtime/loco-land.ts`); a picture only stands them up
     at their distance, so each passes at its own speed. All of it is only drawn, but it goes by as the train
-    does, and sinks as it climbs. Until it sets off the bodies' picture is kept, so grass and trees stand
-    still and only steam, water and fire move.
-  - Computed in it: pressures in both views, cell by cell in the near cylinder; piston, valve, crosshead, rod
-    and wheels; water level; fire and coal; the gas along the tubes (the boiler's own exchange, over their
-    length); metal of the cylinder and of the piston; puffs out of the chimney, each let go where the engine
-    was. Only drawn: the shapes of flames, bubbles, smoke and jets, coal, sand, landscape, how deep steam and
-    water look, and the link between lever and valve, which follows both ends but not its true curve. The
-    bunker's water does not go down, and the walls around fire and smoke take a share of the gas's
-    temperature. In Heat the boiler's plates have the water's temperature, and what is grey has none worked
-    out.
-  - Instruments: speed, pull and the scale of the colors. One click more shows the indicator diagram as it is
-    drawn (in its place the grip curve while the wheels slip; in Heat the gas from fire to chimney), boiler,
-    hill and power, and in a window from about 2000 pixels on the near cylinder enlarged, a second picture of
-    the same bodies. Another click shows the forces along the rail to one scale with the most the rail bears.
-    Pull is a mean over 2 s, while slipping that of the moment. Views: Pressure and Heat. Tilt goes round the
-    engine. A Probe reads the cell of the near cylinder that is shown under it.
-  - Controls: Auto, You drive (steam, lever, brake; so it opens) or All by hand; All controls lays out each
-    one with Auto and Hand. The handles on the engine can be clicked too: a click takes that control over.
-  - Sound: the hiss of the chimney by what leaves it, and the whistle, three tones as strong as the boiler's
-    pressure makes them (their pitches are chosen).
-  - Whistle: it takes steam from the boiler while its cord is held, by Napier's rule for a slit of 1.5 cm²
-    (set), a quarter of a kilogram a second at 12 bar. The crew calls once before it sets off.
-  - Tests: `source/test/steam-engine.test.ts`, `source/test/locomotive.test.ts`,
-    `source/test/steam-view.test.ts`, `source/test/solid-shapes.test.ts`,
+    does, and sinks as it climbs. Freight stop, rock cutting (300 to 390 m) and iron bridge (560 to 625 m) are
+    solid bodies (`model/loco-places.ts`); the engine does not feel them. Until it sets off the bodies'
+    picture is kept, so grass and trees stand still and only steam, water and fire move.
+  - Computed in it: pressure and heat along pipes, chests and cylinders, joined smoothly between the slices;
+    piston, valve, crosshead, rods and wheels of both units; water level; fire and coal; the gas along the
+    tubes; metal of the near cylinders and pistons; the exhaust. Only drawn: bubbles, coal, sand and
+    landscape, and how deep steam and water look. The far side's cylinders are calculated and not seen. Water
+    in the tender does not go down. In Heat the boiler's plates have the water's temperature, and what is grey
+    has none worked out.
+  - Instruments: speed, pull and the scale of the colors, 1 to 16 bar. One click more shows an indicator
+    diagram of each unit's near cylinder, rear and front, to one bar scale, with the receiver's gauge between
+    them: what the rear lets go is what the front takes. At a start the starting valve lets fresh steam in
+    there, until the rear's exhaust pushes it over. While wheels slip, the grip curve of the unit that slips
+    more stands in the place of its diagram. In Heat it is the gas from fire to chimney. A window with much
+    room under the track also shows the near rear cylinder enlarged. Another click shows the forces along the
+    rail, one arrow for each unit, with the most the rail bears. Pull is a mean, while slipping that of the
+    moment. Views: Pressure and Heat. Tilt goes round the engine. A Probe reads the near rear cylinder.
+  - Controls: Auto, You drive (steam, lever, brake, boost; so it opens) or All by hand; All controls lays out
+    each one with Auto and Hand, sand for the rear and the front wheels apart, and as an experiment a lever of
+    its own for the front unit. The handles on the engine can be clicked too: a click takes that control over.
+  - Sound (`model/loco-sound.ts`): a beat for each time a valve lets go into the chimney, placed by its unit's
+    own crank. In compound only the front unit beats, in boost both, so a unit that slips is heard running
+    through the other's beats. Hiss, whistle, brakes and the roar of slipping wheels go on beside them.
+  - Whistle: it takes steam from the boiler while its cord is held, by Napier's rule for a slit of about 3 cm²
+    (set). The crew calls once before it sets off.
+  - Tests: on the chip without a browser (`pnpm test:chip`) `source/test/chip/steam-line.test.ts`,
+    `source/test/chip/mallet.test.ts`, `source/test/chip/steam-run.test.ts`,
+    `source/test/chip/loco-chimney.test.ts` and `source/test/chip/loco-exhaust.test.ts`;
+    `source/test/mallet.test.ts`, `source/test/steam-tasks.test.ts`, `source/test/loco-gear.test.ts`,
+    `source/test/loco-sound.test.ts`, `source/test/steam-view.test.ts`, `source/test/solid-shapes.test.ts`,
     `source/test/browser/steam-grid.test.ts`.
 - <a id="save-the-tower"></a>**Save the tower.** The row `towers` (`runtime/towers-grid.ts`, picture in
   `runtime/field-towers.ts` and `fields/field-towers.wgsl`) shakes three equal towers: a plain one, one on
@@ -3510,7 +3576,8 @@ value. There is no registry, plugin or general framework.
       rumble's tone is chosen and only its strength and side are computed. Tiles, chimney and windows of the
       town come down with the street's sounds, once the force on them is reached. Inside the Earth and the
       layer that converts waves stay silent: nobody hears a planet or a block of rock.
-    - Steam that leaves the [locomotive](#steam-train)'s chimney: louder with each puff.
+    - Steam that leaves the [locomotive](#steam-train)'s chimney: a beat with each turn of a valve, as hard as
+      its jet.
     - Tones (`model/tone-sound.ts`, played by an oscillator in `app/tone-voice.ts`): a scene with a
       [microphone](#microphone) over waves, or a callout `microphone` (Chladni), is heard at that place
       (`runtime/tone-ear.ts`), with all its waves together. In a wave grid that is the mean-square pressure in

@@ -249,7 +249,7 @@ export class SceneSound {
     }
     for (const sounding of sounds) {
       // What is given to the context now is heard later by its latency.
-      this.play(played(sounding), sounding.of, now + outputLatency * this.pace, sounding.at);
+      this.play(played(sounding), sounding.of, now + outputLatency * this.pace, sounding.at, sounding.gain);
     }
     steady.forEach((one, slot) => this.keep(slot, one));
     if (around) {
@@ -309,7 +309,7 @@ export class SceneSound {
   }
 
   /** Keeps a sound that began at `began` where it is at `now`; one without runs at its own pace, over and over. */
-  private play(sounding: Played, of: Source, now: number, began?: number) {
+  private play(sounding: Played, of: Source, now: number, began?: number, loud = 1) {
     const before = this.voices.get(sounding),
       { currentTime } = this.context!;
     let buffer = this.made.get(of)?.buffer;
@@ -355,7 +355,7 @@ export class SceneSound {
     source.connect(gain).connect(this.ear!.input);
     // One that joins a running strike swells up, so that it never starts at its full level; the whole of one takes over
     // from its beginning at once.
-    gain.gain.setTargetAtTime(1, currentTime, loop ? 0.5 : voice ? 0.015 : from > 0.1 ? 0.1 : 0.005);
+    gain.gain.setTargetAtTime(loud, currentTime, loop ? 0.5 : voice ? 0.015 : from > 0.1 ? 0.1 : 0.005);
     gain.gain.setTargetAtTime(0, until, 0.02);
     source.start(0, from);
     this.voices.set(sounding, { of, began, buffer, source, gain, at: currentTime, position: from, until });

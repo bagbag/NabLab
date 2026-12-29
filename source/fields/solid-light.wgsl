@@ -150,13 +150,6 @@ fn steel(s: Touch) -> Look {
   let oil = smoothstep(0.45, 0.75, s.broad * 0.65 + s.small * 0.35);
   return Look(mix(vec3f(0.76, 0.755, 0.74), vec3f(0.50, 0.46, 0.40), 0.55 * oil), 1.0, 0.24 + 0.14 * oil + 0.10 * marks + 0.06 * s.fine, dented(s, 0.00025 * s.small), vec3f(0.0));
 }
-fn forged(s: Touch) -> Look {
-  return Look(mix(vec3f(0.115, 0.105, 0.098), vec3f(0.110, 0.062, 0.038), smoothstep(0.4, 0.8, s.broad)), 0.55, 0.52 + 0.2 * s.small, dented(s, 0.0011 * s.small), vec3f(0.0));
-}
-fn cast_iron(s: Touch) -> Look {
-  let c = mix(vec3f(0.060, 0.060, 0.061), vec3f(0.100, 0.066, 0.045), 0.6 * smoothstep(0.4, 0.8, s.broad) + 0.3 * s.dust);
-  return Look(c, 0.35, 0.58 + 0.2 * s.small, dented(s, 0.0008 * s.fine + 0.0008 * s.small), vec3f(0.0));
-}
 fn brass(s: Touch) -> Look {
   let c = mix(vec3f(0.86, 0.60, 0.25), vec3f(0.40, 0.25, 0.095), 0.50 * smoothstep(0.42, 0.8, s.broad * 0.5 + s.small * 0.5));
   return Look(c, 1.0, 0.18 + 0.20 * s.small, dented(s, 0.0006 * s.broad), vec3f(0.0));
@@ -185,22 +178,29 @@ fn sawn(s: Touch, color: vec3f) -> Look { return Look(color * (0.90 + 0.14 * s.s
 @group(3) @binding(3) var deep: texture_depth_2d;
 @group(3) @binding(4) var shaded: texture_2d<f32>;
 /** m ahead of the eye. */
-fn far_at(at: vec2i) -> f32 { return NEAREST / max(textureLoad(deep, clamp(at, vec2i(0), vec2i(eye.middle.zw) - 1), 0), 1e-6); }
+fn far_at(at: vec2i) -> f32 { return NEAREST / max(textureLoad(deep, clamp(at, vec2i(0), vec2i(textureDimensions(deep)) - 1), 0), 1e-6); }
 @vertex fn finish_vertex(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
   return vec4f(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.0, 1.0);
 }
+/** The depths of every other pixel along each side: `corners` looks far about in them, and near ones then lie close together in memory. */
+@fragment fn halve_fragment(@builtin(position) at_: vec4f) -> @builtin(frag_depth) f32 {
+  return textureLoad(deep, min(vec2i(at_.xy * 2.0), vec2i(textureDimensions(deep)) - 1), 0);
+}
+/** The place in the picture whose depth stands here in the halved one. */
+fn unhalved(at: vec2i) -> vec2f { return 2.0 * vec2f(at) + 1.0; }
+/** Reads the halved depths. */
 @fragment fn corners_fragment(@builtin(position) at_: vec4f) -> @location(0) vec4f {
-  let at = vec2i(at_.xy * 2.0);
+  let at = vec2i(at_.xy);
   let far = far_at(at);
   // Farther off the shade would be a pixel or two wide.
   if (far > 45.0) { return vec4f(1.0, 0.0, 0.0, 1.0); }
-  let p = sight(vec2f(at)) * far;
-  let l = far_at(at - vec2i(2, 0)); let r = far_at(at + vec2i(2, 0));
-  let u = far_at(at - vec2i(0, 2)); let d = far_at(at + vec2i(0, 2));
-  let px_ = sight(vec2f(at) + vec2f(2.0, 0.0)) * r - p;
-  let mx = p - sight(vec2f(at) - vec2f(2.0, 0.0)) * l;
-  let py = sight(vec2f(at) + vec2f(0.0, 2.0)) * d - p;
-  let my = p - sight(vec2f(at) - vec2f(0.0, 2.0)) * u;
+  let p = sight(unhalved(at)) * far;
+  let l = far_at(at - vec2i(1, 0)); let r = far_at(at + vec2i(1, 0));
+  let u = far_at(at - vec2i(0, 1)); let d = far_at(at + vec2i(0, 1));
+  let px_ = sight(unhalved(at) + vec2f(2.0, 0.0)) * r - p;
+  let mx = p - sight(unhalved(at) - vec2f(2.0, 0.0)) * l;
+  let py = sight(unhalved(at) + vec2f(0.0, 2.0)) * d - p;
+  let my = p - sight(unhalved(at) - vec2f(0.0, 2.0)) * u;
   let n = normalize(cross(select(mx, px_, abs(r - far) < abs(l - far)), select(my, py, abs(d - far) < abs(u - far)))) * -1.0;
   let looks = select(n, -n, dot(n, p) > 0.0);
   let start = 6.2831853 * fract(52.9829189 * fract(dot(floor(at_.xy), vec2f(0.06711056, 0.00583715))));
@@ -209,8 +209,8 @@ fn far_at(at: vec2i) -> f32 { return NEAREST / max(textureLoad(deep, clamp(at, v
   for (var k = 0; k < 10; k++) {
     let t = (f32(k) + 0.5) / 10.0;
     let a = start + f32(k) * 2.39996;
-    let o = at + vec2i(vec2f(cos(a), sin(a)) * t * min(reach * eye.right.w / far, 260.0));
-    let q = sight(vec2f(o)) * far_at(o) - p;
+    let o = at + vec2i(round(0.5 * vec2f(cos(a), sin(a)) * t * min(reach * eye.right.w / far, 260.0)));
+    let q = sight(unhalved(o)) * far_at(o) - p;
     let d2 = dot(q, q);
     dark += max(0.0, dot(q, looks) - 0.004 * far * 0.1) / (d2 + 0.004) * sqrt(d2) * smoothstep(reach * reach * 2.0, 0.0, d2);
   }

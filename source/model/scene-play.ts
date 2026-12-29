@@ -102,6 +102,8 @@ type SceneChoiceValue = Readonly<{
   sets?: Readonly<Record<GridRole, number>>;
   /** The hint while it is picked, in place of the scene's. */
   tryThis?: string;
+  /** The hint in its place once the scene's start button has nothing left to do: what to do now. */
+  underWay?: string;
 }>;
 /** One of several sets of starting values of the same scene: which of the choice's things are on, and settings of the grid. */
 export type SceneStart = Readonly<{

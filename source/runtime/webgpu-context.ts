@@ -280,8 +280,18 @@ export async function createWebGpuContext(): Promise<WebGpuContext> {
   // Defaults (128 MiB binding, 256 MiB buffer) are below what most GPUs allow; the analysis cap and grid sizes
   // follow these limits (goals.md: the maximum each browser allows).
   // The art fragment stage binds all 8 default storage buffers, so the adapter's maximum is the headroom (fx-7jlla).
-  const { maxBufferSize, maxStorageBufferBindingSize, maxStorageBuffersPerShaderStage } = adapter.limits,
-    requiredLimits = { maxBufferSize, maxStorageBufferBindingSize, maxStorageBuffersPerShaderStage },
+  const {
+      maxBufferSize,
+      maxStorageBufferBindingSize,
+      maxStorageBuffersPerShaderStage,
+      maxSampledTexturesPerShaderStage,
+    } = adapter.limits,
+    requiredLimits = {
+      maxBufferSize,
+      maxStorageBufferBindingSize,
+      maxStorageBuffersPerShaderStage,
+      maxSampledTexturesPerShaderStage,
+    },
     gpu =
       adapter.features.has('timestamp-query') && !withheld
         ? await adapter.requestDevice({ requiredFeatures: ['timestamp-query'], requiredLimits })

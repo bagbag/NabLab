@@ -96,7 +96,7 @@ import { roomKernelsOf } from './room-air';
 import { createSandAdapter, sandKernelsOf, type SandPicture } from './sand-grid';
 import { createShipAdapter, shipKernelsOf, type ShipPicture } from './ship-grid';
 import { createSolarWindAdapter, solarWindKernelsOf, type SolarWindPicture } from './solar-wind-grid';
-import { createSteamAdapter, steamKernelsOf, type SteamPicture } from './steam-grid';
+import { createSteamAdapter, type SteamLook, type SteamPicture } from './steam-grid';
 import { createStirlingAdapter, type StirlingPicture } from './stirling-grid';
 import { withStorm, type StormPicture } from './storm-grid';
 import { createStringsAdapter, type StringsPicture } from './strings-grid';
@@ -600,6 +600,7 @@ export type GridAdapter = {
   readonly fault?: FaultPicture;
   /** What draws a locomotive, and what its instruments say. */
   readonly steam?: SteamPicture;
+  readonly steamLook?: SteamLook;
   /** What draws a room with two machines, and its readings. */
   readonly machineRoom?: MachineRoomPicture;
   /** What draws the Earth in the solar wind, and its northern lights. */
@@ -1385,11 +1386,12 @@ function solverSetsOf(context: WebGpuContext) {
 /** These work on the processor alone: nothing to compile. */
 const compilesNothing = (
   solver: GridSolver,
-): solver is 'bridge' | 'towers' | 'strings' | 'stirling' | 'tokamak' =>
+): solver is 'bridge' | 'towers' | 'strings' | 'stirling' | 'steam' | 'tokamak' =>
   solver === 'bridge' ||
   solver === 'towers' ||
   solver === 'strings' ||
   solver === 'stirling' ||
+  solver === 'steam' ||
   solver === 'tokamak';
 /** Whether a grid of this solver can be created without waiting on a compile. */
 export function gridSolverReady(context: WebGpuContext, solver: GridSolver): boolean {
@@ -1433,9 +1435,7 @@ export function gridSolverReady(context: WebGpuContext, solver: GridSolver): boo
                                         ? dropKernelsOf(context).ready
                                         : solver === 'magnet-gas'
                                           ? solarWindKernelsOf(context).ready
-                                          : solver === 'steam'
-                                            ? steamKernelsOf(context).ready
-                                            : solverSetsOf(context).ready(solver))
+                                          : solverSetsOf(context).ready(solver))
   );
 }
 /** Compiles a solver's pipelines ahead of the update that creates the first grid of it; rejects if the driver refuses one. */
@@ -1485,9 +1485,7 @@ export async function compileGridSolver(context: WebGpuContext, solver: GridSolv
                                       ? dropKernelsOf(context).kernels
                                       : solver === 'magnet-gas'
                                         ? solarWindKernelsOf(context).kernels
-                                        : solver === 'steam'
-                                          ? steamKernelsOf(context).kernels
-                                          : solverSetsOf(context).get(solver));
+                                        : solverSetsOf(context).get(solver));
 }
 
 /**

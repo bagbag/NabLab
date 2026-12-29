@@ -569,7 +569,7 @@ export function withPlaying(workspace: MainWorkspace, playing: boolean): MainWor
   return { ...workspace, playback: { ...workspace.playback, playing } };
 }
 /** Playback Speed, in scene seconds per wall second; the frame loop reaches it up to its per-frame scene-time cap. */
-export const speedRange = { min: 0.1, max: 100 } as const;
+export const speedRange = { min: 0.0625, max: 100 } as const;
 export function withSpeed(workspace: MainWorkspace, speed: number): MainWorkspace {
   return { ...workspace, playback: { ...workspace.playback, speed } };
 }

@@ -1686,13 +1686,6 @@ html {
   white-space: nowrap;
 }
 
-/* Narrower, it would push More into a second line. */
-@media (width < 1500px) {
-  .main-explorer .explorer-fps {
-    display: none;
-  }
-}
-
 .main-explorer .explorer-clock meter {
   position: absolute;
   right: 0;
@@ -1736,6 +1729,17 @@ html {
 
 .main-explorer .explorer-speeds > button:not([popover] *) {
   padding-inline: 0.6rem;
+}
+
+/* Narrower, they would push More into a second line. */
+@media (width < 1500px) {
+  .main-explorer :is(.explorer-fps, .explorer-speeds > .explorer-strip-title) {
+    display: none;
+  }
+
+  .main-explorer .explorer-speeds > button:not([popover] *) {
+    padding-inline: 0.35rem;
+  }
 }
 
 .main-explorer .explorer-speed-now {

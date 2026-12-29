@@ -5,8 +5,8 @@ struct Piece { a: vec4f, b: vec4f, n: vec4f }
 @group(0) @binding(14) var before_color: texture_2d<f32>;
 @group(0) @binding(15) var before_shape: texture_2d<f32>;
 
-const HUES = array<vec3f, 8>(vec3f(0.085, 0.066, 0.050), vec3f(0.42, 0.40, 0.37), vec3f(0.048, 0.080, 0.020), vec3f(0.090, 0.118, 0.028),
-  vec3f(0.022, 0.044, 0.022), vec3f(0.080, 0.128, 0.030), vec3f(0.29, 0.225, 0.110), vec3f(0.72, 0.70, 0.62));
+const HUES = array<vec3f, 9>(vec3f(0.085, 0.066, 0.050), vec3f(0.42, 0.40, 0.37), vec3f(0.048, 0.080, 0.020), vec3f(0.090, 0.118, 0.028),
+  vec3f(0.022, 0.044, 0.022), vec3f(0.080, 0.128, 0.030), vec3f(0.29, 0.225, 0.110), vec3f(0.72, 0.70, 0.62), vec3f(0.030, 0.062, 0.022));
 struct Bit { @builtin(position) at: vec4f, @location(0) uv: vec2f, @location(1) n: vec3f, @location(2) @interpolate(flat) what: vec3f, @location(3) @interpolate(flat) across_: vec2f }
 @vertex fn bit_vertex(@builtin(vertex_index) i: u32, @builtin(instance_index) k: u32) -> Bit {
   let piece = pieces[k];
@@ -115,12 +115,12 @@ struct Slope { @builtin(position) at: vec4f, @location(0) p: vec2f, @location(1)
   let e = 0.004 * s.w;
   // Which way the ground looks: toward the eye, and aside as the ridge falls.
   let n = normalize(vec3f(-(ridge(in.k, in.p.x + e) - ridge(in.k, in.p.x - e)) / (2.0 * e) * 1.6 + 0.5 * (ring_noise(vec2f(in.p.x / s.w * cells * 2.0, d / s.w * cells * 5.0), cells * 2.0) - 0.5), 1.0, 0.42));
-  var light = c * (SUNLIGHT * 0.80 * max(0.05, dot(n, SUN_WAY)) + 1.1 * vec3f(0.30, 0.34, 0.40));
+  var light = c * (SUNLIGHT * 0.80 * max(0.05, dot(n, SUN_WAY)) + DUSK_SKY);
   let wood = smoothstep(0.545, 0.565, slope_wood(in.k, in.p.x, d));
   if (in.k == 2u) {
     // So far off a wood is only its crowns.
     let crowns = ring_noise(vec2f(in.p.x / s.w * 420.0, in.p.y / 6.0), 420.0);
-    light = mix(light, vec3f(0.036, 0.058, 0.026) * (SUNLIGHT * (0.12 + 0.62 * crowns * crowns) + vec3f(0.3, 0.36, 0.44)), wood);
+    light = mix(light, vec3f(0.036, 0.058, 0.026) * (SUNLIGHT * (0.12 + 0.62 * crowns * crowns) + 0.9 * DUSK_SKY), wood);
   } else {
     light = mix(light, light * vec3f(0.24, 0.30, 0.26), wood);
   }
@@ -163,12 +163,13 @@ struct Stood { @builtin(position) at: vec4f, @location(0) uv: vec2f, @location(1
   let n = normalize(2.0 * shape.xyz - 1.0 + vec3f(0.0, 0.0, 0.001));
   let tint = mix(vec3f(0.85, 0.98, 0.92), vec3f(1.35, 1.08, 0.82), in.own.y * in.own.y);
   let direct = max(0.0, 0.18 + 0.82 * dot(n, SUN_WAY)) * shape.a;
-  let light = c.rgb * tint * (SUNLIGHT * 0.52 * direct + 1.1 * vec3f(0.30, 0.35, 0.42) * (0.25 + 0.75 * shape.a));
+  let light = c.rgb * tint * (SUNLIGHT * 0.52 * direct + DUSK_SKY * (0.25 + 0.75 * shape.a));
   let cover = clamp(1.25 * c.a, 0.0, 1.0);
   return vec4f(light * cover / max(c.a, 0.02) / LIT_MOST, cover);
 }
 
-/** A clear morning: the sun is behind the eye, so the sky is blue above, rose and gold low down; thin high cloud, a low bank far off. */
+/** Dusk, calm, so that bright steam reads before it: a narrow warm band at the horizon, deep blue above, a little soft
+ * cloud low down and a dark bank far off. */
 @fragment fn sky_fragment(in: Sheet) -> @location(0) vec4f {
   let size = vec2f(4096.0, 1024.0);
   let uv = in.at.xy / size;
@@ -177,17 +178,16 @@ struct Stood { @builtin(position) at: vec4f, @location(0) uv: vec2f, @location(1
   let way = vec3f(sin(side) * sqrt(1.0 - up * up), up, -cos(side) * sqrt(1.0 - up * up));
   let warm = 0.5 + 0.5 * dot(normalize(way.xz), normalize(SUN_WAY.xz));
   // The window shows its lowest part alone, so the colors change low down.
-  var c = mix(vec3f(1.35, 0.84, 0.46), vec3f(1.00, 0.80, 0.66), smoothstep(0.012, 0.042, up));
-  c = mix(c, vec3f(0.44, 0.58, 0.72), smoothstep(0.030, 0.078, up));
-  c = mix(c, vec3f(0.150, 0.295, 0.530), smoothstep(0.055, 0.26, up));
-  c *= mix(vec3f(0.92, 0.94, 1.0), vec3f(1.22, 1.06, 0.90), warm);
-  // Combed out high up.
-  let sheet = way.xz / (up + 0.10);
-  let p = mat2x2f(0.94, 0.34, -0.34, 0.94) * sheet * vec2f(0.55, 1.0);
-  let bend = vec2f(fbm(p * 0.7 + 3.0), fbm(p * 0.7 + 9.0)) - 0.5;
-  let comb = fbm(vec2f(p.x * 0.9, p.y * 5.0) + 3.4 * bend) * 0.55 + fbm(vec2f(p.x * 2.6, p.y * 17.0) + 5.0 * bend + 4.0) * 0.30 + fbm(p * 1.1 + 2.0 * bend + 14.0) * 0.35;
-  let thin = smoothstep(0.56, 0.86, comb) * smoothstep(0.025, 0.06, up);
-  c = mix(c, vec3f(1.42, 1.16, 0.96), 0.70 * thin);
+  var c = mix(vec3f(1.00, 0.47, 0.17), vec3f(0.40, 0.31, 0.30), smoothstep(0.008, 0.028, up));
+  c = mix(c, vec3f(0.150, 0.220, 0.350), smoothstep(0.020, 0.058, up));
+  c = mix(c, vec3f(0.050, 0.112, 0.250), smoothstep(0.070, 0.200, up));
+  c = mix(c, vec3f(0.012, 0.034, 0.105), smoothstep(0.180, 0.470, up));
+  c *= mix(vec3f(0.80, 0.92, 1.06), vec3f(1.20, 1.04, 0.92), warm);
+  // A few soft patches of cloud.
+  let sheet = way.xz / (up + 0.16);
+  let bend = vec2f(fbm(sheet * 0.6 + 3.0), fbm(sheet * 0.6 + 9.0)) - 0.5;
+  let thin = smoothstep(0.54, 0.80, fbm(sheet * vec2f(0.75, 1.5) + 1.6 * bend + 14.0)) * smoothstep(0.03, 0.075, up) * smoothstep(0.34, 0.16, up);
+  c = mix(c, mix(vec3f(0.34, 0.24, 0.24), vec3f(0.075, 0.100, 0.190), smoothstep(0.05, 0.15, up)), 0.42 * thin);
   // A bank of small heaps low over the hills, lit from the right.
   let q = vec2f(side * 13.0, up * 52.0);
   let heap = fbm(q + 7.0) * 0.62 + fbm(q * 2.7 + 1.0) * 0.28 + fbm(q * 7.0) * 0.10;
@@ -195,6 +195,6 @@ struct Stood { @builtin(position) at: vec4f, @location(0) uv: vec2f, @location(1
   let place = smoothstep(0.026, 0.042, up) * smoothstep(0.105, 0.062, up) * smoothstep(0.35, 0.65, noise(vec2f(side * 2.2, 5.0)));
   let body_ = smoothstep(0.50, 0.66, heap + 0.16 * place - 0.10) * place;
   let lit_ = clamp(0.5 + 3.2 * (heap - 0.1 * heap - toward), 0.0, 1.0);
-  c = mix(c, mix(vec3f(0.60, 0.57, 0.63), vec3f(1.55, 1.22, 0.95), lit_), 0.85 * body_);
+  c = mix(c, mix(vec3f(0.070, 0.085, 0.150), vec3f(0.55, 0.30, 0.22), lit_), 0.6 * body_);
   return vec4f(c / LIT_MOST, 1.0);
 }

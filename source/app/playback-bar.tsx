@@ -10,6 +10,8 @@ import type { MainControlsCallback } from './main-controls';
 
 const loopPicks = [0, 5, 10, 30, 60] as const;
 const speedPicks = [
+  [0.0625, '1/16×'],
+  [0.125, '⅛×'],
   [0.25, '¼×'],
   [0.5, '½×'],
   [1, '1×'],

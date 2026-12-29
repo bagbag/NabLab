@@ -73,6 +73,8 @@ function tick(rate: number, chance: Draws, soft: number) {
 const makers = {
   /** Ground that shakes. */
   rumble: (rate, chance) => noise(rate, chance, band(45, 130, 12, 8)),
+  /** The weight of a train on its rails, close by: one thing, the same at both ears. */
+  tread: (rate, chance) => noise(rate, chance, band(55, 140, 12, 8)),
   /** The body of a breaking wave. */
   roar: (rate, chance) => noise(rate, chance, band(280, 750, 9, 8)),
   /** Its bubbles, too many to hear apart. */
@@ -113,7 +115,9 @@ export function steadySound({ bed }: SteadyRecipe, rate: number): Ears {
         loud = Math.sqrt(wave.reduce((sum, v) => sum + v * v, 0) / length);
       return Float32Array.from(wave, (v) => (strength * v) / loud);
     };
-  return [ear(), ear()];
+  const left = ear();
+  // A copy: each ear's wave is handed from the worker on its own.
+  return [left, bed === 'tread' ? left.slice() : ear()];
 }
 
 /** What breaks of a sea on its left and right, in world units⁴ a second, and the foam that is left of it. */

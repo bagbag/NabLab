@@ -62,6 +62,7 @@ export function SceneCard({
   onTryDrop,
   cloud,
   later,
+  spent,
   children,
 }: Readonly<{
   scene: Readonly<{ id: string; tryThis?: string; play?: ScenePlay }>;
@@ -79,6 +80,8 @@ export function SceneCard({
   cloud?: boolean;
   /** Events that cannot happen yet: their buttons are inactive. */
   later?: readonly string[];
+  /** Events that have happened and would do nothing now: their buttons are gone. */
+  spent?: readonly string[];
   children?: ComponentChildren;
 }>) {
   const { document, selection } = card;
@@ -130,6 +133,7 @@ export function SceneCard({
       key={event}
       type='button'
       disabled={disabled || later?.includes(event)}
+      style={spent?.includes(event) ? { visibility: 'hidden' } : undefined}
       onClick={() => card.trigger(grid!, event)}
     >
       {label}
@@ -161,25 +165,39 @@ export function SceneCard({
     ),
     ...small(play.food, card.freshFood),
   ];
+  // What the picked options say; a later choice belongs to what an earlier one brought.
+  const picked = choices
+    ?.flatMap((item): readonly Readonly<{ tryThis?: string; underWay?: string }>[] => {
+      if (item.among !== undefined) {
+        const named = resolveChoice(item, document, view)?.picked;
+        return item.options.filter(({ label }) => label === named);
+      }
+      return item.role === undefined ? [] : item.options.filter(({ value }) => value === valueOf(item.role));
+    })
+    .findLast(({ tryThis }) => tryThis);
+  const starts = events.filter(({ label }) => label === undefined),
+    went =
+      starts.length > 0 &&
+      starts.every(({ buttons }) => buttons.every(({ event }) => spent?.includes(event))),
+    underWay = went ? picked?.underWay : undefined;
   const hint =
     choices?.map((item) => changedApart(item, document, view)).find(Boolean)?.tryThis ??
     switches?.find((item) => {
       const now = item.tryThis && resolveSwitch(item, document, view);
       return now && now.on && !now.waits;
     })?.tryThis ??
-    choices
-      ?.flatMap((item): readonly Readonly<{ tryThis?: string }>[] => {
-        if (item.among !== undefined) {
-          const picked = resolveChoice(item, document, view)?.picked;
-          return item.options.filter(({ label }) => label === picked);
-        }
-        return item.role === undefined
-          ? []
-          : item.options.filter(({ value }) => value === valueOf(item.role));
-      })
-      // A later choice belongs to what an earlier one brought.
-      .findLast(({ tryThis }) => tryThis)?.tryThis ??
+    picked?.tryThis ??
     scene.tryThis;
+  const opening = (
+    <>
+      {hint && <p class='scene-card-hint'>{hint}</p>}
+      {starts.map(({ buttons }) => (
+        <div class='scene-card-start' key={buttons[0].event}>
+          {buttons.map(press)}
+        </div>
+      ))}
+    </>
+  );
   const choice = (item: SceneChoice) => {
     const resolved = resolveChoice(item, document, view),
       list = item.list === true || (item.list === 'tight' && tight) || undefined;
@@ -242,14 +260,15 @@ export function SceneCard({
   };
   return (
     <section ref={self} class='main-controls scene-card' aria-label='Scene overview'>
-      {hint && <p class='scene-card-hint'>{hint}</p>}
-      {events
-        .filter(({ label }) => label === undefined)
-        .map(({ buttons }) => (
-          <div class='scene-card-start' key={buttons[0].event}>
-            {buttons.map(press)}
-          </div>
-        ))}
+      {underWay ? (
+        // In the room that the hint and the button took, so that nothing below moves and no hole stays.
+        <div class='scene-card-under-way'>
+          <div aria-hidden='true'>{opening}</div>
+          <p class='scene-card-hint'>{underWay}</p>
+        </div>
+      ) : (
+        opening
+      )}
       {versions.length > 0 && (
         // Never disabled: disabling while the scene loads would drop keyboard focus from the row.
         <PresetChoices

@@ -1,12 +1,21 @@
 import type { ComponentChildren } from 'preact';
-import { useEffect, useMemo, useRef } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 
 import type { SkinView } from '../looks';
 import type { GridFieldObject } from '../model/field-document';
-import { cylinderAt } from '../model/loco-parts';
-import { heightAt, locoHill, locomotive } from '../model/locomotive';
-import { boilingAt } from '../model/steam-engine';
-import { ownCoal, steamAdvice, steamHands, type SteamReading, type SteamState } from '../model/steam-scene';
+import { locoSizes } from '../model/loco-sizes';
+import { mallet, malletHeight, malletHill, malletTop } from '../model/mallet';
+import { malletBoiler } from '../model/mallet-boiler';
+import { coalThrow } from '../model/steam-run';
+import {
+  ownCoal,
+  steamAdvice,
+  steamHands,
+  steamTask,
+  steamTaskOf,
+  type SteamReading,
+  type SteamState,
+} from '../model/steam-scene';
 import {
   barColour,
   barShare,
@@ -18,7 +27,9 @@ import {
   indicatorLoops,
   pistonForce,
   pistonStands,
+  placeNames,
   slipping,
+  slipsMore,
   steamAxes,
   steamCloseEye,
   steamForces,
@@ -28,8 +39,9 @@ import {
   steamSlope,
   steamStands,
   steamTells,
-  sweptAll,
+  steamUnits,
   type SteamRect,
+  type SteamUnit,
 } from '../model/steam-view';
 import type { ViewPoint, ViewTransform } from '../model/view-transform';
 import type { MainController } from './main-controller';
@@ -48,6 +60,7 @@ const number = (value: number, digits = 0) =>
 const rounded = ({ left, top, right, bottom }: SteamRect, r: number) =>
   `M${left + r} ${top}H${right - r}a${r} ${r} 0 0 1 ${r} ${r}V${bottom - r}a${r} ${r} 0 0 1 ${-r} ${r}H${left + r}a${r} ${r} 0 0 1 ${-r} ${-r}V${top + r}a${r} ${r} 0 0 1 ${r} ${-r}Z`;
 type Layout = ReturnType<typeof steamLayout>;
+const { rear, firebox, hands } = locoSizes;
 
 function Arrow({
   from,
@@ -94,6 +107,9 @@ function Dial({
   name,
   danger,
   mark,
+  holds,
+  target,
+  onTarget,
 }: {
   x: number;
   y: number;
@@ -107,6 +123,11 @@ function Dial({
   /** From where on it is red, and a red line at a value. */
   danger?: number;
   mark?: number;
+  /** A second mark: what keeps things as they are. */
+  holds?: number;
+  /** A mark that one sets oneself, by a press or a drag on the scale; pressed again where it is, it goes. */
+  target?: number;
+  onTarget?: (value: number | undefined) => void;
 }) {
   const at = (share: number, far: number) => {
       const turn = ((-210 + 240 * Math.max(0, Math.min(1.02, share))) * Math.PI) / 180;
@@ -115,7 +136,13 @@ function Dial({
     arc = (from: number, far: number) =>
       `M${spot(at(from, far))}A${far} ${far} 0 ${240 * (1 - from) > 180 ? 1 : 0} 1 ${spot(at(1, far))}`,
     ray = (share: number, near: number, far: number) => path([at(share, near), at(share, far)]),
-    small = r / 6;
+    small = r / 6,
+    aimed = (event: PointerEvent) => {
+      const box = (event.currentTarget as SVGElement).ownerSVGElement!.getBoundingClientRect(),
+        turn = (Math.atan2(event.clientY - box.top - y, event.clientX - box.left - x) * 180) / Math.PI,
+        share = ((((turn + 210 + 60) % 360) + 360) % 360) - 60;
+      return Math.max(0, Math.min(most, Math.round((share / 240) * most)));
+    };
   return (
     <g class='steam-dial' role='img' aria-label={`${name} ${text} ${unit}`}>
       <path class='steam-rim' d={arc(0, r)} />
@@ -145,6 +172,18 @@ function Dial({
         );
       })}
       {mark !== undefined && <path class='steam-mark' d={ray(mark / most, 0.8 * r, 1.04 * r)} />}
+      {holds !== undefined && holds >= 5 && (
+        <path class='steam-holds' d={ray(holds / most, 0.8 * r, 1.04 * r)}>
+          <title>holds this speed: {holds.toFixed(0)} kN</title>
+        </path>
+      )}
+      {target !== undefined && (
+        <path
+          class='steam-target'
+          data-target={target}
+          d={`${path([at(target / most, r + 1), at(target / most - 0.022, r + 12), at(target / most + 0.022, r + 12)])}Z`}
+        />
+      )}
       <path class='steam-needle' d={ray(value / most, -0.18 * r, 0.82 * r)} />
       <circle cx={x} cy={y} r={0.07 * r} />
       <text
@@ -160,6 +199,29 @@ function Dial({
       <text x={x} y={y + 0.74 * r + Math.max(15, 0.31 * r)} text-anchor='middle'>
         {name}
       </text>
+      {onTarget && (
+        <path
+          class='steam-aim'
+          role='slider'
+          aria-label={`Target on the ${name} gauge`}
+          aria-valuemin={0}
+          aria-valuemax={most}
+          aria-valuenow={target}
+          d={arc(0, r - 6)}
+          onPointerDown={(event) => {
+            event.stopPropagation();
+            event.currentTarget.setPointerCapture(event.pointerId);
+            const next = aimed(event);
+            onTarget(target !== undefined && Math.abs(next - target) <= most / 40 ? undefined : next);
+          }}
+          onPointerMove={(event) => {
+            if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+              onTarget(aimed(event));
+            }
+          }}
+          onPointerUp={(event) => event.stopPropagation()}
+        />
+      )}
     </g>
   );
 }
@@ -177,6 +239,7 @@ function Chart({
   across,
   up,
   names,
+  bare,
   children,
 }: {
   rect: SteamRect;
@@ -184,6 +247,8 @@ function Chart({
   across: readonly number[];
   up: readonly number[];
   names: readonly [across: string, up: string];
+  /** The numbers of its height stand elsewhere. */
+  bare?: boolean;
   children: ComponentChildren;
 }) {
   const at = frame(rect, across.at(-1) ?? 1, up.at(-1) ?? 1);
@@ -200,9 +265,11 @@ function Chart({
         return (
           <g key={value}>
             <line data-foot={!value || undefined} x1={x} x2={rect.right} y1={y} y2={y} />
-            <text x={x - 8} y={y + 4} text-anchor='end'>
-              {value}
-            </text>
+            {!bare && (
+              <text x={x - 8} y={y + 4} text-anchor='end'>
+                {value}
+              </text>
+            )}
           </g>
         );
       })}
@@ -219,28 +286,55 @@ function Chart({
   );
 }
 
-/** Pressure over volume. The line fades from the newest mark back to the oldest, so that it is seen to be drawn. */
-function Indicator({ rect, state: { reading, indicator } }: { rect: SteamRect; state: SteamState }) {
-  const at = frame(rect, 80, 15),
-    loops = indicatorLoops(indicator, reading.angle),
-    boiler = at(80, Math.min(15, reading.bar)),
-    middle = at(sweptAll / 2, 4.6),
-    [head] = loops;
+/** The bar scale that both diagrams and the receiver's gauge share. */
+const barTicks = [0, 4, 8, 12, 16];
+/** Pressure over volume in one unit's near cylinder. The line fades from the newest mark back to the oldest, so that it is seen to be drawn. */
+function Indicator({
+  rect,
+  unit,
+  bare,
+  state: { reading, indicators },
+}: {
+  rect: SteamRect;
+  unit: SteamUnit;
+  /** The other diagram has the numbers of the bar scale. */
+  bare: boolean;
+  state: SteamState;
+}) {
+  const front = unit === 'front',
+    across = front ? [0, 100, 200, 300, 400, 500] : [0, 50, 100, 150, 200],
+    at = frame(rect, across.at(-1)!, barTicks.at(-1)!),
+    loops = indicatorLoops(unit, indicators[steamUnits.indexOf(unit)], reading[`${unit}_angle`]),
+    levels = [
+      ['receiver', reading.receiver_bar],
+      ...(front ? [] : [['boiler', reading.bar] as const]),
+    ] as const,
+    [head, crank] = loops;
   return (
     <Chart
       rect={rect}
-      title='Indicator diagram, near cylinder'
-      across={[0, 20, 40, 60, 80]}
-      up={[0, 5, 10, 15]}
-      names={['swept volume, litres', 'bar']}
+      title={front ? 'Front cylinder, low pressure' : 'Rear cylinder, high pressure'}
+      across={across}
+      up={barTicks}
+      names={['', bare ? '' : 'bar']}
+      bare={bare}
     >
-      <line class='steam-boiler' x1={rect.left} x2={rect.right} y1={boiler.y} y2={boiler.y} />
-      <text class='steam-boiler' x={rect.right} y={boiler.y - 5} text-anchor='end'>
-        boiler
-      </text>
+      {levels.map(([name, bar]) => {
+        const { y } = at(0, Math.min(16, bar));
+        return (
+          <g key={name}>
+            <line class={`steam-${name}`} x1={rect.left} x2={rect.right} y1={y} y2={y} />
+            {name === 'boiler' && (
+              <text class='steam-boiler' x={rect.left + 14} y={y - 5}>
+                boiler
+              </text>
+            )}
+          </g>
+        );
+      })}
       {loops.toReversed().map(({ points, now, work }, k) => {
         const side = 1 - k,
-          bar = side ? reading.right : reading.left,
+          bar = reading[`${unit}_${side ? 'crank' : 'head'}`],
           pen = at(now, bar);
         return (
           <g key={side} class='steam-loop' data-far={side || undefined}>
@@ -264,30 +358,76 @@ function Indicator({ rect, state: { reading, indicator } }: { rect: SteamRect; s
           </g>
         );
       })}
-      {!!head.work && (
-        <text class='steam-title' x={middle.x} y={middle.y} text-anchor='middle'>
-          {number(head.work, 1)} kJ a turn, front side
+      {head.work !== undefined && crank.work !== undefined && (
+        <text class='steam-title' x={rect.right} y={rect.top} dy='-0.8em' text-anchor='end'>
+          {number(head.work + crank.work, 1)} kJ a turn
         </text>
       )}
     </Chart>
   );
 }
+/** The steam between both cylinders, on the diagrams' scale: what the rear lets go and the front takes. */
+function Receiver({ x, rect, reading }: { x: number; rect: SteamRect; reading: SteamReading }) {
+  const at = frame(rect, 1, barTicks.at(-1)!),
+    { y } = at(0, Math.min(16, reading.receiver_bar));
+  return (
+    <g class='steam-between'>
+      <text x={x} y={rect.top} dy='-0.8em' text-anchor='middle'>
+        {reading.boost ? (
+          'boost'
+        ) : reading.simple ? (
+          // At a start it lets fresh steam to the front, until the rear's exhaust pushes it over.
+          <>
+            <tspan x={x} dy='-1.9em'>
+              starting
+            </tspan>
+            <tspan x={x} dy='1.1em'>
+              valve
+            </tspan>
+          </>
+        ) : (
+          'compound'
+        )}
+      </text>
+      <rect class='steam-tube' x={x - 9} y={rect.top} width={18} height={rect.bottom - rect.top} rx={4} />
+      <rect
+        x={x - 8}
+        y={y}
+        width={16}
+        height={rect.bottom - y}
+        style={{ fill: barColour(barShare(reading.receiver_bar)) }}
+      />
+      {barTicks.map((bar) => (
+        <path key={bar} class='steam-scale' d={`M${x + 11} ${at(0, bar).y}h6`} />
+      ))}
+      <text x={x} y={rect.bottom + 17} text-anchor='middle'>
+        receiver
+      </text>
+      <text class='steam-title' x={x} y={rect.bottom + 33} text-anchor='middle'>
+        {number(reading.receiver_bar, 1)} bar
+      </text>
+    </g>
+  );
+}
 /** What the rail gives the wheels at each slip, and why too much steam gives less. */
 function Grip({ rect, reading }: { rect: SteamRect; reading: SteamReading }) {
-  const most = Math.max(6, Math.ceil(Math.abs(reading.slip) / 3) * 3),
-    up = reading.sand > 0.5 ? 160 : 100,
+  const unit = slipsMore(reading),
+    slips = reading[`${unit}_slip`],
+    sanded = (reading.sand >> steamUnits.indexOf(unit)) & 1,
+    most = Math.max(6, Math.ceil(Math.abs(slips) / 3) * 3),
+    up = sanded ? 400 : 240,
     at = frame(rect, most, up),
-    curve = gripCurve(reading, most),
+    curve = gripCurve(unit, reading, most),
     [bestSlip, bestPull] = curve.reduce((a, b) => (b[1] > a[1] ? b : a)),
-    { pull, push } = steamForces(reading),
-    slip = Math.abs(reading.slip),
+    { pull, push } = steamForces(reading).units[steamUnits.indexOf(unit)],
+    slip = Math.abs(slips),
     now = at(slip, Math.abs(pull)),
     best = at(bestSlip, bestPull),
     asks = at(slip, Math.min(up, Math.abs(push)));
   return (
     <Chart
       rect={rect}
-      title={`Grip of the driven wheels, ${reading.sand > 0.5 ? 'sanded' : 'damp'} rail`}
+      title={`Grip of the ${unit} wheels, ${sanded ? 'sanded' : 'damp'} rail`}
       across={[0, 1, 2, 3, 4, 5, 6].map((k) => (k * most) / 6)}
       up={[0, 1, 2, 3, 4].map((k) => (k * up) / 4)}
       names={['slip, m/s', 'kN']}
@@ -315,53 +455,93 @@ function Grip({ rect, reading }: { rect: SteamRect; reading: SteamReading }) {
   );
 }
 
-const hillLine = Array.from({ length: 87 }, (_, k) => 10 * k);
-/** The line with its hill, and the train's front on it. */
+const hillLine = Array.from({ length: malletHill.length / 10 + 1 }, (_, k) => 10 * k);
+/** The line with its station and hill, the train's front on it, and how far it is to the top or back to the mark. */
 function Profile({
   left,
   right,
   bottom,
   high,
+  head,
   reading,
 }: {
   left: number;
   right: number;
   bottom: number;
   high: number;
+  /** Where the line of words above the hill stands. */
+  head: number;
   reading: SteamReading;
 }) {
   const at = (place: number, up: number) => ({
-      x: left + (place / locoHill.length) * (right - left),
-      y: bottom - 16 - (up / 16) * high,
+      x: left + (place / malletHill.length) * (right - left),
+      y: bottom - 16 - (up / 17) * high,
     }),
-    now = at(reading.place, heightAt(reading.place)),
-    top = at(locoHill.top, heightAt(locoHill.top)),
+    now = at(reading.place, malletHeight(reading.place)),
+    over = malletTop(reading.wagons),
+    top = at(over, malletHeight(over)),
     grade = Math.round(1000 * steamSlope(reading)),
-    late = reading.place > locoHill.top;
+    /** m of this round, from the mark. */
+    round =
+      (((reading.place - malletHill.start) % malletHill.length) + malletHill.length) % malletHill.length,
+    // Past the top the next thing is the station's mark.
+    late = round >= over - malletHill.start,
+    goes = late ? malletHill.length - round : over - malletHill.start - round,
+    mark = at(malletHill.start, 0);
   return (
-    <g class='steam-hill'>
+    <g class='steam-hill' role='img' aria-label='The line'>
       <path
         class='steam-land'
-        d={`${path([...hillLine.map((x) => at(x, heightAt(x))), at(860, -1), at(0, -1)])}Z`}
+        d={`${path([...hillLine.map((x) => at(x, malletHeight(x))), at(malletHill.length, -1), at(0, -1)])}Z`}
       />
-      <path d={path(hillLine.map((x) => at(x, heightAt(x))))} />
+      <path d={path(hillLine.map((x) => at(x, malletHeight(x))))} />
+      <path class='steam-station' d={`M${mark.x} ${mark.y}v-9h6v4h-6`} />
       <text x={top.x} y={top.y - 6} text-anchor='middle'>
         top
       </text>
       <circle cx={now.x} cy={now.y} r={4.5} />
-      <text
-        class='steam-title'
-        x={now.x + (late ? 8 : -8)}
-        y={now.y - 9}
-        text-anchor={!late && now.x > left + 90 ? 'end' : 'start'}
-      >
-        {number(reading.place)} m
+      <text class='steam-title' data-steam='to-go' x={left} y={head}>
+        {number(goes)} m to the {late ? 'station' : 'top'}
       </text>
       <text x={left} y={bottom}>
         {grade ? `grade ${number(grade)} in 1000` : 'level'}
       </text>
       <text x={right} y={bottom} text-anchor='end'>
-        {locoHill.length} m
+        {malletHill.length} m
+      </text>
+    </g>
+  );
+}
+
+/**
+ * The boiler's glass, for whoever has the water in hand: how full it is, and the red line below which the top of the
+ * firebox is dry on this slope. The water stays level while the engine tilts.
+ */
+function Glass({ at, high, reading }: { at: ViewPoint; high: number; reading: SteamReading }) {
+  const share = (value: number) => Math.max(0, Math.min(1, value)),
+    [low_, full] = locoSizes.boiler.glass,
+    dry = share(reading.level - reading.covered / (full - low_)),
+    water = share(reading.level),
+    low = reading.level <= Math.max(0.12, dry + 0.05),
+    y = (value: number) => at.y + high * (1 - value);
+  return (
+    <g
+      class='steam-glass'
+      data-low={low || undefined}
+      role='img'
+      aria-label={`Water glass ${number(100 * water)} %`}
+    >
+      <rect class='steam-panel' x={at.x - 36} y={at.y - 14} width={72} height={high + 40} rx={10} />
+      <rect class='steam-tube' x={at.x - 9} y={at.y} width={18} height={high} rx={4} />
+      <rect class='steam-water' x={at.x - 8} y={y(water)} width={16} height={high * water} />
+      {Array.from({ length: 5 }, (_, k) => (
+        <path key={k} class='steam-scale' d={`M${at.x + 11} ${y(k / 4)}h${k % 2 ? 4 : 7}`} />
+      ))}
+      <path class='steam-dry' d={`M${at.x - 17} ${y(dry)}h34`}>
+        <title>below this line the firebox top is dry</title>
+      </path>
+      <text class='steam-title' x={at.x} y={at.y + high + 19} text-anchor='middle'>
+        water {number(100 * water)} %
       </text>
     </g>
   );
@@ -372,7 +552,7 @@ function Legend({ x, top, bottom, heat }: { x: number; top: number; bottom: numb
   const colour = heat ? heatColour : barColour,
     marks = heat
       ? heatMarks.map((mark) => [heatShare(mark), mark])
-      : [1, 4, 8, 12].map((mark) => [barShare(mark), mark]);
+      : [1, 4, 8, 12, 16].map((mark) => [barShare(mark), mark]);
   return (
     <g class='steam-legend'>
       <linearGradient id='steam-colours' x1='0' y1='1' x2='0' y2='0'>
@@ -411,46 +591,47 @@ function CloseUp({
 }) {
   const own = steamCloseEye(view, slope, rect.right - rect.left, rect.bottom - rect.top),
     at = (x: number, y: number) => {
-      const shown = steamPlace(own, slope, x, y, cylinderAt);
+      const shown = steamPlace(own, slope, x, y, rear.z);
       return { x: rect.left + shown.x, y: rect.top + shown.y };
     },
     piston = pistonStands(reading),
     force = pistonForce(reading),
-    rod = at((piston - 0.0375 + 7.1575) / 2, 0.7),
-    head = at((piston + 0.0375 + 7.8825) / 2, 0.55),
-    chest = at(7.52, 1.078),
-    push = at(piston, 0.445),
-    say = (bar: number) => (heat ? `${number(boilingAt(bar))} °C` : `${number(bar, 1)} bar`);
+    [crankEnd, headEnd] = [-1, 1].map((side) => rear.cylinder + (side * locoSizes.stroke) / 2),
+    rod = at((piston + crankEnd) / 2 - 0.05, 0.93),
+    head = at((piston + headEnd) / 2 + 0.05, 0.72),
+    chest = at(rear.cylinder, rear.valve.y + 0.09),
+    push = at(piston, 0.57),
+    say = (bar: number, celsius: number) => (heat ? `${number(celsius)} °C` : `${number(bar, 1)} bar`);
   return (
     <g class='steam-close'>
       {/* From the cylinder on the engine. */}
       {!heat && (
         <path
           class='steam-leads'
-          d={`${path([place(6.98, 0.3, cylinderAt), { x: rect.left + 14, y: rect.top }])}${path([place(8.06, 0.3, cylinderAt), { x: rect.right - 14, y: rect.top }])}`}
+          d={`${path([place(rear.cylinder - 0.6, 0.42, rear.z), { x: rect.left + 14, y: rect.top }])}${path([place(rear.cylinder + 0.6, 0.42, rear.z), { x: rect.right - 14, y: rect.top }])}`}
         />
       )}
       <rect x={rect.left} y={rect.top} width={rect.right - rect.left} height={rect.bottom - rect.top} />
       <text x={rect.left} y={rect.bottom + 19}>
-        near cylinder, enlarged
+        near rear cylinder, enlarged
       </text>
       {/* Where the piston leaves no room, its pressure stands in the diagram. */}
-      {piston - 7.195 > 0.2 && (
+      {piston - crankEnd > 0.27 && (
         <text class='steam-bar' x={rod.x} y={rod.y} text-anchor='middle'>
-          {say(reading.right)}
+          {say(reading.rear_crank, reading.rear_crank_celsius)}
         </text>
       )}
-      {7.845 - piston > 0.2 && (
+      {headEnd - piston > 0.27 && (
         <text class='steam-bar' x={head.x} y={head.y} text-anchor='middle'>
-          {say(reading.left)}
+          {say(reading.rear_head, reading.rear_head_celsius)}
         </text>
       )}
       <text class='steam-bar' data-small x={chest.x} y={chest.y} text-anchor='middle'>
-        chest {say(reading.chest_bar)}
+        chest {say(reading.rear_chest_bar, reading.rear_chest_celsius)}
       </text>
       {!heat && Math.abs(force) > 8 && (
         <>
-          <Arrow class='steam-load' from={push} to={{ x: push.x - 0.9 * force, y: push.y }} thin />
+          <Arrow class='steam-load' from={push} to={{ x: push.x - 0.35 * force, y: push.y }} thin />
           <text class='steam-load' x={rect.right} y={rect.bottom + 19} text-anchor='end'>
             {number(Math.abs(force))} kN on the piston
           </text>
@@ -470,7 +651,9 @@ function Cooling({
   layout: Layout;
   reading: SteamReading;
 }) {
-  const [from, tubes, box, to] = [2.75, 4.62, 8.42, 9.9].map((x) => place(x, 0).x),
+  const [from, tubes, box, to] = [firebox.back, firebox.end, locoSizes.tubes.end, locoSizes.smokebox.to].map(
+      (x) => place(x, 0).x,
+    ),
     [top, bottom] = [room.top + 34, room.bottom - 26],
     most = 1500,
     y = (celsius: number) => bottom - (celsius / most) * (bottom - top),
@@ -532,7 +715,7 @@ function Cooling({
       {(
         [
           [from, tubes, 'firebox'],
-          [tubes, box, 'tubes, 3.80 m'],
+          [tubes, box, `tubes, ${(locoSizes.tubes.end - firebox.end).toFixed(1)} m`],
           [box, to, 'smokebox'],
         ] as const
       ).map(([a, b, name]) => (
@@ -551,63 +734,92 @@ function Forces({
   reading,
   slips,
   big,
+  lift,
 }: {
   big: boolean;
+  /** m that they are raised, over what stands under the track; the marks of the most would lie in the cylinders then. */
+  lift: number;
   place: (x: number, y: number, z?: number) => ViewPoint;
   scale: number;
   reading: SteamReading;
   slips: boolean;
 }) {
-  const { pull, push, limit, hill, rolling, brakes } = steamForces(reading),
+  const { units, hill, rolling, brakes } = steamForces(reading),
     /** m a kN. */
-    long = 0.046,
-    from = 5.125,
-    at = (kilonewtons: number, down = -0.085) => place(from + long * kilonewtons, down, cylinderAt),
+    long = 0.018,
+    at = (kilonewtons: number, unit: 'rear' | 'front' = 'rear', down = -0.085) =>
+      place(locoSizes.axles[unit][1] + long * kilonewtons, down + lift, locoSizes[unit].z),
     /** Its weight hangs here, of which the driven wheels carry the most. */
-    heavy = place(5.5, 1.5),
+    heavy = place(locoSizes.pivot, 1.5),
     against = hill + rolling + brakes,
     way = reading.lever < 0 ? -1 : 1,
-    text = (point: ViewPoint, words: string, kind: string, anchor: 'start' | 'middle' | 'end' = 'middle') => (
-      <text class={`steam-force ${kind}`} x={point.x} y={point.y} text-anchor={anchor}>
+    text = (point: ViewPoint, words: string, kind: string) => (
+      <text class={`steam-force ${kind}`} x={point.x} y={point.y} text-anchor='middle'>
         {words}
       </text>
     ),
     /** Under the arrows, clear of the ballast's edge. */
-    under = -0.085 - Math.max(0.17, 27 / scale),
-    edge = [at(way * limit, 0.05), at(way * limit, -0.22)];
+    under = -0.085 - Math.max(0.17, 27 / scale);
   return (
     <g>
-      {slips && <Arrow class='steam-load steam-dashed' from={at(0)} to={at(push)} thin />}
       <Arrow class='steam-load' from={at(0)} to={at(-against)} />
-      <Arrow class='steam-pull' from={at(0)} to={at(pull)} />
-      <path class='steam-limit' d={path(edge)} />
+      {steamUnits.map((unit, u) => {
+        const { pull, push, limit } = units[u],
+          races = slips && Math.abs(reading[`${unit}_slip`]) > slipping.to;
+        return (
+          <g key={unit} data-unit={unit}>
+            {races && <Arrow class='steam-load steam-dashed' from={at(0, unit)} to={at(push, unit)} thin />}
+            <Arrow class='steam-pull' from={at(0, unit)} to={at(pull, unit)} />
+            {!lift && (
+              <path
+                class='steam-limit'
+                d={path([at(way * limit, unit, 0.05), at(way * limit, unit, -0.22)])}
+              />
+            )}
+            {text(
+              at((way * limit) / 2, unit, under),
+              races
+                ? `rail gives ${number(pull)} of ${number(limit)} kN`
+                : `pull ${number(pull)} of ${number(limit)} kN`,
+              'steam-pull',
+            )}
+          </g>
+        );
+      })}
       {big && (
         <>
           <Arrow class='steam-load' from={heavy} to={{ x: heavy.x, y: heavy.y + 1.2 * scale }} thin />
           <circle class='steam-heavy' cx={heavy.x} cy={heavy.y} r={6} />
           <text class='steam-force steam-load' x={heavy.x + 16} y={heavy.y + 5}>
-            weight {number(locomotive.weight / 1000, 1)} t
+            weight {number(mallet.engine / 1000)} t
           </text>
         </>
       )}
-      {Math.abs(against) > 8 &&
+      {Math.abs(against) > 20 &&
         text(
-          at(-against / 2, under),
+          // A long arrow runs on under the buttons and the card.
+          at(-Math.min(against / 2, 105), 'rear', under),
           `${hill < 0 ? 'downhill' : 'hill'} ${number(Math.abs(hill))}${brakes ? ` ${hill < 0 ? '−' : '+'} brakes ${number(Math.abs(brakes))}` : ''} ${hill < 0 ? '−' : '+'} rolling ${number(Math.abs(rolling))} kN`,
           'steam-load',
         )}
-      {Math.abs(pull) > 8 &&
-        text(at(pull / 2, under), `${slips ? 'rail gives' : 'pull'} ${number(pull)} kN`, 'steam-pull')}
-      {text(
-        at(way * limit + 2.5, under),
-        slips
-          ? `pistons push ${number(Math.abs(push))} kN, rail bears ${number(limit)}`
-          : `grip limit ${number(limit)} kN`,
-        'steam-limit',
-        way < 0 ? 'end' : 'start',
-      )}
     </g>
   );
+}
+
+/** The tasks in the card's order, the unit of each score, and the bests kept from before. */
+const steamTaskKeys = ['hill', 'coal', 'slope', 'stop'] as const,
+  steamTaskUnits = ['s', 'kg', 's', 'm'] as const;
+function keptBests() {
+  return Object.fromEntries(
+    steamTaskKeys.flatMap((key) => {
+      try {
+        const kept = localStorage.getItem(`nablab-mallet-${key}`);
+        return kept === null ? [] : [[key, Number(kept)]];
+      } catch {
+        return [];
+      }
+    }),
+  ) as Partial<Record<(typeof steamTaskKeys)[number], number>>;
 }
 
 /** Where each hand reaches on the engine, how a click there changes it, and where its name goes. */
@@ -620,16 +832,27 @@ const handles: readonly (readonly [
   up: number,
   click: (now: number) => number,
 ])[] = [
-  ['throttle', 'Regulator', 2.3, 2.72, -0.95, 1.05, (now) => (now > 0 ? 0 : 0.5)],
-  ['lever', 'Valve lever', 1.86, 2.05, -1.15, -0.78, (now) => (now > 0 ? -1 : 1)],
-  ['brake', 'Brake', 2.16, 2.52, -1.8, 0.95, (now) => (now > 0 ? 0 : 1)],
-  ['sand', 'Sand', 6.72, 3.44, 0.6, 0.62, (now) => +!now],
-  ['coal', 'Coal', 2.7, 1.97, 0.5, 0.3, () => 1],
-  ['damper', 'Air to the fire', 4.55, 1.06, 0.7, -0.6, (now) => (now > 0.5 ? 0 : 1)],
-  ['blower', 'Blower', 9.36, 2.14, 0.95, 0.05, (now) => +!now],
-  ['injector', 'Water in', 2.46, 1.02, -1, -0.75, (now) => +!now],
-  ['whistle', 'Whistle', 2.02, 3.2, 1.75, 0.72, () => 1],
-  ['drains', 'Cylinder cocks', 7.86, 0.3, 0.95, -0.32, (now) => +!now],
+  [
+    'throttle',
+    'Regulator',
+    hands.regulator[0] - 0.35,
+    hands.regulator[1] - 0.25,
+    -1.2,
+    1.3,
+    (now) => (now > 0 ? 0 : 0.5),
+  ],
+  ['lever', 'Valve lever', hands.lever[0], hands.lever[1] + 0.85, -1.15, -0.6, (now) => (now > 0 ? -1 : 1)],
+  ['brake', 'Brake', hands.brake[0], hands.brake[1], -1.1, 0.3, (now) => (now > 0 ? 0 : 1)],
+  // Rails before the wheels of each unit, and the valve between both.
+  ['sand', 'Sand, rear', locoSizes.sand.at[0], locoSizes.sand.top - 0.1, 0.6, 0.72, (now) => now ^ 1],
+  ['sand', 'Sand, front', locoSizes.sand.at[1], locoSizes.sand.top - 0.1, 0.6, 0.72, (now) => now ^ 2],
+  ['boost', 'Boost', locoSizes.hinge[0], 1.61, 0.7, 0.75, (now) => +!now],
+  ['coal', 'Coal', firebox.back + 0.35, firebox.door, 0.7, 0.35, () => 1],
+  ['damper', 'Air to the fire', 3.5, 0.85, 0.7, -0.6, (now) => (now > 0.5 ? 0 : 1)],
+  ['blower', 'Blower', locoSizes.chimney.at, locoSizes.nozzle.y, 0.75, 0.5, (now) => +!now],
+  ['injector', 'Water in', 0.75, 1.08, -1, -0.65, (now) => +!now],
+  ['whistle', 'Whistle', hands.cord[0], hands.cord[1], -1.4, 0.72, () => 1],
+  ['drains', 'Cylinder cocks', rear.cylinder + 0.4, 0.36, 0.95, -0.32, (now) => +!now],
 ];
 
 /** The instruments, the handles on the engine and the board with every control. */
@@ -648,7 +871,12 @@ export function SteamInstrument({
 }) {
   const owner = useRef({}).current,
     slipped = useRef(false),
-    pulling = useRef(false);
+    pulling = useRef(false),
+    /** The hand on a handle: where it took hold and at what value, and whether it has moved. */
+    drag = useRef<{ x: number; y: number; from: number; moved: boolean }>(undefined),
+    [held, setHeld] = useState<string>(),
+    [targets, setTargets] = useState<Readonly<Record<string, number | undefined>>>({}),
+    [best, setBest] = useState(keptBests);
   useEffect(() => () => controller.endPropertyGesture(owner), [controller, owner]);
   const { params } = grid.grid,
     { reading } = state,
@@ -656,7 +884,7 @@ export function SteamInstrument({
     board = !!params.board,
     /** What the diagrams tell takes the room under the track; without them speed, pull and the colours stand in a corner. */
     open = !!params.diagram,
-    slip = Math.abs(reading.slip),
+    slip = Math.abs(reading[`${slipsMore(reading)}_slip`]),
     slips = slip > (slipped.current ? slipping.to : slipping.from) && reading.time > 0;
   slipped.current = slips;
   const { camera, raster, pixelsPerWorld, center } = view,
@@ -671,30 +899,59 @@ export function SteamInstrument({
   const drawing = useMemo(() => {
     const { room, big, dials, close, chart, legend } = layout,
       r = dials / (big ? 7 : 7.2),
-      { pull, limit } = steamForces(reading),
+      { pull, limit, hill, rolling } = steamForces(reading),
       runs = reading.time > 0,
       enlarged = open && steamTells(state, heat) ? close : undefined,
       small = big ? 14 : 12,
-      steam = place(7.25, 2.84),
-      fire = place(3.3, 2.42),
+      steam = place(8.2, 3.98),
+      /** On the coal, whose temperature it is. */
+      fire = place(2.75, 1.68),
       /** Quiet ground for what is read: left and right edge, and the foot where it is not the usual one. */
       top = layout.panel(open),
       panels: readonly (readonly [left: number, right: number, foot?: number])[] = !open
         ? [[room.left - 12, room.left + (2 * dials) / 3 + (big ? 168 : 118)]]
         : heat
           ? [
-              [place(2.75, 0).x - (big ? 66 : 54), room.right + 4],
+              [place(firebox.back, 0).x - (big ? 66 : 54), room.right + 4],
               ...(enlarged ? [[enlarged.left - 12, enlarged.right + 12] as const] : []),
             ]
           : [
-              [room.left - 12, room.left + dials + 10, runs ? undefined : room.top + 2.55 * r],
+              [room.left - 12, room.left + dials + 10],
               ...(drawn ? [[chart.left - (big ? 58 : 40), room.right + 4] as const] : []),
             ],
+      /** The first of the numbers under the colours, all of them inside the panel. */
+      sums = big ? Math.min(chart.top + 186, room.bottom - 132) : chart.bottom - 14,
       dial = (k: number) => ({
         x: room.left + r + (k * dials) / 3 + (k ? 4 * k : 0),
         y: top + r + 6,
         r,
-      });
+      }),
+      aims = (name: string) =>
+        open
+          ? {
+              target: targets[name],
+              onTarget: (value: number | undefined) => setTargets((now) => ({ ...now, [name]: value })),
+            }
+          : {},
+      /**
+       * The line with its hill: a strip of its own beside the small gauges, with the hill filling its height, and a low one
+       * under them beside the diagrams. Its lower words stand clear of the panel's edge and of the note of slow motion.
+       */
+      strip = !open
+        ? {
+            left: panels[0][1] + 28,
+            right: Math.min(panels[0][1] + (big ? 508 : 288), room.right - 12),
+            bottom: room.bottom - 14,
+            head: top + 8,
+            high: room.bottom - top - 64,
+          }
+        : {
+            left: room.left,
+            right: room.left + dials,
+            bottom: room.bottom - 4,
+            head: room.bottom - (big ? 80 : 50),
+            high: big ? 54 : 24,
+          };
     return (
       <svg
         class='steam-drawing'
@@ -713,10 +970,18 @@ export function SteamInstrument({
               d={`${rounded({ left, right, top: top - 14, bottom: foot }, 12)}${enlarged && enlarged.left > left && enlarged.right < right ? rounded(enlarged, 0) : ''}`}
             />
           ))}
+        {!!params.ownInjector && <Glass at={place(-0.35, 3.3)} high={big ? 170 : 90} reading={reading} />}
         {!board && (
           <>
             {runs && !!params.forces && (
-              <Forces place={place} scale={stand.scale} reading={reading} slips={slips} big={big} />
+              <Forces
+                place={place}
+                scale={stand.scale}
+                reading={reading}
+                slips={slips}
+                big={big}
+                lift={open && !big ? 75 / stand.scale : 0}
+              />
             )}
             {!heat && (
               <text class='steam-title' x={steam.x} y={steam.y} text-anchor='middle'>
@@ -735,19 +1000,20 @@ export function SteamInstrument({
                 {open && (
                   <Dial
                     {...dial(2)}
-                    most={16}
-                    step={4}
+                    most={20}
+                    step={5}
                     value={reading.bar}
                     text={number(reading.bar, 1)}
                     unit='bar'
                     name='boiler'
-                    danger={13}
+                    danger={malletBoiler.safety}
                   />
                 )}
                 <Dial
                   {...dial(0)}
-                  most={40}
-                  step={10}
+                  {...aims('speed')}
+                  most={80}
+                  step={20}
                   value={Math.abs(3.6 * reading.speed)}
                   text={number(Math.abs(3.6 * reading.speed), Math.abs(reading.speed) < 2.7 ? 1 : 0)}
                   unit='km/h'
@@ -755,30 +1021,59 @@ export function SteamInstrument({
                 />
                 <Dial
                   {...dial(1)}
-                  most={120}
-                  step={20}
+                  {...aims('pull')}
+                  holds={Math.max(0, hill + rolling)}
+                  most={600}
+                  step={200}
                   value={Math.abs(pull)}
                   text={number(Math.abs(pull))}
                   unit='kN'
                   name='pull at the rail'
                   mark={runs ? limit : undefined}
                 />
-                {open && runs && (
-                  <Profile
-                    left={room.left}
-                    right={room.left + dials}
-                    bottom={room.bottom - 4}
-                    high={big ? 70 : 32}
-                    reading={reading}
+                {open && drawn && (
+                  <>
+                    {steamUnits.map((unit) =>
+                      slips && unit === slipsMore(reading) ? (
+                        <Grip key={unit} rect={layout[unit]} reading={reading} />
+                      ) : (
+                        <Indicator
+                          key={unit}
+                          rect={layout[unit]}
+                          unit={unit}
+                          bare={unit === 'front' && !(slips && slipsMore(reading) === 'rear')}
+                          state={state}
+                        />
+                      ),
+                    )}
+                    <Receiver x={layout.receiver} rect={chart} reading={reading} />
+                    <text
+                      x={slips && slipsMore(reading) === 'rear' ? layout.front.left : layout.rear.left}
+                      y={chart.bottom + 33}
+                    >
+                      over litres swept, one bar scale
+                    </text>
+                  </>
+                )}
+              </>
+            )}
+            {!(open && heat) && (
+              <>
+                {!open && strip.right - strip.left > 120 && (
+                  <path
+                    class='steam-panel'
+                    d={rounded(
+                      {
+                        left: strip.left - 16,
+                        right: strip.right + 12,
+                        top: top - 14,
+                        bottom: room.bottom + 6,
+                      },
+                      12,
+                    )}
                   />
                 )}
-                {open &&
-                  drawn &&
-                  (slips ? (
-                    <Grip rect={chart} reading={reading} />
-                  ) : (
-                    <Indicator rect={chart} state={state} />
-                  ))}
+                {strip.right - strip.left > 120 && <Profile {...strip} reading={reading} />}
               </>
             )}
             {enlarged && (
@@ -795,9 +1090,7 @@ export function SteamInstrument({
               <Legend
                 x={open ? legend : room.left + (2 * dials) / 3 + (big ? 44 : 26)}
                 top={open ? chart.top : top + 18}
-                bottom={
-                  !open ? room.bottom - 6 : heat || !big ? chart.bottom - (heat ? 0 : 40) : chart.top + 150
-                }
+                bottom={!open ? room.bottom - 6 : heat || !big ? chart.bottom - (heat ? 0 : 40) : sums - 36}
                 heat={heat}
               />
             )}
@@ -814,7 +1107,7 @@ export function SteamInstrument({
                       : []),
                   ] as const
                 ).map(([name, value, unit], k) => {
-                  const y = (big ? chart.top + 186 : chart.bottom - 14) + 50 * k;
+                  const y = sums + 50 * k;
                   return (
                     <text key={name} x={legend} y={y}>
                       {name}
@@ -831,7 +1124,7 @@ export function SteamInstrument({
         )}
       </svg>
     );
-  }, [state, grid, shown, slips, drawn, raster, pixelsPerWorld, center.x, center.y, camera]);
+  }, [state, grid, shown, slips, drawn, targets, raster, pixelsPerWorld, center.x, center.y, camera]);
 
   const set = (values: Readonly<Record<string, number>>, key: string) =>
       void controller
@@ -865,7 +1158,7 @@ export function SteamInstrument({
       </div>
     ),
     advice = reading.time > 0 ? steamAdvice(reading) : undefined,
-    says = place(2.3, 3.9),
+    says = place(1.6, 4.9),
     off = (event: PointerEvent) => event.stopPropagation(),
     pull = () => {
       pulling.current = true;
@@ -899,6 +1192,120 @@ export function SteamInstrument({
       onKeyUp: release,
       onBlur: release,
     },
+    task = reading && steamTask(params.task, reading),
+    /** With all controls open the handles have their names beside them, where there is room. */
+    named = handles.map(([key, name, x, y, aside, up]) => ({
+      at: place(x, y, key === 'drains' || key === 'boost' ? rear.z : 0),
+      aside: aside * stand.scale,
+      up: up * stand.scale,
+      wide: 7 * name.length + 16,
+    })),
+    names = board
+      ? placeNames(
+          named,
+          [
+            layout.room,
+            ...(task
+              ? [
+                  {
+                    left: layout.room.left - 12,
+                    right: layout.room.left + 100 + 7 * task.line.length,
+                    top: layout.room.top - 46,
+                    bottom: layout.room.top,
+                  },
+                ]
+              : []),
+          ],
+          { left: layout.room.left - 8, right: layout.room.right },
+        )
+      : [],
+    taskKey = steamTaskKeys[params.task - 1],
+    kept = taskKey === undefined ? undefined : best[taskKey],
+    /** A best counts only where the player drove. */
+    scored = reading.aided ? undefined : task?.score,
+    /** From the station again, the brake off. Steam and lever stay: opening the steam by hand would set it off. */
+    retry = () => {
+      if (params.ownBrake) {
+        // On the slope the brake holds it until one lets go.
+        set({ brake: +!!steamTaskOf(params.task) }, 'retry');
+      }
+      controller.restartTime();
+    },
+    /** What a handle says while one points at it or holds it. */
+    tells = (name: string, key: string, value: number) => {
+      if (key === 'coal') {
+        return `${name}: ${number(reading.bed + reading.fresh)} kg on the fire`;
+      }
+      if (key === 'whistle') {
+        return name;
+      }
+      if (key === 'lever') {
+        const let_in = reading.cut_off,
+          way = value > 0.05 ? 'forward' : value < -0.05 ? 'back' : 'middle';
+        return `${name} ${way}${let_in > 0 ? ` · steam for ${number(100 * let_in)} % of the stroke` : ''}`;
+      }
+      if (key === 'sand') {
+        return `${name} ${(name.endsWith('front') ? value >> 1 : value) & 1 ? 'on' : 'off'}`;
+      }
+      return steamHands.find((hand) => hand.key === key)!.turns
+        ? `${name} ${value ? 'on' : 'off'}`
+        : `${name} ${number(100 * value)} %`;
+    },
+    /** Steam, valve lever and brake are dragged: up or right is more. */
+    drags = (key: 'throttle' | 'lever' | 'brake', own: string, label: string, now: number) => {
+      const from = key === 'lever' ? -1 : 0,
+        to = (value: number) =>
+          set({ [own]: 1, [key]: Math.round(100 * Math.max(from, Math.min(1, value))) / 100 }, key),
+        end = () => {
+          if (drag.current) {
+            controller.endPropertyGesture(owner);
+            setHeld(undefined);
+          }
+        };
+      return {
+        'data-drags': true,
+        onPointerDown: (event: PointerEvent) => {
+          event.stopPropagation();
+          (event.currentTarget as Element).setPointerCapture(event.pointerId);
+          drag.current = { x: event.clientX, y: event.clientY, from: now, moved: false };
+          controller.beginPropertyGesture(`steam-${key}`, label, owner);
+          setHeld(key);
+        },
+        onPointerMove: (event: PointerEvent) => {
+          const hold = drag.current;
+          if (hold && (event.currentTarget as Element).hasPointerCapture(event.pointerId)) {
+            const far = event.clientX - hold.x - (event.clientY - hold.y);
+            hold.moved ||= Math.abs(far) > 4;
+            if (hold.moved) {
+              to(hold.from + (far / 180) * (1 - from));
+            }
+          }
+        },
+        onLostPointerCapture: end,
+        onKeyDown: (event: KeyboardEvent) => {
+          const step = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[event.key];
+          if (step) {
+            event.preventDefault();
+            event.stopPropagation();
+            to(now + 0.05 * step);
+          }
+        },
+      };
+    },
+    slider = (key: string, label: string, from: number, to: number, value: number, own?: string) => (
+      <input
+        type='range'
+        aria-label={label}
+        min={from}
+        max={to}
+        step={0.01}
+        value={value}
+        style={{ '--value': `${(100 * (value - from)) / (to - from)}%` }}
+        onPointerDown={() => controller.beginPropertyGesture(`steam-${key}`, label, owner)}
+        onLostPointerCapture={() => controller.endPropertyGesture(owner)}
+        onInput={(event) => set({ ...(own && { [own]: 1 }), [key]: Number(event.currentTarget.value) }, key)}
+      />
+    ),
     control = (key: (typeof steamHands)[number]['key']) => {
       const { own, label, from, turns } = steamHands.find((hand) => hand.key === key)!,
         value = params[own] ? params[key] : reading[key];
@@ -915,10 +1322,26 @@ export function SteamInstrument({
                     : 'off'
                   : key === 'lever'
                     ? number(value, 2)
-                    : `${number(100 * value)} %`}
+                    : key === 'sand'
+                      ? ['off', 'rear', 'front', 'both'][value]
+                      : `${number(100 * value)} %`}
             </output>
           </p>
-          {key === 'whistle' ? (
+          {key === 'sand' ? (
+            <div class='steam-pair'>
+              {['Rear', 'Front'].map((unit, u) => (
+                <button
+                  key={unit}
+                  type='button'
+                  aria-label={`Sand, ${unit.toLowerCase()} wheels`}
+                  aria-pressed={!!((value >> u) & 1)}
+                  onClick={() => set({ [own]: 1, sand: value ^ (1 << u) }, key)}
+                >
+                  {unit}
+                </button>
+              ))}
+            </div>
+          ) : key === 'whistle' ? (
             <button type='button' aria-pressed={!!value} {...holds}>
               Hold to sound
             </button>
@@ -931,18 +1354,7 @@ export function SteamInstrument({
               {value ? 'Turn off' : 'Turn on'}
             </button>
           ) : (
-            <input
-              type='range'
-              aria-label={label}
-              min={from}
-              max={1}
-              step={0.01}
-              value={value}
-              style={{ '--value': `${(100 * (value - from)) / (1 - from)}%` }}
-              onPointerDown={() => controller.beginPropertyGesture(`steam-${key}`, label, owner)}
-              onLostPointerCapture={() => controller.endPropertyGesture(owner)}
-              onInput={(event) => set({ [own]: 1, [key]: Number(event.currentTarget.value) }, key)}
-            />
+            slider(key, label, from, 1, value, own)
           )}
           {whose(label, own, {
             // The whistle falls silent: nobody holds its cord yet.
@@ -951,6 +1363,16 @@ export function SteamInstrument({
         </div>
       );
     };
+  useEffect(() => {
+    if (taskKey !== undefined && scored !== undefined && !(kept !== undefined && kept <= scored)) {
+      setBest((all) => ({ ...all, [taskKey]: scored }));
+      try {
+        localStorage.setItem(`nablab-mallet-${taskKey}`, String(scored));
+      } catch {
+        // Without storage the best lasts as long as the page.
+      }
+    }
+  }, [taskKey, scored, kept]);
   return (
     <section class='steam-instrument' aria-label='Engine'>
       {drawing}
@@ -958,7 +1380,10 @@ export function SteamInstrument({
         role='status'
         class='steam-says'
         hidden={!advice}
-        style={{ left: `${says.x}px`, top: `${says.y}px` }}
+        style={{
+          left: `${Math.max(says.x, layout.room.left + 3.7 * (advice?.length ?? 0) + 16)}px`,
+          top: `${says.y}px`,
+        }}
       >
         {advice}
       </p>
@@ -976,38 +1401,48 @@ export function SteamInstrument({
               aria-pressed={!!params[key]}
               onClick={() => set({ [key]: +!params[key] }, key)}
             >
-              {key === 'diagram' ? (heat ? 'Gas and cylinder' : 'Diagram and cylinder') : 'Forces'}
+              {key === 'diagram' ? (heat ? 'Gas and cylinder' : 'Pressure diagrams') : 'Forces'}
             </button>
           ))}
         </div>
       )}
-      {handles.map(([key, name, x, y, aside, up, click]) => {
-        const at = place(x, y, key === 'drains' ? cylinderAt : 0),
+      {handles.map(([key, name, , , , , click], k) => {
+        const { at } = named[k],
+          beside = names[k],
           hand = steamHands.find((one) => one.key === key),
           own = hand?.own ?? ownCoal,
-          now = !hand ? 0 : params[own] ? params[hand.key] : reading[hand.key];
+          now = !hand ? 0 : params[own] ? params[hand.key] : reading[hand.key],
+          dragged = key === 'throttle' || key === 'lever' || key === 'brake';
         return (
           <button
-            key={key}
+            key={name}
             type='button'
             class='steam-handle'
-            data-named={board || undefined}
+            data-shown={board || undefined}
+            data-named={!!beside || undefined}
+            data-held={held === key || undefined}
             data-own={!!params[own] || undefined}
-            data-left={aside < 0 || undefined}
+            data-left={(beside && beside.x < 0) || undefined}
             aria-label={`${name} on the engine`}
             style={{
               left: `${at.x}px`,
               top: `${at.y}px`,
-              '--aside': `${aside * stand.scale}px`,
-              '--up': `${-up * stand.scale}px`,
-              '--long': `${Math.hypot(aside, up) * stand.scale}px`,
-              '--turn': `${Math.atan2(-up, aside)}rad`,
+              ...(beside && {
+                '--aside': `${beside.x}px`,
+                '--up': `${beside.y}px`,
+                '--long': `${Math.hypot(beside.x, beside.y)}px`,
+                '--turn': `${Math.atan2(beside.y, beside.x)}rad`,
+              }),
             }}
             onPointerDown={off}
             onPointerUp={off}
             {...(key === 'whistle' && holds)}
+            {...(dragged && drags(key, own, name, now))}
             onClick={() => {
-              if (key === 'whistle') {
+              // A drag ends in a click too.
+              const moved = drag.current?.moved;
+              drag.current = undefined;
+              if (key === 'whistle' || moved) {
                 return;
               }
               set({ [own]: 1, ...(hand && { [hand.key]: click(now) }) }, key);
@@ -1016,10 +1451,40 @@ export function SteamInstrument({
               }
             }}
           >
-            <span>{name}</span>
+            <span>
+              {board ? name : tells(key === 'throttle' ? 'Steam' : name, key, now)}
+              {key === 'lever' && !board && (
+                <i class='steam-gear' aria-hidden='true'>
+                  <b style={{ left: `${50 * (now + 1)}%` }} />
+                  <small>back</small>
+                  <small>middle</small>
+                  <small>forward</small>
+                </i>
+              )}
+            </span>
           </button>
         );
       })}
+      {task && (
+        <div
+          class='steam-task'
+          style={{
+            left: `${layout.room.left - 12}px`,
+            top: `${(board ? layout.room.top : layout.panel(open) - 48) - 44}px`,
+          }}
+          onPointerDown={off}
+          onPointerUp={off}
+        >
+          <p role='status' data-steam='task'>
+            {task.line}
+            {kept !== undefined && ` Best ${number(kept, 1)} ${steamTaskUnits[params.task - 1]}.`}
+            {task.score !== undefined && reading.aided > 0 && ' The crew drove: no best.'}
+          </p>
+          <button type='button' onClick={retry}>
+            Again
+          </button>
+        </div>
+      )}
       {board && (
         <div
           class='steam-board'
@@ -1035,19 +1500,33 @@ export function SteamInstrument({
           onPointerUp={off}
         >
           <h3>Driver</h3>
-          {(['throttle', 'lever', 'brake', 'sand', 'whistle'] as const).map(control)}
+          {(['throttle', 'lever', 'brake', 'boost', 'sand', 'whistle'] as const).map(control)}
+          <div class='steam-control'>
+            <p>
+              <strong>Front lever</strong>
+              <output data-steam='front'>{number(params.front, 2)}</output>
+            </p>
+            {slider('front', 'Front lever apart', -0.6, 0.6, params.front)}
+            <small>Experiment: apart from the rear’s.</small>
+          </div>
           <h3>Fireman</h3>
           <div class='steam-control'>
             <p>
               <strong>Coal</strong>
-              <output data-steam='bed'>{number(reading.bed + reading.fresh)} kg on the fire</output>
+              <output data-steam='bed'>{number(reading.bed + reading.fresh)} kg</output>
             </p>
-            <button type='button' onClick={coal}>
-              Throw a shovel on
-            </button>
-            {whose('Coal', ownCoal, {})}
+            {slider('stoker', 'Coal feed', 0, 1, params[ownCoal] ? params.stoker : reading.stoker, ownCoal)}
+            {whose('Coal', ownCoal, { stoker: reading.stoker })}
           </div>
           {(['damper', 'blower', 'injector', 'drains'] as const).map(control)}
+          <div class='steam-control'>
+            <p>
+              <strong>Shovel</strong>
+            </p>
+            <button type='button' onClick={coal}>
+              Throw {coalThrow} kg on
+            </button>
+          </div>
         </div>
       )}
     </section>

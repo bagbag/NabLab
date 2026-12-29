@@ -4,6 +4,7 @@ import type { BridgeMoment } from './bridge-sound';
 import type { Crack } from './fire-sound';
 import type { GlassSound } from './glass-sound';
 import type { Knock } from './knock-sound';
+import type { Chuff } from './loco-sound';
 import type { MicrophonePlace, Room } from './microphone';
 import type { Rubble } from './rubble-sound';
 import type { Steady, SteadyRecipe } from './steady-sound';
@@ -35,6 +36,7 @@ export type SoundRecipe =
   | Readonly<{ kind: 'glass'; of: GlassSound }>
   | Readonly<{ kind: 'water'; of: WaterMoment }>
   | Readonly<{ kind: 'wine'; of: WineSound }>
+  | Readonly<{ kind: 'chuff'; of: Chuff }>
   | SteadyRecipe
   | Readonly<{ kind: 'knock'; of: Knock }>
   | Readonly<{ kind: 'crack'; of: Crack }>
@@ -50,6 +52,8 @@ export type SceneSounding<Of extends SoundRecipe = SoundRecipe> = Readonly<{
   at: number;
   of: Of;
   same?: object;
+  /** How loud it is played, 1 as it is made. It does not change while it runs. */
+  gain?: number;
 }>;
 
 /** What a shown scene sounds like: any number of sounds, each on its own time, that add up. */

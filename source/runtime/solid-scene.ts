@@ -136,7 +136,7 @@ export async function createSolidScene(
         },
         primitive: { topology },
       }),
-    [shadow, shades, softened, finished] = await Promise.all([
+    [shadow, halved, shades, softened, finished] = await Promise.all([
       gpu.createRenderPipelineAsync({
         layout: layout(own, eyes),
         vertex: { module, entryPoint: 'shadow_vertex', buffers: [corners] },
@@ -148,6 +148,12 @@ export async function createSolidScene(
           depthBias: -2,
           depthBiasSlopeScale: -2,
         },
+      }),
+      gpu.createRenderPipelineAsync({
+        layout: finishing,
+        vertex: { module, entryPoint: 'finish_vertex' },
+        fragment: { module, entryPoint: 'halve_fragment', targets: [] },
+        depthStencil: { format: depths, depthWriteEnabled: true, depthCompare: 'always' },
       }),
       finish('finish', 'corners', 'triangle-list', 'rg16float'),
       finish('finish', 'soften', 'triangle-list', 'rg16float'),
@@ -182,6 +188,8 @@ export async function createSolidScene(
   );
   return {
     module,
+    /** For `noise3` in a scene's own kernels. */
+    chances,
     pipeline,
     finish,
     /** On the chip; `draw` asks for as many copies as wanted, without what is small where that does not show. */
@@ -224,12 +232,20 @@ export async function createSolidScene(
         targets = [
           texture([width, height], paint),
           texture([width, height], depths),
-          ...[0, 1].map(() => texture([Math.ceil(width / 2), Math.ceil(height / 2)], 'rg16float')),
+          ...([depths, 'rg16float', 'rg16float'] as const).map((format) =>
+            texture([Math.ceil(width / 2), Math.ceil(height / 2)], format),
+          ),
         ];
-        groups = [blank, targets[2], targets[3]].map((corner) =>
+        const [picture, depth, half, corner, soft] = targets;
+        groups = [
+          [depth, blank],
+          [half, blank],
+          [half, corner],
+          [depth, soft],
+        ].map((read) =>
           gpu.createBindGroup({
             layout: done,
-            entries: [targets[0], targets[1], corner].map((one, k) => ({
+            entries: [picture, ...read].map((one, k) => ({
               binding: k + 2,
               resource: one.createView(),
             })),
@@ -247,7 +263,7 @@ export async function createSolidScene(
         ) {
           resize(words[14], words[15]);
           gpu.queue.writeBuffer(eye, 0, words);
-          const [picture, depth, corner, soft] = targets,
+          const [picture, depth, half, corner, soft] = targets,
             begin = (color: GPURenderPassColorAttachment[], deep?: GPUTexture) => {
               const pass = encoder.beginRenderPass({
                 colorAttachments: color,
@@ -275,8 +291,10 @@ export async function createSolidScene(
           pass.setBindGroup(3, shadeGroup);
           drawing(pass);
           pass.end();
-          [shades, softened].forEach((what, k) => {
-            const last = begin([{ view: [corner, soft][k].createView(), loadOp: 'clear', storeOp: 'store' }]);
+          [halved, shades, softened].forEach((what, k) => {
+            const last = k
+              ? begin([{ view: [corner, soft][k - 1].createView(), loadOp: 'clear', storeOp: 'store' }])
+              : begin([], half);
             last.setBindGroup(2, surfaces.group);
             last.setBindGroup(3, groups[k]);
             last.setPipeline(what);
@@ -289,7 +307,7 @@ export async function createSolidScene(
           pass.setBindGroup(0, group);
           pass.setBindGroup(1, eyeGroup);
           pass.setBindGroup(2, surfaces.group);
-          pass.setBindGroup(3, groups[2]);
+          pass.setBindGroup(3, groups[3]);
         },
         /** The finished picture; all stays bound for what the scene draws over it. */
         show(pass: GPURenderPassEncoder, group: GPUBindGroup) {

@@ -378,6 +378,14 @@ function MainExplorer({
       ),
     [controller],
   );
+  // Once the train has set off, "Set off" does nothing until the scene starts again.
+  const setOff = useMemo(
+    () =>
+      computed(() =>
+        [...controller.presentedScenes.value.values()].some(({ submitted: { steam } }) => steam?.goes),
+      ),
+    [controller],
+  );
   const movingSources = useMemo(() => hasMovingSource(document.root, document.root.id), [document.root]);
   const branch = document.root;
   const nodes = branch?.kind === 'group' ? branch.children.flatMap(descendants) : branch ? [branch] : [];
@@ -1305,6 +1313,7 @@ function MainExplorer({
       onIntent={handleIntent}
       cloud={!!cloud}
       later={dropWaits.value ? ['hammer', 'snip'] : undefined}
+      spent={setOff.value ? ['go'] : undefined}
       onTryDrop={
         toolReason('touch') === null ? () => handleIntent({ kind: 'tool', tool: 'touch' }) : undefined
       }

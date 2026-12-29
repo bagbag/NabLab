@@ -41,7 +41,7 @@ function heardAt({ path }: SpaceBolt, strokes: Strike['strokes'], { x, y }: View
 /** Listens to the bolts of the Lightning strike scene at its microphone: each thunders once, from the way it took. */
 export function createStrikeEar() {
   let of: GridAdapter | undefined,
-    sounds: readonly Required<SceneSounding<ThunderRecipe>>[] = [],
+    sounds: readonly (SceneSounding<ThunderRecipe> & Readonly<{ same: object }>)[] = [],
     microphone: ViewPoint = stormMicrophone,
     last = 0;
   /** `place` is where in the world the microphone hangs. */

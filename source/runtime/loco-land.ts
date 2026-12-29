@@ -1,4 +1,6 @@
 import { grow, growthKinds, pieceWords } from '../model/loco-growth';
+import { cuttingChunks, layPlaces, locoSpans, placeNear } from '../model/loco-places';
+import type { createSolidScene } from './solid-scene';
 import type { WebGpuContext } from './webgpu-context';
 
 const side = 1024,
@@ -154,5 +156,53 @@ export async function paintLocoLand(shared: WebGpuContext, module: GPUShaderModu
   return {
     entries: [...views, sky.createView(), along, framed].map((resource, k) => ({ binding: 6 + k, resource })),
     dispose: () => [grown, grownShape, slopes, sky].forEach((one) => one.destroy()),
+  };
+}
+
+/** As `WOODS` and `BUSHES` in fields/loco-land.wgsl. */
+const woods = 56,
+  bushes = 16,
+  /** Copies of a stretch of fence, as `built_part` lays them. */
+  stretches = 6;
+/** The places along the line: their bodies, drawn only near the train, and what grows beside it. */
+export async function createLocoPlaces(
+  scene: Awaited<ReturnType<typeof createSolidScene>>,
+  laid: ReturnType<typeof layPlaces>,
+) {
+  const [built, beside] = await Promise.all([
+      scene.pipeline('place', 'place', { bodies: true }),
+      scene.pipeline('beside', 'tree'),
+    ]),
+    spans = [
+      [locoSpans.station, scene.bodies(laid.station), 30],
+      [locoSpans.bridge, scene.bodies(laid.bridge), 30],
+      ...cuttingChunks.map((span, k) => [span, scene.bodies(laid.cutting[k]), 18] as const),
+    ] as const,
+    fence = scene.bodies(laid.fence),
+    near = (place: number) => spans.filter(([span, , about]) => placeNear(span, place, about));
+  return {
+    draw(pass: GPURenderPassEncoder, place: number) {
+      pass.setPipeline(built);
+      near(place).forEach(([, bodies]) => bodies.draw(pass));
+      fence.draw(pass, stretches);
+      pass.setPipeline(beside);
+      // The woods far down come into view before the girders do.
+      if (placeNear(locoSpans.bridge, place, 50)) {
+        pass.draw(6, woods);
+      }
+      pass.draw(6, bushes, 0, woods);
+      if (placeNear(locoSpans.cutting, place)) {
+        pass.draw(6, laid.ferns.length, 0, woods + bushes);
+      }
+    },
+    /** Into the shadows, with the pipeline that is set for them. */
+    cast(pass: GPURenderPassEncoder, place: number) {
+      near(place).forEach(([, bodies]) => bodies.draw(pass, 1, false));
+      fence.draw(pass, stretches, false);
+    },
+    dispose() {
+      spans.forEach(([, bodies]) => bodies.dispose());
+      fence.dispose();
+    },
   };
 }

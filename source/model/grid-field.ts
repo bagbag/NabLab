@@ -1658,7 +1658,7 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
   },
   steam: {
     label: 'Steam locomotive',
-    // The step is fixed (model/locomotive.ts): the time step does not apply.
+    // The step is fixed (model/mallet.ts): the time step does not apply.
     timeStep: { key: 'timeStep', label: 'Time step', min: 1, max: 1, initial: 1 },
     params: [
       // Which of the card's three ways was picked last. What counts is whose each control is (`own…`): the player's or the crew's.
@@ -1676,19 +1676,30 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       // Whether the diagrams and the enlarged cylinder are shown, and the forces on the engine.
       { key: 'diagram', label: 'Diagram', min: 0, max: 1, initial: 0, integer: true, step: 1 },
       { key: 'forces', label: 'Forces', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      // 0, or which of the four tasks is under way (model/steam-scene.ts).
+      { key: 'task', label: 'Task', min: 0, max: 4, initial: 0, integer: true, step: 1 },
+      // What follows the tender: 63.5 t each.
+      { key: 'wagons', label: 'Coal wagons', min: 0, max: 10, initial: 4, integer: true, step: 1 },
       { key: 'throttle', label: 'Steam', min: 0, max: 1, initial: 0 },
       // How far the valve travels, and so for how long steam comes in; below 0 the wheels turn the other way.
       { key: 'lever', label: 'Valve lever', min: -1, max: 1, initial: 1 },
       { key: 'brake', label: 'Brake', min: 0, max: 1, initial: 0 },
-      { key: 'sand', label: 'Sand', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      // What the front unit's valves have beside the lever: an experiment, the real engine had one lever for both.
+      { key: 'front', label: 'Front lever, beside the other', min: -0.6, max: 0.6, initial: 0 },
+      // All four cylinders take fresh steam.
+      { key: 'boost', label: 'Boost', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      // 1 under the rear wheels, 2 under the front ones, 3 under both.
+      { key: 'sand', label: 'Sand', min: 0, max: 3, initial: 0, integer: true, step: 1 },
       { key: 'drains', label: 'Cylinder cocks', min: 0, max: 1, initial: 0, integer: true, step: 1 },
       { key: 'damper', label: 'Air to the fire', min: 0, max: 1, initial: 1 },
       { key: 'blower', label: 'Blower', min: 0, max: 1, initial: 0, integer: true, step: 1 },
       { key: 'injector', label: 'Water in', min: 0, max: 1, initial: 0, integer: true, step: 1 },
       { key: 'whistle', label: 'Whistle', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      { key: 'stoker', label: 'Coal feed', min: 0, max: 1, initial: 0.4 },
       { key: 'ownThrottle', label: 'Steam by hand', min: 0, max: 1, initial: 0, integer: true, step: 1 },
       { key: 'ownLever', label: 'Valve lever by hand', min: 0, max: 1, initial: 0, integer: true, step: 1 },
       { key: 'ownBrake', label: 'Brake by hand', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      { key: 'ownBoost', label: 'Boost by hand', min: 0, max: 1, initial: 0, integer: true, step: 1 },
       { key: 'ownSand', label: 'Sand by hand', min: 0, max: 1, initial: 0, integer: true, step: 1 },
       {
         key: 'ownDrains',

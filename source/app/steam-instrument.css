@@ -78,6 +78,24 @@
   fill: #f2f7f8;
 }
 
+.main-explorer .steam-dial path.steam-holds {
+  stroke: #ffb340;
+  stroke-width: 4;
+  pointer-events: stroke;
+}
+
+.main-explorer .steam-dial path.steam-target {
+  fill: #8fd6c0;
+  stroke: none;
+}
+
+.main-explorer .steam-dial path.steam-aim {
+  stroke: transparent;
+  stroke-width: 26;
+  cursor: crosshair;
+  pointer-events: stroke;
+}
+
 /* Curves */
 .main-explorer .steam-chart > g > line,
 .main-explorer .steam-chart > line {
@@ -88,9 +106,14 @@
   stroke: rgb(255 255 255 / 34%);
 }
 
-.main-explorer .steam-chart > line.steam-boiler {
+.main-explorer .steam-chart line.steam-boiler {
   stroke: #cdb75f;
   stroke-dasharray: 6 5;
+}
+
+.main-explorer .steam-chart line.steam-receiver {
+  stroke: rgb(230 238 240 / 55%);
+  stroke-dasharray: 2 4;
 }
 
 .main-explorer .steam-chart text.steam-boiler {
@@ -177,6 +200,10 @@
 .main-explorer .steam-hill .steam-land {
   fill: rgb(255 255 255 / 6%);
   stroke: none;
+}
+
+.main-explorer .steam-hill path.steam-station {
+  stroke: #e6eef0;
 }
 
 /* Forces */
@@ -329,8 +356,8 @@
   transform: translateX(-50%);
 }
 
-.main-explorer .steam-handle:is(:hover, :focus-visible, [data-named])::before,
-.main-explorer .steam-handle:is(:hover, :focus-visible, [data-named]) span {
+.main-explorer .steam-handle:is(:hover, :focus-visible, [data-shown], [data-held])::before,
+.main-explorer .steam-handle:is(:hover, :focus-visible, [data-named], [data-held]) span {
   opacity: 1;
 }
 
@@ -359,12 +386,103 @@
   transform: translate(-100%, -50%);
 }
 
+/* What is dragged */
+.main-explorer .steam-handle[data-drags] {
+  cursor: grab;
+  touch-action: none;
+}
+
+.main-explorer .steam-handle[data-held] {
+  z-index: 1;
+  cursor: grabbing;
+}
+
+.main-explorer .steam-handle span {
+  pointer-events: none;
+}
+
+.main-explorer .steam-gear {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  gap: 1.2rem;
+  margin-top: 0.3rem;
+  padding-top: 0.5rem;
+  border-top: 2px solid rgb(230 238 240 / 45%);
+  font-style: normal;
+}
+
+.main-explorer .steam-gear b {
+  position: absolute;
+  top: -0.4rem;
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 50%;
+  background: #ffc27d;
+  transform: translateX(-50%);
+}
+
+.main-explorer .steam-gear small {
+  color: #a9bac2;
+}
+
+/* The task under way */
+.main-explorer .steam-task {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.25rem 0.35rem 0.25rem 0.9rem;
+  border-radius: 1rem;
+  background: rgb(12 19 22 / 82%);
+  font-size: 0.92rem;
+  white-space: nowrap;
+  pointer-events: auto;
+}
+
+.main-explorer .steam-task p {
+  margin: 0;
+}
+
+.main-explorer .steam-task button {
+  padding: 0.15rem 0.8rem;
+  border: 1px solid rgb(214 229 238 / 30%);
+  border-radius: 1rem;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+/* The boiler's glass */
+.main-explorer .steam-tube {
+  fill: rgb(214 229 238 / 8%);
+  stroke: rgb(230 238 240 / 60%);
+}
+
+.main-explorer .steam-water {
+  fill: #4fa8d8;
+}
+
+.main-explorer .steam-scale {
+  stroke: rgb(230 238 240 / 60%);
+}
+
+.main-explorer .steam-dry {
+  stroke: #ff6a55;
+  stroke-width: 2.4;
+}
+
+.main-explorer .steam-glass[data-low] .steam-water {
+  fill: #ff6a55;
+}
+
 /* Every control */
 .main-explorer .steam-board {
   position: absolute;
   display: grid;
-  grid-template-columns: 4.6rem repeat(5, minmax(0, 1fr));
-  gap: 1.1rem 1.1rem;
+  grid-template-columns: 4.2rem repeat(7, minmax(0, 1fr));
+  gap: 0.6rem 1.1rem;
   box-sizing: border-box;
   overflow: auto;
   padding: 0.6rem 1rem;
@@ -384,6 +502,7 @@
 
 .main-explorer .steam-control {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.45rem;
   align-content: start;
 }
@@ -396,7 +515,26 @@
   white-space: nowrap;
 }
 
-.main-explorer .steam-control > button {
+.main-explorer .steam-control > small {
+  line-height: 1.25;
+  color: rgb(214 229 238 / 62%);
+}
+
+.main-explorer .steam-pair {
+  display: flex;
+  gap: 0.3rem;
+}
+
+.main-explorer .steam-pair > button {
+  flex: 1;
+}
+
+.main-explorer .steam-pair > button[aria-pressed='true'] {
+  border-color: rgb(214 229 238 / 60%);
+  background: rgb(214 229 238 / 28%);
+}
+
+.main-explorer :is(.steam-control, .steam-pair) > button {
   height: 1.7rem;
   padding: 0 0.6em;
   border: 1px solid rgb(214 229 238 / 22%);
