@@ -1,7 +1,7 @@
 import { normal, type IonSink, type Random } from './cloud-chamber-particles';
 
-/** The vapour of a diffusion cloud chamber and the droplets that grow in it: what the graphics chip
- * (runtime/cloud-chamber-grid.ts) and the reference of the tests share. Isopropyl alcohol from the warm lid sinks towards
+/** The vapour of a diffusion cloud chamber and the droplets that grow in it, which the graphics chip works out
+ * (runtime/cloud-chamber-grid.ts). Isopropyl alcohol from the warm lid sinks towards
  * the cold floor and is too much for the air on its way; it condenses on ions. Lengths in cm, masses in g, seconds, °C;
  * z is up from the floor. */
 

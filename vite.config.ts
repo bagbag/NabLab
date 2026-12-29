@@ -121,6 +121,16 @@ export default defineConfig({
           include: ['test/*.test.mjs', 'test/*.test.ts'],
         },
       },
+      // Code that runs on the graphics chip, without a browser.
+      {
+        test: {
+          name: 'chip',
+          environment: 'node',
+          testTimeout: 60_000,
+          include: ['test/chip/*.test.ts'],
+          setupFiles: ['test/chip/chip.setup.mjs'],
+        },
+      },
       // GUI integration uses the delivered HTML and assets without dev transforms.
       {
         publicDir: '../dist',

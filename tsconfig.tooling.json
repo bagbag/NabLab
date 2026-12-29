@@ -16,6 +16,7 @@
     "playwright.config.ts",
     "source/test/*.test.ts",
     "source/test/browser/**/*.ts",
+    "source/test/chip/*.ts",
     "source/vite-env.d.ts"
   ]
 }

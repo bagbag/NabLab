@@ -1,6 +1,7 @@
-// A cylinder of attracting atoms with a piston (runtime/grid-solvers/piston.ts), the chip's twin of model/piston.ts. Composed
-// after grid-crystal.wgsl, whose random numbers, limits and units it shares: positions in cells, all else in atom sizes σ,
-// bond energies ε and τ. Of `crystal`, a is the atom size in cells, the step, the glass's rate and temperature; b.x the
+// A cylinder of attracting atoms with a piston moved by hand (runtime/grid-solvers/piston.ts). Between the atoms acts the
+// Lennard-Jones force, cut off at 2.5σ and shifted so that it ends at zero there; the walls are mirrors. Boiling, drops,
+// their warmth and the pressure follow. Composed after grid-crystal.wgsl, whose random numbers, limits and units it shares:
+// positions in cells, all else in atom sizes σ, bond energies ε and τ. Of `crystal`, a is the atom size in cells, the step, the glass's rate and temperature; b.x the
 // height the atoms' centres have, b.y their weight; the words after `fill` are the piston's.
 // An atom's second vec4 is its force, the heat it has taken from the glass since the start, and its liquid share and kinetic
 // energy, smoothed for the picture (piston_pack).

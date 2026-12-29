@@ -1,6 +1,6 @@
 // Vapour, warmth and the air's rise in a cloud chamber, and the ions and droplets in it (runtime/cloud-chamber-grid.ts,
 // which writes the constants above). Lengths in cm, masses in g, seconds, °C over the level's own at rest; z is up from
-// the floor. test/cloud-chamber-reference.ts does the same step for step.
+// the floor.
 struct Step { index: u32, dt: f32, time: f32, pad: f32, }
 struct Level { full: f32, slope: f32, on_ions: f32, in_air: f32, rest: f32, kelvin: f32, pad: vec2f, }
 struct Drop { place: vec3f, radius: f32, weight: f32, reach: f32, cell: u32, rain: f32, } // radius: 0 a bare ion, below 0 a free slot; rain: 1 for one that no particle left

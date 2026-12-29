@@ -13,9 +13,9 @@ Work reaches `main` in packages of 3 to 5 finished changes. One session combines
 
 1. Freeze the package once 3 to 5 changes are ready. What comes later goes into the next one; a finished
    change never waits for an unfinished one.
-2. Check it against the version before it (below). Run the full unit suite and only those browser and e2e
-   files that the changes can affect. A change to code that all scenes share (session, renderer, shell, card)
-   also gets three to five scenes that use it.
+2. Check it against the version before it (below). Run the full unit and chip suites and only those browser
+   and e2e files that the changes can affect. A change to code that all scenes share (session, renderer,
+   shell, card) also gets three to five scenes that use it.
 3. Fix what fails, rerun only that, and land.
 
 The full browser and e2e suites run once a day at most, while the user is away, and never hold up a landing.
@@ -57,8 +57,13 @@ solvers in `source/runtime/grid-solvers`.
 
 - Run only the one to five test files your change can affect, never a full suite.
 - Check models, layouts and numbers in unit tests or a script, without a browser.
-- Keep a unit test file under about 10 seconds, since everyone runs it: share worked-out states between tests
-  and simulate no longer than the rule needs.
+- A new test goes to the first that can hold it: `source/test/` (plain calculation), `source/test/chip/`
+  (anything on the graphics chip, run with `pnpm test:chip <files>`), `source/test/browser/` (page, controls,
+  canvas picture, sound).
+- Test physics on the code the app runs, never on a copy in TypeScript. Compare with a formula, a measurement
+  or another method.
+- Keep a unit or chip test file under about 10 seconds, since everyone runs it: share worked-out states
+  between tests and simulate no longer than the rule needs.
 - When a test fails that your change cannot affect, run it once without your change or alone. If it fails
   there too, or passes alone, name it in your report and go on.
 - Measure no speed. Remove plainly unnecessary work when you see it in the code.
@@ -93,8 +98,9 @@ Nothing lands on `main` before these hold:
   Look at each one large; an overview of small pictures hides faults, and a passing test does not show that it
   looks good.
 - **Physics:** a changed solver or grid size keeps its known results.
-- **Tests:** type check, lint, unit and the chosen browser and e2e files show no failure that the version
-  before did not have. Compare with the latest results from `main` instead of running the old version again.
+- **Tests:** type check, lint, unit, chip and the chosen browser and e2e files show no failure that the
+  version before did not have. Compare with the latest results from `main` instead of running the old version
+  again.
 
 ## Speed
 

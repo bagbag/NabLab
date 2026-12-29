@@ -2,7 +2,6 @@ import type { CompositionFrame } from '../../composition';
 import crystalWgsl from '../../fields/grid-crystal.wgsl?raw';
 import pistonWgsl from '../../fields/grid-piston.wgsl?raw';
 import { gridCellAxes, type GridDefinition } from '../../model/grid-field';
-import { pistonStep, pistonWeight } from '../../model/piston';
 import {
   argon,
   glassTemperature,
@@ -11,6 +10,8 @@ import {
   pistonAsked,
   pistonRoom,
   pistonShell,
+  pistonStep,
+  pistonWeight,
 } from '../../model/piston-scene';
 import type { ViewPoint } from '../../model/view-transform';
 import type { FieldPiston } from '../field-piston';

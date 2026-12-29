@@ -25,6 +25,7 @@ Use Node.js 26 and pnpm (the exact manager version is pinned in `package.json`):
 pnpm install --frozen-lockfile
 pnpm build
 pnpm test
+pnpm test:chip
 pnpm exec playwright install chromium firefox
 pnpm test:browser
 pnpm test:e2e
@@ -39,7 +40,12 @@ pnpm preview
 ```
 
 `pnpm check` runs type checks, unit tests, the format check and lint, and exits non-zero on the first failure.
-Run it before a commit; browser tests stay separate because they need the GPU.
+Run it before a commit; chip and browser tests stay separate because they need the GPU.
+
+`pnpm test:chip [vitest args]` runs `source/test/chip/`: solvers, shaders and drawing into textures on the
+real graphics chip, without a browser and outside its queue. Node gets the chip from Dawn, Chrome's WebGPU
+engine, which vgpu brings along ([chip.setup.mjs](source/test/chip/chip.setup.mjs)). Before each file it waits
+while an `--alone` run measures time. Without a chip these tests fail; they never skip.
 
 `pnpm test:browser [--out <base>] [vitest args]` and `pnpm test:e2e [--out <base>] [playwright args]` build
 and run the browser or Playwright tests through `tooling/browser-run.sh`. Up to two runs go at once across all

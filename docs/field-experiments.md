@@ -240,10 +240,10 @@ Wi-Fi, wave patterns, water, and quantum and gravity.
     0.02: 1.41 world units a second). A ribbon turns straight back when its impact parameter is under
     r_min/2 = 0.01, a share of about 0.02/0.6 of the line; the rest bend slightly past. The scene opens with
     about 400 ribbons so single paths read (fx-ybl99, user, r44; the Layers Ribbon count changes it). Test:
-    `source/test/browser/field-particles-drift.test.ts`, over 5 s with 3000 ribbons, measured 2.6% of born
-    runs turned back and 88% past x = 0.6; the turned ones keep their birth energy (kinetic plus G/r) within
-    0.53%, so the fall substeps add none at the core. Try this: narrow the beam, raise the nucleus strength,
-    or drag the nucleus.
+    `source/test/chip/field-particles-drift.test.ts`, over 5 s with 3000 ribbons, measured 2.6% of born runs
+    turned back and 88% past x = 0.6; the turned ones keep their birth energy (kinetic plus G/r) within 0.53%,
+    so the fall substeps add none at the core. Try this: narrow the beam, raise the nucleus strength, or drag
+    the nucleus.
   - Caustics scenes (fx-rh944, ruling fx-xiw14; `caustics-pool`, `caustics-lens`, `createCausticsScene`; layer
     in [architecture.md](architecture.md#caustics)): Sunny pool is a wave grid with four steady drips at rates
     1, 1.13, 0.91 and 1.27 (wavelength 0.12, amplitude 0.004) so the surface keeps moving and the net dances
@@ -580,7 +580,7 @@ value. There is no registry, plugin or general framework.
     keeps the last pokes until an advance has taken slices with them, so a stir sent while no slice is due
     acts in the next ones; Restart drops it. A poke's amplitude is a drop of dye. A Hand drag in the shown air
     sends them (`stir` in `app/main-controller.ts`).
-  - Measured (`source/test/browser/grid-fluid.test.ts`): 4 sweeps leave 5% of a field's divergence after two
+  - Measured (`source/test/chip/grid-fluid.test.ts`): 4 sweeps leave 5% of a field's divergence after two
     slices, 30 leave 2%; the test checks that a 12-cell cylinder at inflow 2 sheds (the author's probe counted
     29 sign changes of v in 7 s, 2.1 Hz, as Strouhal 0.2 predicts); a uniform dye with Buoyancy 4 leaves a
     bulk drift of 0.16 world units a second against the 2.4 a plume reaches (the collocated stencil's null
@@ -615,8 +615,8 @@ value. There is no registry, plugin or general framework.
   - Open edges: a complex absorbing potential, each update (a two-slice jump) damped by e^(−Γ·dt), Γ = 12.5
     v/band · depth² at the packet's wavenumber (floored at 1/σ so a packet at rest has a band), the band 1.5
     de Broglie wavelengths by default (Band width param). 1.4e-4 of the norm is left after a packet leaves.
-  - Measured (`source/test/browser/grid-quantum.test.ts`): a 9-cell barrier at 1.3 times the packet's energy
-    (k 100, σ 0.08, 256 cells) transmits 6.84%, identical to an f64 twin of the scheme (6.86% before the
+  - Measured (`source/test/chip/grid-quantum.test.ts`): a 9-cell barrier at 1.3 times the packet's energy (k
+    100, σ 0.08, 256 cells) transmits 6.84%, identical to an f64 twin of the scheme (6.86% before the
     leapfrog); the exact rectangular-barrier transmission averaged over the packet's momenta is 7.77% (the
     lattice barrier is not exactly 9 cells wide). `tunnel.mjs` says 6.6% with the 2nd-order stencil at k 0.8
     per cell, a different ratio of barrier to energy, so it is a different experiment, not a figure to match.
@@ -641,10 +641,9 @@ value. There is no registry, plugin or general framework.
     view on the card; the wave spreads across the section but the average gathers in a vertical stripe with
     bounce fringes. Measured (Chromium and Firefox alike, 256 cells, time step 0.9): after 30 s the average
     along the orbit (x = 0.5) is 2.9 times the stadium's mean (0.101 against 0.0345); the EMA of a constant
-    density reaches 1 − 1/e after τ and 1 at 20 τ. Tests: the scene in
-    `source/test/browser/grid-scenes.test.ts`, the EMA in `source/test/browser/grid-quantum.test.ts`. A
-    bow-tie orbit (unstable) is not launched. Saved quantum grids from before the param fail the exact-key
-    check.
+    density reaches 1 − 1/e after τ and 1 at 20 τ. Tests: the scene in `source/test/chip/grid-scenes.test.ts`,
+    the EMA in `source/test/chip/grid-quantum.test.ts`. A bow-tie orbit (unstable) is not launched. Saved
+    quantum grids from before the param fail the exact-key check.
   - <a id="quantum-screen"></a>**Detector screen (fx-htpl1, ruling fx-4pb8p; built).** Every quantum grid has
     a screen at the param `screenX` (a fraction of the extent) and publishes the scalar `hits`. The
     accumulator (`planes: 3`: average density; hits; arrival) gets, in `quantum_step`, ∫ Re(ψ_n\*ψ_n+1) dt at
@@ -668,7 +667,7 @@ value. There is no registry, plugin or general framework.
     edit of the grid or its wall the next wave comes first. The dots of the hits plane follow in batches while
     no packet is near the screen. Measured (Chromium and Firefox alike): 10 launches make 10 dots; 300 dots
     (2144 scene seconds at 128 cells, about 7 s a packet) correlate 0.878 with one packet's arrival density
-    over 16 row bins (0.879 at time step 0.5); tests in `source/test/browser/grid-quantum.test.ts` and
+    over 16 row bins (0.879 at time step 0.5); tests in `source/test/chip/grid-quantum.test.ts` and
     `source/test/quantum-detector.test.ts`, at the scene's default time step 0.9. Launches used to grow an
     unstable mode at 0.9 (fx-p159h: norm 7.7e2 after 50, 1.5e6 after 75, 9e10 after 100 launches 3 s apart,
     against 7.43e2 flat at 0.5): the start passes rebuilt the whole previous level by the second-order Taylor
@@ -713,12 +712,12 @@ value. There is no registry, plugin or general framework.
       the slit scene: ψ above the cut leads ψ below by phase (cos, sin) = (1.00, 0.01) at flux 0 and (-0.02,
       1.00) at flux 0.25, so +π/2 as the convention says (at flux 0.5 the midline is a node). Where |ψ| is
       small the seam hardly shows.
-    - Measured (GPU, Chromium and Firefox alike; `source/test/browser/grid-quantum.test.ts`): fringe shifts at
+    - Measured (GPU, Chromium and Firefox alike; `source/test/chip/grid-quantum.test.ts`): fringe shifts at
       256 cells, time step 0.9, 6000 slices: flux 0.25 -0.2513, -0.25 +0.2513, 0.5 0.5000, 1 0.0000 (rms
       difference of the pattern 2.4e-7); the CPU twin below gave -0.2510 and 0.5000. The leapfrog's conserved
       sum drifts 4e-7 at most over 1e5 slices at flux 0.25 (64 cells, reflecting edges, a solenoid disc and a
       potential slab; and with a wall across the cut). One slice and the previous level match an independent
-      f64 CPU H with the phases to 2e-5. Scene checks in `source/test/browser/grid-scenes.test.ts`, parameter
+      f64 CPU H with the phases to 2e-5. Scene checks in `source/test/chip/grid-scenes.test.ts`, parameter
       packing in `source/test/grid-quantum.test.ts`. An initial packet lying on the cut starts with a phase
       jump across it, the physical gauge image of the field, which is high-energy content: its odd-even ripple
       at the start is 2.5e-2 against 2e-4 without flux (not a start-pass defect: the previous level matches
@@ -814,7 +813,7 @@ value. There is no registry, plugin or general framework.
     (after cooling at once to 0.3, about 50 grains join into 5 within 40 s; cooling slowly gives no bigger
     ones); `grid-crystal-hot-plate` starts as one crystal with its left end on a hot plate. The `crystals`
     family in `model/desktop-preset-catalogue.json` holds their presets and sliders.
-  - Tests: `source/test/browser/grid-crystal.test.ts` (rest distance 2^(1/6)σ, the set temperature within 5%,
+  - Tests: `source/test/chip/grid-crystal.test.ts` (rest distance 2^(1/6)σ, the set temperature within 5%,
     energy within 0.01 ε per atom over 10 000 slices without the bath, order in the cold and none in the
     heat).
 - <a id="piston"></a>**Cylinder with a piston.** The row `piston` (`runtime/grid-solvers/piston.ts`,
@@ -827,10 +826,9 @@ value. There is no registry, plugin or general framework.
     layer's area times σ, and a unit of energy per atom is 0.996 kJ/mol. A flat layer of atoms is not real
     argon: each atom has fewer neighbours, so it boils far colder (its critical point is near 50 K, real
     argon's at 151 K). The numbers give the order of size and no more. All settings keep the model's units.
-  - The twin: `model/piston.ts` is the same model on the processor, for tests and trials. The pair force is
-    cut at 2.5σ and shifted to end at zero, so that energy holds and published values apply. The step is 0.02
-    τ; 0.03 τ drifts, and so does 0.02 τ above a temperature of about 1, which only a hard push without heat
-    exchange reaches.
+  - The pair force is cut at 2.5σ and shifted to end at zero, so that energy holds and published values apply.
+    The step is 0.02 τ; 0.03 τ drifts, and so does 0.02 τ above a temperature of about 1, which only a hard
+    push without heat exchange reaches.
   - Heat goes through the glass, over the whole picture at once, wherever heater or cooler stand under it; the
     scene's description says so. This is a prescribed exchange, not a wall the atoms hit. Two single walls
     failed: with only the closed end, or only the floor, at the set temperature, a push by hand heated the
@@ -850,18 +848,18 @@ value. There is no registry, plugin or general framework.
   - Pressure: the virial theorem along the cylinder, summed on the chip over each advance. Pushes counted on
     the walls are noisier, and drops leaning on a side wall falsify them. It still wavers by 10% to 30%, so
     the gauge is smoothed over 0.4 s.
-  - In the model, from rest: a pull tears one body of about 300 atoms into pieces of about 100 or less in 3 s
-    and takes the liquid from 45% to 28% of the atoms in 5 s (three starts); at 0.405 and a weight of 0.004 it
-    often stayed whole. Over the heater the piston is fully out after 2.5 s with 8% liquid left; over the
-    cooler it is back from 111 to 72 after 5 s. A fast pull of warm vapour gives no fog (four warm starts
-    tried).
+  - Measured with this model, from rest: a pull tears one body of about 300 atoms into pieces of about 100 or
+    less in 3 s and takes the liquid from 45% to 28% of the atoms in 5 s (three starts); at 0.405 and a weight
+    of 0.004 it often stayed whole. Over the heater the piston is fully out after 2.5 s with 8% liquid left;
+    over the cooler it is back from 111 to 72 after 5 s. A fast pull of warm vapour gives no fog (four warm
+    starts tried).
   - The chart's dashed level is a fit through the model's pressure at rest without weight at 0.36, 0.38 and
     0.40, not a published curve. A moving piston runs above it when pushed and below it when pulled. The heat
     under the chart is what went through the glass since the start.
-  - Checked against Midya and Das 2017 (arXiv 1609.04647, the same two-dimensional shifted-force model,
-    critical point near 0.41), without weight: gas at 0.35 and density 0.03 has a pressure of 0.0069
-    (published 0.0069); at 0.385 the vapour and liquid densities are 0.057 and 0.716 (published about 0.047
-    and 0.72). Evaporation takes about 1.8 ε per atom.
+  - Measured with this model against Midya and Das 2017 (arXiv 1609.04647, the same two-dimensional
+    shifted-force model, critical point near 0.41), without weight: gas at 0.35 and density 0.03 has a
+    pressure of 0.0069 (published 0.0069); at 0.385 the vapour and liquid densities are 0.057 and 0.716
+    (published about 0.047 and 0.72). Evaporation takes about 1.8 ε per atom.
   - Limits: the room is close to the critical point, so the liquid's edge is ragged and small drops come and
     go; at 0.35 and below drops freeze. A drop's curved edge raises its vapour pressure, so small drops vanish
     early.
@@ -870,9 +868,10 @@ value. There is no registry, plugin or general framework.
     atoms as beads by speed, larger than they are so that a lone one is seen. The glow, the frost, the hoses
     and the window's light are only drawn. The grips, the chart and every number are
     `app/piston-instrument.tsx`; gauge and thermometer show the pressure and the atoms' own temperature.
-  - Tests: `source/test/piston.test.ts` (the twin, the hand, the free piston) and
-    `source/test/browser/grid-piston.test.ts` (the chip against the twin: energy without exchange, pressure,
-    liquid share, heat of a push, and heater and cooler).
+  - Tests: `source/test/piston.test.ts` (the hand, the free piston) and `source/test/chip/grid-piston.test.ts`
+    (on the chip: energy without exchange, the pressure of warm vapour by its second virial coefficient, heat
+    and work of a push and a pull against the atoms' energy, liquid share, and heater and cooler). Without
+    exchange the steps heat the atoms slowly, by about 0.005 ε each in 4 s.
 - <a id="splashing-water"></a>**Splashing water.** The row `splash` (`runtime/grid-solvers/splash.ts`,
   `fields/grid-splash.wgsl`): water in a vertical cut, with a surface that breaks and joins. World units and
   scene seconds; y points down.
@@ -935,7 +934,7 @@ value. There is no registry, plugin or general framework.
     Minnaert's pitch in each strip. The splashing decides how loud and where, the size of the bubbles is
     chosen. It does not follow the Foam slider.
   - Scenes (`model/water-scenes.ts`): `splash-dam-break` and `splash-pouring`, both on 384 cells a unit.
-    Tests: `source/test/browser/grid-splash.test.ts`.
+    Tests: `source/test/chip/grid-splash.test.ts`.
 - <a id="two-liquids"></a>**Two liquids.** The row `two-liquids` (`runtime/grid-solvers/two-liquids.ts`,
   `fields/grid-two-liquids.wgsl`): oil and water that push each other about and never mix, in a closed box.
   - Flow as in Fluid, with one block correction and four sweeps for the pressure. The oil's share of a cell is
@@ -958,7 +957,7 @@ value. There is no registry, plugin or general framework.
   - The Water drawing (`fields/field-art-liquids.wgsl`) reads `depth`, cells from the surface, for a sharp
     edge at any zoom, and `body`, the blurred share, for a round shape.
   - Scenes (`model/liquid-scenes.ts`): `liquids-oil-and-water` and `liquids-lava-lamp`, both on 448 × 256
-    cells. Tests: `source/test/browser/grid-two-liquids.test.ts`.
+    cells. Tests: `source/test/chip/grid-two-liquids.test.ts`.
 - <a id="poisson-solver"></a>**Poisson solver (fx-tcgex).** The steady problem −∇·(k∇φ) = ρ with held nodes.
   The solve is its own module, used through one call: `runtime/poisson-solve.ts` and
   `fields/poisson-solve.wgsl` hold the kernels and `poissonSolveSequence`, which a solver record puts in its
@@ -999,7 +998,7 @@ value. There is no registry, plugin or general framework.
     specify dimensional units or calibrated material parameters, so the scenes do not claim lightning
     protection, structural stress, or hydraulic flow rates. They open on how strong the field or the current
     is; the streaks of the first two end where next to no field is left.
-  - Tests: `source/test/browser/grid-poisson.test.ts` (gap field within 1% of V/d, a grounded ring shields its
+  - Tests: `source/test/chip/grid-poisson.test.ts` (gap field within 1% of V/d, a grounded ring shields its
     inside below 1e-3, residual below 1e-4 within 30 slices after a 5-cell drag, 100:1 flux continuity, the
     mean projection for reflect and wrap) and `source/test/grid-poisson.test.ts`.
 - <a id="growth-solver"></a>**Growth solver (fx-xoris).** Lightning and crystals by the dielectric breakdown
@@ -1053,7 +1052,7 @@ value. There is no registry, plugin or general framework.
     houses by, and cells of 7 m make the mast and the spire thicker for it than they look. Light and Age show
     the bolt from the front, Potential the upright plane of mast and church, before the bolt and, once it has
     landed, with it.
-  - Tests: `source/test/space-bolt.test.ts` and `source/test/browser/grid-growth.test.ts`.
+  - Tests: `source/test/space-bolt.test.ts` and `source/test/chip/grid-growth.test.ts`.
 - <a id="gas-dynamics"></a>**Gas dynamics (fx-0maku, ruling fx-k7fy1).** The row `gas-dynamics`
   (`runtime/grid-solvers/gas-dynamics.ts`, `fields/grid-gas-dynamics.wgsl`; not the particle `gas` row): the
   Euler equations of an ideal gas, γ = 1.4, in world units and scene seconds.
@@ -1262,7 +1261,7 @@ value. There is no registry, plugin or general framework.
   - Tests: `gas-district.test.ts`: the street against the square and the hall for two charges, the kept
     pressure at two frame rates, and the gauges. `gas-blast-wave.test.ts`: the Mach stem, the front's radius
     against the point explosion solution, and charges set off through each other.
-    `source/test/browser/grid-gas-dynamics.test.ts`: Sod at 400 cells against the exact Riemann solution
+    `source/test/chip/grid-gas-dynamics.test.ts`: Sod at 400 cells against the exact Riemann solution
     (normalized L1 error, sum |ρ − ρ_exact| over sum ρ_exact at t = 0.2), conservation of mass and energy, a
     pressure-ratio-1000 blast that stays positive and conserves, a gas at rest around a wall block, and the
     scene's plateaus at Sod time 0.1 read through the density and, by a probe on a view bound to each named
@@ -1389,7 +1388,7 @@ value. There is no registry, plugin or general framework.
       moving either starts the measurement behind anew.
     - Another shape, size or wind starts all over. Overlapping bodies, document symmetry and a halted grid
       have no reading.
-  - Tests: `source/test/browser/grid-lbm.test.ts`: a channel profile within 1% of the parabola (the relaxation
+  - Tests: `source/test/chip/grid-lbm.test.ts`: a channel profile within 1% of the parabola (the relaxation
     time at which bounce-back puts the wall exactly halfway), the Strouhal number of a cylinder at Re 100, a
     cylinder at Re 1000 that stays bounded, a population returning from a wall node and from the slip edge
     (single-node slices at relaxation time 1), a Re 10000 one that stays bounded with the eddy viscosity and
@@ -1419,8 +1418,8 @@ value. There is no registry, plugin or general framework.
   - Metal behind the picture (heat pipes, a back plate) has its own temperature, meets only the solids in
     front of it, and is not in the air's way.
   - An explicit step takes at most a conductivity of a fifth of the heat a node holds; more counts as that.
-  - Scene: [Chip with a fan](#chip-with-a-fan). Test: `source/test/browser/heat-scenes.test.ts` (heat in is
-    heat out, twice the load is twice the rise, no fan and crowded fins cool worse).
+  - Scene: [Chip with a fan](#chip-with-a-fan). Test: `source/test/chip/heat-scenes.test.ts` (heat in is heat
+    out, twice the load is twice the rise, no fan and crowded fins cool worse).
 - <a id="stirred-bowl"></a>**Stirred bowl.** The row `vessel` (`runtime/grid-solvers/vessel.ts`,
   `fields/grid-vessel.wgsl`) runs the step of `fields/grid-lbm.wgsl` in its closed mode, which the constant
   `LBM_VESSEL` picks when the shader is built: no wind, no sponges, and a bowl and a rod as walls. Dye drops
@@ -1442,11 +1441,11 @@ value. There is no registry, plugin or general framework.
     as that (`fields/field-vessel.wgsl`), so a thread does not fall apart into dots.
   - Left out: the vortices along the axis (Taylor vortices) that a real bowl of thin liquid has, the surface,
     and diffusion of the dye.
-  - Scene (`model/vessel-scenes.ts`): `grid-lbm-stirring-rod`. Tests:
-    `source/test/browser/grid-vessel.test.ts` (a cylinder in the middle within 1% of a r + b / r; 95% of the
-    dye within 1.25 drop radii of home after a turn of 4 s out and back in syrup, 99% measured; three turns
-    bring 93% home at 4 s each and 80% at 1 s, where the syrup's Reynolds number is 4; under 20% in water, 2%
-    measured; a fast hand does not halt it) and `source/test/vessel-crank.test.ts`.
+  - Scene (`model/vessel-scenes.ts`): `grid-lbm-stirring-rod`. Tests: `source/test/chip/grid-vessel.test.ts`
+    (a cylinder in the middle within 1% of a r + b / r; 95% of the dye within 1.25 drop radii of home after a
+    turn of 4 s out and back in syrup, 99% measured; three turns bring 93% home at 4 s each and 80% at 1 s,
+    where the syrup's Reynolds number is 4; under 20% in water, 2% measured; a fast hand does not halt it) and
+    `source/test/vessel-crank.test.ts`.
 - <a id="magnet-table"></a>**Magnet table (xw6gh).** The row `magnets` (`runtime/grid-solvers/magnets.ts`,
   `fields/grid-magnets.wgsl`): bar magnets, iron and a compass on paper strewn with iron filings.
   - The potential A is the sum of two parts. The magnets' part is a formula (a bar magnetised along its length
@@ -1480,12 +1479,12 @@ value. There is no registry, plugin or general framework.
   - Pieces that hit each other knock (`model/knock-sound.ts`), as do the brake's magnets on its floor: a short
     click and the table's answer, by the energy of the hit. Magnetism, sliding and currents make no sound that
     one would hear, so there is none. No free recording of magnets was found to compare with.
-  - Scene (`model/magnet-scenes.ts`): `magnet-table`. Tests: `source/test/browser/grid-magnets.test.ts` (an
-    iron disc beside a magnet within 4% of the circle theorem from 1.4 radii out; wood leaves the magnet's
-    formula) and `source/test/magnet-table.test.ts` (the field on a magnet's axis; the pull on an iron disc
-    within 8% of the circle theorem from 0.05 to 0.6 table units off, and the turning force on an ellipse;
-    magnets and iron snap together along the line of symmetry and lie still, iron alone and wood never move;
-    pulling off and taking along by hand).
+  - Scene (`model/magnet-scenes.ts`): `magnet-table`. Tests: `source/test/chip/grid-magnets.test.ts` (an iron
+    disc beside a magnet within 4% of the circle theorem from 1.4 radii out; wood leaves the magnet's formula)
+    and `source/test/magnet-table.test.ts` (the field on a magnet's axis; the pull on an iron disc within 8%
+    of the circle theorem from 0.05 to 0.6 table units off, and the turning force on an ellipse; magnets and
+    iron snap together along the line of symmetry and lie still, iron alone and wood never move; pulling off
+    and taking along by hand).
 - <a id="city-block"></a>**City block.** The row `city` (`runtime/city-grid.ts`, `fields/city.wgsl`) breaks
   streets of invented buildings (`model/city-block.ts`) seen from the side: up to five in 78 m, or sixteen in
   the 250 m of a whole city. Its state is pieces, not nodes, so it has an adapter of its own beside
@@ -1734,7 +1733,7 @@ value. There is no registry, plugin or general framework.
   - Scenes (`model/city-scenes.ts`): `city-collapse`, `city-big`, `city-ground`, `city-quake`. Tests:
     `source/test/city-street.test.ts` (every street's buildings stand apart, with room for the ball),
     `source/test/rubble-sound.test.ts` (a whole city is hardly louder than a street) and
-    `source/test/browser/city-grid.test.ts` (a beam held at both ends sags within 5% of the formula at both
+    `source/test/chip/city-grid.test.ts` (a beam held at both ends sags within 5% of the formula at both
     details; the city stands still by itself and gains no energy as it falls; the other streets stand still at
     both details and fall by their one cut; the dust settles instead of blowing away; a loose heap comes to
     rest; a runaway halts and Replay recovers; the ball keeps the time of a pendulum and its energy while it
@@ -1824,10 +1823,10 @@ value. There is no registry, plugin or general framework.
     place (`sandFringe`), so box, silo and heap do not compare by colour.
   - The readout divides what floor and walls carry by the weight of the sand. Pushing makes it more than 100
     %.
-  - Scene (`model/sand-scene.ts`): `sand-chains`. Tests: `source/test/browser/sand-grid.test.ts` (floor and
-    walls carry the weight within 1 %; the load on a silo's floor levels off with filling, but not without
-    friction; the slope follows friction; the silo stays shut, blocks when narrow, lets go at a tap and runs
-    when wide; pouring and Refill).
+  - Scene (`model/sand-scene.ts`): `sand-chains`. Tests: `source/test/chip/sand-grid.test.ts` (floor and walls
+    carry the weight within 1 %; the load on a silo's floor levels off with filling, but not without friction;
+    the slope follows friction; the silo stays shut, blocks when narrow, lets go at a tap and runs when wide;
+    pouring and Refill).
 - <a id="building-fall"></a>**Falling building.** The row `building` (`runtime/building-grid.ts`, solver in
   `fields/building.wgsl`, picture in `runtime/field-building.ts` and `fields/field-building.wgsl`) is a block
   of four houses, or a single one (`place`), in three dimensions that a click blows up or throws a steel ball
@@ -1951,7 +1950,7 @@ value. There is no registry, plugin or general framework.
     and with the slow motion of a busy chip on top it looked like the moon, where it is 0.17.
   - It works out about 25 steps for each picture at 50 a second. **Speed is not measured yet**: from the times
     of the single house a step of the falling block should take about 0.4 ms.
-  - Scene (`model/building-scene.ts`): `building-fall`. Tests: `source/test/browser/building-grid.test.ts`
+  - Scene (`model/building-scene.ts`): `building-fall`. Tests: `source/test/chip/building-grid.test.ts`
     (stands still, sways and calms; falls without energy from nowhere, lies nearly still after 20 s, not in
     the ground; Replay; small charges add up; nothing ends inside a neighbour; a ball hits where the click was
     and pushes a car) and `source/test/building.test.ts`.
@@ -1993,7 +1992,7 @@ value. There is no registry, plugin or general framework.
     torn in 0.15 s by four strips of the pane. Little of it snaps once or twice, over 2 m of crack a second it
     is one rush, and the first such moment bangs. Time runs 100,000 times slower than real but each sound
     keeps its own tone, so a pane that is gone in 0.1 ms is heard for some seconds.
-  - Scene (`model/glass-scene.ts`): `glass-tension`. Tests: `source/test/browser/glass-grid.test.ts` (skin and
+  - Scene (`model/glass-scene.ts`): `glass-tension`. Tests: `source/test/chip/glass-grid.test.ts` (skin and
     core cancel and nothing breaks by itself; one blow splits the plain pane and not the toughened one, at
     three places; a harder one leaves shards of the one and crumbs of the other; the front stays below twice
     the set speed; the same blow does the same again).
@@ -2037,8 +2036,8 @@ value. There is no registry, plugin or general framework.
   - Not in it: the glass on its foot swaying, the row of glasses and other swings than the oval at the break.
   - Scene (`model/wine-scene.ts`): `wine-glass`. Tests: `source/test/wine-glass.test.ts` (tone, water, swing
     and break against the measured ones; first crack near the rim; pieces fall onto the table) and
-    `source/test/browser/wine-grid.test.ts` (still until a tap; breaks at its tone and not beside it; no
-    energy from nowhere; water holds; a new glass is whole and silent).
+    `source/test/chip/wine-grid.test.ts` (still until a tap; breaks at its tone and not beside it; no energy
+    from nowhere; water holds; a new glass is whole and silent).
 - <a id="glass-drop"></a>**Prince Rupert's drop.** The row `drop` (`runtime/drop-grid.ts`, solver in
   `fields/drop.wgsl`, picture in `runtime/field-drop.ts` and `fields/field-drop.wgsl`) drops molten glass into
   a jar of water, lays it on an anvil and waits for a hammer or pliers. Nothing starts before the first click.
@@ -2080,8 +2079,8 @@ value. There is no registry, plugin or general framework.
     lines would be too fine to see. Push and pull cuts the drop lengthwise.
   - It is heard as the pane is (`model/glass-sound.ts`), by four strips along the drop.
   - Scene (`model/drop-scene.ts`): `glass-drop`. Tests: `source/test/glass-drop.test.ts` (stress of the skin,
-    nothing by itself, speed of the front, a slowly cooled drop) and `source/test/browser/drop-grid.test.ts`
-    (the same on the graphics chip, and the hammer).
+    nothing by itself, speed of the front, a slowly cooled drop) and `source/test/chip/drop-grid.test.ts` (the
+    same on the graphics chip, and the hammer).
 - <a id="force-lab"></a>**Force lab.** The row `plastic` (`runtime/plastic-grid.ts`, solver in
   `runtime/plastic-solve.ts` and `fields/plastic-solve.wgsl`, hand in `fields/plastic-grid.wgsl`, picture in
   `runtime/field-plastic.ts` and `fields/field-plastic.wgsl`) loads a flat shape of clear plastic: a hook, two
@@ -2163,14 +2162,15 @@ value. There is no registry, plugin or general framework.
   - It is no second sand box: the sand shows which grains carry a pile, this shows where one piece would
     break.
   - The shapes are 24 cm wide.
-  - Scene (`model/plastic-scene.ts`): `force-lab`. Tests: `source/test/browser/plastic-solve.test.ts` (3.03
-    times the pull beside a hole a tenth as wide as its plate within 2%; even stripes in a bent bar within
-    0.4%; a squeezed disc within 2%), `source/test/browser/plastic-grid.test.ts` (the spot follows the hand,
-    its limit, the swing back, both flanks of the gears, the disc's middle by its force, the tip load against
-    the same sum in TypeScript, nothing torn at the opening pull, a hook torn in two and whole again, 100 g
-    that hang and 150 g that tear it through, the picture in its workshop and alone),
-    `source/test/plastic-crack.test.ts` (tip load, turns, new cracks, a pull that does not give way),
-    `source/test/plastic-load.test.ts` (the weights' pull, the fall) and `source/test/plastic.test.ts`.
+  - Scene (`model/plastic-scene.ts`): `force-lab`. Tests: `source/test/chip/plastic-solve.test.ts` (3.03 times
+    the pull beside a hole a tenth as wide as its plate within 2%; even stripes in a bent bar within 0.4%; a
+    squeezed disc within 2%), `source/test/chip/plastic-grid.test.ts` (the spot follows the hand, its limit,
+    the swing back, both flanks of the gears, the disc's middle by its force, the tip load at rest after the
+    rounds of a frame, nothing torn at the opening pull, a hook torn in two and whole again, 100 g that hang
+    and 150 g that tear it through, the picture in its workshop and alone),
+    `source/test/chip/plastic-crack.test.ts` (tip load against the handbook, a slanted crack, a pull that does
+    not give way), `source/test/plastic-crack.test.ts` (turns, new cracks), `source/test/plastic-load.test.ts`
+    (the weights' pull, the fall) and `source/test/plastic.test.ts`.
 - <a id="motor-lamps"></a>**Motor and generator.** The row `motor` (`runtime/motor-grid.ts`, picture in
   `runtime/field-motor.ts` and `fields/field-motor.wgsl`) is an electric machine cut across: a round magnet
   between three iron teeth with a coil each. Turned by hand it lights the lamps of a street; on a battery it
@@ -2458,10 +2458,10 @@ value. There is no registry, plugin or general framework.
     nothing goes back to it. The picture reads the particles where they are; the processor learns a few frames
     late who has left and where the marked drop is. A particle keeps its place in the buffer, and only the
     flow knows its parcels: one that has left coasts on at the pipe's pace until the flow has taken it over,
-    so none is lost, doubled or swapped (`source/test/browser/compressor-gas.test.ts` checks that, that none
-    is in the metal, and both pipes' density and the closed room's pressure against the model). The cold
-    coil's gas hurries when the drawn compressor has got less than the model's drew. While a scene opens the
-    gas finds its places in a closed loop.
+    so none is lost, doubled or swapped (`source/test/chip/compressor-gas.test.ts` checks that, that none is
+    in the metal, and both pipes' density and the closed room's pressure against the model). The cold coil's
+    gas hurries when the drawn compressor has got less than the model's drew. While a scene opens the gas
+    finds its places in a closed loop.
   - In the Pressure view propane is coloured by pressure (`pressureColours`), in the compressor by each
     particle's own: its density against both pipes', between their two pressures. In pockets hardly wider than
     two particles that is only an estimate: the scroll's are coloured up to about 20% too low.
@@ -2568,9 +2568,9 @@ value. There is no registry, plugin or general framework.
   - Scene (`model/heat-pump-scene.ts`): `fridge-cycle`. Tests: `source/test/heat-pump.test.ts` (the model),
     `source/test/gas-injection.test.ts`, `source/test/compressors.test.ts` (the four kinds),
     `source/test/four-way-valve.test.ts` (the switch-over without jumps), `source/test/heat-pump-flow.test.ts`
-    (the parcels against it), `source/test/browser/coil-pool.test.ts` (the pool against it, also switched off
-    and started flooded), `source/test/browser/heat-tank.test.ts` (the tank's water beside the machine: heat,
-    layers, tap, and the coil) and `source/test/heat-pump-scene.test.ts` (the balance, the tank with a stirred
+    (the parcels against it), `source/test/chip/coil-pool.test.ts` (the pool against it, also switched off and
+    started flooded), `source/test/chip/heat-tank.test.ts` (the tank's water beside the machine: heat, layers,
+    tap, and the coil) and `source/test/heat-pump-scene.test.ts` (the balance, the tank with a stirred
     stand-in for its water, the pump's search and its limits, the curves, each mistake and its label, the
     card's settings and Undo, the switch to cooling, injection's gain, the simple machine's balance, the
     drop's way round).
@@ -2720,11 +2720,11 @@ value. There is no registry, plugin or general framework.
   lengthwise, beside a quay with a crane and crates. Water, ship, crates and rope push each other. It has an
   adapter and a shader of its own, as only the pressure solve (`poisson-solve.wgsl`) could be shared with the
   splash.
-  - The method is `model/floating.ts`, which the chip follows slice by slice (1/120 s). Water is particles on
-    a grid (Zhu and Bridson 2005; Jiang et al. 2015 for how they turn). The pressure is solved together with
-    the speeds of the bodies (Batty, Bertails and Bridson 2007), three turns a slice from the last answer.
-    Slices are 1/160 to 1/109 s long: a short frame leaves its time to the next, since far shorter or very
-    uneven slices throw the ship about; so faster screens than 60 a second see each state more than once.
+  - The bodies are in `model/floating.ts`; the chip moves them in slices of about 1/120 s. Water is particles
+    on a grid (Zhu and Bridson 2005; Jiang et al. 2015 for how they turn). The pressure is solved together
+    with the speeds of the bodies (Batty, Bertails and Bridson 2007), three turns a slice from the last
+    answer. Slices are 1/160 to 1/109 s long: a short frame leaves its time to the next, since far shorter or
+    very uneven slices throw the ship about; so faster screens than 60 a second see each state more than once.
     Bodies are made of boxes; their touches are impulses in turn (Catto's Box2D Lite, 2006), and bodies that
     press on each other count as one in the solve.
   - Scale: one of the solver's lengths is 5 m, so one of its seconds is √5 real ones (Froude), and cells are 7
@@ -2763,14 +2763,14 @@ value. There is no registry, plugin or general framework.
     (it lies a cell above the tank's floor for that reason, and touching bodies keep a joint of 5%). A line to
     the quay, a weak spring with damping (set), keeps the ship from drifting off; it never tears, and its
     slack is only drawn.
-  - Checked in the model: a block's draught within 0.15 cells of Archimedes; a rolling box beats in 0.95 s,
-    0.93 s in the tank of Jung, Chang and Jo (2006), but calms down at half the measured rate; water comes
+  - Measured with this method: a block's draught within 0.15 cells of Archimedes; a rolling box beats in 0.95
+    s, 0.93 s in the tank of Jung, Chang and Jo (2006), but calms down at half the measured rate; water comes
     through a slot at 0.60 to 0.62 of Torricelli's speed times its width (theory 0.611); a crate on its rope
     swings with the beat of its length within 7%.
   - Scene (`model/ship-scene.ts`, sizes in `model/ship.ts`): `load-the-ship`. Tests:
-    `source/test/floating.test.ts` (the model), `source/test/ship.test.ts` (plates and outline, load, forces,
-    states, crane) and `source/test/browser/ship-grid.test.ts` (draught, roll, tipping and a hole on the chip
-    against the model; a crate carried aboard by the crane; going down).
+    `source/test/ship.test.ts` (plates and outline, load, forces, states, crane) and
+    `source/test/chip/ship-grid.test.ts` (draught by Archimedes, roll and a hole as on a finer grid, tipping,
+    trapped air, the beat of a load on its rope; a crate carried aboard by the crane; going down).
 - <a id="tree-storm"></a>**Tree in a storm.** The row `tree` (`runtime/tree-grid.ts`, picture in
   `runtime/field-tree.ts` and `fields/field-tree.wgsl`) holds a beech in the wind until a branch, the trunk or
   the roots give way. It stands in a light breeze until Start storm or a hand; the next Start storm after a
@@ -2807,8 +2807,8 @@ value. There is no registry, plugin or general framework.
     over that of the free wind at the same height. The nodes publish the load, 1 breaks.
   - It is heard (`model/tree-sound.ts`): wind and leaves by the wind's speed, breaks as cracks and a knock.
   - Scene (`model/tree-scene.ts`): `tree-storm`. Tests: `source/test/tree.test.ts` (what gives way with the
-    scene's own settings, sway, drag) and `source/test/browser/tree-grid.test.ts` (the crown slows the air,
-    the three ends in it, a hand breaks a branch).
+    scene's own settings, sway, drag) and `source/test/chip/tree-grid.test.ts` (the crown slows the air, the
+    three ends in it, a hand breaks a branch).
 - <a id="two-strings"></a>**Two strings.** The row `strings` (`runtime/strings-grid.ts`, picture in
   `runtime/field-strings.ts` and `fields/field-strings.wgsl`, the body's outline in `model/cello.ts`) holds
   two cello strings over one bridge. A hand pulls a string and lets go, or strokes with the bow; a finger
@@ -2962,8 +2962,8 @@ value. There is no registry, plugin or general framework.
   - Scene (`model/tornado-scene.ts`): `tornado`. Tests: `source/test/tornado.test.ts` (eye, pointer, land,
     circulation, roughness, the core and the power line), `source/test/tornado-land.test.ts` (parts, river,
     buildings and the map of the roughness), `source/test/tornado-damage.test.ts` (the rating) and
-    `source/test/browser/tornado-grid.test.ts` (the funnel comes down, wrecks the barn, fence and power line,
-    and draws up in cold air).
+    `source/test/chip/tornado-grid.test.ts` (the funnel comes down, wrecks the barn, fence and power line, and
+    draws up in cold air).
 - <a id="avalanche"></a>**Avalanche.** The row `avalanche` (`runtime/avalanche-grid.ts`, solver in
   `fields/avalanche.wgsl`, what the picture and the powder read of it in `fields/avalanche-show.wgsl`, picture
   in `runtime/field-avalanche.ts` and `fields/field-avalanche.wgsl`) lets a slab of snow slide off its weak
@@ -2971,8 +2971,7 @@ value. There is no registry, plugin or general framework.
   snow.
   - Snow is some 42,000 material points on a grid of 0.1 m (MLS-MPM with affine transfer) in one plane, after
     Gaume et al. (2018): elastic with a cohesive Cam clay yield surface, and a weak layer that loses its
-    cohesion and its room for good once it breaks. `model/snowslide.ts` holds the laws and the numbers, and
-    the same solver on the CPU that the unit tests run.
+    cohesion and its room for good once it breaks. `model/snowslide.ts` holds the laws and the numbers.
   - The slab is 2.5 m thick, weighs 250 kg/m³ and has a stiffness of 1 MPa, less than real slabs of that
     weight, which keeps the step at 0.55 ms, 31 of them in a frame at 60 Hz. So the crack runs slower than a
     real one. The weak layer is 0.3 m thick, three cells, where real ones measure millimetres to centimetres.
@@ -2998,10 +2997,9 @@ value. There is no registry, plugin or general framework.
   - Wall and dam stand where they are dragged. Moving them, the slope or the weak layer lays the snow anew. It
     settles over some 16 frames before the clock goes on, and that state is kept for Lay the snow again.
   - Mountains, rock and the bank in front are drawn once a view, the sky at a quarter of the pixels each way.
-  - Scene (`model/avalanche-scene.ts`): `avalanche`. Tests: `source/test/snowslide.test.ts` (the yield
-    surface; a slab at rest does no work; a cut runs along the whole layer and the slab slides, but only
-    settles on a gentle slope) and `source/test/browser/avalanche-grid.test.ts` (it waits, takes the hut, can
-    be laid again; one wall saves hut and wood).
+  - Scene (`model/avalanche-scene.ts`): `avalanche`. Tests: `source/test/chip/avalanche-grid.test.ts` (the
+    yield surface; a slab at rest does not move; a cut runs along the whole layer and the slab slides, but
+    only settles on a gentle slope; it takes the hut and can be laid again; one wall saves hut and wood).
 - <a id="magnetic-brake"></a>**Magnetic brake (shabx).** The row `brake` runs the magnet table's solver beside
   strips that conduct: three equal magnets fall between plastic, aluminium and copper.
   - In the metal ∇²A = κ ∂/∂t(A + A_magnets) with κ = μ0 × conductivity, one backward step an advance (at most
@@ -3024,7 +3022,7 @@ value. There is no registry, plugin or general framework.
   - Scene (`model/magnet-scenes.ts`): `magnet-brake`. Tests: `source/test/magnet-table.test.ts` (steady speeds
     beside aluminium and copper within 3% of the exact ones between two endless plates; free fall beside
     plastic; the same race within 1% at 10 to 240 frames a second and with uneven frames, within 2% at the
-    ends of both sliders; a turned strip brakes less) and `source/test/browser/magnet-brake.test.ts` (the
+    ends of both sliders; a turned strip brakes less) and `source/test/chip/magnet-brake.test.ts` (the
     currents on the grid carry a steadily falling magnet's weight within 5%, at 30 to 240 frames a second and
     with uneven frames).
 - <a id="chain-reaction"></a>**Chain reaction (k8z75).** The row `chain` (`runtime/grid-solvers/chain.ts`): a
@@ -3082,7 +3080,7 @@ value. There is no registry, plugin or general framework.
     (`cityLights`): none below 10 %, all from 95 % on, and dark within seconds once the rods have dropped.
     `app/reactor-instrument.tsx` has the rods to drag, the slider for all and the tasks.
   - Scene (`model/nuclear-scenes.ts`): `reactor-rods`. Tests: `source/test/reactor.test.ts` and, on the chip
-    against the model, `source/test/browser/reactor-grid.test.ts`.
+    against the model, `source/test/chip/reactor-grid.test.ts`.
 - <a id="cloud-chamber"></a>**Cloud chamber.** The row `cloud-chamber` (`runtime/cloud-chamber-grid.ts`,
   `fields/cloud-chamber.wgsl`, picture in `runtime/field-cloud-chamber.ts` and
   `fields/field-cloud-chamber.wgsl`): a diffusion chamber of 20 × 11.2 × 5 cm seen from above. School and
@@ -3128,9 +3126,10 @@ value. There is no registry, plugin or general framework.
     photon is sent. Sky muons are 1 per cm² and minute. Most cross steeply and leave a short trail. The
     picture counts those that came and the chamber's seconds they took.
   - Scene (`model/cloud-chamber-scene.ts`): `cloud-chamber`; what flies in it is in
-    `model/cloud-chamber-rays.ts`. Tests: `source/test/cloud-chamber.test.ts` (particles, and the chip's steps
-    once more on the CPU), `source/test/cloud-chamber-scene.test.ts` (the puzzle, the first ray, the photon)
-    and `source/test/browser/cloud-chamber-grid.test.ts` (stillness, growth, bounds, a source over 16 s).
+    `model/cloud-chamber-rays.ts`. Tests: `source/test/cloud-chamber.test.ts` (particles),
+    `source/test/cloud-chamber-scene.test.ts` (the puzzle, the first ray, the photon) and
+    `source/test/chip/cloud-chamber-grid.test.ts` (stillness, growth against Maxwell's, liquid against the
+    vapour lost, no trails in used up vapour, bounds, a source over 16 s).
 - <a id="grid-radar"></a>**Radar.** The row `radar` (`runtime/grid-solvers/radar.ts`): the wave grid's own
   step (`fields/grid-wave.wgsl`) with an antenna as its drive (`fields/grid-radar.wgsl`) in place of the
   emitters (`fields/grid-wave-emitters.wgsl`). Metal is the wave row's wall, which holds the wave at 0.
@@ -3219,7 +3218,7 @@ value. There is no registry, plugin or general framework.
   - All sizes are in waves: with 3 cm waves, as many radars use them, 40 waves are 1.2 m. A real radar's waves
     are far too fast to watch.
   - Scenes in `model/radar-scene.ts`. Tests: `source/test/radar.test.ts` (the trace from made-up voltages) and
-    `source/test/browser/grid-radar.test.ts` (the rules above on the real grid) and `main-radar.test.ts` (the
+    `source/test/chip/grid-radar.test.ts` (the rules above on the real grid) and `main-radar.test.ts` (the
     scenes).
 - <a id="radar-harbour"></a>**Radar: harbour in fog.** Scene `radar-harbour` (`model/harbour-scene.ts`), a
   first playable version beside the four radar scenes. A radar with 16 emitters looks into a foggy bay; the
@@ -3360,9 +3359,9 @@ value. There is no registry, plugin or general framework.
       changes, clouds at half of the width and height (a quarter above 2560 pixels) with their light worked
       out in a box around them, and one last pass over the whole.
   - Scenes in `model/rain-scene.ts`. Tests: `source/test/rain.test.ts`, `rain-storm.test.ts`,
-    `source/test/browser/rain-grid.test.ts` (rain, hail, loss, ridge, ring and wind against the numbers
-    above), `rain-close.test.ts` (one, two and many drops), `rain-storm.test.ts` (what hail does to the town)
-    and `main-rain.test.ts` (click, beam, storm, undo and link).
+    `source/test/chip/rain-grid.test.ts` (rain, hail, loss, ridge, ring and wind against the numbers above),
+    `rain-close.test.ts` (one, two and many drops), `rain-storm.test.ts` (what hail does to the town) and
+    `main-rain.test.ts` (click, beam, storm, undo and link).
 - <a id="thunder-valley"></a>**Thunder in the mountains.** The row `sound` (`runtime/grid-solvers/sound.ts`,
   `fields/grid-sound.wgsl`): sound over land in true time, 343 m in a second and 2 km a world unit.
   - The scheme is the wave row's 4-4 one, but rock is hard: no difference is taken over a cell's side to rock,
@@ -3610,18 +3609,18 @@ value. There is no registry, plugin or general framework.
     0.5625 on 768 nodes per unit, rock P 0.25), `grid-elastic-earth` (Inside the Earth, 800 nodes per unit,
     about 240 times real speed) and `grid-elastic-conversion` (an explosion over a stiffer half-space, on the
     Bad shelf).
-  - Tests: `source/test/browser/grid-elastic.test.ts`: P and S front speeds within 1% of vp and vs (measured
-    0.5% and 0.05% at 40 and 80 cells), the surface wave at 0.920 of vs (Rayleigh 0.9194), a random state in
-    rock and round a liquid core bounded over 6000 slices, a poke landing under the click, no curl inside a
-    liquid, P, S and surface-wave speeds in the town, a place shaking harder and longer on soft ground than on
-    bare rock and breaking more there, the tower's own rhythm, the Earth's P travel time to the far side, its
+  - Tests: `source/test/chip/grid-elastic.test.ts`: P and S front speeds within 1% of vp and vs (measured 0.5%
+    and 0.05% at 40 and 80 cells), the surface wave at 0.920 of vs (Rayleigh 0.9194), a random state in rock
+    and round a liquid core bounded over 6000 slices, a poke landing under the click, no curl inside a liquid,
+    P, S and surface-wave speeds in the town, a place shaking harder and longer on soft ground than on bare
+    rock and breaking more there, the tower's own rhythm, the Earth's P travel time to the far side, its
     liquid core free of shear and its motion dying out, and no curl in the conversion scene before the P wave
     meets a boundary.
 
 - <a id="quake-fault"></a>**Earthquake fault.** The row `fault` (`runtime/fault-grid.ts`, solver in
   `fields/fault.wgsl`, picture in `runtime/field-fault.ts` with `fields/field-fault.wgsl` and the land in
-  `fields/fault-land.wgsl`): two plates from above stick along a fault, bend, and slip. The same steps run on
-  the processor in `model/fault.ts`, which the tests compare with.
+  `fields/fault-land.wgsl`): two plates from above stick along a fault, bend, and slip. `model/fault.ts` holds
+  the rock, the friction and how both vary along the fault.
   - Why from above: stretches of the fault lie side by side, so one sees a break run and the load move on to
     the next stretch. It is also the plane that the elastic scheme calculates; a sideways slip seen in section
     would need another one.
@@ -3667,10 +3666,9 @@ value. There is no registry, plugin or general framework.
   - Sound: the rumble of Earthquake town, by how fast the ground moves 8 km from the fault on the left and
     right.
   - Houses and fields are drawn too large.
-  - Scene (`model/fault-scene.ts`): `quake-fault`. Tests: `source/test/fault.test.ts` (nothing moves unpushed,
-    front speed, crack theory, uneven quakes, the shifted load, water) and
-    `source/test/browser/fault-grid.test.ts` (the chip's first long break against the model's: length, slip
-    and front speed within 10%; the sum of the load after a shift into the grid; nothing before a push).
+  - Scene (`model/fault-scene.ts`): `quake-fault`. Tests: `source/test/chip/fault-grid.test.ts` (nothing
+    before a push, front speed against surface waves, slip against crack theory, uneven quakes, the shifted
+    load, water).
 
 - <a id="house-two-machines"></a>**Two ways to warm a room.** The row `machine-room`
   (`runtime/machine-room-grid.ts`): a room in section with a monoblock heat pump in the garden, which sends
@@ -3752,12 +3750,11 @@ value. There is no registry, plugin or general framework.
     heat and air, and thawing by the four-way valve with heat from the floor's water or the room; sun, people
     and lamps as sources of heat, and a warm plume that differs from front to back.
   - Scene (`model/two-machines-scene.ts`): `house-two-machines`. Tests: `source/test/two-machines.test.ts` and
-    `source/test/browser/room-air.test.ts` (the chip's air against the model's).
+    `source/test/chip/room-air.test.ts` (the chip's air against the model's).
 - <a id="solar-wind"></a>**Solar wind.** The row `magnet-gas` (`runtime/solar-wind-grid.ts`): magnetised gas
   in the plane through the sun and the poles blows against the Earth's magnet. `fields/magnet-gas.wgsl` is the
   gas alone and knows nothing of the Earth; `fields/solar-wind.wgsl` adds the magnet, what falls to the poles,
-  and what the picture reads (`fields/field-solar-wind.wgsl`). The same step runs on the processor in
-  `model/magnet-gas.ts`, which the tests compare with.
+  and what the picture reads (`fields/field-solar-wind.wgsl`).
   - Step: ideal magnetohydrodynamics, one unsplit MUSCL-Hancock step with the HLLD flux (Miyoshi and Kusano,
     J. Comput. Phys. 208, 2005). The field is that of the magnet, which is given, plus the curl of A at the
     cells' corners (Gardiner and Stone, J. Comput. Phys. 205, 2005), so it has no sources, and field lines are
@@ -3790,13 +3787,14 @@ value. There is no registry, plugin or general framework.
   - What is left: fine specks where the fields join at the nose. They do not go away with 64 cells a unit
     instead of 32. The gas between ball and front is lumpy and is drawn calmly near the ball. Beyond 3.5 units
     above and below, the open edges bend the front shock, so the picture ends before.
-  - What holds: Brio and Wu's shock tube; gas and energy kept in Orszag and Tang's vortex; the nose of the
-    front within 1.2 cells of the exact one (Hurley, 1961) in a usual and in a six times denser wind. With the
-    field south, lines part before and behind the Earth and blobs leave down the tail.
+  - What holds: Brio and Wu's shock tube; gas and energy kept in a blast, which is the same on both sides of
+    the field; the nose of the front within 1.2 cells of the exact one (Hurley, 1961) in a usual wind, before
+    half the magnet and in a storm, which presses 7.7 times as hard. With the field south, lines part before
+    and behind the Earth and blobs leave down the tail.
   - Scene (`model/solar-wind-scene.ts`): `solar-wind`. The hand on the Earth turns its magnet. Tests:
-    `source/test/magnet-gas.test.ts`, `source/test/solar-wind-scene.test.ts` (the window clear of card, panels
-    and Earth) and `source/test/browser/solar-wind-grid.test.ts` (the chip against the processor; nothing
-    before the wind; more light with a south field and most in a storm; a turned and stronger magnet).
+    `source/test/solar-wind-scene.test.ts` (the window clear of card, panels and Earth) and
+    `source/test/chip/solar-wind-grid.test.ts` (what holds, above; nothing before the wind; more light with a
+    south field and most in a storm; a turned and stronger magnet).
 
 - **Spin models (fx-yeqkn, ruling fx-adtj8).** Two rows, `ising` and `xy`, in `runtime/grid-solvers/spins.ts`
   and `fields/grid-spins.wgsl` (one pair, as reaction-diffusion shares one). J = 1, edges wrap (an odd node
@@ -3827,8 +3825,8 @@ value. There is no registry, plugin or general framework.
     params plus the medium planes at the middle node, so what the chart says is what the sweep used.
     `source/test/magnet-gauge.test.ts`: warmed from all up the mean follows Yang's exact curve within 0.05 up
     to T 2.1 and is gone at T 3; the loop is open at T 1.9 and closed at T 3.2.
-  - Checked (`source/test/grid-spins.test.ts`, `source/test/browser/grid-spins.test.ts`): detailed balance of
-    the acceptance on every state and site of a 4x4 lattice against exact enumeration, the CPU twin's long-run
+  - Checked (`source/test/grid-spins.test.ts`, `source/test/chip/grid-spins.test.ts`): detailed balance of the
+    acceptance on every state and site of a 4x4 lattice against exact enumeration, the CPU twin's long-run
     mean energy and magnetization against it, the GPU kernel equal to the twin sweep for sweep, a 256² magnet
     above 0.95 at T 1.5 and below 0.1 at T 3.5, and a cold XY lattice at the spin-wave energy 2 − T/2 per
     site, and the temperature and field planes adding to T and h.
@@ -3908,8 +3906,7 @@ value. There is no registry, plugin or general framework.
     walls (fx-2jdg2); barriers meant to tunnel stay finite potential under the clamp. fx-0ll checks that a
     one-cell wall blocks (a sine between two one-cell walls stays an exact mode, which also pins the odd
     image, and nothing crosses), and that 20 000 slices at time steps 0.9 and 0.99 with random data around a
-    one-cell wall, an L corner and a diagonal staircase show no growth
-    (`source/test/browser/grid-wave.test.ts`).
+    one-cell wall, an L corner and a diagonal staircase show no growth (`source/test/chip/grid-wave.test.ts`).
   - Initial roles use the same binding but are read only at restart. Any solver may declare one: Barkley's
     broken front, Gray–Scott seeds and SmoothLife's start, which its scenes seed.
   - An input that depends on an enabled grid's output is rejected at compile. For its own grid that would be a
@@ -4032,8 +4029,8 @@ value. There is no registry, plugin or general framework.
       nodes. The published outputs bind first: 16 B per node in one `gridOutputs` buffer, about 8.4 million
       published nodes across all grids at the default limits; desktops request the adapter maximum, where
       neither binds.
-    - Measured (`source/test/browser/grid-wave.test.ts`): ∫u's second difference follows dt²·Re s(t)/ĝ slice
-      by slice within 2e-4 of its peak through the switch-on, and so does the fade-in after Restart; after a
+    - Measured (`source/test/chip/grid-wave.test.ts`): ∫u's second difference follows dt²·Re s(t)/ĝ slice by
+      slice within 2e-4 of its peak through the switch-on, and so does the fade-in after Restart; after a
       pulse, burst or chirp a closed lossless grid's ∫v stays within 2e-5 of its peak, and within the 2e-3 bar
       after edits spaced past their fades, a 30-frame frequency drag and a removal. In open space at the
       default time step and 12 cells per wavelength the steady field matches `emitterSteadyField` from 4 cells
@@ -4213,8 +4210,8 @@ value. There is no registry, plugin or general framework.
     - Glass lens (`grid-glass-lens`): an Intersection of two circles bound as index. Index has no scale, so
       the group's gain 7 lifts the shape depth (peak 0.12) to an index of about 1.8 at the centre: a group's
       gain reaches a bound input through its reducer (fx-rm0ag R2, confirmed by the focus in
-      `source/test/browser/grid-scenes.test.ts`, about 7 times the open front's mean-square strength). Its
-      front has 29 emitters, so that both ends lie outside the picture.
+      `source/test/chip/grid-scenes.test.ts`, about 7 times the open front's mean-square strength). Its front
+      has 29 emitters, so that both ends lie outside the picture.
     - Whispering gallery (`grid-whispering-gallery`): a circular Shape Cut wall pins the scalar TM field
       around a cavity of radius 0.35 world units. A near-rim source sends one 32-cycle Hann burst at
       `c₀ j₁₂,₁/(2πR)` ≈ 1.89829 scene Hz, using the first positive zero of `J₁₂` for the circular Dirichlet
@@ -4228,7 +4225,7 @@ value. There is no registry, plugin or general framework.
       from outside the picture and runs all the time; the Bend slider paints the channel again for a bend
       radius from 0.055 to 0.25 and reads the radius back from the painting. Of the settled light on a cut
       behind the bend, over 80% is in the glass at the gentle end and under 50% at the tight end
-      (`source/test/browser/fibre-scenes.test.ts`); this is a scalar mean-square comparison, not optical flux.
+      (`source/test/chip/fibre-scenes.test.ts`); this is a scalar mean-square comparison, not optical flux.
     - Prism tunneling (`grid-prism-gap-narrow`, `grid-prism-gap-wide`): two matched index-1.5 prisms face
       across a 10- or 40-cell air gap at 320 nodes per world unit. A six-cycle burst meets the first face at
       55°, above the critical angle, and more of the pulse reaches the second prism across the narrow gap.
@@ -4266,15 +4263,17 @@ value. There is no registry, plugin or general framework.
       The authored Index samples are aligned to the solver lattice and the index-1.5 substrate continues
       through the open absorbing band. The desktop and numerical browser checks open both presets and compare
       matched upstream lock-in phasors with an unbound Index control. The reflected power with coating must
-      stay below 25% of bare at both fixed observation times (`source/test/browser/thin-film-scenes.test.ts`).
+      stay below 25% of bare at both fixed observation times (`source/test/chip/thin-film.test.ts`, the picker
+      in `source/test/browser/thin-film-scenes.test.ts`).
     - Mach–Zehnder (`grid-mach-zehnder`) uses a steady, single-frequency scalar Wave in Scaled units. Its two
       45° dielectric plates have index 1.84 and seven diagonal solver rows. Two matching hard mirrors route
       equal arms into the second plate. The source has eleven half-wavelength-spaced elements and a 32-cell
       vacuum wavelength on a 320-node-per-unit grid. Drag the marked index-1.5 plate up into the lower beam in
       Edit. Its one-wavelength thickness adds about half a wavelength of optical path, trading the bright
       right exit for the upper one. The picture shows the swinging wave, while the view's lock-in subject
-      supplies complex amplitude. The browser gate checks native Index, matched directional port powers and
-      the live move without restarting (`source/test/browser/mach-zehnder-scenes.test.ts`).
+      supplies complex amplitude. Tests check native Index and matched directional port powers
+      (`source/test/chip/mach-zehnder-power.test.ts`) and the live move without restarting
+      (`source/test/browser/mach-zehnder-scenes.test.ts`).
     - Mach–Zehnder · Phase switch (`grid-mach-zehnder-phase-switch`) uses two matched coherent launches with
       the phase plate already in the lower arm. One wavelength of index-1.25 material adds about a quarter
       wavelength of optical path. The button Flip the lower beam turns its phase by 180° while the plate and
@@ -4338,7 +4337,7 @@ value. There is no registry, plugin or general framework.
       share. Air outdoors, where the `indoors` role is not, takes the outside temperature and turns fresh; air
       indoors goes back to 20 °C, as walls and radiators would bring it. The walls are 8 cells thick on whole
       blocks, or the coarse pressure correction would push air through them. Two slots 3.5 m apart at 20 K
-      move what the stack rule 0.6·A·√(2gH·ΔT/T)/√2 says within 10 % (`test/browser/grid-house.test.ts`). In a
+      move what the stack rule 0.6·A·√(2gH·ΔT/T)/√2 says within 10 % (`test/chip/grid-house.test.ts`). In a
       flat picture an opening is a slot as deep as the house, so the house airs several times faster than a
       real one; the wind reaches the house at little more than half its set speed. The stove stands in the
       kitchen, and its pipe leaves the house under the window's sill to a chimney a metre from the wall: in

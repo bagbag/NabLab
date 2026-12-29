@@ -1,4 +1,4 @@
-// Two plates that are pushed past each other (model/fault.ts, whose steps these are; runtime/fault-grid.ts sets the
+// Two plates that are pushed past each other (model/fault.ts has the numbers; runtime/fault-grid.ts sets the
 // constants). The ground is the staggered grid of grid-elastic.wgsl: node (i, j) holds the speed along the fault at its
 // east face and the one across at its south face, the squeezes at the node and the shear at the corner between. Speeds
 // and stresses are updated in turn, each from the other, so both stay in place. The columns form a ring.

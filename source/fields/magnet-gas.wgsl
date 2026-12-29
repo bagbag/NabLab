@@ -1,6 +1,12 @@
-// Magnetised gas in the plane (ideal MHD), the step of model/magnet-gas.ts for the graphics chip; that file says what is
-// solved and by whom. Units: magnetic pressure is B²/2. y runs up: row 0 is the lowest.
-// A cell holds the gas (ρ, ρu, ρv, E without B0) in its middle and A at its lower left corner; B = B0 + curl(A).
+// Magnetised gas in the plane (ideal MHD). Units: magnetic pressure is B²/2. y runs up: row 0 is the lowest.
+// A cell holds the gas (ρ, ρu, ρv, E without B0) in its middle and A at its lower left corner; B = B0 + curl(A). So the
+// field has no sources by construction, and A0 + A is constant along field lines, which makes the lines contours. Only
+// the energy without B0 is kept (Tanaka, J. Comput. Phys. 111, 1994), else the gas pressure near the magnet would be the
+// small difference of two large numbers.
+// The step is the gas solver's: one unsplit MUSCL-Hancock step, here with the HLLD flux (Miyoshi and Kusano, J. Comput.
+// Phys. 208, 2005) written for the energy without B0, and the plain HLL flux where a predicted state is not physical (from
+// the cells' own states) and in shocks, which HLLD lets grow bumps where they lie along the grid. A follows from the same
+// fluxes, taken to the corners after Gardiner and Stone (J. Comput. Phys. 205, 2005).
 // Wind comes in at the left; the other sides are open. Whoever composes this gives `mg_given(at)`, the field B0 at a place,
 // which must have no current and no sources, and a resting ball round (0, 0) or a radius of 0.
 

@@ -1,6 +1,8 @@
-// Rigid bodies and moving water that push each other, on the graphics chip: model/floating.ts written for it, slice by
-// slice the same (runtime/ship-grid.ts lists the passes). The water is that of grid-splash.wgsl and the pressure's solve
-// is poisson-solve.wgsl; here are the bodies, the trapped air and the solve with the bodies' speeds in it.
+// Rigid bodies and moving water that push each other (model/floating.ts has the bodies, runtime/ship-grid.ts lists the
+// passes). The water is that of grid-splash.wgsl and the pressure's solve is poisson-solve.wgsl. New here:
+// - The bodies' speeds are unknowns of the same solve (Batty, Bertails and Bridson 2007), so the push goes both ways
+//   within a slice. A body with what rests on it counts as one there; the touches then share the forces out.
+// - Air that cannot reach the sky takes part as a fluid of little weight and keeps its volume.
 // Metres, seconds, kilograms per metre of depth (model/ship.ts says what they stand for); y points down. Particles have their places in cells, cell i from i to i + 1.
 // Composed after grid-common.wgsl, poisson-solve.wgsl and the constants of runtime/ship-grid.ts.
 

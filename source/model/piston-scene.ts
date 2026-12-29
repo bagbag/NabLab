@@ -11,6 +11,11 @@ import type { ScenePlay } from './scene-play';
  */
 export const argon = { kelvin: 119.8, nanometres: 0.3405, bar: 419, kilojoules: 0.996 } as const;
 
+/** The atoms' weight in the scene, in ε/σ (set): enough that the liquid lies at the bottom. */
+export const pistonWeight = 0.003;
+/** Time step in τ: 0.03 already heats the atoms by itself. */
+export const pistonStep = 0.02;
+
 export const pistonSceneCatalogue = [
   {
     id: 'piston-boiling',

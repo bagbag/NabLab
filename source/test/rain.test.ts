@@ -78,7 +78,7 @@ test('small flakes melt first, and what has molten is a drop', () => {
 
 test('the side view marks the ring where the sum has it', () => {
   const layers = layerEcho({ amount: 4, wide: 1, wave: 0 });
-  // In source/test/browser/rain-grid.test.ts the sum of the drops has it at 27 and 17 km.
+  // In source/test/chip/rain-grid.test.ts the sum of the drops has it at 27 and 17 km.
   expect(Math.abs(ringAt(layers, 3)! - 27)).toBeLessThan(1.5);
   expect(Math.abs(ringAt(layers, 5)! - 17)).toBeLessThan(1.5);
   expect(ringAt(layers, 0.6)).toBeUndefined();

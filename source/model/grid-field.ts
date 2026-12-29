@@ -1313,7 +1313,7 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
   crystal: {
     label: 'Crystal',
     // The slice is 0.01 τ times this, τ the reduced time unit; energy holds at the default with the bath off
-    // (test/browser/grid-crystal.test.ts).
+    // (test/chip/grid-crystal.test.ts).
     timeStep: { key: 'timeStep', label: 'Time step', min: 0.1, max: 1, initial: 0.5 },
     // Lennard-Jones atoms in reduced units: temperatures in bond energies ε, times in τ = σ·sqrt(m/ε).
     params: [
@@ -2154,7 +2154,7 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
   },
   piston: {
     label: 'Cylinder with a piston',
-    // The steps are fixed at 0.02 τ (model/piston.ts): 0.03 τ already heats the atoms by itself.
+    // The steps are fixed at 0.02 τ (model/piston-scene.ts): 0.03 τ already heats the atoms by itself.
     timeStep: { key: 'timeStep', label: 'Time step', min: 1, max: 1, initial: 1 },
     // Reduced units as Crystal's.
     params: [

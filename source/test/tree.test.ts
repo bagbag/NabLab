@@ -43,7 +43,7 @@ function storm(set: Readonly<Record<string, number>>, seconds: number) {
     blows = createStorm();
   while (tree.time < seconds) {
     blows.step(asked.wind / 3.6, asked.gusts / 100);
-    // The crown holds the air up by some 5 % (test/browser/tree-grid.test.ts).
+    // The crown holds the air up by some 5 % (test/chip/tree-grid.test.ts).
     stepTree(
       tree,
       openAir((y) => 0.95 * blows.at(y)),
