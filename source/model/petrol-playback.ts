@@ -18,7 +18,7 @@ const { PI } = Math,
   cycle = 4 * PI,
   /** Where playing begins: the bottom before it fires. */
   start = 3 * PI;
-export const petrolSlowdowns = { least: 10, most: 3000 } as const;
+export const petrolSlowdowns = { least: 1, most: 3000 } as const;
 /** Seconds that a shown cycle lasts where the slowdown is left to itself. */
 const lasts = 3;
 /** Hertz of the ringing, and how often a second it may show before it only flickers. */
@@ -54,7 +54,22 @@ export function createPetrolPlayback() {
     /** Radians of the shown cycle that have played. */
     played = 0,
     seconds = 0,
-    slow = 75;
+    slow = 75,
+    /** Radians that the last picture took, and pictures so far. */
+    took = 0,
+    pictures = 0,
+    /** Mean kg/s of the shown cycle's intake. */
+    through = 0;
+  const show = (next: PetrolCycle) => {
+    if (next !== shown) {
+      let sum = 0;
+      for (let k = petrolChannels.indexOf('intake'); k < next.samples.length; k += petrolChannels.length) {
+        sum += next.samples[k]!;
+      }
+      through = sum / petrolSamples;
+    }
+    shown = next;
+  };
   return {
     get slow() {
       return slow;
@@ -71,9 +86,9 @@ export function createPetrolPlayback() {
     advance(passed: number, turning: boolean, own: number | undefined) {
       const clamp = (value: number) => Math.max(petrolSlowdowns.least, Math.min(petrolSlowdowns.most, value));
       if (!shown && latest) {
-        shown = latest;
+        show(latest);
         played = 0;
-        slow = clamp(own ?? (lasts * shown.hands.speed) / 120);
+        slow = clamp(own ?? (lasts * latest.hands.speed) / 120);
       }
       if (own !== undefined) {
         slow = clamp(own);
@@ -86,10 +101,12 @@ export function createPetrolPlayback() {
         return;
       }
       seconds += passed / slow;
-      played += ((passed / slow) * shown.hands.speed * PI) / 30;
+      took = ((passed / slow) * shown.hands.speed * PI) / 30;
+      played += took;
+      pictures++;
       if (played >= cycle) {
         played %= cycle;
-        shown = latest!;
+        show(latest!);
         slow = clamp(own ?? (lasts * shown.hands.speed) / 120);
       }
     },
@@ -107,6 +124,8 @@ export function createPetrolPlayback() {
           ...common,
           angle: moment.angle,
           hands,
+          blur: 0,
+          through: 0,
           flame: { radius: 0, burning: false, burnt: 0, fine: 0 },
           rings: false,
           intake: 0,
@@ -119,11 +138,15 @@ export function createPetrolPlayback() {
           spark: false,
         };
       }
-      const angle = (start + played) % cycle,
+      const pace = (from.hands.speed * PI) / 30 / slow,
+        blur = Math.max(0, Math.min(1, (pace - 25) / 50)),
+        // Fast, a picture shows any moment since the last one, so that no beat with the screen makes the crank stand still.
+        angle =
+          (start + played + 2 * cycle - (blur ? ((pictures * 0.618034) % 1) * (took % cycle) : 0)) % cycle,
         at = (channel: PetrolChannel) => petrolSample(from, channel, angle),
         rings = ringing / slow <= flickers;
       let field: Float32Array | undefined;
-      if (waves && from.knock) {
+      if (waves && from.knock && !blur) {
         const since = (((angle - waves.onset + cycle) % cycle) * 30) / PI / from.hands.speed,
           k = Math.floor(since / waves.apart);
         if (k < waves.count) {
@@ -134,6 +157,8 @@ export function createPetrolPlayback() {
         ...common,
         angle,
         hands: from.hands,
+        blur,
+        through,
         flame: {
           radius: at('radius'),
           burning: at('burning') > 0.5,

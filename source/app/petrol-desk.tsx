@@ -377,7 +377,11 @@ function Controls({ controller, grid, board: { moment, slow }, set, hold, end }:
             set({ slow: Math.round(Math.exp(event.currentTarget.valueAsNumber)), slow_own: 1 }, 'slow')
           }
         />
-        <output>1/{number(params.slow_own ? params.slow! : slow)}</output>
+        <output>
+          {(params.slow_own ? params.slow! : slow) < 1.5
+            ? 'real'
+            : `1/${number(params.slow_own ? params.slow! : slow)}`}
+        </output>
         <Whose
           auto
           mine={!!params.slow_own}

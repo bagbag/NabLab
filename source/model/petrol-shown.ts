@@ -13,6 +13,10 @@ export type PetrolShown = Readonly<{
   hands: PetrolHands;
   /** Shown engine time: true seconds by the slowdown, summed up. It stands still when paused and while the engine stands. */
   seconds: number;
+  /** 0 to 1: the crank turns so fast before the eye that it sees all of its places at once. */
+  blur: number;
+  /** kg/s of air through the engine, the mean of the cycle. */
+  through: number;
   /** The ball of flame: its radius in m, whether its front still runs, the share of the cylinder's mass that is burnt,
    * and the size in m of the finest wrinkles of its front. All 0 and false before the spark and after the exhaust opens. */
   flame: Readonly<{ radius: number; burning: boolean; burnt: number; fine: number }>;

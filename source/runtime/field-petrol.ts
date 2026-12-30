@@ -16,6 +16,7 @@ import { petrolEye, petrolStands } from '../model/petrol-view';
 import { solidEyeWords } from '../model/solid-camera';
 import type { SurfaceName } from '../model/surfaces';
 import type { ViewTransform } from '../model/view-transform';
+import { createEyeBlur } from './eye-blur';
 import { createPetrolFlow, petrolFlow } from './petrol-flow';
 import { createSolidScene, solidShader } from './solid-scene';
 import type { WebGpuContext } from './webgpu-context';
@@ -59,6 +60,7 @@ export async function createFieldPetrol(shared: WebGpuContext) {
     field = gpu.createBuffer({ size: 8 * 64 * 32, usage: 0x80 | 0x08 }),
     flow = await createPetrolFlow(shared),
     gas = createPetrolGas(),
+    blurs = await createEyeBlur(shared),
     group = gpu.createBindGroup({
       layout: own,
       entries: [engine, places, field, flow.dots].map((buffer, binding) => ({
@@ -68,7 +70,17 @@ export async function createFieldPetrol(shared: WebGpuContext) {
     }),
     picture = scene.picture();
   /** ms at the last picture. */
-  let drawn = 0;
+  let drawn = 0,
+    /** From where one looked. */
+    from = '',
+    blurred = false;
+  const all = (pass: GPURenderPassEncoder) => {
+    picture.show(pass, group);
+    pass.setPipeline(flame);
+    pass.draw(4);
+    pass.setPipeline(grain);
+    pass.draw(2 * (petrolFlow.trail + 2), petrolFlow.gases + petrolFlow.drops);
+  };
   shared.assertAlive();
   return {
     prepare(encoder: GPUCommandEncoder, shown: PetrolShown, view: ViewTransform) {
@@ -82,7 +94,8 @@ export async function createFieldPetrol(shared: WebGpuContext) {
         filled = fire.radius ? Math.max(0, Math.min(1, (fire.burnt - 0.9) / 0.08)) : +(glows > 0);
       // By the clock before the screen, so the gas moves alike at any frame rate.
       const at = performance.now(),
-        asks = gas.next(shown, Math.max(0.004, Math.min(0.034, (at - drawn) / 1000)));
+        passed = Math.max(0.004, Math.min(0.034, (at - drawn) / 1000)),
+        asks = gas.next(shown, passed);
       drawn = at;
       if (asks) {
         flow.step(encoder, asks);
@@ -95,7 +108,7 @@ export async function createFieldPetrol(shared: WebGpuContext) {
           shown.seconds, crown, rim, 10 * fire.radius + 4 * half * filled,
           glows, Math.max(fire.burnt, filled), Math.max(0.03, 10 * fire.fine), shown.field ? (shown.rings ? 1 : 2) : 0,
           shown.fresh, shown.pressure / petrol.air.pressure * 300 / shown.heat, shown.heat, shown.exhaustHeat,
-          shown.damage, +shown.spark, 0, 0,
+          shown.damage, +shown.spark, shown.blur, 0,
         ]),
       ); // prettier-ignore
       if (shown.field) {
@@ -111,16 +124,32 @@ export async function createFieldPetrol(shared: WebGpuContext) {
         },
         (pass) => bodies.draw(pass, 1, false),
       );
+      blurred = shown.blur > 0;
+      if (!blurred) {
+        blurs.rest();
+        return;
+      }
+      // The faster it turns, the longer the eye's sum may be: strokes that come one by one still flicker.
+      const eye = petrolEye(shown.stand, view),
+        now = `${shown.stand} ${JSON.stringify(eye)}`,
+        keeps = shown.blur * Math.max(0.12, Math.min(0.3, hands.speed / 15_000));
+      blurs.take(
+        encoder,
+        [view.raster.width, view.raster.height],
+        now === from ? 1 - Math.exp(-passed / keeps) : 1,
+        all,
+      );
+      from = now;
     },
     draw(pass: GPURenderPassEncoder) {
-      picture.show(pass, group);
-      pass.setPipeline(flame);
-      pass.draw(4);
-      pass.setPipeline(grain);
-      pass.draw(2 * (petrolFlow.trail + 2), petrolFlow.gases + petrolFlow.drops);
+      if (blurred) {
+        blurs.show(pass);
+      } else {
+        all(pass);
+      }
     },
     dispose() {
-      [scene, picture, bodies, flow].forEach((one) => one.dispose());
+      [scene, picture, bodies, flow, blurs].forEach((one) => one.dispose());
       [engine, places, field].forEach((one) => one.destroy());
     },
   };

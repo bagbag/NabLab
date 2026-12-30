@@ -133,3 +133,18 @@ test('the picture plays a kept cycle slowly, stands with the engine, and shows t
   expect(Math.min(...momentary.field!.filter((_, k) => !(k % 2)))).toBeLessThan(-0.5);
   expect(Math.min(...envelope.field!)).toBeGreaterThanOrEqual(0);
 });
+
+test('at real speed a second of pictures shows every part of the stroke, even in step with the screen', () => {
+  const run = started({ hold: true, speed: 3600, throttle: 1 }, 6),
+    playback = createPetrolPlayback(),
+    seen = new Set<number>(),
+    cycle = run.take()!;
+  playback.take(cycle);
+  for (let k = 0; k < 60; k++) {
+    playback.advance(1 / 60, true, 1);
+    const shown = playback.shown(run.moment, cycle.hands, 'chamber', undefined);
+    expect(shown.blur).toBe(1);
+    seen.add(Math.floor((12 * shown.angle) / (4 * Math.PI)));
+  }
+  expect(seen.size).toBe(12);
+});

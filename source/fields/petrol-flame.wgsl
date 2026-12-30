@@ -121,6 +121,7 @@ fn drawn_at(p: vec3f) -> vec2f { let q = shown_at(p); return q.xy / q.w * 0.5 * 
   if (in_cylinder(d.at)) { color.a /= 1.0 + 0.12 * engine.dense; }
   if (d.state == 2u) { color = vec4f(glow_at(d.heat), select(0.62, mix(0.7, 0.12, sqrt(engine.burning)), in_cylinder(d.at))); }
   if (drop) { color = vec4f(PETROL_DROP, 0.95 * smoothstep(0.0, 0.4, d.heat)); }
+  if (in_cylinder(d.at)) { color.a *= 1.0 - saturate(2.0 * engine.blur); }
   color.a *= d.there * (1.0 - f32(i) / f32(last));
   // What moves leaves its light along its way.
   let moved = distance(drawn_at(placed(d.at, deep)), drawn_at(placed(d.trail[last - 1u], deep)));

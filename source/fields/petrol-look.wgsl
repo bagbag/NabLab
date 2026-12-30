@@ -11,7 +11,8 @@ struct Engine {
   dense: f32, // against air outside
   heat: f32, out_heat: f32, // K, in the cylinder and in the exhaust
   damage: f32, spark: f32,
-  spare: vec2f,
+  blur: f32, // 1: so fast that the eye sees all strokes at once
+  spare: f32,
 }
 struct Placed { at: vec2f, x: vec2f }
 @group(0) @binding(0) var<uniform> engine: Engine;

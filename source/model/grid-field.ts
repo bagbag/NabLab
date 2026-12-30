@@ -2300,7 +2300,7 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       // Of the sound only.
       { key: 'muffling', label: 'Silencer', min: 0, max: 1, initial: 0.6 },
       { key: 'tailpipe', label: 'Tailpipe (m)', min: 0.3, max: 1.5, initial: 0.7 },
-      { key: 'slow', label: 'Picture slowed (times)', min: 10, max: 3000, initial: 75 },
+      { key: 'slow', label: 'Picture slowed (times)', min: 1, max: 3000, initial: 75 },
       { key: 'slow_own', label: 'Slowdown by hand', min: 0, max: 1, initial: 0, integer: true, step: 1 },
       // From where one looks: into the chamber, or at the whole engine.
       { key: 'stand', label: 'Whole engine', min: 0, max: 1, initial: 0, integer: true, step: 1 },

@@ -44,7 +44,9 @@ export type PetrolFlowAsks = Readonly<{
 /** What the picture's gas needs of the engine, from one picture to the next: the kept cycle's numbers, flat in the cut. */
 export function createPetrolGas() {
   let last: Readonly<{ seconds: number; angle: number; pressure: number }> | undefined,
-    thin = 1;
+    thin = 1,
+    /** The last picture showed the mean. */
+    mean = false;
   return {
     /** `passed`: s before the eye since the last picture. Nothing while the engine's time stands. */
     next(shown: PetrolShown, passed: number): PetrolFlowAsks | undefined {
@@ -55,6 +57,23 @@ export function createPetrolGas() {
         anew = !last || went < 0 || turned > 1.2;
       if (!anew && went === 0 && turned === 0) {
         return undefined;
+      }
+      if (shown.blur > 0.5) {
+        // Nobody could see single strokes: the pipes show what goes through them on the whole.
+        const crown = petrolCrown(PI / 2) - top - 10 * gapOf(hands.compression),
+          flow = last && seconds > last.seconds ? (shown.through / room / (PI * half * half) / 1e-3) * 2 * half * ((seconds - last.seconds) / passed) : 0,
+          first = !mean; // prettier-ignore
+        last = { seconds, angle, pressure };
+        mean = true;
+        return {
+          seconds: passed, anew: first, crown, liftIn: 0.05, liftOut: 0.05, plate: 0.12 + 1.4 * hands.throttle, comes: flow, goes: flow,
+          swells: 0, radius: 0, burnt: true, heat, outHeat: shown.exhaustHeat, dense: 1, thin, sprays: 1500 * hands.mixture,
+        }; // prettier-ignore
+      }
+      if (mean) {
+        last = undefined;
+        mean = false;
+        return this.next(shown, passed);
       }
       const crown = petrolCrown(angle) - top - 10 * gapOf(hands.compression),
         mass = (pressure * (PI * half * half * -crown + cap) * 1e-3) / 287 / heat,

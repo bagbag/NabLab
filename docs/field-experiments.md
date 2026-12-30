@@ -2330,8 +2330,8 @@ value. There is no registry, plugin or general framework.
   - Knocking damages the piston's crown, which then drags on the shaft, up to 10 N m, until Repair. That loss
     is set, not worked out: no gas blows past a holed piston.
   - Two clocks (`model/petrol-playback.ts`): readings and sound go at true speed. The picture plays the last
-    whole cycle that ran, slowed 10 to 3000 times (left to itself 3 s a cycle), and then takes the newest, so
-    a change is seen in the next shown cycle. What it gets of a frame is `PetrolShown`
+    whole cycle that ran, slowed up to 3000 times (left to itself 3 s a cycle) or not at all, and then takes the
+    newest, so a change is seen in the next shown cycle. What it gets of a frame is `PetrolShown`
     (`model/petrol-shown.ts`).
   - The waves of a knock are worked out from the same cycle once more, in a worker of their own
     (`model/petrol-waves.ts`, `model/petrol-knock.ts`): some seconds, so they show a little after the knocking
@@ -2363,6 +2363,9 @@ value. There is no registry, plugin or general framework.
     Set: how fast swirls calm down, how fast whirls too small for the grid mix the petrol through, how drops
     dry. Drawn: how deep behind the cut a dot is. Left out: stems, which would part the flat channel; waves in
     the pipes. Streaks are what the eye adds up over 1/15 s.
+  - Real speed: once the crank turns some 4 times a second before the eye, pictures of chance moments since the
+    last one are summed up as the eye does (`runtime/eye-blur.ts`), over 0.12 to 0.3 s, and the pipes show the
+    mean of what goes through them.
   - Desk (`app/petrol-desk.tsx`; levers and gauges shared with the locomotive in `app/desk-parts.tsx`): this
     scene has no card. Controls stand left of the picture, instruments right of it; in drive the vehicle's and
     road's settings stand with the instruments, and load and held speed are gone.
