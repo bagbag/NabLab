@@ -2639,12 +2639,13 @@ value. There is no registry, plugin or general framework.
     the ways into a cylinder, the passage to the receiver and the pipes is set there, so a shut room has no
     net flow.
   - One set of dots rides on it and on along the pipes. They come and go evenly everywhere and stand for no
-    kg: colour shows pressure, dots show motion. A dot's trail is the way that the flow of this moment leads
-    to it, not the path it took, so it does not kink when the steam turns, drawn as a curve through 12 places.
-    The exhaust's go on through the nozzle, faster as it narrows, to its mouth, where the white jet begins;
-    that the steam whitens over the nozzle's last 9 cm is drawn, by the jet's own light and thickness. A pipe
-    takes over a room's swirls where the solved part ends and evens them out over a bore and a half. Up to the
-    piston's highest speed dots go as fast as the steam, above it only a little faster for each doubling.
+    kg: colour shows pressure, dots show motion. A dot's trail is the way that the flow of the last 1/15 s
+    leads to it, not the path it took, so it does not kink when the steam turns, drawn as a curve through 12
+    places. The exhaust's go on through the nozzle, faster as it narrows, to its mouth, where the white jet
+    begins; that the steam whitens over the nozzle's last 9 cm is drawn, by the jet's own light and thickness.
+    A pipe takes over a room's swirls where the solved part ends and evens them out over a bore and a half. Up
+    to the piston's highest speed dots go as fast as the steam, above it only a little faster for each
+    doubling.
   - The intercepting valve sits in the rear cylinders' casting between chest and receiver (after a handbook of
     the American Locomotive Company, 1914; its sizes are set). In a start and in boost it is shut: new steam
     comes behind it by a passage and the reducing valve, and the rear's spent steam leaves by a pipe of its

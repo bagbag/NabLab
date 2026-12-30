@@ -153,6 +153,7 @@ export async function createLocoFlow(shared: WebGpuContext) {
       walls: over(0),
       hear: [1],
       keep: over(0),
+      linger: over(0),
       count: [Math.ceil(crowds / 64)],
       move_metal: [1],
       shape: over(0),
@@ -193,7 +194,7 @@ export async function createLocoFlow(shared: WebGpuContext) {
     buffer = (bytes: number, usage = 0x80 | 0x04 | 0x08) => gpu.createBuffer({ size: bytes, usage }),
     asked = buffer(48, 0x40 | 0x08),
     unit = buffer(288),
-    grid = buffer(4 * (5 * all + 9 * cells + 2 * locoSeams.length * (1 + 3 * steamFlow.across))),
+    grid = buffer(4 * (5 * all + 11 * cells + 3 * locoSeams.length * (1 + 3 * steamFlow.across))),
     tallies = buffer(8 * crowds),
     dots = buffer(steamFlow.bytes * steamFlow.dots),
     line = buffer(values.byteLength),
@@ -305,6 +306,7 @@ export async function createLocoFlow(shared: WebGpuContext) {
       for (let k = 0; k < (anew ? 1 : steps); k++) {
         step.forEach(run);
       }
+      run('linger');
       run('join');
       run('ride');
       pass.end();

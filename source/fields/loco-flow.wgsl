@@ -24,6 +24,8 @@ struct Unit {
   saddle: vec4f,
   /** 1/s by which the volume of a room's steam grows, as ROOM_…; m/s through the valve's hollow; m²/s of live steam that go on to the receiver. */
   swells: array<f32, 6>, hollow: f32, feeds: f32, step: u32,
+  /** `hollow` as the trails show it. */
+  trails: f32,
 }
 @group(0) @binding(0) var<uniform> asked: Asked;
 @group(0) @binding(1) var<storage, read> places: array<Placed>;
@@ -57,7 +59,8 @@ const SPEED = 5u * ALL; // through left faces, then lower ones
 const CARRIED = SPEED + 2u * CELLS; // the same on its way
 const STILL = CARRIED + 2u * CELLS; // OPEN_X, OPEN_Y and ROOM without piston and valve
 const BEFORE = STILL + 3u * CELLS; // SPEED at the last picture
-const SEAMS = BEFORE + 2u * CELLS; // what goes through each seam (`join`), at the last picture and at this one
+const TRAILS = BEFORE + 2u * CELLS; // SPEED as the trails show it (`linger`)
+const SEAMS = TRAILS + 2u * CELLS; // what goes through each seam (`join`), at the last picture, at this one, and for the trails
 
 const ROOM_LIVE = 0u;
 const ROOM_AHEAD = 1u; // the chest's end at the exhaust
@@ -91,6 +94,19 @@ fn shown(v: vec2f) -> vec2f {
   let fast = length(v);
   return select(v * (calm * (1.0 + log(max(fast, calm) / calm)) / max(fast, 1e-6)), v, fast <= calm);
 }
+/** m of a trail from one of its places to the next, at most. */
+const MARK_LONG = 0.02;
+/** `when` for the trails: 0 is the last picture, 1 this one. */
+const LINGERS = 2.0;
+/**
+ * A trail is what the eye adds up over its exposure, not the flow of one moment: where a valve shuts that is gone within a
+ * picture. Speeds count as far as a trail can show them, or what is much too fast would come at once and go late.
+ */
+fn trailed(v: vec2f) -> vec2f {
+  let s = shown(v);
+  return s * min(1.0, MARK_LONG / (MARK * asked.rate) / max(length(s), 1e-6));
+}
+fn lingers() -> f32 { return select(1.0 - exp(-asked.seconds / max(asked.shutter, 1e-4)), 1.0, asked.anew > 0.0); }
 
 /** Live steam's passage to the receiver is counted in a row over the reducing valve, in these columns. */
 const PASSES_ROW = 140u;
@@ -226,7 +242,7 @@ fn halve(level: u32, c: vec2u) {
     let to = vec4f(LOCO_SADDLE_LIFTS * (1.0 - asked.simple), asked.simple, asked.boost, 0.0);
     (*unit).saddle = select(mix((*unit).saddle, to, 1.0 - exp(-asked.seconds / 0.07)), to, anew);
   }
-  let follows = select(1.0 - exp(-asked.seconds / max(asked.shutter, 1e-4)), 1.0, anew);
+  let follows = lingers();
   let strips = arrayLength(&eased) - 1u;
   for (var i = 0u; i < strips; i++) { eased[i] = mix(eased[i], seen[i], follows); }
   eased[strips] = units[0].saddle;
@@ -373,7 +389,8 @@ fn between(plane: u32, at: vec2f) -> f32 {
   return mix(mix(face(plane, i.x, i.y), face(plane, i.x + 1, i.y), f.x), mix(face(plane, i.x, i.y + 1), face(plane, i.x + 1, i.y + 1), f.x), f.y);
 }
 /** m/s at a place, in cells from the grid's corner. */
-fn flow_at(at: vec2f) -> vec2f { return vec2f(between(SPEED, at - vec2f(0.0, 0.5)), between(SPEED + CELLS, at - vec2f(0.5, 0.0))); }
+fn speeds_at(plane: u32, at: vec2f) -> vec2f { return vec2f(between(plane, at - vec2f(0.0, 0.5)), between(plane + CELLS, at - vec2f(0.5, 0.0))); }
+fn flow_at(at: vec2f) -> vec2f { return speeds_at(SPEED, at); }
 fn is_free(at: vec2f) -> bool {
   let c = vec2u(max(at, vec2f(0.0)));
   return all(c < SIZE) && grid[ROOM + spot(min(c, SIZE - 1u))] > 0.02;
@@ -563,49 +580,68 @@ fn in_pipe(pipe: u32, along: f32, across: f32) -> vec3f { return beside(pipe, al
  * to from the edge (m²/s), and the m/s across.
  */
 const SEAM_WORDS = 1u + 3u * SEAM_PLACES;
-fn seam_part(k: u32, now: bool) -> u32 { return SEAMS + (2u * k + u32(now)) * SEAM_WORDS; }
+fn seam_part(k: u32, when: u32) -> u32 { return SEAMS + (3u * k + when) * SEAM_WORDS; }
 /** A pipe's own speed over its bore, for a mean of 1. */
 fn even(across: f32) -> f32 { return 1.25 - 0.75 * across * across; }
-@compute @workgroup_size(4) fn join(@builtin(local_invocation_index) k: u32) {
-  let was = seam_part(k, false);
-  let now = seam_part(k, true);
-  for (var i = 0u; i < SEAM_WORDS; i++) { grid[was + i] = grid[now + i]; }
+/** Fills a seam's `to` from the solved speeds, or from those that the trails show. */
+fn hand_over(k: u32, to: u32, trails: bool) {
+  let speeds = select(SPEED, TRAILS, trails);
   let r = BORES[SEAM_PIPE[k]];
   let wide = 2.0 * r / f32(SEAM_PLACES - 1u);
   let middle = (in_pipe(SEAM_PIPE[k], SEAM_ALONG[k], 0.0).y - low_of(k / 2u).y) / CELL;
   var goes = 0.0;
   for (var y = u32(middle - r / CELL) - 1u; f32(y) < middle + r / CELL + 1.0; y++) {
     let i = spot(vec2u(SEAM_COLUMN[k], y));
-    goes += grid[OPEN_X + i] * grid[SPEED + i] * CELL;
+    goes += grid[OPEN_X + i] * grid[speeds + i] * CELL;
   }
   let mean = SEAM_WAY[k] * goes / (2.0 * r);
   var sum = 0.0;
   var last = 0.0;
   for (var n = 0u; n < SEAM_PLACES; n++) {
     let across = 2.0 * f32(n) / f32(SEAM_PLACES - 1u) - 1.0;
-    let v = SEAM_WAY[k] * flow_at(vec2f(f32(SEAM_COLUMN[k]), middle + SEAM_WAY[k] * across * r / CELL));
+    let v = SEAM_WAY[k] * speeds_at(speeds, vec2f(f32(SEAM_COLUMN[k]), middle + SEAM_WAY[k] * across * r / CELL));
     let more = v.x - mean * even(across);
     if (n > 0u) { sum += 0.5 * (last + more) * wide; }
     last = more;
-    grid[now + 1u + n] = more;
-    grid[now + 1u + SEAM_PLACES + n] = sum;
-    grid[now + 1u + 2u * SEAM_PLACES + n] = v.y;
+    grid[to + 1u + n] = more;
+    grid[to + 1u + SEAM_PLACES + n] = sum;
+    grid[to + 1u + 2u * SEAM_PLACES + n] = v.y;
   }
   // Only what lies between the samples is left over: evenly off, so that nothing goes through the walls.
   for (var n = 0u; n < SEAM_PLACES; n++) {
-    grid[now + 1u + n] -= sum / (2.0 * r);
-    grid[now + 1u + SEAM_PLACES + n] -= sum * f32(n) / f32(SEAM_PLACES - 1u);
+    grid[to + 1u + n] -= sum / (2.0 * r);
+    grid[to + 1u + SEAM_PLACES + n] -= sum * f32(n) / f32(SEAM_PLACES - 1u);
   }
-  grid[now] = mean;
+  grid[to] = mean;
 }
-fn seam_mean(k: u32, when: f32) -> f32 { return mix(grid[seam_part(k, false)], grid[seam_part(k, true)], when); }
+/** After `linger`. */
+@compute @workgroup_size(4) fn join(@builtin(local_invocation_index) k: u32) {
+  let was = seam_part(k, 0u);
+  let now = seam_part(k, 1u);
+  for (var i = 0u; i < SEAM_WORDS; i++) { grid[was + i] = grid[now + i]; }
+  hand_over(k, now, false);
+  hand_over(k, seam_part(k, 2u), true);
+  if (k < 2u) { units[k].trails = mix(units[k].trails, trailed(vec2f(units[k].hollow, 0.0)).x, lingers()); }
+}
+@compute @workgroup_size(8, 8) fn linger(@builtin(global_invocation_id) id: vec3u) {
+  let i = spot(id.xy);
+  let at = vec2f(id.xy);
+  let v = vec2f(trailed(flow_at(at + vec2f(0.0, 0.5))).x, trailed(flow_at(at + vec2f(0.5, 0.0))).y);
+  let follows = lingers();
+  grid[TRAILS + i] = mix(grid[TRAILS + i], v.x, follows);
+  grid[TRAILS + CELLS + i] = mix(grid[TRAILS + CELLS + i], v.y, follows);
+}
+/** The seam's `i`th number then. */
+fn seam_word(k: u32, i: u32, when: f32) -> f32 {
+  if (when == LINGERS) { return grid[seam_part(k, 2u) + i]; }
+  return mix(grid[seam_part(k, 0u) + i], grid[seam_part(k, 1u) + i], when);
+}
+fn seam_mean(k: u32, when: f32) -> f32 { return seam_word(k, 0u, when); }
 fn seam_at(k: u32, kind: u32, across: f32, when: f32) -> f32 {
   let x = clamp(0.5 + 0.5 * across, 0.0, 1.0) * f32(SEAM_PLACES - 1u);
   let n = min(u32(x), SEAM_PLACES - 2u);
   let i = 1u + kind * SEAM_PLACES + n;
-  let was = seam_part(k, false) + i;
-  let now = seam_part(k, true) + i;
-  return mix(mix(grid[was], grid[was + 1u], x - f32(n)), mix(grid[now], grid[now + 1u], x - f32(n)), when);
+  return mix(seam_word(k, i, when), seam_word(k, i + 1u, when), x - f32(n));
 }
 /**
  * What a pipe's steam still has of the swirls at a seam, m/s along and across: at the seam the solved flow's own, in both parts,
@@ -633,7 +669,8 @@ fn swirl_from(k: u32, along: f32, across: f32, when: f32) -> vec2f {
  */
 fn pipe_flow(pipe: u32, along: f32, across: f32, when: f32) -> vec2f {
   let strip = array<i32, 4>(STRIP_DRY, STRIP_LIVE, STRIP_RECEIVER, STRIP_EXHAUST)[pipe];
-  let far = pipe_flat(pipe, along / WAY_LONG[pipe]) * seen[strip * SAMPLES + 1].w;
+  let flat_ = pipe_flat(pipe, along / WAY_LONG[pipe]);
+  let far = select(flat_ * seen[strip * SAMPLES + 1].w, trailed(vec2f(flat_ * eased[strip * SAMPLES + 1].w, 0.0)).x, when == LINGERS);
   var mean = far;
   var swirl = vec2f(0.0);
   if (pipe == 1u) {
@@ -792,18 +829,23 @@ fn pass_on(a: Spot, to: vec2f, metal: vec2f) -> Spot {
   b.p = p;
   return b;
 }
-/** m/s as shown, at a part of the picture's time; in a pipe along it and across. */
+/** m/s as shown, at a part of the picture's time or for the trails; in a pipe along it and across. */
 fn speed_at(a: Spot, when: f32) -> vec2f {
   if (a.place == 0u) { return vec2f(0.0); }
-  if (a.place >= IN_PIPE) { return shown(pipe_flow(a.place - IN_PIPE, a.along, a.across, when)); }
+  let trails = when == LINGERS;
+  if (a.place >= IN_PIPE) {
+    let v = pipe_flow(a.place - IN_PIPE, a.along, a.across, when);
+    return select(shown(v), v, trails);
+  }
   let u = unit_in(a.place);
   if (in_cut(a.place)) {
     let at = cells_at(u, a.p);
-    let was = vec2f(between(BEFORE, at - vec2f(0.0, 0.5)), between(BEFORE + CELLS, at - vec2f(0.5, 0.0)));
-    return shown(mix(was, flow_at(at), when));
+    if (trails) { return speeds_at(TRAILS, at); }
+    return shown(mix(speeds_at(BEFORE, at), flow_at(at), when));
   }
   let off = (a.p.y - BODIES[u].valve) / HOLE;
-  return shown(vec2f(units[u].hollow * (1.25 - 0.75 * off * off), 0.0));
+  let over = 1.25 - 0.75 * off * off;
+  return select(shown(vec2f(units[u].hollow * over, 0.0)), vec2f(units[u].trails * over, 0.0), trails);
 }
 fn onward(a: Spot, way: vec2f, metal: vec2f) -> Spot {
   if (a.place == 0u) { return a; }
@@ -907,16 +949,16 @@ const FRESH = 2u;
   d.flags = flags;
   if (a.place >= IN_PIPE) { d.share = saturate(a.along / WAY_LONG[a.place - IN_PIPE]); }
   atomicAdd(&crowds[crowd_at(a.place, a.p, a.along, a.across)], 1u);
-  // The trail is the way that the flow of this moment leads to it: it bends with the steam and has no corner where that eases
+  // The trail is the way that the flow of the eye's last moments leads to it: it bends with the steam and has no corner where that eases
   // or turns. Only one in a few shows much of it (loco-fluids.wgsl).
   var b = a;
   let last = drawn(a);
   let leads = i % LEADS == 0u;
   for (var k = 0u; k < TRAIL; k++) {
     if (b.place != 0u && (leads || k == 0u)) {
-      let v = speed_at(b, 1.0);
-      let dt = min(MARK * asked.rate, 0.02 / max(length(v), 1e-3));
-      b = step_on(b, v, -dt, 1.0, metal_of(b, 1.0));
+      let v = speed_at(b, LINGERS);
+      let dt = min(MARK * asked.rate, MARK_LONG / max(length(v), 1e-3));
+      b = step_on(b, v, -dt, LINGERS, metal_of(b, 1.0));
     }
     d.trail[k] = select(d.trail[max(k, 1u) - 1u], drawn(b).xy, b.place != 0u);
   }

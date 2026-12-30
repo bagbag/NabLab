@@ -385,8 +385,9 @@ test.each([
       expect(Math.abs(goes - kgs)).toBeLessThan(0.05 + 0.06 * Math.abs(kgs));
     });
     differs.forEach((goes) => expect(goes).toBeLessThan(0.15));
-    // No line shows where the solved part goes over into a pipe.
-    seams.jumps.forEach((jump) => expect(jump).toBeLessThan(1.4));
+    // No line shows where the solved part goes over into a pipe. Trails that add up the flow bend less beside a seam than one
+    // moment's do, so a seam's own small bend counts for more.
+    seams.jumps.forEach((jump) => expect(jump).toBeLessThan(1.6));
     // Its streams run smoothly at any speed.
     expect(Math.sqrt(swing.fine / swing.all)).toBeLessThan(0.08);
     rests.forEach((speed) => expect(speed).toBeLessThan(0.1));
@@ -417,7 +418,7 @@ test('with boost the intercepting valve is shut, reduced new steam feeds the rec
     }
   }
   engine.dispose();
-  seams.jumps.forEach((jump) => expect(jump).toBeLessThan(1.4));
+  seams.jumps.forEach((jump) => expect(jump).toBeLessThan(1.6));
   // m²/s, beside 1.5 and more that go down the passage and aside: only what the steam right before the valve swells.
   expect(leaks).toBeLessThan(0.02);
   expect(went.passage).toBeGreaterThan(1);
