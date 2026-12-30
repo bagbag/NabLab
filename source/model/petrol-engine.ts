@@ -1,7 +1,8 @@
 import { leverOf, pistonAt } from './engine-crank';
 import { valveArea, valveLift, woschni, type Valve } from './engine-gas';
 import { machines, sizesOf, type Machine } from './engine-machine';
-import { createGasLine, gasLine, type GasRoom } from './gas-line';
+import { createGasLine, gasLine, gasLineStart, type GasRoom } from './gas-line';
+import { directInjection, type DirectInjection } from './injection';
 
 /**
  * A four-stroke petrol engine with one cylinder on a test bench, at the speed it is given (what drives it, brake and
@@ -20,6 +21,8 @@ export const petrol = {
   /** Of the mixture and of what it burns to: J/(kg K), and the ratio of the specific heats (set: means over their ranges). */
   fresh: { gas: 274, gamma: 1.34 },
   burnt: { gas: 289, gamma: 1.24 },
+  /** J/(kg K) of air alone and of petrol's vapour: together the fresh mixture's at mixture 1. */
+  apart: { air: 287, vapor: 83 },
   /** J a kg of fuel, and kg of air that burn one. */
   fuel: { heat: 4.4e7, air: 14.7 },
   /** Turbulence at the top as a share of the piston's mean speed: 0.5 in open chambers, more with a port that makes the
@@ -130,24 +133,32 @@ function flameIn(reach: readonly number[], radius: number) {
 export type PetrolEngine = ReturnType<typeof createPetrolEngine>;
 /** What mixes petrol into the pipe's air. */
 export type PetrolMixes = Readonly<{
-  /** What it leaves open of the throttle's m². */
-  passes: (gate: number) => number;
+  /** What it leaves open of the throttle's m²; without it all of it. */
+  passes?: (gate: number) => number;
   /** The mixture: from kg/s that came in, Pa and kg in the pipe, kg/s that went on into the cylinder. */
   step: (seconds: number, came: number, behind: number, holds: number, gone: number) => number;
+  /** Share of the petrol that comes into the cylinder liquid and does not burn; without it none. */
+  wasted?: () => number;
 }>;
 export function createPetrolEngine(
   asked: Partial<PetrolHands> = {},
   ideal: PetrolIdeal = {},
-  /** Without it the mixture is as asked, as an injector gives it. */
+  /** Without it and `direct` the mixture is as asked, all of it vapour in the air. */
   mixes?: PetrolMixes,
   machine: Machine = machines.small,
+  /** The petrol goes straight into the cylinder: the pipes then hold air alone. */
+  direct?: DirectInjection,
 ) {
   const { bore, crank } = machine,
     { area, swept, dome, ball } = sizesOf(machine),
     hands: PetrolHands = { ...petrolStart, ...asked },
     /** In the cylinder: kg in all, share of it that was burnt before this cycle, J of heat. */
     gas = { mass: 0, stale: 0, energy: 0, pressure: 0, volume: 0 },
-    line = createGasLine(machine.pipes),
+    line = createGasLine(
+      machine.pipes,
+      gasLineStart,
+      direct && { gas: petrol.apart.air, gamma: gasLine.fresh.gamma },
+    ),
     flame = {
       lit: false,
       out: false,
@@ -171,12 +182,16 @@ export function createPetrolEngine(
     /** Of the unburnt gas while it burns: K, and each pocket's way to igniting by itself, 0 to 1;
      * `rings`: Pa, about how far the pressure swings once some have. */
     rest = { heat: 0, near: pockets.map(() => 0), mass: 0, burst: pockets.map(() => false), rings: 0 },
-    /** Joules over a cycle, from one bottom before it fires to the next. */
-    sums = { work: 0, pumping: 0, lost: 0, released: 0, paid: 0, trapped: 0 },
+    /** Joules over a cycle, from one bottom before it fires to the next. `paid`: of all the petrol in the charge as it
+     * lit, of which the share `waste` could not burn; `potential`: of the rest, if every bit of it burnt whole. */
+    sums = { work: 0, pumping: 0, lost: 0, released: 0, paid: 0, waste: 0, potential: 0, trapped: 0 },
+    /** The kg of air that the cylinder had drawn as the intake last shut, and what the direct injector's controller goes
+     * by: `dense` what counted of the pipe's kg/m³ as it last asked, and `per` kg of air for each kg/m³ of that. */
+    meter = { air: 0, dense: 1.18, per: 0.85 * swept },
     /** Since the intake opened: kg/m³ of what came in, J of its fuel. */
     inlet = { density: 1.1, fuel: 0 },
-    /** Since then, kg of the pipe's gas that came in, and of its petrol by what that can burn. */
-    drew = { mass: 0, mixture: 0 },
+    /** Since then, kg of the pipe's gas that came in, and of them kg of petrol's vapour. */
+    drew = { mass: 0, fuel: 0, net: 0 },
     /** kg/s in and out through both valves now. */
     flows = { intake: 0, exhaust: 0 };
   /** No spark while set: the engine is off, or the rev limiter holds it back. */
@@ -191,7 +206,15 @@ export function createPetrolEngine(
   const volumeAt = (at: number) => swept / (hands.compression - 1) + area * pistonAt(crank, at),
     gammaOf = (stale: number) => 1 + gasOf(stale) / cvOf(stale),
     cvOf = (stale: number) => stale * cvBurnt + (1 - stale) * cvFresh,
-    gasOf = (stale: number) => stale * burnt.gas + (1 - stale) * fresh.gas,
+    /** Of the fresh part: a mixture's, unless the petrol comes by itself; then by how much of its vapour is there. */
+    freshGas = () => {
+      if (!direct) {
+        return fresh.gas;
+      }
+      const share = Math.min(1, direct.state.vapor / Math.max(1e-9, gas.mass * (1 - gas.stale)));
+      return petrol.apart.air + share * (petrol.apart.vapor - petrol.apart.air);
+    },
+    gasOf = (stale: number) => stale * burnt.gas + (1 - stale) * freshGas(),
     fill = (pressure: number, heat: number, stale: number) => {
       gas.volume = volumeAt(angle);
       gas.stale = stale;
@@ -253,12 +276,25 @@ export function createPetrolEngine(
       share: gas.stale,
     }),
     moves(mass, heat, stale, by) {
-      gas.energy += mass * (cvOf(stale) + gasOf(stale)) * heat;
+      // What comes in by the intake is the pipe's gas.
+      const own =
+        direct && by === 'intake' && mass > 0
+          ? stale * burnt.gas + (1 - stale) * petrol.apart.air
+          : gasOf(stale);
+      gas.energy += mass * (cvOf(stale) + own) * heat;
+      if (direct) {
+        if (mass < 0) {
+          direct.leaves(Math.min(1, -mass / gas.mass), by === 'intake');
+        } else if (by === 'intake') {
+          direct.returns();
+        }
+      }
       gas.stale = mass > 0 ? (gas.stale * gas.mass + stale * mass) / (gas.mass + mass) : gas.stale;
       gas.mass += mass;
+      drew.net += by === 'intake' ? mass : 0;
       if (by === 'intake' && mass > 0) {
         drew.mass += mass;
-        drew.mixture += mass * hands.mixture;
+        drew.fuel += (mass * hands.mixture) / (hands.mixture + fuel.air);
         inlet.fuel += (((1 - stale) * mass * hands.mixture) / (hands.mixture + fuel.air)) * fuel.heat;
       }
       settle();
@@ -271,7 +307,7 @@ export function createPetrolEngine(
     }
     const open = (valve: Valve) => (flame.lit ? 0 : valveArea(valve, angle)),
       gate = machine.pipes.throttle * throttleShare(hands.throttle),
-      throttle = mixes ? mixes.passes(gate) : gate;
+      throttle = mixes?.passes?.(gate) ?? gate;
     line.step(seconds, { throttle, intake: open(machine.intake), exhaust: open(machine.exhaust) }, room);
     flows.intake = line.flows.intake;
     flows.exhaust = line.flows.exhaust;
@@ -279,7 +315,7 @@ export function createPetrolEngine(
       const came = Math.max(0, line.flows.throttle),
         now = mixes.step(seconds, came, line.behind.side(-1).pressure, line.behind.holds(), flows.intake);
       // What burns is the mean of all that came in.
-      hands.mixture = flows.intake > 0 || !drew.mass ? now : drew.mixture / drew.mass;
+      hands.mixture = flows.intake > 0 || !drew.mass ? now : (drew.fuel * fuel.air) / (drew.mass - drew.fuel);
     }
   }
 
@@ -291,7 +327,18 @@ export function createPetrolEngine(
     flame.radius = 1e-3;
     flame.taken = (4 / 3) * PI * flame.radius ** 3 * density * 0.25;
     flame.burnt = 0;
-    sums.paid = inlet.fuel;
+    if (direct) {
+      const { dose, vapor, unmixed } = direct.state,
+        /** What has evaporated and mixed burns; all else of the dose does not. */
+        mixed = Math.max(0, vapor - unmixed);
+      hands.mixture = (mixed * fuel.air) / Math.max(1e-9, gas.mass * (1 - gas.stale) - vapor);
+      sums.paid = dose * fuel.heat;
+      sums.waste = dose > 0 ? Math.max(0, 1 - mixed / dose) : 0;
+    } else {
+      sums.waste = mixes?.wasted?.() ?? 0;
+      sums.paid = inlet.fuel / (1 - sums.waste);
+    }
+    sums.potential = gas.mass * (1 - gas.stale) * (hands.mixture / (hands.mixture + fuel.air)) * fuel.heat;
     inlet.density = line.behind.density.at(-1)!;
     rest.heat = heatNow();
     sums.trapped = gas.mass;
@@ -416,11 +463,45 @@ export function createPetrolEngine(
     }
   }
 
+  /** The kg of air that a cycle now takes, by what the last one took and how dense the pipe's gas is now: of it, what
+   * the burnt gas left at the top holds back (by the outside's pressure in the exhaust) does not fill the cylinder. */
+  const takes = () => {
+    meter.dense = Math.max(0.1, line.behind.density.at(-1)! - 1.1 / hands.compression);
+    return meter.per * meter.dense;
+  };
+  /** The direct injector's petrol on by this step: what evaporates joins the gas, cold, and takes its heat from it. */
+  function sprays(seconds: number) {
+    const { drops, film } = direct!.step(
+        seconds,
+        { heat: flame.lit ? rest.heat : heatNow(), pressure: gas.pressure, density: gas.mass / gas.volume },
+        gapOf(hands.compression, machine) + pistonAt(crank, angle),
+        hands.speed,
+      ),
+      more = drops + film;
+    if (more > 0) {
+      const air = gas.mass * (1 - gas.stale);
+      // Off the metal it comes at the gas's heat, which the metal paid.
+      gas.energy +=
+        drops * (cvFresh * directInjection.liquid.heat - directInjection.liquid.latent) +
+        film * cvFresh * heatNow();
+      gas.mass += more;
+      gas.stale = 1 - (air + more) / gas.mass;
+      settle();
+    }
+  }
+
   /** The crank on by this angle; everything else follows. */
   function step(by: number) {
     const seconds = by / ((hands.speed * PI) / 30),
       sparks = (-hands.spark * PI) / 180,
       was = angle;
+    if (direct && was < direct.at() && was + by >= direct.at()) {
+      direct.begin(takes());
+    }
+    // In the flame nothing more evaporates: what is liquid then goes out with the exhaust.
+    if (direct && !flame.lit) {
+      sprays(seconds);
+    }
     if (!ignition.cut && was < sparks && was + by >= sparks) {
       light();
     }
@@ -466,16 +547,24 @@ export function createPetrolEngine(
       // One gas again; what has not burnt by now goes out with it.
       gas.stale = (flame.burnt + (gas.mass - flame.burnt) * gas.stale) / gas.mass;
       flame.lit = false;
+      direct?.leaves(Math.min(1, flame.burnt / gas.mass), false);
+    }
+    if (direct && was < machine.exhaust.opens && angle >= machine.exhaust.opens) {
+      direct.clear();
     }
     breathe(seconds);
     if (was < machine.intake.opens && angle >= machine.intake.opens) {
       inlet.fuel = 0;
-      drew.mass = drew.mixture = 0;
+      drew.mass = drew.fuel = drew.net = 0;
     }
     if (was < machine.intake.shuts - cycle && angle >= machine.intake.shuts - cycle) {
       start.pressure = gas.pressure;
       start.volume = gas.volume;
       start.heat = heatNow();
+      meter.air = Math.max(0, drew.net) * (direct ? 1 : fuel.air / (hands.mixture + fuel.air));
+      // Set: half of what it has learnt anew, or a cycle's error would come back turned round in the next. A throttle
+      // that opened after the metering reads as more air for each kg/m³ than any cylinder takes: not learnt beyond that.
+      meter.per += 0.5 * (Math.min(1.3 * swept, meter.air / meter.dense) - meter.per);
     }
     if (angle >= 3 * PI) {
       angle -= cycle;
@@ -504,6 +593,11 @@ export function createPetrolEngine(
       torque: (work - rubs) / cycle,
       power: ((work - rubs) * speed) / 120 / 1000,
       paid: sums.paid,
+      /** Share of the charge's petrol, by its heat, that did not burn. */
+      unburnt:
+        sums.paid > 0
+          ? sums.waste + (1 - sums.waste) * (1 - Math.min(1, sums.released / Math.max(1e-9, sums.potential)))
+          : 0,
       lost: sums.lost,
       released: sums.released,
       trapped: sums.trapped,
@@ -546,6 +640,11 @@ export function createPetrolEngine(
     sums,
     ignition,
     varies,
+    meter,
+    takes,
+    direct,
+    /** kg of petrol that has come for the charge under way, also where nothing lit it. */
+    fed: () => (direct ? direct.state.dose : inlet.fuel / fuel.heat / (1 - (mixes?.wasted?.() ?? 0))),
     run,
     step,
     begin,

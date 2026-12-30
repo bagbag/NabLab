@@ -27,6 +27,8 @@ struct Asked {
   idles: f32, pumps: f32, choke: f32,
   /** dm²/s by which more leaves than comes: in the intake before the throttle, behind it, and in the exhaust; and the exhaust's density over the room's. */
   gives: vec3f, thin_out: f32,
+  /** s before the eye that a drop of a direct injector lasts, and dm that it flies in that time. */
+  life: f32, throws: f32,
 }
 /** `state`: 0 is no more there, 1 gas, 2 burnt gas, 3 petrol as drops, 4 petrol on metal. `petrol`: how much of it is in the air there, 1 where it just burns up. `trail`: the way it is on, newest first. `from_`: where a drop came from. */
 struct Dot { at: vec2f, state: u32, there: f32, heat: f32, goes: f32, petrol: f32, depth: f32, speed: vec2f, from_: vec2f, trail: array<vec2f, TRAIL> }
@@ -506,13 +508,15 @@ fn step_on(p: vec2f, seconds: f32, trails: bool) -> vec2f {
       // A cone from the injector to the back of the valve; or out of the main jet's mouth, the idle hole or the pump's spout.
       var source = SPRAY;
       var fast = mix(3.4, 5.4, hash(n + 3u));
+      // Out of the injector in the head each flies as far as the run works out, in the time that it lasts.
+      if (DIRECT) { fast = asked.throws / clamp(asked.life, 0.03, 2.0) * mix(0.6, 1.3, hash(n + 3u)); }
       if (MIXER) {
         fast = mix(0.5, 1.6, hash(n + 3u));
         source = vec4f(THROAT_AT, MOUTH + 0.012, 0.3, 0.954);
         if (pick >= asked.sprays) { source = vec4f(HOLE_AT, 0.345, 0.0, 1.0); fast *= 0.6; }
         if (pick >= asked.sprays + asked.idles) { source = vec4f(THROAT_AT - 0.01, 0.62, 0.6, -0.8); fast = 3.0; }
       }
-      let wide = select(0.26, 0.5, MIXER) * (hash(n + 1u) + hash(n + 2u) - 1.0);
+      let wide = select(select(0.26, 0.45, DIRECT), 0.5, MIXER) * (hash(n + 1u) + hash(n + 2u) - 1.0);
       let way = vec2f(source.z * cos(wide) - source.w * sin(wide), source.w * cos(wide) + source.z * sin(wide));
       d.speed = way * fast;
       d.at = source.xy + d.speed * seconds * hash(n + 4u);
@@ -537,7 +541,8 @@ fn step_on(p: vec2f, seconds: f32, trails: bool) -> vec2f {
   } else if (drop) {
     let flow = shown(speeds_at(SPEED, cells_at(d.at)));
     if (d.state == 3u) {
-      d.speed += (flow - d.speed) * (1.0 - exp(-seconds / 0.09));
+      // The gas takes it along; a direct injector's spray is dense enough to hold its own way while it lasts.
+      d.speed += (flow - d.speed) * (1.0 - exp(-seconds / select(0.09, max(0.09, asked.life), DIRECT)));
       let to = d.at + seconds * d.speed;
       if (into(to) > 0.0) { d.at = put_out(to, d.at); d.state = 4u; } else { d.at = to; }
     } else {
@@ -545,7 +550,9 @@ fn step_on(p: vec2f, seconds: f32, trails: bool) -> vec2f {
       d.at = put_out(d.at + 0.05 * seconds * flow, d.at);
     }
     // Drops dry, and the air takes the petrol along.
-    let dries = seconds / select(0.55, 0.4, d.state == 4u) * mix(0.6, 1.4, hash(i));
+    // A direct injector's drop lasts in the air as long as the run works out.
+    let lasts = select(0.55, clamp(asked.life, 0.03, 2.0), DIRECT && d.state == 3u);
+    let dries = seconds / select(lasts, 0.4, d.state == 4u) * mix(0.6, 1.4, hash(i));
     d.heat -= dries;
     if (in_chamber(d.at) && in_flame(d.at)) { d.heat = 0.0; }
     if (d.heat <= 0.0 || d.at.x < LOW.x || d.at.x > 0.6) { dots[i].state = 0u; return; }

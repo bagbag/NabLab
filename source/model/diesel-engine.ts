@@ -1,5 +1,5 @@
 import { leverOf, pistonAt } from './engine-crank';
-import { nozzle, valveArea, valveLift, woschni } from './engine-gas';
+import { nozzle, valveArea, valveLift, woschni, jetOf } from './engine-gas';
 import { machines, sizesOf, type Machine } from './engine-machine';
 import { createGasLine, gasLine, type GasRoom } from './gas-line';
 
@@ -159,7 +159,8 @@ export function createDieselEngine(
     out = { soot: 0, unburnt: 0, trapped: 0, air: 0 },
     exhaust = { mass: 0, heat: 0 },
     top = { pressure: 0, angle: 0 },
-    /** Kg of fresh air as the fuel was injected. */
+    /** Kg of fresh air as the intake last shut, and as the fuel was injected. */
+    shutAir = 0,
     breathed = 0,
     rise = 0,
     marks: number[] = [];
@@ -320,9 +321,7 @@ export function createDieselEngine(
     const { pressure, heat } = gas,
       density = gas.mass / gas.volume,
       drop = spray.drop,
-      // Hiroyasu and Arai, SAE 900475: the jet holds its speed until it breaks up, then slows by the root of the time.
-      breaks = (28.65 * fuel.density * holes.across) / Math.sqrt(density * drop),
-      mouth = 0.39 * Math.sqrt((2 * drop) / fuel.density),
+      { breaks, reach } = jetOf(holes.across, drop, density, fuel.density),
       // Droplets boil by the d² law (Godsave, Spalding); in the flame they see at least 1200 K (set).
       around = flame.lit ? Math.max(heat, 1200) : heat,
       boiling = Math.log(1 + (1100 * Math.max(0, around - fuel.boils)) / fuel.latent),
@@ -367,10 +366,7 @@ export function createDieselEngine(
     for (const one of parcels) {
       const was = one.age;
       one.age += seconds;
-      one.reach =
-        one.age < breaks
-          ? mouth * one.age
-          : 2.95 * (drop / density) ** 0.25 * Math.sqrt(holes.across * one.age);
+      one.reach = reach(one.age);
       // Momentum: what was thrown in at the mouth's speed now moves with the air it took (kg of air a kg of fuel).
       const took = (age: number) => (age < breaks ? 0 : 2 * Math.sqrt(age / breaks) - 1),
         room = Math.max(0, mixing.most * fuel.air * one.fuel - one.air),
@@ -472,6 +468,7 @@ export function createDieselEngine(
     breathe(seconds);
     if (was < machine.intake.shuts - cycle && angle >= machine.intake.shuts - cycle) {
       Object.assign(shut, { pressure: gas.pressure, volume: gas.volume, heat: gas.heat });
+      shutAir = fresh();
     }
     if (angle >= 3 * PI - 1e-9) {
       angle -= cycle;
@@ -522,6 +519,8 @@ export function createDieselEngine(
       soot: out.trapped > 0 ? (out.soot * 1e6) / (out.trapped / 1.29) : 0,
       /** Air by what the fuel needs. */
       lambda: sums.paid > 0 ? out.air / ((sums.paid / fuel.heat) * fuel.air) : Infinity,
+      /** kg of fresh air as the intake shut. */
+      air: shutAir,
       trapped: out.trapped,
     };
   }

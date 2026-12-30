@@ -17,7 +17,7 @@ import './petrol-desk.css';
 const feedNames: Readonly<Record<string, readonly [name: string, does: string]>> = {
   injector: [
     'injector',
-    'A nozzle sprays measured petrol before the valve: the right mixture at once, cold or warm',
+    'A nozzle sprays petrol before the valve: simple, but some wets the wall, and cold much of it leaves unburnt',
   ],
   carburettor: [
     'carburettor',
@@ -548,6 +548,26 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
       ) : (
         pair('Idle control', params.idle_own!, 'idle_own', ['on', 'off'])
       )}
+      {feed === 'direct' && (
+        <>
+          {slider(
+            'petrol_start',
+            'Injection',
+            [30, 340],
+            5,
+            `${number(params.petrol_start!)}° early`,
+            'Where the injection begins, before the top where it fires: early wets the piston, late has no time to mix',
+          )}
+          {slider(
+            'petrol_pressure',
+            'Rail',
+            [100, 200],
+            5,
+            `${number(params.petrol_pressure!)} bar`,
+            'The fuel’s pressure: higher makes finer drops that evaporate sooner',
+          )}
+        </>
+      )}
       {diesel && (
         <div class='petrol-pair' role='group' aria-label='Cold start'>
           <span>Cold start</span>
@@ -871,9 +891,6 @@ function Instruments({ controller, grid, board, kept, keep, set }: Desks & Keeps
     /** The faint curve: the kept run's, else the one from before the last change. */
     faint = kept ? kept.curve : before,
     most = 20 * Math.ceil(Math.max(20, ...(now?.pressure ?? []), ...(faint?.pressure ?? [])) / 20),
-    /** Not yet read by the bench: they show as soon as `PetrolReading` gives them, as shares of 1. */
-    more = reading as typeof reading & { unburnt?: number; filling?: number },
-    share = (value: number | undefined) => (value === undefined ? undefined : 100 * value),
     rows: readonly Row[] = [
       { name: 'Speed rpm', digits: 0, value: rpm },
       { name: 'Torque N m', digits: speeds.full > 1000 ? 1 : 0, value: reading.torque },
@@ -886,14 +903,14 @@ function Instruments({ controller, grid, board, kept, keep, set }: Desks & Keeps
         key: 'unburnt',
         digits: 1,
         title: 'Share of the fuel that leaves unburnt',
-        value: share(more.unburnt),
+        value: 100 * reading.unburnt,
       },
       {
         name: 'Filling %',
         key: 'filling',
         digits: 0,
         title: 'Air that the cylinder gets, by what its stroke would hold',
-        value: share(more.filling),
+        value: 100 * reading.filling,
       },
       { name: 'Exhaust °C', key: 'exhaust', digits: 0, value: reading.exhaustHeat - 273.15 },
       { name: 'Peak bar', key: 'peak', digits: 0, value: reading.peak },

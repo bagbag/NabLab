@@ -116,7 +116,7 @@ test('the torque task counts only without black smoke, and more rail pressure gi
 test('its picture carries the spray of the shown cycle, over stand-ins for the petrol engine’s', () => {
   const run = started(settings({ throttle: 0.5, load: 25 }), 6),
     playback = createPetrolPlayback(),
-    params = { feed: 2, speed: 2000 };
+    params = { feed: 3, speed: 2000 };
   let spraying = 0,
     injected = 0;
   playback.take(run.take()!);
@@ -152,7 +152,7 @@ test('its picture carries the spray of the shown cycle, over stand-ins for the p
 
 test('the desk’s diesel settings reach the bench', () => {
   const params = {
-    feed: 2,
+    feed: 3,
     fuel: 18,
     injection_start: 12,
     start_own: 1,

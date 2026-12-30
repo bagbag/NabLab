@@ -251,6 +251,10 @@ test('fuelled by a carburettor it starts with the choke and reads the mixture it
       await applied(controller);
     };
   await expect.poll(() => host.querySelector('.petrol-instruments')).not.toBeNull();
+  // Direct injection brings two sliders of its own.
+  await press('direct');
+  expect(host.querySelector('.petrol-panel')!.textContent).toContain('280° early');
+  await fits('direct');
   await press('carburettor');
   await expect.poll(() => host.querySelector('.petrol-says')?.textContent).toContain('shut the choke');
   const choke = [...host.querySelectorAll('.petrol-slider')].find((one) =>

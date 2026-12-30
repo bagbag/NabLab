@@ -71,6 +71,10 @@ export type PetrolShown = Readonly<{
   diesel?: DieselShown;
   /** Set where a carburettor mixes the petrol; `hands.mixture` is then what the shown cycle drew in. */
   carburettor?: CarburettorShown;
+  /** Set where the petrol is injected straight into the cylinder, at the same moment of the shown cycle: kg/s out of the
+   * nozzle, kg that are still liquid and of them kg on piston and liner, and s that a flying drop lasts and m
+   * that the spray flies in that time. */
+  direct?: Readonly<{ flow: number; liquid: number; film: number; life: number; reach: number }>;
 }>;
 /** What a picture of the carburettor needs, at the same moment of the shown cycle. Standing, nothing flows. */
 export type CarburettorShown = Readonly<{

@@ -17,6 +17,8 @@ export type Machine = Readonly<{
   /** The diesel has a flat head and this bowl in its piston: m³ and m across; its nozzle's holes and m across each. */
   bowl: Readonly<{ volume: number; across: number }>;
   nozzle: Readonly<{ holes: number; across: number }>;
+  /** The petrol's direct injector: its holes and m across each. */
+  direct: Readonly<{ holes: number; across: number }>;
   /** m² of the gap past the warm rings. */
   leak: number;
   intake: Valve;
@@ -89,6 +91,7 @@ const small: Machine = {
   plug: 0.0025,
   bowl: { volume: 18e-6, across: 0.054 },
   nozzle: { holes: 6, across: 1.3e-4 },
+  direct: { holes: 6, across: 1.7e-4 },
   leak: 3e-7,
   intake: { opens: degrees(350), shuts: degrees(590), head: 0.039, lift: 0.0095, flows: 0.7 },
   exhaust: { opens: degrees(130), shuts: degrees(372), head: 0.033, lift: 0.009, flows: 0.7 },
@@ -141,6 +144,7 @@ const big: Machine = {
   plug: 0.004,
   bowl: { volume: 3.2e-4, across: 0.12 },
   nozzle: { holes: 6, across: 2.1e-4 },
+  direct: { holes: 8, across: 3.6e-4 },
   leak: 8e-7,
   intake: { opens: degrees(352), shuts: degrees(575), head: 0.064, lift: 0.015, flows: 0.7 },
   exhaust: { opens: degrees(135), shuts: degrees(368), head: 0.06, lift: 0.015, flows: 0.7 },

@@ -12,7 +12,9 @@ import { createEngineEar } from './engine-ear';
 import { machines, sizesOf, type MachineName } from './engine-machine';
 import { gasLineStart, type GasLine, type GasLineSaved, type GasLineShape } from './gas-line';
 import { createPetrolEngine, frictionWork, petrol, petrolStart, type PetrolHands, type PetrolMixes } from './petrol-engine'; // prettier-ignore
+import { createDirectInjection, createPortInjection, type DirectSaved } from './injection';
 import { createPetrolTask, type PetrolTaskState } from './petrol-tasks';
+import { evaporates } from './wall-film';
 
 /** What the desk asks for. `own`: one has it in one's own hand; else the controller sets it. */
 export type PetrolSettings = Readonly<{
@@ -39,6 +41,9 @@ export type PetrolSettings = Readonly<{
   /** Set where a carburettor mixes the petrol engine's fuel: `mixture` then says nothing. Without it an injector
    * gives what `mixture` asks. Chosen at the start of a run. */
   carburettor?: CarburettorSettings | undefined;
+  /** Set where the petrol is injected straight into the cylinder: degrees before the top where the injection begins,
+   * and bar in the rail. Without it, `carburettor` and `diesel`, a port injector sprays into the intake. */
+  direct?: Readonly<{ start: number; pressure: number }> | undefined;
   /** Set for the diesel. Its main lever is `throttle`: the share of the most fuel a stroke. */
   diesel?: DieselSettings | undefined;
 }>;
@@ -101,6 +106,8 @@ export const petrolBench = {
   /** Seconds of running that warm a carburettor's pipe through. */
   warms: 40,
 } as const;
+/** kg/m³ of the air outside, at 1.013 bar and 22 °C: what a cylinder's filling is compared with. */
+export const outside = 101300 / (287 * 295);
 /** The crank's angle a step, and the steps between two samples of a kept cycle. */
 const by = Math.PI / 360,
   every = 4;
@@ -121,6 +128,12 @@ export type PetrolChannel = (typeof petrolChannels)[number];
 export const carburettorChannels = ['air', 'suction', 'main', 'idle', 'pump', 'film'] as const;
 export type CarburettorChannel = (typeof carburettorChannels)[number];
 
+/** What is kept of an injector beside `petrolChannels`, for each of the same angles: kg/s out of its nozzle, and of a
+ * direct one kg that are liquid (in flight and on metal), kg on piston and liner, s that a flying drop lasts and m that
+ * the spray flies in that time. */
+export const injectorChannels = ['flow', 'liquid', 'film', 'life', 'reach'] as const;
+export type InjectorChannel = (typeof injectorChannels)[number];
+
 /** All that the cylinder held where a cycle began, from which it can be worked out again (`model/petrol-waves.ts`). */
 export type PetrolSnapshot = Readonly<{
   machine: MachineName;
@@ -129,6 +142,8 @@ export type PetrolSnapshot = Readonly<{
   line: GasLineSaved;
   inlet: Readonly<{ density: number; fuel: number }>;
   varies: Readonly<{ stirs: number; mixture: number }>;
+  /** Of a direct injector, and what it goes by. */
+  direct?: Readonly<{ saved: DirectSaved; meter: Readonly<{ per: number }> }> | undefined;
 }>;
 /** One whole cycle that the engine has run. `samples`: `petrolChannels` for each of `petrolSamples` angles, from 0 at the
  * top where it fires to 4 pi. */
@@ -140,6 +155,8 @@ export type PetrolCycle = Readonly<{
   exhaustHeat: number;
   /** Degrees before the top where the spark jumped, or where the diesel's injection began; none where neither did. */
   spark: number | undefined;
+  /** `injectorChannels` at each sample, where petrol is injected. */
+  injector?: Float32Array<ArrayBuffer>;
   /** `carburettorChannels` at each sample, where one mixes; `hands.mixture` is then what this cycle drew in. */
   carburettor?: Float32Array<ArrayBuffer>;
   /** Of a diesel's cycle; `hands` then are stand-ins for the drawing, with the true speed. */
@@ -160,6 +177,10 @@ export type PetrolReading = Readonly<{
   /** g/s of fuel, and g for each kWh at the brake; none while it gives no power. */
   fuel: number;
   consumption: number | undefined;
+  /** Share of the fuel, by its heat, that leaves the engine unburnt, 0 to 1. */
+  unburnt: number;
+  /** Air in the cylinder as the intake shuts, by what its stroke holds of the air outside (volumetric efficiency). */
+  filling: number;
   /** Bar of the pressure's swing and share of the mixture that ignited by itself, of the worst of the last second. */
   knock: number;
   knockShare: number;
@@ -208,6 +229,8 @@ export type PetrolMoment = Readonly<{
         pumped: number;
       }>
     | undefined;
+  /** Set where the petrol is injected straight into the cylinder. */
+  direct?: true | undefined;
   /** Of the diesel: mg a stroke and degrees of injection start as they are, whoever set them, K of the glow plug's tip
    * and °C of the engine. `spark`, `mixture`, `retard` and `damage` then say nothing. */
   diesel:
@@ -300,7 +323,10 @@ export type Cylinder = Readonly<{
   reading(): PetrolReading;
   moment(
     turning: boolean,
-  ): Pick<PetrolMoment, 'spark' | 'mixture' | 'throttle' | 'retard' | 'damage' | 'diesel' | 'carburettor'>;
+  ): Pick<
+    PetrolMoment,
+    'spark' | 'mixture' | 'throttle' | 'retard' | 'damage' | 'diesel' | 'carburettor' | 'direct'
+  >;
 }>;
 
 const { PI } = Math,
@@ -313,6 +339,8 @@ const { PI } = Math,
     efficiency: 0,
     fuel: 0,
     consumption: undefined,
+    unburnt: 0,
+    filling: 0,
     knock: 0,
     knockShare: 0,
     exhaustHeat: 293,
@@ -329,21 +357,38 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
     carb = first.carburettor && createCarburettor(machine.carburettor),
     set = () => bench.settings().carburettor ?? first.carburettor!,
     kept = new Float32Array(carb ? bench.samples * carburettorChannels.length : 0),
-    mixes: PetrolMixes | undefined = carb && {
-      passes: (gate) => carb.passes(gate, set().choke),
-      step: (seconds, came, behind, holds, gone) =>
-        carb.step(seconds, came, behind, holds, gone, { ...set(), throttle: engine.hands.throttle, warmth }),
-    };
+    sprayed = new Float32Array(carb ? 0 : bench.samples * injectorChannels.length),
+    spray = () => bench.settings().direct ?? first.direct!,
+    direct = first.direct && createDirectInjection(machine, () => ({ ...spray(), asked: wanted, warmth })),
+    port = !carb && !direct ? createPortInjection(machine, () => ({ asked: wanted, warmth })) : undefined,
+    mixes: PetrolMixes | undefined = carb
+      ? {
+          passes: (gate) => carb.passes(gate, set().choke),
+          step: (seconds, came, behind, holds, gone) =>
+            carb.step(seconds, came, behind, holds, gone, {
+              ...set(),
+              throttle: engine.hands.throttle,
+              warmth,
+            }),
+          wasted: () => 1 - evaporates(warmth),
+        }
+      : port && {
+          step: (seconds, _came, _behind, holds, gone) => port.step(seconds, holds, gone),
+          wasted: port.wasted,
+        };
   const engine = createPetrolEngine(
     { throttle: first.throttle, compression: first.compression },
     {},
     mixes,
     machine,
+    direct,
   );
   /** Of the pipe, 0 cold to 1 warm; and the mixture that the cylinder last drew in, as it was when the intake shut. The
    * engine's own goes on to the next charge. */
   let warmth = 0,
     drawn = engine.hands.mixture,
+    /** The mixture that the injectors shall give. */
+    wanted = drawn,
     /** Whether the last whole cycle burnt. */
     lit = false,
     /** Whether the spark was held back at some time in this cycle: what it then left unburnt is no misfire. */
@@ -376,7 +421,7 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
     about = createAbout(chance);
   const rpm = bench.rpm,
     /** What this cycle burns. */
-    burns = () => (carb ? drawn : engine.hands.mixture),
+    burns = () => (direct ? engine.hands.mixture : drawn),
     shuts = machine.intake.shuts - cycle;
   const snapshot = (): PetrolSnapshot => ({
     machine: first.machine,
@@ -385,6 +430,7 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
     line: engine.line.save(),
     inlet: { ...engine.inlet },
     varies: { ...engine.varies },
+    ...(direct && { direct: { saved: direct.save(), meter: { ...engine.meter } } }),
   });
 
   /** The controller's map of the ignition over the charge, which it reads as the pressure in the intake pipe while that
@@ -416,6 +462,7 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
       throttle = asked();
     // Barely turning, a charge has time to knock: the controller lights late until the engine is away.
     slow = cranking || rpm() < speeds.slow;
+    wanted = settings.mixtureOwn ? settings.mixture : cranking ? 1.2 : throttle > 0.8 ? 1.1 : 1;
     return {
       throttle,
       compression: settings.compression,
@@ -423,7 +470,8 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
       spark: settings.sparkOwn
         ? settings.spark
         : clamp((slow ? (state === 'running' ? 2 : -8) : advance + mapped()) - retard, -10, 50),
-      mixture: carb ? engine.hands.mixture : settings.mixtureOwn ? settings.mixture : cranking ? 1.2 : throttle > 0.8 ? 1.1 : 1, // prettier-ignore
+      // What burns is what the fuel system brings.
+      mixture: engine.hands.mixture,
       speed: Math.max(speeds.stands, rpm()),
     };
   }
@@ -495,6 +543,13 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
       if (carb) {
         const { air, drawn: suction, main, idle, pumped, film } = carb.state;
         kept.set([air, suction, main, idle, pumped, film], at * carburettorChannels.length);
+      } else {
+        sprayed.set(
+          direct
+            ? [direct.state.flow, direct.liquid(), direct.state.film, direct.state.life, direct.state.reach]
+            : [port!.state.flow, 0, 0, 0, 0],
+          at * injectorChannels.length,
+        );
       }
     },
     adopt() {
@@ -533,7 +588,7 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
         drag = damage * size * petrolBench.damageDrag,
         torque = (result.work - frictionWork(speed, machine)) / cycle - drag,
         power = (torque * speed * PI) / 30 / 1000,
-        burnt = fired ? result.paid / petrol.fuel.heat : engine.inlet.fuel / petrol.fuel.heat,
+        burnt = fired ? result.paid / petrol.fuel.heat : engine.fed(),
         fuel = (1000 * burnt) / long,
         share = result.knock?.share ?? 0,
         swing = rings;
@@ -562,6 +617,9 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
           power: eased(reading.power, power),
           fuel: eased(reading.fuel, fuel),
           exhaustHeat: eased(reading.exhaustHeat, exhaustHeat),
+          // Where nothing lit it, all of it leaves.
+          unburnt: eased(reading.unburnt, fired ? result.unburnt : +(burnt > 0)),
+          filling: eased(reading.filling, engine.meter.air / (swept * outside)),
           peak: eased(reading.peak, result.peak.bar),
           misfires: eased(reading.misfires, +(result.paid > 0 && !cut && !whole)),
           knock: Math.max(0, ...knocked.map((one) => one.swing)) / 1e5,
@@ -575,7 +633,7 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
       };
       const done = {
         hands: { ...engine.hands, speed, mixture: burns() },
-        ...(carb && { carburettor: kept.slice() }),
+        ...(carb ? { carburettor: kept.slice() } : { injector: sprayed.slice() }),
         exhaustHeat,
         spark: fired ? engine.hands.spark : undefined,
         knock:
@@ -643,7 +701,7 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
       const used = turning ? engine.hands : hands();
       return {
         spark: used.spark,
-        mixture: carb ? drawn : used.mixture,
+        mixture: carb ? drawn : turning ? burns() : wanted,
         throttle: used.throttle,
         ...(carb && {
           carburettor: {
@@ -656,6 +714,7 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
             pumped: carb.state.pumped,
           },
         }),
+        ...(direct && { direct: true as const }),
         retard: bench.settings().sparkOwn ? 0 : retard,
         damage,
         diesel: undefined,

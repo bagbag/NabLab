@@ -8,7 +8,7 @@ import { createAbout } from './engine-chance';
 import { pistonAt } from './engine-crank';
 import { sizesOf, type Machine } from './engine-machine';
 import type { PetrolHands } from './petrol-engine';
-import type { Bench, Cylinder, PetrolReading } from './petrol-run';
+import { outside, type Bench, type Cylinder, type PetrolReading } from './petrol-run';
 
 /** What is kept of the diesel beside the bench's `samples`, for each of its angles. */
 export const dieselChannels = ['fuel', 'vapor', 'burnt', 'soot', 'reach', 'rate'] as const;
@@ -57,6 +57,8 @@ const { PI, min, max } = Math,
     efficiency: 0,
     fuel: 0,
     consumption: undefined,
+    unburnt: 0,
+    filling: 0,
     knock: 0,
     knockShare: 0,
     exhaustHeat: 293,
@@ -204,6 +206,8 @@ export function createDieselCylinder(bench: Bench, machine: Machine): Cylinder {
           power: eased(reading.power, power),
           fuel: eased(reading.fuel, fuel),
           exhaustHeat: eased(reading.exhaustHeat, exhaustHeat),
+          unburnt: eased(reading.unburnt, result.paid > 0 ? result.unburnt / result.paid : 0),
+          filling: eased(reading.filling, result.air / (swept * outside)),
           peak: eased(reading.peak, result.peak.bar),
           knock: 0,
           knockShare: 0,

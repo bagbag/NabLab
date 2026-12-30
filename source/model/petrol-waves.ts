@@ -3,6 +3,7 @@
  * by itself, and from there in the chamber seen from above (`model/petrol-knock.ts`). Some seconds of work.
  */
 import { machines } from './engine-machine';
+import { createDirectInjection } from './injection';
 import { createPetrolEngine } from './petrol-engine';
 import { createKnockField, knockCells } from './petrol-knock';
 import type { PetrolSnapshot } from './petrol-run';
@@ -29,8 +30,14 @@ export const petrolFieldWords = knockCells * (knockCells / 2) * 2;
 
 /** None where the cycle does not ignite by itself after all. */
 export function petrolWaves(from: PetrolSnapshot): PetrolWaves | undefined {
-  const engine = createPetrolEngine(from.hands, {}, undefined, machines[from.machine]),
+  const machine = machines[from.machine],
+    direct = from.direct && createDirectInjection(machine, () => from.direct!.saved.set),
+    engine = createPetrolEngine(from.hands, {}, undefined, machine, direct),
     by = Math.PI / 360;
+  if (from.direct) {
+    direct!.load(from.direct.saved);
+    Object.assign(engine.meter, from.direct.meter);
+  }
   Object.assign(engine.gas, from.gas);
   engine.line.load(from.line);
   Object.assign(engine.inlet, from.inlet);

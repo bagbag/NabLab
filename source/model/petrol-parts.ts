@@ -3,6 +3,7 @@ import { dieselGap } from './diesel-engine';
 import { pistonAt } from './engine-crank';
 import { valveLift } from './engine-gas';
 import { machines, type Machine, type MachineName } from './engine-machine';
+import { layDirect } from './petrol-direct-parts';
 import { gapOf } from './petrol-engine';
 import type { PetrolShown } from './petrol-shown';
 import { band, createSolids, oblong, round, type Place, type Point } from './solid-shapes';
@@ -332,7 +333,7 @@ function dieselBowl({ bowl }: Machine, unit: number) {
   return drawn.map(([r, deep]): Point => [r, deep * by_]);
 }
 /** What differs in shape between the engines: the head with its valves and channels, and the piston. All in head units. */
-function shapeOf(name: MachineName, kind: 'petrol' | 'carburettor' | 'diesel') {
+function shapeOf(name: MachineName, kind: 'petrol' | 'direct' | 'carburettor' | 'diesel') {
   const machine = machines[name],
     petrols = kind !== 'diesel',
     unit = machine.bore / machines.small.bore,
@@ -395,6 +396,7 @@ function shapeOf(name: MachineName, kind: 'petrol' | 'carburettor' | 'diesel') {
 export type EngineShape = ReturnType<typeof shapeOf>;
 const shapesOf = (name: MachineName) => ({
   petrol: shapeOf(name, 'petrol'),
+  direct: shapeOf(name, 'direct'),
   carburettor: shapeOf(name, 'carburettor'),
   diesel: shapeOf(name, 'diesel'),
 });
@@ -794,6 +796,8 @@ export function layPetrol(shape: EngineShape) {
     });
     if (mixes) {
       layMixer();
+    } else if (kind === 'direct') {
+      layDirect(solids, of, big ? floor : undefined);
     } else if (!burnsByItself) {
       layInjector();
     }

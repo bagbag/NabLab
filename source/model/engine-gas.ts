@@ -37,3 +37,15 @@ export function nozzle(density: number, pressure: number, beyond: number, gamma:
 export function woschni(bore: number, pressure: number, heat: number, stirred: number) {
   return 129.8 * bore ** -0.2 * (pressure / 1e5) ** 0.8 * heat ** -0.55 * stirred ** 0.8;
 }
+/** m that a jet of liquid from a hole `across` m wide has flown after `age` s, `drop` Pa across the hole, into gas of
+ * `density` kg/m³: it holds its speed until it breaks up, then slows by the root of the time (Hiroyasu and Arai, SAE
+ * 900475). `breaks`: the age at which it does. */
+export function jetOf(across: number, drop: number, density: number, liquid: number) {
+  const breaks = (28.65 * liquid * across) / Math.sqrt(density * drop),
+    mouth = 0.39 * Math.sqrt((2 * drop) / liquid);
+  return {
+    breaks,
+    reach: (age: number) =>
+      age < breaks ? mouth * age : 2.95 * (drop / density) ** 0.25 * Math.sqrt(across * age),
+  };
+}

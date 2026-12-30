@@ -2269,13 +2269,22 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       },
       {
         key: 'feed',
-        label: 'Fuel by (petrol injector 0, carburettor 1, diesel 2)',
+        label: 'Fuel by (port injector 0, direct injection 1, carburettor 2, diesel 3)',
         min: 0,
-        max: 2,
+        max: 3,
         initial: 0,
         integer: true,
         step: 1,
       },
+      // Of the petrol's direct injector (`directInjection` in model/injection.ts).
+      {
+        key: 'petrol_start',
+        label: 'Direct petrol injection start (degrees before the top)',
+        min: 30,
+        max: 340,
+        initial: 280,
+      },
+      { key: 'petrol_pressure', label: 'Direct petrol pressure (bar)', min: 100, max: 200, initial: 150 },
       // The diesel's own: its main lever, the injection and what helps a cold one.
       { key: 'fuel', label: 'Diesel fuel (mg a stroke)', min: 0, max: 600, initial: 18 },
       {

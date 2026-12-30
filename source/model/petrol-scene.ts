@@ -22,10 +22,11 @@ export const petrolSceneCatalogue = [
 ] as const;
 export type PetrolSceneId = (typeof petrolSceneCatalogue)[number]['id'];
 
-/** Which engine stands on the bench, and how its fuel comes in, as the grid numbers them. */
+/** Which engine stands on the bench, and how its fuel comes in, as the grid numbers them. `injector` sprays into the
+ * intake, `direct` into the cylinder. */
 export const machineOf = (params: Readonly<Record<string, number>>): MachineName =>
   params.machine === 1 ? 'big' : 'small';
-export const feeds = ['injector', 'carburettor', 'diesel'] as const;
+export const feeds = ['injector', 'direct', 'carburettor', 'diesel'] as const;
 export const feedOf = (params: Readonly<Record<string, number>>) => feeds[params.feed ?? 0]!;
 
 /** The desk's settings from the grid's. */
@@ -48,6 +49,9 @@ export function petrolSettingsOf(params: Readonly<Record<string, number>>): Petr
     pipes: { tail: params.tailpipe!, muffling: params.muffling! },
     task: params.task! < petrolTasks.length ? params.task! : 0,
   };
+  if (feedOf(params) === 'direct') {
+    return { ...settings, direct: { start: params.petrol_start!, pressure: params.petrol_pressure! } };
+  }
   if (feedOf(params) !== 'diesel') {
     return feedOf(params) === 'carburettor'
       ? {

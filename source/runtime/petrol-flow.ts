@@ -1,4 +1,5 @@
 import flowWgsl from '../fields/petrol-flow.wgsl?raw';
+import { directSpray } from '../model/petrol-direct-parts';
 import type { PetrolFlowAsks } from '../model/petrol-gas';
 import { petrolJets, petrolSpray, petrolWalls, petrolWords, type EngineShape } from '../model/petrol-parts';
 import type { WebGpuContext } from './webgpu-context';
@@ -78,6 +79,7 @@ export async function createPetrolFlow(shared: WebGpuContext, shape: EngineShape
     grid_ = petrolGrid(shape),
     { size, cell, low, dense, cells, levels, crowds, planes } = grid_,
     { values, entry, free } = layWalls(shape, grid_),
+    spray = shape.kind === 'direct' ? directSpray : petrolSpray,
     f = (value: number) => value.toFixed(5),
     module = gpu.createShaderModule({
       label: 'petrol-flow',
@@ -89,7 +91,8 @@ export async function createPetrolFlow(shared: WebGpuContext, shape: EngineShape
         ...Object.entries(planes).map(([name, at]) => `const ${name.toUpperCase()} = ${at}u;`),
         `const CROWDS = ${crowds}u; const GASES = ${petrolFlow.gases}u; const DROPS = ${petrolFlow.drops}u; const DENSE = ${f(dense)};`,
         `const TRAIL = ${petrolFlow.trail}u; const MARK = ${petrolFlow.mark}; const MARK_LONG = ${petrolFlow.markLong};`,
-        `const ENTRY = ${f(entry)}; const SPRAY = vec4f(${[...petrolSpray.at, ...petrolSpray.way].map(f).join(', ')});`,
+        `const ENTRY = ${f(entry)}; const SPRAY = vec4f(${[...spray.at, ...spray.way].map(f).join(', ')});`,
+        `const DIRECT = ${shape.kind === 'direct'};`,
         // How many of four tries find a free place, and how many dots there shall be.
         `const FILL = ${f(Math.min(1, (dense * free * cells * cell ** 2) / petrolFlow.gases / (1 - (1 - free) ** 4)))};`,
         // Set: from what speed on faster gas is shown slower, dm/s; s in which swirls calm down; how they smear.
@@ -152,7 +155,7 @@ export async function createPetrolFlow(shared: WebGpuContext, shape: EngineShape
       ),
     ), // prettier-ignore
     buffer = (bytes: number, usage = 0x80 | 0x04 | 0x08) => gpu.createBuffer({ size: bytes, usage }),
-    asked = buffer(144, 0x40 | 0x08),
+    asked = buffer(160, 0x40 | 0x08),
     now = buffer(64 + 8 * size[1]),
     grid = buffer(4 * planes.end),
     tallies = buffer(8 * crowds),
@@ -190,6 +193,7 @@ export async function createPetrolFlow(shared: WebGpuContext, shape: EngineShape
           +asks.burnt, asks.heat, asks.outHeat, asks.dense, asks.thin, asks.sprays, petrolFlow.exposure, asks.bang,
           asks.jet.reach, asks.jet.speed, asks.jet.widens, asks.jet.drives, asks.soot, asks.idles, asks.pumps, asks.choke,
           asks.passes - asks.comes, asks.draws - asks.passes, asks.onward - asks.goes, asks.thinOut,
+          asks.life ?? 0, asks.throws ?? 0, 0, 0,
         ]); // prettier-ignore
       new Uint32Array(words.buffer)[2] = turn++;
       last = asks;

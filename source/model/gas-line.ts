@@ -48,8 +48,13 @@ export type GasRoom = Readonly<{
 export type GasGates = Readonly<{ throttle: number; intake: number; exhaust: number }>;
 
 export type GasLine = ReturnType<typeof createGasLine>;
-export function createGasLine(pipes: Machine['pipes'], first: GasLineShape = gasLineStart) {
-  const { fresh, burnt, walls, packing, sticks, soaks } = gasLine,
+/** `fresh`: what comes in from the air; a mixture, unless the petrol goes straight into the cylinder. */
+export function createGasLine(
+  pipes: Machine['pipes'],
+  first: GasLineShape = gasLineStart,
+  fresh: Readonly<{ gas: number; gamma: number }> = gasLine.fresh,
+) {
+  const { burnt, walls, packing, sticks, soaks } = gasLine,
     { intake, exhaust, slice } = pipes,
     /** The air as it comes to the mouth, and as it lies round the tailpipe. The engine warms the first (set by it). */
     air = { pressure: gasLine.air as number, heat: 325 },

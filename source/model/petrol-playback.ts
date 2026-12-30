@@ -10,9 +10,11 @@ import { machines } from './engine-machine';
 import { engineGap } from './petrol-parts';
 import {
   carburettorChannels,
+  injectorChannels,
   petrolChannels,
   petrolSamples,
   type CarburettorChannel,
+  type InjectorChannel,
   type PetrolChannel,
   type PetrolCycle,
   type PetrolMoment,
@@ -88,6 +90,13 @@ function carburettorShown(
     idle: at('idle'),
     pump: at('pump'),
   };
+}
+
+/** The direct injector's part of a picture at this angle of its shown cycle; standing, nothing of a spray. */
+function directShown(from: PetrolCycle['injector'], angle: number): NonNullable<PetrolShown['direct']> {
+  const at = (channel: InjectorChannel) =>
+    from ? between(from, injectorChannels.length, injectorChannels.indexOf(channel), angle, true) : 0;
+  return { flow: at('flow'), liquid: at('liquid'), film: at('film'), life: at('life'), reach: at('reach') };
 }
 
 /** The diesel's part of a picture at this angle of its shown cycle; standing, nothing of a spray. */
@@ -207,6 +216,8 @@ export function createPetrolPlayback() {
         return {
           ...common,
           ...(moment.diesel && { diesel: dieselShown(moment.diesel, undefined, angle) }),
+          ...(moment.direct && { direct: directShown(undefined, angle) }),
+          ...(moment.direct && { direct: directShown(undefined, angle) }),
           ...(mixes && {
             carburettor: carburettorShown(mixes, undefined, angle),
           }),
@@ -256,6 +267,7 @@ export function createPetrolPlayback() {
         ...(mixes && {
           carburettor: carburettorShown(mixes, from.carburettor, angle),
         }),
+        ...(moment.direct && { direct: directShown(from.injector, angle) }),
         hands: { ...from.hands, throttle: plate },
         blur,
         through,

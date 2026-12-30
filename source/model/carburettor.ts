@@ -2,12 +2,13 @@
  * A carburettor with one throat. The air that the engine draws speeds up in the narrow throat, and what its pressure falls
  * by there lifts petrol out of the bowl through the main jet. Behind an all but shut throttle the pipe's vacuum draws the
  * idle jet instead; opening the throttle works a pump; the choke shuts the way in, so that all jets are drawn harder. A
- * part of the petrol wets the pipe's wall and comes later (Aquino 1981). Both jets give into a passage that also lets air
+ * part of the petrol wets the pipe's wall and comes later (`model/wall-film.ts`). Both jets give into a passage that also lets air
  * in through a hole, and what comes out of it is the froth of both: the pressure in each passage is the one at which as
  * much leaves as comes. What mixture the engine gets follows from the holes' sizes. Lengths in m, kg, s, Pa.
  */
 import type { Machine } from './engine-machine';
 import { gasLine } from './gas-line';
+import { evaporates, wetsWall } from './wall-film';
 
 const { PI, sqrt, max, min, exp } = Math;
 const round = (wide: number) => (PI * wide ** 2) / 4;
@@ -26,8 +27,6 @@ export const carburettor = {
   /** What of a hole's opening flows, and m of petrol that a jet has to set moving. */
   flows: { air: 0.85, jet: 0.7 },
   column: 0.03,
-  /** Of the petrol in the pipe, the share whose vapour burns while all is cold: its light parts (set). */
-  volatile: 0.4,
   /** The bowl: m² of petrol, its height when full and how far the nozzle's mouth is above that; the needle valve shuts
    * over the last `valve` m and lets at most `fills` kg/s in. */
   bowl: { area: 1.1e-3, full: 0.034, lip: 0.008, valve: 0.002, fills: 3e-3 },
@@ -35,9 +34,6 @@ export const carburettor = {
   pump: { holds: 1.2e-4, takes: 0.12 },
   /** Share of the petrol that wets the wall and s in which it dries there, on a warm and on a cold pipe (set after Aquino). */
   wall: { warm: { share: 0.55, dries: 0.5 }, cold: { share: 0.6, dries: 1 } },
-  /** The most kg of petrol that stays on the wall, the rest runs off; and as mist by the pipe's gas, the rest falls on
-   * the wall (set). */
-  holds: { wall: 2e-3, mist: 0.4 },
   petrol: 740,
   air: { density: 1.15, burns: 14.7 },
 } as const;
@@ -172,16 +168,8 @@ export function createCarburettor({ grown, jet: larger }: Machine['carburettor']
       const gives = state.main + state.idle + state.pumped,
         fills = hands.tap ? bowl.fills * min(1, max(0, (bowl.full - state.level) / bowl.valve)) : 0;
       state.level = max(0, state.level + ((fills - gives) * seconds) / petrol / bowl.area);
-      const on = (name: 'share' | 'dries') =>
-          wall.cold[name] + hands.warmth * (wall.warm[name] - wall.cold[name]),
-        dries = state.film * (1 - exp(-seconds / on('dries')));
-      state.film += on('share') * gives * seconds - dries;
-      state.mist += (1 - on('share')) * gives * seconds + dries;
-      state.mist -= min(state.mist, (state.mist * gone * seconds) / holds);
-      const rains = max(0, state.mist - carburettor.holds.mist * holds);
-      state.mist -= rains;
-      state.film = min(more * carburettor.holds.wall, state.film + rains);
-      const burning = carburettor.volatile + hands.warmth * (1 - carburettor.volatile);
+      wetsWall(state, wall, seconds, gives, gone, holds, hands.warmth, more);
+      const burning = evaporates(hands.warmth);
       return (burning * state.mist * air.burns) / (holds - state.mist);
     },
   };

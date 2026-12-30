@@ -34,6 +34,7 @@ self.onmessage = ({ data }: MessageEvent<PetrolAsk>) => {
   self.postMessage({ run: number, moment: run!.moment, cycle, heard } satisfies PetrolAnswer, {
     transfer: [
       ...(cycle ? [cycle.samples.buffer] : []),
+      ...(cycle?.injector ? [cycle.injector.buffer] : []),
       ...(cycle?.carburettor ? [cycle.carburettor.buffer] : []),
       ...(heard ? Object.values(heard).flatMap((of) => (typeof of === 'number' ? [] : [of.buffer])) : []),
     ],

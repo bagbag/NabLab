@@ -61,6 +61,9 @@ export type PetrolFlowAsks = Readonly<{
   choke: number;
   /** 0 to 1 while what is unburnt in the exhaust burns there. */
   bang: number;
+  /** s before the eye that a direct injector's drop lasts, and dm that it flies in that time. */
+  life?: number;
+  throws?: number;
   /** 0 to 1: how black the diesel's fire leaves the gas. */
   soot: number;
   /** The diesel's jets: dm that they reach, dm/s of their tips before the eye, how much each widens on its way, and
@@ -127,7 +130,8 @@ export function createPetrolGas(shape: EngineShape) {
         flat = (flow: number, density: number) =>
           still ? 0 : ((2000 * flow) / (PI * half * density * large)) * (went / passed),
         swells = still ? 0 : -log(pressure / last!.pressure) / petrol.fresh.gamma / passed;
-      const on = angle > sprays.from && angle < sprays.from + sprays.long * thin && went > 0;
+      const injects = shown.direct,
+        on = angle > sprays.from && angle < sprays.from + sprays.long * thin && went > 0;
       const jets = shown.diesel,
         reach = units * (jets?.reach ?? 0),
         jet = jets
@@ -179,11 +183,16 @@ export function createPetrolGas(shape: EngineShape) {
         idles: mixes ? drops(mixes.idle) : 0,
         pumps: mixes ? drops(mixes.pump) : 0,
         choke,
+        // By the run's lifetime of a drop, slowed as the picture is.
+        life: injects && !still ? (injects.life * passed) / went : 0,
+        throws: units * (injects?.reach ?? 0),
         sprays: mixes
           ? drops(mixes.main)
-          : on
-            ? ((sprays.drops * hands.mixture) / sprays.long) * (turned / passed)
-            : 0,
+          : injects
+            ? drops(injects.flow)
+            : on
+              ? ((sprays.drops * hands.mixture) / sprays.long) * (turned / passed)
+              : 0,
       };
     },
   };

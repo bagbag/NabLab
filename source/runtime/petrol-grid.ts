@@ -161,6 +161,8 @@ export function createPetrolAdapter(context: WebGpuContext, node: GridFieldObjec
           settings.carburettor?.screw,
           settings.carburettor?.tap,
           settings.carburettor?.pump,
+          settings.direct?.start,
+          settings.direct?.pressure,
           settings.compression,
           settings.octane,
           settings.hold ? settings.speed : -settings.load,

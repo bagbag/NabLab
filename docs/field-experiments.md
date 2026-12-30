@@ -2316,14 +2316,14 @@ value. There is no registry, plugin or general framework.
     currents.
 - <a id="petrol-engine"></a>**Combustion engine.** The row `petrol` (`runtime/petrol-grid.ts`, run in
   `runtime/petrol-worker.ts`) is a four-stroke single-cylinder engine on a test bench. Which engine it is
-  (`model/engine-machine.ts`: all its sizes, speeds and what its bench needs) and how its fuel comes in
-  (petrol injector, carburettor or diesel, the desk's "Fuel by") are two settings that go together freely;
-  changing either starts over with a stopped engine. The small engine has 0.5 l and runs to 6500 rpm. The big
-  one has 9.1 l and runs at 370 rpm, with bore, stroke, speed and power as of a Ruston CR; its other sizes are
-  set. At full throttle it gives half as much again as the 12.7 kW it was rated for. Its brake runs free or
-  holds the speed, and its flywheel can be 0.05 to 300 kg m². The starter turns on as long as it still gets
-  faster, with the throttle a little open. What follows is the petrol engine unless it says diesel; valves,
-  nozzle flow and Woschni's wall heat are shared (`model/engine-gas.ts`).
+  (`model/engine-machine.ts`: all its sizes, speeds and what its bench needs) and how its fuel comes in (port
+  injector, direct petrol injection, carburettor or diesel, the desk's "Fuel by") are two settings that go
+  together freely; changing either starts over with a stopped engine. The small engine has 0.5 l and runs to
+  6500 rpm. The big one has 9.1 l and runs at 370 rpm, with bore, stroke, speed and power as of a Ruston CR;
+  its other sizes are set. At full throttle it gives half as much again as the 12.7 kW it was rated for. Its
+  brake runs free or holds the speed, and its flywheel can be 0.05 to 300 kg m². The starter turns on as long
+  as it still gets faster, with the throttle a little open. What follows is the petrol engine unless it says
+  diesel; valves, nozzle flow and Woschni's wall heat are shared (`model/engine-gas.ts`).
   - Diesel gas (`model/diesel-engine.ts`): no throttle; fuel leaves the nozzle in parcels that fly, take in
     air, evaporate and burn what has found air, after Hiroyasu, Kadota and Arai; soot forms and burns away.
     Checked in `source/test/diesel-engine.test.ts`: the ideal cycle, the energy balance, the ignition delay, a
@@ -2360,19 +2360,41 @@ value. There is no registry, plugin or general framework.
     The exhaust's walls also take from its sound what Kirchhoff gives for 600 Hz, and the silencer's packing
     soaks it up, so that the tailpipe's ringing dies away between the beats by some 600 dB a second (set;
     recordings of real singles show 300 to 1100).
+  - Port injection (`model/injection.ts`, the button "injector"): petrol in proportion to the gas that flows
+    into the cylinder, by the mixture set; gas that flows back and comes again gets none twice. A share of
+    what is sprayed wets the wall and dries off later, the same wall as the carburettor's
+    (`model/wall-film.ts`). Cold, only part of it evaporates: the controller sprays more, and the liquid rest
+    goes through unburnt. The vapour takes some of the air's room in the pipe, and its evaporation takes its
+    heat from the wall (the charge is not cooled).
+  - Direct injection (`model/injection.ts`, "direct"): the pipes carry air alone. The injector in the head
+    sprays the dose in parcels from the start set (30 to 340° before the firing top, 280 to begin with) at a
+    rail pressure of 100 to 200 bar. Drops of 15 µm evaporate after Spalding's wet-bulb rate and take that
+    heat from the charge, so more air fits in and the end gas is colder. The spray's tip flies after Hiroyasu
+    and Arai; what reaches piston or liner wets it and dries slowly. What has evaporated mixes within 40° of
+    crank; only that burns. The controller doses by the pipe's density and by what it learnt of the last
+    cycles, so a throttle opened after the metering leaves one or two lean cycles. Set: the drops' size, how
+    many of them stick, the drying times, the mixing angle, the nozzle's place and tilt, the cold enrichment.
+    No stratified charge: injected after about 100° before the top it misfires.
+  - Readings of what injection does: `filling`, the air drawn as the intake shuts by what the stroke holds of
+    the outside air, and `unburnt`, the share of the fuel's heat that leaves unburnt. Gas caught in crevices
+    and quenched at walls is not modelled, so a warm engine at the right mixture shows nearly none. The
+    diesel's `filling` reads some 5 % high: its pipes reckon their air as the petrol engine's mixture.
+    - Direct over port at the right mixture and full throttle: 4 to 6 % better filling, small engine at 1500
+      to 5000 rpm and big at 370; SAE 2002-01-0839 measured about 9 %. Cold, 16 % of the fuel leaves unburnt
+      against 54 %. The highest compression without knock is only some 0.25 higher; the literature gives more.
   - Carburettor (`model/carburettor.ts`, the desk's "Fuel by", petrol only; changing it starts over). Without
-    it an injector gives the mixture as set. With it the mixture follows from the run: the air speeds up in a
-    25 mm throat, and the fall of pressure there lifts petrol from the bowl through the main jet; behind a
-    nearly shut plate the pipe's vacuum draws the idle jet. Each jet gives into a passage that also lets air
-    in through a hole, and the pressure in it is the one at which as much froth leaves as comes. Before the
-    throttle's edge passes them, the idle way's transfer holes let air in, after that they give petrol. The
-    choke holds back the air, and its cam opens the throttle by up to 15 %, as without that air it would have
-    nothing to hold back. Opening the throttle works the pump; part of the petrol wets the pipe's wall and
-    comes later (Aquino); the bowl empties and its needle valve fills it through the tap. A cylinder burns
-    what it drew in by the time its intake shut. Cold, only part of the petrol evaporates and more stays on
-    the wall; 40 s of running warm the pipe, and it stays warm until "Start over". There is no idle control:
-    the throttle rests on the idle screw, which does nothing while the throttle is open further (the desk says
-    so).
+    it the petrol is injected, in the port or in the cylinder. With it the mixture follows from the run: the
+    air speeds up in a 25 mm throat, and the fall of pressure there lifts petrol from the bowl through the
+    main jet; behind a nearly shut plate the pipe's vacuum draws the idle jet. Each jet gives into a passage
+    that also lets air in through a hole, and the pressure in it is the one at which as much froth leaves as
+    comes. Before the throttle's edge passes them, the idle way's transfer holes let air in, after that they
+    give petrol. The choke holds back the air, and its cam opens the throttle by up to 15 %, as without that
+    air it would have nothing to hold back. Opening the throttle works the pump; part of the petrol wets the
+    pipe's wall and comes later (Aquino); the bowl empties and its needle valve fills it through the tap. A
+    cylinder burns what it drew in by the time its intake shut. Cold, only part of the petrol evaporates and
+    more stays on the wall; 40 s of running warm the pipe, and it stays warm until "Start over". There is no
+    idle control: the throttle rests on the idle screw, which does nothing while the throttle is open further
+    (the desk says so).
     - Warm, the mixture is 0.85 to 1.28 from the screw to the open throttle at 900 to 6000 rpm. Unloaded, the
       screw sets an idle of about 1000 rpm at 4 % to 2600 rpm at 15 %. Cold it starts with the choke at least
       0.75 shut; left shut, it floods as the engine warms. Without the pump a throttle opened at once at 1800
@@ -2402,7 +2424,9 @@ value. There is no registry, plugin or general framework.
     The diesel has an all but flat head with upright valves, a bowl in the piston that holds the computed
     volume, an injector with six jets and a glow plug. How far the jets fly, how much is still liquid, burns
     or has turned to soot is computed; drawn are their curls, how they fill the bowl and rise from it, and the
-    share of light that the soot takes.
+    share of light that the soot takes. The direct petrol injector (`model/petrol-direct-parts.ts`) sits in
+    the head's flank under the intake; its drops come at the run's rate, last as long and fly as far as the
+    run works out. Drawn only: their number and fan.
   - Two engines, one layout: `engineShapes[machine][kind]` lays both out in the small engine's decimetres
     ("head units"), drawn `unit` = bore / 96 mm times as large, so shaders and flow serve both. Stroke, rod,
     valves, ports and pipes follow the machine's data. The big engine (`gear: 'pushrods'`) has gear-driven
@@ -2455,11 +2479,11 @@ value. There is no registry, plugin or general framework.
     sliders end is the engine's data (`desk` in `model/engine-machine.ts`). "Keep as before" keeps a settled
     run (speed and torque the same over the two halves of 4 s; each reading its mean over them): its readings
     and its pressure curve then stand beside what runs now, through another engine or fuel system, with the
-    difference once that has settled too. Changing the fuel system keeps a held speed. Unburnt fuel and
-    filling show "–" until the bench reads them. A control that does nothing now says so (the idle screw with
-    the throttle past it), and titles say what idle screw, pump, choke, octane, silencer, flywheel and glow
-    plug do. "Slowed" stays as set, also through another engine; "real" and the engine's usual factor are one
-    press away.
+    difference once that has settled too. Changing the fuel system keeps a held speed. Direct injection has
+    two sliders of its own, injection start and rail pressure. A control that does nothing now says so (the
+    idle screw with the throttle past it), and titles say what idle screw, pump, choke, octane, silencer,
+    flywheel and glow plug do. "Slowed" stays as set, also through another engine; "real" and the engine's
+    usual factor are one press away.
   - Tasks (`model/petrol-tasks.ts`), offered for the engine whose numbers they are set for. Small: most power
     without knocking and least fuel for 5 kW, both at 3000 rpm and measured over 5 s with ignition and mixture
     by hand; and an idle set by hand, as low as still carries 9 N m that switch on for 8 s. Big, with petrol:
@@ -2471,8 +2495,8 @@ value. There is no registry, plugin or general framework.
   - Scene (`model/petrol-scene.ts`): `petrol-engine`. Tests: `source/test/petrol-engine.test.ts`,
     `source/test/petrol-run.test.ts`, `source/test/petrol-sound.test.ts`, `source/test/gas-pipe.test.ts`,
     `source/test/diesel-engine.test.ts`, `source/test/diesel-run.test.ts`, `source/test/carburettor.test.ts`,
-    `source/test/petrol-tasks.test.ts`, `source/test/chip/petrol-flow.test.ts` and
-    `source/test/browser/petrol-engine.test.ts`.
+    `source/test/petrol-tasks.test.ts`, `source/test/petrol-injection.test.ts`,
+    `source/test/chip/petrol-flow.test.ts` and `source/test/browser/petrol-engine.test.ts`.
 - <a id="fridge-cycle"></a>**How a heat pump works.** The row `heat-pump` (`runtime/heat-pump-grid.ts`,
   picture in `runtime/field-heat-pump.ts` and `fields/field-heat-pump.wgsl`) runs a heat pump cut open:
   propane boils in the outside air's heat, a compressor squeezes it, it turns liquid as it heats water or a
