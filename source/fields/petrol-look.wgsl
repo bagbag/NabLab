@@ -1,6 +1,7 @@
 // The petrol engine on its bench (model/petrol-parts.ts): where its parts are, what they are made of, the workshop's light
 // and that of the flame. Decimetres.
 struct Engine {
+  // All lengths are head units (model/petrol-parts.ts), `UNIT` decimetres each.
   time: f32, crown: f32, rim: f32, // seconds; heights of the piston's crown and of the roof's rim
   radius: f32, // the flame's
   burning: f32, // 1 while a flame runs, then sinks as the gas cools
@@ -70,7 +71,7 @@ fn around(n: vec3f, rough: f32) -> vec3f {
 
 const FRONT_BLUE = vec3f(0.13, 0.40, 1.0);
 const BURNT_WARM = vec3f(1.0, 0.46, 0.15);
-/** What the flame throws on the chamber and a little beyond it. */
+/** What the flame throws on the chamber and a little beyond it: at `q` in head units. */
 fn flamelight(q: vec3f, n: vec3f) -> vec3f {
   if (engine.burning <= 0.0) { return vec3f(0.0); }
   let top = engine.rim + ROOF;
@@ -115,9 +116,10 @@ fn look_of(word: u32, own: vec3f, q: vec3f, n: vec3f) -> Look {
     return Look(vec3f(0.02), 0.0, 0.22, n, mix(vec3f(0.030, 0.034, 0.042), sky, smoothstep(-0.55, 0.65, q.y - ridge)));
   }
   let s = touch_at(own, n, f32((word >> 16u) & 255u) / 255.0, 0.25);
-  if (((word >> 8u) & 255u) == BY_PISTON && own.y > CROWN - 0.09) {
+  let small_ = own / UNIT;
+  if (((word >> 8u) & 255u) == BY_PISTON && small_.y > CROWN - 0.09) {
     // Knocking eats pits into the crown, from its edge inward.
-    let edge = smoothstep(0.1, 0.48, length(own.xz));
+    let edge = smoothstep(0.1, 0.48, length(small_.xz));
     let pit = smoothstep(0.02, -0.05, noise3(own * 42.0) * 0.6 + noise3(own * 95.0) * 0.4 - engine.damage * (0.25 + 0.6 * edge) - 0.09);
     if (pit * engine.damage > 0.02) {
       return Look(mix(vec3f(0.42, 0.40, 0.375), vec3f(0.020, 0.016, 0.014), pit), 0.4 * (1.0 - pit), 0.7, dented(s, -0.006 * pit), vec3f(0.0));
@@ -144,7 +146,7 @@ fn look_of(word: u32, own: vec3f, q: vec3f, n: vec3f) -> Look {
     case OF_HOT: {
       // Steel tempered straw and blue where it gets hot; it glows a dull red by the port and on the valve's neck.
       let valve = ((word >> 8u) & 255u) == BY_EXHAUST;
-      let near = select(clamp(1.0 - (q.x - 0.8) / 2.6, 0.0, 1.0), smoothstep(0.75, 0.05, own.x), valve) + 0.10 * (s.broad - 0.5);
+      let near = select(clamp(1.0 - (q.x / UNIT - 0.8) / 2.6, 0.0, 1.0), smoothstep(0.75, 0.05, own.x / UNIT), valve) + 0.10 * (s.broad - 0.5);
       let straw = mix(vec3f(0.50, 0.48, 0.45), vec3f(0.50, 0.38, 0.23), smoothstep(0.15, 0.5, near));
       let c = mix(straw, vec3f(0.255, 0.25, 0.265), smoothstep(0.5, 0.8, near));
       return Look(c, 0.95, 0.30 + 0.08 * s.small, n, vec3f(0.60, 0.13, 0.015) * pow(clamp(near, 0.0, 1.0), 5.0) * 0.07);
@@ -163,6 +165,8 @@ fn look_of(word: u32, own: vec3f, q: vec3f, n: vec3f) -> Look {
       let board = material(BOARDS, at, dpdx(at), dpdy(at));
       return Look(vec3f(0.070, 0.046, 0.030) * board.color * (0.6 + 0.6 * board.height), 0.0, 0.62, n, vec3f(0.0));
     }
+    case OF_LEATHER: { return Look(vec3f(0.16, 0.085, 0.040) * (0.75 + 0.45 * s.broad), 0.0, 0.55 + 0.2 * s.small, dented(s, 0.0008 * s.small), vec3f(0.0)); }
+    case OF_CONCRETE: { return Look(vec3f(0.090, 0.090, 0.086) * (0.65 + 0.5 * s.broad + 0.2 * s.fine), 0.0, 0.85, dented(s, 0.004 * s.small), vec3f(0.0)); }
     case OF_PETROL: { return Look(PETROL_COLOR * 0.55, 0.0, 0.06, n, PETROL_COLOR * 0.10); }
     case OF_DIAL: { return Look(vec3f(0.115, 0.062, 0.014), 0.0, 0.05, n, vec3f(0.0)); }
     default: { return Look(vec3f(0.2), 0.0, 0.5, n, vec3f(0.0)); }
@@ -208,22 +212,24 @@ fn in_seat(own: vec3f, way: vec2f, wide: f32) -> bool {
   var n = normalize(in.n);
   if (dot(n, way) > 0.0) { n = -n; }
   let q = in.world;
+  // The same place in head units, as all of the engine's own numbers are.
+  let h = q / UNIT;
   var look = look_of(in.word, in.own, q, n);
-  if (MIXER && q.x < -0.6 && q.z > -0.3) { look = wetted(look, in.word, vec3f(q.x, q.y - engine.rim, q.z), n); }
+  if (MIXER && h.x < -0.6 && h.z > -0.3) { look = wetted(look, in.word, vec3f(h.x, h.y - engine.rim, h.z), n); }
   if (MIXER && (in.word & 255u) == OF_PETROL && ((in.word >> 8u) & 255u) != BY_POOL) {
     // The jets' tubes are full as high as the bowl, or as far as their mouths while they are drawn.
-    let main = q.x < TANK.y - 0.1;
-    if (q.y - engine.rim > TANK.z + engine.level && select(engine.idles, engine.mains, main) == 0.0) { discard; }
+    let main = h.x < TANK.y - 0.1;
+    if (h.y - engine.rim > TANK.z + engine.level && select(engine.idles, engine.mains, main) == 0.0) { discard; }
     if (engine.level < 0.004) { discard; }
   }
   if ((in.word & 255u) == OF_ROOF) {
     // The head's frame: its rim is 0.
-    let own = vec3f(q.x, q.y - engine.rim, q.z);
+    let own = vec3f(h.x, h.y - engine.rim, h.z);
     if (in_seat(own, INTAKE_WAY, INTAKE_WIDE) || in_seat(own, EXHAUST_WAY, EXHAUST_WIDE)) { discard; }
   }
   // Within the housings little of the room is left.
-  let housed = step(abs(q.x), 0.86) * step(q.y, 3.4) * step(-0.8, q.y);
-  let chamber = step(abs(q.x), HALF + 0.004) * step(engine.crown - 0.01, q.y) * step(q.y, engine.rim + ROOF) * step(q.z, -0.01);
-  let open = mix(1.0, 0.60 + 0.40 * smoothstep(-0.55, 0.0, q.z), housed) * (1.0 - 0.6 * chamber);
-  return vec4f(exposed(lit(look, q, way, flamelight(q, n), open)), 1.0);
+  let housed = step(abs(h.x), 0.86) * step(h.y, engine.rim + 1.5) * step(-0.8, h.y);
+  let chamber = step(abs(h.x), HALF + 0.004) * step(engine.crown - 0.01, h.y) * step(h.y, engine.rim + ROOF) * step(h.z, -0.01);
+  let open = mix(1.0, 0.60 + 0.40 * smoothstep(-0.55, 0.0, h.z), housed) * (1.0 - 0.6 * chamber);
+  return vec4f(exposed(lit(look, q, way, flamelight(h, n), open)), 1.0);
 }

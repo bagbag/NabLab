@@ -4,7 +4,7 @@ import type { GridFieldObject } from '../model/field-document';
 import { gridLattice } from '../model/grid-field';
 import { createPetrolPlayback, petrolSample, petrolWavesKey } from '../model/petrol-playback';
 import type { PetrolCycle, PetrolMoment, PetrolOrder } from '../model/petrol-run';
-import { petrolHandsOf, petrolSettingsOf } from '../model/petrol-scene';
+import { machineOf, petrolHandsOf, petrolSettingsOf } from '../model/petrol-scene';
 import type { PetrolShown } from '../model/petrol-shown';
 import type { PetrolNoise } from '../model/petrol-sound';
 import type { GridAdapter } from './grid-webgpu';
@@ -76,6 +76,7 @@ export function createPetrolAdapter(context: WebGpuContext, node: GridFieldObjec
         petrolHandsOf(current.grid.params),
         (['chamber', 'engine', 'carburettor'] as const)[current.grid.params.stand!]!,
         waves,
+        { machine: machineOf(current.grid.params), flywheel: current.grid.params.flywheel! },
       ),
       board,
       noise: { rpm: moment.rpm, cranking: moment.state === 'cranking', heard: link.heard },

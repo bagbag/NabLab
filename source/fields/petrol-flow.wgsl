@@ -1,7 +1,7 @@
 // The gas as one flow: from the air before the trumpet past the throttle, through the open valves and the cylinder to the end
 // of the sawn pipe it is one volume with one field of speeds, and one set of dots goes through all of it. Where it can go
 // follows from the walls and from the metal that moves.
-// The flow is flat, in the cut, in DECIMETRES of the head's frame and seconds before the eye: faces hold the speeds, cells the
+// The flow is flat, in the cut, in head units of the head's frame (model/petrol-parts.ts) and seconds before the eye: faces hold the speeds, cells the
 // push that keeps the gas's volume. How much comes and leaves, and how the cylinder's gas swells and is pressed together, are
 // the engine's (model/petrol-run.ts); ways, jets, tumbling and mixing are worked out here. runtime/petrol-flow.ts puts sizes in front.
 struct Asked {
@@ -60,7 +60,7 @@ fn valve_at(p: vec2f, way: vec2f, r: f32, lift: f32) -> f32 {
   let wide = select(mix(r, 0.6 * r, saturate((t - 0.024) / 0.026)), r, t < 0.024);
   return max(max(-0.014 - t, t - 0.05), 0.8 * (s - wide));
 }
-fn plate_at(q: vec2f, along_: vec2f) -> f32 { return max(abs(dot(q, along_)) - 0.15, abs(q.x * along_.y - q.y * along_.x) - 0.012); }
+fn plate_at(q: vec2f, along_: vec2f) -> f32 { return max(abs(dot(q, along_)) - PLATE_LONG, abs(q.x * along_.y - q.y * along_.x) - 0.012); }
 fn throttle_at(p: vec2f) -> f32 {
   return plate_at(p - vec2f(PLATE_AT, 0.5), asked.plate);
 }
@@ -334,16 +334,17 @@ var<workgroup> held: array<f32, HELD>;
 }
 // The levels alone hardly get through a valve's narrow gap. So each round over them only proposes a way, straight to all ways
 // before it, and the push goes along that as far as it helps (conjugate gradients).
-var<workgroup> part: array<vec2f, 240>;
+const ROW_HALF = SIZE.x / 2u;
+var<workgroup> part: array<vec2f, ROW_HALF>;
 fn row_sum(own: u32, row: u32, value: vec2f) {
   part[own] = value;
   workgroupBarrier();
   if (own != 0u) { return; }
   var sum = vec2f(0.0);
-  for (var k = 0u; k < 240u; k++) { sum += part[k]; }
+  for (var k = 0u; k < ROW_HALF; k++) { sum += part[k]; }
   now.sums[row] = sum;
 }
-@compute @workgroup_size(240) fn weigh(@builtin(local_invocation_index) own: u32, @builtin(workgroup_id) at: vec3u) {
+@compute @workgroup_size(ROW_HALF) fn weigh(@builtin(local_invocation_index) own: u32, @builtin(workgroup_id) at: vec3u) {
   let i = at.y * SIZE.x + 2u * own;
   let push_ = vec2f(grid[PUSH + i], grid[PUSH + i + 1u]);
   row_sum(own, at.y, vec2f(dot(push_, vec2f(grid[OWES + i], grid[OWES + i + 1u])), dot(push_, vec2f(grid[DOES + i], grid[DOES + i + 1u]))));
@@ -373,7 +374,7 @@ fn does(i: u32, c: vec2u) -> f32 {
   if (c.y + 1u < SIZE.y) { sum += grid[OPEN_Y + i + SIZE.x] * (grid[WAY + i + SIZE.x] - own); }
   return sum;
 }
-@compute @workgroup_size(240) fn try_way(@builtin(local_invocation_index) own: u32, @builtin(workgroup_id) at: vec3u) {
+@compute @workgroup_size(ROW_HALF) fn try_way(@builtin(local_invocation_index) own: u32, @builtin(workgroup_id) at: vec3u) {
   let i = at.y * SIZE.x + 2u * own;
   let a = does(i, vec2u(2u * own, at.y));
   let b = does(i + 1u, vec2u(2u * own + 1u, at.y));

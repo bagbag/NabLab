@@ -6,6 +6,7 @@
  * Its pressure waves, if it knocked, show once they are worked out for those settings.
  */
 import { dieselChannels, type DieselChannel, type DieselCycle } from './diesel-cylinder';
+import { machines } from './engine-machine';
 import { engineGap } from './petrol-parts';
 import {
   carburettorChannels,
@@ -24,9 +25,13 @@ const { PI } = Math,
   /** Where playing begins: the bottom before it fires. */
   start = 3 * PI;
 export const petrolSlowdowns = { least: 1, most: 3000 } as const;
-/** Hertz of the ringing, and how often a second it may show before it only flickers. */
+/** Hertz of the ringing in the small engine's bore (a wider one rings lower by as much), and how often a second it may show
+ * before it only flickers. */
 const ringing = 6400,
   flickers = 8;
+
+/** What stands on the bench. */
+export type PetrolBench = Pick<PetrolShown, 'machine' | 'flywheel'>;
 
 /** What the waves of a cycle depend on; cycles that differ in less show the same. */
 export const petrolWavesKey = ({ hands, knock }: PetrolCycle) =>
@@ -116,8 +121,9 @@ function dieselShown(
 export function createPetrolPlayback() {
   let shown: PetrolCycle | undefined,
     latest: PetrolCycle | undefined,
-    /** Radians of the shown cycle that have played. */
+    /** Radians of the shown cycle that have played, and that have played in all. */
     played = 0,
+    turned = 0,
     seconds = 0,
     slow = 40,
     /** Radians a second that the shown crank turns. */
@@ -163,6 +169,7 @@ export function createPetrolPlayback() {
         show(latest);
       }
       played += pace * passed;
+      turned += pace * passed;
       if (shown) {
         // The shown cycle's own time, so that its flows fit its strokes.
         seconds += (pace * passed * 30) / PI / shown.hands.speed;
@@ -180,10 +187,11 @@ export function createPetrolPlayback() {
       hands: PetrolShown['hands'],
       stand: PetrolShown['stand'],
       waves: PetrolWaves | undefined,
+      bench: PetrolBench,
     ): PetrolShown {
       const gap = moment.diesel
-        ? engineGap('diesel', moment.diesel.compression)
-        : engineGap('petrol', hands.compression);
+        ? engineGap('diesel', moment.diesel.compression, bench.machine)
+        : engineGap('petrol', hands.compression, bench.machine);
       head = head === undefined ? gap : head + (gap - head) * (1 - Math.exp(-due / 0.2));
       const ease = 1 - Math.exp(-due / 0.05),
         throttle = moment.diesel ? 1 : moment.throttle,
@@ -194,7 +202,7 @@ export function createPetrolPlayback() {
       const mixes = moment.carburettor && { ...moment.carburettor, choke: flap },
         from = moment.rpm > 0 ? shown : undefined,
         angle = (start + played) % cycle,
-        common = { stand, seconds, damage: moment.damage, angle, gap: head };
+        common = { ...bench, stand, seconds, damage: moment.damage, angle, turned, gap: head };
       if (!from) {
         return {
           ...common,
@@ -231,7 +239,7 @@ export function createPetrolPlayback() {
       }
       const blur = Math.max(0, Math.min(1, (pace - 25) / 50)),
         at = (channel: PetrolChannel) => petrolSample(from, channel, angle),
-        rings = ringing / slow <= flickers,
+        rings = (ringing * machines.small.bore) / machines[bench.machine].bore / slow <= flickers,
         // In a diesel only what still burns is as hot as its flame.
         burns = from.diesel ? 1 - Math.exp(-dieselSample(from.diesel, 'rate', angle) / 6e4) : 1;
       let field: Float32Array | undefined;

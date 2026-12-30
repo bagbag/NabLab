@@ -122,7 +122,10 @@ test('its picture carries the spray of the shown cycle, over stand-ins for the p
   playback.take(run.take()!);
   for (let k = 0; k < 90; k++) {
     playback.advance(1 / 30, run.moment.rpm, 60);
-    const shown = playback.shown(run.moment, petrolHandsOf(params), 'engine', undefined);
+    const shown = playback.shown(run.moment, petrolHandsOf(params), 'engine', undefined, {
+      machine: 'small',
+      flywheel: 0.2,
+    });
     spraying += +shown.diesel!.injecting;
     injected = Math.max(injected, shown.diesel!.injected);
     expect(shown.spark).toBe(false);
@@ -135,7 +138,10 @@ test('its picture carries the spray of the shown cycle, over stand-ins for the p
   kept.take(run.take()!);
   kept.advance(0, run.moment.rpm, 100);
   for (let k = 0; k < 2800; k++) {
-    sprayed.push(kept.shown(run.moment, petrolHandsOf(params), 'engine', undefined).diesel!.injected);
+    sprayed.push(
+      kept.shown(run.moment, petrolHandsOf(params), 'engine', undefined, { machine: 'small', flywheel: 0.2 })
+        .diesel!.injected,
+    );
     kept.advance((100 * 120) / kept.cycle!.hands.speed / 2880, kept.cycle!.hands.speed, 100);
   }
   expect(sprayed.filter((mg, k) => k && mg < sprayed[k - 1]! - 1e-6)).toEqual([0]);

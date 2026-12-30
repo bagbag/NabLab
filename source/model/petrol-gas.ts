@@ -1,5 +1,4 @@
 import { valveLift } from './engine-gas';
-import { machines } from './engine-machine';
 import { petrol } from './petrol-engine';
 import { petrolCrown, type EngineShape } from './petrol-parts';
 import type { PetrolShown } from './petrol-shown';
@@ -8,11 +7,11 @@ const { PI, min, max, asin, log, exp } = Math,
   cycle = 4 * PI,
   /** Set: the injector opens this long before the intake does, and full mixture takes it so many drops over such an angle. */
   sprays = { from: (335 * PI) / 180, long: (120 * PI) / 180, drops: 520 },
-  /** Drops drawn for a kg of petrol: as many as the injector's for the petrol of one full stroke. */
+  /** Drops drawn for a kg of petrol in the small engine: as many as the injector's for the petrol of one full stroke. */
   dropsFor = 1.3e7,
   room = petrol.air.pressure / 287 / 300;
 
-/** dm² in the cut and dm³ over the crown's edge up to the rim's height that the roof and the bowl add. */
+/** In head units: dm² in the cut and dm³ over the crown's edge up to the rim's height that the roof and the bowl add. */
 function roomOf({ half, roof, ball, bowl }: EngineShape) {
   let flat = ball * ball * asin(half / ball) - half * (ball - roof),
     whole = (PI * roof * roof * (3 * ball - roof)) / 3;
@@ -24,7 +23,7 @@ function roomOf({ half, roof, ball, bowl }: EngineShape) {
   return { flat, whole };
 }
 
-/** What the engine tells: lengths in dm, areas flat in the cut, times before the eye. */
+/** What the engine tells: lengths in head units (model/petrol-parts.ts), areas flat in the cut, times before the eye. */
 export type PetrolFlowAsks = Readonly<{
   /** s before the eye since the last time. */
   seconds: number;
@@ -71,7 +70,10 @@ export type PetrolFlowAsks = Readonly<{
 
 /** What the picture's gas needs of the engine, from one picture to the next: the kept cycle's numbers, flat in the cut. */
 export function createPetrolGas(shape: EngineShape) {
-  const { half, top } = shape,
+  const { half, top, unit, machine, bowlAcross } = shape,
+    /** dm³ that a head unit cubed is, and head units that a metre is. */
+    large = unit ** 3,
+    units = 10 / unit,
     { whole: cap } = roomOf(shape),
     calm = { reach: 0, speed: 0, widens: 0, drives: 0 };
   let last: Readonly<{ seconds: number; angle: number; pressure: number; reach: number }> | undefined,
@@ -88,7 +90,7 @@ export function createPetrolGas(shape: EngineShape) {
         went = last ? seconds - last.seconds : 0,
         choke = 1.5 - 1.4 * (mixes?.choke ?? 0),
         /** Drops a second before the eye. */
-        drops = (flow: number) => (went > 0 ? (flow * dropsFor * went) / passed : 0),
+        drops = (flow: number) => (went > 0 ? (flow * dropsFor * went) / passed / large : 0),
         turned = last ? (((angle - last.angle + 3 * cycle) % cycle) + cycle) % cycle : 0,
         // A cycle's end joins the next one's start; anything farther begins anew.
         anew = !last || went < 0 || turned > 1.2;
@@ -97,8 +99,8 @@ export function createPetrolGas(shape: EngineShape) {
       }
       if (shown.blur > 0.5) {
         // Nobody could see single strokes: the pipes show what goes through them on the whole.
-        const crown = petrolCrown(shape, PI / 2) - top - 10 * shown.gap,
-          flow = last && seconds > last.seconds ? (shown.through / room / (PI * half * half) / 1e-3) * 2 * half * ((seconds - last.seconds) / passed) : 0,
+        const crown = petrolCrown(shape, PI / 2) - top - units * shown.gap,
+          flow = last && seconds > last.seconds ? (shown.through / room / (PI * half * half) / 1e-3 / large) * 2 * half * ((seconds - last.seconds) / passed) : 0,
           first = !mean; // prettier-ignore
         last = { seconds, angle, pressure, reach: 0 };
         mean = true;
@@ -112,10 +114,10 @@ export function createPetrolGas(shape: EngineShape) {
         mean = false;
         return this.next(shown, passed);
       }
-      const crown = petrolCrown(shape, angle) - top - 10 * shown.gap,
-        mass = (pressure * (PI * half * half * -crown + cap) * 1e-3) / 287 / heat,
+      const crown = petrolCrown(shape, angle) - top - units * shown.gap,
+        mass = (pressure * (PI * half * half * -crown + cap) * large * 1e-3) / 287 / heat,
         lifts = (['intake', 'exhaust'] as const).map((name) => {
-          const open = 10 * valveLift(machines.small[name], angle);
+          const open = units * valveLift(machine[name], angle);
           // Less than the cells can tell is shut.
           return open < 0.015 ? 0 : open;
         }),
@@ -123,11 +125,11 @@ export function createPetrolGas(shape: EngineShape) {
         /** dm²/s of the cut for kg/s of gas so dense, before the eye: as if a pipe were as deep behind the cut as the
          * cylinder, so that what passes a valve is as much on both sides. */
         flat = (flow: number, density: number) =>
-          still ? 0 : ((2000 * flow) / (PI * half * density)) * (went / passed),
+          still ? 0 : ((2000 * flow) / (PI * half * density * large)) * (went / passed),
         swells = still ? 0 : -log(pressure / last!.pressure) / petrol.fresh.gamma / passed;
       const on = angle > sprays.from && angle < sprays.from + sprays.long * thin && went > 0;
       const jets = shown.diesel,
-        reach = 10 * (jets?.reach ?? 0),
+        reach = units * (jets?.reach ?? 0),
         jet = jets
           ? {
               reach,
@@ -139,7 +141,7 @@ export function createPetrolGas(shape: EngineShape) {
         // Drawn: the jets' fire spreads through the bowl from the nozzle, and out of it as far as the air is used up.
         fire =
           jets && jets.burnt > 0.002
-            ? min(reach, 0.27) * (1 - exp(-12 * jets.burnt)) + 1.4 * jets.burnt ** 2 * (1 - shown.fresh)
+            ? min(reach, bowlAcross) * (1 - exp(-12 * jets.burnt)) + 1.4 * jets.burnt ** 2 * (1 - shown.fresh)
             : 0;
       if (jets?.injected) {
         // Drawn: how much of the light so much soot takes, for the eye.
@@ -161,7 +163,7 @@ export function createPetrolGas(shape: EngineShape) {
         swells,
         jet,
         soot,
-        radius: jets ? fire : 10 * flame.radius,
+        radius: jets ? fire : units * flame.radius,
         // Where the diesel has air to spare, what refills the picture stays air.
         burnt: jets
           ? shown.fresh < 0.5 && (jets.injected ? jets.burnt > 0.9 : went > 0 && !lifts[0])
@@ -170,7 +172,7 @@ export function createPetrolGas(shape: EngineShape) {
             : went > 0 && shown.fresh < 0.05 && !lifts[0],
         heat: max(shown.burntHeat, heat),
         outHeat: pipes.heatOut,
-        dense: mass / ((PI * half * half * -crown + cap) * 1e-3) / room,
+        dense: mass / ((PI * half * half * -crown + cap) * large * 1e-3) / room,
         thin,
         thinOut,
         bang: shown.bang,

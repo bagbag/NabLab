@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { carburettor, rests } from '../model/carburettor';
 import { dieselGoals, dieselTasks } from '../model/diesel-tasks';
-import { machines } from '../model/engine-machine';
+import { machines, sizesOf, type MachineName } from '../model/engine-machine';
 import type { GridFieldObject } from '../model/field-document';
 import { petrolSlowdowns } from '../model/petrol-playback';
 import { dieselChosen, engineChosen, feedOf, feeds, machineOf, petrolChosen } from '../model/petrol-scene';
@@ -13,18 +13,36 @@ import type { MainController } from './main-controller';
 
 import './petrol-desk.css';
 
+/** The fuel systems by name, and what each does that another does not. */
+const feedNames: Readonly<Record<string, readonly [name: string, does: string]>> = {
+  injector: [
+    'injector',
+    'A nozzle sprays measured petrol before the valve: the right mixture at once, cold or warm',
+  ],
+  carburettor: [
+    'carburettor',
+    'The rushing air sucks petrol through jets: no electronics, the mixture only about right',
+  ],
+  direct: ['direct', 'Petrol sprayed into the cylinder cools the charge, and none stays behind in the port'],
+  diesel: ['diesel', 'Air alone is compressed, and fuel sprayed into its heat lights by itself: no throttle'],
+};
+const engineNames = (name: MachineName) => `${name} ${number(1000 * sizesOf(machines[name]).swept, 1)} l`;
+
 /** The bench's controls on the left of the picture, its instruments on the right: all of them, always in sight. */
 export function PetrolDesk({ controller, grid }: { controller: MainController; grid: GridFieldObject }) {
   const board = [...controller.presentedScenes.value.values()].flatMap(
-    ({ submitted: { petrol } }) => petrol ?? [],
-  )[0];
-  return board && <Desk controller={controller} grid={grid} board={board.value} />;
+      ({ submitted: { petrol } }) => petrol ?? [],
+    )[0],
+    // Here, so that it outlasts another engine or fuel system on the bench.
+    [kept, setKept] = useState<Run>();
+  return board && <Desk controller={controller} grid={grid} board={board.value} kept={kept} keep={setKept} />;
 }
 
 type Desks = Readonly<{ controller: MainController; grid: GridFieldObject; board: PetrolBoard }>;
+type Keeps = Readonly<{ kept: Run | undefined; keep: (run: Run | undefined) => void }>;
 type Edit = (values: Readonly<Record<string, number>>, key: string) => void;
 
-function Desk({ controller, grid, board }: Desks) {
+function Desk({ controller, grid, board, kept, keep }: Desks & Keeps) {
   const owner = useRef({}).current,
     set: Edit = (values, key) =>
       void controller
@@ -47,7 +65,7 @@ function Desk({ controller, grid, board }: Desks) {
   return (
     <>
       <Controls controller={controller} grid={grid} board={board} set={set} hold={hold} end={end} />
-      <Instruments controller={controller} grid={grid} board={board} />
+      <Instruments controller={controller} grid={grid} board={board} kept={kept} keep={keep} set={set} />
     </>
   );
 }
@@ -64,6 +82,7 @@ function Slider({
   to,
   step,
   says,
+  title,
   set,
   hold,
   end,
@@ -75,9 +94,10 @@ function Slider({
   to: number;
   step: number;
   says: string;
+  title?: string | undefined;
 }) {
   return (
-    <label class='petrol-slider'>
+    <label class='petrol-slider' title={title}>
       <span>{label}</span>
       <input
         type='range'
@@ -96,8 +116,9 @@ function Slider({
 
 function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks & Parts) {
   const { params } = grid.grid,
-    machine = machines[machineOf(params)],
-    { speeds, dose } = machine,
+    engine = machineOf(params),
+    machine = machines[engine],
+    { speeds, dose, desk } = machine,
     feed = feedOf(params),
     diesel = feed === 'diesel',
     carb = feed === 'carburettor',
@@ -115,6 +136,22 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
     held = params.brake === 1,
     spark = params.spark_own ? params.spark! : moment.spark,
     mixture = params.mixture_own && !carb ? params.mixture! : moment.mixture,
+    /** rpm that the holding brake can be set to, and what it is rounded to. */
+    [slowest, fastest] = [desk.held[0], diesel ? limit : desk.held[1]],
+    fine = speeds.full > 1000 ? 100 : 10,
+    /** Why the idle screw does nothing now: the throttle is open past it. */
+    screwless = !carb
+      ? undefined
+      : params.throttle! > params.screw!
+        ? 'the throttle is open past it'
+        : rest > params.screw!
+          ? 'the choke holds the throttle open past it'
+          : undefined,
+    /** When, in the bench's time, the pump last squirted, the throttle was last opened and the engine began to run. */
+    squirted = useRef(-Infinity),
+    opened = useRef({ at: -Infinity, throttle: params.throttle! }),
+    ran = useRef(Infinity),
+    since = (at: number) => (moment.time >= at ? moment.time - at : Infinity),
     /** Why the engine with a carburettor will not run, and what to do. */
     wants =
       !carb || !bowl
@@ -139,8 +176,13 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
           : mixture < 0.995
             ? `lean ${number(mixture, 2)}`
             : 'exact',
-    toggle = (key: 'tap' | 'pump', label: string) => (
-      <button type='button' aria-pressed={!!params[key]} onClick={() => set({ [key]: +!params[key] }, key)}>
+    toggle = (key: 'tap' | 'pump', label: string, title: string) => (
+      <button
+        type='button'
+        title={title}
+        aria-pressed={!!params[key]}
+        onClick={() => set({ [key]: +!params[key] }, key)}
+      >
         {label}
       </button>
     ),
@@ -175,15 +217,37 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
         />
       </Lever>
     ),
-    slider = (key: string, label: string, from: number, to: number, step: number, says: string) => (
+    slider = (
+      key: string,
+      label: string,
+      [from, to]: readonly [number, number],
+      step: number,
+      says: string,
+      title: string,
+    ) => (
       <Slider
         params={params}
         set={set}
         hold={hold}
         end={end}
-        {...{ name: key, label, from, to, step, says }}
+        {...{ name: key, label, from, to, step, says, title }}
       />
     ),
+    /** Another engine or fuel system: a stopped one. What one has set for a fair comparison stays. */
+    choose = (next: Parameters<typeof engineChosen>[1], key: string) => {
+      const chosen = engineChosen(params, next);
+      set(
+        {
+          ...chosen,
+          // The held speed stays while the engine does.
+          ...(held &&
+            !next.machine && {
+              speed: Math.min(params.speed!, next.feed === 'diesel' ? speeds.limit.diesel : desk.held[1]),
+            }),
+        },
+        key,
+      );
+    },
     pair = (name: string, value: number, key: string, options: readonly string[]) => (
       <div class='petrol-pair' role='group' aria-label={name}>
         <span>{name}</span>
@@ -199,30 +263,52 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
         ))}
       </div>
     ),
-    { least, most } = petrolSlowdowns,
+    { least, most } = petrolSlowdowns;
+  if ((moment.carburettor?.pumped ?? 0) > 1e-6) {
+    squirted.current = moment.time;
+  }
+  if (params.throttle! !== opened.current.throttle) {
+    opened.current = {
+      at: params.throttle! > opened.current.throttle + 0.01 ? moment.time : opened.current.at,
+      throttle: params.throttle!,
+    };
+  }
+  ran.current = moment.state === 'running' ? Math.min(ran.current, moment.time) : Infinity;
+  const starved = carb && !params.pump && running && since(opened.current.at) < 6 && moment.mixture < 0.85,
+    /** The glow plug is on for an engine that no longer needs it: a warm one, or one whose fire has warmed it. */
+    glows =
+      diesel && !!params.glow && moment.state === 'running' && (!params.cold || since(ran.current) > 12),
     says =
       wants ||
       (moment.ended === 'stalled'
-        ? `It stalled. Less load, or more ${pedalled.toLowerCase()}.`
+        ? carb && !params.pump && since(opened.current.at) < 10
+          ? 'It stalled without the pump: open the throttle slowly, or switch the pump on.'
+          : `It stalled. Less load, or more ${pedalled.toLowerCase()}.`
         : moment.ended === 'no start'
           ? diesel && params.cold && !params.glow
             ? 'It did not catch: cold, the fuel does not light. Glow plug on.'
             : 'It did not catch. Try other settings.'
-          : moment.limited
-            ? `${diesel ? 'Governor: no fuel' : 'Rev limiter: no spark'} above ${limit} rpm.`
-            : moment.reading.misfires > 0.05
-              ? diesel
-                ? 'Misfires: cold, the fuel does not light. Glow plug on.'
-                : mixture > 0.9 && mixture < 1.3
-                  ? 'Misfires: the flame goes out before it is through.'
-                  : `Misfires: too ${mixture < 1 ? 'lean' : 'rich'}, the flame goes out.`
-              : moment.retard >= 1
-                ? `It knocked: the spark is held back ${number(moment.retard)}°.`
-                : running && !held && !params.idle_own && !carb && moment.throttle > accelerator + 0.005
-                  ? `The idle control holds about ${speeds.idle} rpm.`
-                  : moment.state === 'cranking'
-                    ? 'The starter turns it.'
-                    : '');
+          : starved
+            ? 'No pump: the opened throttle lets in mostly air until the petrol follows.'
+            : moment.limited
+              ? `${diesel ? 'Governor: no fuel' : 'Rev limiter: no spark'} above ${limit} rpm.`
+              : moment.reading.misfires > 0.05
+                ? diesel
+                  ? 'Misfires: cold, the fuel does not light. Glow plug on.'
+                  : mixture > 0.9 && mixture < 1.3
+                    ? 'Misfires: the flame goes out before it is through.'
+                    : `Misfires: too ${mixture < 1 ? 'lean' : 'rich'}, the flame goes out.`
+                : moment.retard >= 1
+                  ? `It knocked: the spark is held back ${number(moment.retard)}°.`
+                  : glows
+                    ? 'The fire keeps it warm: the glow plug can go off.'
+                    : running && !held && !params.idle_own && !carb && moment.throttle > accelerator + 0.005
+                      ? `The idle control holds about ${speeds.idle} rpm.`
+                      : moment.state === 'cranking'
+                        ? 'The starter turns it.'
+                        : screwless && running
+                          ? `Idle screw: no effect, ${screwless}.`
+                          : '');
   return (
     <section class='petrol-panel petrol-controls' aria-label='Controls'>
       <div class='petrol-row'>
@@ -250,7 +336,7 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
             <Lever
               label='Fuel'
               to={dose.most}
-              step={1}
+              step={Math.ceil(dose.most / 50)}
               value={params.fuel!}
               says={`${number(params.fuel!)} mg`}
               onMove={(fuel) => set({ fuel: Math.round(fuel) }, 'fuel')}
@@ -337,20 +423,20 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
         {held ? (
           <Lever
             label='Speed'
-            from={1000}
-            to={diesel ? limit : 6000}
-            step={250}
+            from={slowest}
+            to={fastest}
+            step={Math.max(fine, (fastest - slowest) / 20)}
             value={params.speed!}
             says={`${number(params.speed!)} rpm`}
-            onMove={(speed) => set({ speed: 100 * Math.round(speed / 100) }, 'speed')}
+            onMove={(speed) => set({ speed: fine * Math.round(speed / fine) }, 'speed')}
             onHold={hold('speed', 'Held speed')}
             onLeave={end}
           />
         ) : (
           <Lever
             label='Load'
-            to={40}
-            step={2}
+            to={desk.load}
+            step={desk.load / 20}
             value={params.load!}
             says={`${number(params.load!)} N m`}
             onMove={(load) => set({ load: Math.round(load) }, 'load')}
@@ -360,13 +446,16 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
         )}
       </div>
       {pair('Bench brake', params.brake!, 'brake', ['free', 'holds speed'])}
-      <div class='petrol-slider'>
+      <div
+        class='petrol-slider'
+        title='Stores the turning: a heavy wheel idles evener and slower and rides out a load, a light one revs quicker'
+      >
         <span>Flywheel</span>
         <input
           type='range'
           aria-label='Flywheel'
-          min={Math.log(0.05)}
-          max={Math.log(5)}
+          min={Math.log(desk.flywheel[0])}
+          max={Math.log(desk.flywheel[1])}
           step={0.01}
           value={Math.log(params.flywheel!)}
           onPointerDown={hold('flywheel', 'Flywheel')}
@@ -375,18 +464,33 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
             set({ flywheel: Number(Math.exp(event.currentTarget.valueAsNumber).toPrecision(2)) }, 'flywheel')
           }
         />
-        <output>{number(params.flywheel!, 2)} kg m²</output>
+        <output>{number(params.flywheel!, params.flywheel! < 10 ? 2 : 0)} kg m²</output>
       </div>
-      <div class='petrol-pair' role='group' aria-label='Fuel by'>
+      <div class='petrol-pair petrol-choice' role='group' aria-label='Engine'>
+        <span>Engine</span>
+        {(Object.keys(machines) as MachineName[]).map((option) => (
+          <button
+            key={option}
+            type='button'
+            title={`Idles at ${machines[option].speeds.idle}, pulls in full at ${machines[option].speeds.full} rpm`}
+            aria-pressed={engine === option}
+            onClick={() => option !== engine && choose({ machine: option }, 'machine')}
+          >
+            {engineNames(option)}
+          </button>
+        ))}
+      </div>
+      <div class='petrol-pair petrol-choice' role='group' aria-label='Fuel by'>
         <span>Fuel by</span>
         {feeds.map((option) => (
           <button
             key={option}
             type='button'
+            title={feedNames[option]?.[1]}
             aria-pressed={feed === option}
-            onClick={() => option !== feed && set(engineChosen(params, { feed: option }), 'feed')}
+            onClick={() => option !== feed && choose({ feed: option }, 'feed')}
           >
-            {option}
+            {feedNames[option]?.[0] ?? option}
           </button>
         ))}
       </div>
@@ -395,67 +499,92 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
           {slider(
             'choke',
             'Choke',
-            0,
-            1,
+            [0, 1],
             0.05,
             params.choke === 1 ? 'shut' : params.choke ? percent(params.choke) : 'open',
+            'Shuts the air’s way in for a cold start: more petrol with less air',
           )}
           {slider(
             'screw',
             'Idle screw',
-            0.02,
-            0.2,
+            desk.screw,
             0.0025,
-            params.throttle! > rest ? 'no effect now' : `${number(100 * params.screw!, 1)} %`,
+            screwless ? 'no effect' : `${number(100 * params.screw!, 1)} %`,
+            screwless
+              ? `No effect now: ${screwless}`
+              : 'The throttle rests on it: it sets how fast the engine idles with the lever down',
           )}
           <div class='petrol-pair' role='group' aria-label='Carburettor'>
             <span>Carburettor</span>
-            {toggle('tap', 'petrol tap')}
-            {toggle('pump', 'pump')}
+            {toggle('tap', 'petrol tap', 'Lets petrol into the bowl')}
+            {toggle(
+              'pump',
+              'pump',
+              'Squirts petrol as the throttle opens, so that the engine does not get mostly air for a moment',
+            )}
+            <em class='petrol-squirt'>{since(squirted.current) < 1 ? 'squirts' : ''}</em>
           </div>
         </>
       ) : (
         // A holding brake keeps the speed: the idle control has nothing to do then.
         !held && pair('Idle control', params.idle_own!, 'idle_own', ['on', 'off'])
       )}
-      {diesel ? (
-        <>
-          {slider(
-            'diesel_compression',
-            'Compression',
-            15,
-            20,
-            0.1,
-            `${number(params.diesel_compression!, 1)} : 1`,
-          )}
-          <div class='petrol-pair' role='group' aria-label='Cold start'>
-            <span>Cold start</span>
-            <button
-              type='button'
-              aria-pressed={!!params.cold}
-              onClick={() => set({ cold: +!params.cold }, 'cold')}
-            >
-              −20 °C
-            </button>
-            <button
-              type='button'
-              aria-pressed={!!params.glow}
-              onClick={() => set({ glow: +!params.glow }, 'glow')}
-            >
-              glow plug
-            </button>
-          </div>
-        </>
-      ) : (
-        <>
-          {slider('compression', 'Compression', 7, 13, 0.1, `${number(params.compression!, 1)} : 1`)}
-          {slider('octane', 'Octane', 85, 102, 1, number(params.octane!))}
-        </>
+      {diesel && (
+        <div class='petrol-pair' role='group' aria-label='Cold start'>
+          <span>Cold start</span>
+          <button
+            type='button'
+            title='Engine and air start at 20 °C below zero'
+            aria-pressed={!!params.cold}
+            onClick={() => set({ cold: +!params.cold }, 'cold')}
+          >
+            −20 °C
+          </button>
+          <button
+            type='button'
+            title='A hot tip in the chamber that lights a cold engine’s fuel; a warm one needs none'
+            aria-pressed={!!params.glow}
+            onClick={() => set({ glow: +!params.glow }, 'glow')}
+          >
+            glow plug
+          </button>
+        </div>
       )}
-      {slider('muffling', 'Silencer', 0, 1, 0.05, percent(params.muffling!))}
-      {slider('tailpipe', 'Tailpipe', 0.3, 1.5, 0.05, `${number(params.tailpipe!, 2)} m`)}
+      {slider(
+        diesel ? 'diesel_compression' : 'compression',
+        'Compression',
+        diesel ? desk.diesel_compression : desk.compression,
+        0.1,
+        `${number(params[diesel ? 'diesel_compression' : 'compression']!, 1)}:1`,
+        'How far the charge is squeezed: more gets more work out of the fuel, and petrol knocks sooner',
+      )}
+      {!diesel &&
+        slider(
+          'octane',
+          'Octane',
+          [85, 102],
+          1,
+          number(params.octane!),
+          'How hard the petrol is to light by itself: more knocks later',
+        )}
+      {slider(
+        'muffling',
+        'Silencer',
+        [0, 1],
+        0.05,
+        percent(params.muffling!),
+        'How much of the exhaust’s noise the silencer takes; it holds the gas back a little',
+      )}
+      {slider(
+        'tailpipe',
+        'Tailpipe',
+        [0.3, 1.5],
+        0.05,
+        `${number(params.tailpipe!, 2)} m`,
+        'Its length tunes the waves in the exhaust: the sound and how well it empties',
+      )}
       {pair('Look at', params.stand!, 'stand', ['chamber', 'engine', ...(carb ? ['carburettor'] : [])])}
-      <div class='petrol-slider'>
+      <div class='petrol-slider petrol-slowed' title='How many times slower than the engine the picture runs'>
         <span>Slowed</span>
         <input
           type='range'
@@ -469,8 +598,23 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
           onInput={(event) => set({ slow: Math.round(Math.exp(event.currentTarget.valueAsNumber)) }, 'slow')}
         />
         <output>{params.slow! < 1.5 ? 'real' : `1/${number(params.slow!)}`}</output>
+        {(
+          [
+            ['real', 1],
+            [`1/${desk.slowed}`, desk.slowed],
+          ] as const
+        ).map(([name, factor]) => (
+          <button
+            key={name}
+            type='button'
+            title={factor === 1 ? 'Show it at true speed' : 'Slow enough to follow the flame'}
+            aria-pressed={params.slow === factor}
+            onClick={() => set({ slow: factor }, 'slow')}
+          >
+            {name}
+          </button>
+        ))}
       </div>
-      <Task grid={grid} moment={moment} set={set} />
     </section>
   );
 }
@@ -488,8 +632,10 @@ function kept(key: string | undefined): number | undefined {
 function Task({ grid, moment, set }: { grid: GridFieldObject; moment: PetrolBoard['moment']; set: Edit }) {
   const { params } = grid.grid,
     diesel = feedOf(params) === 'diesel',
-    number_ = params.task!,
-    chosen = diesel ? dieselTasks[number_]! : { ...petrolTasks[number_]!, digits: number_ === 1 ? 2 : 0 },
+    engine = machineOf(params),
+    /** Those whose numbers are set for the engine on the bench. */
+    offered = (diesel ? dieselTasks : petrolTasks).filter(({ machine }) => !machine || machine === engine),
+    chosen = offered.find(({ task }) => task === params.task) ?? offered[0]!,
     state = moment.task,
     { line = '', share = 0, score } = state ?? {},
     [best, setBest] = useState(() => kept(chosen.key));
@@ -513,13 +659,13 @@ function Task({ grid, moment, set }: { grid: GridFieldObject; moment: PetrolBoar
       <select
         aria-label='Task'
         // As text, as the page keeps it: a number never equals that, and an open list would be set back at each picture.
-        value={String(number_)}
+        value={String(chosen.task)}
         onChange={(event) => {
           const task = Number(event.currentTarget.value);
           set(diesel ? dieselChosen(task) : petrolChosen(task), 'task');
         }}
       >
-        {(diesel ? dieselTasks : petrolTasks).map(({ name, task }) => (
+        {offered.map(({ name, task }) => (
           <option key={task} value={String(task)}>
             {task ? `Task: ${name}` : name}
           </option>
@@ -547,6 +693,7 @@ function Curve({
   now,
   before,
   most,
+  room,
   marks,
 }: {
   name: string;
@@ -556,9 +703,11 @@ function Curve({
   now: PetrolCurve | undefined;
   before: PetrolCurve | undefined;
   most: number;
+  /** Litres that the volume's axis reaches at least. */
+  room: number;
 }) {
-  const [wide, high, left, bottom] = [300, 128, 28, 110],
-    litres = Math.max(0.6, ...(now?.volume ?? [0]), ...(before?.volume ?? [0])),
+  const [wide, high, left, bottom] = [300, 114, 28, 96],
+    litres = Math.max(room, ...(now?.volume ?? [0]), ...(before?.volume ?? [0])),
     y = (bar: number) => bottom - (Math.min(bar, most) / most) * (bottom - 8),
     across = (share: number) => left + share * (wide - left - 6),
     line = ({ pressure, volume }: PetrolCurve) => {
@@ -592,7 +741,12 @@ function Curve({
         {over === 'angle' ? (
           <>
             {[-360, -180, 0, 180, 360].map((degrees) => (
-              <text key={degrees} x={across((degrees + 360) / 720)} y={high - 4} text-anchor='middle'>
+              <text
+                key={degrees}
+                x={across((degrees + 360) / 720)}
+                y={high - 4}
+                text-anchor={degrees === 360 ? 'end' : 'middle'}
+              >
                 {degrees}°
               </text>
             ))}
@@ -604,7 +758,7 @@ function Curve({
           </>
         ) : (
           <text x={wide - 6} y={high - 4} text-anchor='end'>
-            volume, to {number(litres, 2)} l
+            volume, to {number(litres, litres < 2 ? 2 : 1)} l
           </text>
         )}
         {before && <path class='petrol-line' data-before d={line(before)} />}
@@ -624,83 +778,260 @@ function Curve({
   );
 }
 
-function Instruments({ controller, grid, board }: Desks) {
+/** A run that one has kept, to compare with what comes after a change. */
+type Run = Readonly<{
+  says: string;
+  values: readonly (number | undefined)[];
+  curve: PetrolCurve | undefined;
+}>;
+type Row = Readonly<{
+  name: string;
+  /** Under this name the now value is read by the tests. */
+  key?: string;
+  digits: number;
+  title?: string;
+  value: number | undefined;
+  show?: boolean;
+}>;
+
+/** s over which a settled run is read; the means of its two halves must agree. */
+const settles = 4;
+
+/** The mean of each row over the last seconds, once the engine runs and speed and torque stand still. */
+function useSettled(moment: PetrolBoard['moment'], set: string, rows: readonly Row[], torque: number) {
+  const seen = useRef({ set, rows: [] as { time: number; values: Row['value'][] }[] }).current,
+    { time, state } = moment;
+  if (seen.set !== set || state !== 'running' || time < (seen.rows.at(-1)?.time ?? 0)) {
+    seen.set = set;
+    seen.rows = [];
+  }
+  if (state === 'running' && time !== seen.rows.at(-1)?.time) {
+    seen.rows.push({ time, values: rows.map(({ value }) => value) });
+    // One row from before the span stays, so that the span is whole.
+    while (seen.rows.length > 1 && time - seen.rows[1]!.time >= settles) {
+      seen.rows.shift();
+    }
+  }
+  if (!seen.rows.length || time - seen.rows[0]!.time < settles) {
+    return;
+  }
+  const mean = (of: typeof seen.rows, k: number) => {
+      const values = of.map((row) => row.values[k]);
+      return values.includes(undefined)
+        ? undefined
+        : values.reduce<number>((sum, value) => sum + value!, 0) / values.length;
+    },
+    halves = [
+      seen.rows.filter((row) => time - row.time > settles / 2),
+      seen.rows.filter((row) => time - row.time <= settles / 2),
+    ] as const,
+    /** Whether the row of this name is the same in both halves, within this share or this much. */
+    still = (name: string, share: number, least: number) => {
+      const k = rows.findIndex((row) => row.name === name),
+        [first, last] = [mean(halves[0], k)!, mean(halves[1], k)!];
+      return Math.abs(first - last) <= Math.max(least, share * Math.abs(last));
+    };
+  return still('Speed rpm', 0.02, 4) && still('Torque N m', 0.04, 0.02 * torque)
+    ? rows.map((_, k) => mean(seen.rows, k))
+    : undefined;
+}
+
+function Instruments({ controller, grid, board, kept, keep, set }: Desks & Keeps & { set: Edit }) {
   const { moment, now, before } = board,
     { reading, rpm, damage } = moment,
-    diesel = feedOf(grid.grid.params) === 'diesel',
-    { speeds } = machines[machineOf(grid.grid.params)],
+    { params } = grid.grid,
+    feed = feedOf(params),
+    diesel = feed === 'diesel',
+    engine = machineOf(params),
+    machine = machines[engine],
+    { speeds, desk } = machine,
+    kind = diesel ? 'diesel' : 'petrol',
     smoke = reading.diesel?.soot ?? 0,
     lambda = reading.diesel?.lambda ?? Infinity,
     marked = diesel ? 'Injection' : 'Ignition',
-    most = 20 * Math.ceil(Math.max(20, ...(now?.pressure ?? []), ...(before?.pressure ?? [])) / 20),
+    /** The faint curve: the kept run's, else the one from before the last change. */
+    faint = kept ? kept.curve : before,
+    most = 20 * Math.ceil(Math.max(20, ...(now?.pressure ?? []), ...(faint?.pressure ?? [])) / 20),
+    /** Not yet read by the bench: they show as soon as `PetrolReading` gives them, as shares of 1. */
+    more = reading as typeof reading & { unburnt?: number; filling?: number },
+    share = (value: number | undefined) => (value === undefined ? undefined : 100 * value),
+    rows: readonly Row[] = [
+      { name: 'Speed rpm', digits: 0, value: rpm },
+      { name: 'Torque N m', digits: speeds.full > 1000 ? 1 : 0, value: reading.torque },
+      { name: 'Power kW', digits: 1, value: reading.power },
+      { name: 'Fuel g/s', digits: 2, value: reading.fuel },
+      { name: 'Fuel g/kWh', digits: 0, value: reading.consumption },
+      { name: 'Efficiency %', key: 'efficiency', digits: 1, value: 100 * reading.efficiency },
+      {
+        name: 'Unburnt fuel %',
+        key: 'unburnt',
+        digits: 1,
+        title: 'Share of the fuel that leaves unburnt',
+        value: share(more.unburnt),
+      },
+      {
+        name: 'Filling %',
+        key: 'filling',
+        digits: 0,
+        title: 'Air that the cylinder gets, by what its stroke would hold',
+        value: share(more.filling),
+      },
+      { name: 'Exhaust °C', key: 'exhaust', digits: 0, value: reading.exhaustHeat - 273.15 },
+      { name: 'Peak bar', key: 'peak', digits: 0, value: reading.peak },
+      {
+        name: 'Misfires %',
+        key: 'misfires',
+        digits: 0,
+        title: diesel
+          ? 'Cycles whose fuel did not light'
+          : 'Cycles whose flame went out before half had burnt',
+        value: 100 * reading.misfires,
+        // A warm diesel's fuel always lights.
+        show: !diesel || !!params.cold || reading.misfires > 0.005,
+      },
+      {
+        name: 'Air excess',
+        key: 'air',
+        digits: 1,
+        title: 'Air by what the fuel needs',
+        value: Number.isFinite(lambda) ? lambda : undefined,
+        show: diesel,
+      },
+      {
+        name: 'Rise bar/°',
+        key: 'rise',
+        digits: 1,
+        title: 'The steepest rise of the pressure: the knock one hears',
+        value: reading.diesel?.rise ?? 0,
+        show: diesel,
+      },
+    ],
+    // All that is set and changes what the engine does.
+    settled = useSettled(
+      moment,
+      Object.entries(params)
+        .filter(([key]) => !['slow', 'stand', 'task'].includes(key))
+        .join(),
+      rows,
+      desk.gauges.torque,
+    ),
+    held = params.brake === 1,
+    keeps = () =>
+      keep({
+        says: [
+          engineNames(engine),
+          feedNames[feed]?.[0] ?? feed,
+          held ? `held ${number(params.speed!)} rpm` : `load ${number(params.load!)} N m`,
+          diesel ? `${number(moment.diesel?.fuel ?? 0)} mg` : `throttle ${percent(moment.throttle)}`,
+          diesel ? `${number(moment.diesel?.start ?? 0)}° early` : `spark ${number(moment.spark)}°`,
+          `${number(params[diesel ? 'diesel_compression' : 'compression']!, 1)}:1`,
+        ].join(' · '),
+        values: settled!,
+        curve: now,
+      }),
+    cell = (value: number | undefined, digits: number) => (value === undefined ? '–' : number(value, digits)),
+    change = (next: number | undefined, was: number | undefined, digits: number) => {
+      if (next === undefined || was === undefined) {
+        return '';
+      }
+      const by = number(next - was, digits);
+      return Number(by.replace('−', '-')) > 0 ? `+${by}` : by;
+    },
     bar = (name: string, share: number, says: string, bad: boolean) => (
       <p class='petrol-bar' data-bad={bad || undefined}>
         <span>{name}</span>
         <i style={{ '--at': Math.max(0, Math.min(1, share)) }} />
         <output data-petrol={name}>{says}</output>
       </p>
+    ),
+    gauge = (name: string, unit: string, top: number, value: number, text: string, limit?: number) => (
+      <Gauge
+        name={name}
+        unit={unit}
+        most={top}
+        ticks={[0, top / 2, top]}
+        value={value}
+        text={text}
+        {...(limit !== undefined && { marks: [[limit, 'limit']] as const })}
+      />
+    ),
+    curve = (name: string, over: 'angle' | 'volume') => (
+      <Curve
+        name={name}
+        over={over}
+        marks={marked}
+        now={now}
+        before={faint}
+        most={most}
+        room={1200 * sizesOf(machine).swept}
+      />
     );
   return (
     <section class='petrol-panel petrol-instruments' aria-label='Instruments'>
       <div class='petrol-gauges'>
-        <Gauge
-          name='Speed'
-          unit='rpm'
-          most={diesel ? 5000 : 7000}
-          ticks={diesel ? [0, 2500, 5000] : [0, 3500, 7000]}
-          value={rpm}
-          text={number(10 * Math.round(rpm / 10))}
-          marks={[[speeds.limit[diesel ? 'diesel' : 'petrol'], 'limit']]}
-        />{' '}
-        {/* prettier-ignore */}
-        <Gauge name='Torque' unit='N m' most={40} ticks={[0, 20, 40]} value={reading.torque} text={number(reading.torque)} />{' '}
-        {/* prettier-ignore */}
-        <Gauge name='Power' unit='kW' most={20} ticks={[0, 10, 20]} value={reading.power} text={number(reading.power, 1)} />{' '}
+        {gauge(
+          'Speed',
+          'rpm',
+          desk.gauges.speed[kind],
+          rpm,
+          number(speeds.full > 1000 ? 10 * Math.round(rpm / 10) : rpm),
+          speeds.limit[kind],
+        )}
+        {gauge('Torque', 'N m', desk.gauges.torque, reading.torque, number(reading.torque))}
+        {gauge('Power', 'kW', desk.gauges.power, reading.power, number(reading.power, 1))}
       </div>
-      <dl class='petrol-numbers'>
-        <div>
-          <dt>Fuel</dt>
-          <dd>
-            {reading.consumption === undefined
-              ? `${number(reading.fuel, 2)} g/s`
-              : `${number(reading.consumption)} g/kWh`}
-          </dd>
-        </div>
-        <div>
-          <dt>Efficiency</dt>
-          <dd data-petrol='efficiency'>{percent(reading.efficiency)}</dd>
-        </div>
-        <div>
-          <dt>Exhaust</dt>
-          <dd data-petrol='exhaust'>{number(reading.exhaustHeat - 273.15)} °C</dd>
-        </div>
-        {(!diesel || !!grid.grid.params.cold || reading.misfires > 0.005) && (
-          <div
-            title={
-              diesel ? 'Cycles whose fuel did not light' : 'Cycles whose flame went out before half had burnt'
-            }
-          >
-            <dt>Misfires</dt>
-            <dd data-petrol='misfires'>{percent(reading.misfires)}</dd>
-          </div>
-        )}
-        <div>
-          <dt>Peak</dt>
-          <dd data-petrol='peak'>{number(reading.peak)} bar</dd>
-        </div>
-        {diesel && (
-          <>
-            <div>
-              <dt title='Air by what the fuel needs'>Air excess</dt>
-              <dd data-petrol='air'>{Number.isFinite(lambda) ? number(lambda, 1) : '–'}</dd>
-            </div>
-            <div>
-              <dt title='The steepest rise of the pressure: the knock one hears'>Rise</dt>
-              <dd data-petrol='rise'>{number(reading.diesel?.rise ?? 0, 1)} bar/°</dd>
-            </div>
-          </>
-        )}
-      </dl>
+      <table class='petrol-compare'>
+        <thead>
+          <tr>
+            <th>
+              <button
+                type='button'
+                disabled={!settled}
+                title={
+                  settled
+                    ? 'Keep this run, then change something and compare'
+                    : moment.state === 'running'
+                      ? 'Wait until speed and torque stand still'
+                      : 'Start the engine first'
+                }
+                onClick={keeps}
+              >
+                Keep as before
+              </button>
+            </th>
+            <th>
+              {kept && (
+                <button type='button' title='Forget the kept run' onClick={() => keep(undefined)}>
+                  before ×
+                </button>
+              )}
+            </th>
+            <th>now</th>
+            <th data-petrol='change'>
+              {kept && (settled ? 'change' : moment.state === 'running' ? 'settling' : 'start it')}
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(
+            ({ name, key, digits, title, value, show = true }, k) =>
+              show && (
+                <tr key={name} title={title}>
+                  <th>{name}</th>
+                  <td>{kept && cell(kept.values[k], digits)}</td>
+                  {/* Beside a kept run the settled mean, so that the difference adds up. */}
+                  <td data-petrol={key}>{cell(kept && settled ? settled[k] : value, digits)}</td>
+                  <td>{kept && change(settled?.[k], kept.values[k], digits)}</td>
+                </tr>
+              ),
+          )}
+        </tbody>
+      </table>
+      <p class='petrol-note'>
+        {kept
+          ? `Before: ${kept.says}.${held ? '' : ' Hold the speed to compare like with like.'}`
+          : 'Keep a settled run, change something, and compare.'}
+      </p>
       {diesel ? (
         bar('Smoke', smoke / (5 * dieselGoals.soot), `${number(smoke)} mg/m³`, smoke > dieselGoals.soot)
       ) : (
@@ -730,16 +1061,13 @@ function Instruments({ controller, grid, board }: Desks) {
           </div>
         </>
       )}
-      <Curve
-        name='Pressure over crank angle'
-        over='angle'
-        marks={marked}
-        now={now}
-        before={before}
-        most={most}
-      />
-      <Curve name='Pressure over volume' over='volume' marks={marked} now={now} before={before} most={most} />
-      <p class='petrol-note'>Bright: now. Faint: before your last change. Orange: {marked.toLowerCase()}.</p>
+      {curve('Pressure over crank angle', 'angle')}
+      {curve('Pressure over volume', 'volume')}
+      <p class='petrol-note'>
+        Bright: now. Faint: {kept ? 'the kept run' : 'before your last change'}. Orange:{' '}
+        {marked.toLowerCase()}.
+      </p>
+      <Task grid={grid} moment={moment} set={set} />
     </section>
   );
 }

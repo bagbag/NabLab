@@ -1,3 +1,4 @@
+import type { MachineName } from './engine-machine';
 import type { PetrolHands } from './petrol-engine';
 
 /**
@@ -7,8 +8,13 @@ import type { PetrolHands } from './petrol-engine';
 export type PetrolShown = Readonly<{
   /** From where one looks. */
   stand: 'engine' | 'chamber' | 'carburettor';
+  /** Which engine stands there, and kg m² of its flywheel as the desk has it. */
+  machine: MachineName;
+  flywheel: number;
   /** Of the crank, 0 to 4 pi, 0 at the top where it fires. */
   angle: number;
+  /** Radians that the shown crank has turned in all: it never wraps, for what is geared to it by a belt. */
+  turned: number;
   /** m between the piston's crown at its top and the head's rim. It follows the desk's compression at once, so that one
    * sees the head move. */
   gap: number;

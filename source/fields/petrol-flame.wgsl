@@ -7,7 +7,7 @@ const ROOM = 0.30;
   var low = vec2f(1e9);
   var high = vec2f(-1e9);
   for (var k = 0u; k < 8u; k++) {
-    let p = shown_at(vec3f(select(-1.0, 1.0, (k & 1u) == 1u) * (HALF + ROOM), select(engine.crown - 0.12 - ROOM, engine.rim + ROOF + ROOM, (k & 2u) == 2u), select(-HALF, 0.02, (k & 4u) == 4u)));
+    let p = shown_at(UNIT * vec3f(select(-1.0, 1.0, (k & 1u) == 1u) * (HALF + ROOM), select(engine.crown - 0.12 - ROOM, engine.rim + ROOF + ROOM, (k & 2u) == 2u), select(-HALF, 0.02, (k & 4u) == 4u)));
     low = min(low, p.xy / p.w);
     high = max(high, p.xy / p.w);
   }
@@ -36,7 +36,7 @@ fn jets_at(p: vec3f) -> vec4f {
   let own = vec3f(r * cos(round_), q.y, r * sin(round_));
   let s = own.x * JET.x + own.y * JET.y;
   let off = length(own - s * vec3f(JET, 0.0));
-  let wall = 0.255;
+  let wall = 0.945 * BOWL_ACROSS;
   // The eddies ride with the jets, and each jet has its own; once it burns they rise with what fills the bowl.
   let rides = select(vec3f((s - 0.7 * engine.reach) * 24.0 + 13.0 * round(turned), own.yz * 24.0), (p - vec3f(0.0, 0.25 * engine.done, 0.0)) * 24.0, engine.done > 0.02);
   let curls = smoothstep(0.28, 0.72, 0.6 * soft3(rides) + 0.4 * soft3(rides * 2.3 + 7.0));
@@ -95,9 +95,10 @@ fn gas_at(p: vec3f, way: vec3f) -> vec4f {
 @fragment fn flame_fragment(in: Glass) -> @location(0) vec4f {
   let at = in_picture(in.at).xy;
   let way = sight(at);
-  let start = eye.at.xyz;
+  // In head units from here on; the metal's depth is the picture's.
+  let start = eye.at.xyz / UNIT;
   // From the cut on, as far as the next metal.
-  let far = min(far_at(vec2i(at)), (-HALF - start.z) / way.z);
+  let far = min(far_at(vec2i(at)) / UNIT, (-HALF - start.z) / way.z);
   let near = max((0.0 - start.z) / way.z, 0.0);
   var light = vec3f(0.0);
   var clear = 1.0;
@@ -134,12 +135,13 @@ const AIR = vec3f(0.34, 0.74, 1.0);
 const MIXTURE = vec3f(0.62, 1.0, 0.36);
 const SMOKE = vec3f(0.16, 0.14, 0.12);
 const PETROL_DROP = vec3f(1.9, 1.5, 0.35);
+/** A dot's place in head units. */
 fn placed(p: vec2f, chance: f32) -> vec3f {
   let below = ROOF - BALL + sqrt(max(0.0, BALL * BALL - p.x * p.x)) - p.y;
   let round_ = sqrt(max(0.0, HALF * HALF - p.x * p.x)) * step(abs(p.x), HALF);
   return vec3f(p + vec2f(0.0, engine.rim), -0.95 * chance * mix(0.13, round_, smoothstep(0.02, 0.16, below)) - 0.004);
 }
-fn drawn_at(p: vec3f) -> vec2f { let q = shown_at(p); return q.xy / q.w * 0.5 * eye.middle.zw; }
+fn drawn_at(p: vec3f) -> vec2f { let q = shown_at(UNIT * p); return q.xy / q.w * 0.5 * eye.middle.zw; }
 /** A ribbon along the dot's way, round at its head; only one in four has a long one. */
 @vertex fn grain_vertex(@builtin(vertex_index) corner: u32, @builtin(instance_index) k: u32) -> Grain {
   let d = dots[k];
@@ -153,9 +155,9 @@ fn drawn_at(p: vec3f) -> vec2f { let q = shown_at(p); return q.xy / q.w * 0.5 * 
   let deep = select(chance, 0.35 * chance, drop);
   let own = placed(select(d.at, d.trail[max(i, 1u) - 1u], i > 0u), deep);
   let next = placed(select(d.trail[min(i, TRAIL - 1u)], d.trail[max(i, 2u) - 2u], i == last), deep);
-  let there = shown_at(own);
-  let far = dot(own - eye.at.xyz, eye.ahead.xyz);
-  let size = max(select(0.0062, 0.0075, drop) * eye.right.w / far, 0.8 * eye.ahead.w);
+  let there = shown_at(UNIT * own);
+  let far = dot(UNIT * own - eye.at.xyz, eye.ahead.xyz);
+  let size = max(select(0.0062, 0.0075, drop) * UNIT * eye.right.w / far, 0.8 * eye.ahead.w);
   var along_ = drawn_at(own) - drawn_at(next);
   if (i == last) { along_ = -along_; }
   let long = length(along_);
@@ -184,10 +186,10 @@ struct Shine { @builtin(position) at: vec4f, @location(0) p: vec2f, @location(1)
   let smoke = select(0.0, saturate(d.petrol) * (1.0 - engine.burning), DIESEL);
   if (d.state != 2u || max(bright, smoke) <= 0.01 || engine.blur > 0.0) { return Shine(vec4f(0.0, 0.0, 2.0, 1.0), vec2f(0.0), 0.0, vec4f(0.0)); }
   let own = placed(d.at, hash(vec2f(f32(k), 2.0)));
-  let there = shown_at(own);
-  let far = dot(own - eye.at.xyz, eye.ahead.xyz);
+  let there = shown_at(UNIT * own);
+  let far = dot(UNIT * own - eye.at.xyz, eye.ahead.xyz);
   let p = vec2f(f32(corner & 1u), f32(corner >> 1u)) * 2.0 - 1.0;
-  let place = vec4f(there.xy + p * 0.062 * eye.right.w / far / (0.5 * eye.middle.zw) * there.w, there.zw);
+  let place = vec4f(there.xy + p * 0.062 * UNIT * eye.right.w / far / (0.5 * eye.middle.zw) * there.w, there.zw);
   return Shine(place, p, far, vec4f(mix(vec3f(1.0, 0.36, 0.08), vec3f(1.0, 0.50, 0.19), smoothstep(1700.0, 2300.0, d.heat)) * bright * mix(0.1, 1.9, hash(vec2f(f32(k), 5.0))) * d.there, 0.42 * smoke * d.there));
 }
 @fragment fn glow_fragment(in: Shine) -> @location(0) vec4f {

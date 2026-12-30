@@ -1,22 +1,39 @@
+import type { EngineShape } from './petrol-parts';
 import type { PetrolShown } from './petrol-shown';
 import { solidEye, type SolidEye, type SolidStand } from './solid-camera';
 import { createViewTransform, viewWorldToCss, type ViewTransform } from './view-transform';
 
-const sun = { way: [-0.62, 0.62, 0.7], middle: [0.3, 0.9, -1.4], across: 4.6, up: 3.5 } as const;
-/** The places to look from, in decimetres; late light from tall windows on the left. `wide`: what a window shows across. */
-export const petrolStands: Readonly<Record<PetrolShown['stand'], SolidStand & Readonly<{ wide: number }>>> = {
-  engine: { middle: [0.15, 0.8, -0.3], away: 17, high: 2.75, lift: 6, turns: 1.25, wide: 8.9, sun },
-  chamber: { middle: [0, 1.92, -0.2], away: 10, high: 2.2, lift: 4, turns: 1.0, wide: 5.1, sun },
-  carburettor: { middle: [-1.86, 2.36, -0.1], away: 8, high: 2.9, lift: 2.6, turns: 1.0, wide: 3.35, sun },
-};
+const way = [-0.62, 0.62, 0.7] as const,
+  sun = { way, middle: [0.3, 0.9, -1.4], across: 4.6, up: 3.5 } as const;
+type Stand = SolidStand & Readonly<{ wide: number }>;
+/**
+ * The places to look from, in decimetres; late light from tall windows on the left. `wide`: what a window shows across.
+ * The head's views go by the engine's size and by where its head is; the whole engine has a stand of its own for each.
+ */
+export function petrolStand(which: PetrolShown['stand'], { gear, unit, top }: EngineShape): Stand {
+  if (which === 'engine') {
+    return gear === 'overhead'
+      ? { middle: [0.15, 0.8, -0.3], away: 17, high: 2.75, lift: 6, turns: 1.25, wide: 8.9, sun }
+      : { middle: [1.2, 3.1, -1], away: 62, high: 9, lift: 22, turns: 1.25, wide: 45, sun: { way, middle: [1.5, 0.5, -3], across: 17, up: 15 } }; // prettier-ignore
+  }
+  // A long stroke wants more below the head (head units from the head's rim down to the middle).
+  const big = gear === 'pushrods',
+    head = top * unit,
+    over = (y: number) => head + y * unit,
+    lit = big
+      ? { way, middle: [0.3 * unit, head - unit, -1.4 * unit] as const, across: 4.6 * unit, up: 3.5 * unit }
+      : sun;
+  return which === 'chamber'
+    ? { middle: [0, over(big ? -0.1 : 0.075), -0.2 * unit], away: 10 * unit, high: over(big ? 0.2 : 0.355), lift: 4 * unit, turns: 1.0, wide: (big ? 7.1 : 5.1) * unit, sun: lit } // prettier-ignore
+    : { middle: [-1.86 * unit, over(0.515), -0.1 * unit], away: 8 * unit, high: over(1.055), lift: 2.6 * unit, turns: 1.0, wide: 3.35 * unit, sun: lit }; // prettier-ignore
+}
 export const petrolCamera = { x: 0.5, y: 0.5, zoom: 1 } as const;
 /** The scene's own camera moves and enlarges the picture of the stand. */
-export function petrolEye(which: PetrolShown['stand'], view: ViewTransform): SolidEye {
+export function petrolEye(stand: Stand, view: ViewTransform): SolidEye {
   const { cssWidth, cssHeight } = view.raster,
     flat = { ...view, tilt: undefined, pixelsPerWorld: view.tilt?.flat ?? view.pixelsPerWorld },
     home = createViewTransform(petrolCamera, view.raster),
     [at, still] = [flat, home].map((one) => viewWorldToCss(one, petrolCamera)),
-    stand = petrolStands[which],
     zoom = flat.pixelsPerWorld / home.pixelsPerWorld;
   return solidEye(
     view,

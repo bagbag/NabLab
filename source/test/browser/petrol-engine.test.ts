@@ -28,7 +28,7 @@ function desk(controller: ReturnType<typeof mountMainExplorer>['controller']) {
           ?.replace('−', '-'),
       ),
     button = (name: string) =>
-      [...host.querySelectorAll('.petrol-controls button')].find((one) => one.textContent === name)!,
+      [...host.querySelectorAll('.petrol-panel button')].find((one) => one.textContent === name)!,
     lever = (name: string) => host.querySelector<HTMLElement>(`[role="slider"][aria-label="${name}"]`)!,
     push = async (name: string, key: 'ArrowUp' | 'ArrowDown', times: number) => {
       lever(name).focus();
@@ -51,7 +51,28 @@ async function fits(what: string) {
     await new Promise((resolve) => setTimeout(resolve, 300));
     const [left, right] = [...host.querySelectorAll('.petrol-panel')] as HTMLElement[];
     for (const panel of [left!, right!]) {
-      expect(panel.scrollHeight - panel.clientHeight, `${what} ${wide}×${high}`).toBeLessThanOrEqual(1);
+      const box = panel.getBoundingClientRect(),
+        at = `${what} ${wide}×${high}`;
+      expect(panel.scrollHeight - panel.clientHeight, at).toBeLessThanOrEqual(1);
+      // Nothing sticks out sideways.
+      for (const part of panel.querySelectorAll<HTMLElement>(
+        'button, input, select, output, td, th, p, span',
+      )) {
+        const { left, right, width } = part.getBoundingClientRect();
+        if (!width) {
+          continue;
+        }
+        expect(left, `${at}: ${part.textContent}`).toBeGreaterThanOrEqual(box.left - 1);
+        expect(right, `${at}: ${part.textContent}`).toBeLessThanOrEqual(box.right + 1);
+      }
+      // The playback below stays free.
+      for (const bar of host.querySelectorAll('.explorer-transport, .explorer-playback')) {
+        const other = bar.getBoundingClientRect();
+        expect(
+          other.left >= box.right || other.right <= box.left || other.top >= box.bottom,
+          `${at}: under the playback`,
+        ).toBe(true);
+      }
     }
     expect(left!.getBoundingClientRect().right).toBeLessThan(right!.getBoundingClientRect().left);
     if (wide === 1280) {
@@ -176,6 +197,10 @@ test(
     await press('Start');
     await expect.poll(() => value('task'), { timeout: 30_000 }).toContain('It caught');
     await shot('diesel-cold-glow-1440');
+    // Once the fire has warmed it, the desk says that the plug can go off, also while the governor idles it.
+    await expect
+      .poll(() => host.querySelector('.petrol-says')?.textContent, { timeout: 30_000 })
+      .toContain('glow plug can go off');
     await press('Stop');
 
     await choose('2');
@@ -191,6 +216,25 @@ test(
     await expect.poll(() => gauge('Speed'), { timeout: 30_000 }).toBeGreaterThan(700);
     await wait(2000);
     await shot('diesel-back-to-petrol-1440');
+
+    // A settled run is kept, and stays beside what the big engine then does.
+    const tasks = () =>
+      [...host.querySelectorAll('[aria-label="Task"] option')].map((one) => one.textContent);
+    await expect
+      .poll(() => button('Keep as before').hasAttribute('disabled'), { timeout: 60_000 })
+      .toBe(false);
+    await press('Keep as before');
+    await press('big 9.1 l');
+    expect(tasks()).toContain('Task: Slowest idle');
+    expect(tasks()).not.toContain('Task: Idle under load');
+    expect(button('before ×')).toBeDefined();
+    await press('Start');
+    await expect.poll(() => gauge('Speed'), { timeout: 30_000 }).toBeGreaterThan(120);
+    await fits('big kept');
+    await choose('5');
+    await fits('big task');
+    await press('diesel');
+    await fits('big diesel');
   },
 );
 
@@ -201,7 +245,7 @@ test('fuelled by a carburettor it starts with the choke and reads the mixture it
   const { controller } = mounted;
   await controller.ready;
   await applied(controller);
-  const { value, gauge, button, lever, shot } = desk(controller),
+  const { value, gauge, button, lever, push, shot } = desk(controller),
     press = async (name: string) => {
       await userEvent.click(button(name));
       await applied(controller);
@@ -220,4 +264,12 @@ test('fuelled by a carburettor it starts with the choke and reads the mixture it
   expect(value('Bowl')).toContain('%');
   await shot('carburettor-1440');
   await fits('carburettor free');
+
+  // Opening the throttle works the pump, and past the idle screw the screw says that it does nothing.
+  await push('Throttle', 'ArrowUp', 4);
+  await expect.poll(() => host.querySelector('.petrol-squirt')?.textContent).toBe('squirts');
+  expect(
+    [...host.querySelectorAll('.petrol-slider')].find((one) => one.textContent!.startsWith('Idle screw'))!
+      .textContent,
+  ).toContain('no effect');
 });

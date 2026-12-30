@@ -2,12 +2,23 @@
 import type { BenchCycle, BenchTask, PetrolSettings, PetrolState } from './petrol-run';
 import type { PetrolTaskState } from './petrol-tasks';
 
-/** `begins`: what choosing the task puts on the desk; `less`: a lower score is better. */
+/** `begins`: what choosing the task puts on the desk; `less`: a lower score is better; `machine`: the only engine that the
+ * task's numbers are set for. */
 export const dieselTasks = [
-  { task: 0, name: 'Free run', key: undefined, unit: '', less: false, digits: 0, begins: {} },
+  {
+    task: 0,
+    name: 'Free run',
+    machine: undefined,
+    key: undefined,
+    unit: '',
+    less: false,
+    digits: 0,
+    begins: {},
+  },
   {
     task: 1,
     name: 'Cold start',
+    machine: 'small',
     key: 'diesel-cold',
     unit: 's of starter',
     less: true,
@@ -17,6 +28,7 @@ export const dieselTasks = [
   {
     task: 2,
     name: 'Most torque, no black smoke',
+    machine: 'small',
     key: 'diesel-torque',
     unit: 'N m',
     less: false,
@@ -26,6 +38,7 @@ export const dieselTasks = [
   {
     task: 3,
     name: 'Least fuel for 5 kW',
+    machine: 'small',
     key: 'diesel-fuel',
     unit: 'g/kWh',
     less: true,

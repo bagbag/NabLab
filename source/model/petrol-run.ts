@@ -86,6 +86,8 @@ export type PetrolOrder = 'crank' | 'stop' | 'repair';
  * size, and how fast the holding brake moves the speed, by the idle speed a second. */
 export const petrolBench = {
   idles: 0.35,
+  /** How far it stands open while the starter turns: through a shut one the cylinder gets too little to burn. */
+  starts: 0.15,
   /** Seconds in which the throttle's plate follows the hand by its cable. */
   follows: 0.04,
   damageDrag: 10,
@@ -193,7 +195,16 @@ export type PetrolMoment = Readonly<{
   /** Where a carburettor mixes, as it is now: m of petrol in the bowl, kg on the pipe's wall, how warm the pipe is (0 to
    * 1) and what one has set of it. */
   carburettor?:
-    | Readonly<{ level: number; film: number; warmth: number; choke: number; tap: boolean; screw: number }>
+    | Readonly<{
+        level: number;
+        film: number;
+        warmth: number;
+        choke: number;
+        tap: boolean;
+        screw: number;
+        /** kg/s that the accelerator pump squirts. */
+        pumped: number;
+      }>
     | undefined;
   /** Of the diesel: mg a stroke and degrees of injection start as they are, whoever set them, K of the glow plug's tip
    * and °C of the engine. `spark`, `mixture`, `retard` and `damage` then say nothing. */
@@ -331,6 +342,8 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
     drawn = engine.hands.mixture,
     /** Whether the last whole cycle burnt. */
     lit = false,
+    /** Whether the spark was held back at some time in this cycle: what it then left unburnt is no misfire. */
+    cut = false,
     damage = 0,
     reading = still,
     /** The controller: ignition as the burning asks for it beside its map, what knocking takes off it, and its idle opening. */
@@ -385,7 +398,7 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
     return carb
       ? Math.max(settings.throttle, rests(set()))
       : !settings.hold && !settings.idleOwn && bench.state() !== 'off'
-        ? Math.max(settings.throttle, opening)
+        ? Math.max(settings.throttle, bench.state() === 'cranking' ? petrolBench.starts : opening)
         : settings.throttle;
   }
   /** What the engine gets for the next cycle; the plate moves on its own. */
@@ -419,6 +432,7 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
     angle: () => engine.angle,
     step(angle, speed) {
       engine.ignition.cut = bench.state() === 'off' || bench.limited();
+      cut ||= engine.ignition.cut;
       engine.hands.speed = Math.max(speeds.stands, speed);
       const was = engine.angle,
         seconds = angle / ((speed * PI) / 30);
@@ -542,7 +556,7 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
           fuel: eased(reading.fuel, fuel),
           exhaustHeat: eased(reading.exhaustHeat, exhaustHeat),
           peak: eased(reading.peak, result.peak.bar),
-          misfires: eased(reading.misfires, +(result.paid > 0 && !engine.ignition.cut && !whole)),
+          misfires: eased(reading.misfires, +(result.paid > 0 && !cut && !whole)),
           knock: Math.max(0, ...knocked.map((one) => one.swing)) / 1e5,
           knockShare: Math.max(0, ...knocked.map((one) => one.share)),
         },
@@ -598,10 +612,11 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
         opening = clamp(idles + 2e-4 * short, 0, most);
       }
       lit = fired && whole;
+      cut = false;
       return { cycle: done, now: { rpm: speed, torque, power, fuel, share, soot: 0 } };
     },
     // A mixture that the carburettor has not yet brought to burn must not count as started when the starter swings it up.
-    caught: () => !carb || lit,
+    caught: () => lit,
     runs: () => (idles = Math.max(idles, 0.04)),
     stops() {
       opening = 0;
@@ -624,6 +639,7 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
             choke: set().choke,
             tap: set().tap,
             screw: set().screw,
+            pumped: carb.state.pumped,
           },
         }),
         retard: bench.settings().sparkOwn ? 0 : retard,
@@ -643,7 +659,9 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
     owed = 0,
     /** Radians a second. */
     turns = 0,
+    /** Seconds that the starter has turned it without its getting faster, and the most rpm it came to. */
     cranked = 0,
+    fastest = 0,
     limited = false,
     /** Of the cycle under way: seconds, whether it began at its beginning, exhaust mass and mass times heat. */
     long = 0,
@@ -753,6 +771,11 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
     }
     if (state === 'cranking') {
       cranked += seconds;
+      // A heavy flywheel takes its time.
+      if (rpm() > 1.02 * fastest) {
+        fastest = rpm();
+        cranked = 0;
+      }
       if (rpm() > 1.1 * cylinder.starter.to && cylinder.caught()) {
         state = 'running';
         cylinder.runs();
@@ -783,7 +806,7 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
         }
         state = 'cranking';
         ended = undefined;
-        cranked = 0;
+        cranked = fastest = 0;
         turns = Math.max(turns, 1);
         whole = false;
       } else if (order === 'stop' && state !== 'off') {

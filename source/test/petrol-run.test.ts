@@ -88,7 +88,7 @@ test('a task’s best counts only by one’s own hand: most power, and idling un
   expect(crew.moment.task.score).toBeUndefined();
   expect(own.moment.task.score).toBeGreaterThan(5);
   const idle = (throttle: number) => started({ task: 3, idleOwn: true, throttle, load: 0 }, 15).moment;
-  const held = idle(0.12);
+  const held = idle(0.11);
   expect(held.task.score).toBeGreaterThan(700);
   expect(held.task.score).toBeLessThan(1400);
   expect(idle(0.09).ended).toBe('stalled');
@@ -98,7 +98,8 @@ test('the picture plays a kept cycle slowly, stands with the engine, and shows t
   const run = started({ hold: true, throttle: 1, sparkOwn: true, spark: 32 }, 2),
     cycle = run.take()!,
     playback = createPetrolPlayback(),
-    shown = () => playback.shown(run.moment, cycle.hands, 'chamber', waves);
+    shown = () =>
+      playback.shown(run.moment, cycle.hands, 'chamber', waves, { machine: 'small', flywheel: 0.2 });
   let waves: ReturnType<typeof petrolWaves>;
   playback.take(cycle);
   const rpm = cycle.hands.speed;
@@ -124,7 +125,7 @@ test('the picture plays a kept cycle slowly, stands with the engine, and shows t
     fresh.take(cycle);
     fresh.advance(0, rpm, slow);
     fresh.advance(turns * slow, rpm, slow);
-    return fresh.shown(run.moment, cycle.hands, 'chamber', waves);
+    return fresh.shown(run.moment, cycle.hands, 'chamber', waves, { machine: 'small', flywheel: 0.2 });
   };
   const momentary = at(2000),
     envelope = at(100);
@@ -143,7 +144,10 @@ test('a shown cycle lights once: its flame grows until it has burnt all, and the
   playback.take(cycle);
   playback.advance(0, cycle.hands.speed, 100);
   for (let k = 0; k < 2800; k++) {
-    burnt.push(playback.shown(run.moment, cycle.hands, 'chamber', undefined).flame.burnt);
+    burnt.push(
+      playback.shown(run.moment, cycle.hands, 'chamber', undefined, { machine: 'small', flywheel: 0.2 }).flame
+        .burnt,
+    );
     playback.advance((100 * 120) / cycle.hands.speed / 2880, cycle.hands.speed, 100);
   }
   const falls = burnt.filter((now, k) => k && now < burnt[k - 1]! - 1e-9);
@@ -195,7 +199,12 @@ test('the throttle’s plate follows the hand evenly, also at idle, in the engin
       run.advance(1 / 30);
     }
     playback.advance(1 / 120, run.moment.rpm, 40);
-    seen.push(playback.shown(run.moment, playback.cycle!.hands, 'chamber', undefined).hands.throttle);
+    seen.push(
+      playback.shown(run.moment, playback.cycle!.hands, 'chamber', undefined, {
+        machine: 'small',
+        flywheel: 0.2,
+      }).hands.throttle,
+    );
   }
   const steps = seen.slice(1).map((now, k) => now - seen[k]!);
   expect(Math.min(...steps)).toBeGreaterThanOrEqual(0);

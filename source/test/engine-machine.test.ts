@@ -57,3 +57,21 @@ test('the big slow engine runs on each fuel system: it starts, idles slowly and 
     expect(run.moment.reading.power, name).toBeLessThan(21);
   }
 });
+
+test('the starter also brings the heaviest flywheels to life', () => {
+  for (const name of ['small', 'big'] as const) {
+    const { begins, desk, speeds } = machines[name],
+      run = createPetrolRun({
+        ...petrolSettings,
+        machine: name,
+        flywheel: desk.flywheel[1],
+        compression: begins.compression,
+        load: begins.load,
+      });
+    run.order('crank');
+    const { state, rpm } = on(run, 25);
+    expect(state, name).toBe('running');
+    expect(rpm, name).toBeGreaterThan(0.6 * speeds.idle);
+    expect(rpm, name).toBeLessThan(1.5 * speeds.idle);
+  }
+});

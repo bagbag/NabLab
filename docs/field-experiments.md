@@ -2320,10 +2320,10 @@ value. There is no registry, plugin or general framework.
   (petrol injector, carburettor or diesel, the desk's "Fuel by") are two settings that go together freely;
   changing either starts over with a stopped engine. The small engine has 0.5 l and runs to 6500 rpm. The big
   one has 9.1 l and runs at 370 rpm, with bore, stroke, speed and power as of a Ruston CR; its other sizes are
-  set. At full throttle it gives half as much again as the 12.7 kW it was rated for. It is calculated but not
-  drawn yet. Its brake runs free or holds the speed, and its flywheel can be 0.05 to 300 kg m². What follows
-  is the petrol engine unless it says diesel; valves, nozzle flow and Woschni's wall heat are shared
-  (`model/engine-gas.ts`).
+  set. At full throttle it gives half as much again as the 12.7 kW it was rated for. Its brake runs free or
+  holds the speed, and its flywheel can be 0.05 to 300 kg m². The starter turns on as long as it still gets
+  faster, with the throttle a little open. What follows is the petrol engine unless it says diesel; valves,
+  nozzle flow and Woschni's wall heat are shared (`model/engine-gas.ts`).
   - Diesel gas (`model/diesel-engine.ts`): no throttle; fuel leaves the nozzle in parcels that fly, take in
     air, evaporate and burn what has found air, after Hiroyasu, Kadota and Arai; soot forms and burns away.
     Checked in `source/test/diesel-engine.test.ts`: the ideal cycle, the energy balance, the ignition delay, a
@@ -2402,9 +2402,22 @@ value. There is no registry, plugin or general framework.
     volume, an injector with six jets and a glow plug. How far the jets fly, how much is still liquid, burns
     or has turned to soot is computed; drawn are their curls, how they fill the bowl and rise from it, and the
     share of light that the soot takes.
+  - Two engines, one layout: `engineShapes[machine][kind]` lays both out in the small engine's decimetres
+    ("head units"), drawn `unit` = bore / 96 mm times as large, so shaders and flow serve both. Stroke, rod,
+    valves, ports and pipes follow the machine's data. The big engine (`gear: 'pushrods'`) has gear-driven
+    camshafts, pushrods and rockers, a cast column on a concrete plinth and a 2 m door beside it. It stands
+    upright, so that the cut cylinder stays in the free middle of the screen. Set or only drawn: the valve
+    gear's sizes, the column, the plinth and the room.
+  - Flywheel, belt and brake (`driveOf`, `layDrive`): the wheel on the crankshaft is an iron rim of the chosen
+    inertia (7200 kg/m³, 0.8 to 1 of its radius, 0.2 of it wide; spokes and hub not counted), laid anew when
+    the slider moves, with a chalk mark. A leather belt drives the brake's pulley at the speed of the two
+    radii. Set: the rim's proportions and the pulley. Drawn only: the belt (no slip), the brake and its arm
+    and weight, and the small engine's starter and ring gear; the big engine shows no starter.
   - The waves of a knock are worked out from the same cycle once more, in a worker of their own
     (`model/petrol-waves.ts`, `model/petrol-knock.ts`): some seconds, so they show a little after the knocking
-    begins. Below 800 times slower the ringing would flicker, and the picture gets how strongly it rings.
+    begins. Below 800 times slower the ringing would flicker, and the picture gets how strongly it rings; for
+    that limit the pitch is 6.4 kHz in the small bore and lower in proportion in the big one (the sound does
+    not follow the bore yet).
   - Sound (`model/petrol-sound.ts`, `app/petrol-worklet.ts`), stereo: what the gas line gives at the
     tailpipe's end and at the intake's mouth is what one hears. The run writes it down without a gap, 24,000
     times a second (`model/engine-ear.ts`), and the sound's thread plays it some 0.1 s later, so every stroke
@@ -2419,30 +2432,43 @@ value. There is no registry, plugin or general framework.
     whole. The flame's ball, its fineness, the glow, the knock's waves and the crown's damage are the run's.
     The flame's ragged edge is drawn (`fields/petrol-flame.wgsl`).
   - Gas (`fields/petrol-flow.wgsl`, `runtime/petrol-flow.ts`; `model/petrol-gas.ts` says what the shown cycle
-    asks of it): one flow on a flat grid of 1 mm in the cut, from before the trumpet past throttle and valves
-    through the cylinder to the sawn end of the exhaust, on the graphics chip. How much comes, leaves, swells
-    and is pressed together is the run's; jets, swirls and mixing follow from walls, valves, throttle and
-    piston. One set of dots goes through all of it and is burnt where the flame has been. The injector sprays
-    as many drops as the cycle takes petrol; the air tears them along, they dry, and air with petrol in it
-    turns from blue to green. The flow runs at the picture's pace, and speeds over 3 dm/s before the eye are
-    shown slower, so gas takes longer through the pipes than it does. The flow gives nothing back to the run.
-    Set: how fast swirls calm down, how fast whirls too small for the grid mix the petrol through, how drops
-    dry. Drawn: how deep behind the cut a dot is. Left out: stems, which would part the flat channel. Streaks
-    are what the eye adds up over 1/15 s.
+    asks of it): one flow on a flat grid in the cut (1 mm cells in the small engine, 2.8 mm in the big one),
+    from before the trumpet past throttle and valves through the cylinder to the sawn end of the exhaust, on
+    the graphics chip. How much comes, leaves, swells and is pressed together is the run's; jets, swirls and
+    mixing follow from walls, valves, throttle and piston. One set of dots goes through all of it and is burnt
+    where the flame has been. The injector sprays as many drops as the cycle takes petrol; the air tears them
+    along, they dry, and air with petrol in it turns from blue to green. The flow runs at the picture's pace,
+    and speeds over 3 dm/s before the eye are shown slower, so gas takes longer through the pipes than it
+    does. The flow gives nothing back to the run. Set: how fast swirls calm down, how fast whirls too small
+    for the grid mix the petrol through, how drops dry. Drawn: how deep behind the cut a dot is. Left out:
+    stems, which would part the flat channel. Streaks are what the eye adds up over 1/15 s.
   - Real speed: the picture shows single moments, as a camera does, so an engine in step with the screen seems
     to stand. Where strokes only flash by, the fire glows less and the pipes show the mean of what goes
     through them.
   - Desk (`app/petrol-desk.tsx`; levers and gauges shared with the locomotive in `app/desk-parts.tsx`): this
-    scene has no card. Controls stand left of the picture, instruments right of it.
-  - Tasks (`model/petrol-tasks.ts`): most power without knocking and least fuel for 5 kW, both at 3000 rpm and
-    measured over 5 s with ignition and mixture by hand; and an idle set by hand, as low as still carries 9 N
-    m that switch on for 8 s. The best of each is kept in the browser. Diesel (`model/diesel-tasks.ts`): a
-    cold start, the fewest seconds of starter; the most torque at 2000 rpm with at most 100 mg/m³ of soot; and
-    5 kW on the least fuel at any held speed, without black smoke and with the injection start by hand.
+    scene has no card. Controls stand left of the picture (engine, fuel system, levers, brake, flywheel and
+    the rest), instruments right of it (gauges, readings, pressure curves, tasks). Where gauges, levers and
+    sliders end is the engine's data (`desk` in `model/engine-machine.ts`). "Keep as before" keeps a settled
+    run (speed and torque the same over the two halves of 4 s; each reading its mean over them): its readings
+    and its pressure curve then stand beside what runs now, through another engine or fuel system, with the
+    difference once that has settled too. Changing the fuel system keeps a held speed. Unburnt fuel and
+    filling show "–" until the bench reads them. A control that does nothing now says so (the idle screw with
+    the throttle past it), and titles say what idle screw, pump, choke, octane, silencer, flywheel and glow
+    plug do. "Slowed" stays as set, also through another engine; "real" and the engine's usual factor are one
+    press away.
+  - Tasks (`model/petrol-tasks.ts`), offered for the engine whose numbers they are set for. Small: most power
+    without knocking and least fuel for 5 kW, both at 3000 rpm and measured over 5 s with ignition and mixture
+    by hand; and an idle set by hand, as low as still carries 9 N m that switch on for 8 s. Big, with petrol:
+    the slowest idle that stays even for 10 s with idle set by hand (the flywheel helps); and the lightest
+    flywheel that carries 120 N m for 5 s from an idle under 160 rpm with throttle and wheel left alone. The
+    best of each is kept in the browser. Diesel (`model/diesel-tasks.ts`), small engine only: a cold start,
+    the fewest seconds of starter; the most torque at 2000 rpm with at most 100 mg/m³ of soot; and 5 kW on the
+    least fuel at any held speed, without black smoke and with the injection start by hand.
   - Scene (`model/petrol-scene.ts`): `petrol-engine`. Tests: `source/test/petrol-engine.test.ts`,
     `source/test/petrol-run.test.ts`, `source/test/petrol-sound.test.ts`, `source/test/gas-pipe.test.ts`,
     `source/test/diesel-engine.test.ts`, `source/test/diesel-run.test.ts`, `source/test/carburettor.test.ts`,
-    `source/test/chip/petrol-flow.test.ts` and `source/test/browser/petrol-engine.test.ts`.
+    `source/test/petrol-tasks.test.ts`, `source/test/chip/petrol-flow.test.ts` and
+    `source/test/browser/petrol-engine.test.ts`.
 - <a id="fridge-cycle"></a>**How a heat pump works.** The row `heat-pump` (`runtime/heat-pump-grid.ts`,
   picture in `runtime/field-heat-pump.ts` and `fields/field-heat-pump.wgsl`) runs a heat pump cut open:
   propane boils in the outside air's heat, a compressor squeezes it, it turns liquid as it heats water or a

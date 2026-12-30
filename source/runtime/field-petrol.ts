@@ -1,9 +1,11 @@
 import hashWgsl from '../fields/hash.wgsl?raw';
 import flameWgsl from '../fields/petrol-flame.wgsl?raw';
 import lookWgsl from '../fields/petrol-look.wgsl?raw';
+import type { MachineName } from '../model/engine-machine';
 import { petrol } from '../model/petrol-engine';
 import { createPetrolGas } from '../model/petrol-gas';
 import {
+  layDrive,
   layPetrol,
   petrolCrown,
   petrolGroups,
@@ -14,7 +16,7 @@ import {
   type EngineShape,
 } from '../model/petrol-parts';
 import type { PetrolShown } from '../model/petrol-shown';
-import { petrolEye, petrolStands } from '../model/petrol-view';
+import { petrolEye, petrolStand } from '../model/petrol-view';
 import { solidEyeWords } from '../model/solid-camera';
 import type { SurfaceName } from '../model/surfaces';
 import type { ViewTransform } from '../model/view-transform';
@@ -39,9 +41,13 @@ export const petrolShader = (shape: EngineShape) =>
 /** The petrol engine to draw. */
 export type FieldPetrol = PetrolShown;
 
-export async function createFieldPetrol(shared: WebGpuContext, kind: EngineShape['kind']) {
-  const shape = engineShapes[kind],
-    { half } = shape,
+export async function createFieldPetrol(
+  shared: WebGpuContext,
+  machine: MachineName,
+  kind: EngineShape['kind'],
+) {
+  const shape = engineShapes[machine][kind],
+    { half, unit } = shape,
     { gpu } = shared.device,
     storage = { type: 'read-only-storage' } as const,
     own = gpu.createBindGroupLayout({
@@ -74,7 +80,9 @@ export async function createFieldPetrol(shared: WebGpuContext, kind: EngineShape
     }),
     picture = scene.picture();
   /** ms at the last picture. */
-  let drawn = 0;
+  let drawn = 0,
+    /** The flywheel and belt, laid for so many kg m². */
+    drive: Readonly<{ inertia: number; bodies: ReturnType<typeof scene.bodies> }> | undefined;
   const all = (pass: GPURenderPassEncoder) => {
     picture.show(pass, group);
     pass.setPipeline(flame);
@@ -86,14 +94,16 @@ export async function createFieldPetrol(shared: WebGpuContext, kind: EngineShape
   };
   shared.assertAlive();
   return {
+    machine,
     kind,
     prepare(encoder: GPUCommandEncoder, shown: PetrolShown, view: ViewTransform) {
       const { angle, flame: fire } = shown,
-        rim = shape.top + 10 * shown.gap,
+        rim = shape.top + (10 * shown.gap) / unit,
+        units = 10 / unit,
         jets = shown.diesel,
         mixes = shown.carburettor,
         crown = petrolCrown(shape, angle),
-        stand = petrolStands[shown.stand],
+        stand = petrolStand(shown.stand, shape),
         /** How brightly the burnt gas glows, also once the flame has reached all of it; less where strokes only flash by. */
         glows = (1 - 0.7 * shown.blur) * Math.min(1, Math.max(0, (shown.burntHeat - 1150) / 1250) ** 2),
         /** All but burnt out, the gas glows as far as the walls, which its ball no longer reaches as the piston sinks. */
@@ -106,19 +116,25 @@ export async function createFieldPetrol(shared: WebGpuContext, kind: EngineShape
       if (asks) {
         flow.step(encoder, asks);
       }
+      if (drive?.inertia !== shown.flywheel) {
+        const old = drive;
+        shared.deferCleanup(() => old?.bodies.dispose());
+        drive = { inertia: shown.flywheel, bodies: scene.bodies(layDrive(shape, shown.flywheel)) };
+      }
+      const wheels = drive.bodies;
       gpu.queue.writeBuffer(places, 0, petrolPlaces(shape, shown));
       gpu.queue.writeBuffer(
         engine,
         0,
         new Float32Array([
-          shown.seconds, crown, rim, 10 * fire.radius + 4 * half * filled,
-          glows, Math.max(fire.burnt, filled), Math.max(0.03, 10 * fire.fine), shown.field ? (shown.rings ? 1 : 2) : 0,
+          shown.seconds, crown, rim, units * fire.radius + 4 * half * filled,
+          glows, Math.max(fire.burnt, filled), Math.max(0.03, units * fire.fine), shown.field ? (shown.rings ? 1 : 2) : 0,
           shown.fresh, shown.pressure / petrol.air.pressure * 300 / shown.heat, shown.heat, shown.exhaustHeat,
           shown.damage, +shown.spark, shown.blur, +fire.burning,
-          10 * (jets?.reach ?? 0), jets ? Math.tan(jets.cone / 2) : 0, jets ? (jets.injecting ? 1 : jets.injected && Math.max(0, 1 - jets.evaporated / jets.injected)) : 0, (jets?.rate ?? 0) / 1e5,
+          units * (jets?.reach ?? 0), jets ? Math.tan(jets.cone / 2) : 0, jets ? (jets.injecting ? 1 : jets.injected && Math.max(0, 1 - jets.evaporated / jets.injected)) : 0, (jets?.rate ?? 0) / 1e5,
           jets?.burnt ?? 0, jets?.soot ?? 0, jets?.glow ?? 293, jets?.injected ?? 0,
           // The bowl's level over its floor, what flows from its jets, and how wet the pipe's wall is.
-          10 * (mixes?.level ?? 0), +((mixes?.main ?? 0) > 0), +((mixes?.idle ?? 0) > 0), Math.min(1, (mixes?.film ?? 0) / 3e-4),
+          units * (mixes?.level ?? 0), +((mixes?.main ?? 0) > 0), +((mixes?.idle ?? 0) > 0), Math.min(1, (mixes?.film ?? 0) / 3e-4),
         ]),
       ); // prettier-ignore
       if (shown.field) {
@@ -127,19 +143,23 @@ export async function createFieldPetrol(shared: WebGpuContext, kind: EngineShape
       picture.prepare(
         encoder,
         group,
-        solidEyeWords(petrolEye(shown.stand, view), view.raster, stand, shown.seconds),
+        solidEyeWords(petrolEye(stand, view), view.raster, stand, shown.seconds),
         (pass) => {
           pass.setPipeline(solid);
           bodies.draw(pass);
+          wheels.draw(pass);
         },
-        (pass) => bodies.draw(pass, 1, false),
+        (pass) => {
+          bodies.draw(pass, 1, false);
+          wheels.draw(pass, 1, false);
+        },
       );
     },
     draw(pass: GPURenderPassEncoder) {
       all(pass);
     },
     dispose() {
-      [scene, picture, bodies, flow].forEach((one) => one.dispose());
+      [scene, picture, bodies, flow, ...(drive ? [drive.bodies] : [])].forEach((one) => one.dispose());
       [engine, places, field].forEach((one) => one.destroy());
     },
   };

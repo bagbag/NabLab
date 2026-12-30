@@ -236,6 +236,14 @@ export function createPetrolEngine(
     return passes(heat) * share * (2.12 * area * (heat - walls.hot) + side * (heat - walls.cool));
   }
 
+  /** J that the burnt gas loses in so many seconds. A new flame is so small that it would cool to the walls in less than a
+   * step of a slow engine: it loses no more than what it is warmer. */
+  function ballLoses(seconds: number) {
+    const lost = seconds * loses(flame.heat, Math.min(1, (flame.burnt / gas.mass) ** 0.5)),
+      most = flame.burnt * (cvBurnt + burnt.gas) * (flame.heat - walls.cool);
+    return lost > 0 && most > 0 ? most * (1 - Math.exp(-lost / most)) : 0;
+  }
+
   const room: GasRoom = {
     side: () => ({
       pressure: gas.pressure,
@@ -421,11 +429,10 @@ export function createPetrolEngine(
     }
     const warm = flame.lit ? undefined : heatNow(),
       lost =
-        seconds *
-        (warm === undefined
-          ? loses(flame.heat, Math.min(1, (flame.burnt / gas.mass) ** 0.5)) +
-            (flame.out ? 0 : loses(rest.heat, 1 - Math.min(1, (flame.burnt / gas.mass) ** 0.5)))
-          : loses(warm, 1));
+        warm === undefined
+          ? ballLoses(seconds) +
+            (flame.out ? 0 : seconds * loses(rest.heat, 1 - Math.min(1, (flame.burnt / gas.mass) ** 0.5)))
+          : seconds * loses(warm, 1);
     if (warm === undefined && rest.mass > 1e-9 * gas.mass && !flame.out && !ideal.insulated) {
       rest.heat -=
         (seconds * loses(rest.heat, 1 - Math.min(1, (flame.burnt / gas.mass) ** 0.5))) /

@@ -3,18 +3,14 @@ import type { PetrolFlowAsks } from '../model/petrol-gas';
 import { petrolJets, petrolSpray, petrolWalls, petrolWords, type EngineShape } from '../model/petrol-parts';
 import type { WebGpuContext } from './webgpu-context';
 
-/** The grid of the gas in the cut and its dots (fields/petrol-flow.wgsl); lengths in decimetres of the head's frame. */
+/** The dots of the gas in the cut (fields/petrol-flow.wgsl). */
 export const petrolFlow = {
-  size: [480, 192],
-  low: [-2.72, -0.93],
-  cell: 0.01,
-  /** Dots to a dm² of air as in the room, and how many there can be, of gas and of petrol as drops. */
-  dense: 2100,
+  /** How many dots there can be, of gas and of petrol as drops. */
   gases: 7168,
   drops: 1024,
   /** Bytes of one `Dot`. */
   bytes: 144,
-  /** Places of a trail, and s from one to the next; dm to the next at most. */
+  /** Places of a trail, and s from one to the next; head units to the next at most. */
   trail: 12,
   mark: 0.011,
   markLong: 0.03,
@@ -23,23 +19,41 @@ export const petrolFlow = {
   /** s that the eye adds up. */
   exposure: 1 / 15,
 } as const;
-const { size, cell, low, dense } = petrolFlow,
-  cells = size[0] * size[1],
-  levels = [0, 1, 2, 3].map((k) => cells / 4 ** k),
-  all = levels.reduce((sum, one) => sum + one),
-  crowds = cells / 16;
-/** Planes of numbers, one after the other: the first five with their coarser levels. */
-export const petrolPlanes = Object.fromEntries(
-  (
-    [
-      ['push', all], ['owes', all], ['open_x', all], ['open_y', all], ['room', all], ['sum', cells], ['way', cells], ['does', cells], ['speed', 2 * cells], ['carried', 2 * cells],
-      ['still', 3 * cells], ['walls', cells], ['trails', 2 * cells], ['petrol', 2 * cells], ['end', 0],
-    ] as const
-  ).map(([name], k, list) => [name, list.slice(0, k).reduce((sum, [, long]) => sum + long, 0)]),
-) as Record<'push' | 'owes' | 'open_x' | 'open_y' | 'room' | 'sum' | 'way' | 'does' | 'speed' | 'carried' | 'still' | 'walls' | 'trails' | 'petrol' | 'end', number>; // prettier-ignore
+/**
+ * The grid of the gas in an engine's head, in head units (model/petrol-parts.ts): how many cells, where its corner is and
+ * how wide a cell is, and dots to a square head unit of air as in the room. A long stroke needs room far below the head,
+ * in coarser cells.
+ */
+export function petrolGrid({ gear }: EngineShape) {
+  const big = gear === 'pushrods',
+    size = big ? ([384, 240] as const) : ([480, 192] as const),
+    cells = size[0] * size[1],
+    levels = [0, 1, 2, 3].map((k) => cells / 4 ** k),
+    all = levels.reduce((sum, one) => sum + one),
+    /** Planes of numbers, one after the other: the first five with their coarser levels. */
+    planes = Object.fromEntries(
+      (
+        [
+          ['push', all], ['owes', all], ['open_x', all], ['open_y', all], ['room', all], ['sum', cells], ['way', cells], ['does', cells], ['speed', 2 * cells], ['carried', 2 * cells],
+          ['still', 3 * cells], ['walls', cells], ['trails', 2 * cells], ['petrol', 2 * cells], ['end', 0],
+        ] as const
+      ).map(([name], k, list) => [name, list.slice(0, k).reduce((sum, [, long]) => sum + long, 0)]),
+    ) as Record<'push' | 'owes' | 'open_x' | 'open_y' | 'room' | 'sum' | 'way' | 'does' | 'speed' | 'carried' | 'still' | 'walls' | 'trails' | 'petrol' | 'end', number>; // prettier-ignore
+  return {
+    size,
+    low: big ? ([-2.72, -2.5] as const) : ([-2.72, -0.93] as const),
+    cell: big ? 0.0145 : 0.01,
+    dense: big ? 1400 : 2100,
+    cells,
+    levels,
+    crowds: cells / 16,
+    planes,
+  };
+}
+type Grid = ReturnType<typeof petrolGrid>;
 
 /** Of the walls: the open part of each cell's left and lower face, of the cell, and dm to them at its middle. */
-function layWalls(shape: EngineShape) {
+function layWalls(shape: EngineShape, { size, cell, low, cells }: Grid) {
   const values = new Float32Array(4 * cells);
   let entry = 0,
     free = 0;
@@ -61,7 +75,9 @@ function layWalls(shape: EngineShape) {
 
 export async function createPetrolFlow(shared: WebGpuContext, shape: EngineShape) {
   const { gpu } = shared.device,
-    { values, entry, free } = layWalls(shape),
+    grid_ = petrolGrid(shape),
+    { size, cell, low, dense, cells, levels, crowds, planes } = grid_,
+    { values, entry, free } = layWalls(shape, grid_),
     f = (value: number) => value.toFixed(5),
     module = gpu.createShaderModule({
       label: 'petrol-flow',
@@ -70,7 +86,7 @@ export async function createPetrolFlow(shared: WebGpuContext, shape: EngineShape
         petrolJets,
         `const SIZE = vec2u(${size.join('u, ')}u); const LOW = vec2f(${low.map(f).join(', ')}); const CELL = ${f(cell)};`,
         `const CELLS = ${cells}u; const LEVEL = array<u32, 4>(${levels.map((_, k) => `${levels.slice(0, k).reduce((sum, one) => sum + one, 0)}u`).join(', ')});`,
-        ...Object.entries(petrolPlanes).map(([name, at]) => `const ${name.toUpperCase()} = ${at}u;`),
+        ...Object.entries(planes).map(([name, at]) => `const ${name.toUpperCase()} = ${at}u;`),
         `const CROWDS = ${crowds}u; const GASES = ${petrolFlow.gases}u; const DROPS = ${petrolFlow.drops}u; const DENSE = ${f(dense)};`,
         `const TRAIL = ${petrolFlow.trail}u; const MARK = ${petrolFlow.mark}; const MARK_LONG = ${petrolFlow.markLong};`,
         `const ENTRY = ${f(entry)}; const SPRAY = vec4f(${[...petrolSpray.at, ...petrolSpray.way].map(f).join(', ')});`,
@@ -138,7 +154,7 @@ export async function createPetrolFlow(shared: WebGpuContext, shape: EngineShape
     buffer = (bytes: number, usage = 0x80 | 0x04 | 0x08) => gpu.createBuffer({ size: bytes, usage }),
     asked = buffer(144, 0x40 | 0x08),
     now = buffer(64 + 8 * size[1]),
-    grid = buffer(4 * petrolPlanes.end),
+    grid = buffer(4 * planes.end),
     tallies = buffer(8 * crowds),
     dots = buffer(petrolFlow.bytes * (petrolFlow.gases + petrolFlow.drops)),
     group = gpu.createBindGroup({
@@ -157,7 +173,7 @@ export async function createPetrolFlow(shared: WebGpuContext, shape: EngineShape
     ]; // prettier-ignore
   let last: PetrolFlowAsks | undefined,
     turn = 0;
-  gpu.queue.writeBuffer(grid, 4 * petrolPlanes.still, values);
+  gpu.queue.writeBuffer(grid, 4 * planes.still, values);
   return {
     dots,
     grid,

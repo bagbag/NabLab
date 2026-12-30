@@ -41,7 +41,37 @@
 }
 
 .main-explorer .petrol-controls .desk-lever-way {
-  margin: 0.5em 0;
+  /* Room for the grip, which hangs over both ends. */
+  margin: 0.8em 0;
+}
+
+/* Four fuel systems beside their name. */
+.main-explorer .petrol-choice {
+  gap: 0.2em;
+}
+
+.main-explorer .petrol-panel .petrol-choice > span {
+  width: 4em;
+  flex: none;
+}
+
+.main-explorer .petrol-controls .petrol-choice button {
+  flex: auto;
+  padding: 0 0.3em;
+}
+
+.main-explorer .petrol-controls .petrol-slowed button {
+  min-height: 1.6em;
+  padding: 0 0.4em;
+}
+
+.main-explorer .petrol-slider.petrol-slowed output {
+  width: 3.2em;
+}
+
+.main-explorer .petrol-squirt {
+  color: #ffbf76;
+  font-style: normal;
 }
 
 .main-explorer .petrol-instruments {
@@ -210,26 +240,46 @@
   display: none;
 }
 
-.main-explorer .petrol-numbers {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.1em 1.2em;
-  margin: 0.4em 0;
+.main-explorer .petrol-compare {
+  width: 100%;
+  margin: 0.3em 0 0;
+  border-collapse: collapse;
+  table-layout: fixed;
 }
 
-.main-explorer .petrol-numbers div {
-  display: flex;
-  justify-content: space-between;
+.main-explorer .petrol-compare th:first-child {
+  width: 40%;
+  text-align: left;
 }
 
-.main-explorer .petrol-numbers dt {
-  color: var(--soft);
-}
-
-.main-explorer .petrol-numbers dd {
+.main-explorer .petrol-compare :is(th, td) {
+  padding: 0;
+  line-height: 1.2;
+  text-align: right;
   white-space: nowrap;
-  margin: 0;
+}
+
+.main-explorer .petrol-compare th {
+  color: var(--soft);
+  font-weight: 400;
+}
+
+.main-explorer .petrol-compare td {
   font-weight: 600;
+}
+
+.main-explorer .petrol-compare td:nth-child(2) {
+  color: var(--soft);
+  font-weight: 400;
+}
+
+.main-explorer .petrol-compare td:nth-child(4) {
+  color: #ffbf76;
+}
+
+.main-explorer .petrol-compare thead button {
+  min-height: 1.6em;
+  padding: 0 0.6em;
 }
 
 .main-explorer .petrol-bar {
@@ -251,8 +301,9 @@
 }
 
 .main-explorer .petrol-bar output {
-  width: 5.6em;
+  min-width: 5.6em;
   text-align: right;
+  white-space: nowrap;
 }
 
 .main-explorer .petrol-bar[data-bad] i {

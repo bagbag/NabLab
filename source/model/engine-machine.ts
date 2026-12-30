@@ -9,6 +9,8 @@ import type { Valve } from './engine-gas';
 export type Machine = Readonly<{
   bore: number;
   crank: Rod;
+  /** How its valves are worked, which the picture draws: by cams over the head, or by pushrods and rockers. */
+  gear: 'overhead' | 'pushrods';
   /** Height of the round roof over the bore's rim, and how far under its top the plug's gap is. */
   roof: number;
   plug: number;
@@ -58,6 +60,19 @@ export type Machine = Readonly<{
     screw: number;
     slow: number;
   }>;
+  /** The desk's: where its gauges end, and how far its levers and sliders go. */
+  desk: Readonly<{
+    gauges: Readonly<{ speed: Readonly<Record<'petrol' | 'diesel', number>>; torque: number; power: number }>;
+    /** rpm that the brake can be set to hold; a diesel's ends at its limit. N m of its load at most. */
+    held: readonly [number, number];
+    load: number;
+    flywheel: readonly [number, number];
+    compression: readonly [number, number];
+    diesel_compression: readonly [number, number];
+    screw: readonly [number, number];
+    /** How many times slower than true one can follow the flame. */
+    slowed: number;
+  }>;
 }>;
 
 const { PI } = Math,
@@ -65,6 +80,7 @@ const { PI } = Math,
 
 /** Today's engine of half a litre. */
 const small: Machine = {
+  gear: 'overhead',
   bore: 0.096,
   crank: { radius: 0.0345, rod: 0.12 },
   roof: 0.01,
@@ -98,6 +114,16 @@ const small: Machine = {
   flywheel: { petrol: 0.2, diesel: 0.4 },
   dose: { most: 36, starting: 18 },
   begins: { load: 25, compression: 9.5, diesel_compression: 17, screw: 0.035, slow: 40 },
+  desk: {
+    gauges: { speed: { petrol: 7000, diesel: 5000 }, torque: 40, power: 20 },
+    held: [1000, 6000],
+    load: 40,
+    flywheel: [0.05, 5],
+    compression: [7, 13],
+    diesel_compression: [15, 20],
+    screw: [0.02, 0.2],
+    slowed: 40,
+  },
 };
 
 /**
@@ -105,6 +131,7 @@ const small: Machine = {
  * (gasenginemagazine.com). Set after what was usual then: valves, pipes and all else.
  */
 const big: Machine = {
+  gear: 'pushrods',
   bore: 0.184,
   crank: { radius: 0.1715, rod: 0.76 },
   roof: 0.016,
@@ -136,7 +163,18 @@ const big: Machine = {
   },
   flywheel: { petrol: 80, diesel: 80 },
   dose: { most: 560, starting: 330 },
-  begins: { load: 200, compression: 5.5, diesel_compression: 15, screw: 0.12, slow: 4 },
+  begins: { load: 200, compression: 5.5, diesel_compression: 15, screw: 0.12, slow: 1 },
+  // Held at 450 rpm and full throttle it gives up to 610 N m and 27 kW (the diesel).
+  desk: {
+    gauges: { speed: { petrol: 600, diesel: 600 }, torque: 700, power: 30 },
+    held: [150, 450],
+    load: 700,
+    flywheel: [10, 300],
+    compression: [4, 8],
+    diesel_compression: [13, 18],
+    screw: [0.06, 0.2],
+    slowed: 4,
+  },
 };
 
 export const machines = { small, big };

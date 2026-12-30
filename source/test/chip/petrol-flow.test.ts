@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from 'vite-plus/test';
 
 import type { PetrolFlowAsks } from '../../model/petrol-gas';
 import { engineShapes } from '../../model/petrol-parts';
-import { createPetrolFlow, petrolFlow, petrolPlanes } from '../../runtime/petrol-flow';
+import { createPetrolFlow, petrolFlow, petrolGrid } from '../../runtime/petrol-flow';
 import type { WebGpuContext } from '../../runtime/webgpu-context';
 
 let gpu: GPUDevice;
@@ -11,17 +11,20 @@ beforeAll(async () => {
 });
 afterAll(() => gpu.destroy());
 
-const [wide, high] = petrolFlow.size,
-  cells = wide * high,
-  { half } = engineShapes.petrol,
+const shape = engineShapes.small.petrol,
+  grid_ = petrolGrid(shape),
+  { cells, planes } = grid_,
+  { half } = shape,
   still: PetrolFlowAsks = {
     seconds: 1 / 60, anew: false, crown: -0.4, liftIn: 0, liftOut: 0, plate: 1.52, comes: 0, passes: 0, draws: 0, goes: 0, onward: 0, swells: 0,
     radius: 0, burnt: false, heat: 400, outHeat: 1200, dense: 1, thin: 1, thinOut: 1, sprays: 0, idles: 0, pumps: 0, choke: 1.5,
     bang: 0, jet: { reach: 0, speed: 0, widens: 0, drives: 0 }, soot: 0,
   }; // prettier-ignore
 
-async function open() {
-  const flow = await createPetrolFlow({ device: { gpu } } as unknown as WebGpuContext, engineShapes.petrol),
+async function open(of = shape) {
+  const { cell, low, planes: at, size } = petrolGrid(of),
+    [wide, high] = size,
+    flow = await createPetrolFlow({ device: { gpu } } as unknown as WebGpuContext, of),
     read = async (buffer: GPUBuffer) => {
       const to = gpu.createBuffer({ size: buffer.size, usage: 9 }),
         encoder = gpu.createCommandEncoder();
@@ -41,19 +44,17 @@ async function open() {
     /** dm²/s to the right through the upright line at x, in the pipes above the cylinder's rim. */
     async through(x: number) {
       const grid = new Float32Array(await read(flow.grid)),
-        column = Math.round((x - petrolFlow.low[0]) / petrolFlow.cell);
+        column = Math.round((x - low[0]) / cell);
       let sum = 0;
       for (let y = 0; y < high; y++) {
         const i = y * wide + column;
-        sum += grid[petrolPlanes.open_x + i]! * grid[petrolPlanes.speed + i]! * petrolFlow.cell;
+        sum += grid[at.open_x + i]! * grid[at.speed + i]! * cell;
       }
       return sum;
     },
     async petrol() {
       const grid = new Float32Array(await read(flow.grid));
-      return grid
-        .subarray(petrolPlanes.petrol, petrolPlanes.petrol + cells)
-        .reduce((sum, one) => sum + one, 0);
+      return grid.subarray(planes.petrol, planes.petrol + cells).reduce((sum, one) => sum + one, 0);
     },
     async dots() {
       const values = await read(flow.dots),
@@ -146,5 +147,32 @@ test('the injector’s drops dry into the air, and the flame leaves none of thei
   gas.step({ ...still, crown: -0.7, radius: 1.2 });
   gas.step({ ...still, crown: -0.7, radius: 1.2 });
   expect(await gas.petrol()).toBeLessThan(0.6 * drawn);
+  gas.dispose();
+});
+
+test('the big engine’s channels and long cylinder pass what it draws in and pushes out', async () => {
+  const gas = await open(engineShapes.big.petrol);
+  // Its piston goes far below the small one's grid.
+  for (let k = 0; k < 90; k++) {
+    gas.step({
+      ...still,
+      anew: !k,
+      crown: -0.5 - 0.016 * k,
+      liftIn: 0.07,
+      comes: 1.2,
+      passes: 1.2,
+      draws: 1.2,
+    });
+  }
+  for (const x of [-2.4, -1.72, -1.2, -0.8]) {
+    expect(Math.abs((await gas.through(x)) - 1.2)).toBeLessThan(0.2);
+  }
+  expect((await gas.dots()).filter(({ y }) => y < -1.6).length).toBeGreaterThan(50);
+  for (let k = 0; k < 90; k++) {
+    gas.step({ ...still, crown: -1.95 + 0.016 * k, liftOut: 0.07, goes: 1.2, onward: 1.2, burnt: true });
+  }
+  // The solver's few rounds leave more over on the big grid's long cylinder.
+  expect(Math.abs((await gas.through(0.7)) - 1.2)).toBeLessThan(0.25);
+  expect(Math.abs((await gas.through(1.5)) - 1.2)).toBeLessThan(0.25);
   gas.dispose();
 });

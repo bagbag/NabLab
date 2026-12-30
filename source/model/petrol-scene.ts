@@ -110,7 +110,8 @@ export function engineChosen(
     machine: +(name === 'big'),
     feed: feeds.indexOf(feed),
     task: 0,
-    stand: feed === 'carburettor' ? 2 : 0,
+    // A newly chosen engine is seen whole.
+    stand: next.machine ? 1 : feed === 'carburettor' ? 2 : 0,
     flywheel: flywheel[diesel ? 'diesel' : 'petrol'],
     speed: diesel && name === 'small' ? 2000 : speeds.full,
     fuel: dose.starting,
