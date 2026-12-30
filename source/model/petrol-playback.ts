@@ -1,8 +1,9 @@
 /**
  * The second clock: the engine runs at its true speed, and the picture shows its cycles slowed, as under a stroboscope.
- * The last whole cycle that the engine has run is kept and played back slowly from its bottom before the spark; when it is
- * through, the newest one is taken. So what one changes is seen in the next shown cycle, and every shown cycle is one that
- * ran. Its pressure waves, if it knocked, show once they are worked out for those settings.
+ * The crank turns so many times slower than the engine's now, so that a faster engine looks faster. The last whole cycle
+ * that the engine has run is kept and shown at the crank's angle; at its end the newest one is taken. So what one changes
+ * in the fire is seen in the next shown cycle, and every shown cycle is one that ran; throttle and choke move at once.
+ * Its pressure waves, if it knocked, show once they are worked out for those settings.
  */
 import { dieselChannels, type DieselChannel, type DieselCycle } from './diesel-cylinder';
 import { engineGap } from './petrol-parts';
@@ -23,8 +24,6 @@ const { PI } = Math,
   /** Where playing begins: the bottom before it fires. */
   start = 3 * PI;
 export const petrolSlowdowns = { least: 1, most: 3000 } as const;
-/** Seconds that a shown cycle lasts where the slowdown is left to itself. */
-const lasts = 3;
 /** Hertz of the ringing, and how often a second it may show before it only flickers. */
 const ringing = 6400,
   flickers = 8;
@@ -119,10 +118,9 @@ export function createPetrolPlayback() {
     /** Radians of the shown cycle that have played. */
     played = 0,
     seconds = 0,
-    slow = 75,
-    /** Radians that the last picture took, and pictures so far. */
-    took = 0,
-    pictures = 0,
+    slow = 40,
+    /** Radians a second that the shown crank turns. */
+    pace = 0,
     /** m between crown and rim as the head stands, and true seconds that it has not moved for. */
     head: number | undefined,
     due = 0,
@@ -139,9 +137,6 @@ export function createPetrolPlayback() {
     shown = next;
   };
   return {
-    get slow() {
-      return slow;
-    },
     /** A cycle that the engine has just run. */
     take(next: PetrolCycle) {
       latest = next;
@@ -150,36 +145,32 @@ export function createPetrolPlayback() {
     get cycle() {
       return shown;
     },
-    /** On by this much true time. `own`: the slowdown one has set, else one shown cycle lasts some seconds. */
-    advance(passed: number, turning: boolean, own: number | undefined) {
+    /** On by this much true time, the engine at `rpm` shown `times` slower. */
+    advance(passed: number, rpm: number, times: number) {
       due += passed;
-      const clamp = (value: number) => Math.max(petrolSlowdowns.least, Math.min(petrolSlowdowns.most, value));
-      if (!shown && latest) {
-        show(latest);
-        played = 0;
-        slow = clamp(own ?? (lasts * latest.hands.speed) / 120);
-      }
-      if (own !== undefined) {
-        slow = clamp(own);
-      }
-      if (!turning) {
-        // At the next start no cycle from before is shown.
+      slow = times;
+      pace = (rpm * PI) / 30 / slow;
+      if (!rpm) {
+        // At the next start no cycle from before is shown. The crank stays where the picture left it.
         shown = latest = undefined;
-      }
-      if (!shown) {
         return;
       }
-      seconds += passed / slow;
-      took = ((passed / slow) * shown.hands.speed * PI) / 30;
-      played += took;
-      pictures++;
+      if (!shown && latest) {
+        show(latest);
+      }
+      played += pace * passed;
+      if (shown) {
+        // The shown cycle's own time, so that its flows fit its strokes.
+        seconds += (pace * passed * 30) / PI / shown.hands.speed;
+      }
       if (played >= cycle) {
         played %= cycle;
-        show(latest!);
-        slow = clamp(own ?? (lasts * shown.hands.speed) / 120);
+        if (latest) {
+          show(latest);
+        }
       }
     },
-    /** What the picture shows now; a standing engine shows its crank where it stands, with air in it. */
+    /** What the picture shows now; an engine without a whole cycle yet shows its crank with air in it. */
     shown(
       moment: PetrolMoment,
       hands: PetrolShown['hands'],
@@ -192,16 +183,15 @@ export function createPetrolPlayback() {
       head = head === undefined ? gap : head + (gap - head) * (1 - Math.exp(-due / 0.2));
       due = 0;
       const from = moment.rpm > 0 ? shown : undefined,
-        common = { stand, seconds, damage: moment.damage };
+        angle = (start + played) % cycle,
+        common = { stand, seconds, damage: moment.damage, angle, gap: head };
       if (!from) {
         return {
           ...common,
-          ...(moment.diesel && { diesel: dieselShown(moment.diesel, undefined, moment.angle) }),
+          ...(moment.diesel && { diesel: dieselShown(moment.diesel, undefined, angle) }),
           ...(moment.carburettor && {
-            carburettor: carburettorShown(moment.carburettor, undefined, moment.angle),
+            carburettor: carburettorShown(moment.carburettor, undefined, angle),
           }),
-          angle: moment.angle,
-          gap: head,
           // What one has set of the mixture and the throttle says nothing of a carburettor.
           hands: moment.carburettor
             ? { ...hands, mixture: moment.mixture, throttle: moment.throttle }
@@ -212,6 +202,14 @@ export function createPetrolPlayback() {
           rings: false,
           intake: 0,
           exhaust: 0,
+          pipes: {
+            mouth: 0,
+            throttle: 0,
+            onward: 0,
+            denseIn: 1.18,
+            denseOut: 1.18,
+            heatOut: moment.reading.exhaustHeat,
+          },
           heat: 293,
           pressure: 1.013e5,
           burntHeat: 293,
@@ -221,11 +219,7 @@ export function createPetrolPlayback() {
           spark: false,
         };
       }
-      const pace = (from.hands.speed * PI) / 30 / slow,
-        blur = Math.max(0, Math.min(1, (pace - 25) / 50)),
-        // Fast, a picture shows any moment since the last one, so that no beat with the screen makes the crank stand still.
-        angle =
-          (start + played + 2 * cycle - (blur ? ((pictures * 0.618034) % 1) * (took % cycle) : 0)) % cycle,
+      const blur = Math.max(0, Math.min(1, (pace - 25) / 50)),
         at = (channel: PetrolChannel) => petrolSample(from, channel, angle),
         rings = ringing / slow <= flickers,
         // In a diesel only what still burns is as hot as its flame.
@@ -244,9 +238,7 @@ export function createPetrolPlayback() {
         ...(moment.carburettor && {
           carburettor: carburettorShown(moment.carburettor, from.carburettor, angle),
         }),
-        angle,
-        gap: head,
-        hands: from.hands,
+        hands: { ...from.hands, throttle: moment.diesel ? 1 : moment.throttle },
         blur,
         through,
         flame: {
@@ -259,6 +251,14 @@ export function createPetrolPlayback() {
         rings: !!field && rings,
         intake: at('intake'),
         exhaust: at('exhaust'),
+        pipes: {
+          mouth: at('mouth'),
+          throttle: at('throttle'),
+          onward: at('onward'),
+          denseIn: at('dense in'),
+          denseOut: at('dense out'),
+          heatOut: at('heat out'),
+        },
         heat: at('heat'),
         pressure: at('pressure'),
         burntHeat: burns * at('burntHeat') + (1 - burns) * at('heat'),

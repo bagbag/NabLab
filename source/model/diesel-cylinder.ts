@@ -4,6 +4,7 @@ import { createDieselEngine, diesel, dieselFriction, type DieselHands } from './
  * of injection do where one leaves it to them, how it warms from a cold start, and what the bench reads and keeps of it.
  */
 import { createDieselTask } from './diesel-tasks';
+import { createAbout } from './engine-chance';
 import { pistonAt } from './engine-crank';
 import type { PetrolHands } from './petrol-engine';
 import type { Bench, Cylinder, PetrolReading } from './petrol-run';
@@ -35,6 +36,8 @@ export const dieselBench = {
   cold: -20,
   warm: 90,
   warms: 60,
+  /** How far from the mean a cycle's fuel and the time it takes to light are about. */
+  differs: { fuel: 0.03, delay: 0.06 },
 } as const;
 
 /** What stands where the petrol engine's settings are asked for: an open intake and no petrol in the air. The diesel's
@@ -84,6 +87,7 @@ export function createDieselCylinder(bench: Bench): Cylinder {
     /** Pa, of the last cycle: what rubs depends on it. */
     peak = 40e5,
     injection: { from: number; to: number } | undefined;
+  const about = createAbout();
 
   /** What the engine gets for the next cycle. */
   function hands(): DieselHands {
@@ -95,9 +99,7 @@ export function createDieselCylinder(bench: Bench): Cylinder {
       heat = cold ? dieselBench.cold : dieselBench.warm;
     }
     // Starting, it gets its quantity also where the brake then holds the speed.
-    const governs =
-        !settings.idleOwn &&
-        (state === 'cranking' || (state === 'running' && (bench.driven() || !settings.hold))),
+    const governs = !settings.idleOwn && (state === 'cranking' || (state === 'running' && !settings.hold)),
       least = !governs ? 0 : state === 'cranking' ? dieselBench.starting / dieselBench.most : opening;
     return {
       fuel: dieselBench.most * max(settings.throttle, least),
@@ -114,7 +116,6 @@ export function createDieselCylinder(bench: Bench): Cylinder {
 
   return {
     starter: dieselBench.starter,
-    inertia: dieselBench.inertia,
     limit: dieselBench.limit,
     task: createDieselTask,
     angle: () => engine.angle,
@@ -132,6 +133,7 @@ export function createDieselCylinder(bench: Bench): Cylinder {
     },
     torque: (speed) => engine.torque() - dieselFriction(speed, peak) / cycle,
     exhaust: () => engine.flows.exhaust,
+    line: engine.line,
     // Nothing of its fuel lights in the pipe.
     unburnt: () => 0,
     heat: () => engine.heat(),
@@ -167,6 +169,7 @@ export function createDieselCylinder(bench: Bench): Cylinder {
     },
     adopt() {
       engine.adopt(hands());
+      engine.line.reshape(bench.settings().pipes);
       if (bench.state() === 'off') {
         // Standing, it takes the outside's heat again where the start is to be cold.
         heat = cold ? dieselBench.cold : dieselBench.warm;
@@ -176,6 +179,10 @@ export function createDieselCylinder(bench: Bench): Cylinder {
     },
     begin() {
       engine.adopt(hands());
+      engine.line.reshape(bench.settings().pipes);
+      // Set: no two injections and no two sprays are alike.
+      engine.varies.fuel = about(dieselBench.differs.fuel);
+      engine.varies.delay = about(dieselBench.differs.delay);
       engine.begin();
       injection = undefined;
     },

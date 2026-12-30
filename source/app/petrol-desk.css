@@ -139,29 +139,6 @@
   width: 5.6em;
 }
 
-.main-explorer .petrol-levers[data-drive] .desk-lever {
-  width: 4.5em;
-}
-
-.main-explorer .petrol-pair b {
-  width: 1.2em;
-  font-size: 1.3em;
-  text-align: center;
-}
-
-.main-explorer .petrol-gear {
-  display: grid;
-  align-content: start;
-  justify-items: center;
-  width: 6em;
-  margin: 0;
-}
-
-.main-explorer .petrol-gear b {
-  font-size: 3.4em;
-  line-height: 1.6;
-}
-
 .main-explorer .petrol-pair {
   display: flex;
   align-items: center;

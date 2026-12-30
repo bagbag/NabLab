@@ -31,7 +31,7 @@ export function petrolWaves(from: PetrolSnapshot): PetrolWaves | undefined {
   const engine = createPetrolEngine(from.hands),
     by = Math.PI / 360;
   Object.assign(engine.gas, from.gas);
-  Object.assign(engine.manifold, from.manifold);
+  engine.line.load(from.line);
   Object.assign(engine.inlet, from.inlet);
   Object.assign(engine.varies, from.varies);
   engine.begin();

@@ -55,7 +55,7 @@ test('it burns over nearly the same angle at every speed', () => {
 });
 test('it knocks when lit early, squeezed hard or fed low octane, and then too early costs power', () => {
   const rest = (hands: Partial<PetrolHands>) => settled(hands).knock?.share ?? 0,
-    usual = { spark: 24, octane: 91, compression: 9.5 };
+    usual = { spark: 20, octane: 91, compression: 9.5 };
   expect(rest({ ...usual, spark: 14 })).toBe(0);
   expect(rest({ ...usual, spark: 34 })).toBeGreaterThan(rest(usual) + 0.1);
   expect(rest({ ...usual, compression: 11.5 })).toBeGreaterThan(rest(usual) + 0.1);

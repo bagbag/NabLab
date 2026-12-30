@@ -93,10 +93,10 @@ test('a task’s best counts only by one’s own hand: most power, and idling un
   expect(crew.moment.task.score).toBeUndefined();
   expect(own.moment.task.score).toBeGreaterThan(5);
   const idle = (throttle: number) => started({ task: 3, idleOwn: true, throttle, load: 0 }, 15).moment;
-  const held = idle(0.065);
+  const held = idle(0.12);
   expect(held.task.score).toBeGreaterThan(700);
   expect(held.task.score).toBeLessThan(1400);
-  expect(idle(0.045).ended).toBe('stalled');
+  expect(idle(0.09).ended).toBe('stalled');
 });
 
 test('the picture plays a kept cycle slowly, stands with the engine, and shows the waves of a knock', () => {
@@ -106,14 +106,20 @@ test('the picture plays a kept cycle slowly, stands with the engine, and shows t
     shown = () => playback.shown(run.moment, cycle.hands, 'chamber', waves);
   let waves: ReturnType<typeof petrolWaves>;
   playback.take(cycle);
-  playback.advance(0, true, undefined);
-  // One shown cycle of 3 s.
-  expect((playback.slow * 120) / cycle.hands.speed).toBeCloseTo(3, 1);
-  playback.advance(1.5, true, undefined);
+  const rpm = cycle.hands.speed;
+  playback.advance(1.5, rpm, 100);
   const before = shown();
-  expect(before.seconds).toBeCloseTo(1.5 / playback.slow, 6);
-  playback.advance(1, false, undefined);
-  expect(shown().seconds).toBe(before.seconds);
+  expect(before.seconds).toBeCloseTo(0.015, 6);
+  // The same slowdown at twice the speed: the crank turns twice as fast.
+  const turned = (rpm_: number) => {
+    const from = shown().angle;
+    playback.advance(0.01, rpm_, 100);
+    return shown().angle - from;
+  };
+  expect(turned(2 * rpm) / turned(rpm)).toBeCloseTo(2, 5);
+  const stood = shown();
+  playback.advance(1, 0, 100);
+  expect(shown()).toMatchObject({ seconds: stood.seconds, angle: stood.angle });
 
   waves = petrolWaves(cycle.knock!.from)!;
   const at = (slow: number) => {
@@ -121,8 +127,8 @@ test('the picture plays a kept cycle slowly, stands with the engine, and shows t
     const fresh = createPetrolPlayback(),
       turns = (((waves!.onset - 3 * Math.PI + 4 * Math.PI) % (4 * Math.PI)) + 0.05) / ((cycle.hands.speed * Math.PI) / 30); // prettier-ignore
     fresh.take(cycle);
-    fresh.advance(0, true, slow);
-    fresh.advance(turns * slow, true, slow);
+    fresh.advance(0, rpm, slow);
+    fresh.advance(turns * slow, rpm, slow);
     return fresh.shown(run.moment, cycle.hands, 'chamber', waves);
   };
   const momentary = at(2000),
@@ -134,31 +140,16 @@ test('the picture plays a kept cycle slowly, stands with the engine, and shows t
   expect(Math.min(...envelope.field!)).toBeGreaterThanOrEqual(0);
 });
 
-test('at real speed a second of pictures shows every part of the stroke, even in step with the screen', () => {
-  const run = started({ hold: true, speed: 3600, throttle: 1 }, 6),
-    playback = createPetrolPlayback(),
-    seen = new Set<number>(),
-    cycle = run.take()!;
-  playback.take(cycle);
-  for (let k = 0; k < 60; k++) {
-    playback.advance(1 / 60, true, 1);
-    const shown = playback.shown(run.moment, cycle.hands, 'chamber', undefined);
-    expect(shown.blur).toBe(1);
-    seen.add(Math.floor((12 * shown.angle) / (4 * Math.PI)));
-  }
-  expect(seen.size).toBe(12);
-});
-
 test('a shown cycle lights once: its flame grows until it has burnt all, and then is gone at once', () => {
   const run = started({ hold: true, speed: 3000, throttle: 1 }),
     cycle = run.take()!,
     playback = createPetrolPlayback(),
     burnt: number[] = [];
   playback.take(cycle);
-  playback.advance(0, true, 100);
+  playback.advance(0, cycle.hands.speed, 100);
   for (let k = 0; k < 2800; k++) {
     burnt.push(playback.shown(run.moment, cycle.hands, 'chamber', undefined).flame.burnt);
-    playback.advance((100 * 120) / 3000 / 2880, true, 100);
+    playback.advance((100 * 120) / cycle.hands.speed / 2880, cycle.hands.speed, 100);
   }
   const falls = burnt.filter((now, k) => k && now < burnt[k - 1]! - 1e-9);
   expect(falls).toEqual([0]);

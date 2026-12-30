@@ -18,7 +18,6 @@ import { petrolEye, petrolStands } from '../model/petrol-view';
 import { solidEyeWords } from '../model/solid-camera';
 import type { SurfaceName } from '../model/surfaces';
 import type { ViewTransform } from '../model/view-transform';
-import { createEyeBlur } from './eye-blur';
 import { createPetrolFlow, petrolFlow } from './petrol-flow';
 import { createSolidScene, solidShader } from './solid-scene';
 import type { WebGpuContext } from './webgpu-context';
@@ -66,7 +65,6 @@ export async function createFieldPetrol(shared: WebGpuContext, kind: EngineShape
     field = gpu.createBuffer({ size: 8 * 64 * 32, usage: 0x80 | 0x08 }),
     flow = await createPetrolFlow(shared, shape),
     gas = createPetrolGas(shape),
-    blurs = await createEyeBlur(shared),
     group = gpu.createBindGroup({
       layout: own,
       entries: [engine, places, field, flow.dots].map((buffer, binding) => ({
@@ -76,10 +74,7 @@ export async function createFieldPetrol(shared: WebGpuContext, kind: EngineShape
     }),
     picture = scene.picture();
   /** ms at the last picture. */
-  let drawn = 0,
-    /** From where one looked. */
-    from = '',
-    blurred = false;
+  let drawn = 0;
   const all = (pass: GPURenderPassEncoder) => {
     picture.show(pass, group);
     pass.setPipeline(flame);
@@ -93,14 +88,14 @@ export async function createFieldPetrol(shared: WebGpuContext, kind: EngineShape
   return {
     kind,
     prepare(encoder: GPUCommandEncoder, shown: PetrolShown, view: ViewTransform) {
-      const { angle, hands, flame: fire } = shown,
+      const { angle, flame: fire } = shown,
         rim = shape.top + 10 * shown.gap,
         jets = shown.diesel,
         mixes = shown.carburettor,
         crown = petrolCrown(shape, angle),
         stand = petrolStands[shown.stand],
-        /** How brightly the burnt gas glows, also once the flame has reached all of it. */
-        glows = Math.min(1, Math.max(0, (shown.burntHeat - 1150) / 1250) ** 2),
+        /** How brightly the burnt gas glows, also once the flame has reached all of it; less where strokes only flash by. */
+        glows = (1 - 0.7 * shown.blur) * Math.min(1, Math.max(0, (shown.burntHeat - 1150) / 1250) ** 2),
         /** All but burnt out, the gas glows as far as the walls, which its ball no longer reaches as the piston sinks. */
         filled = fire.radius ? Math.max(0, Math.min(1, (fire.burnt - 0.9) / 0.08)) : +(glows > 0);
       // By the clock before the screen, so the gas moves alike at any frame rate.
@@ -139,32 +134,12 @@ export async function createFieldPetrol(shared: WebGpuContext, kind: EngineShape
         },
         (pass) => bodies.draw(pass, 1, false),
       );
-      blurred = shown.blur > 0;
-      if (!blurred) {
-        blurs.rest();
-        return;
-      }
-      // The faster it turns, the longer the eye's sum may be: strokes that come one by one still flicker.
-      const eye = petrolEye(shown.stand, view),
-        now = `${shown.stand} ${JSON.stringify(eye)}`,
-        keeps = shown.blur * Math.max(0.12, Math.min(0.3, hands.speed / 15_000));
-      blurs.take(
-        encoder,
-        [view.raster.width, view.raster.height],
-        now === from ? 1 - Math.exp(-passed / keeps) : 1,
-        all,
-      );
-      from = now;
     },
     draw(pass: GPURenderPassEncoder) {
-      if (blurred) {
-        blurs.show(pass);
-      } else {
-        all(pass);
-      }
+      all(pass);
     },
     dispose() {
-      [scene, picture, bodies, flow, blurs].forEach((one) => one.dispose());
+      [scene, picture, bodies, flow].forEach((one) => one.dispose());
       [engine, places, field].forEach((one) => one.destroy());
     },
   };

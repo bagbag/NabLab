@@ -27,7 +27,7 @@ export const petrolTasks = [
     key: 'idle',
     unit: 'rpm',
     less: true,
-    begins: { brake: 0, load: 0, idle_own: 1, throttle: 0.07 },
+    begins: { brake: 0, load: 0, idle_own: 1, throttle: 0.13 },
   },
 ] as const;
 

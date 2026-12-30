@@ -136,8 +136,8 @@ export async function createPetrolFlow(shared: WebGpuContext, shape: EngineShape
       ),
     ), // prettier-ignore
     buffer = (bytes: number, usage = 0x80 | 0x04 | 0x08) => gpu.createBuffer({ size: bytes, usage }),
-    asked = buffer(128, 0x40 | 0x08),
-    now = buffer(48 + 8 * size[1]),
+    asked = buffer(144, 0x40 | 0x08),
+    now = buffer(64 + 8 * size[1]),
     grid = buffer(4 * petrolPlanes.end),
     tallies = buffer(8 * crowds),
     dots = buffer(petrolFlow.bytes * (petrolFlow.gases + petrolFlow.drops)),
@@ -170,9 +170,10 @@ export async function createPetrolFlow(shared: WebGpuContext, shape: EngineShape
         steps = anew ? 1 : Math.min(6, Math.max(1, Math.ceil(asks.seconds * 100), Math.ceil(fast / cell / 1.5))),
         words = new Float32Array([
           asks.seconds, steps, 0, +anew, was.crown, asks.crown, was.liftIn, asks.liftIn, was.liftOut, asks.liftOut,
-          Math.sin(asks.plate), Math.cos(asks.plate), asks.comes, asks.goes - asks.comes, asks.swells, asks.radius,
+          Math.sin(asks.plate), Math.cos(asks.plate), asks.comes, asks.goes - asks.draws, asks.swells, asks.radius,
           +asks.burnt, asks.heat, asks.outHeat, asks.dense, asks.thin, asks.sprays, petrolFlow.exposure, asks.bang,
           asks.jet.reach, asks.jet.speed, asks.jet.widens, asks.jet.drives, asks.soot, asks.idles, asks.pumps, asks.choke,
+          asks.passes - asks.comes, asks.draws - asks.passes, asks.onward - asks.goes, asks.thinOut,
         ]); // prettier-ignore
       new Uint32Array(words.buffer)[2] = turn++;
       last = asks;

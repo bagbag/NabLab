@@ -139,13 +139,6 @@ test(
     await fits('petrol free');
     await press('holds speed');
     await fits('petrol held');
-    await press('drive');
-    await fits('petrol drive');
-    for (const task of ['4', '5', '6']) {
-      await choose(task);
-      await fits(`petrol drive ${task}`);
-    }
-    await choose('drive');
     await press('free');
 
     await press('diesel');
@@ -169,11 +162,6 @@ test(
     await page.viewport(1440, 900);
     await press('holds speed');
     await fits('diesel held');
-    await press('drive');
-    await fits('diesel drive');
-    await push('Fuel', 'ArrowUp', 36);
-    await wait(8000);
-    await shot('diesel-drive-1440');
     await press('free');
     await press('Stop');
     await expect.poll(() => gauge('Speed'), { timeout: 30_000 }).toBe(0);
@@ -221,7 +209,10 @@ test('fuelled by a carburettor it starts with the choke and reads the mixture it
   await expect.poll(() => host.querySelector('.petrol-instruments')).not.toBeNull();
   await press('carburettor');
   await expect.poll(() => host.querySelector('.petrol-says')?.textContent).toContain('shut the choke');
-  await userEvent.fill(host.querySelector<HTMLInputElement>('input[type="range"]')!, '0.8');
+  const choke = [...host.querySelectorAll('.petrol-slider')].find((one) =>
+    one.textContent!.startsWith('Choke'),
+  )!;
+  await userEvent.fill(choke.querySelector('input')!, '0.75');
   await applied(controller);
   await press('Start');
   await expect.poll(() => gauge('Speed'), { timeout: 30_000 }).toBeGreaterThan(700);
@@ -229,11 +220,4 @@ test('fuelled by a carburettor it starts with the choke and reads the mixture it
   expect(value('Bowl')).toContain('%');
   await shot('carburettor-1440');
   await fits('carburettor free');
-  await press('drive');
-  await fits('carburettor drive');
-  for (const task of ['4', '5', '6']) {
-    await userEvent.selectOptions(host.querySelector('[aria-label="Task"]')!, task);
-    await applied(controller);
-    await fits(`carburettor drive ${task}`);
-  }
 });

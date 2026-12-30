@@ -1,5 +1,6 @@
 import { leverOf, pistonAt } from './engine-crank';
 import { nozzle, valveArea, valveLift, woschni } from './engine-gas';
+import { createGasLine, gasLine, type GasRoom } from './gas-line';
 
 /**
  * A four-stroke diesel with one cylinder of the petrol engine's size, direct injection and no throttle, at the speed it is
@@ -39,9 +40,9 @@ export const diesel = {
   },
   /** How often the gas turns round the cylinder while the crank turns once (set, usual for direct injection). */
   swirl: 2,
-  /** Outside and in the exhaust pipe, Pa; crankcase behind the rings, Pa, and the m² of the gap past them when warm; a
+  /** Outside, Pa; crankcase behind the rings, Pa, and the m² of the gap past them when warm; a
       cold engine, its rings not yet bedded in oil, has `cold` times that (both tuned: where cold starts fail). */
-  air: { pressure: 1.013e5, back: 1.06e5 },
+  air: { pressure: gasLine.air },
   leak: { pressure: 1.013e5, gap: 3e-7, cold: 1.6 },
   /** Holes of the nozzle, m across each, share of the ideal flow; all set, usual for this size. Droplets: their mean size
       at 1000 bar (set), K where they boil, J/kg that takes and J/(kg K) that warms them (diesel fuel, middle of its
@@ -144,11 +145,14 @@ export function createDieselEngine(asked: Partial<DieselHands> = {}, ideal: Dies
     gas = { mass: 0, burnt: 0, energy: 0, heat: 0, pressure: 0, volume: 0 },
     /** kg/s in and out through both valves now. */
     flows = { intake: 0, exhaust: 0 },
+    line = createGasLine(),
     /** What burns now: W released, and of it from fuel mixed before it lit; K in the flame and the share of free air. */
     flame = { lit: false, rate: 0, premixed: 0, heat: 0, oxygen: 1 },
     /** Joules over a cycle. `gone`: enthalpy out through valves and rings less what came in; `formed`: what the products'
      * other heat capacity adds to the heat released. */
     sums = { work: 0, pumping: 0, lost: 0, released: 0, paid: 0, gone: 0, formed: 0 },
+    /** How this cycle differs from the mean one: its fuel, and how long that takes to light. */
+    varies = { fuel: 1, delay: 1 },
     parcels: DieselParcel[] = [];
   let angle = -PI,
     /** kg still to come, kg/s, Pa across the nozzle, kg in all, and the jet's full opening in radians. */
@@ -160,7 +164,7 @@ export function createDieselEngine(asked: Partial<DieselHands> = {}, ideal: Dies
     pool = 0,
     /** kg of soot and of unburnt fuel that left, kg that were trapped, and kg of air among them. */
     out = { soot: 0, unburnt: 0, trapped: 0, air: 0 },
-    exhaust = { mass: 0, heat: 0, last: 600 },
+    exhaust = { mass: 0, heat: 0 },
     top = { pressure: 0, angle: 0 },
     /** Kg of fresh air as the fuel was injected. */
     breathed = 0,
@@ -232,43 +236,39 @@ export function createDieselEngine(asked: Partial<DieselHands> = {}, ideal: Dies
     sums.gone -= enthalpy;
   }
 
+  const room: GasRoom = {
+    side: () => ({
+      pressure: gas.pressure,
+      heat: gas.heat,
+      gas: gasOf(share()),
+      gamma: ratioOf(gas.heat, share()),
+      share: share(),
+    }),
+    moves(kg, heat, part, by) {
+      if (by === 'exhaust' && kg < 0) {
+        exhaust.mass -= kg;
+        exhaust.heat -= kg * heat;
+      }
+      moves(kg, heat, part);
+      settle();
+    },
+  };
   function breathe(seconds: number) {
-    flows.intake = flows.exhaust = 0;
     if (ideal.sealed) {
       return;
     }
-    const behind = [
+    line.air.heat = 273 + hands.air + 30 * warmth();
+    line.step(
+      seconds,
       {
-        valve: diesel.intake,
-        pressure: diesel.air.pressure as number,
-        heat: 273 + hands.air + 30 * warmth(),
-        part: 0,
+        throttle: gasLine.throttle.open,
+        intake: valveArea(diesel.intake, angle),
+        exhaust: valveArea(diesel.exhaust, angle),
       },
-      { valve: diesel.exhaust, pressure: diesel.air.back as number, heat: exhaust.last, part: share() },
-    ];
-    behind.forEach(({ valve, pressure, heat, part }, k) => {
-      const open = valveArea(valve, angle);
-      if (open <= 0) {
-        return;
-      }
-      const inward = pressure > gas.pressure,
-        [high, low] = inward ? [pressure, gas.pressure] : [gas.pressure, pressure],
-        mixed = inward ? part : share(),
-        warm = inward ? heat : gas.heat,
-        ratio = ratioOf(warm, mixed),
-        // No more than evens both out in a step.
-        most = (0.5 * (high - low) * gas.volume) / (ratio * gasOf(mixed) * warm),
-        kg =
-          Math.min(most, open * nozzle(high / (gasOf(mixed) * warm), high, low, ratio) * seconds) *
-          (inward ? 1 : -1);
-      if (k && !inward) {
-        exhaust.mass -= kg;
-        exhaust.heat -= kg * warm;
-      }
-      moves(kg, warm, mixed);
-      settle();
-      flows[k ? 'exhaust' : 'intake'] = (k ? -kg : kg) / seconds;
-    });
+      room,
+    );
+    flows.intake = line.flows.intake;
+    flows.exhaust = line.flows.exhaust;
     if (gas.pressure > diesel.leak.pressure) {
       const kg =
         diesel.leak.gap *
@@ -283,7 +283,7 @@ export function createDieselEngine(asked: Partial<DieselHands> = {}, ideal: Dies
   function injects() {
     const across = Math.max(1e6, hands.injection * 1e5 - gas.pressure),
       speed = Math.sqrt((2 * across) / fuel.density),
-      dose = hands.fuel * 1e-6;
+      dose = hands.fuel * varies.fuel * 1e-6;
     spray = {
       left: dose,
       dose,
@@ -346,7 +346,7 @@ export function createDieselEngine(asked: Partial<DieselHands> = {}, ideal: Dies
     const chill =
         (fuel.latent + fuel.holds * Math.max(0, fuel.boils - 273 - hands.engine)) / (1050 * (1 + fuel.air)),
       jet = heat - chill;
-    delay.near += seconds / dieselDelay(jet, pressure);
+    delay.near += seconds / varies.delay / dieselDelay(jet, pressure);
     if (hands.glow) {
       delay.plug += seconds / dieselDelay(jet + glow.share * Math.max(0, glow.heat - jet), pressure);
     }
@@ -485,10 +485,6 @@ export function createDieselEngine(asked: Partial<DieselHands> = {}, ideal: Dies
   }
 
   function begin() {
-    // What the last cycle let out is what comes back through the exhaust valve.
-    if (exhaust.mass > 0) {
-      exhaust.last = exhaust.heat / exhaust.mass;
-    }
     Object.assign(sums, { work: 0, pumping: 0, lost: 0, released: 0, paid: 0, gone: 0, formed: 0 });
     lit = undefined;
     out = { soot: 0, unburnt: 0, trapped: 0, air: 0 };
@@ -555,7 +551,7 @@ export function createDieselEngine(asked: Partial<DieselHands> = {}, ideal: Dies
     gas.mass = (diesel.air.pressure * gas.volume) / (gasOf(0) * heat);
     gas.burnt = 0;
     gas.energy = gas.mass * inner(heat, 0);
-    exhaust.last = heat;
+    line.rest();
     exhaust.mass = exhaust.heat = 0;
     parcels.length = 0;
     spray.left = 0;
@@ -577,6 +573,8 @@ export function createDieselEngine(asked: Partial<DieselHands> = {}, ideal: Dies
   return {
     hands,
     gas,
+    line,
+    varies,
     flows,
     flame,
     /** The fuel in flight, oldest first; empty from the exhaust's opening to the next injection. */

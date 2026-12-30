@@ -35,9 +35,13 @@ export type PetrolFlowAsks = Readonly<{
   liftOut: number;
   /** Radians of the throttle's plate from upright. */
   plate: number;
-  /** dm²/s that come in and go out through the valves. */
+  /** dm²/s that come in at the mouth, pass the throttle and the intake's valve, leave through the exhaust's, and stream
+   * on where the drawn exhaust ends. Between two of them the gas is pressed together or swells. */
   comes: number;
+  passes: number;
+  draws: number;
   goes: number;
+  onward: number;
   /** 1/s by which what has not burnt swells; the ball of flame; all has burnt. */
   swells: number;
   radius: number;
@@ -45,9 +49,10 @@ export type PetrolFlowAsks = Readonly<{
   /** K of the burnt gas in the cylinder and in the exhaust. */
   heat: number;
   outHeat: number;
-  /** Densities over the room's: in the cylinder, and behind the throttle. */
+  /** Densities over the room's: in the cylinder, behind the throttle and in the exhaust. */
   dense: number;
   thin: number;
+  thinOut: number;
   /** Drops of petrol a second out of the injector or a carburettor's main jet, out of its idle hole and its pump; and its
    * choke's plate in radians from upright. */
   sprays: number;
@@ -66,10 +71,9 @@ export type PetrolFlowAsks = Readonly<{
 /** What the picture's gas needs of the engine, from one picture to the next: the kept cycle's numbers, flat in the cut. */
 export function createPetrolGas(shape: EngineShape) {
   const { half, top } = shape,
-    { flat: dome, whole: cap } = roomOf(shape),
+    { whole: cap } = roomOf(shape),
     calm = { reach: 0, speed: 0, widens: 0, drives: 0 };
   let last: Readonly<{ seconds: number; angle: number; pressure: number; reach: number }> | undefined,
-    thin = 1,
     /** 0 to 1: how black the diesel's fire has left the gas. It goes out with it. */
     soot = 0,
     /** The last picture showed the mean. */
@@ -77,7 +81,9 @@ export function createPetrolGas(shape: EngineShape) {
   return {
     /** `passed`: s before the eye since the last picture. Nothing while the engine's time stands. */
     next(shown: PetrolShown, passed: number): PetrolFlowAsks | undefined {
-      const { angle, hands, flame, pressure, heat, seconds, carburettor: mixes } = shown,
+      const { angle, hands, flame, pressure, heat, seconds, carburettor: mixes, pipes } = shown,
+        thin = min(1.5, pipes.denseIn / room),
+        thinOut = min(1.5, pipes.denseOut / room),
         went = last ? seconds - last.seconds : 0,
         choke = 1.5 - 1.4 * (mixes?.choke ?? 0),
         /** Drops a second before the eye. */
@@ -96,8 +102,8 @@ export function createPetrolGas(shape: EngineShape) {
         last = { seconds, angle, pressure, reach: 0 };
         mean = true;
         return {
-          seconds: passed, anew: first, crown, liftIn: 0.05, liftOut: 0.05, plate: 0.12 + 1.4 * hands.throttle, comes: flow, goes: flow,
-          swells: 0, radius: 0, burnt: true, heat, outHeat: shown.exhaustHeat, dense: 1, thin, sprays: mixes && !(mixes.main > 0) ? 0 : 1500 * hands.mixture, idles: mixes && !(mixes.main > 0) && mixes.idle > 0 ? 700 : 0, pumps: 0, choke, bang: 0, jet: calm, soot: 0,
+          seconds: passed, anew: first, crown, liftIn: 0.05, liftOut: 0.05, plate: 0.12 + 1.4 * hands.throttle, comes: flow, passes: flow, draws: flow, goes: flow, onward: flow,
+          swells: 0, radius: 0, burnt: true, heat, outHeat: shown.exhaustHeat, dense: 1, thin, thinOut, sprays: mixes && !(mixes.main > 0) ? 0 : 1500 * hands.mixture, idles: mixes && !(mixes.main > 0) && mixes.idle > 0 ? 700 : 0, pumps: 0, choke, bang: 0, jet: calm, soot: 0,
         }; // prettier-ignore
       }
       if (mean) {
@@ -112,13 +118,12 @@ export function createPetrolGas(shape: EngineShape) {
           // Less than the cells can tell is shut.
           return open < 0.015 ? 0 : open;
         }),
-        /** dm²/s of the cut for kg/s through a valve, before the eye. */
-        flat = ((2 * half * -crown + dome) / mass) * (went / passed),
         still = anew || !(went > 0),
+        /** dm²/s of the cut for kg/s of gas so dense, before the eye: as if a pipe were as deep behind the cut as the
+         * cylinder, so that what passes a valve is as much on both sides. */
+        flat = (flow: number, density: number) =>
+          still ? 0 : ((2000 * flow) / (PI * half * density)) * (went / passed),
         swells = still ? 0 : -log(pressure / last!.pressure) / petrol.fresh.gamma / passed;
-      if (lifts[0]! > 0.03 && shown.intake > 0) {
-        thin += (max(0.15, min(1, pressure / petrol.air.pressure)) - thin) * (1 - Math.exp(-turned / 0.3));
-      }
       const on = angle > sprays.from && angle < sprays.from + sprays.long * thin && went > 0;
       const jets = shown.diesel,
         reach = 10 * (jets?.reach ?? 0),
@@ -147,8 +152,11 @@ export function createPetrolGas(shape: EngineShape) {
         liftIn: lifts[0]!,
         liftOut: lifts[1]!,
         plate: 0.12 + 1.4 * hands.throttle,
-        comes: still || !lifts[0] ? 0 : flat * shown.intake,
-        goes: still || !lifts[1] ? 0 : flat * shown.exhaust,
+        comes: flat(pipes.mouth, pipes.denseIn),
+        passes: flat(pipes.throttle, pipes.denseIn),
+        draws: lifts[0] ? flat(shown.intake, pipes.denseIn) : 0,
+        goes: lifts[1] ? flat(shown.exhaust, pipes.denseOut) : 0,
+        onward: flat(pipes.onward, pipes.denseOut),
         swells,
         jet,
         soot,
@@ -160,9 +168,10 @@ export function createPetrolGas(shape: EngineShape) {
             ? flame.burnt > 0.93
             : went > 0 && shown.fresh < 0.05 && !lifts[0],
         heat: max(shown.burntHeat, heat),
-        outHeat: shown.exhaustHeat,
+        outHeat: pipes.heatOut,
         dense: mass / ((PI * half * half * -crown + cap) * 1e-3) / room,
         thin,
+        thinOut,
         bang: shown.bang,
         idles: mixes ? drops(mixes.idle) : 0,
         pumps: mixes ? drops(mixes.pump) : 0,

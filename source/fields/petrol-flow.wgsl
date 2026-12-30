@@ -25,11 +25,13 @@ struct Asked {
   soot: f32,
   /** Drops a second out of a carburettor's idle hole and its pump's spout (`sprays` then leave its main jet); its choke's plate, radians from upright. */
   idles: f32, pumps: f32, choke: f32,
+  /** dm²/s by which more leaves than comes: in the intake before the throttle, behind it, and in the exhaust; and the exhaust's density over the room's. */
+  gives: vec3f, thin_out: f32,
 }
 /** `state`: 0 is no more there, 1 gas, 2 burnt gas, 3 petrol as drops, 4 petrol on metal. `petrol`: how much of it is in the air there, 1 where it just burns up. `trail`: the way it is on, newest first. `from_`: where a drop came from. */
 struct Dot { at: vec2f, state: u32, there: f32, heat: f32, goes: f32, petrol: f32, depth: f32, speed: vec2f, from_: vec2f, trail: array<vec2f, TRAIL> }
 /** `mixed`: the petrol in the cylinder's air, all in all. */
-struct Now { step: u32, crown: f32, lift_in: f32, lift_out: f32, rises: f32, swells: f32, swells_burnt: f32, mixed: f32, falls: f32, share: f32, sums: array<vec2f, SIZE.y> }
+struct Now { step: u32, crown: f32, lift_in: f32, lift_out: f32, rises: f32, swells: f32, swells_burnt: f32, mixed: f32, falls: f32, share: f32, pipes: vec3f, sums: array<vec2f, SIZE.y> }
 @group(0) @binding(0) var<uniform> asked: Asked;
 @group(0) @binding(1) var<storage, read_write> now: Now;
 @group(0) @binding(2) var<storage, read_write> grid: array<f32>;
@@ -122,23 +124,30 @@ fn swept(c: vec2u) -> f32 {
 fn in_chamber(p: vec2f) -> bool { return abs(p.x) < HALF && distance(p, vec2f(0.0, ROOF - BALL)) < BALL; }
 fn in_flame(p: vec2f) -> bool { return asked.burnt > 0.0 || distance(p, PLUG) < asked.radius; }
 var<workgroup> rows: array<vec4f, SIZE.y>;
+var<workgroup> ways: array<vec3f, SIZE.y>;
+/** Of the pipes: 0 before the throttle, 1 behind it, 2 the exhaust. */
+fn pipe_at(p: vec2f) -> u32 { return select(select(1u, 0u, p.x < PLATE_AT), 2u, p.x > 0.0); }
 /** The burnt gas swells by just as much as makes the cylinder come out even with what the piston takes and what leaves. */
 @compute @workgroup_size(SIZE.y) fn swell(@builtin(local_invocation_index) row: u32) {
   var own = vec4f(0.0);
+  var way = vec3f(0.0);
   for (var x = 0u; x < SIZE.x; x++) {
     let c = vec2u(x, row);
     let p = place_of(vec2f(c) + 0.5);
-    if (!in_chamber(p)) { continue; }
     let room = grid[ROOM + spot(c)];
+    if (!in_chamber(p)) { way[pipe_at(p)] += room; continue; }
     own.w += room * grid[PETROL + spot(c)];
     if (in_flame(p)) { own.y += room; } else { own.x += room; }
     if (row + 1u < SIZE.y) { own.z += swept(c + vec2u(0u, 1u)) - swept(c); }
   }
   rows[row] = own;
+  ways[row] = way;
   workgroupBarrier();
   if (row != 0u) { return; }
   var all = vec4f(0.0);
-  for (var k = 0u; k < SIZE.y; k++) { all += rows[k]; }
+  var pipes = vec3f(0.0);
+  for (var k = 0u; k < SIZE.y; k++) { all += rows[k]; pipes += ways[k]; }
+  now.pipes = asked.gives / max(pipes, vec3f(1.0)) / CELL / CELL;
   now.mixed = all.w / max(1.0, all.x + all.y);
   let out = asked.leaves / CELL + all.z;
   // With a flame of a few cells only, or none, all swells alike.
@@ -246,7 +255,7 @@ fn enters(c: vec2u) -> f32 { return select(0.0, asked.comes / ENTRY, grid[STILL 
   if (c.y + 1u < SIZE.y) { out += grid[OPEN_Y + i + SIZE.x] * grid[CARRIED + CELLS + i + SIZE.x] + swept(c + vec2u(0u, 1u)); }
   out -= grid[OPEN_X + i] * select(grid[CARRIED + i], enters(c), c.x == 0u) + swept(c) + grid[OPEN_Y + i] * grid[CARRIED + CELLS + i];
   let p = place_of(vec2f(c) + 0.5);
-  if (in_chamber(p)) { out -= select(now.swells, now.swells_burnt, in_flame(p)) * grid[ROOM + i] * CELL; }
+  if (in_chamber(p)) { out -= select(now.swells, now.swells_burnt, in_flame(p)) * grid[ROOM + i] * CELL; } else { out -= now.pipes[pipe_at(p)] * grid[ROOM + i] * CELL; }
   grid[OWES + i] = select(0.0, out, dot(round_(0u, c).open, vec4f(1.0)) > 1e-4);
 }
 /** The openings round a cell, left, right, below, above, and the pushes behind them. At the right end the pipe is open: no push. */
@@ -433,6 +442,7 @@ fn crowd_at(p: vec2f) -> u32 {
 fn density_at(p: vec2f) -> f32 {
   if (in_chamber(p)) { return asked.dense; }
   if (p.x > 0.0) { return 0.4; }
+  if (p.x > 0.0) { return asked.thin_out; }
   return mix(1.0, asked.thin, smoothstep(PLATE_AT - 0.14, PLATE_AT + 0.14, p.x));
 }
 /** Dots at the last step over how many there should be, round about. */

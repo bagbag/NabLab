@@ -15,8 +15,8 @@ const [wide, high] = petrolFlow.size,
   cells = wide * high,
   { half } = engineShapes.petrol,
   still: PetrolFlowAsks = {
-    seconds: 1 / 60, anew: false, crown: -0.4, liftIn: 0, liftOut: 0, plate: 1.52, comes: 0, goes: 0, swells: 0,
-    radius: 0, burnt: false, heat: 400, outHeat: 1200, dense: 1, thin: 1, sprays: 0, idles: 0, pumps: 0, choke: 1.5,
+    seconds: 1 / 60, anew: false, crown: -0.4, liftIn: 0, liftOut: 0, plate: 1.52, comes: 0, passes: 0, draws: 0, goes: 0, onward: 0, swells: 0,
+    radius: 0, burnt: false, heat: 400, outHeat: 1200, dense: 1, thin: 1, thinOut: 1, sprays: 0, idles: 0, pumps: 0, choke: 1.5,
     bang: 0, jet: { reach: 0, speed: 0, widens: 0, drives: 0 }, soot: 0,
   }; // prettier-ignore
 
@@ -71,18 +71,38 @@ async function open() {
 test('what the engine draws in passes the whole intake into the cylinder, and what it pushes out the whole exhaust', async () => {
   const gas = await open();
   for (let k = 0; k < 20; k++) {
-    gas.step({ ...still, anew: !k, crown: -0.3 - 0.01 * k, liftIn: 0.09, comes: 1.2 });
+    gas.step({
+      ...still,
+      anew: !k,
+      crown: -0.3 - 0.01 * k,
+      liftIn: 0.09,
+      comes: 1.2,
+      passes: 1.2,
+      draws: 1.2,
+    });
   }
   for (const x of [-2.4, -1.72, -1.2, -0.8]) {
     expect(Math.abs((await gas.through(x)) - 1.2)).toBeLessThan(0.1);
   }
   expect(await gas.through(1)).toBeCloseTo(0, 1);
   for (let k = 0; k < 20; k++) {
-    gas.step({ ...still, crown: -0.49 + 0.01 * k, liftOut: 0.09, goes: 1.2, burnt: true });
+    gas.step({ ...still, crown: -0.49 + 0.01 * k, liftOut: 0.09, goes: 1.2, onward: 1.2, burnt: true });
   }
   expect(Math.abs((await gas.through(0.7)) - 1.2)).toBeLessThan(0.1);
   expect(Math.abs((await gas.through(1.5)) - 1.2)).toBeLessThan(0.1);
   expect(await gas.through(-1.2)).toBeCloseTo(0, 1);
+  gas.dispose();
+});
+
+test('behind the shut valve the pipe goes on filling: what passes the throttle is less before the valve', async () => {
+  const gas = await open();
+  for (let k = 0; k < 20; k++) {
+    gas.step({ ...still, anew: !k, comes: 1.2, passes: 1 });
+  }
+  expect(Math.abs((await gas.through(-2.5)) - 1.2)).toBeLessThan(0.1);
+  expect(Math.abs((await gas.through(-1.72)) - 1)).toBeLessThan(0.1);
+  expect(await gas.through(-1.1)).toBeGreaterThan(0.2);
+  expect(await gas.through(-1.1)).toBeLessThan(0.8);
   gas.dispose();
 });
 
@@ -116,6 +136,8 @@ test('the injector’s drops dry into the air, and the flame leaves none of thei
       crown: -0.3 - 0.01 * k,
       liftIn: 0.09,
       comes: 1.2,
+      passes: 1.2,
+      draws: 1.2,
       sprays: k < 20 ? 900 : 0,
     });
   }

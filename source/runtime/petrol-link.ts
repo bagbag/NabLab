@@ -1,11 +1,10 @@
-import type { PetrolDriveSettings } from '../model/petrol-drive';
 import { createPetrolRun, type PetrolCycle, type PetrolMoment, type PetrolOrder, type PetrolSettings } from '../model/petrol-run'; // prettier-ignore
 import type { PetrolWaves } from '../model/petrol-waves';
 import type { PetrolWavesAnswer, PetrolWavesAsk } from './petrol-waves-worker';
 import type { PetrolAnswer, PetrolAsk } from './petrol-worker';
 
 /** The page's side of the petrol engine: tells orders and settings, asks for time, and has what came last. */
-export function createPetrolLink(first: PetrolSettings, driving: PetrolDriveSettings | undefined) {
+export function createPetrolLink(first: PetrolSettings) {
   const worker = new Worker(new URL('./petrol-worker.ts', import.meta.url), { type: 'module' }),
     rings = new Worker(new URL('./petrol-waves-worker.ts', import.meta.url), { type: 'module' }),
     ask = (what: PetrolAsk) => worker.postMessage(what);
@@ -35,26 +34,26 @@ export function createPetrolLink(first: PetrolSettings, driving: PetrolDriveSett
     }
   };
   rings.onerror = (event) => (failed = event.message);
-  const start = (settings: PetrolSettings, drive: PetrolDriveSettings | undefined) => {
+  const start = (settings: PetrolSettings) => {
     run++;
     owed = 0;
     cycle = undefined;
     moment = createPetrolRun(settings).moment;
-    ask({ do: 'start', run, settings, drive });
+    ask({ do: 'start', run, settings });
   };
-  start(first, driving);
+  start(first);
   return {
     start,
     order: (order: PetrolOrder) => ask({ do: 'order', order }),
     /** The engine moves on 30 times a second, so it is not asked more often. */
-    advance(seconds: number, settings: PetrolSettings, drive: PetrolDriveSettings | undefined) {
+    advance(seconds: number, settings: PetrolSettings) {
       if (failed) {
         throw Error(`The petrol engine's worker failed: ${failed}`);
       }
       owed = Math.min(owed + seconds, 0.5);
       if (!asked && owed >= 1 / 31) {
         asked = true;
-        ask({ do: 'advance', seconds: owed, settings, drive });
+        ask({ do: 'advance', seconds: owed, settings });
         owed = 0;
       }
     },

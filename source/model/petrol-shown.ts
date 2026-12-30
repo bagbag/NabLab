@@ -33,6 +33,16 @@ export type PetrolShown = Readonly<{
   /** kg/s: into the cylinder, and out of it; negative the other way round. */
   intake: number;
   exhaust: number;
+  /** The gas in the pipes, as `pipeChannels` say it: kg/s at the mouth, the throttle and where the drawn exhaust ends;
+   * kg/m³ and K at the valves. */
+  pipes: Readonly<{
+    mouth: number;
+    throttle: number;
+    onward: number;
+    denseIn: number;
+    denseOut: number;
+    heatOut: number;
+  }>;
   /** Mean K of the gas and its Pa; K of the burnt gas in the flame (the mean where there is none), and of what leaves
    * through the exhaust, over the cycle. */
   heat: number;
