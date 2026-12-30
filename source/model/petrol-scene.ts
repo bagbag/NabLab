@@ -43,7 +43,20 @@ export function petrolSettingsOf(params: Readonly<Record<string, number>>): Petr
     task: params.brake !== 2 && params.task! <= petrolBenchTasks ? params.task! : 0,
   };
   if (params.engine !== 1) {
-    return settings;
+    return params.carburettor === 1
+      ? {
+          ...settings,
+          // Its mixture is nobody's to set, and its idle is the screw's.
+          mixtureOwn: false,
+          idleOwn: true,
+          carburettor: {
+            choke: params.choke!,
+            tap: params.tap === 1,
+            pump: params.pump === 1,
+            screw: params.screw!,
+          },
+        }
+      : settings;
   }
   return {
     ...settings,
@@ -130,6 +143,7 @@ export function dieselChosen(task: number): Readonly<Record<string, number>> {
 export const engineChosen = (diesel: boolean): Readonly<Record<string, number>> => ({
   engine: +diesel,
   task: 0,
+  stand: 0,
   flywheel: diesel ? dieselBench.inertia : petrolBench.inertia,
   ...(diesel && { speed: 2000 }),
 });

@@ -2344,6 +2344,29 @@ value. There is no registry, plugin or general framework.
     Where one leaves them to it, a controller lets half of the mixture burn a little after the top, takes the
     spark back when it knocks, runs rich at full throttle and holds an idle of 900 rpm. A cycle takes about
     1.3 ms.
+  - Carburettor (`model/carburettor.ts`, the desk's "Fuel by", petrol only; changing it starts over). Without
+    it an injector gives the mixture as set. With it the mixture follows from the run: the air speeds up in a
+    25 mm throat and the fall of pressure lifts petrol from the bowl through the main jet; behind a nearly
+    shut plate the pipe's vacuum draws the idle jet, whose transfer holes the plate uncovers up to 0.18 of the
+    throttle; opening the throttle works the pump; part of the petrol wets the pipe's wall and comes later
+    (Aquino); the bowl empties and its needle valve fills it through the tap. A cylinder burns what it drew in
+    by the time its intake shut. Cold, only part of the petrol evaporates and more stays on the wall; 40 s of
+    running warm the pipe, and it stays warm until "Start over". There is no idle control: the throttle rests
+    on the idle screw.
+    - Warm, the mixture is about 0.9 to 1.43 from the screw to the open throttle at 900 to 4500 rpm; it falls
+      to 0.82 where a fifth of the throttle lugs the engine at 900 rpm. With the screw at 5 % and no load it
+      idles at about 880 rpm. Cold it starts with the choke at least 0.3 shut and keeps running up to about
+      0.6; shut further it floods as it warms.
+    - Set, not computed: the jets, throat, bowl and pump, chosen for those results; how much vacuum is left at
+      the idle jet, how it shares the main jet's petrol and what the choke adds there; the wall's shares and
+      times, and how much petrol the wall and the pipe's air hold before the rest runs off; the share that
+      evaporates cold; the warming time.
+    - Its picture is the engine's third shape (`mixer`, `layMixer` in `model/petrol-parts.ts`) and a third
+      "Look at": throat, choke and throttle are walls of the gas's flow, and the petrol leaves the main jet,
+      the idle hole and the pump's spout as drops at the rates of the run (`PetrolShown.carburettor`). Bowl,
+      jets and throat have the model's sizes; float, needle and the petrol's surface follow its level. Drawn
+      only: the drops' size and number, the film's rivulets on the wall, the pump's body, tap and tank, and
+      that petrol stands in the main jet's tube up to its mouth while it flows.
   - Misfires: no two cycles have the same eddies and mixture at the plug (set: 15 % and 2 %), so near its
     limits the engine misses some cycles and beyond them all. Fuel that left unburnt collects in the exhaust
     and lights behind the next hot charge, also at the rev limiter; one hears the bang and sees it burn there.
@@ -2412,7 +2435,7 @@ value. There is no registry, plugin or general framework.
     injection start by hand.
   - Scene (`model/petrol-scene.ts`): `petrol-engine`. Tests: `source/test/petrol-engine.test.ts`,
     `source/test/petrol-run.test.ts`, `source/test/petrol-sound.test.ts`, `source/test/petrol-drive.test.ts`,
-    `source/test/diesel-engine.test.ts`, `source/test/diesel-run.test.ts`,
+    `source/test/diesel-engine.test.ts`, `source/test/diesel-run.test.ts`, `source/test/carburettor.test.ts`,
     `source/test/chip/petrol-flow.test.ts` and `source/test/browser/petrol-engine.test.ts`.
 - <a id="fridge-cycle"></a>**How a heat pump works.** The row `heat-pump` (`runtime/heat-pump-grid.ts`,
   picture in `runtime/field-heat-pump.ts` and `fields/field-heat-pump.wgsl`) runs a heat pump cut open:

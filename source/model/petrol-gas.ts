@@ -7,6 +7,8 @@ const { PI, min, max, asin, log, exp } = Math,
   cycle = 4 * PI,
   /** Set: the injector opens this long before the intake does, and full mixture takes it so many drops over such an angle. */
   sprays = { from: (335 * PI) / 180, long: (120 * PI) / 180, drops: 520 },
+  /** Drops drawn for a kg of petrol: as many as the injector's for the petrol of one full stroke. */
+  dropsFor = 1.3e7,
   room = petrol.air.pressure / 287 / 300;
 
 /** dm² in the cut and dm³ over the crown's edge up to the rim's height that the roof and the bowl add. */
@@ -46,8 +48,12 @@ export type PetrolFlowAsks = Readonly<{
   /** Densities over the room's: in the cylinder, and behind the throttle. */
   dense: number;
   thin: number;
-  /** Drops of petrol a second. */
+  /** Drops of petrol a second out of the injector or a carburettor's main jet, out of its idle hole and its pump; and its
+   * choke's plate in radians from upright. */
   sprays: number;
+  idles: number;
+  pumps: number;
+  choke: number;
   /** 0 to 1 while what is unburnt in the exhaust burns there. */
   bang: number;
   /** 0 to 1: how black the diesel's fire leaves the gas. */
@@ -71,8 +77,11 @@ export function createPetrolGas(shape: EngineShape) {
   return {
     /** `passed`: s before the eye since the last picture. Nothing while the engine's time stands. */
     next(shown: PetrolShown, passed: number): PetrolFlowAsks | undefined {
-      const { angle, hands, flame, pressure, heat, seconds } = shown,
+      const { angle, hands, flame, pressure, heat, seconds, carburettor: mixes } = shown,
         went = last ? seconds - last.seconds : 0,
+        choke = 1.5 - 1.4 * (mixes?.choke ?? 0),
+        /** Drops a second before the eye. */
+        drops = (flow: number) => (went > 0 ? (flow * dropsFor * went) / passed : 0),
         turned = last ? (((angle - last.angle + 3 * cycle) % cycle) + cycle) % cycle : 0,
         // A cycle's end joins the next one's start; anything farther begins anew.
         anew = !last || went < 0 || turned > 1.2;
@@ -88,7 +97,7 @@ export function createPetrolGas(shape: EngineShape) {
         mean = true;
         return {
           seconds: passed, anew: first, crown, liftIn: 0.05, liftOut: 0.05, plate: 0.12 + 1.4 * hands.throttle, comes: flow, goes: flow,
-          swells: 0, radius: 0, burnt: true, heat, outHeat: shown.exhaustHeat, dense: 1, thin, sprays: 1500 * hands.mixture, bang: 0, jet: calm, soot: 0,
+          swells: 0, radius: 0, burnt: true, heat, outHeat: shown.exhaustHeat, dense: 1, thin, sprays: mixes && !(mixes.main > 0) ? 0 : 1500 * hands.mixture, idles: mixes && !(mixes.main > 0) && mixes.idle > 0 ? 700 : 0, pumps: 0, choke, bang: 0, jet: calm, soot: 0,
         }; // prettier-ignore
       }
       if (mean) {
@@ -155,7 +164,14 @@ export function createPetrolGas(shape: EngineShape) {
         dense: mass / ((PI * half * half * -crown + cap) * 1e-3) / room,
         thin,
         bang: shown.bang,
-        sprays: on ? ((sprays.drops * hands.mixture) / sprays.long) * (turned / passed) : 0,
+        idles: mixes ? drops(mixes.idle) : 0,
+        pumps: mixes ? drops(mixes.pump) : 0,
+        choke,
+        sprays: mixes
+          ? drops(mixes.main)
+          : on
+            ? ((sprays.drops * hands.mixture) / sprays.long) * (turned / passed)
+            : 0,
       };
     },
   };

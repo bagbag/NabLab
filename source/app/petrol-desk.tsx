@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 
+import { carburettor } from '../model/carburettor';
 import { dieselBench } from '../model/diesel-cylinder';
 import { dieselGoals, dieselTasks } from '../model/diesel-tasks';
 import type { GridFieldObject } from '../model/field-document';
@@ -104,6 +105,8 @@ const driveChosen = (diesel: boolean, driving: boolean) => ({
 function Controls({ controller, grid, board: { moment, slow }, set, hold, end }: Desks & Parts) {
   const { params } = grid.grid,
     diesel = params.engine === 1,
+    carb = !diesel && params.carburettor === 1,
+    bowl = moment.carburettor,
     /** The main lever, 0 to 1. */
     accelerator = diesel ? params.fuel! / dieselBench.most : params.throttle!,
     pedalled = diesel ? 'Fuel' : 'Throttle',
@@ -125,7 +128,36 @@ function Controls({ controller, grid, board: { moment, slow }, set, hold, end }:
         ? 0.8 - 0.6 * Math.sqrt(vehicle.clutch.holds / petrolVehicle.clutch)
         : 0,
     spark = params.spark_own ? params.spark! : moment.spark,
-    mixture = params.mixture_own ? params.mixture! : moment.mixture,
+    mixture = params.mixture_own && !carb ? params.mixture! : moment.mixture,
+    /** Why the engine with a carburettor will not run, and what to do. */
+    wants =
+      !carb || !bowl
+        ? ''
+        : bowl.level < 0.1 * carburettor.bowl.full
+          ? bowl.tap
+            ? 'The bowl is filling.'
+            : 'The bowl is dry: open the petrol tap.'
+          : moment.state === 'off' && moment.ended && moment.mixture > 1.7
+            ? 'Flooded: open the choke and the throttle, then start.'
+            : bowl.warmth < 0.2 && bowl.choke < 0.5 && moment.state !== 'running'
+              ? 'Cold: shut the choke to start.'
+              : bowl.warmth > 0.3 && bowl.choke > 0.3 && (moment.state !== 'running' || moment.mixture > 1.5)
+                ? 'Warm: open the choke.'
+                : '',
+    mixed =
+      // No petrol, no number.
+      mixture < 0.05
+        ? 'no petrol'
+        : mixture > 1.005
+          ? `rich ${number(mixture, 2)}`
+          : mixture < 0.995
+            ? `lean ${number(mixture, 2)}`
+            : 'exact',
+    toggle = (key: 'tap' | 'pump', label: string) => (
+      <button type='button' aria-pressed={!!params[key]} onClick={() => set({ [key]: +!params[key] }, key)}>
+        {label}
+      </button>
+    ),
     /** A lever that the controller moves until one takes it. */
     taken = (
       key: 'spark' | 'mixture',
@@ -215,6 +247,7 @@ function Controls({ controller, grid, board: { moment, slow }, set, hold, end }:
                             : `Push the ${pedalled} up: clutch and gears work by themselves.`
                           : '',
     says =
+      wants ||
       way ||
       (moment.ended === 'stalled'
         ? `It stalled. Less load, or more ${pedalled.toLowerCase()}.`
@@ -232,7 +265,12 @@ function Controls({ controller, grid, board: { moment, slow }, set, hold, end }:
                   : `Misfires: too ${mixture < 1 ? 'lean' : 'rich'}, the flame goes out.`
               : moment.retard >= 1
                 ? `It knocked: the spark is held back ${number(moment.retard)}°.`
-                : running && !driving && !held && !params.idle_own && moment.throttle > accelerator + 0.005
+                : running &&
+                    !driving &&
+                    !held &&
+                    !params.idle_own &&
+                    !carb &&
+                    moment.throttle > accelerator + 0.005
                   ? `The idle control holds about ${diesel ? dieselBench.idle : petrolBench.idle} rpm.`
                   : moment.state === 'cranking'
                     ? 'The starter turns it.'
@@ -343,17 +381,20 @@ function Controls({ controller, grid, board: { moment, slow }, set, hold, end }:
               onLeave={end}
             />
             {taken('spark', 'Ignition', spark, 0, 50, `${number(spark)}° early`)}
-            {taken(
-              'mixture',
-              'Mixture',
-              mixture,
-              0.55,
-              1.75,
-              mixture > 1.005
-                ? `rich ${number(mixture, 2)}`
-                : mixture < 0.995
-                  ? `lean ${number(mixture, 2)}`
-                  : 'exact',
+            {carb ? (
+              <Lever
+                label='Mixture'
+                from={0.55}
+                to={1.75}
+                value={mixture}
+                says={mixed}
+                fixed='The carburettor makes the mixture: it cannot be set.'
+                onMove={() => {}}
+                onHold={() => {}}
+                onLeave={() => {}}
+              />
+            ) : (
+              taken('mixture', 'Mixture', mixture, 0.55, 1.75, mixed)
             )}
           </>
         )}{' '}
@@ -456,8 +497,49 @@ function Controls({ controller, grid, board: { moment, slow }, set, hold, end }:
           </button>
         ))}
       </div>
-      {/* A holding brake keeps the speed: the idle control has nothing to do then. */}
-      {!held && pair('Idle control', params.idle_own!, 'idle_own', ['on', 'off'])}
+      {!diesel && (
+        <div class='petrol-pair' role='group' aria-label='Fuel by'>
+          <span>Fuel by</span>
+          {['injector', 'carburettor'].map((option, k) => (
+            <button
+              key={option}
+              type='button'
+              aria-pressed={+carb === k}
+              // A carburettor has no idle control: the brake is let off, so that the screw can hold the idle.
+              onClick={() =>
+                k !== +carb &&
+                set(
+                  { carburettor: k, ...(k ? { load: 0, stand: 2 } : params.stand === 2 && { stand: 0 }) },
+                  'carburettor',
+                )
+              }
+            >
+              {option}
+            </button>
+          ))}
+        </div>
+      )}
+      {carb ? (
+        <>
+          {slider(
+            'choke',
+            'Choke',
+            0,
+            1,
+            0.05,
+            params.choke === 1 ? 'shut' : params.choke ? percent(params.choke) : 'open',
+          )}
+          {slider('screw', 'Idle screw', 0.03, 0.09, 0.0025, `${number(100 * params.screw!, 1)} %`)}
+          <div class='petrol-pair' role='group' aria-label='Carburettor'>
+            <span>Carburettor</span>
+            {toggle('tap', 'petrol tap')}
+            {toggle('pump', 'pump')}
+          </div>
+        </>
+      ) : (
+        // A holding brake keeps the speed: the idle control has nothing to do then.
+        !held && pair('Idle control', params.idle_own!, 'idle_own', ['on', 'off'])
+      )}
       {diesel ? (
         <>
           {slider(
@@ -494,7 +576,7 @@ function Controls({ controller, grid, board: { moment, slow }, set, hold, end }:
       )}
       {slider('muffling', 'Silencer', 0, 1, 0.05, percent(params.muffling!))}
       {slider('tailpipe', 'Tailpipe', 0.3, 1.5, 0.05, `${number(params.tailpipe!, 2)} m`)}
-      {pair('Look at', params.stand!, 'stand', ['chamber', 'engine'])}
+      {pair('Look at', params.stand!, 'stand', ['chamber', 'engine', ...(carb ? ['carburettor'] : [])])}
       <div class='petrol-slider'>
         <span>Slowed</span>
         <input
@@ -909,6 +991,13 @@ function Instruments({ controller, grid, board, set, hold, end }: Desks & Parts)
         bar('Smoke', smoke / (5 * dieselGoals.soot), `${number(smoke)} mg/m³`, smoke > dieselGoals.soot)
       ) : (
         <>
+          {moment.carburettor &&
+            bar(
+              'Bowl',
+              moment.carburettor.level / carburettor.bowl.full,
+              percent(moment.carburettor.level / carburettor.bowl.full),
+              moment.carburettor.level < 0.1 * carburettor.bowl.full,
+            )}
           {bar(
             'Knock',
             reading.knock / 40,

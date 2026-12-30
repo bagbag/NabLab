@@ -172,7 +172,7 @@ export async function createPetrolFlow(shared: WebGpuContext, shape: EngineShape
           asks.seconds, steps, 0, +anew, was.crown, asks.crown, was.liftIn, asks.liftIn, was.liftOut, asks.liftOut,
           Math.sin(asks.plate), Math.cos(asks.plate), asks.comes, asks.goes - asks.comes, asks.swells, asks.radius,
           +asks.burnt, asks.heat, asks.outHeat, asks.dense, asks.thin, asks.sprays, petrolFlow.exposure, asks.bang,
-          asks.jet.reach, asks.jet.speed, asks.jet.widens, asks.jet.drives, asks.soot, 0, 0, 0,
+          asks.jet.reach, asks.jet.speed, asks.jet.widens, asks.jet.drives, asks.soot, asks.idles, asks.pumps, asks.choke,
         ]); // prettier-ignore
       new Uint32Array(words.buffer)[2] = turn++;
       last = asks;

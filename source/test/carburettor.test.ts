@@ -1,0 +1,128 @@
+import { expect, test } from 'vite-plus/test';
+
+import { createCarburettor } from '../model/carburettor';
+import { createPetrolEngine } from '../model/petrol-engine';
+import {
+  createPetrolRun,
+  petrolSettings,
+  type CarburettorSettings,
+  type PetrolRun,
+  type PetrolSettings,
+} from '../model/petrol-run';
+
+/** A warm engine held at a speed, its carburettor's mixture as each cycle draws it in. */
+function held(speed: number, throttle: number, pump = true) {
+  const mixer = createCarburettor(),
+    engine = createPetrolEngine({ speed, throttle }, {}, (seconds, came, behind, holds, gone) =>
+      mixer.step(seconds, came, behind, holds, gone, {
+        throttle: engine.hands.throttle,
+        choke: 0,
+        tap: true,
+        pump,
+        warmth: 1,
+      }),
+    );
+  const cycle = () => {
+    engine.run(undefined, Math.PI / 360);
+    return engine.hands.mixture;
+  };
+  return { engine, cycle, settled: () => Array.from({ length: 24 }, cycle).at(-1)! };
+}
+
+/** The bench's engine with a carburettor, its brake let off. */
+function bench(carburettor: Partial<CarburettorSettings> = {}) {
+  let settings: PetrolSettings = {
+    ...petrolSettings,
+    load: 0,
+    idleOwn: true,
+    carburettor: { choke: 0, tap: true, pump: true, screw: 0.05, ...carburettor },
+  };
+  const run = createPetrolRun(settings);
+  return {
+    run,
+    set(throttle: number, next: Partial<CarburettorSettings> = {}) {
+      settings = { ...settings, throttle, carburettor: { ...settings.carburettor!, ...next } };
+      run.set(settings);
+    },
+  };
+}
+function on(run: PetrolRun, seconds: number) {
+  for (let k = 0; k < 30 * seconds; k++) {
+    run.advance(1 / 30);
+  }
+  return run.moment;
+}
+
+test('warm, the mixture stays near the best for power from the idle screw to the open throttle', () => {
+  for (const speed of [900, 2000, 4500]) {
+    for (const throttle of [0.05, 0.13, 0.3, 1]) {
+      const mixture = held(speed, throttle).settled();
+      expect(mixture, `${speed} rpm, throttle ${throttle}`).toBeGreaterThan(0.9);
+      expect(mixture, `${speed} rpm, throttle ${throttle}`).toBeLessThan(1.45);
+    }
+  }
+});
+
+test('a throttle opened at once runs lean without the accelerator pump', () => {
+  const [with_, without] = [true, false].map((pump) => {
+    const { engine, cycle, settled } = held(1800, 0.15, pump);
+    settled();
+    engine.adopt({ throttle: 1 });
+    return Math.min(...Array.from({ length: 6 }, cycle));
+  });
+  expect(without).toBeLessThan(1);
+  expect(with_!).toBeGreaterThan(without! + 0.1);
+});
+
+test('a cold engine needs the choke, warms by running and then idles by its screw', () => {
+  const open = bench();
+  open.run.order('crank');
+  expect(on(open.run, 8)).toMatchObject({ state: 'off', ended: 'no start' });
+
+  const { run, set } = bench({ choke: 0.8 });
+  run.order('crank');
+  expect(on(run, 6).state).toBe('running');
+  set(0.2, { choke: 0.3 });
+  on(run, 20);
+  set(0.2, { choke: 0 });
+  on(run, 20);
+  set(0);
+  const idle = on(run, 10);
+  expect(idle.carburettor!.warmth).toBe(1);
+  expect(idle.state).toBe('running');
+  expect(idle.rpm).toBeGreaterThan(800);
+  expect(idle.rpm).toBeLessThan(1100);
+  set(0, { screw: 0.07 });
+  expect(on(run, 8).rpm).toBeGreaterThan(idle.rpm + 150);
+  // Shut on a warm engine, the choke floods it.
+  set(0, { screw: 0.05, choke: 1 });
+  expect(on(run, 15)).toMatchObject({ state: 'off', ended: 'stalled' });
+});
+
+test('with the tap shut the bowl runs dry, and with it open again the engine starts', () => {
+  const { run, set } = bench({ choke: 0.7 });
+  run.order('crank');
+  on(run, 6);
+  set(1, { choke: 0.3, tap: false });
+  expect(on(run, 20).state).toBe('running');
+  expect(on(run, 25).state).toBe('off');
+  expect(run.moment.carburettor!.level).toBeLessThan(0.004);
+  // Warm by now, it would flood with the choke shut.
+  set(0, { choke: 0, tap: true });
+  expect(on(run, 10).carburettor!.level).toBeGreaterThan(0.03);
+  run.order('crank');
+  expect(on(run, 6).state).toBe('running');
+});
+
+test('a standing engine pumped full of petrol still starts with the throttle open', () => {
+  const { run, set } = bench();
+  for (let stroke = 0; stroke < 40; stroke++) {
+    set(0);
+    on(run, 0.1);
+    set(1);
+    on(run, 0.1);
+  }
+  expect(run.moment.mixture).toBeLessThan(4);
+  run.order('crank');
+  expect(on(run, 6).state).toBe('running');
+});

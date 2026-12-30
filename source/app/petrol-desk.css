@@ -19,10 +19,29 @@
 }
 
 .main-explorer .petrol-controls {
-  top: calc(var(--edge) + 7.2rem);
+  top: calc(var(--edge) + 7rem);
   left: var(--edge);
   /* Between the scene's name above it and the playback below. */
-  max-height: calc(100% - 2 * var(--edge) - 13.6rem);
+  max-height: calc(100% - 2 * var(--edge) - 13rem);
+  padding-block: 0.4em;
+  /* Shorter levers and closer rows: with a carburettor and a vehicle it has the most to hold. */
+  --lever: 4.4em;
+}
+
+.main-explorer .petrol-controls :is(button, select) {
+  min-height: 1.75em;
+}
+
+.main-explorer .petrol-controls .petrol-pair {
+  margin: 0.15em 0;
+}
+
+.main-explorer .petrol-controls .petrol-slider {
+  margin: 0;
+}
+
+.main-explorer .petrol-controls .desk-lever-way {
+  margin: 0.5em 0;
 }
 
 .main-explorer .petrol-instruments {

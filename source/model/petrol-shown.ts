@@ -6,7 +6,7 @@ import type { PetrolHands } from './petrol-engine';
  */
 export type PetrolShown = Readonly<{
   /** From where one looks. */
-  stand: 'engine' | 'chamber';
+  stand: 'engine' | 'chamber' | 'carburettor';
   /** Of the crank, 0 to 4 pi, 0 at the top where it fires. */
   angle: number;
   /** m between the piston's crown at its top and the head's rim. It follows the desk's compression at once, so that one
@@ -53,6 +53,27 @@ export type PetrolShown = Readonly<{
    * the share of fresh air.
    */
   diesel?: DieselShown;
+  /** Set where a carburettor mixes the petrol; `hands.mixture` is then what the shown cycle drew in. */
+  carburettor?: CarburettorShown;
+}>;
+/** What a picture of the carburettor needs, at the same moment of the shown cycle. Standing, nothing flows. */
+export type CarburettorShown = Readonly<{
+  /** kg/s of air through the throat, and Pa by which its pressure is below the air's there. */
+  air: number;
+  suction: number;
+  /** kg/s of petrol out of the main jet, the idle jet and the pump. */
+  main: number;
+  idle: number;
+  pump: number;
+  /** kg of petrol on the pipe's wall. */
+  film: number;
+  /** As it is now, not of the shown cycle: m of petrol in the bowl (full: `carburettor.bowl.full`), the choke (0 open
+   * to 1 shut), the petrol tap, the idle screw (the throttle's least opening) and how warm the pipe is (0 to 1). */
+  level: number;
+  choke: number;
+  tap: boolean;
+  screw: number;
+  warmth: number;
 }>;
 /** What a picture of the diesel needs beside that, at the same moment of the shown cycle. */
 export type DieselShown = Readonly<{

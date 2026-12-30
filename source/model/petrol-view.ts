@@ -3,10 +3,11 @@ import { solidEye, type SolidEye, type SolidStand } from './solid-camera';
 import { createViewTransform, viewWorldToCss, type ViewTransform } from './view-transform';
 
 const sun = { way: [-0.62, 0.62, 0.7], middle: [0.3, 0.9, -1.4], across: 4.6, up: 3.5 } as const;
-/** The two places to look from, in decimetres; late light from tall windows on the left. `wide`: what a window shows across. */
+/** The places to look from, in decimetres; late light from tall windows on the left. `wide`: what a window shows across. */
 export const petrolStands: Readonly<Record<PetrolShown['stand'], SolidStand & Readonly<{ wide: number }>>> = {
   engine: { middle: [0.15, 0.8, -0.3], away: 17, high: 2.75, lift: 6, turns: 1.25, wide: 8.9, sun },
   chamber: { middle: [0, 1.92, -0.2], away: 10, high: 2.2, lift: 4, turns: 1.0, wide: 5.1, sun },
+  carburettor: { middle: [-1.86, 2.36, -0.1], away: 8, high: 2.9, lift: 2.6, turns: 1.0, wide: 3.35, sun },
 };
 export const petrolCamera = { x: 0.5, y: 0.5, zoom: 1 } as const;
 /** The scene's own camera moves and enlarges the picture of the stand. */

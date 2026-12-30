@@ -64,6 +64,7 @@ export function Lever({
   value,
   says,
   mine = true,
+  fixed,
   step: key = 0.05,
   onMove,
   onHold,
@@ -76,6 +77,8 @@ export function Lever({
   value: number;
   says: string;
   mine?: boolean;
+  /** Set where the lever only shows: why it cannot be moved. */
+  fixed?: string;
   /** How far an arrow key moves it. */
   step?: number;
   onMove: (value: number) => void;
@@ -83,7 +86,7 @@ export function Lever({
   onLeave: () => void;
   children?: ComponentChildren;
 }) {
-  const share = (value - from) / (to - from),
+  const share = Math.max(0, Math.min(1, (value - from) / (to - from))),
     rest = Math.max(0, -from / (to - from)),
     move = (next: number) => onMove(Math.round(100 * Math.max(from, Math.min(to, next))) / 100),
     /** Where the grip was taken hold of, so that it does not jump under the hand. */
@@ -93,12 +96,13 @@ export function Lever({
       return 1 - (event.clientY - top) / height;
     };
   return (
-    <div class='desk-lever' data-mine={mine || undefined}>
+    <div class='desk-lever' data-mine={mine || undefined} data-fixed={fixed ? true : undefined} title={fixed}>
       <strong>{label}</strong>
       <div
         class='desk-lever-way'
         role='slider'
-        tabIndex={0}
+        tabIndex={fixed ? -1 : 0}
+        aria-readonly={fixed ? true : undefined}
         aria-label={label}
         aria-orientation='vertical'
         aria-valuemin={from}
@@ -108,6 +112,9 @@ export function Lever({
         style={{ '--at': share, '--low': Math.min(share, rest), '--high': Math.max(share, rest) }}
         data-middle={rest > 0 || undefined}
         onPointerDown={(event) => {
+          if (fixed) {
+            return;
+          }
           event.currentTarget.setPointerCapture(event.pointerId);
           const off = at(event) - share;
           grip.current = Math.abs(off) < 0.12 ? off : 0;
@@ -122,7 +129,7 @@ export function Lever({
         onLostPointerCapture={onLeave}
         onKeyDown={(event) => {
           const step = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[event.key];
-          if (step) {
+          if (step && !fixed) {
             event.preventDefault();
             event.stopPropagation();
             // A twentieth of a long way, and never a hair's breadth of one.

@@ -2295,6 +2295,20 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       { key: 'mixture', label: 'Mixture (fuel by what the air can burn)', min: 0.55, max: 1.75, initial: 1 },
       { key: 'mixture_own', label: 'Mixture by hand', min: 0, max: 1, initial: 0, integer: true, step: 1 },
       { key: 'idle_own', label: 'Idle by hand', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      // The petrol engine's fuel: an injector gives the mixture as set, a carburettor makes its own.
+      {
+        key: 'carburettor',
+        label: 'Fuel by (injector 0, carburettor 1)',
+        min: 0,
+        max: 1,
+        initial: 0,
+        integer: true,
+        step: 1,
+      },
+      { key: 'choke', label: 'Choke (0 open to 1 shut)', min: 0, max: 1, initial: 0 },
+      { key: 'screw', label: 'Idle screw (least throttle)', min: 0.03, max: 0.09, initial: 0.05 },
+      { key: 'tap', label: 'Petrol tap open', min: 0, max: 1, initial: 1, integer: true, step: 1 },
+      { key: 'pump', label: 'Accelerator pump', min: 0, max: 1, initial: 1, integer: true, step: 1 },
       { key: 'compression', label: 'Compression', min: 7, max: 13, initial: 9.5 },
       { key: 'octane', label: 'Octane', min: 85, max: 102, initial: 91 },
       {
@@ -2333,8 +2347,16 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       { key: 'tailpipe', label: 'Tailpipe (m)', min: 0.3, max: 1.5, initial: 0.7 },
       { key: 'slow', label: 'Picture slowed (times)', min: 1, max: 3000, initial: 75 },
       { key: 'slow_own', label: 'Slowdown by hand', min: 0, max: 1, initial: 0, integer: true, step: 1 },
-      // From where one looks: into the chamber, or at the whole engine.
-      { key: 'stand', label: 'Whole engine', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      // From where one looks.
+      {
+        key: 'stand',
+        label: 'Look at (chamber 0, engine 1, carburettor 2)',
+        min: 0,
+        max: 2,
+        initial: 0,
+        integer: true,
+        step: 1,
+      },
     ],
     roles: [],
     outputs: [{ selection: { output: 'value' }, label: 'Gas temperature in °C', units: 'dimensionless' }],

@@ -23,9 +23,11 @@ struct Asked {
   jet: vec4f,
   /** 0 to 1: how black the diesel's fire leaves the gas. */
   soot: f32,
+  /** Drops a second out of a carburettor's idle hole and its pump's spout (`sprays` then leave its main jet); its choke's plate, radians from upright. */
+  idles: f32, pumps: f32, choke: f32,
 }
-/** `state`: 0 is no more there, 1 gas, 2 burnt gas, 3 petrol as drops, 4 petrol on metal. `petrol`: how much of it is in the air there, 1 where it just burns up. `trail`: the way it is on, newest first. */
-struct Dot { at: vec2f, state: u32, there: f32, heat: f32, goes: f32, petrol: f32, depth: f32, speed: vec2f, spare: vec2f, trail: array<vec2f, TRAIL> }
+/** `state`: 0 is no more there, 1 gas, 2 burnt gas, 3 petrol as drops, 4 petrol on metal. `petrol`: how much of it is in the air there, 1 where it just burns up. `trail`: the way it is on, newest first. `from_`: where a drop came from. */
+struct Dot { at: vec2f, state: u32, there: f32, heat: f32, goes: f32, petrol: f32, depth: f32, speed: vec2f, from_: vec2f, trail: array<vec2f, TRAIL> }
 /** `mixed`: the petrol in the cylinder's air, all in all. */
 struct Now { step: u32, crown: f32, lift_in: f32, lift_out: f32, rises: f32, swells: f32, swells_burnt: f32, mixed: f32, falls: f32, share: f32, sums: array<vec2f, SIZE.y> }
 @group(0) @binding(0) var<uniform> asked: Asked;
@@ -56,12 +58,13 @@ fn valve_at(p: vec2f, way: vec2f, r: f32, lift: f32) -> f32 {
   let wide = select(mix(r, 0.6 * r, saturate((t - 0.024) / 0.026)), r, t < 0.024);
   return max(max(-0.014 - t, t - 0.05), 0.8 * (s - wide));
 }
+fn plate_at(q: vec2f, along_: vec2f) -> f32 { return max(abs(dot(q, along_)) - 0.15, abs(q.x * along_.y - q.y * along_.x) - 0.012); }
 fn throttle_at(p: vec2f) -> f32 {
-  let q = p - vec2f(-1.72, 0.5);
-  return max(abs(dot(q, asked.plate)) - 0.15, abs(q.x * asked.plate.y - q.y * asked.plate.x) - 0.012);
+  return plate_at(p - vec2f(PLATE_AT, 0.5), asked.plate);
 }
 /** To what moves, below 0 in it. */
 fn metal_at(p: vec2f) -> f32 {
+  if (MIXER && p.x < THROAT_AT) { return plate_at(p - vec2f(CHOKE_AT, 0.5), vec2f(sin(asked.choke), cos(asked.choke))); }
   if (p.x < -1.2) { return select(throttle_at(p), 1.0, DIESEL); }
   let valves = min(valve_at(p, INTAKE_WAY, INTAKE_WIDE, now.lift_in), valve_at(p, EXHAUST_WAY, EXHAUST_WIDE, now.lift_out));
   return min(valves, select(1.0, p.y - now.crown + bowl_at(abs(p.x)), abs(p.x) < HALF + 0.02));
@@ -430,7 +433,7 @@ fn crowd_at(p: vec2f) -> u32 {
 fn density_at(p: vec2f) -> f32 {
   if (in_chamber(p)) { return asked.dense; }
   if (p.x > 0.0) { return 0.4; }
-  return mix(1.0, asked.thin, smoothstep(-1.86, -1.58, p.x));
+  return mix(1.0, asked.thin, smoothstep(PLATE_AT - 0.14, PLATE_AT + 0.14, p.x));
 }
 /** Dots at the last step over how many there should be, round about. */
 fn crowded(p: vec2f) -> f32 {
@@ -487,12 +490,22 @@ fn step_on(p: vec2f, seconds: f32, trails: bool) -> vec2f {
   if (d.state == 0u) {
     d = Dot();
     if (drop) {
-      if (hash(n) * f32(DROPS) >= asked.sprays * seconds) { dots[i].state = 0u; return; }
-      // A cone from the injector to the back of the valve.
-      let wide = 0.26 * (hash(n + 1u) + hash(n + 2u) - 1.0);
-      let way = vec2f(SPRAY.z * cos(wide) - SPRAY.w * sin(wide), SPRAY.w * cos(wide) + SPRAY.z * sin(wide));
-      d.speed = way * mix(3.4, 5.4, hash(n + 3u));
-      d.at = SPRAY.xy + d.speed * seconds * hash(n + 4u);
+      let pick = hash(n) * f32(DROPS) / max(seconds, 1e-6);
+      if (pick >= asked.sprays + asked.idles + asked.pumps) { dots[i].state = 0u; return; }
+      // A cone from the injector to the back of the valve; or out of the main jet's mouth, the idle hole or the pump's spout.
+      var source = SPRAY;
+      var fast = mix(3.4, 5.4, hash(n + 3u));
+      if (MIXER) {
+        fast = mix(0.5, 1.6, hash(n + 3u));
+        source = vec4f(THROAT_AT, MOUTH + 0.012, 0.3, 0.954);
+        if (pick >= asked.sprays) { source = vec4f(HOLE_AT, 0.345, 0.0, 1.0); fast *= 0.6; }
+        if (pick >= asked.sprays + asked.idles) { source = vec4f(THROAT_AT - 0.01, 0.62, 0.6, -0.8); fast = 3.0; }
+      }
+      let wide = select(0.26, 0.5, MIXER) * (hash(n + 1u) + hash(n + 2u) - 1.0);
+      let way = vec2f(source.z * cos(wide) - source.w * sin(wide), source.w * cos(wide) + source.z * sin(wide));
+      d.speed = way * fast;
+      d.at = source.xy + d.speed * seconds * hash(n + 4u);
+      d.from_ = source.xy;
       d.state = 3u;
       d.there = 1.0;
       d.heat = 1.0;
@@ -565,7 +578,7 @@ fn step_on(p: vec2f, seconds: f32, trails: bool) -> vec2f {
   if (dots[i].state == 0u) { return; }
   var p = dots[i].at;
   for (var k = 0u; k < TRAIL; k++) {
-    if (i >= GASES) { p = dots[i].at - min(f32(k + 1u) * 0.002, distance(dots[i].at, SPRAY.xy) / max(length(dots[i].speed), 1e-3)) * dots[i].speed * f32(dots[i].state == 3u); }
+    if (i >= GASES) { p = dots[i].at - min(f32(k + 1u) * 0.002, distance(dots[i].at, dots[i].from_) / max(length(dots[i].speed), 1e-3)) * dots[i].speed * f32(dots[i].state == 3u); }
     else {
       let to = step_on(p, -MARK, true);
       p = select(p, to, into(to) < 0.0);

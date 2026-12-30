@@ -17,6 +17,8 @@ struct Engine {
   reach: f32, widens: f32, liquid: f32, rate: f32,
   // Share of the fuel burnt, mg of soot, K of the glow plug's tip, mg of fuel injected.
   done: f32, soot: f32, glow: f32, fuel: f32,
+  // A carburettor's: dm of petrol in its bowl, 1 while its main and its idle jet flow, 0 to 1 how wet the pipe's wall is.
+  level: f32, mains: f32, idles: f32, wet: f32,
 }
 struct Placed { at: vec2f, x: vec2f }
 @group(0) @binding(0) var<uniform> engine: Engine;
@@ -24,7 +26,7 @@ struct Placed { at: vec2f, x: vec2f }
 /** Seen from above, half of the bore: how far the pressure is off its mean, bar, and the burnt share. */
 @group(0) @binding(2) var<storage, read> field: array<vec2f>;
 /** The gas, as fields/petrol-flow.wgsl moves it: in the cut, dm of the head's frame. */
-struct Dot { at: vec2f, state: u32, there: f32, heat: f32, goes: f32, petrol: f32, depth: f32, speed: vec2f, spare: vec2f, trail: array<vec2f, TRAIL> }
+struct Dot { at: vec2f, state: u32, there: f32, heat: f32, goes: f32, petrol: f32, depth: f32, speed: vec2f, from_: vec2f, trail: array<vec2f, TRAIL> }
 @group(0) @binding(3) var<storage, read> dots: array<Dot>;
 
 struct Corner { @location(0) at: vec3f, @location(1) normal: vec4f, @location(2) word: u32 }
@@ -161,9 +163,39 @@ fn look_of(word: u32, own: vec3f, q: vec3f, n: vec3f) -> Look {
       let board = material(BOARDS, at, dpdx(at), dpdy(at));
       return Look(vec3f(0.070, 0.046, 0.030) * board.color * (0.6 + 0.6 * board.height), 0.0, 0.62, n, vec3f(0.0));
     }
+    case OF_PETROL: { return Look(PETROL_COLOR * 0.55, 0.0, 0.06, n, PETROL_COLOR * 0.10); }
     case OF_DIAL: { return Look(vec3f(0.115, 0.062, 0.014), 0.0, 0.05, n, vec3f(0.0)); }
     default: { return Look(vec3f(0.2), 0.0, 0.5, n, vec3f(0.0)); }
   }
+}
+const PETROL_COLOR = vec3f(0.66, 0.29, 0.025);
+/** Metal with petrol before it or on it: in the bowl up to its level, and as a film that runs along the pipe's floor. */
+fn wetted(look: Look, word: u32, own: vec3f, n: vec3f) -> Look {
+  var out = look;
+  let stuff = word & 255u;
+  if (stuff == OF_PETROL) { return out; }
+  let above = own.y - TANK.z - engine.level;
+  if (own.x > TANK.x - 0.001 && own.x < TANK.y + 0.001 && own.y > TANK.z - 0.001 && own.y < TANK.w && own.z < -0.003 && above < 0.0 && engine.level > 0.002) {
+    // The deeper it lies behind, the more petrol the light goes through.
+    let deep = saturate(0.35 + 3.2 * -own.z);
+    out.color = mix(look.color, 0.25 * look.color + 0.5 * PETROL_COLOR, 0.9 * deep);
+    out.metal *= 1.0 - 0.6 * deep;
+    // One sees the petrol's smooth front, not the rough casting behind.
+    out.n = normalize(mix(look.n, n, 0.85));
+    out.rough = mix(look.rough, 0.12, deep);
+    // Light that goes round in it.
+    out.glows += PETROL_COLOR * (0.05 + 0.16 * deep + 0.45 * smoothstep(0.010, 0.0, -above));
+    return out;
+  }
+  if (engine.wet > 0.0 && own.x > PLATE_AT && own.y > 0.1 && own.y < 0.62 && own.z < -0.003 && n.y > -0.2) {
+    // Rivulets, thicker towards the floor.
+    let runs = noise3(vec3f(own.x * 7.0, own.z * 34.0, own.y * 20.0)) * 0.7 + noise3(own * 60.0) * 0.3;
+    let film = smoothstep(0.62, 0.42, runs + 0.42 * (1.0 - engine.wet) - 0.25 * saturate(n.y));
+    out.color = mix(look.color, look.color * PETROL_COLOR * 1.5, 0.75 * film);
+    out.rough = mix(look.rough, 0.07, film);
+    out.glows += PETROL_COLOR * 0.02 * film;
+  }
+  return out;
 }
 /** The roof is open where a valve sits in it. */
 fn in_seat(own: vec3f, way: vec2f, wide: f32) -> bool {
@@ -176,7 +208,14 @@ fn in_seat(own: vec3f, way: vec2f, wide: f32) -> bool {
   var n = normalize(in.n);
   if (dot(n, way) > 0.0) { n = -n; }
   let q = in.world;
-  let look = look_of(in.word, in.own, q, n);
+  var look = look_of(in.word, in.own, q, n);
+  if (MIXER && q.x < -0.6 && q.z > -0.3) { look = wetted(look, in.word, vec3f(q.x, q.y - engine.rim, q.z), n); }
+  if (MIXER && (in.word & 255u) == OF_PETROL && ((in.word >> 8u) & 255u) != BY_POOL) {
+    // The jets' tubes are full as high as the bowl, or as far as their mouths while they are drawn.
+    let main = q.x < TANK.y - 0.1;
+    if (q.y - engine.rim > TANK.z + engine.level && select(engine.idles, engine.mains, main) == 0.0) { discard; }
+    if (engine.level < 0.004) { discard; }
+  }
   if ((in.word & 255u) == OF_ROOF) {
     // The head's frame: its rim is 0.
     let own = vec3f(q.x, q.y - engine.rim, q.z);

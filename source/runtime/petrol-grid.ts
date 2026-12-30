@@ -95,7 +95,7 @@ export function createPetrolAdapter(context: WebGpuContext, node: GridFieldObjec
       shown: playback.shown(
         moment,
         petrolHandsOf(current.grid.params),
-        current.grid.params.stand ? 'engine' : 'chamber',
+        (['chamber', 'engine', 'carburettor'] as const)[current.grid.params.stand!]!,
         waves,
       ),
       board,
@@ -154,9 +154,11 @@ export function createPetrolAdapter(context: WebGpuContext, node: GridFieldObjec
     fits: ({ grid }) => grid.solver === 'petrol',
     update(next) {
       alive();
-      const other = next.grid.params.engine !== current.grid.params.engine;
+      const other =
+        next.grid.params.engine !== current.grid.params.engine ||
+        next.grid.params.carburettor !== current.grid.params.carburettor;
       current = next;
-      // The other engine: a stopped one, and nothing shown of the last.
+      // The other engine, or its other fuel system: a stopped one, and nothing shown of the last.
       if (other) {
         startAnew();
       }
@@ -187,6 +189,10 @@ export function createPetrolAdapter(context: WebGpuContext, node: GridFieldObjec
           settings.throttle,
           settings.sparkOwn && settings.spark,
           settings.mixtureOwn && settings.mixture,
+          settings.carburettor?.choke,
+          settings.carburettor?.screw,
+          settings.carburettor?.tap,
+          settings.carburettor?.pump,
           settings.compression,
           settings.octane,
           settings.hold ? settings.speed : -settings.load,

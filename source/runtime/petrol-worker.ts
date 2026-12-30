@@ -40,6 +40,6 @@ self.onmessage = ({ data }: MessageEvent<PetrolAsk>) => {
   run!.advance(data.seconds);
   const cycle = run!.take();
   self.postMessage({ run: number, moment: run!.moment, cycle } satisfies PetrolAnswer, {
-    transfer: cycle ? [cycle.samples.buffer] : [],
+    transfer: cycle ? [cycle.samples.buffer, ...(cycle.carburettor ? [cycle.carburettor.buffer] : [])] : [],
   });
 };

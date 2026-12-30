@@ -69,8 +69,11 @@ export function createPetrolTask(task: number) {
     better = (next: number) => (score = score === undefined ? next : one.less ? Math.min(score, next) : Math.max(score, next)); // prettier-ignore
   /** What keeps a cycle from counting. */
   function lacks({ rpm, power: gives, share, settings }: Cycle) {
-    if (!settings.sparkOwn || !settings.mixtureOwn) {
-      return 'Take ignition and mixture into your own hand.';
+    // A carburettor's mixture is nobody's to set.
+    if (!settings.sparkOwn || !(settings.mixtureOwn || settings.carburettor)) {
+      return settings.carburettor
+        ? 'Take the ignition into your own hand.'
+        : 'Take ignition and mixture into your own hand.';
     }
     if (!settings.hold || Math.abs(rpm - power.speed) > 60) {
       return `Let the brake hold ${power.speed} rpm.`;

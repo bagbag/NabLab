@@ -61,7 +61,7 @@ export async function createFieldPetrol(shared: WebGpuContext, kind: EngineShape
       scene.finish('glow', 'glow'),
     ]),
     bodies = scene.bodies(layPetrol(shape)),
-    engine = gpu.createBuffer({ size: 96, usage: 0x40 | 0x08 }),
+    engine = gpu.createBuffer({ size: 112, usage: 0x40 | 0x08 }),
     places = gpu.createBuffer({ size: 16 * petrolGroups.length, usage: 0x80 | 0x08 }),
     field = gpu.createBuffer({ size: 8 * 64 * 32, usage: 0x80 | 0x08 }),
     flow = await createPetrolFlow(shared, shape),
@@ -96,6 +96,7 @@ export async function createFieldPetrol(shared: WebGpuContext, kind: EngineShape
       const { angle, hands, flame: fire } = shown,
         rim = shape.top + 10 * shown.gap,
         jets = shown.diesel,
+        mixes = shown.carburettor,
         crown = petrolCrown(shape, angle),
         stand = petrolStands[shown.stand],
         /** How brightly the burnt gas glows, also once the flame has reached all of it. */
@@ -121,6 +122,8 @@ export async function createFieldPetrol(shared: WebGpuContext, kind: EngineShape
           shown.damage, +shown.spark, shown.blur, +fire.burning,
           10 * (jets?.reach ?? 0), jets ? Math.tan(jets.cone / 2) : 0, jets ? (jets.injecting ? 1 : jets.injected && Math.max(0, 1 - jets.evaporated / jets.injected)) : 0, (jets?.rate ?? 0) / 1e5,
           jets?.burnt ?? 0, jets?.soot ?? 0, jets?.glow ?? 293, jets?.injected ?? 0,
+          // The bowl's level over its floor, what flows from its jets, and how wet the pipe's wall is.
+          10 * (mixes?.level ?? 0), +((mixes?.main ?? 0) > 0), +((mixes?.idle ?? 0) > 0), Math.min(1, (mixes?.film ?? 0) / 3e-4),
         ]),
       ); // prettier-ignore
       if (shown.field) {

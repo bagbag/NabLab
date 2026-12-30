@@ -205,3 +205,35 @@ test(
     await shot('diesel-back-to-petrol-1440');
   },
 );
+
+test('fuelled by a carburettor it starts with the choke and reads the mixture it makes', async () => {
+  await page.viewport(1440, 900);
+  document.body.append(host);
+  mounted = mountMainExplorer(host, initialMainRecipe('petrol-engine'));
+  const { controller } = mounted;
+  await controller.ready;
+  await applied(controller);
+  const { value, gauge, button, lever, shot } = desk(controller),
+    press = async (name: string) => {
+      await userEvent.click(button(name));
+      await applied(controller);
+    };
+  await expect.poll(() => host.querySelector('.petrol-instruments')).not.toBeNull();
+  await press('carburettor');
+  await expect.poll(() => host.querySelector('.petrol-says')?.textContent).toContain('shut the choke');
+  await userEvent.fill(host.querySelector<HTMLInputElement>('input[type="range"]')!, '0.8');
+  await applied(controller);
+  await press('Start');
+  await expect.poll(() => gauge('Speed'), { timeout: 30_000 }).toBeGreaterThan(700);
+  await expect.poll(() => lever('Mixture').getAttribute('aria-valuetext')).toMatch(/rich|lean|exact/);
+  expect(value('Bowl')).toContain('%');
+  await shot('carburettor-1440');
+  await fits('carburettor free');
+  await press('drive');
+  await fits('carburettor drive');
+  for (const task of ['4', '5', '6']) {
+    await userEvent.selectOptions(host.querySelector('[aria-label="Task"]')!, task);
+    await applied(controller);
+    await fits(`carburettor drive ${task}`);
+  }
+});

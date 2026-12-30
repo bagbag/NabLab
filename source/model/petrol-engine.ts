@@ -99,6 +99,9 @@ const { PI } = Math,
 /** Pockets of unburnt gas from the hottest to the coolest: each ignites by itself when its own time has come. */
 export const pockets = Array.from({ length: 12 }, (_, k) => 1 - (2 * (k + 0.5)) / 12);
 
+/** Of the open throttle's m², the share that is open at this throttle. */
+export const throttleShare = (throttle: number) => petrol.pipe.shut + (1 - petrol.pipe.shut) * throttle ** 2;
+
 /** J a cycle that bearings, rings and valves take at this many turns a minute: Barnes-Moss 1975, in bar. */
 export function frictionWork(speed: number) {
   const thousands = speed / 1000;
@@ -148,7 +151,20 @@ function flameIn(reach: readonly number[], radius: number) {
 }
 
 export type PetrolEngine = ReturnType<typeof createPetrolEngine>;
-export function createPetrolEngine(asked: Partial<PetrolHands> = {}, ideal: PetrolIdeal = {}) {
+/** What mixes petrol into the pipe's air: kg/s that came in, Pa and kg in the pipe, kg/s that went on into the cylinder. */
+export type PetrolMixes = (
+  seconds: number,
+  came: number,
+  behind: number,
+  holds: number,
+  gone: number,
+) => number;
+export function createPetrolEngine(
+  asked: Partial<PetrolHands> = {},
+  ideal: PetrolIdeal = {},
+  /** Without it the mixture is as asked, as an injector gives it. */
+  mixes?: PetrolMixes,
+) {
   const hands: PetrolHands = { ...petrolStart, ...asked },
     /** In the cylinder: kg in all, share of it that was burnt before this cycle, J of heat. */
     gas = { mass: 0, stale: 0, energy: 0, pressure: 0, volume: 0 },
@@ -180,6 +196,8 @@ export function createPetrolEngine(asked: Partial<PetrolHands> = {}, ideal: Petr
     sums = { work: 0, pumping: 0, lost: 0, released: 0, paid: 0, trapped: 0 },
     /** Since the intake opened: kg/m³ of what came in, J of its fuel. */
     inlet = { density: 1.1, fuel: 0 },
+    /** Since then, kg of the pipe's gas that came in, and of its petrol by what that can burn. */
+    drew = { mass: 0, mixture: 0 },
     /** kg/s in and out through both valves now. */
     flows = { intake: 0, exhaust: 0 };
   /** No spark while set: the engine is off, or the rev limiter holds it back. */
@@ -203,9 +221,9 @@ export function createPetrolEngine(asked: Partial<PetrolHands> = {}, ideal: Petr
       gas.energy = gas.mass * cvOf(stale) * heat;
     },
     /** J a kg of fresh mixture gives; beyond what the air burns, fuel gives none and takes some for itself. */
-    gives = () => {
-      const share = hands.mixture / (hands.mixture + fuel.air),
-        burns = Math.min(1, 1 / hands.mixture) * (hands.mixture > 1 ? 1 - 0.12 * (hands.mixture - 1) : 1);
+    gives = (mixture = hands.mixture) => {
+      const share = mixture / (mixture + fuel.air),
+        burns = Math.min(1, 1 / mixture) * (mixture > 1 ? Math.max(0, 1 - 0.12 * (mixture - 1)) : 1);
       return share * fuel.heat * burns;
     },
     heatNow = () => gas.energy / (gas.mass * cvOf(gas.stale));
@@ -278,6 +296,8 @@ export function createPetrolEngine(asked: Partial<PetrolHands> = {}, ideal: Petr
       }
       flows.intake = mass / seconds;
       if (inward) {
+        drew.mass += mass;
+        drew.mixture += mass * hands.mixture;
         inlet.fuel += (((1 - stale) * mass * hands.mixture) / (hands.mixture + fuel.air)) * fuel.heat;
       }
       // The pipe behind it, filled through the throttle.
@@ -286,7 +306,7 @@ export function createPetrolEngine(asked: Partial<PetrolHands> = {}, ideal: Petr
         : Math.min(1, manifold.stale - (mass * (gas.stale - manifold.stale)) / pipeHolds());
       manifold.pressure -= (mass * 1.35 * gasOf(manifold.stale) * air.heat) / pipe.volume;
     });
-    const throat = pipe.throat * (pipe.shut + (1 - pipe.shut) * hands.throttle ** 2),
+    const throat = pipe.throat * throttleShare(hands.throttle),
       density = air.pressure / (fresh.gas * air.heat),
       gap = Math.max(0, air.pressure - manifold.pressure),
       came = Math.min(
@@ -295,6 +315,11 @@ export function createPetrolEngine(asked: Partial<PetrolHands> = {}, ideal: Petr
       );
     manifold.stale *= 1 - came / pipeHolds();
     manifold.pressure += (came * 1.35 * fresh.gas * air.heat) / pipe.volume;
+    if (mixes) {
+      const now = mixes(seconds, came / seconds, manifold.pressure, pipeHolds(), flows.intake);
+      // What burns is the mean of all that came in.
+      hands.mixture = flows.intake > 0 || !drew.mass ? now : drew.mixture / drew.mass;
+    }
   }
   const pipeHolds = () => (manifold.pressure * pipe.volume) / (fresh.gas * air.heat);
 
@@ -486,6 +511,7 @@ export function createPetrolEngine(asked: Partial<PetrolHands> = {}, ideal: Petr
     }
     if (was < petrol.intake.opens && angle >= petrol.intake.opens) {
       inlet.fuel = 0;
+      drew.mass = drew.mixture = 0;
     }
     if (was < petrol.intake.shuts - cycle && angle >= petrol.intake.shuts - cycle) {
       start.pressure = gas.pressure;

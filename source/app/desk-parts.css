@@ -24,6 +24,11 @@
   cursor: grabbing;
 }
 
+.main-explorer .desk-lever[data-fixed] .desk-lever-way {
+  cursor: default;
+  opacity: 0.6;
+}
+
 .main-explorer .desk-lever-way::before,
 .main-explorer .desk-lever-way i {
   position: absolute;

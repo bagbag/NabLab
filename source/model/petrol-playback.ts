@@ -7,13 +7,15 @@
 import { dieselChannels, type DieselChannel, type DieselCycle } from './diesel-cylinder';
 import { engineGap } from './petrol-parts';
 import {
+  carburettorChannels,
   petrolChannels,
   petrolSamples,
+  type CarburettorChannel,
   type PetrolChannel,
   type PetrolCycle,
   type PetrolMoment,
 } from './petrol-run';
-import type { DieselShown, PetrolShown } from './petrol-shown';
+import type { CarburettorShown, DieselShown, PetrolShown } from './petrol-shown';
 import { petrolFieldWords, type PetrolWaves } from './petrol-waves';
 
 const { PI } = Math,
@@ -57,6 +59,31 @@ export const petrolSample = ({ samples }: PetrolCycle, channel: PetrolChannel, a
  * opens: halfway down it would be a spray falling back into the nozzle. */
 export const dieselSample = ({ samples }: DieselCycle, channel: DieselChannel, angle: number) =>
   between(samples, dieselChannels.length, dieselChannels.indexOf(channel), angle, channel !== 'rate');
+
+/** The same of what is kept of a carburettor. */
+export const carburettorSample = (
+  samples: NonNullable<PetrolCycle['carburettor']>,
+  channel: CarburettorChannel,
+  angle: number,
+) => between(samples, carburettorChannels.length, carburettorChannels.indexOf(channel), angle);
+
+/** The carburettor's part of a picture at this angle of the shown cycle; standing, what is on the wall stays there. */
+function carburettorShown(
+  now: NonNullable<PetrolMoment['carburettor']>,
+  from: PetrolCycle['carburettor'],
+  angle: number,
+): CarburettorShown {
+  const at = (channel: CarburettorChannel) => (from ? carburettorSample(from, channel, angle) : 0);
+  return {
+    ...now,
+    film: from ? at('film') : now.film,
+    air: at('air'),
+    suction: at('suction'),
+    main: at('main'),
+    idle: at('idle'),
+    pump: at('pump'),
+  };
+}
 
 /** The diesel's part of a picture at this angle of its shown cycle; standing, nothing of a spray. */
 function dieselShown(
@@ -170,9 +197,15 @@ export function createPetrolPlayback() {
         return {
           ...common,
           ...(moment.diesel && { diesel: dieselShown(moment.diesel, undefined, moment.angle) }),
+          ...(moment.carburettor && {
+            carburettor: carburettorShown(moment.carburettor, undefined, moment.angle),
+          }),
           angle: moment.angle,
           gap: head,
-          hands,
+          // What one has set of the mixture and the throttle says nothing of a carburettor.
+          hands: moment.carburettor
+            ? { ...hands, mixture: moment.mixture, throttle: moment.throttle }
+            : hands,
           blur: 0,
           through: 0,
           flame: { radius: 0, burning: false, burnt: 0, fine: 0 },
@@ -208,6 +241,9 @@ export function createPetrolPlayback() {
       return {
         ...common,
         ...(moment.diesel && from.diesel && { diesel: dieselShown(moment.diesel, from.diesel, angle) }),
+        ...(moment.carburettor && {
+          carburettor: carburettorShown(moment.carburettor, from.carburettor, angle),
+        }),
         angle,
         gap: head,
         hands: from.hands,
