@@ -9,7 +9,7 @@
  */
 export type Point = readonly [number, number];
 export type Place = readonly [number, number, number];
-type Frame = Readonly<{ at: Place; x: Place; y: Place; z: Place }>;
+type Frame = Readonly<{ at: Place; x: Place; y: Place; z: Place; scale: number }>;
 export type Solids = ReturnType<typeof createSolids>;
 
 /** Bytes a corner: three floats, the normal in 4 signed bytes, the word. */
@@ -191,7 +191,7 @@ export function createSolids(sawn: Readonly<Record<number, number>>) {
   let room = 1 << 16,
     data = new DataView(new ArrayBuffer(room * cornerBytes)),
     corners = 0,
-    frame: Frame = { at: [0, 0, 0], x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] },
+    frame: Frame = { at: [0, 0, 0], x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1], scale: 1 },
     group = 0,
     cut = Number.NaN,
     seed = 1,
@@ -202,7 +202,8 @@ export function createSolids(sawn: Readonly<Record<number, number>>) {
       seed = (seed * 16807) % 2147483647;
       return seed / 2147483647;
     },
-    way = ([x, y, z]: Place): Place => add(add(add([0, 0, 0], frame.x, x), frame.y, y), frame.z, z),
+    way = ([x, y, z]: Place): Place =>
+      add(add(add([0, 0, 0], frame.x, frame.scale * x), frame.y, frame.scale * y), frame.z, frame.scale * z),
     corner = (at: Place, n: Place, material: number, chance: number) => {
       if (corners === room) {
         const old = data;
@@ -238,15 +239,16 @@ export function createSolids(sawn: Readonly<Record<number, number>>) {
     },
     solids = {
       random,
-      /** What `work` makes is moved by this group, sits in this frame, and was sawn at this z. */
+      /** What `work` makes is moved by this group, sits in this frame, is drawn this much larger, and was sawn at this z. */
       within(
-        how: Readonly<{ group?: number; at?: Place; x?: Place; y?: Place; cut?: number }>,
+        how: Readonly<{ group?: number; at?: Place; x?: Place; y?: Place; cut?: number; scale?: number }>,
         work: () => void,
       ) {
         const before = [frame, group, cut] as const,
           x = how.x ? unit(way(how.x)) : frame.x,
           y = how.y ? unit(way(how.y)) : frame.y;
-        frame = { at: how.at ? add(frame.at, way(how.at)) : frame.at, x, y, z: cross(x, y) };
+        const at = how.at ? add(frame.at, way(how.at)) : frame.at;
+        frame = { at, x, y, z: cross(x, y), scale: frame.scale * (how.scale ?? 1) };
         group = how.group ?? group;
         cut = how.cut ?? cut;
         work();
