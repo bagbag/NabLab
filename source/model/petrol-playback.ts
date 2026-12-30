@@ -36,6 +36,7 @@ export const petrolWavesKey = ({ hands }: PetrolCycle) =>
     Math.round(hands.octane),
   ].join(' ');
 
+const ofFlame: ReadonlySet<PetrolChannel> = new Set(['radius', 'burning', 'burnt', 'fine']);
 /** A value of a kept cycle at an angle of the circle of 4 pi. */
 export function petrolSample({ samples }: PetrolCycle, channel: PetrolChannel, angle: number): number {
   const wide = petrolChannels.length,
@@ -45,7 +46,8 @@ export function petrolSample({ samples }: PetrolCycle, channel: PetrolChannel, a
     one = petrolChannels.indexOf(channel),
     a = samples[(low % petrolSamples) * wide + one]!,
     b = samples[((low + 1) % petrolSamples) * wide + one]!;
-  return a + share * (b - a);
+  // The flame's numbers end from one sample to the next, as the exhaust opens; halfway down they would be a small new flame.
+  return b === 0 && ofFlame.has(channel) ? a : a + share * (b - a);
 }
 
 export function createPetrolPlayback() {

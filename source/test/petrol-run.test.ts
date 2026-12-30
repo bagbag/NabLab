@@ -148,3 +148,19 @@ test('at real speed a second of pictures shows every part of the stroke, even in
   }
   expect(seen.size).toBe(12);
 });
+
+test('a shown cycle lights once: its flame grows until it has burnt all, and then is gone at once', () => {
+  const run = started({ hold: true, speed: 3000, throttle: 1 }),
+    cycle = run.take()!,
+    playback = createPetrolPlayback(),
+    burnt: number[] = [];
+  playback.take(cycle);
+  playback.advance(0, true, 100);
+  for (let k = 0; k < 2800; k++) {
+    burnt.push(playback.shown(run.moment, cycle.hands, 'chamber', undefined).flame.burnt);
+    playback.advance((100 * 120) / 3000 / 2880, true, 100);
+  }
+  const falls = burnt.filter((now, k) => k && now < burnt[k - 1]! - 1e-9);
+  expect(falls).toEqual([0]);
+  expect(Math.max(...burnt)).toBeGreaterThan(0.99);
+});
