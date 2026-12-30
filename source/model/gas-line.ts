@@ -1,3 +1,4 @@
+import type { EngineEar } from './engine-ear';
 /**
  * The way of an engine's gas from the air through intake, valves and exhaust back to the air: three pipes
  * (`model/gas-pipe.ts`) with the throttle, the cylinder and an open mouth between them. Everything that needs the gas in
@@ -6,7 +7,7 @@
 import type { Machine } from './engine-machine';
 import { createGasPipe, gasThrough, type GasPipe, type GasSide } from './gas-pipe';
 
-const { PI, max, min, round: near } = Math,
+const { PI, abs, max, min, round: near } = Math,
   round = (wide: number) => (PI * wide ** 2) / 4;
 
 export const gasLine = {
@@ -27,6 +28,12 @@ export const gasLine = {
    * 600 dB a second, as in recordings of real single-cylinder engines, 300 to 1100). */
   soaks: 250,
 } as const;
+
+/** Of the hiss of the exhaust valve, what the full silencer keeps in (set). */
+const muffles = 0.75;
+/** N, the push of kg/s through so many m² into gas of such a density: as fast as it has to be, up to the speed of sound. */
+const jet = (flow: number, area: number, density: number) =>
+  area > 0 ? abs(flow) * min(600, abs(flow) / density / area) : 0;
 
 /** What can be changed about the exhaust. */
 export type GasLineShape = Readonly<{ tail: number; muffling: number }>;
@@ -84,8 +91,8 @@ export function createGasLine(pipes: Machine['pipes'], first: GasLineShape = gas
     were: GasGates | undefined;
   /** kg/s in at the mouth, through throttle and valves, and out of the tailpipe: the mean of the last `step`. */
   const flows = { mouth: 0, throttle: 0, intake: 0, exhaust: 0, tail: 0 },
-    /** Told of each short step: its seconds, and m³/s in at the mouth and out of the tailpipe. */
-    ear: { hears?: (seconds: number, mouth: number, tail: number) => void } = {};
+    /** Told of each short step: its seconds and what one hears of it (`model/engine-ear.ts`). */
+    ear: { hears?: EngineEar['hears'] } = {};
 
   /** What a valve lets through into the pipe in so many s, kg/s; the cylinder gets or gives just that. */
   function through(
@@ -170,7 +177,14 @@ export function createGasLine(pipes: Machine['pipes'], first: GasLineShape = gas
         flows.intake -= part * (drawn?.flow ?? 0);
         flows.exhaust += part * (gone?.flow ?? 0);
         flows.tail += part * after.flows.last;
-        ear.hears?.(by, before.flows.first / before.density[0]!, after.flows.last / after.density.at(-1)!);
+        ear.hears?.(
+          by,
+          after.flows.last / after.density.at(-1)!,
+          before.flows.first / before.density[0]!,
+          jet(came, open('throttle'), behind.density[0]!) +
+            jet(drawn?.flow ?? 0, open('intake'), behind.density.at(-1)!),
+          (1 - muffles * shape.muffling) * jet(gone?.flow ?? 0, open('exhaust'), after.density[0]!),
+        );
         left -= by;
       }
       were = gates;

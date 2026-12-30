@@ -2423,10 +2423,13 @@ value. There is no registry, plugin or general framework.
     times a second (`model/engine-ear.ts`), and the sound's thread plays it some 0.1 s later, so every stroke
     is heard once, as it was, also while the throttle moves; only where the page is late is the last cycle
     heard twice. The cylinder's pressure thumps the block and a knock rings at 6.4 kHz. Unburnt fuel that
-    lights in the header sends its bang through the same pipe. It sounds in a workshop's echoes. Set:
-    loudness, how much of its range is taken up, the starter's whine, and (`rough`) the gas's roar and rush
-    and the rattle of valves, piston and chain. The diesel sounds through the same pipes; its harder knock is
-    the steeper rise of its own pressure at the block, with no sound of its own.
+    lights in the header sends its bang through the same pipe. Gas hisses in the valves' and the throttle's
+    gaps as hard as its jets push there. The block's tones, the tailpipe's width, when the valves strike and
+    how hard follow the machine: the large one sounds lower and each of its strikes is heard on its own. It
+    sounds in a workshop's echoes. Set: loudness, how much of its range is taken up, the starter's whine, and
+    (`rough`) how loud roar, hiss and the rattle of valves, piston and camshaft drive are, how much one fire's
+    blow differs from the next, and the small block's tones. The diesel sounds through the same pipes; its
+    harder knock is the steeper rise of its own pressure at the block, with no sound of its own.
   - Picture (`runtime/field-petrol.ts`, parts in `model/petrol-parts.ts`, light and materials in
     `fields/petrol-look.wgsl`): the engine cut open in the light of its workshop, near at the chamber or
     whole. The flame's ball, its fineness, the glow, the knock's waves and the crown's damage are the run's.

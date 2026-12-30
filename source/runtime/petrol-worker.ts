@@ -35,9 +35,7 @@ self.onmessage = ({ data }: MessageEvent<PetrolAsk>) => {
     transfer: [
       ...(cycle ? [cycle.samples.buffer] : []),
       ...(cycle?.carburettor ? [cycle.carburettor.buffer] : []),
-      ...(heard
-        ? [heard.tail, heard.mouth, heard.pressure, heard.rings, heard.angle].map((of) => of.buffer)
-        : []),
+      ...(heard ? Object.values(heard).flatMap((of) => (typeof of === 'number' ? [] : [of.buffer])) : []),
     ],
   });
 };

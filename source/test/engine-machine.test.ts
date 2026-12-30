@@ -75,3 +75,28 @@ test('the starter also brings the heaviest flywheels to life', () => {
     expect(rpm, name).toBeLessThan(1.5 * speeds.idle);
   }
 });
+
+test('from full throttle the idle control catches either engine without a stall', () => {
+  for (const name of ['small', 'big'] as const) {
+    const { begins, flywheel, speeds } = machines[name],
+      settings = {
+        ...petrolSettings,
+        machine: name,
+        flywheel: flywheel.petrol,
+        compression: begins.compression,
+        load: begins.load,
+      },
+      run = createPetrolRun(settings);
+    run.order('crank');
+    on(run, 6);
+    run.set({ ...settings, throttle: 1 });
+    on(run, 8);
+    run.set(settings);
+    let lowest = Infinity;
+    for (let k = 0; k < 20; k++) {
+      lowest = Math.min(lowest, on(run, 1).rpm);
+    }
+    expect(run.moment.state, name).toBe('running');
+    expect(lowest, name).toBeGreaterThan(0.7 * speeds.idle);
+  }
+});

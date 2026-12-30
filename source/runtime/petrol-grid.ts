@@ -79,7 +79,12 @@ export function createPetrolAdapter(context: WebGpuContext, node: GridFieldObjec
         { machine: machineOf(current.grid.params), flywheel: current.grid.params.flywheel! },
       ),
       board,
-      noise: { rpm: moment.rpm, cranking: moment.state === 'cranking', heard: link.heard },
+      noise: {
+        machine: machineOf(current.grid.params),
+        rpm: moment.rpm,
+        cranking: moment.state === 'cranking',
+        heard: link.heard,
+      },
     };
   };
   /** A stopped, unharmed engine as the desk now has it, and nothing kept of the one before. */

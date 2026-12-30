@@ -608,8 +608,12 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
         // As if it idled at 900, whatever its own idle is.
         const short = 900 * (1 - speed / speeds.idle),
           most = petrolBench.idles;
-        idles = clamp(idles + 1.5e-4 * short * long, 0, most);
-        opening = clamp(idles + 2e-4 * short, 0, most);
+        // It learns only near idle and while it is what feeds the engine: else it would come down to nothing meanwhile.
+        if (Math.abs(short) < 300 && opening > settings.throttle) {
+          idles = clamp(idles + 1.5e-4 * short * long, 0, most);
+        }
+        // Running down, it stays open far enough for the flame not to go out.
+        opening = clamp(idles + 2e-4 * short, 0.7 * idles, most);
       }
       lit = fired && whole;
       cut = false;
@@ -617,7 +621,7 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
     },
     // A mixture that the carburettor has not yet brought to burn must not count as started when the starter swings it up.
     caught: () => lit,
-    runs: () => (idles = Math.max(idles, 0.04)),
+    runs: () => (idles = Math.max(idles, 0.8 * petrolBench.starts)),
     stops() {
       opening = 0;
       lit = false;

@@ -13,6 +13,10 @@ export type EngineHeard = Readonly<{
   /** m³/s out of the tailpipe and in at the intake's mouth. */
   tail: Float32Array<ArrayBuffer>;
   mouth: Float32Array<ArrayBuffer>;
+  /** N, the push of the jets through throttle and intake valve and through the exhaust valve, what of their hiss gets
+   * out: they tear at the gas behind them. */
+  drawing: Float32Array<ArrayBuffer>;
+  leaving: Float32Array<ArrayBuffer>;
   /** Pa in the cylinder, and how far it swings there by knocking. */
   pressure: Float32Array<ArrayBuffer>;
   rings: Float32Array<ArrayBuffer>;
@@ -25,80 +29,88 @@ const cycle = 4 * Math.PI,
   /** 1/s: what swings faster than 6 kHz is of the pipes' slices and not of the gas. */
   passes = 2 * Math.PI * 6000;
 
+/** What goes on at all times, in this order, and what is read once a step of the crank. */
+const streams = ['tail', 'mouth', 'drawing', 'leaving'] as const,
+  moments = ['pressure', 'rings', 'angle'] as const;
+
 export function createEngineEar() {
   const none = () =>
-    ({ tail: [], mouth: [], pressure: [], rings: [], angle: [] }) as Record<
-      Exclude<keyof EngineHeard, 'from'>,
-      number[]
-    >;
+      Object.fromEntries([...streams, ...moments].map((name) => [name, [] as number[]])) as Record<
+        Exclude<keyof EngineHeard, 'from'>,
+        number[]
+      >,
+    /** Of each stream: once and twice through its low-pass, and what has gone into the sample under way. */
+    once = new Float64Array(streams.length),
+    twice = new Float64Array(streams.length),
+    sums = new Float64Array(streams.length);
   let kept = none(),
     before = 0,
-    /** Seconds until the sample under way is full, and what has gone into it. */
+    /** Seconds until the sample under way is full. */
     left = every,
-    out = 0,
-    drawn = 0,
-    drew = 0,
-    draws = 0,
-    blew = 0,
-    blows = 0,
     /** Seconds of the crank's step under way, and those at which its samples were full. */
     passed = 0,
     ends: number[] = [],
-    wasPressure = 0;
+    /** Pa at the last two steps of the crank. */
+    last = 0,
+    older = 0;
   return {
-    /** The flows at both ends for so many seconds. */
-    hears(seconds: number, mouth: number, tail: number) {
+    /** The streams for so many seconds. */
+    hears(seconds: number, ...now: readonly [tail: number, mouth: number, drawing: number, leaving: number]) {
       // Twice through a low-pass, and straight from one short step to the next: held still over each, they would come as
       // stairs, and the stairs fold back as a false tone.
-      const share = 1 - Math.exp(-seconds * passes),
-        [wasDraws, wasBlows, all] = [draws, blows, seconds];
-      drew += share * (mouth - drew);
-      draws += share * (drew - draws);
-      blew += share * (tail - blew);
-      blows += share * (blew - blows);
-      while (seconds > 0) {
-        const part = Math.min(seconds, left),
-          /** Of the short step, where the middle of this part lies. */
-          at = 1 - (seconds - 0.5 * part) / all;
-        out += part * (wasBlows + at * (blows - wasBlows));
-        drawn += part * (wasDraws + at * (draws - wasDraws));
-        seconds -= part;
-        left -= part;
-        passed += part;
-        if (left <= 1e-12) {
-          kept.tail.push(out * earRate);
-          kept.mouth.push(drawn * earRate);
-          ends.push(passed);
-          left = every;
-          out = drawn = 0;
+      const share = 1 - Math.exp(-seconds * passes);
+      for (let k = 0; k < now.length; k++) {
+        const was = twice[k]!;
+        once[k]! += share * (now[k]! - once[k]!);
+        twice[k]! += share * (once[k]! - was);
+        // From here on it changes by so much a second.
+        const slope = (twice[k]! - was) / seconds;
+        for (let gone = 0, until = left; gone < seconds; until += every) {
+          const part = Math.min(seconds, until) - gone;
+          sums[k]! += part * (was + slope * (gone + 0.5 * part));
+          gone += part;
+          if (gone >= until - 1e-12) {
+            kept[streams[k]!].push(sums[k]! * earRate);
+            sums[k] = 0;
+          }
         }
       }
+      for (; left <= seconds + 1e-12; left += every) {
+        ends.push(passed + left);
+      }
+      left -= seconds;
+      passed += seconds;
     },
     /** The crank's step that just ended, for the samples that were filled during it. */
     turned(by: number, angle: number, pressure: number, rings: number) {
       for (const end of ends) {
         const share = end / passed;
         kept.angle.push((angle - by * (1 - share) + 2 * cycle) % cycle);
-        kept.pressure.push(wasPressure + share * (pressure - wasPressure));
+        // Round over three steps, half a step late: straight from one to the next, its rise would come as stairs, a false
+        // tone that follows the speed.
+        kept.pressure.push(
+          0.5 * ((1 - share) ** 2 * older + (1 + 2 * share * (1 - share)) * last + share ** 2 * pressure),
+        );
         kept.rings.push(rings);
       }
       ends = [];
       passed = 0;
-      wasPressure = pressure;
+      older = last;
+      last = pressure;
     },
     /** All since it was last asked. */
     take(): EngineHeard | undefined {
-      const { tail, mouth, pressure, rings, angle } = kept;
+      const taken = kept,
+        from = before,
+        count = taken.angle.length;
       kept = none();
-      before += tail.length;
-      return tail.length
+      before += count;
+      return count
         ? {
-            from: before - tail.length,
-            tail: Float32Array.from(tail),
-            mouth: Float32Array.from(mouth),
-            pressure: Float32Array.from(pressure),
-            rings: Float32Array.from(rings),
-            angle: Float32Array.from(angle),
+            from,
+            ...(Object.fromEntries(
+              Object.entries(taken).map(([name, values]) => [name, Float32Array.from(values)]),
+            ) as Omit<EngineHeard, 'from'>),
           }
         : undefined;
     },
@@ -108,3 +120,4 @@ export function createEngineEar() {
     },
   };
 }
+export type EngineEar = ReturnType<typeof createEngineEar>;

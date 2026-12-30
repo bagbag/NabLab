@@ -14,6 +14,8 @@ function stretch(from: number, count: number) {
     angle,
     tail: angle.map((at) => (at > 2.3 && at < 6.5 ? 0.1 * Math.sin((Math.PI * (at - 2.3)) / 4.2) ** 4 : 0)),
     mouth: new Float32Array(count),
+    drawing: new Float32Array(count),
+    leaving: new Float32Array(count),
     pressure: new Float32Array(count).fill(1e5),
     rings: new Float32Array(count),
   };
@@ -28,7 +30,12 @@ function heard({ rpm = 3000, late = () => 0 }: { rpm?: number; late?: (picture: 
   for (let at = 0, k = 0, next = 0; at < rate; at += 128) {
     if (at >= next) {
       const count = Math.max(0, Math.round((at / rate) * earRate) + 800 - come);
-      voice.set({ rpm, cranking: false, heard: rpm && count ? [stretch(come, count)] : [] });
+      voice.set({
+        machine: 'small',
+        rpm,
+        cranking: false,
+        heard: rpm && count ? [stretch(come, count)] : [],
+      });
       come += count;
       k++;
       next = (k * rate) / 30 + late(k) * rate;
