@@ -177,3 +177,29 @@ test('too lean or too rich the flame goes out in some cycles, then in all; what 
     expect(held(mixture).misfires).toBeGreaterThan(0.95);
   }
 });
+
+test('the throttle’s plate follows the hand evenly, also at idle, in the engine and in the picture', () => {
+  const settings: PetrolSettings = { ...petrolSettings, load: 0 },
+    run = createPetrolRun(settings),
+    playback = createPetrolPlayback();
+  run.order('crank');
+  for (let k = 0; k < 240; k++) {
+    run.advance(1 / 30);
+  }
+  playback.take(run.take()!);
+  const seen: number[] = [];
+  for (let k = 0; k < 60; k++) {
+    // Half a second from shut to half open, drawn 120 times a second; the engine answers 30 times.
+    if (!(k % 4)) {
+      run.set({ ...settings, throttle: 0.2 + 0.3 * (k / 60) });
+      run.advance(1 / 30);
+    }
+    playback.advance(1 / 120, run.moment.rpm, 40);
+    seen.push(playback.shown(run.moment, playback.cycle!.hands, 'chamber', undefined).hands.throttle);
+  }
+  const steps = seen.slice(1).map((now, k) => now - seen[k]!);
+  expect(Math.min(...steps)).toBeGreaterThanOrEqual(0);
+  // No picture jumps far more than the mean one.
+  expect(Math.max(...steps.slice(20))).toBeLessThan(3 * (0.3 / 60));
+  expect(seen.at(-1)).toBeGreaterThan(0.4);
+});

@@ -124,6 +124,9 @@ export function createPetrolPlayback() {
     pace = 0,
     /** m between crown and rim as the head stands, and true seconds that it has not moved for. */
     head: number | undefined,
+    /** Throttle and choke as they stand in the picture: the engine tells them less often than it draws. */
+    plate: number | undefined,
+    flap = 0,
     due = 0,
     /** Mean kg/s of the shown cycle's intake. */
     through = 0;
@@ -182,21 +185,27 @@ export function createPetrolPlayback() {
         ? engineGap('diesel', moment.diesel.compression)
         : engineGap('petrol', hands.compression);
       head = head === undefined ? gap : head + (gap - head) * (1 - Math.exp(-due / 0.2));
+      const ease = 1 - Math.exp(-due / 0.05),
+        throttle = moment.diesel ? 1 : moment.throttle,
+        choke = moment.carburettor?.choke ?? 0;
+      plate = plate === undefined ? throttle : plate + (throttle - plate) * ease;
+      flap += (choke - flap) * ease;
       due = 0;
-      const from = moment.rpm > 0 ? shown : undefined,
+      const mixes = moment.carburettor && { ...moment.carburettor, choke: flap },
+        from = moment.rpm > 0 ? shown : undefined,
         angle = (start + played) % cycle,
         common = { stand, seconds, damage: moment.damage, angle, gap: head };
       if (!from) {
         return {
           ...common,
           ...(moment.diesel && { diesel: dieselShown(moment.diesel, undefined, angle) }),
-          ...(moment.carburettor && {
-            carburettor: carburettorShown(moment.carburettor, undefined, angle),
+          ...(mixes && {
+            carburettor: carburettorShown(mixes, undefined, angle),
           }),
           // What one has set of the mixture and the throttle says nothing of a carburettor.
           hands: moment.carburettor
-            ? { ...hands, mixture: moment.mixture, throttle: moment.throttle }
-            : hands,
+            ? { ...hands, mixture: moment.mixture, throttle: plate }
+            : { ...hands, throttle: plate },
           blur: 0,
           through: 0,
           flame: { radius: 0, burning: false, burnt: 0, fine: 0 },
@@ -236,10 +245,10 @@ export function createPetrolPlayback() {
       return {
         ...common,
         ...(moment.diesel && from.diesel && { diesel: dieselShown(moment.diesel, from.diesel, angle) }),
-        ...(moment.carburettor && {
-          carburettor: carburettorShown(moment.carburettor, from.carburettor, angle),
+        ...(mixes && {
+          carburettor: carburettorShown(mixes, from.carburettor, angle),
         }),
-        hands: { ...from.hands, throttle: moment.diesel ? 1 : moment.throttle },
+        hands: { ...from.hands, throttle: plate },
         blur,
         through,
         flame: {

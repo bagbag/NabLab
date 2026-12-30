@@ -85,6 +85,8 @@ export type PetrolOrder = 'crank' | 'stop' | 'repair';
  * size, and how fast the holding brake moves the speed, by the idle speed a second. */
 export const petrolBench = {
   idles: 0.35,
+  /** Seconds in which the throttle's plate follows the hand by its cable. */
+  follows: 0.04,
   damageDrag: 10,
   /** Unburnt fuel that lights in the pipe: s it burns, m of header it fills, and the share that finds air there. */
   bang: { lasts: 1.2e-3, along: 0.3, share: 0.15 },
@@ -367,12 +369,21 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
   const lugs = (throttle: number) =>
     16 * clamp((throttle - 0.25) / 0.35, 0, 1) * clamp((speeds.lugs.from - rpm()) / speeds.lugs.over, 0, 1);
 
-  /** What the engine gets for the next cycle. */
+  /** Where the throttle's plate is to go. */
+  function asked() {
+    const settings = bench.settings();
+    return carb
+      ? Math.max(settings.throttle, rests(set()))
+      : !settings.hold && !settings.idleOwn && bench.state() !== 'off'
+        ? Math.max(settings.throttle, opening)
+        : settings.throttle;
+  }
+  /** What the engine gets for the next cycle; the plate moves on its own. */
   function hands(): PetrolHands {
     const settings = bench.settings(),
       state = bench.state(),
       cranking = state === 'cranking',
-      throttle = carb ? Math.max(settings.throttle, rests(set())) : !settings.hold && !settings.idleOwn && state !== 'off' ? Math.max(settings.throttle, opening) : settings.throttle; // prettier-ignore
+      throttle = asked();
     // Barely turning, a charge has time to knock: the controller lights late until the engine is away.
     slow = cranking || rpm() < speeds.slow;
     return {
@@ -401,6 +412,8 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
       engine.hands.speed = Math.max(speeds.stands, speed);
       const was = engine.angle,
         seconds = angle / ((speed * PI) / 30);
+      engine.hands.throttle +=
+        (asked() - engine.hands.throttle) * (1 - Math.exp(-seconds / petrolBench.follows));
       engine.step(angle);
       if (bang && bangs > 0 && engine.angle >= bang.angle) {
         const kg = Math.min(bangs, (bang.fuel * seconds) / petrolBench.bang.lasts);
@@ -468,7 +481,7 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
       }
     },
     begin() {
-      engine.adopt(hands());
+      engine.adopt({ ...hands(), throttle: engine.hands.throttle });
       engine.line.reshape(bench.settings().pipes);
       // Set: no two cycles are alike in their eddies and in how the petrol has mixed.
       engine.varies.stirs = about(petrolBench.differs.stirs);
