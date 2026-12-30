@@ -58,13 +58,18 @@ export async function createSolidScene(
         { binding: 1, visibility: 2, sampler: { type: 'comparison' } },
       ],
     }),
-    done = gpu.createBindGroupLayout({
-      entries: [
-        { binding: 2, visibility: 2, texture: {} },
-        { binding: 3, visibility: 2, texture: { sampleType: 'depth' } },
-        { binding: 4, visibility: 2, texture: {} },
-      ],
-    }),
+    [done, kept] = [
+      [2, 3, 4],
+      [2, 3, 4, 5, 6],
+    ].map((bindings) =>
+      gpu.createBindGroupLayout({
+        entries: bindings.map((binding) => ({
+          binding,
+          visibility: 2,
+          texture: binding === 3 ? { sampleType: 'depth' as const } : {},
+        })),
+      }),
+    ),
     over = { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' } as const,
     corners: GPUVertexBufferLayout = {
       arrayStride: cornerBytes,
@@ -87,6 +92,7 @@ export async function createSolidScene(
         topology = 'triangle-list',
         constants,
         behind = false,
+        again = false,
       }: Readonly<{
         bodies?: boolean;
         /** Lies on what is there: its color comes over it by its cover. */
@@ -95,6 +101,8 @@ export async function createSolidScene(
         constants?: Record<string, number>;
         /** Only where nothing else is. */
         behind?: boolean;
+        /** The same bodies over again, for something else about them. */
+        again?: boolean;
       }> = {},
     ) =>
       gpu.createRenderPipelineAsync({
@@ -113,8 +121,8 @@ export async function createSolidScene(
         primitive: { topology },
         depthStencil: {
           format: depths,
-          depthWriteEnabled: !behind && !darkens,
-          depthCompare: behind ? 'equal' : 'greater',
+          depthWriteEnabled: !behind && !again && !darkens,
+          depthCompare: behind || again ? 'equal' : 'greater',
         },
       }),
     /** Over the finished picture. */
@@ -123,9 +131,10 @@ export async function createSolidScene(
       fragment: string,
       topology: GPUPrimitiveTopology = 'triangle-strip',
       format: GPUTextureFormat = composeSceneFormat,
+      read: GPUBindGroupLayout = done,
     ) =>
       gpu.createRenderPipelineAsync({
-        layout: finishing,
+        layout: layout(own, eyes, surfaces.layout, read),
         vertex: { module, entryPoint: `${vertex}_vertex` },
         fragment: {
           module,
@@ -186,46 +195,61 @@ export async function createSolidScene(
     { bytesPerRow: 4 * lattice, rowsPerImage: lattice },
     [lattice, lattice, lattice],
   );
-  return {
-    module,
-    /** For `noise3` in a scene's own kernels. */
-    chances,
-    pipeline,
-    finish,
-    /** On the chip; `draw` asks for as many copies as wanted, without what is small where that does not show. */
-    bodies({ corners: made, indices, bold }: SolidBodies) {
-      const [points, order] = [made, indices].map((data, k) => {
-        const buffer = gpu.createBuffer({ size: data.byteLength, usage: (k ? 0x10 : 0x20) | 0x08 });
-        gpu.queue.writeBuffer(buffer, 0, data as Uint8Array<ArrayBuffer>);
-        return buffer;
+  /** An eye and what is painted for it. */
+  function canvas() {
+    const eye = gpu.createBuffer({ size: eyeBytes, usage: 0x40 | 0x08 }),
+      eyeGroup = gpu.createBindGroup({
+        layout: eyes,
+        entries: [
+          { binding: 0, resource: { buffer: eye } },
+          { binding: 1, resource: chances.createView() },
+        ],
       });
-      return {
-        draw(pass: GPURenderPassEncoder, copies = 1, small = true) {
-          pass.setVertexBuffer(0, points);
-          pass.setIndexBuffer(order, 'uint32');
-          pass.drawIndexed(small ? indices.length : bold, copies);
-        },
-        dispose() {
-          points.destroy();
-          order.destroy();
-        },
-      };
-    },
-    /** A picture of the scene with its own eye and size. All share the shadows, which one of them draws. */
-    picture() {
-      const eye = gpu.createBuffer({ size: eyeBytes, usage: 0x40 | 0x08 }),
-        eyeGroup = gpu.createBindGroup({
-          layout: eyes,
-          entries: [
-            { binding: 0, resource: { buffer: eye } },
-            { binding: 1, resource: chances.createView() },
-          ],
+    let targets: GPUTexture[] = [],
+      groups: readonly GPUBindGroup[] = [];
+    const begin = (
+        encoder: GPUCommandEncoder,
+        group: GPUBindGroup,
+        color: GPUTexture | undefined,
+        deep?: GPUTexture,
+        again = false,
+      ) => {
+        const pass = encoder.beginRenderPass({
+          colorAttachments: color ? [{ view: color.createView(), loadOp: 'clear', storeOp: 'store' }] : [],
+          ...(deep && {
+            depthStencilAttachment: {
+              view: deep.createView(),
+              depthClearValue: 0,
+              depthLoadOp: again ? 'load' : 'clear',
+              depthStoreOp: 'store',
+            },
+          }),
         });
-      let targets: GPUTexture[] = [],
-        groups: readonly GPUBindGroup[] = [];
-      const resize = (width: number, height: number) => {
+        pass.setBindGroup(0, group);
+        pass.setBindGroup(1, eyeGroup);
+        return pass;
+      },
+      /** Bodies into a picture; `again` over their own depths. */
+      solid = (
+        encoder: GPUCommandEncoder,
+        group: GPUBindGroup,
+        color: GPUTexture,
+        deep: GPUTexture,
+        drawing: (pass: GPURenderPassEncoder) => void,
+        again = false,
+      ) => {
+        const pass = begin(encoder, group, color, deep, again);
+        pass.setBindGroup(2, surfaces.group);
+        pass.setBindGroup(3, shadeGroup);
+        drawing(pass);
+        pass.end();
+      };
+    return {
+      solid,
+      /** True where all is new and empty. */
+      resize(width: number, height: number) {
         if (targets[0]?.width === width && targets[0].height === height) {
-          return;
+          return false;
         }
         const old = targets;
         shared.deferCleanup(() => old.forEach((one) => one.destroy()));
@@ -251,7 +275,82 @@ export async function createSolidScene(
             })),
           }),
         );
+        return true;
+      },
+      look: (words: Float32Array<ArrayBuffer>) => gpu.queue.writeBuffer(eye, 0, words),
+      /** The shadows, the bodies and the shade in their corners. */
+      paint(
+        encoder: GPUCommandEncoder,
+        group: GPUBindGroup,
+        drawing: (pass: GPURenderPassEncoder) => void,
+        throwing?: (pass: GPURenderPassEncoder) => void,
+      ) {
+        const [picture, depth, half, corner, soft] = targets;
+        if (throwing) {
+          const dark = begin(encoder, group, undefined, shadows);
+          dark.setPipeline(shadow);
+          throwing(dark);
+          dark.end();
+        }
+        solid(encoder, group, picture, depth, drawing);
+        [halved, shades, softened].forEach((what, k) => {
+          const last = k
+            ? begin(encoder, group, [corner, soft][k - 1])
+            : begin(encoder, group, undefined, half);
+          last.setBindGroup(2, surfaces.group);
+          last.setBindGroup(3, groups[k]);
+          last.setPipeline(what);
+          last.draw(3);
+          last.end();
+        });
+      },
+      /** The picture, its depths and the shade in its corners. */
+      get shown(): readonly [GPUTexture, GPUTexture, GPUTexture] {
+        return [targets[0], targets[1], targets[4]];
+      },
+      get finished() {
+        return groups[3];
+      },
+      bind(pass: GPURenderPassEncoder, group: GPUBindGroup, read: GPUBindGroup) {
+        pass.setBindGroup(0, group);
+        pass.setBindGroup(1, eyeGroup);
+        pass.setBindGroup(2, surfaces.group);
+        pass.setBindGroup(3, read);
+      },
+      dispose: () => [...targets, eye].forEach((one) => one.destroy()),
+    };
+  }
+  return {
+    module,
+    /** For `noise3` in a scene's own kernels. */
+    chances,
+    pipeline,
+    finish,
+    /** On the chip; `draw` asks for as many copies as wanted, without what is small where that does not show. */
+    bodies({ corners: made, indices, bold }: SolidBodies) {
+      const [points, order] = [made, indices].map((data, k) => {
+        const buffer = gpu.createBuffer({ size: data.byteLength, usage: (k ? 0x10 : 0x20) | 0x08 });
+        gpu.queue.writeBuffer(buffer, 0, data as Uint8Array<ArrayBuffer>);
+        return buffer;
+      });
+      return {
+        draw(pass: GPURenderPassEncoder, copies = 1, small = true) {
+          pass.setVertexBuffer(0, points);
+          pass.setIndexBuffer(order, 'uint32');
+          pass.drawIndexed(small ? indices.length : bold, copies);
+        },
+        dispose() {
+          points.destroy();
+          order.destroy();
+        },
       };
+    },
+    /** Over a kept picture (`still`). */
+    over: (vertex: string, fragment: string, topology?: GPUPrimitiveTopology) =>
+      finish(vertex, fragment, topology, composeSceneFormat, kept),
+    /** A picture of the scene with its own eye and size. All share the shadows, which one of them draws. */
+    picture() {
+      const sheet = canvas();
       return {
         /** `words` are `solidEyeWords`; `drawing` draws everything, `throwing` what throws shadows. */
         prepare(
@@ -261,62 +360,77 @@ export async function createSolidScene(
           drawing: (pass: GPURenderPassEncoder) => void,
           throwing?: (pass: GPURenderPassEncoder) => void,
         ) {
-          resize(words[14], words[15]);
-          gpu.queue.writeBuffer(eye, 0, words);
-          const [picture, depth, half, corner, soft] = targets,
-            begin = (color: GPURenderPassColorAttachment[], deep?: GPUTexture) => {
-              const pass = encoder.beginRenderPass({
-                colorAttachments: color,
-                ...(deep && {
-                  depthStencilAttachment: {
-                    view: deep.createView(),
-                    depthClearValue: 0,
-                    depthLoadOp: 'clear',
-                    depthStoreOp: 'store',
-                  },
-                }),
-              });
-              pass.setBindGroup(0, group);
-              pass.setBindGroup(1, eyeGroup);
-              return pass;
-            };
-          if (throwing) {
-            const dark = begin([], shadows);
-            dark.setPipeline(shadow);
-            throwing(dark);
-            dark.end();
-          }
-          const pass = begin([{ view: picture.createView(), loadOp: 'clear', storeOp: 'store' }], depth);
-          pass.setBindGroup(2, surfaces.group);
-          pass.setBindGroup(3, shadeGroup);
-          drawing(pass);
-          pass.end();
-          [halved, shades, softened].forEach((what, k) => {
-            const last = k
-              ? begin([{ view: [corner, soft][k - 1].createView(), loadOp: 'clear', storeOp: 'store' }])
-              : begin([], half);
-            last.setBindGroup(2, surfaces.group);
-            last.setBindGroup(3, groups[k]);
-            last.setPipeline(what);
-            last.draw(3);
-            last.end();
-          });
+          sheet.resize(words[14], words[15]);
+          sheet.look(words);
+          sheet.paint(encoder, group, drawing, throwing);
         },
         /** For what the scene draws with a pipeline of `finish`: it can look up how far off the bodies are. */
-        bind(pass: GPURenderPassEncoder, group: GPUBindGroup) {
-          pass.setBindGroup(0, group);
-          pass.setBindGroup(1, eyeGroup);
-          pass.setBindGroup(2, surfaces.group);
-          pass.setBindGroup(3, groups[3]);
-        },
+        bind: (pass: GPURenderPassEncoder, group: GPUBindGroup) => sheet.bind(pass, group, sheet.finished),
         /** The finished picture; all stays bound for what the scene draws over it. */
         show(pass: GPURenderPassEncoder, group: GPUBindGroup) {
           this.bind(pass, group);
           pass.setPipeline(finished);
           pass.draw(3);
         },
+        dispose: sheet.dispose,
+      };
+    },
+    /**
+     * A picture whose bodies stand still: they are drawn once for each view and kept, together with how each place answers
+     * to a light that changes (`answering`: the same bodies with a pipeline that draws them `again`). Only what moves is
+     * drawn every time, into a picture of its own. The scene puts all together with a pipeline of `over`; group 3 has the
+     * kept picture as in `finish`, its answer at 5 and what moves at 6.
+     */
+    still() {
+      const sheet = canvas();
+      let own_: GPUTexture[] = [],
+        group: GPUBindGroup;
+      return {
+        /** For so large a picture (`words` 14 and 15 of its eye); true where all that was kept is gone. */
+        resize(width: number, height: number) {
+          if (!sheet.resize(width, height)) {
+            return false;
+          }
+          const old = own_;
+          shared.deferCleanup(() => old.forEach((one) => one.destroy()));
+          own_ = [paint, paint, depths].map((format) => texture([width, height], format as GPUTextureFormat));
+          group = gpu.createBindGroup({
+            layout: kept,
+            entries: [...sheet.shown, own_[0], own_[1]].map((one, k) => ({
+              binding: k + 2,
+              resource: one.createView(),
+            })),
+          });
+          return true;
+        },
+        /** How far off what is kept stands, for the shader of what moves. */
+        get depth() {
+          return sheet.shown[1];
+        },
+        prepare(
+          encoder: GPUCommandEncoder,
+          /** The scene's own group: for what is kept, and for what moves, which may read `depth`. */
+          [plain, whole]: readonly [GPUBindGroup, GPUBindGroup],
+          words: Float32Array<ArrayBuffer>,
+          /** The view or what stands in it is another. */
+          changed: boolean,
+          draws: Readonly<
+            Record<'throwing' | 'drawing' | 'answering' | 'moving', (pass: GPURenderPassEncoder) => void>
+          >,
+        ) {
+          const [answer, moved, near] = own_;
+          sheet.look(words);
+          if (changed) {
+            sheet.paint(encoder, plain, draws.drawing, draws.throwing);
+            sheet.solid(encoder, plain, answer, sheet.shown[1], draws.answering, true);
+          }
+          sheet.solid(encoder, whole, moved, near, draws.moving);
+        },
+        /** All is bound for the scene's pipelines of `over`. */
+        bind: (pass: GPURenderPassEncoder, whole: GPUBindGroup) => sheet.bind(pass, whole, group),
         dispose() {
-          [...targets, eye].forEach((one) => one.destroy());
+          own_.forEach((one) => one.destroy());
+          sheet.dispose();
         },
       };
     },

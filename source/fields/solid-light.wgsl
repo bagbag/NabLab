@@ -9,8 +9,8 @@ struct Eye {
   middle: vec4f, // the pixel that looks straight ahead; the picture's width and height
   sun_right: vec4f, // the sun's own picture: across, up and toward it, each a share of its half width a metre
   sun_up: vec4f, // the last numbers of both are where the window has the picture's left upper corner
-  sun: vec4f,
-  sun_middle: vec4f,
+  sun: vec4f, // and how much of the shadows' depth a metre takes
+  sun_middle: vec4f, // and how many times larger than a machine of ten metres it all is
 }
 @group(1) @binding(0) var<uniform> eye: Eye;
 @group(3) @binding(0) var shadows: texture_depth_2d;
@@ -33,7 +33,7 @@ fn sight(at: vec2f) -> vec3f {
 }
 fn shadow_at(p: vec3f) -> vec3f {
   let d = p - eye.sun_middle.xyz;
-  return vec3f(dot(d, eye.sun_right.xyz), dot(d, eye.sun_up.xyz), 0.5 + 0.02 * dot(d, eye.sun.xyz));
+  return vec3f(dot(d, eye.sun_right.xyz), dot(d, eye.sun_up.xyz), 0.5 + eye.sun.w * dot(d, eye.sun.xyz));
 }
 /** Chance at each place of a lattice that goes on without end, and at its neighbors in y, in z and in both. */
 @group(1) @binding(1) var chances: texture_3d<f32>;
@@ -193,7 +193,8 @@ fn unhalved(at: vec2i) -> vec2f { return 2.0 * vec2f(at) + 1.0; }
   let at = vec2i(at_.xy);
   let far = far_at(at);
   // Farther off the shade would be a pixel or two wide.
-  if (far > 45.0) { return vec4f(1.0, 0.0, 0.0, 1.0); }
+  let large = eye.sun_middle.w;
+  if (far > 45.0 * large) { return vec4f(1.0, 0.0, 0.0, 1.0); }
   let p = sight(unhalved(at)) * far;
   let l = far_at(at - vec2i(1, 0)); let r = far_at(at + vec2i(1, 0));
   let u = far_at(at - vec2i(0, 1)); let d = far_at(at + vec2i(0, 1));
@@ -205,33 +206,33 @@ fn unhalved(at: vec2i) -> vec2f { return 2.0 * vec2f(at) + 1.0; }
   let looks = select(n, -n, dot(n, p) > 0.0);
   let start = 6.2831853 * fract(52.9829189 * fract(dot(floor(at_.xy), vec2f(0.06711056, 0.00583715))));
   var dark = 0.0;
-  let reach = 0.42;
+  let reach = 0.42 * large;
   for (var k = 0; k < 10; k++) {
     let t = (f32(k) + 0.5) / 10.0;
     let a = start + f32(k) * 2.39996;
     let o = at + vec2i(round(0.5 * vec2f(cos(a), sin(a)) * t * min(reach * eye.right.w / far, 260.0)));
     let q = sight(unhalved(o)) * far_at(o) - p;
     let d2 = dot(q, q);
-    dark += max(0.0, dot(q, looks) - 0.004 * far * 0.1) / (d2 + 0.004) * sqrt(d2) * smoothstep(reach * reach * 2.0, 0.0, d2);
+    dark += max(0.0, dot(q, looks) - 0.004 * far * 0.1) / (d2 + 0.004 * large * large) * sqrt(d2) * smoothstep(reach * reach * 2.0, 0.0, d2);
   }
   return vec4f(clamp(1.0 - 2.3 * dark / 10.0, 0.0, 1.0), far, 0.0, 1.0);
 }
-fn painted_at(at: vec2f) -> vec3f { return textureSampleLevel(painted, evenly, at / eye.middle.zw, 0.0).rgb; }
-/** The picture without steps on its edges: from a finer one the mean, else a mean along the edge (Lottes' fast approximate one). */
-fn smoothed(at: vec2f) -> vec3f {
-  let here = painted_at(at);
+fn painted_at(what: texture_2d<f32>, at: vec2f) -> vec4f { return textureSampleLevel(what, evenly, at / eye.middle.zw, 0.0); }
+/** A picture without steps on its edges: from a finer one the mean, else a mean along the edge (Lottes' fast approximate one). */
+fn smoothed(what: texture_2d<f32>, at: vec2f) -> vec4f {
+  let here = painted_at(what, at);
   if (eye.ahead.w > 1.5) { return here; }
   // Green stands for brightness. Each look brings four pixels: up and left of this one, then right and below.
   let mid = clamp(at, vec2f(1.5), eye.middle.zw - 1.5);
-  let g = textureGather(1, painted, evenly, (mid - 0.5) / eye.middle.zw);
-  let h = textureGather(1, painted, evenly, (mid + 0.5) / eye.middle.zw);
+  let g = textureGather(1, what, evenly, (mid - 0.5) / eye.middle.zw);
+  let h = textureGather(1, what, evenly, (mid + 0.5) / eye.middle.zw);
   let low = min(min(min(g.x, g.y), min(g.z, g.w)), min(h.x, min(h.y, h.z)));
   let high = max(max(max(g.x, g.y), max(g.z, g.w)), max(h.x, max(h.y, h.z)));
   if (high - low < max(0.045, 0.14 * high)) { return here; }
   var way = 2.0 * vec2f(h.x - g.z, g.x - h.z);
   way = clamp(way / (min(abs(way.x), abs(way.y)) + max((g.x + g.z + h.x + h.z) * 0.03, 0.008)), vec2f(-6.0), vec2f(6.0));
-  let near = 0.5 * (painted_at(at - way / 6.0) + painted_at(at + way / 6.0));
-  let wide = 0.5 * near + 0.25 * (painted_at(at - 0.5 * way) + painted_at(at + 0.5 * way));
+  let near = 0.5 * (painted_at(what, at - way / 6.0) + painted_at(what, at + way / 6.0));
+  let wide = 0.5 * near + 0.25 * (painted_at(what, at - 0.5 * way) + painted_at(what, at + 0.5 * way));
   return select(wide, near, wide.g < low || wide.g > high);
 }
 /** The mean over the pattern of the shade's starts, among places as far off. */
@@ -244,26 +245,30 @@ fn smoothed(at: vec2f) -> vec3f {
   let last = vec2i(textureDimensions(shaded)) - 1;
   for (var k = 0; k < 16; k++) {
     let s = textureLoad(shaded, clamp(at + vec2i(k % 4, k / 4) - 2, vec2i(0), last), 0).xy;
-    let w = exp(-abs(s.y - far) * 14.0);
+    let w = exp(-abs(s.y - far) * 14.0 / eye.sun_middle.w);
     sum += w * s.x;
     weight += w;
   }
   return vec4f(sum / weight, far, 0.0, 1.0);
 }
-@fragment fn finish_fragment(@builtin(position) at_: vec4f) -> @location(0) vec4f {
-  let place = in_picture(at_).xy;
-  let at = vec2i(place);
-  let c = smoothed(place);
+/** How much of the sky a place of the picture sees. */
+fn opened(at: vec2i) -> f32 {
   let far = far_at(at);
-  var open = 1.0;
-  if (far < 45.0) {
+  let large = eye.sun_middle.w;
+  if (far < 45.0 * large) {
     let size = vec2f(textureDimensions(shaded));
     let q = clamp(vec2f(at / 2 + (at & vec2i(1))), vec2f(1.0), size - 1.0) / size;
-    let near = exp(-abs(textureGather(1, shaded, evenly, q) - far) * 14.0);
+    let near = exp(-abs(textureGather(1, shaded, evenly, q) - far) * 14.0 / large);
     let sum = dot(near, textureGather(0, shaded, evenly, q));
     let weight = dot(near, vec4f(1.0));
-    if (weight > 0.001) { open = clamp(sum / weight, 0.0, 1.0); }
+    if (weight > 0.001) { return clamp(sum / weight, 0.0, 1.0); }
   }
+  return 1.0;
+}
+@fragment fn finish_fragment(@builtin(position) at_: vec4f) -> @location(0) vec4f {
+  let place = in_picture(at_).xy;
+  let c = smoothed(painted, place).rgb;
+  let open = opened(vec2i(place));
   let light = pow(c, vec3f(2.2));
   // Sun and fire reach into corners more than the sky does.
   let bright = max(light.r, max(light.g, light.b));

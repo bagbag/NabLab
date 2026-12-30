@@ -2678,7 +2678,10 @@ value. There is no registry, plugin or general framework.
     and can go round), `runtime/solid-scene.ts` (shadows, picture, shade in corners, even edges; several
     pictures of one scene) and `fields/solid-light.wgsl` (light and materials), with the photographs of
     `model/surfaces.ts`. Its grain comes out of a small table of chance: `noise3` for metal and wood, `soft3`,
-    a single look, for flames, steam and smoke.
+    a single look, for flames, steam and smoke. What stands still can be kept (`still`): it is drawn once for
+    a view, together with how each place answers to a light that changes; every picture then draws only what
+    moves. A stand says how `large` its scene is against a machine of ten metres, which sets how deep shadows
+    reach and how wide corners are dark.
   - Place (`fields/loco-land.wgsl`): a valley at dusk, the sun low ahead of the train and on the eye's side.
     Trees, tufts of grass, three slopes in the distance and the sky are painted once at the start
     (`model/loco-growth.ts`, `fields/loco-bake.wgsl`, `runtime/loco-land.ts`); a picture only stands them up

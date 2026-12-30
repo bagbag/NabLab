@@ -328,7 +328,12 @@ export function createSolids(sawn: Readonly<Record<number, number>>) {
         });
       },
       /** A closed outline of (along x, out from x) turned round the x axis, from an angle to another; 0 is y, a quarter z. */
-      turned(profile: readonly Point[], material: number, { from = 0, to = 2 * Math.PI, steps = 40 } = {}) {
+      turned(
+        profile: readonly Point[],
+        material: number,
+        /** `ends` is what its two faces look like where it does not go all the way round. */
+        { from = 0, to = 2 * Math.PI, steps = 40, ends = material } = {},
+      ) {
         const chance = random(),
           ring = area(profile) > 0 ? profile : profile.toReversed(),
           spin = (a: number, [s, r]: Point): Place => [s, r * Math.cos(a), r * Math.sin(a)];
@@ -359,12 +364,16 @@ export function createSolids(sawn: Readonly<Record<number, number>>) {
               face(
                 three.map((p) => spin(a, p)),
                 [looks, looks, looks],
-                material,
+                ends,
                 chance,
               );
             }
           }
         }
+      },
+      /** A thin flat or bent piece that is seen from both sides: its corners in turn, and the way each looks. */
+      leaf(corners: readonly Place[], looks: readonly Place[], material: number) {
+        face(corners, looks, material, random());
       },
       /** A closed outline of (across the path, along z) that follows a path; `stuff` gives its sides materials of their own. */
       swept(

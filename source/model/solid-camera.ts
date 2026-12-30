@@ -14,8 +14,11 @@ export type SolidStand = Readonly<{
   high: number;
   /** How much higher it gets when the view is tipped. */
   lift: number;
-  /** How far round it goes to either side. */
+  /** How far round it goes to either side, and where it stands before it is turned: 0 is straight in front. */
   turns: number;
+  facing?: number;
+  /** How many times larger than a machine of ten metres it all is: how deep shadows reach, how wide corners are dark. */
+  large?: number;
   /** The sun: the way to it, what its shadows are drawn round, and half their picture across and up, in metres. */
   sun: Readonly<{ way: Place; middle: Place; across: number; up: number }>;
 }>;
@@ -30,7 +33,7 @@ export type SolidEye = Readonly<{
 }>;
 
 export function solidEye({ camera }: ViewTransform, flat: FlatStand, stand: SolidStand): SolidEye {
-  const turn = Math.max(-stand.turns, Math.min(stand.turns, camera.tilt?.turn ?? 0)),
+  const turn = (stand.facing ?? 0) + Math.max(-stand.turns, Math.min(stand.turns, camera.tilt?.turn ?? 0)),
     [sin, cos] = [Math.sin(turn), Math.cos(turn)],
     { middle, away, lift } = stand,
     high = stand.high + lift * (1 - (camera.tilt?.pitch ?? tiltPitchLimit) / tiltPitchLimit),
@@ -65,7 +68,7 @@ export const solidFineness = ({ width, height, cssWidth }: ViewRaster) =>
 export function solidEyeWords(
   eye: SolidEye,
   raster: ViewRaster,
-  { sun }: SolidStand,
+  { sun, large = 1 }: SolidStand,
   seconds: number,
   corner: readonly [number, number] = [0, 0],
 ) {
@@ -94,8 +97,8 @@ export function solidEyeWords(
     x,
     y,
     z,
-    0,
+    0.02 / large,
     ...sun.middle,
-    0,
+    large,
   ]);
 }
