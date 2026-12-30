@@ -2,9 +2,9 @@ import { carburettor } from './carburettor';
 import { dieselGap } from './diesel-engine';
 import { pistonAt } from './engine-crank';
 import { valveLift } from './engine-gas';
+import { layDirect, layInjectorBody, layNeedle, needleLift, nozzleOf } from './engine-injector-parts';
 import { lampCount } from './engine-lamps';
 import { machines, type Machine, type MachineName } from './engine-machine';
-import { layDirect } from './petrol-direct-parts';
 import { gapOf } from './petrol-engine';
 import type { PetrolShown } from './petrol-shown';
 import { band, createSolids, oblong, round, type Place, type Point } from './solid-shapes';
@@ -19,12 +19,12 @@ import { band, createSolids, oblong, round, type Place, type Point } from './sol
  */
 export const petrolMaterials = [
   'steel', 'forged', 'iron', 'cast', 'bright', 'brass', 'copper', 'rubber', 'bed', 'red', 'china', 'roof', 'hot', 'sawn',
-  'sawn_steel', 'glow', 'wood', 'wall', 'floor', 'pane', 'dial', 'white', 'inside', 'petrol', 'leather', 'concrete',
+  'sawn_steel', 'glow', 'wood', 'wall', 'floor', 'pane', 'dial', 'white', 'inside', 'petrol', 'leather', 'concrete', 'gasoil',
 ] as const; // prettier-ignore
 export const petrolGroups = [
   'fixed', 'head', 'piston', 'rod', 'crank', 'intake', 'exhaust', 'intake_spring', 'exhaust_spring', 'intake_cam',
   'exhaust_cam', 'throttle', 'choke', 'float', 'needle', 'pool', 'tap', 'intake_rocker', 'exhaust_rocker', 'intake_push',
-  'exhaust_push', 'dynamo', 'lace',
+  'exhaust_push', 'pintle', 'dynamo', 'lace',
 ] as const; // prettier-ignore
 const of = Object.fromEntries(petrolMaterials.map((name, k) => [name, k])) as Record<
     (typeof petrolMaterials)[number],
@@ -113,7 +113,12 @@ export function petrolPlaces(
     hands,
     gap,
     carburettor: mixes,
-  }: Pick<PetrolShown, 'angle' | 'turned' | 'flywheel' | 'hands' | 'gap' | 'carburettor'>,
+    diesel,
+    direct,
+  }: Pick<
+    PetrolShown,
+    'angle' | 'turned' | 'flywheel' | 'hands' | 'gap' | 'carburettor' | 'diesel' | 'direct'
+  >,
 ) {
   const { top, stems, plateAt, unit, throwing, rodLong, machine, mixer } = shape,
     rim = top + (10 * gap) / unit,
@@ -182,6 +187,7 @@ export function petrolPlaces(
     outlet.rocker,
     inlet.push,
     outlet.push,
+    pintle(shape, (diesel ?? direct)?.lift ?? 0, rim),
   ];
   // All of these are in head units; the dynamo's pulley and the belt's joint stand in the world's.
   return Float32Array.from(
@@ -191,6 +197,15 @@ export function petrolPlaces(
       [lace[0], lace[1], -out[1], out[0]],
     ].flat(),
   );
+}
+/** Where the needle of an injector in the head stands: up its injector by what the eye sees of its lift. */
+function pintle({ kind, roof }: EngineShape, lift: number, rim: number) {
+  if (kind !== 'direct' && kind !== 'diesel') {
+    return [0, 0, 1, 0];
+  }
+  const { at, back } = nozzleOf(kind, roof),
+    up = needleLift * lift;
+  return [at[0] + up * back[0], rim + at[1] + up * back[1], ...back];
 }
 /** A pushrod engine's rocker: its pivot and the end over its pushrod in the head's frame, and the arm to either end. */
 function rockerOf({ stems }: Pick<EngineShape, 'stems'>, name: 'intake' | 'exhaust') {
@@ -263,6 +278,7 @@ export const petrolWords = ({
       (name) =>
         `const ${name.toUpperCase()}_WAY = vec2f(${stems[name].way.map((v) => v.toFixed(5)).join(', ')}); const ${name.toUpperCase()}_WIDE = ${(name === 'intake' ? intake : exhaust).toFixed(4)};`,
     ),
+    `const DIRECT = ${kind === 'direct'};`,
     `const DIESEL = ${kind === 'diesel'}; const MIXER = ${kind === 'carburettor'}; const PLATE_AT = ${plateAt.toFixed(3)};`,
     `const PLATE_LONG = ${(ports.in - 0.008).toFixed(4)}; const BOWL_ACROSS = ${bowlAcross.toFixed(4)};`,
     `const CHOKE_AT = ${mixer.choke}; const THROAT_AT = ${mixer.throat}; const HOLE_AT = ${mixer.hole}; const MOUTH = ${mixer.mouth.toFixed(4)};`,
@@ -776,15 +792,8 @@ export function layPetrol(shape: EngineShape) {
     }
     const lead = soft([[0.0, roof + 0.78], [0.0, 1.3], [0.02, 1.7], [0.16, 1.95], [0.42, 1.86], [0.6, 1.4], [0.66, 0.6]]).map(([x, y], k): Place => [x, y, -Math.max(0, k - 10) * 0.032]); // prettier-ignore
     if (burnsByItself) {
-      // Injector: whole, before its well, its line of thick steel. Behind it the glow plug's tip looks into the bowl.
-      within({ at: [0, roof, 0], x: [0, 1, 0], y: [0, 0, 1] }, () => {
-        turned([[-0.032, 0], [-0.03, 0.008], [-0.014, 0.018], [0, 0.03], [0.17, 0.033], [0.17, 0]], of.steel, { steps: 18 }); // prettier-ignore
-        turned([[0.17, 0], [0.17, 0.058], [0.36, 0.064], [0.38, 0.05], [0.38, 0]], of.bright, { steps: 20 }); // prettier-ignore
-        turned([[0.38, 0], [0.38, 0.05], [0.68, 0.05], [0.68, 0]], of.forged, { steps: 18 }); // prettier-ignore
-        turned([[0.68, 0], [0.68, 0.066], [0.77, 0.066], [0.77, 0]], of.brass, { steps: 6 }); // prettier-ignore
-        turned([[0.77, 0], [0.77, 0.034], [0.83, 0.024], [0.83, 0]], of.brass, { steps: 14 }); // prettier-ignore
-      });
-      pipe(lead, 0.018, of.steel, 10);
+      // Injector: sawn open, its line of thick steel from above. Behind it the glow plug's tip looks into the bowl.
+      layInjectorBody(solids, of, nozzleOf('diesel', roof), of.gasoil, lead);
       within({ at: [0.075, 0, -0.15], x: [0, 1, 0], y: [0, 0, 1] }, () =>
         turned([[-0.085, 0], [-0.08, 0.01], [-0.07, 0.014], [0.02, 0.014], [0.02, 0]], of.glow, { steps: 14 }),
       ); // prettier-ignore
@@ -823,7 +832,7 @@ export function layPetrol(shape: EngineShape) {
     if (mixes) {
       layMixer();
     } else if (kind === 'direct') {
-      layDirect(solids, of, big ? floor : undefined);
+      layDirect(solids, of, roof, of.petrol, big ? floor : undefined);
     } else if (!burnsByItself) {
       layInjector();
     }
@@ -964,6 +973,10 @@ export function layPetrol(shape: EngineShape) {
       ),
     );
   });
+
+  if (kind === 'direct' || kind === 'diesel') {
+    engine(by.pintle, Number.NaN, () => layNeedle(solids, of));
+  }
 
   if (mixes) {
     const { left, right, hinge, deep } = mixer;

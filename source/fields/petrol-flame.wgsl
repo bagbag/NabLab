@@ -48,7 +48,6 @@ fn jets_at(p: vec3f) -> vec4f {
   let reaches = mix(0.05, 0.15, beyond) + 0.34 * engine.done;
   let roll = distance(vec2f(r, q.y), vec2f(0.20, -0.085 + 0.05 * engine.done)) / reaches;
   let pile = beyond * smoothstep(1.0, 0.35, roll + 0.9 * (curls - 0.5));
-  let spray = jet * engine.liquid;
   let lit = step(0.0005, engine.done);
   // It lights some way out, where enough air has come in, and burns on the outside of the jets.
   // The less still burns, the fewer flames are left.
@@ -61,13 +60,12 @@ fn jets_at(p: vec3f) -> vec4f {
   let veils = 34.0 * fire * engine.burning * (1.0 - 0.93 * early);
   var light = veils * mix(vec3f(0.085, 0.018, 0.002), vec3f(1.25, 0.56, 0.12), pow(hot, 1.6)) + engine.burning * fire * early * FRONT_BLUE * 9.0;
   light += engine.burning * lit * BURNT_WARM * 0.45 * (0.5 + curls);
-  // Drops scatter the workshop's light, white near the nozzle; the vapour is a faint haze.
-  let wet = spray * smoothstep(0.22, 0.02, s);
+  // The vapour is a faint haze; the drops are drawn as such (fields/petrol-flow.wgsl).
   let haze = (jet * engine.liquid + 0.35 * pile * (1.0 - engine.done)) * (1.0 - lit);
-  light += wet * vec3f(44.0, 42.0, 36.0) + haze * vec3f(3.2, 3.3, 2.4);
+  light += haze * vec3f(3.2, 3.3, 2.4);
   // Cooled soot is smoke.
   let smoke = min(9.0, 9.0 * engine.soot) * (0.5 + curls) * smoothstep(1500.0, 1100.0, engine.heat) * smoothstep(0.0, 0.2, engine.done);
-  return vec4f(light, 60.0 * wet + 6.0 * haze + veils + smoke);
+  return vec4f(light, 6.0 * haze + veils + smoke);
 }
 /** Light a dm sends out, and what of the light behind it a dm keeps back. */
 fn gas_at(p: vec3f, way: vec3f) -> vec4f {
@@ -135,6 +133,9 @@ const AIR = vec3f(0.34, 0.74, 1.0);
 const MIXTURE = vec3f(0.62, 1.0, 0.36);
 const SMOKE = vec3f(0.16, 0.14, 0.12);
 const PETROL_DROP = vec3f(1.9, 1.5, 0.35);
+// An injector's drops lie on each other along the jet: less bright each, so that the fuel keeps its colour.
+const PETROL_SPRAY = vec3f(0.95, 0.66, 0.06);
+const DIESEL_SPRAY = vec3f(0.8, 0.32, 0.012);
 /** A dot's place in head units. */
 fn placed(p: vec2f, chance: f32) -> vec3f {
   let below = ROOF - BALL + sqrt(max(0.0, BALL * BALL - p.x * p.x)) - p.y;
@@ -169,9 +170,13 @@ fn drawn_at(p: vec3f) -> vec2f { let q = shown_at(UNIT * p); return q.xy / q.w *
   if (in_cylinder(d.at)) { color.a /= 1.0 + 0.12 * engine.dense; }
   if (d.state == 2u) { color = vec4f(glow_at(d.heat), select(0.62, mix(0.7, 0.12, sqrt(engine.burning)), in_cylinder(d.at))); }
   if (DIESEL && d.state == 2u) { color = vec4f(mix(color.rgb, SMOKE, 0.75 * saturate(d.petrol)), color.a); }
+  // An injector's drops in the head carry their age in `heat`, and their fading in `there`.
+  let sprayed = drop && (DIRECT || DIESEL);
   if (drop) { color = vec4f(PETROL_DROP, 0.95 * smoothstep(0.0, 0.4, d.heat)); }
-  if (in_cylinder(d.at)) { color.a *= 1.0 - saturate(2.0 * engine.blur); }
-  color.a *= d.there * (1.0 - f32(i) / f32(last));
+  if (sprayed) { color = vec4f(select(PETROL_SPRAY, DIESEL_SPRAY, DIESEL), 0.95); }
+  if (in_cylinder(d.at) && !sprayed) { color.a *= 1.0 - saturate(2.0 * engine.blur); }
+  // Of a spray the drop itself shows, and faintly the way that it flew while the eye adds up.
+  color.a *= d.there * select(1.0 - f32(i) / f32(last), select(0.14, 1.0, i == 0u), sprayed);
   // What moves leaves its light along its way.
   let moved = distance(drawn_at(placed(d.at, deep)), drawn_at(placed(d.trail[last - 1u], deep)));
   color.a *= mix(1.0, 0.62, smoothstep(0.0, 12.0 * size, moved));

@@ -73,10 +73,8 @@ export type PetrolShown = Readonly<{
   diesel?: DieselShown;
   /** Set where a carburettor mixes the petrol; `hands.mixture` is then what the shown cycle drew in. */
   carburettor?: CarburettorShown;
-  /** Set where the petrol is injected straight into the cylinder, at the same moment of the shown cycle: kg/s out of the
-   * nozzle, kg that are still liquid and of them kg on piston and liner, and s that a flying drop lasts and m
-   * that the spray flies in that time. */
-  direct?: Readonly<{ flow: number; liquid: number; film: number; life: number; reach: number }>;
+  /** Of a direct injector in the head. */
+  direct?: Spraying;
 }>;
 /** What a picture of the carburettor needs, at the same moment of the shown cycle. Standing, nothing flows. */
 export type CarburettorShown = Readonly<{
@@ -97,8 +95,15 @@ export type CarburettorShown = Readonly<{
   screw: number;
   warmth: number;
 }>;
+/** What the eye sees of an injector in the head: the kg that it sprayed since the last picture, how far its needle
+ * stood open over the eye's last moments (0 to 1), and of the shown cycle's spray the longest that a drop takes to
+ * evaporate, s, and flies, m (0 of the diesel, whose drops the model does not follow one by one). */
+export type Spraying = Readonly<{ gone: number; lift: number; life: number; reach: number }>;
 /** What a picture of the diesel needs beside that, at the same moment of the shown cycle. */
 export type DieselShown = Readonly<{
+  /** kg that left the nozzle since the last picture, and its needle as of `Spraying`. */
+  gone: number;
+  lift: number;
   /** As the shown cycle had them: compression ratio, mg of fuel a stroke, degrees of injection start before the top and
    * bar in the rail. */
   compression: number;

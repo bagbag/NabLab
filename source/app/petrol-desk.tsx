@@ -317,7 +317,7 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
             : moment.limited
               ? speeds.governs[diesel ? 'diesel' : 'petrol']
                 ? `The governor takes ${diesel ? 'fuel' : 'throttle'} back: no faster than ${limit} rpm.`
-                : `Rev limiter: no spark above ${limit} rpm.`
+                : `Rev limiter: no ${carb ? 'spark' : 'petrol'} above ${limit} rpm.`
               : moment.reading.misfires > 0.05
                 ? diesel
                   ? 'Misfires: cold, the fuel does not light. Glow plug on.'

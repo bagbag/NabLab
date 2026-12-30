@@ -2379,8 +2379,7 @@ value. There is no registry, plugin or general framework.
     No stratified charge: injected after about 100° before the top it misfires.
   - Readings of what injection does: `filling`, the air drawn as the intake shuts by what the stroke holds of
     the outside air, and `unburnt`, the share of the fuel's heat that leaves unburnt. Gas caught in crevices
-    and quenched at walls is not modelled, so a warm engine at the right mixture shows nearly none. The
-    diesel's `filling` reads some 5 % high: its pipes reckon their air as the petrol engine's mixture.
+    and quenched at walls is not modelled, so a warm engine at the right mixture shows nearly none.
     - Direct over port at the right mixture and full throttle: 4 to 6 % better filling, small engine at 1500
       to 5000 rpm and big at 370; SAE 2002-01-0839 measured about 9 %. Cold, 16 % of the fuel leaves unburnt
       against 54 %. The highest compression without knock is only some 0.25 higher; the literature gives more.
@@ -2412,8 +2411,10 @@ value. There is no registry, plugin or general framework.
       that petrol stands in the main jet's tube up to its mouth while it flows.
   - Misfires: no two cycles have the same eddies and mixture at the plug (set: 15 % and 2 %), so near its
     limits the engine misses some cycles and beyond them all. Fuel that left unburnt collects in the exhaust
-    and lights behind the next hot charge, also at the rev limiter; one hears the bang and sees it burn there.
-    When and how loud are set. An unloaded idle is smoother than a real one, which keeps more burnt gas.
+    and lights behind the next hot charge; one hears the bang and sees it burn there. At the rev limiter an
+    injector stops its petrol and the spark goes on, so little collects; a carburettor cannot stop, there the
+    spark is cut and it bangs. Mixture thinner than some 0.6 of the right one does not light in the pipe. When
+    and how loud are set. An unloaded idle is smoother than a real one, which keeps more burnt gas.
   - Knocking damages the piston's crown, which then drags on the shaft, up to 10 N m, until Repair. That loss
     is set, not worked out: no gas blows past a holed piston.
   - Two clocks (`model/petrol-playback.ts`): readings and sound go at true speed. The picture's crank turns 1
@@ -2426,9 +2427,13 @@ value. There is no registry, plugin or general framework.
     The diesel has an all but flat head with upright valves, a bowl in the piston that holds the computed
     volume, an injector with six jets and a glow plug. How far the jets fly, how much is still liquid, burns
     or has turned to soot is computed; drawn are their curls, how they fill the bowl and rise from it, and the
-    share of light that the soot takes. The direct petrol injector (`model/petrol-direct-parts.ts`) sits in
-    the head's flank under the intake; its drops come at the run's rate, last as long and fly as far as the
-    run works out. Drawn only: their number and fan.
+    share of light that the soot takes. The direct petrol injector sits in the head's flank under the intake.
+    Both injectors are sawn open (`model/engine-injector-parts.ts`): the fuel's line, the bore full of fuel in
+    the fuel's colour and the needle. What leaves the nozzle since the last picture comes out as drops,
+    however short the injection is (`sprayedBetween`), and each leaves its light along what it flew while the
+    eye adds it up, some 1/15 s. Petrol's last as long and fly as far as the run works out; the diesel's fly
+    to 0.6 of the bowl's radius in 0.4 ms. Drawn only: the needle's lift, which nobody would see at its true
+    size, the drops' number and fan, the diesel drops' flight, and the two colours.
   - Two engines, one layout: `engineShapes[machine][kind]` lays both out in the small engine's decimetres
     ("head units"), drawn `unit` = bore / 96 mm times as large, so shaders and flow serve both. Stroke, rod,
     valves, ports and pipes follow the machine's data. The big engine (`gear: 'pushrods'`) has gear-driven

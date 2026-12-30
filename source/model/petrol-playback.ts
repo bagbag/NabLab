@@ -20,7 +20,7 @@ import {
   type PetrolCycle,
   type PetrolMoment,
 } from './petrol-run';
-import type { CarburettorShown, DieselShown, PetrolShown } from './petrol-shown';
+import type { CarburettorShown, DieselShown, PetrolShown, Spraying } from './petrol-shown';
 import { petrolFieldWords, type PetrolWaves } from './petrol-waves';
 
 const { PI } = Math,
@@ -95,11 +95,40 @@ function carburettorShown(
   };
 }
 
-/** The direct injector's part of a picture at this angle of its shown cycle; standing, nothing of a spray. */
-function directShown(from: PetrolCycle['injector'], angle: number): NonNullable<PetrolShown['direct']> {
-  const at = (channel: InjectorChannel) =>
-    from ? between(from, injectorChannels.length, injectorChannels.indexOf(channel), angle, true) : 0;
-  return { flow: at('flow'), liquid: at('liquid'), film: at('film'), life: at('life'), reach: at('reach') };
+/** A cycle is kept as the engine ran it, so at its seam the one before stands beside this one: between the two samples
+ * there, what an injector has given jumps from the one dose to the other. */
+const seam = 3 * Math.PI,
+  apart = cycle / petrolSamples;
+/**
+ * The kg that leave an injector between two angles of a kept cycle, where `left` gives all that have left it at an angle
+ * and 0 once the exhaust has opened.
+ */
+export function sprayedBetween(left: (angle: number) => number, from: number, to: number): number {
+  const round = (angle: number) => ((angle % cycle) + cycle) % cycle,
+    span = round(to - from);
+  // The picture's angle stood, or went back: nothing has left.
+  if (span > cycle / 2) {
+    return 0;
+  }
+  // Both measured from where the seam ends.
+  const first = round(from - seam - apart),
+    last = first + span,
+    rise = (a: number, b: number) => {
+      const was = left(round(seam + apart + a)),
+        now = left(round(seam + apart + b));
+      return now >= was ? now - was : now;
+    };
+  return last <= cycle - apart
+    ? rise(first, last)
+    : (first < cycle - apart ? rise(first, cycle - apart) : 0) + (last > cycle ? rise(0, last - cycle) : 0);
+}
+/** The most that a channel of an injector's kept cycle reaches. */
+function most(samples: Float32Array, channels: number, channel: number) {
+  let top = 0;
+  for (let k = channel; k < samples.length; k += channels) {
+    top = Math.max(top, samples[k]!);
+  }
+  return top;
 }
 
 /** The diesel's part of a picture at this angle of its shown cycle; standing, nothing of a spray. */
@@ -107,6 +136,7 @@ function dieselShown(
   now: NonNullable<PetrolMoment['diesel']>,
   from: DieselCycle | undefined,
   angle: number,
+  spray: Spraying,
 ): DieselShown {
   const hands = from?.hands ?? now,
     at = (channel: DieselChannel) => (from ? dieselSample(from, channel, angle) : 0),
@@ -127,6 +157,8 @@ function dieselShown(
     soot: at('soot'),
     rate: at('rate'),
     glow: now.glow,
+    gone: spray.gone,
+    lift: spray.lift,
   };
 }
 
@@ -150,7 +182,10 @@ export function createPetrolPlayback() {
     /** Engine time that the filaments have not yet followed. */
     lived = 0,
     /** Mean kg/s of the shown cycle's intake. */
-    through = 0;
+    through = 0,
+    /** The shown cycle's angle at the last picture of an injector in the head, and what the eye sees of its needle. */
+    injected: number | undefined,
+    lift = 0;
   const show = (next: PetrolCycle) => {
     if (next !== shown) {
       let sum = 0;
@@ -215,7 +250,25 @@ export function createPetrolPlayback() {
         choke = moment.carburettor?.choke ?? 0;
       plate = plate === undefined ? throttle : plate + (throttle - plate) * ease;
       flap += (choke - flap) * ease;
+      const passed = due;
       due = 0;
+      /** What the eye sees of an injector's spray: by `left(angle)` kg have left its nozzle, `whole` in all. */
+      const spraying = (
+        left: (at: number) => number,
+        whole: number,
+        life: number,
+        reach: number,
+        blur: number,
+      ): Spraying => {
+        // prettier-ignore
+        // Where no single stroke shows, it sprays on as the cycles follow each other; else what has left since the last
+        // picture, however short that was. Both ends are read of the same cycle: the next one gives another dose.
+        const gone = blur > 0.5 ? (whole * pace * passed) / cycle : sprayedBetween(left, injected ?? angle, angle);
+        injected = angle;
+        // As the streaks: what the eye adds up over 1/15 s.
+        lift = Math.max(gone > 0 ? 1 : 0, lift * Math.exp(-passed * 15));
+        return { gone, lift: lift < 0.05 ? 0 : lift, life, reach };
+      };
       const mixes = moment.carburettor && { ...moment.carburettor, choke: flap },
         from = moment.rpm > 0 ? shown : undefined,
         angle = (start + played) % cycle,
@@ -251,9 +304,17 @@ export function createPetrolPlayback() {
       if (!from) {
         return {
           ...common,
-          ...(moment.diesel && { diesel: dieselShown(moment.diesel, undefined, angle) }),
-          ...(moment.direct && { direct: directShown(undefined, angle) }),
-          ...(moment.direct && { direct: directShown(undefined, angle) }),
+          ...(moment.diesel && {
+            diesel: dieselShown(
+              moment.diesel,
+              undefined,
+              angle,
+              spraying(() => 0, 0, 0, 0, 0),
+            ),
+          }),
+          ...(moment.direct && {
+            direct: spraying(() => 0, 0, 0, 0, 0),
+          }),
           ...(mixes && {
             carburettor: carburettorShown(mixes, undefined, angle),
           }),
@@ -297,13 +358,27 @@ export function createPetrolPlayback() {
           field = (rings ? waves.momentary : waves.envelope).subarray(k * petrolFieldWords, (k + 1) * petrolFieldWords); // prettier-ignore
         }
       }
+      const oil = () => {
+          const { samples } = from.diesel!,
+            fuel = most(samples, dieselChannels.length, dieselChannels.indexOf('fuel'));
+          // The samples are in mg.
+          return spraying((at) => 1e-6 * dieselSample(from.diesel!, 'fuel', at), 1e-6 * fuel, 0, 0, blur);
+        },
+        petrols = () => {
+          const top = (channel: InjectorChannel) =>
+            most(from.injector!, injectorChannels.length, injectorChannels.indexOf(channel));
+          const left = (at: number) =>
+            between(from.injector!, injectorChannels.length, injectorChannels.indexOf('sprayed'), at, true);
+          return spraying(left, top('sprayed'), top('life'), top('reach'), blur);
+        };
       return {
         ...common,
-        ...(moment.diesel && from.diesel && { diesel: dieselShown(moment.diesel, from.diesel, angle) }),
+        ...(moment.diesel &&
+          from.diesel && { diesel: dieselShown(moment.diesel, from.diesel, angle, oil()) }),
         ...(mixes && {
           carburettor: carburettorShown(mixes, from.carburettor, angle),
         }),
-        ...(moment.direct && { direct: directShown(from.injector, angle) }),
+        ...(moment.direct && from.injector && { direct: petrols() }),
         hands: { ...from.hands, throttle: plate },
         blur,
         through,

@@ -190,6 +190,7 @@ fn look_of(word: u32, own: vec3f, q: vec3f, n: vec3f) -> Look {
     case OF_LEATHER: { return Look(vec3f(0.16, 0.085, 0.040) * (0.75 + 0.45 * s.broad), 0.0, 0.55 + 0.2 * s.small, dented(s, 0.0008 * s.small), vec3f(0.0)); }
     case OF_CONCRETE: { return Look(vec3f(0.090, 0.090, 0.086) * (0.65 + 0.5 * s.broad + 0.2 * s.fine), 0.0, 0.85, dented(s, 0.004 * s.small), vec3f(0.0)); }
     case OF_PETROL: { return Look(PETROL_COLOR * 0.55, 0.0, 0.06, n, PETROL_COLOR * 0.10); }
+    case OF_GASOIL: { return Look(vec3f(0.30, 0.11, 0.006), 0.0, 0.06, n, vec3f(0.055, 0.019, 0.001)); }
     case OF_DIAL: { return Look(vec3f(0.115, 0.062, 0.014), 0.0, 0.05, n, vec3f(0.0)); }
     default: { return Look(vec3f(0.2), 0.0, 0.5, n, vec3f(0.0)); }
   }

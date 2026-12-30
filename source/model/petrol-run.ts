@@ -132,9 +132,8 @@ export const carburettorChannels = ['air', 'suction', 'main', 'idle', 'pump', 'f
 export type CarburettorChannel = (typeof carburettorChannels)[number];
 
 /** What is kept of an injector beside `petrolChannels`, for each of the same angles: kg/s out of its nozzle, and of a
- * direct one kg that are liquid (in flight and on metal), kg on piston and liner, s that a flying drop lasts and m that
- * the spray flies in that time. */
-export const injectorChannels = ['flow', 'liquid', 'film', 'life', 'reach'] as const;
+ * direct one s that a flying drop lasts, m that the spray flies in that time and kg that have left the nozzle. */
+export const injectorChannels = ['flow', 'life', 'reach', 'sprayed'] as const;
 export type InjectorChannel = (typeof injectorChannels)[number];
 
 /** All that the cylinder held where a cycle began, from which it can be worked out again (`model/petrol-waves.ts`). */
@@ -364,8 +363,10 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
     kept = new Float32Array(carb ? bench.samples * carburettorChannels.length : 0),
     sprayed = new Float32Array(carb ? 0 : bench.samples * injectorChannels.length),
     spray = () => bench.settings().direct ?? first.direct!,
-    direct = first.direct && createDirectInjection(machine, () => ({ ...spray(), asked: wanted, warmth })),
-    port = !carb && !direct ? createPortInjection(machine, () => ({ asked: wanted, warmth })) : undefined,
+    /** What an injector is to give: nothing while its petrol is cut, at the limiter and with the key off. */
+    meant = () => (shut ? 0 : wanted),
+    direct = first.direct && createDirectInjection(machine, () => ({ ...spray(), asked: meant(), warmth })),
+    port = !carb && !direct ? createPortInjection(machine, () => ({ asked: meant(), warmth })) : undefined,
     mixes: PetrolMixes | undefined = carb
       ? {
           passes: (gate) => carb.passes(gate, set().choke),
@@ -394,9 +395,11 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
     drawn = engine.hands.mixture,
     /** The mixture that the injectors shall give. */
     wanted = drawn,
+    /** An injector's petrol is cut. */
+    shut = false,
     /** Whether the last whole cycle burnt. */
     lit = false,
-    /** Whether the spark was held back at some time in this cycle: what it then left unburnt is no misfire. */
+    /** Whether spark or petrol was held back at some time in this cycle: what it then left unburnt is no misfire. */
     cut = false,
     damage = 0,
     reading = still,
@@ -491,8 +494,12 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
     task: createPetrolTask,
     angle: () => engine.angle,
     step(angle, speed) {
-      engine.ignition.cut = bench.state() === 'off' || bench.limited();
-      cut ||= engine.ignition.cut;
+      // At the limiter an injector stops its petrol and the spark goes on, which burns what still dries off the wall;
+      // a carburettor cannot, there the spark is cut.
+      const off = bench.state() === 'off';
+      shut = !carb && (off || bench.limited());
+      engine.ignition.cut = off || (!!carb && bench.limited());
+      cut ||= off || bench.limited();
       engine.hands.speed = Math.max(speeds.stands, speed);
       const was = engine.angle,
         seconds = angle / ((speed * PI) / 30);
@@ -517,7 +524,9 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
       engine.torque() - frictionWork(speed, machine) / cycle - damage * size * petrolBench.damageDrag,
     exhaust: () => engine.flows.exhaust,
     line: engine.line,
-    unburnt: () => ((1 - engine.gas.stale) * burns()) / (burns() + petrol.fuel.air),
+    // Petrol in air thinner than some 0.6 of the right mixture does not light (set, near petrol's lean limit of
+    // flammability): what a cut injector leaves in the pipe cannot bang.
+    unburnt: () => (burns() < 0.6 ? 0 : ((1 - engine.gas.stale) * burns()) / (burns() + petrol.fuel.air)),
     heat: () => engine.heat(),
     pressure: () => engine.gas.pressure,
     rings: () => engine.rest.rings,
@@ -551,8 +560,8 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
       } else {
         sprayed.set(
           direct
-            ? [direct.state.flow, direct.liquid(), direct.state.film, direct.state.life, direct.state.reach]
-            : [port!.state.flow, 0, 0, 0, 0],
+            ? [direct.state.flow, direct.state.life, direct.state.reach, direct.state.sprayed]
+            : [port!.state.flow, 0, 0, 0],
           at * injectorChannels.length,
         );
       }
@@ -665,6 +674,7 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
       const running = bench.state() === 'running';
       if (
         fired &&
+        !cut &&
         !slow &&
         !retard &&
         !late &&

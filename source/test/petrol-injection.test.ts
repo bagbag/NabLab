@@ -3,7 +3,13 @@ import { expect, test } from 'vite-plus/test';
 import { machines } from '../model/engine-machine';
 import { createDirectInjection } from '../model/injection';
 import { createPetrolEngine } from '../model/petrol-engine';
-import { createPetrolRun, petrolSettings, type PetrolRun, type PetrolSettings } from '../model/petrol-run';
+import {
+  injectorChannels,
+  createPetrolRun,
+  petrolSettings,
+  type PetrolRun,
+  type PetrolSettings,
+} from '../model/petrol-run';
 
 const direct = { start: 280, pressure: 150 };
 
@@ -79,4 +85,31 @@ test('a throttle opened at once runs the port injector lean for longer than the 
     expect(port[k]!).toBeLessThan(1.02);
     expect(inside[k]!).toBeGreaterThan(port[k]!);
   }
+});
+
+test('at the rev limiter an injector stops its petrol and the spark goes on', () => {
+  const free = { ...petrolSettings, direct, load: 0 },
+    run = createPetrolRun({ ...free, throttle: 0.4 });
+  run.order('crank');
+  on(run, 4);
+  run.set({ ...free, throttle: 1 });
+  run.take();
+  let dry = 0,
+    sparked = 0;
+  on(run, 3);
+  run.take();
+  for (let k = 0; k < 300; k++) {
+    run.advance(1 / 300);
+    const cycle = run.take();
+    if (
+      cycle?.injector &&
+      cycle.injector.every((value, n) => n % injectorChannels.length !== 0 || value === 0)
+    ) {
+      dry++;
+      sparked += +(cycle.spark !== undefined || run.moment.limited);
+    }
+  }
+  expect(run.moment.rpm).toBeLessThan(machines.small.speeds.limit.petrol + 300);
+  expect(dry).toBeGreaterThan(3);
+  expect(sparked).toBeGreaterThan(0);
 });

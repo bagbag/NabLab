@@ -138,7 +138,8 @@ export function createDieselEngine(
     gas = { mass: 0, burnt: 0, energy: 0, heat: 0, pressure: 0, volume: 0 },
     /** kg/s in and out through both valves now. */
     flows = { intake: 0, exhaust: 0 },
-    line = createGasLine(machine.pipes),
+    // Its pipes carry air alone.
+    line = createGasLine(machine.pipes, undefined, { gas: 287, gamma: 1.4 }),
     /** What burns now: W released, and of it from fuel mixed before it lit; K in the flame and the share of free air. */
     flame = { lit: false, rate: 0, premixed: 0, heat: 0, oxygen: 1 },
     /** Joules over a cycle. `gone`: enthalpy out through valves and rings less what came in; `formed`: what the products'

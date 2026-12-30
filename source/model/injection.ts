@@ -126,6 +126,8 @@ type DirectState = {
   /** kg/s out of the nozzle now, and kg on piston and liner. */
   flow: number;
   film: number;
+  /** kg that have left the nozzle since the injection began; 0 once the exhaust has opened. */
+  sprayed: number;
   /** kg of petrol's vapour in the cylinder, and of it what has not mixed yet; what a back flow has pushed into the pipe
    * and will draw in again. */
   vapor: number;
@@ -140,7 +142,7 @@ export type DirectInjection = ReturnType<typeof createDirectInjection>;
 export function createDirectInjection(machine: Machine, set: () => DirectSettings) {
   const { holes, across } = machine.direct,
     { liquid, tilt } = directInjection,
-    state: DirectState = { parcels: [], dose: 0, left: 0, flow: 0, film: 0, vapor: 0, unmixed: 0, back: 0, life: 0, reach: 0 }; // prettier-ignore
+    state: DirectState = { parcels: [], dose: 0, left: 0, flow: 0, film: 0, sprayed: 0, vapor: 0, unmixed: 0, back: 0, life: 0, reach: 0 }; // prettier-ignore
   return {
     state,
     set,
@@ -150,6 +152,7 @@ export function createDirectInjection(machine: Machine, set: () => DirectSetting
     begin(takes: number) {
       const { asked, warmth } = set();
       state.dose = state.left = ((asked * takes) / burns) * (1 + directInjection.cold * (1 - warmth));
+      state.sprayed = 0;
     },
     /**
      * On by some s. `gas`: the cylinder's K, Pa and kg/m³; `depth`: m of the crown below the nozzle; `speed`: rpm.
@@ -169,6 +172,7 @@ export function createDirectInjection(machine: Machine, set: () => DirectSetting
           kg = min(state.left, rate * seconds),
           last = state.parcels.at(-1);
         state.left -= kg;
+        state.sprayed += kg;
         state.flow = kg / seconds;
         if (last && last.kg < state.dose / directInjection.cuts) {
           last.flies += kg;
@@ -209,8 +213,6 @@ export function createDirectInjection(machine: Machine, set: () => DirectSetting
       state.unmixed = (state.unmixed + drops + film) * exp((-seconds * 6 * speed) / directInjection.mixes);
       return { drops, film };
     },
-    /** kg that are still liquid, in flight and on the metal. */
-    liquid: () => state.parcels.reduce((all, one) => all + one.flies, state.film),
     /** This share of the cylinder's vapour is gone: burnt, or out with the gas, `back` into the intake's pipe. */
     leaves(share: number, back: boolean) {
       state.back += back ? share * state.vapor : 0;
@@ -224,7 +226,7 @@ export function createDirectInjection(machine: Machine, set: () => DirectSetting
     },
     /** The exhaust opens: what is still liquid goes out with the gas. */
     clear() {
-      Object.assign(state, { parcels: [], left: 0, flow: 0, film: 0 });
+      Object.assign(state, { parcels: [], left: 0, flow: 0, film: 0, sprayed: 0 });
     },
     save: (): DirectSaved => ({ set: set(), state: structuredClone(state) }),
     load(saved: DirectSaved) {

@@ -1,7 +1,7 @@
 import { valveLift } from './engine-gas';
 import { petrol } from './petrol-engine';
 import { petrolCrown, type EngineShape } from './petrol-parts';
-import type { PetrolShown } from './petrol-shown';
+import type { PetrolShown, Spraying } from './petrol-shown';
 
 const { PI, min, max, asin, log, exp } = Math,
   cycle = 4 * PI,
@@ -78,7 +78,14 @@ export function createPetrolGas(shape: EngineShape) {
     large = unit ** 3,
     units = 10 / unit,
     { whole: cap } = roomOf(shape),
-    calm = { reach: 0, speed: 0, widens: 0, drives: 0 };
+    calm = { reach: 0, speed: 0, widens: 0, drives: 0 },
+    /** s before the eye that an injector's drop flies: the true time, slowed as the picture is. Set for the diesel, whose
+     * drops the model does not follow one by one: 0.4 ms. */
+    flies = (injects: Spraying | undefined, passed: number, went: number) =>
+      injects && went > 0 ? ((injects.life || 4e-4) * passed) / went : 0,
+    /** dm that it flies: as the run works out; drawn for the diesel, to most of the way to the bowl's wall. */
+    throwsOf = (injects: Spraying | undefined) =>
+      injects ? (injects.reach ? units * injects.reach : 0.6 * bowlAcross) : 0;
   let last: Readonly<{ seconds: number; angle: number; pressure: number; reach: number }> | undefined,
     /** 0 to 1: how black the diesel's fire has left the gas. It goes out with it. */
     soot = 0,
@@ -94,6 +101,11 @@ export function createPetrolGas(shape: EngineShape) {
         choke = 1.5 - 1.4 * (mixes?.choke ?? 0),
         /** Drops a second before the eye. */
         drops = (flow: number) => (went > 0 ? (flow * dropsFor * went) / passed / large : 0),
+        /** An injector in the head: the drops for what it sprayed since the last picture. */
+        injects: Spraying | undefined = shown.diesel
+          ? { gone: shown.diesel.gone, lift: shown.diesel.lift, life: 0, reach: 0 }
+          : shown.direct,
+        poured = injects && passed > 0 ? (injects.gone * dropsFor) / passed / large : 0,
         turned = last ? (((angle - last.angle + 3 * cycle) % cycle) + cycle) % cycle : 0,
         // A cycle's end joins the next one's start; anything farther begins anew.
         anew = !last || went < 0 || turned > 1.2;
@@ -109,7 +121,7 @@ export function createPetrolGas(shape: EngineShape) {
         mean = true;
         return {
           seconds: passed, anew: first, crown, liftIn: 0.05, liftOut: 0.05, plate: 0.12 + 1.4 * hands.throttle, comes: flow, passes: flow, draws: flow, goes: flow, onward: flow,
-          swells: 0, radius: 0, burnt: true, heat, outHeat: shown.exhaustHeat, dense: 1, thin, thinOut, sprays: mixes && !(mixes.main > 0) ? 0 : 1500 * hands.mixture, idles: mixes && !(mixes.main > 0) && mixes.idle > 0 ? 700 : 0, pumps: 0, choke, bang: 0, jet: calm, soot: 0,
+          swells: 0, radius: 0, burnt: true, heat, outHeat: shown.exhaustHeat, dense: 1, thin, thinOut, sprays: injects ? poured : mixes && !(mixes.main > 0) ? 0 : 1500 * hands.mixture, idles: mixes && !(mixes.main > 0) && mixes.idle > 0 ? 700 : 0, pumps: 0, choke, bang: 0, jet: calm, soot: 0, life: flies(injects, passed, went), throws: throwsOf(injects),
         }; // prettier-ignore
       }
       if (mean) {
@@ -130,8 +142,7 @@ export function createPetrolGas(shape: EngineShape) {
         flat = (flow: number, density: number) =>
           still ? 0 : ((2000 * flow) / (PI * half * density * large)) * (went / passed),
         swells = still ? 0 : -log(pressure / last!.pressure) / petrol.fresh.gamma / passed;
-      const injects = shown.direct,
-        on = angle > sprays.from && angle < sprays.from + sprays.long * thin && went > 0;
+      const on = angle > sprays.from && angle < sprays.from + sprays.long * thin && went > 0;
       const jets = shown.diesel,
         reach = units * (jets?.reach ?? 0),
         jet = jets
@@ -183,13 +194,12 @@ export function createPetrolGas(shape: EngineShape) {
         idles: mixes ? drops(mixes.idle) : 0,
         pumps: mixes ? drops(mixes.pump) : 0,
         choke,
-        // By the run's lifetime of a drop, slowed as the picture is.
-        life: injects && !still ? (injects.life * passed) / went : 0,
-        throws: units * (injects?.reach ?? 0),
-        sprays: mixes
-          ? drops(mixes.main)
-          : injects
-            ? drops(injects.flow)
+        life: flies(injects, passed, went),
+        throws: throwsOf(injects),
+        sprays: injects
+          ? poured
+          : mixes
+            ? drops(mixes.main)
             : on
               ? ((sprays.drops * hands.mixture) / sprays.long) * (turned / passed)
               : 0,

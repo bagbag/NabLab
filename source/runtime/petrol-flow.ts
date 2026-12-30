@@ -1,5 +1,5 @@
 import flowWgsl from '../fields/petrol-flow.wgsl?raw';
-import { directSpray } from '../model/petrol-direct-parts';
+import { directSpray } from '../model/engine-injector-parts';
 import type { PetrolFlowAsks } from '../model/petrol-gas';
 import { petrolJets, petrolSpray, petrolWalls, petrolWords, type EngineShape } from '../model/petrol-parts';
 import type { WebGpuContext } from './webgpu-context';
@@ -92,7 +92,6 @@ export async function createPetrolFlow(shared: WebGpuContext, shape: EngineShape
         `const CROWDS = ${crowds}u; const GASES = ${petrolFlow.gases}u; const DROPS = ${petrolFlow.drops}u; const DENSE = ${f(dense)};`,
         `const TRAIL = ${petrolFlow.trail}u; const MARK = ${petrolFlow.mark}; const MARK_LONG = ${petrolFlow.markLong};`,
         `const ENTRY = ${f(entry)}; const SPRAY = vec4f(${[...spray.at, ...spray.way].map(f).join(', ')});`,
-        `const DIRECT = ${shape.kind === 'direct'};`,
         // How many of four tries find a free place, and how many dots there shall be.
         `const FILL = ${f(Math.min(1, (dense * free * cells * cell ** 2) / petrolFlow.gases / (1 - (1 - free) ** 4)))};`,
         // Set: from what speed on faster gas is shown slower, dm/s; s in which swirls calm down; how they smear.
