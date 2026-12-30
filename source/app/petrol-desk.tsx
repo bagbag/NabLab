@@ -126,7 +126,7 @@ function Controls({ controller, grid, board: { moment, slow }, set, hold, end }:
         value={value}
         says={says}
         mine={!!params[`${key}_own`]}
-        step={(to - from) / 20}
+        step={(to - from) / 50}
         onMove={(next) => set({ [key]: next, [`${key}_own`]: 1 }, key)}
         onHold={hold(key, label)}
         onLeave={end}
@@ -206,13 +206,21 @@ function Controls({ controller, grid, board: { moment, slow }, set, hold, end }:
           ? 'It did not catch. Try other settings.'
           : moment.limited
             ? `Rev limiter: no spark above ${petrolBench.limit} rpm.`
-            : moment.retard >= 1
-              ? `It knocked: the spark is held back ${number(moment.retard)}°.`
-              : running && !driving && !held && !params.idle_own && moment.throttle > params.throttle! + 0.005
-                ? `The idle control holds about ${petrolBench.idle} rpm.`
-                : moment.state === 'cranking'
-                  ? 'The starter turns it.'
-                  : '');
+            : moment.reading.misfires > 0.05
+              ? mixture > 0.9 && mixture < 1.3
+                ? 'Misfires: the flame goes out before it is through.'
+                : `Misfires: too ${mixture < 1 ? 'lean' : 'rich'}, the flame goes out.`
+              : moment.retard >= 1
+                ? `It knocked: the spark is held back ${number(moment.retard)}°.`
+                : running &&
+                    !driving &&
+                    !held &&
+                    !params.idle_own &&
+                    moment.throttle > params.throttle! + 0.005
+                  ? `The idle control holds about ${petrolBench.idle} rpm.`
+                  : moment.state === 'cranking'
+                    ? 'The starter turns it.'
+                    : '');
   return (
     <section class='petrol-panel petrol-controls' aria-label='Controls'>
       <div class='petrol-row'>
@@ -248,8 +256,8 @@ function Controls({ controller, grid, board: { moment, slow }, set, hold, end }:
           'mixture',
           'Mixture',
           mixture,
-          0.7,
-          1.3,
+          0.55,
+          1.75,
           mixture > 1.005
             ? `rich ${number(mixture, 2)}`
             : mixture < 0.995
@@ -720,6 +728,10 @@ function Instruments({ controller, grid, board, set, hold, end }: Desks & Parts)
         <div>
           <dt>Exhaust</dt>
           <dd data-petrol='exhaust'>{number(reading.exhaustHeat - 273.15)} °C</dd>
+        </div>
+        <div title='Cycles whose flame went out before half had burnt'>
+          <dt>Misfires</dt>
+          <dd data-petrol='misfires'>{percent(reading.misfires)}</dd>
         </div>
         <div>
           <dt>Peak</dt>

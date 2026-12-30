@@ -9,7 +9,7 @@ export type PetrolShown = Readonly<{
   stand: 'engine' | 'chamber';
   /** Of the crank, 0 to 4 pi, 0 at the top where it fires. */
   angle: number;
-  /** As the shown cycle had them. */
+  /** As the shown cycle had them; the compression follows the desk at once, so that one sees the head move. */
   hands: PetrolHands;
   /** Shown engine time: true seconds by the slowdown, summed up. It stands still when paused and while the engine stands. */
   seconds: number;
@@ -40,6 +40,8 @@ export type PetrolShown = Readonly<{
   fresh: number;
   /** Of the piston's crown, 0 to 1. */
   damage: number;
+  /** 0 to 1 while unburnt gas that lay in the exhaust burns there. */
+  bang: number;
   /** True around the moment of ignition. */
   spark: boolean;
 }>;

@@ -17,6 +17,7 @@ const [wide, high] = petrolFlow.size,
   still: PetrolFlowAsks = {
     seconds: 1 / 60, anew: false, crown: -0.4, liftIn: 0, liftOut: 0, plate: 1.52, comes: 0, goes: 0, swells: 0,
     radius: 0, burnt: false, heat: 400, outHeat: 1200, dense: 1, thin: 1, sprays: 0,
+    bang: 0,
   }; // prettier-ignore
 
 async function open() {

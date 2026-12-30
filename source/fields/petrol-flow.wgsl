@@ -16,7 +16,9 @@ struct Asked {
   /** 1: all in the cylinder has burnt. K of the burnt gas there, and as it leaves. Its density over the air's. */
   burnt: f32, heat: f32, out_heat: f32, dense: f32,
   /** The density behind the throttle; drops of petrol that the injector sprays in a second; s the eye adds up. */
-  thin: f32, sprays: f32, shutter: f32, spare: f32,
+  thin: f32, sprays: f32, shutter: f32,
+  /** 0 to 1 while what is unburnt in the exhaust burns there. */
+  bang: f32,
 }
 /** `state`: 0 is no more there, 1 gas, 2 burnt gas, 3 petrol as drops, 4 petrol on metal. `petrol`: how much of it is in the air there, 1 where it just burns up. `trail`: the way it is on, newest first. */
 struct Dot { at: vec2f, state: u32, there: f32, heat: f32, goes: f32, petrol: f32, depth: f32, speed: vec2f, spare: vec2f, trail: array<vec2f, TRAIL> }
@@ -523,6 +525,9 @@ fn step_on(p: vec2f, seconds: f32, trails: bool) -> vec2f {
     if (in_chamber(d.at)) {
       if (in_flame(d.at)) { d.state = 2u; }
       if (d.state == 2u) { d.heat = asked.heat; }
+    } else if (d.at.x > 0.0 && asked.bang > 0.0) {
+      // From the valve on, where the hot gas meets it, the flame runs down the pipe.
+      if (d.at.x < HALF + 1.6 * (1.0 - asked.bang)) { d.state = 2u; d.heat = 2300.0; }
     } else if (d.state == 2u) {
       // Out of the cylinder it cools on the pipe.
       d.heat += (min(asked.out_heat, d.heat) - 250.0 * d.at.x - d.heat) * (1.0 - exp(-seconds / 0.6));

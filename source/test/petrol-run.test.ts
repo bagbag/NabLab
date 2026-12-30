@@ -164,3 +164,30 @@ test('a shown cycle lights once: its flame grows until it has burnt all, and the
   expect(falls).toEqual([0]);
   expect(Math.max(...burnt)).toBeGreaterThan(0.99);
 });
+
+test('too lean or too rich the flame goes out in some cycles, then in all; what is left bangs in the exhaust behind a hot one', () => {
+  const held = (mixture: number) => {
+    const run = started({ hold: true, speed: 2000, throttle: 0.4 }, 2);
+    run.set({ ...petrolSettings, hold: true, speed: 2000, throttle: 0.4, mixture, mixtureOwn: true });
+    on(run, 3);
+    let bangs = 0,
+      misfires = 0;
+    for (let k = 0; k < 240; k++) {
+      run.advance(1 / 60);
+      bangs += +!!run.take()?.bang;
+      misfires += run.moment.reading.misfires / 240;
+    }
+    return { ...run.moment.reading, bangs, misfires };
+  };
+  const right = held(1),
+    lean = held(0.66);
+  expect(right.misfires).toBeLessThan(0.001);
+  expect(right.bangs).toBe(0);
+  expect(lean.misfires).toBeGreaterThan(0.03);
+  expect(lean.misfires).toBeLessThan(0.8);
+  expect(lean.bangs).toBeGreaterThan(0);
+  expect(lean.torque).toBeLessThan(0.6 * right.torque);
+  for (const mixture of [0.58, 1.75]) {
+    expect(held(mixture).misfires).toBeGreaterThan(0.95);
+  }
+});

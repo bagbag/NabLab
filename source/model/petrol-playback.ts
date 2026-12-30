@@ -60,6 +60,9 @@ export function createPetrolPlayback() {
     /** Radians that the last picture took, and pictures so far. */
     took = 0,
     pictures = 0,
+    /** Compression as the head stands, and true seconds that it has not moved for. */
+    head: number | undefined,
+    due = 0,
     /** Mean kg/s of the shown cycle's intake. */
     through = 0;
   const show = (next: PetrolCycle) => {
@@ -86,6 +89,7 @@ export function createPetrolPlayback() {
     },
     /** On by this much true time. `own`: the slowdown one has set, else one shown cycle lasts some seconds. */
     advance(passed: number, turning: boolean, own: number | undefined) {
+      due += passed;
       const clamp = (value: number) => Math.max(petrolSlowdowns.least, Math.min(petrolSlowdowns.most, value));
       if (!shown && latest) {
         show(latest);
@@ -119,13 +123,18 @@ export function createPetrolPlayback() {
       stand: PetrolShown['stand'],
       waves: PetrolWaves | undefined,
     ): PetrolShown {
+      head =
+        head === undefined
+          ? hands.compression
+          : head + (hands.compression - head) * (1 - Math.exp(-due / 0.2));
+      due = 0;
       const from = moment.rpm > 0 ? shown : undefined,
         common = { stand, seconds, damage: moment.damage };
       if (!from) {
         return {
           ...common,
           angle: moment.angle,
-          hands,
+          hands: { ...hands, compression: head },
           blur: 0,
           through: 0,
           flame: { radius: 0, burning: false, burnt: 0, fine: 0 },
@@ -137,6 +146,7 @@ export function createPetrolPlayback() {
           burntHeat: 293,
           exhaustHeat: moment.reading.exhaustHeat,
           fresh: 0,
+          bang: 0,
           spark: false,
         };
       }
@@ -158,7 +168,7 @@ export function createPetrolPlayback() {
       return {
         ...common,
         angle,
-        hands: from.hands,
+        hands: { ...from.hands, compression: head },
         blur,
         through,
         flame: {
@@ -176,6 +186,8 @@ export function createPetrolPlayback() {
         burntHeat: at('burntHeat'),
         exhaustHeat: from.exhaustHeat,
         fresh: at('fresh'),
+        // It runs through the pipe within some 50 degrees of the crank.
+        bang: from.bang && !blur ? Math.max(0, 1 - ((angle - from.bang.angle + cycle) % cycle) / 0.9) : 0,
         spark: at('spark') > 0.5,
       };
     },

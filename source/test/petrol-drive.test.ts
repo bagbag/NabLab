@@ -126,7 +126,7 @@ test('downhill the engine holds the vehicle back, and stopped in gear it holds i
   const back = bench({ mass: 600, hill: 20 });
   back.go(5, 0);
   expect(back.drive.reading.kmh).toBeLessThan(-15);
-  back.go(8, 1);
+  back.go(10, 1);
   expect(back.run.moment.state).toBe('running');
   expect(back.drive.reading.kmh).toBeGreaterThan(0);
   expect(Math.abs(back.drive.energy.height)).toBeGreaterThan(1000);

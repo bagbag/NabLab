@@ -39,6 +39,8 @@ export type PetrolFlowAsks = Readonly<{
   thin: number;
   /** Drops of petrol a second. */
   sprays: number;
+  /** 0 to 1 while what is unburnt in the exhaust burns there. */
+  bang: number;
 }>;
 
 /** What the picture's gas needs of the engine, from one picture to the next: the kept cycle's numbers, flat in the cut. */
@@ -67,7 +69,7 @@ export function createPetrolGas() {
         mean = true;
         return {
           seconds: passed, anew: first, crown, liftIn: 0.05, liftOut: 0.05, plate: 0.12 + 1.4 * hands.throttle, comes: flow, goes: flow,
-          swells: 0, radius: 0, burnt: true, heat, outHeat: shown.exhaustHeat, dense: 1, thin, sprays: 1500 * hands.mixture,
+          swells: 0, radius: 0, burnt: true, heat, outHeat: shown.exhaustHeat, dense: 1, thin, sprays: 1500 * hands.mixture, bang: 0,
         }; // prettier-ignore
       }
       if (mean) {
@@ -107,6 +109,7 @@ export function createPetrolGas() {
         outHeat: shown.exhaustHeat,
         dense: mass / ((PI * half * half * -crown + cap) * 1e-3) / room,
         thin,
+        bang: shown.bang,
         sprays: on ? ((sprays.drops * hands.mixture) / sprays.long) * (turned / passed) : 0,
       };
     },

@@ -51,6 +51,8 @@ export const petrolBench = {
   limit: 6500,
   damageDrag: 10,
   holds: 1500,
+  /** How far from the mean a cycle's eddies and its mixture at the plug are about. */
+  differs: { stirs: 0.15, mixture: 0.02 },
 } as const;
 /** The crank's angle a step, and the steps between two samples of a kept cycle. */
 const by = Math.PI / 360,
@@ -68,6 +70,7 @@ export type PetrolSnapshot = Readonly<{
   gas: Readonly<{ mass: number; stale: number; energy: number; pressure: number; volume: number }>;
   manifold: Readonly<{ pressure: number; stale: number }>;
   inlet: Readonly<{ density: number; fuel: number }>;
+  varies: Readonly<{ stirs: number; mixture: number }>;
 }>;
 /** One whole cycle that the engine has run. `samples`: `petrolChannels` for each of `petrolSamples` angles, from 0 at the
  * top where it fires to 4 pi. */
@@ -81,6 +84,8 @@ export type PetrolCycle = Readonly<{
   spark: number | undefined;
   /** The share of the mixture that ignited by itself, where on the circle of 4 pi it began, the pressure's swing in Pa. */
   knock: Readonly<{ share: number; angle: number; swing: number; from: PetrolSnapshot }> | undefined;
+  /** What had left unburnt lit in the hot pipe: where on the circle of 4 pi, and kg of fuel. */
+  bang: Readonly<{ angle: number; fuel: number }> | undefined;
 }>;
 
 /** What the bench reads, over the last whole cycles. */
@@ -98,6 +103,8 @@ export type PetrolReading = Readonly<{
   knockShare: number;
   exhaustHeat: number;
   peak: number;
+  /** Share of the last cycles that were lit and burnt less than half. */
+  misfires: number;
 }>;
 export type PetrolState = 'off' | 'cranking' | 'running';
 export type PetrolMoment = Readonly<{
@@ -142,6 +149,7 @@ const { PI } = Math,
     knockShare: 0,
     exhaustHeat: 293,
     peak: 1,
+    misfires: 0,
   };
 
 export type PetrolRun = ReturnType<typeof createPetrolRun>;
@@ -167,7 +175,11 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
     /** Of the cycle under way: seconds, whether it began at its beginning, exhaust mass and mass times heat. */
     long = 0,
     whole = false,
-    left = { mass: 0, heat: 0 },
+    left = { mass: 0, heat: 0, fuel: 0 },
+    /** kg of unburnt fuel in the exhaust, what it takes to light, and a row of chances that is the same in every run. */
+    pooled = 0,
+    needs = 5e-6,
+    seed = 1,
     /** Pa, the widest swing of the pressure in the cycle under way. */
     rings = 0,
     from: PetrolSnapshot | undefined,
@@ -179,12 +191,16 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
     /** The vehicle on the crank where the brake is set to "Drive", and whether one has switched the ignition off. */
     drive: PetrolDrive | undefined,
     keyOff = false;
+  const chance = () => (seed = (seed * 48271) % 2147483647) / 2147483647,
+    /** Off 1 by about this much, seldom by over twice of it. */
+    about = (much: number) => 1 + much * 1.4 * (chance() + chance() + chance() - 1.5);
   const rpm = () => (turns * 30) / PI;
   const snapshot = (): PetrolSnapshot => ({
     hands: { ...engine.hands },
     gas: { ...engine.gas },
     manifold: { ...engine.manifold },
     inlet: { ...engine.inlet },
+    varies: { ...engine.varies },
   });
 
   /** Degrees that the controller lights later where the engine pulls hard at low speed and would knock: known before it does. */
@@ -212,7 +228,7 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
   function sample() {
     const at = Math.round(round(engine.angle) / (by * every)) % petrolSamples,
       { flame, gas, flows, rest, hands: used } = engine,
-      burning = flame.lit && !flame.out,
+      burning = flame.lit && !flame.out && !flame.dead,
       share = flame.lit ? Math.min(1, flame.burnt / gas.mass) : 0,
       spark = round(engine.angle + (used.spark * PI) / 180),
       heat = engine.heat(),
@@ -256,6 +272,16 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
       knocked.push({ at: time, swing, share });
     }
     knocked = knocked.filter(({ at }) => time - at < 1);
+    // A quarter of what lay in the pipe is blown out; enough of it lights where a hot charge follows and meets it.
+    pooled = 0.75 * pooled + left.fuel;
+    const lights = pooled > needs && left.mass > 0 && left.heat / left.mass > 750,
+      bang = lights
+        ? { angle: petrol.exhaust.opens + (0.12 + 0.3 * chance()) * PI, fuel: pooled }
+        : undefined;
+    if (lights) {
+      pooled = 0;
+      needs = 3e-6 + 8e-6 * chance();
+    }
     const exhaustHeat = left.mass > 0 ? left.heat / left.mass : reading.exhaustHeat,
       mix = reading === still ? 1 : 1 - Math.exp(-long / 0.25),
       eased = (was: number, now: number) => was + mix * (now - was),
@@ -265,6 +291,14 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
         fuel: eased(reading.fuel, fuel),
         exhaustHeat: eased(reading.exhaustHeat, exhaustHeat),
         peak: eased(reading.peak, result.peak.bar),
+        misfires: eased(
+          reading.misfires,
+          +(
+            result.paid > 0 &&
+            !engine.ignition.cut &&
+            result.released < 0.5 * result.trapped * engine.gives()
+          ),
+        ),
         knock: Math.max(0, ...knocked.map((one) => one.swing)) / 1e5,
         knockShare: Math.max(0, ...knocked.map((one) => one.share)),
       },
@@ -284,6 +318,7 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
         result.knock && from
           ? { share, swing, angle: round((result.knock.angle * PI) / 180), from }
           : undefined,
+      bang,
     };
     // Set: heavy knocking scuffs the crown, a share of the mixture beyond a tenth over some thousand cycles.
     damage = Math.min(1, damage + 0.0006 * Math.max(0, share - 0.08));
@@ -315,10 +350,13 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
   /** A new cycle begins here. */
   function begin() {
     engine.adopt(hands());
+    // Set: no two cycles are alike in their eddies and in how the petrol has mixed.
+    engine.varies.stirs = about(petrolBench.differs.stirs);
+    engine.varies.mixture = about(petrolBench.differs.mixture);
     engine.begin();
     from = snapshot();
     long = 0;
-    left = { mass: 0, heat: 0 };
+    left = { mass: 0, heat: 0, fuel: 0 };
     rings = 0;
     whole = true;
   }
@@ -360,6 +398,9 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
     if (engine.flows.exhaust > 0) {
       left.mass += engine.flows.exhaust * seconds;
       left.heat += engine.flows.exhaust * seconds * engine.heat();
+      left.fuel +=
+        (engine.flows.exhaust * seconds * (1 - engine.gas.stale) * engine.hands.mixture) /
+        (engine.hands.mixture + petrol.fuel.air);
     }
     if (++steps % every === 0) {
       sample();

@@ -170,7 +170,7 @@ export async function createPetrolFlow(shared: WebGpuContext) {
         words = new Float32Array([
           asks.seconds, steps, 0, +anew, was.crown, asks.crown, was.liftIn, asks.liftIn, was.liftOut, asks.liftOut,
           Math.sin(asks.plate), Math.cos(asks.plate), asks.comes, asks.goes - asks.comes, asks.swells, asks.radius,
-          +asks.burnt, asks.heat, asks.outHeat, asks.dense, asks.thin, asks.sprays, petrolFlow.exposure, 0,
+          +asks.burnt, asks.heat, asks.outHeat, asks.dense, asks.thin, asks.sprays, petrolFlow.exposure, asks.bang,
         ]); // prettier-ignore
       new Uint32Array(words.buffer)[2] = turn++;
       last = asks;

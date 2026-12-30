@@ -15,8 +15,7 @@ const running: PetrolNoise = {
   pressure: new Float32Array(petrolTable).fill(1e5),
   knock: { angle: 0, swing: 0 },
   exhaustHeat: 900,
-  mixture: 1,
-  unburnt: 0,
+  bang: { angle: 0, fuel: 0 },
   pipe: petrolPipe,
   muffling: 0.6,
 };
@@ -79,10 +78,8 @@ test('a standing engine is silent', () => {
   expect(level(heard({ rpm: 0 }))).toBe(0);
 });
 
-test('only fuel that leaves unburnt bangs', () => {
+test('fuel that lights in the pipe bangs', () => {
   const overrun = { exhaust: pulse.map((v) => 0.1 * v), rpm: 2000 },
     without = peak(heard(overrun));
-  expect(peak(heard({ ...overrun, unburnt: 3e-6 }))).toBeGreaterThan(1.5 * without);
-  // Cold pipes light nothing.
-  expect(peak(heard({ ...overrun, unburnt: 3e-6, exhaustHeat: 500 }))).toBeLessThan(1.2 * without);
+  expect(peak(heard({ ...overrun, bang: { angle: 4, fuel: 3e-6 } }))).toBeGreaterThan(1.5 * without);
 });

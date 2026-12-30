@@ -2321,26 +2321,33 @@ value. There is no registry, plugin or general framework.
     flame between them, heat to the walls after Woschni, the valves and the throttle as nozzles, friction
     after Barnes-Moss. What is left of the unburnt gas ignites by itself after Douaud and Eyzat. Checked in
     `source/test/petrol-engine.test.ts`: the ideal cycle's work, the best ignition and how long it burns, what
-    makes it knock, the energy balance and the pitch of the ringing.
+    makes it knock, the energy balance and the pitch of the ringing. The flame goes out where the eddies
+    stretch it too hard for how fast it burns (a Karlovitz number over 1.5; the formula is from memory and was
+    not looked up). At 2000 rpm that puts the lean limit at 24 kg of gas a kg of fuel; measured are 24 to 26
+    (SAE 2000-01-1208).
   - Run (`model/petrol-run.ts`): 0.5° steps in true time. A free brake takes a torque that grows with the
     speed, and that, the gas, friction and 0.2 kg m² of flywheel decide the speed; a holding brake sets it and
     drives the engine where it gives nothing. Starter, stalling, rev limiter at 6500 rpm. Where one leaves
     them to it, a controller lets half of the mixture burn a little after the top, takes the spark back when
     it knocks, runs rich at full throttle and holds an idle of 900 rpm. A cycle takes about 1.3 ms.
+  - Misfires: no two cycles have the same eddies and mixture at the plug (set: 15 % and 2 %), so near its
+    limits the engine misses some cycles and beyond them all. Fuel that left unburnt collects in the exhaust
+    and lights behind the next hot charge, also at the rev limiter; one hears the bang and sees it burn there.
+    When and how loud are set. An unloaded idle is smoother than a real one, which keeps more burnt gas.
   - Knocking damages the piston's crown, which then drags on the shaft, up to 10 N m, until Repair. That loss
     is set, not worked out: no gas blows past a holed piston.
   - Two clocks (`model/petrol-playback.ts`): readings and sound go at true speed. The picture plays the last
     whole cycle that ran, slowed up to 3000 times (left to itself 3 s a cycle) or not at all, and then takes
-    the newest, so a change is seen in the next shown cycle. What it gets of a frame is `PetrolShown`
-    (`model/petrol-shown.ts`).
+    the newest, so a change is seen in the next shown cycle; only the head moves at once with the compression.
+    What it gets of a frame is `PetrolShown` (`model/petrol-shown.ts`).
   - The waves of a knock are worked out from the same cycle once more, in a worker of their own
     (`model/petrol-waves.ts`, `model/petrol-knock.ts`): some seconds, so they show a little after the knocking
     begins. Below 800 times slower the ringing would flicker, and the picture gets how strongly it rings.
   - Sound (`model/petrol-sound.ts`, `app/petrol-worklet.ts`), stereo: the computed exhaust flow runs as
     pressure waves through header, silencer chamber and tailpipe and the intake flow through its duct, at the
     speed of sound of the warm gas; the cylinder's pressure thumps the block, a knock rings at 6.4 kHz, and
-    fuel that left unburnt may bang in a hot pipe. It sounds in a workshop's echoes. The desk's Silencer and
-    Tailpipe change the pipe. Set: bores, losses, loudness, how much cycles differ, the pops and the starter's
+    unburnt fuel bangs in the pipe where the run lights it. It sounds in a workshop's echoes. The desk's
+    Silencer and Tailpipe change the pipe. Set: bores, losses, loudness, the bangs' shape and the starter's
     whine, which goes on until the first whole cycle is there.
   - Drive (`model/petrol-drive.ts`, run in the engine's worker): behind the crank a dry clutch, five gears, a
     tyre that can spin, and a vehicle with air drag and rolling resistance on a flat road, a steady climb or

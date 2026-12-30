@@ -34,7 +34,7 @@ fn gas_at(p: vec3f, way: vec3f) -> vec4f {
   let behind = smoothstep(0.006, -0.012, d);
   // A sheet so thin shines where it is seen along itself.
   let edge = 1.0 - abs(dot(way, (p - plug) / max(far, 1e-4)));
-  let front_ = exp(-pow(d / 0.011, 2.0)) * step(engine.burnt, 0.985) * (0.10 + 0.90 * edge * edge);
+  let front_ = exp(-pow(d / 0.011, 2.0)) * engine.runs * (0.10 + 0.90 * edge * edge);
   let clouds = 0.6 + 0.8 * soft3(p * 9.0 + vec3f(0.0, engine.time, 0.0));
   var light = FRONT_BLUE * 17.0 * front_ + BURNT_WARM * 0.95 * behind * clouds + vec3f(0.30, 0.50, 1.0) * 0.9 * behind * exp(d / 0.04) * (0.2 + 0.8 * edge);
   if (engine.knocks > 0.0) {
@@ -127,6 +127,23 @@ fn drawn_at(p: vec3f) -> vec2f { let q = shown_at(p); return q.xy / q.w * 0.5 * 
   let moved = distance(drawn_at(placed(d.at, deep)), drawn_at(placed(d.trail[last - 1u], deep)));
   color.a *= mix(1.0, 0.62, smoothstep(0.0, 12.0 * size, moved));
   return Grain(place, vec2f(select(0.0, 1.0, n == 0u), side), far, color);
+}
+/** Gas so hot that it shines, where it leaves the cylinder or burns in the pipe: each dot lights up the gas round it. */
+struct Shine { @builtin(position) at: vec4f, @location(0) p: vec2f, @location(1) far: f32, @location(2) color: vec3f }
+@vertex fn glow_vertex(@builtin(vertex_index) corner: u32, @builtin(instance_index) k: u32) -> Shine {
+  let d = dots[k];
+  let bright = smoothstep(1050.0, 2300.0, d.heat);
+  if (d.state != 2u || bright <= 0.0 || in_cylinder(d.at) || engine.blur > 0.0) { return Shine(vec4f(0.0, 0.0, 2.0, 1.0), vec2f(0.0), 0.0, vec3f(0.0)); }
+  let own = placed(d.at, hash(vec2f(f32(k), 2.0)));
+  let there = shown_at(own);
+  let far = dot(own - eye.at.xyz, eye.ahead.xyz);
+  let p = vec2f(f32(corner & 1u), f32(corner >> 1u)) * 2.0 - 1.0;
+  let place = vec4f(there.xy + p * 0.062 * eye.right.w / far / (0.5 * eye.middle.zw) * there.w, there.zw);
+  return Shine(place, p, far, mix(vec3f(1.0, 0.36, 0.08), vec3f(1.0, 0.50, 0.19), smoothstep(1700.0, 2300.0, d.heat)) * bright * mix(0.1, 1.9, hash(vec2f(f32(k), 5.0))) * d.there);
+}
+@fragment fn glow_fragment(in: Shine) -> @location(0) vec4f {
+  if (in.far > far_at(vec2i(in_picture(in.at).xy)) + 0.03) { discard; }
+  return vec4f(0.085 * in.color * pow(max(0.0, 1.0 - dot(in.p, in.p)), 2.0), 0.0);
 }
 fn in_cylinder(p: vec2f) -> bool { return abs(p.x) < HALF && distance(p, vec2f(0.0, ROOF - BALL)) < BALL; }
 @fragment fn grain_fragment(in: Grain) -> @location(0) vec4f {

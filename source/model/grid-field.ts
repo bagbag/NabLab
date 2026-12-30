@@ -2261,7 +2261,7 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       { key: 'spark', label: 'Ignition (degrees before the top)', min: 0, max: 50, initial: 18 },
       // Whether one sets it oneself; else the bench's controller does.
       { key: 'spark_own', label: 'Ignition by hand', min: 0, max: 1, initial: 0, integer: true, step: 1 },
-      { key: 'mixture', label: 'Mixture (fuel by what the air can burn)', min: 0.7, max: 1.3, initial: 1 },
+      { key: 'mixture', label: 'Mixture (fuel by what the air can burn)', min: 0.55, max: 1.75, initial: 1 },
       { key: 'mixture_own', label: 'Mixture by hand', min: 0, max: 1, initial: 0, integer: true, step: 1 },
       { key: 'idle_own', label: 'Idle by hand', min: 0, max: 1, initial: 0, integer: true, step: 1 },
       { key: 'compression', label: 'Compression', min: 7, max: 13, initial: 9.5 },

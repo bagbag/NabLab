@@ -12,7 +12,7 @@ struct Engine {
   heat: f32, out_heat: f32, // K, in the cylinder and in the exhaust
   damage: f32, spark: f32,
   blur: f32, // 1: so fast that the eye sees all strokes at once
-  spare: f32,
+  runs: f32, // 1 while the flame's front does
 }
 struct Placed { at: vec2f, x: vec2f }
 @group(0) @binding(0) var<uniform> engine: Engine;

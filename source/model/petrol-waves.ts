@@ -33,6 +33,7 @@ export function petrolWaves(from: PetrolSnapshot): PetrolWaves | undefined {
   Object.assign(engine.gas, from.gas);
   Object.assign(engine.manifold, from.manifold);
   Object.assign(engine.inlet, from.inlet);
+  Object.assign(engine.varies, from.varies);
   engine.begin();
   while (!(engine.flame.lit && engine.rest.near[0]! >= 0.97)) {
     if (engine.angle > Math.PI) {

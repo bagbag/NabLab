@@ -45,6 +45,10 @@ export const petrol = {
   /** Turbulence at the top as a share of the piston's mean speed: 0.5 in open chambers, more with a port that makes the
       air tumble (set). */
   stirs: 1,
+  /** The flame goes out where eddies stretch it this many times too hard for how fast it burns: after Abdel-Gayed and
+   * Bradley 1985 (from memory, not looked up). It puts the lean limit at 24 kg of gas a kg of fuel at 2000 rpm; measured
+   * are 24 to 26 (SAE 2000-01-1208). */
+  quench: 1.5,
   /** Between the hottest and the coolest places of the unburnt gas and its mean, K (set). */
   uneven: 20,
 } as const;
@@ -133,7 +137,7 @@ export function laminarSpeed(mixture: number, heat: number, pressure: number, st
   const first = 0.263 - 0.847 * (mixture - 1.13) ** 2,
     slows = Math.max(0, 1 - 2.06 * Math.max(0, stale) ** 0.77);
   return (
-    Math.max(0.005, first) *
+    Math.max(1e-3, first) *
     (heat / 298) ** (2.18 - 0.8 * (mixture - 1)) *
     (pressure / 1.013e5) ** (-0.16 + 0.22 * (mixture - 1)) *
     slows
@@ -177,6 +181,10 @@ export function createPetrolEngine(asked: Partial<PetrolHands> = {}, ideal: Petr
     flame = {
       lit: false,
       out: false,
+      /** It has gone out before it was through: the front stands, and what it left goes out with the exhaust. */
+      dead: false,
+      /** How hard the eddies stretch it beside how fast it burns. */
+      stretched: 0,
       /** Kg it has taken in, and of them kg burnt. */
       taken: 0,
       burnt: 0,
@@ -201,6 +209,8 @@ export function createPetrolEngine(asked: Partial<PetrolHands> = {}, ideal: Petr
     flows = { intake: 0, exhaust: 0 };
   /** No spark while set: the engine is off, or the rev limiter holds it back. */
   const ignition = { cut: false };
+  /** How this cycle differs from the mean one: its eddies, and the mixture where the flame begins. */
+  const varies = { stirs: 1, mixture: 1 };
   let angle = -PI,
     knock: { angle: number; rest: number; share: number } | undefined,
     top = { pressure: 0, angle: 0 },
@@ -325,7 +335,7 @@ export function createPetrolEngine(asked: Partial<PetrolHands> = {}, ideal: Petr
     const density = gas.mass / gas.volume;
     flame.lit = true;
     flame.density = density;
-    flame.out = false;
+    flame.out = flame.dead = false;
     flame.radius = 1e-3;
     flame.taken = (4 / 3) * PI * flame.radius ** 3 * density * 0.25;
     flame.burnt = 0;
@@ -387,25 +397,33 @@ export function createPetrolEngine(asked: Partial<PetrolHands> = {}, ideal: Petr
     }
     flame.radius = radius;
     flame.front = flameIn(reach, radius).front;
-    flame.slow = laminarSpeed(hands.mixture, rest.heat, gas.pressure, gas.stale);
+    flame.slow = laminarSpeed(hands.mixture * varies.mixture, rest.heat, gas.pressure, gas.stale);
     // It goes with the piston's mean speed, as measured; the fire squeezes and so quickens it.
     flame.fast =
-      petrol.stirs * ((4 * crank.radius * hands.speed) / 60) * (density / flame.density) ** (1 / 3);
+      varies.stirs *
+      petrol.stirs *
+      ((4 * crank.radius * hands.speed) / 60) *
+      (density / flame.density) ** (1 / 3);
     // Eddies half as large as the valve's gap, squeezed with the gas; they burn across their finest sheets, which more
     // turbulence brings closer together (Tabaczynski, Ferguson and Radhakrishnan, SAE 770647).
     const large = 0.5 * petrol.intake.lift * (density / inlet.density) ** (-1 / 3),
       stirred = (flame.fast * large * density) / (3.3e-7 * rest.heat ** 0.7);
     flame.eddy = large * Math.min(1, Math.sqrt(15 / Math.max(1, stirred)));
     rest.rings *= Math.exp(-seconds / 1e-3);
+    const felt = flame.fast * (1 - Math.exp(-radius / large));
+    flame.stretched = (0.157 * (felt / Math.max(1e-3, flame.slow)) ** 2) / Math.sqrt(Math.max(1, stirred));
+    if (flame.stretched > petrol.quench && !ideal.instant) {
+      flame.dead = true;
+    }
     const lasts = flame.eddy / Math.max(1e-3, flame.slow),
-      runs = density * flame.front;
+      runs = flame.dead ? 0 : density * flame.front;
     flame.taken = Math.min(
       mass,
       flame.taken + runs * (flame.fast * (1 - Math.exp(-radius / large)) + flame.slow) * seconds,
     );
     let next = Math.min(
       flame.taken,
-      flame.burnt + (runs * flame.slow + (flame.taken - flame.burnt) / lasts) * seconds,
+      flame.burnt + (flame.dead ? 0 : runs * flame.slow + (flame.taken - flame.burnt) / lasts) * seconds,
     );
     // What is left of the unburnt gas ignites by itself, the hottest pockets first.
     const left = mass - flame.taken;
@@ -488,7 +506,9 @@ export function createPetrolEngine(asked: Partial<PetrolHands> = {}, ideal: Petr
     if (gas.pressure > top.pressure) {
       top = { pressure: gas.pressure, angle };
     }
-    if (flame.lit && angle >= petrol.exhaust.opens && !ideal.sealed) {
+    // Gone out, what little had burnt mixes into the rest.
+    const mixes = flame.dead && (flame.burnt < 0.02 * gas.mass || flame.heat < 1.1 * rest.heat);
+    if (flame.lit && (mixes || (angle >= petrol.exhaust.opens && !ideal.sealed))) {
       // One gas again; what has not burnt by now goes out with it.
       gas.stale = (flame.burnt + (gas.mass - flame.burnt) * gas.stale) / gas.mass;
       flame.lit = false;
@@ -572,6 +592,7 @@ export function createPetrolEngine(asked: Partial<PetrolHands> = {}, ideal: Petr
     inlet,
     sums,
     ignition,
+    varies,
     run,
     step,
     begin,

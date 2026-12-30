@@ -2,8 +2,8 @@
  * What the engine on its bench sounds like, sample by sample, from what it has computed. Pressure waves run through the
  * exhaust (header, muffler's chamber, tailpipe) and the intake's duct, there and back, and what an open end radiates is
  * how fast the flow out of it changes. The block thumps as the cylinder's pressure rises and rings when it knocks; fuel
- * that left unburnt may bang in a hot pipe. The exhaust is on the left, the intake on the right; the workshop's echoes
- * are the scene's `room` (`app/scene-ear.ts`). Set: the pipes' bores and losses, how much cycles differ, the pops, the
+ * that left unburnt bangs where the model lights it (`model/petrol-run.ts`). The exhaust is on the left, the intake on the right; the workshop's echoes
+ * are the scene's `room` (`app/scene-ear.ts`). Set: the pipes' bores and losses, the bangs' shape, the
  * block's own tones, how loud each part is, how much of the range between idle and full load is taken out, how the
  * model's flows are smoothed and its backflow halved, and the starter's whine.
  */
@@ -26,10 +26,8 @@ export type PetrolNoise = Readonly<{
   knock: Readonly<{ angle: number; swing: number }>;
   /** K of the gas as it leaves the cylinder: sound in the pipes is faster when it is hotter. */
   exhaustHeat: number;
-  /** Fuel by what the air can burn; below 1 is lean. */
-  mixture: number;
-  /** kg of fuel that a cycle sends into the exhaust unburnt. */
-  unburnt: number;
+  /** Unburnt fuel that lights in the pipe: where on the circle of 4 pi, and kg of it; 0 for none. */
+  bang: Readonly<{ angle: number; fuel: number }>;
   pipe: PetrolPipe;
   /** 0 a straight pipe, 1 a wide chamber with packing. */
   muffling: number;
@@ -39,8 +37,6 @@ const { PI, abs, max, min } = Math,
   cycle = 4 * PI,
   /** Where both valves are shut and nothing has lit yet: what is new is taken over here, so that no step is heard. */
   takes = (600 * PI) / 180,
-  /** Where the exhaust valve opens. */
-  opens = (130 * PI) / 180,
   /** Of the gas in the pipes: ratio of its specific heats and J/(kg K). */
   gamma = 1.33,
   gas = 289,
@@ -192,7 +188,7 @@ export function createPetrolVoice(rate: number) {
     still = 0,
     knockAt = 0,
     knockSwing = 0,
-    unburnt = 0,
+    bangs: PetrolNoise['bang'] = { angle: 0, fuel: 0 },
     muffling = 0,
     lengths: PetrolPipe = petrolPipe,
     heat = 0,
@@ -200,16 +196,9 @@ export function createPetrolVoice(rate: number) {
     /** How loud the engine is by its tables, and the gain that takes up part of it. */
     strength = 5,
     gain = 0,
-    mixture = 1,
-    /** Of the cycle under way: how strong its burning is beside the mean, and how late. */
-    strong = 1,
-    late = 0,
-    /** Fuel that has collected in the pipe, what it takes to light, and the bang under way. */
-    pooled = 0,
-    needs = 5e-6,
+    /** Of the bang under way: Pa, and samples since it began. */
     bang = 0,
     banged = 0,
-    waits = -1,
     swing = 0,
     rang = 0,
     whine = 0,
@@ -254,24 +243,18 @@ export function createPetrolVoice(rate: number) {
     knockAt = noised.knock.angle;
     knockSwing = noised.knock.swing;
     heatAsked = noised.exhaustHeat;
-    mixture = noised.mixture;
-    unburnt = noised.unburnt;
+    bangs = noised.bang;
     muffling = max(0, min(1, noised.muffling));
     lengths = noised.pipe;
     blank = flow === 0;
     strength = max(5, flow * noised.rpm);
-    // No two cycles burn alike: most at idle and lean (set: 2 % of the pulse, 10 % at idle, 25 % more for each tenth lean).
-    const uneven = 0.02 + 0.08 * max(0, min(1, (1800 - noised.rpm) / 900)) + 2.5 * max(0, 1 - mixture);
-    strong = max(0.3, 1 + min(0.5, uneven) * (noise() + noise()));
-    late = 0.6 * min(0.5, uneven) * noise();
   }
 
   function rest() {
     ways.forEach((way) => way.clear());
     tones.forEach((tone) => tone.clear());
     wasDown = wasUp = wasOn = wasBack = wasTail = wasHome = wasSuck = endLow = mouthLow = loud = 0;
-    pooled = bang = swing = hiss = sucks = wasOut = wasIn = gain = 0;
-    waits = -1;
+    bang = swing = hiss = sucks = wasOut = wasIn = gain = 0;
     cranks = 0;
     taken = undefined;
     blank = true;
@@ -320,22 +303,15 @@ export function createPetrolVoice(rate: number) {
           take(now);
         }
         if (knockSwing > 0 && passes(knockAt)) {
-          swing = min(1.5, (knockSwing / 30e5) * strong);
+          swing = min(1.5, knockSwing / 30e5);
           rang = 0;
         }
-        if (passes(opens)) {
-          // A quarter of what lay in the pipe is blown out; enough of it lights in a hot one, at some time in the stroke.
-          pooled = 0.75 * pooled + unburnt;
-          if (pooled > needs && heatAsked > 750) {
-            waits = Math.floor(even() * ((2 * PI) / step));
-          }
-        }
-        if (waits >= 0 && waits-- === 0) {
+        if (bangs.fuel > 0 && passes(bangs.angle)) {
           // A bang of some tenth of a bar (set), more where more fuel had collected.
-          bang = min(1.2e4, 2e9 * pooled) * (0.6 + 0.8 * even());
+          bang = min(1.2e4, 2e9 * bangs.fuel) * (0.6 + 0.8 * even());
           banged = 0;
-          pooled = 0;
-          needs = 3e-6 + 8e-6 * even();
+          // Once: a cycle may sound twice before the next one is here.
+          bangs = { angle: 0, fuel: 0 };
         }
         heat += (heatAsked - heat) * warms;
         gain += ((strength / 100) ** -takenUp - gain) * follows;
@@ -352,8 +328,7 @@ export function createPetrolVoice(rate: number) {
           packed = smooth(7000 - 5800 * muffling, rate),
           keeps = 0.97 - 0.3 * muffling,
           shut = turning ? min(1, speed / 100) : 0,
-          at = angle - late,
-          flow = read(exhaust, at) * strong * shut,
+          flow = read(exhaust, angle) * shut,
           air = read(intake, angle) * shut;
         hiss += hissing * (noise() - hiss);
         let pushed = (c * (flow + 0.05 * abs(flow) * hiss)) / header;
@@ -400,9 +375,7 @@ export function createPetrolVoice(rate: number) {
 
         // The block: how fast the pressure rises, taken within one table so that a new one makes no step.
         const rises = turning
-          ? ((read(pressure, at) - read(pressure, at - step)) / max(step, 1e-6)) *
-            ((speed * PI) / 30) *
-            strong
+          ? ((read(pressure, angle) - read(pressure, angle - step)) / max(step, 1e-6)) * ((speed * PI) / 30)
           : 0;
         let thump = 0;
         for (const tone of tones) {

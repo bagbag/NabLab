@@ -49,10 +49,11 @@ export async function createFieldPetrol(shared: WebGpuContext) {
       ],
     }),
     scene = await createSolidScene(shared, petrolShader, own, surfaces),
-    [solid, flame, grain] = await Promise.all([
+    [solid, flame, grain, glow] = await Promise.all([
       scene.pipeline('solid', 'solid', { bodies: true }),
       scene.finish('flame', 'flame'),
       scene.finish('grain', 'grain'),
+      scene.finish('glow', 'glow'),
     ]),
     bodies = scene.bodies(layPetrol()),
     engine = gpu.createBuffer({ size: 64, usage: 0x40 | 0x08 }),
@@ -78,6 +79,8 @@ export async function createFieldPetrol(shared: WebGpuContext) {
     picture.show(pass, group);
     pass.setPipeline(flame);
     pass.draw(4);
+    pass.setPipeline(glow);
+    pass.draw(4, petrolFlow.gases);
     pass.setPipeline(grain);
     pass.draw(2 * (petrolFlow.trail + 2), petrolFlow.gases + petrolFlow.drops);
   };
@@ -89,7 +92,7 @@ export async function createFieldPetrol(shared: WebGpuContext) {
         crown = petrolCrown(angle),
         stand = petrolStands[shown.stand],
         /** How brightly the burnt gas glows, also once the flame has reached all of it. */
-        glows = Math.min(1, Math.max(0, (shown.burntHeat - 1300) / 1100)),
+        glows = Math.min(1, Math.max(0, (shown.burntHeat - 1150) / 1250) ** 2),
         /** All but burnt out, the gas glows as far as the walls, which its ball no longer reaches as the piston sinks. */
         filled = fire.radius ? Math.max(0, Math.min(1, (fire.burnt - 0.9) / 0.08)) : +(glows > 0);
       // By the clock before the screen, so the gas moves alike at any frame rate.
@@ -108,7 +111,7 @@ export async function createFieldPetrol(shared: WebGpuContext) {
           shown.seconds, crown, rim, 10 * fire.radius + 4 * half * filled,
           glows, Math.max(fire.burnt, filled), Math.max(0.03, 10 * fire.fine), shown.field ? (shown.rings ? 1 : 2) : 0,
           shown.fresh, shown.pressure / petrol.air.pressure * 300 / shown.heat, shown.heat, shown.exhaustHeat,
-          shown.damage, +shown.spark, shown.blur, 0,
+          shown.damage, +shown.spark, shown.blur, +fire.burning,
         ]),
       ); // prettier-ignore
       if (shown.field) {
