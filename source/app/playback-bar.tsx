@@ -173,7 +173,7 @@ export function PlaybackStrip({
           <select
             aria-label='Speed'
             disabled={busy}
-            value={picked ? speed : ''}
+            value={picked ? String(speed) : ''}
             onChange={(event) => emit({ kind: 'speed', value: Number(event.currentTarget.value) })}
           >
             {!picked && (
@@ -182,7 +182,7 @@ export function PlaybackStrip({
               </option>
             )}
             {speedPicks.map(([value, label]) => (
-              <option key={value} value={value}>
+              <option key={value} value={String(value)}>
                 {label}
               </option>
             ))}

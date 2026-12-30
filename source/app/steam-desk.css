@@ -296,6 +296,21 @@
   }
 }
 
+/* Where the middle is taken, line and tools begin beside the train's buttons and end before the panels' names. */
+@media (901px <= width <= 1499px) {
+  .main-explorer .steam-line {
+    left: 42.8rem;
+    width: max(20rem, calc(100vw - 51rem));
+    transform: none;
+  }
+
+  .main-explorer[data-desk] .explorer-toolbar {
+    top: calc(var(--edge) + 7.3rem);
+    left: 42.8rem;
+    transform: none;
+  }
+}
+
 .main-explorer[data-zen] :is(.explorer-desk, .steam-train, .steam-line) {
   display: none;
 }

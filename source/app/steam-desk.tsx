@@ -339,7 +339,8 @@ function Head({ controller, grid, state }: Shown & { state: SteamState }) {
         </button>
         <select
           aria-label='Task'
-          value={params.task}
+          // As text, as the page keeps it: a number never equals that, and an open list would be set back at each picture.
+          value={String(params.task)}
           onChange={(event) => {
             const next = Number(event.currentTarget.value);
             set({ ...steamSetOff, task: next, ...tasks.find(({ task: k }) => k === next)?.begins }, 'task');
@@ -347,7 +348,7 @@ function Head({ controller, grid, state }: Shown & { state: SteamState }) {
           }}
         >
           {tasks.map(({ name, task: k }) => (
-            <option key={k} value={k}>
+            <option key={k} value={String(k)}>
               {k && !(k === steamTimetable.task) ? `Task: ${name}` : name}
             </option>
           ))}

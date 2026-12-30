@@ -159,6 +159,25 @@ export function DrawerFind({
     window.addEventListener('keydown', keydown);
     return () => window.removeEventListener('keydown', keydown);
   });
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open.value) {
+      return;
+    }
+    // Whoever goes on elsewhere is done with it.
+    const away = ({ target }: Event) => {
+      if (target instanceof Node && !root.current?.contains(target)) {
+        open.value = false;
+        origin.current = null;
+      }
+    };
+    window.addEventListener('pointerdown', away, true);
+    window.addEventListener('focusin', away);
+    return () => {
+      window.removeEventListener('pointerdown', away, true);
+      window.removeEventListener('focusin', away);
+    };
+  }, [open.value]);
   const reveal = (entry: FindEntry) => {
     foundTab.current = entry.tab;
     collapsed.value = false;
@@ -183,14 +202,14 @@ export function DrawerFind({
   };
 
   return (
-    <div class='explorer-find'>
+    <div class='explorer-find' ref={root}>
       <button
         type='button'
         aria-label='Find settings'
         aria-keyshortcuts='/'
         aria-expanded={open.value}
         title='Find settings (/)'
-        onClick={openFind}
+        onClick={() => (open.value ? restore() : openFind())}
       >
         <Icon name='find' />
         <span class='explorer-tab-name'>Find</span>
