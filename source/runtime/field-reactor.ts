@@ -2,6 +2,7 @@ import hashWgsl from '../fields/hash.wgsl?raw';
 import lookWgsl from '../fields/plant-look.wgsl?raw';
 import placeWgsl from '../fields/plant-place.wgsl?raw';
 import showWgsl from '../fields/plant-show.wgsl?raw';
+import skyWgsl from '../fields/solid-sky.wgsl?raw';
 import type { CoreShown } from '../model/core-shown';
 import { coreLight, fieldBox, fieldSize, nearSize } from '../model/plant-core';
 import {
@@ -62,6 +63,7 @@ const FIELD_HIGH = ${fieldBox.high};
 `,
   hashWgsl,
   solidShader(surfaces),
+  skyWgsl,
   placeWgsl,
   lookWgsl,
   showWgsl,

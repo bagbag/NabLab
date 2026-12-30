@@ -8,6 +8,7 @@ import landWgsl from '../fields/loco-land.wgsl?raw';
 import lookWgsl from '../fields/loco-look.wgsl?raw';
 import lowLookWgsl from '../fields/loco-low-look.wgsl?raw';
 import placeWgsl from '../fields/loco-place.wgsl?raw';
+import skyWgsl from '../fields/solid-sky.wgsl?raw';
 import { fireboxWords } from '../model/loco-firebox';
 import { locoRodWords } from '../model/loco-gear';
 import { layLoco } from '../model/loco-parts';
@@ -79,6 +80,7 @@ export const steamPictureShader = [
   placesShader(laid),
   light,
   solidShader(surfaces),
+  skyWgsl,
   placeWgsl,
   lookWgsl,
   landWgsl,
