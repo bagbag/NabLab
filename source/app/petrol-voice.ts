@@ -13,7 +13,7 @@ export function petrolVoice(context: BaseAudioContext, output: AudioNode) {
       if (ended) {
         return;
       }
-      node = new AudioWorkletNode(context, 'petrol', { numberOfInputs: 0, outputChannelCount: [1] });
+      node = new AudioWorkletNode(context, 'petrol', { numberOfInputs: 0, outputChannelCount: [2] });
       node.connect(output);
     },
     () => {

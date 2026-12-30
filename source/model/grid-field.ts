@@ -2268,17 +2268,38 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       { key: 'octane', label: 'Octane', min: 85, max: 102, initial: 91 },
       {
         key: 'brake',
-        label: 'Brake (free 0, holds the speed 1)',
+        label: 'Brake (free 0, holds the speed 1, drive 2)',
         min: 0,
-        max: 1,
+        max: 2,
         initial: 0,
         integer: true,
         step: 1,
       },
       { key: 'speed', label: 'Held speed (rpm)', min: 1000, max: 6000, initial: 3000 },
       { key: 'load', label: 'Brake load (N m at 3000 rpm)', min: 0, max: 40, initial: 25 },
-      // In the order of `petrolTasks` (model/petrol-tasks.ts).
-      { key: 'task', label: 'Task', min: 0, max: 3, initial: 0, integer: true, step: 1 },
+      // `petrolTasks` (model/petrol-tasks.ts), then `petrolDriveTasks` (model/petrol-drive.ts) without its first.
+      { key: 'task', label: 'Task', min: 0, max: 6, initial: 0, integer: true, step: 1 },
+      // The vehicle that the brake acts as when set to drive.
+      { key: 'mass', label: 'Vehicle with driver (kg)', min: 200, max: 700, initial: 400 },
+      { key: 'flywheel', label: 'Flywheel (kg m²)', min: 0.1, max: 0.4, initial: 0.2 },
+      { key: 'gear', label: 'Gear (0 neutral)', min: 0, max: 5, initial: 1, integer: true, step: 1 },
+      { key: 'gear_own', label: 'Gears by hand', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      { key: 'clutch', label: 'Clutch pedal', min: 0, max: 1, initial: 0 },
+      { key: 'clutch_own', label: 'Clutch by hand', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      { key: 'road_brake', label: 'Road brake', min: 0, max: 1, initial: 0 },
+      { key: 'hill', label: 'Hill (% the road is tipped)', min: -15, max: 15, initial: 0 },
+      {
+        key: 'road',
+        label: 'Road (flat 0, steady climb 1, up and down 2)',
+        min: 0,
+        max: 2,
+        initial: 0,
+        integer: true,
+        step: 1,
+      },
+      // Of the sound only.
+      { key: 'muffling', label: 'Silencer', min: 0, max: 1, initial: 0.6 },
+      { key: 'tailpipe', label: 'Tailpipe (m)', min: 0.3, max: 1.5, initial: 0.7 },
       { key: 'slow', label: 'Picture slowed (times)', min: 10, max: 3000, initial: 75 },
       { key: 'slow_own', label: 'Slowdown by hand', min: 0, max: 1, initial: 0, integer: true, step: 1 },
       // From where one looks: into the chamber, or at the whole engine.

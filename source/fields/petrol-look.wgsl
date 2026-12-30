@@ -11,19 +11,16 @@ struct Engine {
   dense: f32, // against air outside
   heat: f32, out_heat: f32, // K, in the cylinder and in the exhaust
   damage: f32, spark: f32,
-  leaves: f32, // 1 while the cylinder empties
-  spare: f32,
-  now: Flow, before: Flow, // before: over the eye's last moments
+  spare: vec2f,
 }
-/** How far the gas has got: the crown, how full the cylinder is, the ways through both channels in their lengths, its tumble. */
-struct Flow { crown: f32, share: f32, came: f32, went: f32, stir: f32, a: f32, b: f32, c: f32 }
 struct Placed { at: vec2f, x: vec2f }
 @group(0) @binding(0) var<uniform> engine: Engine;
 @group(0) @binding(1) var<storage, read> places: array<Placed, GROUPS>;
 /** Seen from above, half of the bore: how far the pressure is off its mean, bar, and the burnt share. */
 @group(0) @binding(2) var<storage, read> field: array<vec2f>;
-/** The way in and the way out, in the head's frame: x, y, radius. */
-@group(0) @binding(3) var<storage, read> ways: array<vec4f>;
+/** The gas, as fields/petrol-flow.wgsl moves it: in the cut, dm of the head's frame. */
+struct Dot { at: vec2f, state: u32, there: f32, heat: f32, goes: f32, petrol: f32, depth: f32, speed: vec2f, spare: vec2f, trail: array<vec2f, TRAIL> }
+@group(0) @binding(3) var<storage, read> dots: array<Dot>;
 
 struct Corner { @location(0) at: vec3f, @location(1) normal: vec4f, @location(2) word: u32 }
 struct Part { q: vec3f, n: vec3f }

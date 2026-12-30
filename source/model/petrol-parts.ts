@@ -51,8 +51,6 @@ export const petrolShape = {
   stems: { intake: stem(seats.intake), exhaust: stem(seats.exhaust) },
 };
 
-/** Steps of each way that gas takes, evenly long. */
-export const petrolSteps = 64;
 /** `Placed` for each group: its middle, and where its own x points, as long as that is stretched. */
 export function petrolPlaces({ angle, hands }: Readonly<{ angle: number; hands: PetrolEngine['hands'] }>) {
   const rim = top + 10 * gapOf(hands.compression),
@@ -100,7 +98,7 @@ export const petrolCrown = (angle: number) => top - 10 * pistonAt(petrol.crank, 
 export const petrolWords = [
   ...petrolMaterials.map((name, k) => `const OF_${name.toUpperCase()} = ${k}u;`),
   ...petrolGroups.map((name, k) => `const BY_${name.toUpperCase()} = ${k}u;`),
-  `const GROUPS = ${petrolGroups.length}u; const STEPS = ${petrolSteps};`,
+  `const GROUPS = ${petrolGroups.length}u;`,
   `const CROWN = ${crown.toFixed(4)}; const HALF = ${half.toFixed(4)}; const ROOF = ${roof.toFixed(4)}; const BALL = ${ball.toFixed(4)};`,
   ...(['intake', 'exhaust'] as const).map(
     (name) =>
@@ -163,28 +161,32 @@ const port = (one: ReturnType<typeof stem>, side: -1 | 1, out: number): Point[] 
   wayOut = port(petrolShape.stems.exhaust, 1, 0.44),
   wide = { in: 0.158, out: 0.138 },
   outward = soft([[0.86, 0.44], [0.95, 0.44], [1.2, 0.4], [1.75, 0.17], [2.35, -0.35], [2.9, -0.72], [3.6, -0.8], [5.2, -0.8], [10, -0.8]], 7); // prettier-ignore
-/** The ways of the gas in the head's frame, in from before the trumpet and out along the pipe: x, y, radius; and how long they are. */
-export const petrolWays = [
-  [[-3.3, 0.5], [-2.5, 0.5], [-2.1, 0.5], ...wayIn.toReversed()] as Point[],
-  [...wayOut, ...outward.slice(1, 32)],
-].map((line, k) => {
-  const at = line.map(() => 0);
-  for (let i = 1; i < line.length; i++) {
-    at[i] = at[i - 1] + Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]);
+/** How far from a line. */
+const offLine = (line: readonly Point[], x: number, y: number) => {
+  let near = Infinity;
+  for (let k = 1; k < line.length; k++) {
+    const [a, b] = [line[k - 1], line[k]],
+      [u, v] = [b[0] - a[0], b[1] - a[1]],
+      t = Math.max(0, Math.min(1, ((x - a[0]) * u + (y - a[1]) * v) / (u * u + v * v || 1)));
+    near = Math.min(near, Math.hypot(x - a[0] - t * u, y - a[1] - t * v));
   }
-  const long = at[at.length - 1],
-    steps = Array.from({ length: petrolSteps }, (_, n) => {
-      const far = (long * n) / (petrolSteps - 1),
-        i = Math.max(
-          1,
-          at.findIndex((one) => one >= far - 1e-9),
-        ),
-        t = (far - at[i - 1]) / (at[i] - at[i - 1] || 1),
-        [x, y] = [0, 1].map((j) => line[i - 1][j] + t * (line[i][j] - line[i - 1][j]));
-      return [x, y, k ? wide.out : wide.in + 0.35 * Math.max(0, Math.min(1, (-2.45 - x) / 0.6)), 0];
-    });
-  return { long, wide: k ? wide.out : wide.in, steps };
-});
+  return near;
+};
+/** The still walls round the gas in the cut, in the head's frame: dm to them, below 0 where gas can be. */
+export function petrolWalls(x: number, y: number) {
+  const trumpet =
+    x > -1.3 ? wide.in : x > -2.1 ? 0.17 : 0.18 + 0.155 * Math.max(0, Math.min(1, (-2.38 - x) / 0.18)) ** 1.5;
+  return Math.min(
+    // Cylinder and roof.
+    Math.max(Math.abs(x) - half, Math.hypot(x, y - roof + ball) - ball),
+    offLine([...wayIn, [-2.58, 0.5]], x, y) - trumpet,
+    offLine([...wayOut, ...outward.slice(1)], x, y) - wide.out,
+    // The room before the trumpet.
+    Math.max(x + 2.57, Math.abs(y - 0.5) - 0.44),
+  );
+}
+/** Where the injector's tip is, and which way it sprays: at the back of the intake's valve. */
+export const petrolSpray = { at: [-0.572, 0.547], way: [0.617, -0.787] } as const;
 
 export function layPetrol() {
   const solids = createSolids({
@@ -359,11 +361,11 @@ export function layPetrol() {
         turned([[0, 0.17], [0.3, 0.18], [0.42, 0.25], [0.46, 0.33], [0.45, 0.345], [0.40, 0.265], [0.28, 0.2], [0, 0.19]], of.bright, { steps: 40 }); // prettier-ignore
       });
     });
-    within({ at: [-0.98, 0.9, 0], x: [0.62, -0.42, 0], y: [0.42, 0.62, 0] }, () => {
+    within({ at: [-0.8, 0.838, 0], x: [0.617, -0.787, 0], y: [0.787, 0.617, 0] }, () => {
       turned([[0.34, 0], [0.34, 0.03], [0.2, 0.034], [0.2, 0.062], [-0.05, 0.062], [-0.05, 0.05], [-0.2, 0.05], [-0.2, 0]], of.brass, { steps: 18 }); // prettier-ignore
       turned([[0.17, 0.05], [0.17, 0.075], [0.0, 0.075], [0.0, 0.05]], of.rubber, { steps: 18 }); // prettier-ignore
     });
-    pipe(soft([[-1.11, 0.98], [-1.35, 1.12], [-1.8, 1.14], [-2.7, 0.75], [-3.6, -0.2], [-4.1, -1.5], [-4.3, -2.9]]).map(([x, y], k): Place => [x, y, -0.035 * k]), 0.035, of.rubber, 10); // prettier-ignore
+    pipe(soft([[-0.92, 0.995], [-1.15, 1.19], [-1.75, 1.2], [-2.7, 0.75], [-3.6, -0.2], [-4.1, -1.5], [-4.3, -2.9]]).map(([x, y], k): Place => [x, y, -0.035 * k]), 0.035, of.rubber, 10); // prettier-ignore
 
     // ---- Exhaust: flange, a pipe sawn open as far as its bend, then whole.
     const place = flat(outward);

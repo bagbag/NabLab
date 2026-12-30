@@ -80,89 +80,56 @@ fn gas_at(p: vec3f, way: vec3f) -> vec4f {
   return vec4f(shown, 1.0 - clear);
 }
 
-// ---- The gas as grains. How much comes, stays and goes is the model's; which way each grain takes is drawn.
-struct Grain { @builtin(position) at: vec4f, @location(0) p: vec2f, @location(1) @interpolate(flat) long: f32, @location(2) far: f32, @location(3) @interpolate(flat) color: vec4f }
-/** A place on a way (0 in, 1 out), this share along it. */
-fn on_way(way: u32, along_: f32, chance: vec4f) -> vec3f {
-  let t = clamp(along_, 0.0, 1.0) * f32(STEPS - 1);
-  let i = min(u32(t), STEPS - 2u);
-  let a = ways[way * STEPS + i];
-  let b = ways[way * STEPS + i + 1u];
-  let q = mix(a, b, t - f32(i));
-  let ahead = normalize(b.xy - a.xy);
-  let r = 0.9 * q.z * sqrt(chance.y);
-  let turn = PI_ * chance.z;
-  return vec3f(q.xy + vec2f(-ahead.y, ahead.x) * r * cos(turn) + vec2f(0.0, engine.rim), -r * sin(turn) - 0.004);
-}
-const PI_ = 3.14159265;
-/** A place in the cylinder. Grains tumble, are pressed together with it, and come and go by their rank through a valve. */
-fn in_cylinder(m: Flow, chance: vec4f, rank: f32) -> vec3f {
-  let out = sqrt(chance.x);
-  let turn = 2.0 * PI_ * chance.y + m.stir * (1.35 - out);
-  let u = out * cos(turn);
-  let v = out * sin(turn);
-  // A round tumble in a square.
-  let k = 2.0 * sqrt(2.0);
-  let x = 0.485 * (sqrt(max(0.0, 2.0 + u * u - v * v + k * u)) - sqrt(max(0.0, 2.0 + u * u - v * v - k * u)));
-  let y = 0.485 * (sqrt(max(0.0, 2.0 - u * u + v * v + k * v)) - sqrt(max(0.0, 2.0 - u * u + v * v - k * v)));
-  let z = -sqrt(max(0.0, 1.0 - x * x)) * chance.z;
-  let flat_ = vec2f(x, z) * HALF * 0.98;
-  let roof = engine.rim + ROOF - BALL + sqrt(BALL * BALL - dot(flat_, flat_));
-  let home = vec3f(flat_.x, mix(m.crown, roof, 0.5 + 0.5 * y), flat_.y);
-  let way = select(INTAKE_WAY, EXHAUST_WAY, engine.leaves > 0.5);
-  let wide = select(INTAKE_WIDE, EXHAUST_WIDE, engine.leaves > 0.5);
-  let around_ = PI_ * chance.w;
-  let door = vec3f(vec2f(0.0, engine.rim + ROOF - BALL) + way * (BALL - 0.03) + vec2f(way.y, -way.x) * wide * cos(around_), -wide * sin(around_));
-  return mix(door, home, smoothstep(0.0, clamp(0.7 * m.share, 0.01, 0.24), m.share - rank));
-}
+// ---- The gas as dots on the ways that its flow takes them (fields/petrol-flow.wgsl). How deep behind the cut each is, is drawn.
+struct Grain { @builtin(position) at: vec4f, @location(0) p: vec2f, @location(1) far: f32, @location(2) color: vec4f }
 /** Hot gas from dull red to pale orange; cool gas is as pale as air. */
-fn glow_at(heat: f32) -> vec3f { return mix(vec3f(0.46, 0.54, 0.60), mix(vec3f(0.42, 0.20, 0.13), vec3f(1.7, 0.86, 0.36), smoothstep(700.0, 2300.0, heat)), smoothstep(400.0, 750.0, heat)); }
-@vertex fn grain_vertex(@builtin(vertex_index) corner: u32, @builtin(instance_index) k: u32) -> Grain {
-  let f = f32(k);
-  let chance = vec4f(hash(vec2f(f, 2.0)), hash(vec2f(f, 6.0)), hash(vec2f(f, 8.0)), hash(vec2f(f, 14.0)));
-  var at = vec3f(0.0);
-  var was = vec3f(0.0);
-  var color = vec4f(0.0);
-  let fresh = vec3f(0.42, 0.86, 0.92);
-  if (k < GRAINS_IN + GRAINS_OUT) {
-    let way = select(0u, 1u, k >= GRAINS_IN);
-    let run = select(engine.now.came, engine.now.went, way == 1u);
-    let step_ = run - select(engine.before.came, engine.before.went, way == 1u);
-    let along_ = fract(chance.x + run);
-    at = on_way(way, along_, chance);
-    was = on_way(way, along_ - step_, chance);
-    let ends = smoothstep(0.0, 0.05, along_) * smoothstep(1.0, 0.985, along_);
-    if (way == 0u) { color = vec4f(fresh, 0.55 * ends); }
-    else { color = vec4f(glow_at(engine.out_heat * (1.15 - 0.35 * along_)), 0.62 * ends); }
-  } else {
-    let rank = hash(vec2f(f, 23.0));
-    at = in_cylinder(engine.now, chance, rank);
-    was = in_cylinder(engine.before, chance, rank);
-    let plug = vec3f(0.0, engine.rim + ROOF - 0.03, 0.0);
-    let old = rank < (1.0 - engine.fresh) * engine.now.share || (engine.burning > 0.0 && distance(at, plug) < engine.radius);
-    color = select(vec4f(fresh, 0.8 / (1.0 + 0.22 * engine.dense)), vec4f(glow_at(engine.heat), mix(0.75, 0.10, sqrt(engine.burning))), old);
-    color.a *= step(rank, engine.now.share);
-  }
-  // As long as its way over the eye's last moments.
-  let far = dot(at - eye.at.xyz, eye.ahead.xyz);
-  let a = shown_at(at);
-  let b = shown_at(was);
-  let half_ = 0.5 * eye.middle.zw;
-  let moved = (a.xy / a.w - b.xy / b.w) * half_;
-  let long = min(length(moved), 0.12 * eye.middle.w);
-  let size = max(0.0075 * eye.right.w / far, 0.9 * eye.ahead.w);
-  let ahead = select(vec2f(1.0, 0.0), moved / max(length(moved), 1e-4), length(moved) > 0.01);
-  let q = vec2f(f32(corner & 1u), f32(corner >> 1u)) * 2.0 - 1.0;
-  let p = vec2f(select(-long - size, size, q.x > 0.0), q.y * size);
-  let off = ahead * p.x + vec2f(-ahead.y, ahead.x) * p.y;
-  var place = vec4f(a.xy + off / half_ * a.w, a.zw);
-  if (color.a <= 0.0) { place = vec4f(0.0, 0.0, 2.0, 1.0); }
-  color.a /= 1.0 + 0.35 * long / size;
-  return Grain(place, p / size, long / size, far, color);
+fn glow_at(heat: f32) -> vec3f { return mix(vec3f(0.46, 0.54, 0.60), mix(vec3f(0.62, 0.24, 0.12), vec3f(1.8, 0.86, 0.34), smoothstep(700.0, 2100.0, heat)), smoothstep(400.0, 750.0, heat)); }
+const AIR = vec3f(0.34, 0.74, 1.0);
+/** Air with petrol in it. */
+const MIXTURE = vec3f(0.62, 1.0, 0.36);
+const PETROL_DROP = vec3f(1.9, 1.5, 0.35);
+fn placed(p: vec2f, chance: f32) -> vec3f {
+  let below = ROOF - BALL + sqrt(max(0.0, BALL * BALL - p.x * p.x)) - p.y;
+  let round_ = sqrt(max(0.0, HALF * HALF - p.x * p.x)) * step(abs(p.x), HALF);
+  return vec3f(p + vec2f(0.0, engine.rim), -0.95 * chance * mix(0.13, round_, smoothstep(0.02, 0.16, below)) - 0.004);
 }
+fn drawn_at(p: vec3f) -> vec2f { let q = shown_at(p); return q.xy / q.w * 0.5 * eye.middle.zw; }
+/** A ribbon along the dot's way, round at its head; only one in four has a long one. */
+@vertex fn grain_vertex(@builtin(vertex_index) corner: u32, @builtin(instance_index) k: u32) -> Grain {
+  let d = dots[k];
+  if (d.state == 0u) { return Grain(vec4f(0.0, 0.0, 2.0, 1.0), vec2f(0.0), 0.0, vec4f(0.0)); }
+  let chance = hash(vec2f(f32(k), 2.0));
+  let drop = d.state >= 3u;
+  let n = corner / 2u;
+  let last = select(3u, TRAIL, k % 4u == 0u || drop);
+  // Place 0 is the round end before the dot, 1 the dot itself.
+  let i = min(max(n, 1u) - 1u, last);
+  let deep = select(chance, 0.35 * chance, drop);
+  let own = placed(select(d.at, d.trail[max(i, 1u) - 1u], i > 0u), deep);
+  let next = placed(select(d.trail[min(i, TRAIL - 1u)], d.trail[max(i, 2u) - 2u], i == last), deep);
+  let there = shown_at(own);
+  let far = dot(own - eye.at.xyz, eye.ahead.xyz);
+  let size = max(select(0.0062, 0.0075, drop) * eye.right.w / far, 0.8 * eye.ahead.w);
+  var along_ = drawn_at(own) - drawn_at(next);
+  if (i == last) { along_ = -along_; }
+  let long = length(along_);
+  let ahead = select(vec2f(1.0, 0.0), along_ / max(long, 1e-4), long > 0.01);
+  let side = f32(corner & 1u) * 2.0 - 1.0;
+  let off = ahead * select(0.0, size, n == 0u) + vec2f(-ahead.y, ahead.x) * side * size;
+  let place = vec4f(there.xy + off / (0.5 * eye.middle.zw) * there.w, there.zw);
+  var color = vec4f(mix(AIR, MIXTURE, saturate(1.3 * d.petrol)) * 0.9, 0.62);
+  if (in_cylinder(d.at)) { color.a /= 1.0 + 0.12 * engine.dense; }
+  if (d.state == 2u) { color = vec4f(glow_at(d.heat), select(0.62, mix(0.7, 0.12, sqrt(engine.burning)), in_cylinder(d.at))); }
+  if (drop) { color = vec4f(PETROL_DROP, 0.95 * smoothstep(0.0, 0.4, d.heat)); }
+  color.a *= d.there * (1.0 - f32(i) / f32(last));
+  // What moves leaves its light along its way.
+  let moved = distance(drawn_at(placed(d.at, deep)), drawn_at(placed(d.trail[last - 1u], deep)));
+  color.a *= mix(1.0, 0.62, smoothstep(0.0, 12.0 * size, moved));
+  return Grain(place, vec2f(select(0.0, 1.0, n == 0u), side), far, color);
+}
+fn in_cylinder(p: vec2f) -> bool { return abs(p.x) < HALF && distance(p, vec2f(0.0, ROOF - BALL)) < BALL; }
 @fragment fn grain_fragment(in: Grain) -> @location(0) vec4f {
   if (in.far > far_at(vec2i(in_picture(in.at).xy)) + 0.004) { discard; }
-  let d = vec2f(in.p.x + clamp(-in.p.x, 0.0, in.long), in.p.y);
-  let a = in.color.a * smoothstep(1.0, 0.35, length(d));
+  let a = in.color.a * smoothstep(1.0, 0.3, length(in.p));
   return vec4f(pow(exposed(in.color.rgb), vec3f(2.2)) * a, 0.7 * a);
 }

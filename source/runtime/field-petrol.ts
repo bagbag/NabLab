@@ -2,13 +2,13 @@ import hashWgsl from '../fields/hash.wgsl?raw';
 import flameWgsl from '../fields/petrol-flame.wgsl?raw';
 import lookWgsl from '../fields/petrol-look.wgsl?raw';
 import { gapOf, petrol } from '../model/petrol-engine';
+import { createPetrolGas } from '../model/petrol-gas';
 import {
   layPetrol,
   petrolCrown,
   petrolGroups,
   petrolPlaces,
   petrolShape,
-  petrolWays,
   petrolWords,
 } from '../model/petrol-parts';
 import type { PetrolShown } from '../model/petrol-shown';
@@ -16,21 +16,16 @@ import { petrolEye, petrolStands } from '../model/petrol-view';
 import { solidEyeWords } from '../model/solid-camera';
 import type { SurfaceName } from '../model/surfaces';
 import type { ViewTransform } from '../model/view-transform';
+import { createPetrolFlow, petrolFlow } from './petrol-flow';
 import { createSolidScene, solidShader } from './solid-scene';
 import type { WebGpuContext } from './webgpu-context';
 
 const surfaces: readonly SurfaceName[] = ['brick', 'boards'],
-  /** Grains of gas on their way in, on their way out, and in a full cylinder. */
-  grains = { in: 700, out: 900, cylinder: 2200 },
-  /** ms that the eye adds up. */
-  exposure = 1000 / 15,
-  { half, roof } = petrolShape,
-  /** kg of fresh air that fill the cylinder at its largest. */
-  full = (petrol.air.pressure / 287 / 330) * 2 * petrol.crank.radius * (Math.PI / 4) * petrol.bore ** 2;
+  { half } = petrolShape;
 export const petrolShader = [
   'diagnostic(off, derivative_uniformity);',
   petrolWords,
-  `const GRAINS_IN = ${grains.in}u; const GRAINS_OUT = ${grains.out}u;`,
+  `const TRAIL = ${petrolFlow.trail}u;`,
   'const SUNLIGHT = vec3f(3.9, 3.05, 2.15);',
   hashWgsl,
   solidShader(surfaces),
@@ -59,67 +54,21 @@ export async function createFieldPetrol(shared: WebGpuContext) {
       scene.finish('grain', 'grain'),
     ]),
     bodies = scene.bodies(layPetrol()),
-    engine = gpu.createBuffer({ size: 128, usage: 0x40 | 0x08 }),
+    engine = gpu.createBuffer({ size: 64, usage: 0x40 | 0x08 }),
     places = gpu.createBuffer({ size: 16 * petrolGroups.length, usage: 0x80 | 0x08 }),
     field = gpu.createBuffer({ size: 8 * 64 * 32, usage: 0x80 | 0x08 }),
-    steps = Float32Array.from(petrolWays.flatMap((way) => way.steps.flat())),
-    ways = gpu.createBuffer({ size: steps.byteLength, usage: 0x80 | 0x08 }),
+    flow = await createPetrolFlow(shared),
+    gas = createPetrolGas(),
     group = gpu.createBindGroup({
       layout: own,
-      entries: [engine, places, field, ways].map((buffer, binding) => ({
+      entries: [engine, places, field, flow.dots].map((buffer, binding) => ({
         binding,
         resource: { buffer },
       })),
     }),
     picture = scene.picture();
-  gpu.queue.writeBuffer(ways, 0, steps);
-  /** How far the gas has got, summed up from what flows; and how that was over the eye's last moments: its grains leave streaks from there. */
-  let now = { seconds: 0, crown: 0, share: 0, came: 0, went: 0, stir: 0, spin: 0 },
-    before = now,
-    leaves = 0,
-    /** ms at the last picture. */
-    drawn = 0;
-  const goOn = (shown: PetrolShown, crown: number, rim: number) => {
-    const { seconds, heat, pressure } = shown,
-      dt = seconds - now.seconds;
-    if (!dt && now.share) {
-      return;
-    }
-    const volume = Math.PI * half * half * (rim - crown + roof / 2) * 1e-3,
-      share = Math.min(1.05, (pressure * volume) / 287 / heat / full),
-      /** Channel lengths that this much gas fills a second. */
-      ways = (flow: number, k: 0 | 1, kelvin: number) => {
-        const { long, wide } = petrolWays[k];
-        return (flow * 287 * kelvin) / petrol.air.pressure / (Math.PI * wide * wide * 1e-2) / (long * 0.1);
-      },
-      still = dt <= 0 || dt > 0.02,
-      step = still ? 0 : dt;
-    leaves = shown.exhaust > Math.abs(shown.intake) ? 1 : shown.intake > 0 ? 0 : leaves;
-    // What streams in makes the gas tumble, and that dies away within a stroke or two.
-    const spin = now.spin + step * (Math.max(0, shown.intake) * 2.5e6 - now.spin * 90),
-      next = {
-        seconds,
-        crown,
-        share,
-        came: now.came + step * ways(shown.intake, 0, 320),
-        went: now.went + step * ways(shown.exhaust, 1, shown.exhaustHeat),
-        stir: now.stir + step * spin,
-        spin,
-      };
-    // By the clock before the screen, so a streak is as long at any frame rate.
-    const passed = performance.now() - drawn,
-      follows = still ? 1 : 1 - Math.exp(-passed / exposure);
-    drawn += passed;
-    before = {
-      ...next,
-      crown: before.crown + (crown - before.crown) * follows,
-      share: before.share + (share - before.share) * follows,
-      came: before.came + (next.came - before.came) * follows,
-      went: before.went + (next.went - before.went) * follows,
-      stir: before.stir + (next.stir - before.stir) * follows,
-    };
-    now = next;
-  };
+  /** ms at the last picture. */
+  let drawn = 0;
   shared.assertAlive();
   return {
     prepare(encoder: GPUCommandEncoder, shown: PetrolShown, view: ViewTransform) {
@@ -131,7 +80,13 @@ export async function createFieldPetrol(shared: WebGpuContext) {
         glows = Math.min(1, Math.max(0, (shown.burntHeat - 1300) / 1100)),
         /** All but burnt out, the gas glows as far as the walls, which its ball no longer reaches as the piston sinks. */
         filled = fire.radius ? Math.max(0, Math.min(1, (fire.burnt - 0.9) / 0.08)) : +(glows > 0);
-      goOn(shown, crown, rim);
+      // By the clock before the screen, so the gas moves alike at any frame rate.
+      const at = performance.now(),
+        asks = gas.next(shown, Math.max(0.004, Math.min(0.034, (at - drawn) / 1000)));
+      drawn = at;
+      if (asks) {
+        flow.step(encoder, asks);
+      }
       gpu.queue.writeBuffer(places, 0, petrolPlaces(shown));
       gpu.queue.writeBuffer(
         engine,
@@ -140,8 +95,7 @@ export async function createFieldPetrol(shared: WebGpuContext) {
           shown.seconds, crown, rim, 10 * fire.radius + 4 * half * filled,
           glows, Math.max(fire.burnt, filled), Math.max(0.03, 10 * fire.fine), shown.field ? (shown.rings ? 1 : 2) : 0,
           shown.fresh, shown.pressure / petrol.air.pressure * 300 / shown.heat, shown.heat, shown.exhaustHeat,
-          shown.damage, +shown.spark, leaves, 0,
-          ...[now, before].flatMap((one) => [one.crown, one.share, one.came, one.went, one.stir, 0, 0, 0]),
+          shown.damage, +shown.spark, 0, 0,
         ]),
       ); // prettier-ignore
       if (shown.field) {
@@ -163,11 +117,11 @@ export async function createFieldPetrol(shared: WebGpuContext) {
       pass.setPipeline(flame);
       pass.draw(4);
       pass.setPipeline(grain);
-      pass.draw(4, grains.in + grains.out + grains.cylinder);
+      pass.draw(2 * (petrolFlow.trail + 2), petrolFlow.gases + petrolFlow.drops);
     },
     dispose() {
-      [scene, picture, bodies].forEach((one) => one.dispose());
-      [engine, places, field, ways].forEach((one) => one.destroy());
+      [scene, picture, bodies, flow].forEach((one) => one.dispose());
+      [engine, places, field].forEach((one) => one.destroy());
     },
   };
 }

@@ -78,9 +78,9 @@
     position: absolute;
     z-index: 2;
     top: var(--edge);
-    left: calc(50% + 1.5rem);
+    /* In the middle, but clear of the playback bar. */
+    left: max(48.4rem, calc(50% + 1.5rem - min(22vw, 37.5rem)));
     width: min(44vw, 75rem);
-    transform: translateX(-50%);
   }
 
   /* Tools and panels stand at the right, one under the other. */
@@ -226,8 +226,8 @@
   }
 
   .main-explorer .steam-line {
-    left: calc(50% + 9.6rem);
-    width: 34vw;
+    left: 48.2rem;
+    width: min(34vw, 36rem);
   }
 
   /* The name and its buttons in one line, the tools in a row under the line: the engine needs the height. */
@@ -301,7 +301,6 @@
   .main-explorer .steam-line {
     left: 42.8rem;
     width: max(20rem, calc(100vw - 51rem));
-    transform: none;
   }
 
   .main-explorer[data-desk] .explorer-toolbar {

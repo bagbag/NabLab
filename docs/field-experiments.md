@@ -2315,7 +2315,8 @@ value. There is no registry, plugin or general framework.
   - Scene (`model/tokamak-scene.ts`): `fusion-reactor`. The panel keeps the longest time by hand, one for all
     currents.
 - <a id="petrol-engine"></a>**Petrol engine.** The row `petrol` (`runtime/petrol-grid.ts`, run in
-  `runtime/petrol-worker.ts`) is a four-stroke single-cylinder engine of 0.5 l on a test bench.
+  `runtime/petrol-worker.ts`) is a four-stroke single-cylinder engine of 0.5 l on a test bench. Its brake runs
+  free, holds the speed, or acts as a light vehicle ("drive").
   - Gas (`model/petrol-engine.ts`): one pressure; while it burns a burnt and an unburnt part with a ball of
     flame between them, heat to the walls after Woschni, the valves and the throttle as nozzles, friction
     after Barnes-Moss. What is left of the unburnt gas ignites by itself after Douaud and Eyzat. Checked in
@@ -2335,23 +2336,44 @@ value. There is no registry, plugin or general framework.
   - The waves of a knock are worked out from the same cycle once more, in a worker of their own
     (`model/petrol-waves.ts`, `model/petrol-knock.ts`): some seconds, so they show a little after the knocking
     begins. Below 800 times slower the ringing would flicker, and the picture gets how strongly it rings.
-  - Sound (`model/petrol-sound.ts`, `app/petrol-worklet.ts`): the computed exhaust and intake flow over the
-    crank's angle, played at the speed the crank turns now, and the ringing at 6.4 kHz. Set: the loudness, the
-    pipe's echo and the starter's whine.
+  - Sound (`model/petrol-sound.ts`, `app/petrol-worklet.ts`), stereo: the computed exhaust flow runs as
+    pressure waves through header, silencer chamber and tailpipe and the intake flow through its duct, at the
+    speed of sound of the warm gas; the cylinder's pressure thumps the block, a knock rings at 6.4 kHz, and
+    fuel that left unburnt may bang in a hot pipe. It sounds in a workshop's echoes. The desk's Silencer and
+    Tailpipe change the pipe. Set: bores, losses, loudness, how much cycles differ, the pops and the starter's
+    whine, which goes on until the first whole cycle is there.
+  - Drive (`model/petrol-drive.ts`, run in the engine's worker): behind the crank a dry clutch, five gears, a
+    tyre that can spin, and a vehicle with air drag and rolling resistance on a flat road, a steady climb or
+    one that goes up and down. Clutch and gears work by themselves unless taken by hand. The accelerator, the
+    road brake, hill, mass and flywheel are on the desk; it reads km/h, gear, L/100 km, the road ahead and,
+    once warm, the clutch. Left out: losses in gears and chain, wheel inertia; the crank never turns backward.
+    Choosing drive lets go of throttle, brake and everything taken by hand on spark, mixture and idle.
   - Picture (`runtime/field-petrol.ts`, parts in `model/petrol-parts.ts`, light and materials in
     `fields/petrol-look.wgsl`): the engine cut open in the light of its workshop, near at the chamber or
     whole. The flame's ball, its fineness, the glow, the knock's waves and the crown's damage are the run's.
-    In `fields/petrol-flame.wgsl` grains of gas show what flows: how much of them there is, how far they get
-    in the channels, their colour and which of them are burnt is computed; their tumbling in the cylinder is
-    drawn, as strong as what streams in, and so is the flame's ragged edge. Streaks are what the eye adds up
-    over 1/15 s.
+    The flame's ragged edge is drawn (`fields/petrol-flame.wgsl`).
+  - Gas (`fields/petrol-flow.wgsl`, `runtime/petrol-flow.ts`; `model/petrol-gas.ts` says what the shown cycle
+    asks of it): one flow on a flat grid of 1 mm in the cut, from before the trumpet past throttle and valves
+    through the cylinder to the sawn end of the exhaust, on the graphics chip. How much comes, leaves, swells
+    and is pressed together is the run's; jets, swirls and mixing follow from walls, valves, throttle and
+    piston. One set of dots goes through all of it and is burnt where the flame has been. The injector sprays
+    as many drops as the cycle takes petrol; the air tears them along, they dry, and air with petrol in it
+    turns from blue to green. The flow runs at the picture's pace, and speeds over 3 dm/s before the eye are
+    shown slower, so gas takes longer through the pipes than it does. The flow gives nothing back to the run.
+    Set: how fast swirls calm down, how fast whirls too small for the grid mix the petrol through, how drops
+    dry. Drawn: how deep behind the cut a dot is. Left out: stems, which would part the flat channel; waves in
+    the pipes. Streaks are what the eye adds up over 1/15 s.
   - Desk (`app/petrol-desk.tsx`; levers and gauges shared with the locomotive in `app/desk-parts.tsx`): this
-    scene has no card. Controls stand left of the picture, instruments right of it.
-  - Tasks (`model/petrol-tasks.ts`): most power without knocking and least fuel for 5 kW, both at 3000 rpm and
-    measured over 5 s with ignition and mixture by hand; and an idle set by hand, as low as still carries 9 N
-    m that switch on for 8 s. The best of each is kept in the browser.
+    scene has no card. Controls stand left of the picture, instruments right of it; in drive the vehicle's and
+    road's settings stand with the instruments, and load and held speed are gone.
+  - Tasks. Test bench (`model/petrol-tasks.ts`): most power without knocking and least fuel for 5 kW, both at
+    3000 rpm and measured over 5 s with ignition and mixture by hand; and an idle set by hand, as low as still
+    carries 9 N m that switch on for 8 s. Drive (`model/petrol-drive.ts`): 0 to 80 km/h with gears by hand; a
+    hill start with the clutch by hand, rolling back at most 30 cm; and 5 km in 7 min on little fuel. Choosing
+    a task switches to its side and road. The best of each is kept in the browser.
   - Scene (`model/petrol-scene.ts`): `petrol-engine`. Tests: `source/test/petrol-engine.test.ts`,
-    `source/test/petrol-run.test.ts` and `source/test/browser/petrol-engine.test.ts`.
+    `source/test/petrol-run.test.ts`, `source/test/petrol-sound.test.ts`, `source/test/petrol-drive.test.ts`
+    `source/test/chip/petrol-flow.test.ts` and `source/test/browser/petrol-engine.test.ts`.
 - <a id="fridge-cycle"></a>**How a heat pump works.** The row `heat-pump` (`runtime/heat-pump-grid.ts`,
   picture in `runtime/field-heat-pump.ts` and `fields/field-heat-pump.wgsl`) runs a heat pump cut open:
   propane boils in the outside air's heat, a compressor squeezes it, it turns liquid as it heats water or a

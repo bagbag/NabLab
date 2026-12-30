@@ -4,6 +4,7 @@
  * true time. Seconds, turns a minute, N m.
  */
 import { pistonAt } from './engine-crank';
+import type { PetrolDrive, PetrolDriveReading, PetrolDriveTaskState } from './petrol-drive';
 import { createPetrolEngine, frictionWork, petrol, petrolStart, type PetrolHands } from './petrol-engine';
 import { createPetrolTask, type PetrolTaskState } from './petrol-tasks';
 
@@ -39,7 +40,7 @@ export const petrolSettings: PetrolSettings = {
   load: 25,
   task: 0,
 };
-export type PetrolOrder = 'crank' | 'stop' | 'repair' | 'again';
+export type PetrolOrder = 'crank' | 'stop' | 'repair';
 
 /** Set: kg m² of crank and flywheel, what the starter pushes at rest and the speed at which it no longer does, the speeds
  * of idle and of the rev limiter, N m of drag of a wholly damaged piston, and how fast the holding brake moves the speed. */
@@ -121,6 +122,8 @@ export type PetrolMoment = Readonly<{
   /** N m of a task's load on the shaft, beside the brake. */
   load: number;
   task: PetrolTaskState;
+  /** The vehicle behind the crank, where the brake is set to drive. */
+  drive: Readonly<{ reading: PetrolDriveReading; task: PetrolDriveTaskState }> | undefined;
 }>;
 
 const { PI } = Math,
@@ -172,7 +175,10 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
     number = 0,
     samples = new Float32Array(petrolSamples * petrolChannels.length),
     done: PetrolCycle | undefined,
-    knocked: { at: number; swing: number; share: number }[] = [];
+    knocked: { at: number; swing: number; share: number }[] = [],
+    /** The vehicle on the crank where the brake is set to "Drive", and whether one has switched the ignition off. */
+    drive: PetrolDrive | undefined,
+    keyOff = false;
   const rpm = () => (turns * 30) / PI;
   const snapshot = (): PetrolSnapshot => ({
     hands: { ...engine.hands },
@@ -190,7 +196,7 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
     const cranking = state === 'cranking',
       // Barely turning, a charge has time to knock: the controller lights late until the engine is away.
       slow = cranking || rpm() < 700,
-      throttle = !settings.hold && !settings.idleOwn && state !== 'off' ? Math.max(settings.throttle, opening) : settings.throttle; // prettier-ignore
+      throttle = (drive || !settings.hold) && !settings.idleOwn && state !== 'off' ? Math.max(settings.throttle, opening) : settings.throttle; // prettier-ignore
     return {
       throttle,
       compression: settings.compression,
@@ -317,10 +323,21 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
     whole = true;
   }
 
+  /** The vehicle takes and gives at the crank. Rolled fast enough with the ignition on, the engine runs again. */
+  function roll(vehicle: PetrolDrive, seconds: number, free: number) {
+    const next = vehicle.step(seconds, free, { state, throttle: settings.throttle, burns: reading.fuel });
+    if (state === 'off' && !keyOff && (next * 30) / PI > petrolBench.starter.to) {
+      state = 'running';
+      ended = undefined;
+      idles = Math.max(idles, 0.04);
+    }
+    return next;
+  }
+
   function off(why?: PetrolMoment['ended']) {
     state = 'off';
     ended = why;
-    turns = 0;
+    turns = drive ? turns : 0;
     opening = 0;
     reading = { ...still, exhaustHeat: reading.exhaustHeat };
     knocked = [];
@@ -347,21 +364,26 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
     if (++steps % every === 0) {
       sample();
     }
-    const holding = settings.hold && state === 'running';
+    const holding = !drive && settings.hold && state === 'running';
     if (holding) {
       const reach = (petrolBench.holds * PI * seconds) / 30;
       turns += clamp((settings.speed * PI) / 30 - turns, -reach, reach);
     } else {
       const { torque, to } = petrolBench.starter,
         starts = state === 'cranking' ? torque * Math.max(0, 1 - speed / to) : 0,
-        brakes = settings.hold ? 0 : (settings.load * speed) / 3000,
+        brakes = settings.hold || drive ? 0 : (settings.load * speed) / 3000,
         sum =
           engine.torque() +
           starts -
           frictionWork(speed) / cycle -
           damage * petrolBench.damageDrag -
           (state === 'cranking' ? 0 : brakes + task.load);
-      turns = Math.sqrt(Math.max(0, turns * turns + (2 * sum * by) / petrolBench.inertia));
+      turns = Math.sqrt(
+        Math.max(0, turns * turns + (2 * sum * by) / (drive?.inertia ?? petrolBench.inertia)),
+      );
+    }
+    if (drive) {
+      turns = roll(drive, seconds, turns);
     }
     if (engine.angle < was) {
       turn();
@@ -377,7 +399,7 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
       }
     } else if (state === 'running' && rpm() < 250) {
       off('stalled');
-    } else if (state === 'off' && rpm() < 150) {
+    } else if (state === 'off' && (drive ? !turns : rpm() < 150)) {
       // It comes to rest.
       turns = 0;
       reading = { ...still, exhaustHeat: reading.exhaustHeat };
@@ -387,6 +409,10 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
   }
 
   return {
+    /** Sets the brake to "Drive" with this vehicle, or back. */
+    couple(vehicle: PetrolDrive | undefined) {
+      drive = vehicle;
+    },
     set(next: PetrolSettings) {
       if (next.task !== settings.task) {
         task = createPetrolTask(next.task);
@@ -396,12 +422,14 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
     order(order: PetrolOrder) {
       if (order === 'crank' && state === 'off') {
         state = 'cranking';
+        keyOff = false;
         ended = undefined;
         cranked = 0;
         turns = Math.max(turns, 1);
         whole = false;
       } else if (order === 'stop' && state !== 'off') {
         state = 'off';
+        keyOff = true;
         opening = 0;
         task.stopped(undefined);
       } else if (order === 'repair') {
@@ -417,8 +445,13 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
           owed -= step();
           continue;
         }
-        time += owed;
-        owed = 0;
+        // Standing, only the vehicle moves on.
+        const stands = drive ? Math.min(owed, 0.002) : owed;
+        time += stands;
+        owed -= stands;
+        if (drive) {
+          turns = roll(drive, stands, 0);
+        }
         if (state === 'off') {
           engine.adopt(hands());
         }
@@ -448,6 +481,7 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
         damage,
         load: task.load,
         task: task.state,
+        drive: drive && { reading: drive.reading, task: drive.task },
       };
     },
   };

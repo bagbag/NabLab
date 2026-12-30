@@ -1,0 +1,197 @@
+import flowWgsl from '../fields/petrol-flow.wgsl?raw';
+import type { PetrolFlowAsks } from '../model/petrol-gas';
+import { petrolSpray, petrolWalls, petrolWords } from '../model/petrol-parts';
+import type { WebGpuContext } from './webgpu-context';
+
+/** The grid of the gas in the cut and its dots (fields/petrol-flow.wgsl); lengths in decimetres of the head's frame. */
+export const petrolFlow = {
+  size: [480, 192],
+  low: [-2.72, -0.93],
+  cell: 0.01,
+  /** Dots to a dm² of air as in the room, and how many there can be, of gas and of petrol as drops. */
+  dense: 2100,
+  gases: 7168,
+  drops: 1024,
+  /** Bytes of one `Dot`. */
+  bytes: 144,
+  /** Places of a trail, and s from one to the next; dm to the next at most. */
+  trail: 12,
+  mark: 0.011,
+  markLong: 0.03,
+  /** Rounds of the push's solver in a step. */
+  rounds: 4,
+  /** s that the eye adds up. */
+  exposure: 1 / 15,
+} as const;
+const { size, cell, low, dense } = petrolFlow,
+  cells = size[0] * size[1],
+  levels = [0, 1, 2, 3].map((k) => cells / 4 ** k),
+  all = levels.reduce((sum, one) => sum + one),
+  crowds = cells / 16;
+/** Planes of numbers, one after the other: the first five with their coarser levels. */
+export const petrolPlanes = Object.fromEntries(
+  (
+    [
+      ['push', all], ['owes', all], ['open_x', all], ['open_y', all], ['room', all], ['sum', cells], ['way', cells], ['does', cells], ['speed', 2 * cells], ['carried', 2 * cells],
+      ['still', 3 * cells], ['walls', cells], ['trails', 2 * cells], ['petrol', 2 * cells], ['end', 0],
+    ] as const
+  ).map(([name], k, list) => [name, list.slice(0, k).reduce((sum, [, long]) => sum + long, 0)]),
+) as Record<'push' | 'owes' | 'open_x' | 'open_y' | 'room' | 'sum' | 'way' | 'does' | 'speed' | 'carried' | 'still' | 'walls' | 'trails' | 'petrol' | 'end', number>; // prettier-ignore
+
+/** Of the walls: the open part of each cell's left and lower face, of the cell, and dm to them at its middle. */
+function layWalls() {
+  const values = new Float32Array(4 * cells);
+  let entry = 0,
+    free = 0;
+  for (let k = 0; k < cells; k++) {
+    const x = low[0] + cell * (k % size[0]),
+      y = low[1] + cell * Math.floor(k / size[0]),
+      parts = [0, 1, 2, 3].map((n) => (n + 0.5) * 0.25 * cell),
+      open = (at: (t: number, n: number) => readonly [number, number]) =>
+        parts.filter((t, n) => petrolWalls(...at(t, n)) < 0).length / 4;
+    values[k] = open((t) => [x, y + t]);
+    values[cells + k] = k < size[0] ? 0 : open((t) => [x + t, y]);
+    values[2 * cells + k] = open((t, n) => [x + t, y + parts[(2 * n + 1) & 3]!]);
+    values[3 * cells + k] = petrolWalls(x + cell / 2, y + cell / 2);
+    entry += k % size[0] ? 0 : values[k]!;
+    free += values[2 * cells + k]!;
+  }
+  return { values, entry: entry * cell, free: free / cells };
+}
+
+export async function createPetrolFlow(shared: WebGpuContext) {
+  const { gpu } = shared.device,
+    { values, entry, free } = layWalls(),
+    f = (value: number) => value.toFixed(5),
+    module = gpu.createShaderModule({
+      label: 'petrol-flow',
+      code: [
+        petrolWords,
+        `const SIZE = vec2u(${size.join('u, ')}u); const LOW = vec2f(${low.map(f).join(', ')}); const CELL = ${f(cell)};`,
+        `const CELLS = ${cells}u; const LEVEL = array<u32, 4>(${levels.map((_, k) => `${levels.slice(0, k).reduce((sum, one) => sum + one, 0)}u`).join(', ')});`,
+        ...Object.entries(petrolPlanes).map(([name, at]) => `const ${name.toUpperCase()} = ${at}u;`),
+        `const CROWDS = ${crowds}u; const GASES = ${petrolFlow.gases}u; const DROPS = ${petrolFlow.drops}u; const DENSE = ${f(dense)};`,
+        `const TRAIL = ${petrolFlow.trail}u; const MARK = ${petrolFlow.mark}; const MARK_LONG = ${petrolFlow.markLong};`,
+        `const ENTRY = ${f(entry)}; const SPRAY = vec4f(${[...petrolSpray.at, ...petrolSpray.way].map(f).join(', ')});`,
+        // How many of four tries find a free place, and how many dots there shall be.
+        `const FILL = ${f(Math.min(1, (dense * free * cells * cell ** 2) / petrolFlow.gases / (1 - (1 - free) ** 4)))};`,
+        // Set: from what speed on faster gas is shown slower, dm/s; s in which swirls calm down; how they smear.
+        'const CALM = 3.0; const CALMS = 1.6; const MIXES = 0.35; const SMEARS = 0.25; const SWEEPS = 96u; const GIVES = 1e-4;',
+        // (A trace of give in each cell, or a sealed pocket that swells would have no answer.)
+        // Set: how dots come, last and fade; how much petrol a drop gives to its cells.
+        'const LEAST = 0.8; const COMES = 30.0; const LASTS = 8.0; const FADES = 0.12; const DRIES = 40.0;',
+        `fn hash(seed: u32) -> f32 {
+  var x = seed * 747796405u + 2891336453u;
+  x = ((x >> ((x >> 28u) + 4u)) ^ x) * 277803737u;
+  return f32((x >> 22u) ^ x) / 4294967296.0;
+}`,
+        flowWgsl,
+      ].join('\n'),
+    }),
+    layout = gpu.createBindGroupLayout({
+      entries: [0, 1, 2, 3, 4].map((binding) => ({
+        binding,
+        visibility: 4,
+        buffer: { type: binding ? 'storage' : 'uniform' },
+      })),
+    }),
+    pipelineLayout = gpu.createPipelineLayout({ bindGroupLayouts: [layout] }),
+    over = (level: number, half = 1) =>
+      [size[0] / 8 / 2 ** level / half, size[1] / 8 / 2 ** level].map(Math.ceil),
+    smooth = [0, 1, 2].map((level) => [`smooth_${level}_0`, `smooth_${level}_1`]),
+    kernels: Readonly<Record<string, readonly number[]>> = {
+      move_metal: [1],
+      shape: over(0),
+      halve_0: over(1),
+      halve_1: over(2),
+      halve_2: over(3),
+      swell: [1],
+      carry: over(0),
+      owe: over(0),
+      ...Object.fromEntries(smooth.flatMap((names, level) => names.map((name) => [name, over(level, 2)]))),
+      ...Object.fromEntries([0, 1, 2].map((level) => [`coarser_${level}`, over(level + 1)])),
+      ...Object.fromEntries([0, 1, 2].map((level) => [`finer_${level}`, over(level)])),
+      coarsest: [1],
+      begin: [1],
+      weigh: [1, size[1]],
+      turn_way: [1],
+      head: over(0),
+      try_way: [1, size[1]],
+      how_far: [1],
+      go_way: over(0),
+      drive: over(0),
+      slide: over(0),
+      linger: over(0),
+      count: [Math.ceil(crowds / 64)],
+      ride: [(petrolFlow.gases + petrolFlow.drops) / 64],
+      trace: [(petrolFlow.gases + petrolFlow.drops) / 64],
+    },
+    pipelines = Object.fromEntries(
+      await Promise.all(
+        Object.keys(kernels).map(
+          async (name) =>
+            [name, await gpu.createComputePipelineAsync({ layout: pipelineLayout, compute: { module, entryPoint: name } })] as const,
+        ),
+      ),
+    ), // prettier-ignore
+    buffer = (bytes: number, usage = 0x80 | 0x04 | 0x08) => gpu.createBuffer({ size: bytes, usage }),
+    asked = buffer(96, 0x40 | 0x08),
+    now = buffer(48 + 8 * size[1]),
+    grid = buffer(4 * petrolPlanes.end),
+    tallies = buffer(8 * crowds),
+    dots = buffer(petrolFlow.bytes * (petrolFlow.gases + petrolFlow.drops)),
+    group = gpu.createBindGroup({
+      layout,
+      entries: [asked, now, grid, tallies, dots].map((one, binding) => ({ binding, resource: { buffer: one } })),
+    }),
+    /** One round over all levels: down to the coarsest and up again, and on along what that proposes. */
+    round = [
+      ...[0, 1, 2].flatMap((level) => [...smooth[level]!, `coarser_${level}`]),
+      'coarsest',
+      ...[2, 1, 0].flatMap((level) => [`finer_${level}`, ...smooth[level]!.toReversed()]),
+      'weigh', 'turn_way', 'head', 'try_way', 'how_far', 'go_way',
+    ],
+    step = [
+      'move_metal', 'shape', 'halve_0', 'halve_1', 'halve_2', 'swell', 'carry', 'owe', 'begin', ...Array.from({ length: petrolFlow.rounds }, () => round).flat(), 'drive', 'slide', 'count', 'ride',
+    ]; // prettier-ignore
+  let last: PetrolFlowAsks | undefined,
+    turn = 0;
+  gpu.queue.writeBuffer(grid, 4 * petrolPlanes.still, values);
+  return {
+    dots,
+    grid,
+    now,
+    /** On to this picture. */
+    step(encoder: GPUCommandEncoder, asks: PetrolFlowAsks) {
+      const anew = asks.anew || !last,
+        was = anew ? asks : last!,
+        fast = Math.max(Math.abs(asks.crown - was.crown), 4 * Math.abs(asks.liftIn - was.liftIn), 4 * Math.abs(asks.liftOut - was.liftOut)), // prettier-ignore
+        steps = anew ? 1 : Math.min(6, Math.max(1, Math.ceil(asks.seconds * 100), Math.ceil(fast / cell / 1.5))),
+        words = new Float32Array([
+          asks.seconds, steps, 0, +anew, was.crown, asks.crown, was.liftIn, asks.liftIn, was.liftOut, asks.liftOut,
+          Math.sin(asks.plate), Math.cos(asks.plate), asks.comes, asks.goes - asks.comes, asks.swells, asks.radius,
+          +asks.burnt, asks.heat, asks.outHeat, asks.dense, asks.thin, asks.sprays, petrolFlow.exposure, 0,
+        ]); // prettier-ignore
+      new Uint32Array(words.buffer)[2] = turn++;
+      last = asks;
+      gpu.queue.writeBuffer(asked, 0, words);
+      const pass = encoder.beginComputePass(),
+        run = (name: string) => {
+          const [wide, high = 1] = kernels[name]!;
+          pass.setPipeline(pipelines[name]!);
+          pass.dispatchWorkgroups(wide!, high);
+        };
+      pass.setBindGroup(0, group);
+      for (let k = 0; k < steps; k++) {
+        step.forEach(run);
+      }
+      run('linger');
+      run('trace');
+      pass.end();
+    },
+    dispose() {
+      [asked, now, grid, tallies, dots].forEach((one) => one.destroy());
+    },
+  };
+}
+export type PetrolFlow = Awaited<ReturnType<typeof createPetrolFlow>>;

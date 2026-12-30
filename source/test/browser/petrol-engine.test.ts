@@ -67,29 +67,17 @@ test('the engine starts and idles, and the throttle and the spark change what th
   await expect.poll(() => gauge('Speed'), { timeout: 30_000 }).toBeGreaterThan(700);
   await expect.poll(loud, { timeout: 10_000 }).toBeGreaterThan(0.01);
   await new Promise((resolve) => setTimeout(resolve, 3000));
-  const idle = { rpm: gauge('Speed'), torque: gauge('Torque') };
-  console.log('idle', idle, value('exhaust'), value('peak'));
   await shot('idle-1440');
 
   await push('Throttle', 'ArrowUp', 12);
   await expect.poll(() => gauge('Speed'), { timeout: 30_000 }).toBeGreaterThan(2500);
   await new Promise((resolve) => setTimeout(resolve, 4000));
-  const open = { rpm: gauge('Speed'), torque: gauge('Torque'), power: gauge('Power') };
-  console.log('open', open, value('exhaust'), value('peak'), value('Knock'), value('efficiency'));
   await shot('open-1440');
 
   // By hand and much too early: it knocks, and the piston suffers.
   await push('Ignition', 'ArrowUp', 8);
   await expect.poll(() => value('Knock'), { timeout: 30_000 }).not.toBe('none');
   await new Promise((resolve) => setTimeout(resolve, 3000));
-  console.log(
-    'early',
-    gauge('Speed'),
-    gauge('Torque'),
-    lever('Ignition').ariaValueText,
-    value('Knock'),
-    value('Piston'),
-  );
   await shot('knock-1440');
   await page.viewport(2560, 1440);
   await new Promise((resolve) => setTimeout(resolve, 2000));

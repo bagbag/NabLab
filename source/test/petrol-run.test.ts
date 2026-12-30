@@ -8,7 +8,6 @@ import {
   type PetrolRun,
   type PetrolSettings,
 } from '../model/petrol-run';
-import { createPetrolVoice, petrolTable } from '../model/petrol-sound'; // prettier-ignore
 import { petrolFieldWords, petrolWaves } from '../model/petrol-waves';
 
 /** Runs on as the page does, and gives the lowest speed on the way. */
@@ -133,18 +132,4 @@ test('the picture plays a kept cycle slowly, stands with the engine, and shows t
   expect(momentary.field).toHaveLength(petrolFieldWords);
   expect(Math.min(...momentary.field!.filter((_, k) => !(k % 2)))).toBeLessThan(-0.5);
   expect(Math.min(...envelope.field!)).toBeGreaterThanOrEqual(0);
-});
-
-test('the flows of a cycle are heard when rendered as a worklet does, a few samples at a time', () => {
-  const rate = 48000,
-    voice = createPetrolVoice(rate),
-    sound = new Float32Array(rate / 2);
-  // A pulse of gas out of the exhaust where the valve is open, far from the table's beginning.
-  const exhaust = new Float32Array(petrolTable).map((_, k) => (k > 240 && k < 360 ? 0.05 : 0));
-  const noise = { exhaust, intake: new Float32Array(petrolTable), knock: { angle: 0, swing: 0 } };
-  voice.set({ ...noise, rpm: 1200, cranking: false });
-  for (let at = 0; at < sound.length; at += 128) {
-    voice.render(sound.subarray(at, at + 128));
-  }
-  expect(Math.max(...sound.subarray(rate / 4).map(Math.abs))).toBeGreaterThan(0.02);
 });

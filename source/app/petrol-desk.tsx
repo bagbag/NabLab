@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import type { GridFieldObject } from '../model/field-document';
+import { petrolDriveTasks, petrolGears, petrolGrade, petrolVehicle } from '../model/petrol-drive';
 import { petrolSlowdowns } from '../model/petrol-playback';
 import { petrolBench } from '../model/petrol-run';
-import { petrolGoals, petrolTasks } from '../model/petrol-tasks';
+import { petrolBenchTasks, petrolChosen } from '../model/petrol-scene';
+import { petrolTasks } from '../model/petrol-tasks';
 import type { PetrolBoard, PetrolCurve } from '../runtime/petrol-grid';
 import { Gauge, Lever, number, path, Whose } from './desk-parts';
 import type { MainController } from './main-controller';
@@ -44,24 +46,68 @@ function Desk({ controller, grid, board }: Desks) {
   return (
     <>
       <Controls controller={controller} grid={grid} board={board} set={set} hold={hold} end={end} />
-      <Instruments controller={controller} grid={grid} board={board} />
+      <Instruments controller={controller} grid={grid} board={board} set={set} hold={hold} end={end} />
     </>
   );
 }
 
 const percent = (value: number) => `${number(100 * value)} %`;
 
-function Controls({
-  controller,
-  grid,
-  board: { moment, slow },
+type Parts = Readonly<{ set: Edit; hold: (key: string, label: string) => () => void; end: () => void }>;
+
+function Slider({
+  params,
+  name,
+  label,
+  from,
+  to,
+  step,
+  says,
   set,
   hold,
   end,
-}: Desks & { set: Edit; hold: (key: string, label: string) => () => void; end: () => void }) {
+}: Parts & {
+  params: Readonly<Record<string, number>>;
+  name: string;
+  label: string;
+  from: number;
+  to: number;
+  step: number;
+  says: string;
+}) {
+  return (
+    <label class='petrol-slider'>
+      <span>{label}</span>
+      <input
+        type='range'
+        min={from}
+        max={to}
+        step={step}
+        value={params[name]}
+        onPointerDown={hold(name, label)}
+        onPointerUp={end}
+        onInput={(event) => set({ [name]: event.currentTarget.valueAsNumber }, name)}
+      />
+      <output>{says}</output>
+    </label>
+  );
+}
+
+function Controls({ controller, grid, board: { moment, slow }, set, hold, end }: Desks & Parts) {
   const { params } = grid.grid,
     running = moment.state !== 'off',
     held = params.brake === 1,
+    driving = params.brake === 2,
+    vehicle = driving ? moment.drive?.reading : undefined,
+    gear = params.gear_own ? params.gear! : (vehicle?.gear ?? 1),
+    shift = (by: number) =>
+      set({ gear: Math.max(0, Math.min(petrolGears.ratios.length, gear + by)), gear_own: 1 }, 'gear'),
+    // Left to itself, where the pedal would have to be for the clutch to hold as much as it does.
+    pedal = params.clutch_own
+      ? params.clutch!
+      : vehicle && vehicle.clutch.holds < petrolVehicle.clutch
+        ? 0.8 - 0.6 * Math.sqrt(vehicle.clutch.holds / petrolVehicle.clutch)
+        : 0,
     spark = params.spark_own ? params.spark! : moment.spark,
     mixture = params.mixture_own ? params.mixture! : moment.mixture,
     /** A lever that the controller moves until one takes it. */
@@ -96,20 +142,13 @@ function Controls({
       </Lever>
     ),
     slider = (key: string, label: string, from: number, to: number, step: number, says: string) => (
-      <label class='petrol-slider'>
-        <span>{label}</span>
-        <input
-          type='range'
-          min={from}
-          max={to}
-          step={step}
-          value={params[key]}
-          onPointerDown={hold(key, label)}
-          onPointerUp={end}
-          onInput={(event) => set({ [key]: event.currentTarget.valueAsNumber }, key)}
-        />
-        <output>{says}</output>
-      </label>
+      <Slider
+        params={params}
+        set={set}
+        hold={hold}
+        end={end}
+        {...{ name: key, label, from, to, step, says }}
+      />
     ),
     pair = (name: string, value: number, key: string, options: readonly string[]) => (
       <div class='petrol-pair' role='group' aria-label={name}>
@@ -127,8 +166,41 @@ function Controls({
       </div>
     ),
     { least, most } = petrolSlowdowns,
+    /** What to do next to drive, from the key to moving. */
+    way = !driving
+      ? ''
+      : moment.state === 'off'
+        ? moment.ended === 'stalled'
+          ? 'It stalled. Press Start, then give more throttle.'
+          : params.gear_own || params.clutch_own
+            ? 'Press Start.'
+            : 'Press Start, then push the Throttle up.'
+        : moment.state === 'cranking' || !vehicle
+          ? ''
+          : vehicle.kmh < -1
+            ? 'Rolling back: more throttle, or the brake.'
+            : vehicle.spins
+              ? 'The wheel spins: less throttle.'
+              : params.gear_own && moment.limited
+                ? 'Rev limiter: shift up with +.'
+                : vehicle.kmh > 3
+                  ? ''
+                  : params.road_brake! > 0.1
+                    ? params.clutch_own
+                      ? 'Throttle up, Clutch half up, then let the Brake go.'
+                      : 'Let the brake go to move off.'
+                    : params.gear_own && !gear
+                      ? 'Shift into first with +.'
+                      : params.clutch_own
+                        ? 'Give some throttle, then let the Clutch up slowly.'
+                        : params.throttle! < 0.1
+                          ? params.gear_own
+                            ? 'Full throttle, then shift up with + near 4500 rpm.'
+                            : 'Push the Throttle up: clutch and gears work by themselves.'
+                          : '',
     says =
-      moment.ended === 'stalled'
+      way ||
+      (moment.ended === 'stalled'
         ? 'It stalled. Less load, or more throttle.'
         : moment.ended === 'no start'
           ? 'It did not catch. Try other settings.'
@@ -136,11 +208,11 @@ function Controls({
             ? `Rev limiter: no spark above ${petrolBench.limit} rpm.`
             : moment.retard >= 1
               ? `It knocked: the spark is held back ${number(moment.retard)}°.`
-              : running && !held && !params.idle_own && moment.throttle > params.throttle! + 0.005
+              : running && !driving && !held && !params.idle_own && moment.throttle > params.throttle! + 0.005
                 ? `The idle control holds about ${petrolBench.idle} rpm.`
                 : moment.state === 'cranking'
                   ? 'The starter turns it.'
-                  : '';
+                  : '');
   return (
     <section class='petrol-panel petrol-controls' aria-label='Controls'>
       <div class='petrol-row'>
@@ -162,7 +234,7 @@ function Controls({
       <p role='status' class='petrol-says'>
         {says}
       </p>
-      <div class='petrol-levers'>
+      <div class='petrol-levers' data-drive={driving || undefined}>
         <Lever
           label='Throttle'
           value={params.throttle!}
@@ -185,7 +257,34 @@ function Controls({
               : 'exact',
         )}{' '}
         {/* prettier-ignore */}
-        {held ? (
+        {driving ? (
+          <>
+            <Lever
+              label='Clutch'
+              value={pedal}
+              says={pedal > 0.005 ? percent(pedal) : 'let go'}
+              mine={!!params.clutch_own}
+              onMove={(clutch) => set({ clutch, clutch_own: 1 }, 'clutch')}
+              onHold={hold('clutch', 'Clutch')}
+              onLeave={end}
+            >
+              <Whose
+                auto
+                mine={!!params.clutch_own}
+                onPass={() => set({ clutch: pedal, clutch_own: +!params.clutch_own }, 'clutch')}
+                label='Clutch'
+              />
+            </Lever>
+            <Lever
+              label='Brake'
+              value={params.road_brake!}
+              says={params.road_brake! > 0.005 ? percent(params.road_brake!) : 'off'}
+              onMove={(road_brake) => set({ road_brake }, 'road_brake')}
+              onHold={hold('road_brake', 'Road brake')}
+              onLeave={end}
+            />
+          </>
+        ) : held ? (
           <Lever
             label='Speed'
             from={1000}
@@ -210,11 +309,58 @@ function Controls({
           />
         )}
       </div>
-      {pair('Brake', params.brake!, 'brake', ['free', 'holds speed'])}
-      {pair('Idle control', params.idle_own!, 'idle_own', ['on', 'off'])}
+      {driving && (
+        <div class='petrol-pair' role='group' aria-label='Gear'>
+          <span>Gear</span>
+          <button type='button' aria-label='Gear down' onClick={() => shift(-1)}>
+            −
+          </button>
+          <b data-petrol='gear'>{gear || 'N'}</b>
+          <button type='button' aria-label='Gear up' onClick={() => shift(1)}>
+            +
+          </button>
+          <Whose
+            auto
+            mine={!!params.gear_own}
+            onPass={() => set({ gear, gear_own: +!params.gear_own }, 'gear')}
+            label='Gears'
+          />
+        </div>
+      )}
+      <div class='petrol-pair' role='group' aria-label='Bench brake'>
+        <span>Bench brake</span>
+        {['free', 'holds speed', 'drive'].map((option, k) => (
+          <button
+            key={option}
+            type='button'
+            aria-pressed={params.brake === k}
+            onClick={() => {
+              if (k === params.brake) {
+                return;
+              }
+              set(
+                k === 2
+                  ? petrolChosen('drive', driving)
+                  : {
+                      brake: k,
+                      ...(driving && { throttle: 0 }),
+                      // A task of the drive ends with it.
+                      ...((driving || params.task! > petrolBenchTasks) && { task: 0 }),
+                    },
+                'brake',
+              );
+            }}
+          >
+            {option}
+          </button>
+        ))}
+      </div>
+      {/* A holding brake keeps the speed: the idle control has nothing to do then. */}
+      {!held && pair('Idle control', params.idle_own!, 'idle_own', ['on', 'off'])}
       {slider('compression', 'Compression', 7, 13, 0.1, `${number(params.compression!, 1)} : 1`)}
       {slider('octane', 'Octane', 85, 102, 1, number(params.octane!))}
-      <h3>Picture</h3>
+      {slider('muffling', 'Silencer', 0, 1, 0.05, percent(params.muffling!))}
+      {slider('tailpipe', 'Tailpipe', 0.3, 1.5, 0.05, `${number(params.tailpipe!, 2)} m`)}
       {pair('Look at', params.stand!, 'stand', ['chamber', 'engine'])}
       <div class='petrol-slider'>
         <span>Slowed</span>
@@ -254,14 +400,28 @@ function kept(key: string | undefined): number | undefined {
   }
 }
 
+/** How a best is kept: its name in the browser, its decimals and whether less of it is better. */
+const driveBests = [
+  { key: undefined, digits: 0 },
+  { key: 'sprint', digits: 1 },
+  { key: 'hill', digits: 0 },
+  { key: 'economy', digits: 2 },
+] as const;
+
 function Task({ grid, moment, set }: { grid: GridFieldObject; moment: PetrolBoard['moment']; set: Edit }) {
-  const task = grid.grid.params.task!,
-    chosen = petrolTasks[task]!,
-    { line, share, score } = moment.task,
+  const { params } = grid.grid,
+    driving = params.brake === 2,
+    number_ = params.task!,
+    mine = driving ? Math.max(0, number_ - petrolBenchTasks) : number_ > petrolBenchTasks ? 0 : number_,
+    chosen = driving
+      ? { ...petrolDriveTasks[mine]!, ...driveBests[mine]!, less: true }
+      : { ...petrolTasks[mine]!, digits: mine === 1 ? 2 : 0 },
+    state = driving ? moment.drive?.task : moment.task,
+    { line = '', share = 0, score } = state ?? {},
     [best, setBest] = useState(() => kept(chosen.key));
   useEffect(() => setBest(kept(chosen.key)), [chosen.key]);
   useEffect(() => {
-    if (!chosen.key || score === undefined || moment.task.task !== chosen.task) {
+    if (!chosen.key || score === undefined || state?.task !== chosen.task) {
       return;
     }
     const before = kept(chosen.key);
@@ -279,30 +439,37 @@ function Task({ grid, moment, set }: { grid: GridFieldObject; moment: PetrolBoar
       <select
         aria-label='Task'
         // As text, as the page keeps it: a number never equals that, and an open list would be set back at each picture.
-        value={String(task)}
+        value={driving && !mine ? 'drive' : String(number_)}
         onChange={(event) => {
-          const next = Number(event.currentTarget.value);
-          set({ task: next, ...petrolTasks[next]!.begins }, 'task');
+          const { value } = event.currentTarget;
+          set(petrolChosen(value === 'drive' ? value : Number(value), driving), 'task');
         }}
       >
-        {petrolTasks.map(({ name, task: k }) => (
-          <option key={k} value={String(k)}>
-            {k ? `Task: ${name}` : name}
-          </option>
-        ))}
+        <optgroup label='Test bench'>
+          {petrolTasks.map(({ name, task }) => (
+            <option key={task} value={String(task)}>
+              {task ? `Task: ${name}` : name}
+            </option>
+          ))}
+        </optgroup>
+        <optgroup label='Drive'>
+          {petrolDriveTasks.map(({ name, task }) => (
+            <option key={task} value={task ? String(task + petrolBenchTasks) : 'drive'}>
+              {task ? `Task: ${name}` : name}
+            </option>
+          ))}
+        </optgroup>
       </select>
       <p role='status' data-petrol='task'>
         {line}
       </p>
       {chosen.key && (
-        <>
-          <progress max={1} value={share} aria-label={`Measured over ${petrolGoals.holds} s`} />
-          <p>
-            {best === undefined
-              ? 'No best yet.'
-              : `Best ${number(best, chosen.key === 'power' ? 2 : 0)} ${chosen.unit}.`}
-          </p>
-        </>
+        <div class='petrol-best'>
+          <progress max={1} value={share} aria-label='Progress of the task' />
+          <span>
+            {best === undefined ? 'No best yet.' : `Best ${number(best, chosen.digits)} ${chosen.unit}.`}
+          </span>
+        </div>
       )}
     </div>
   );
@@ -389,8 +556,84 @@ function Curve({
   );
 }
 
-function Instruments({ controller, grid, board: { moment, now, before } }: Desks) {
-  const { reading, rpm, damage } = moment,
+/** The road from a little behind to well ahead, drawn steeper than it is, and the vehicle on it. */
+function Road({ road, hill, at, grade }: { road: number; hill: number; at: number; grade: number }) {
+  const [wide, high, behind, ahead, step] = [300, 46, 100, 500, 10],
+    heights = [0];
+  for (let along = at - behind; along < at + ahead; along += step) {
+    heights.push(heights.at(-1)! + step * (petrolGrade(road, along + step / 2) + hill));
+  }
+  const here = heights[behind / step]!,
+    place = (k: number) => ({
+      x: (wide * k * step) / (behind + ahead),
+      y: high / 2 - ((heights[k]! - here) * high) / 120,
+    }),
+    says =
+      Math.abs(grade) < 0.005 ? 'level' : `${number(100 * Math.abs(grade))} % ${grade > 0 ? 'up' : 'down'}`;
+  return (
+    <figure class='petrol-curve'>
+      <figcaption>
+        Road: {says}, {number(at / 1000, 2)} km
+      </figcaption>
+      <svg viewBox={`0 0 ${wide} ${high}`} role='img' aria-label={`Road, ${says}`}>
+        <path class='petrol-line' d={path(heights.map((_, k) => place(k)))} />
+        <circle class='petrol-spark' cx={place(behind / step).x} cy={high / 2} r={4} />
+      </svg>
+    </figure>
+  );
+}
+
+/** The vehicle that the brake acts as: what it has done, and what one can set of it and its road. */
+function Vehicle({ grid, board: { moment }, set, hold, end }: Desks & Parts) {
+  const { params } = grid.grid,
+    vehicle = moment.drive?.reading,
+    tasked = petrolDriveTasks[Math.max(0, params.task! - petrolBenchTasks)]!,
+    road = tasked.road ?? params.road!,
+    hill = tasked.task ? 0 : params.hill! / 100,
+    slide = (key: string, label: string, from: number, to: number, step: number, says: string) => (
+      <Slider
+        params={params}
+        set={set}
+        hold={hold}
+        end={end}
+        {...{ name: key, label, from, to, step, says }}
+      />
+    );
+  return (
+    <>
+      {vehicle && (road !== 0 || hill !== 0) && (
+        <Road road={road} hill={hill} at={Math.max(0, vehicle.distance)} grade={vehicle.grade} />
+      )}
+      {!tasked.task && (
+        <>
+          <div class='petrol-pair' role='group' aria-label='Road'>
+            <span>Road</span>
+            {['flat', 'climb', 'up and down'].map((option, k) => (
+              <button
+                key={option}
+                type='button'
+                aria-pressed={params.road === k}
+                onClick={() => set({ road: k }, 'road')}
+              >
+                {option}
+              </button>
+            ))}
+          </div>
+          {slide('hill', 'Hill', -15, 15, 1, `${number(params.hill!)} %`)}
+          {slide('mass', 'Mass', 200, 700, 10, `${number(params.mass!)} kg`)}
+        </>
+      )}
+      {slide('flywheel', 'Flywheel', 0.1, 0.4, 0.01, `${number(params.flywheel!, 2)} kg m²`)}
+    </>
+  );
+}
+
+function Instruments({ controller, grid, board, set, hold, end }: Desks & Parts) {
+  const { moment, now, before } = board,
+    { reading, rpm, damage } = moment,
+    driving = grid.grid.params.brake === 2,
+    vehicle = driving ? moment.drive?.reading : undefined,
+    litres = (value: number | undefined) => (value === undefined ? '–' : `${number(value, 1)} L/100 km`),
     most = 20 * Math.ceil(Math.max(20, ...(now?.pressure ?? []), ...(before?.pressure ?? [])) / 20),
     bar = (name: string, share: number, says: string, bad: boolean) => (
       <p class='petrol-bar' data-bad={bad || undefined}>
@@ -403,7 +646,7 @@ function Instruments({ controller, grid, board: { moment, now, before } }: Desks
     <section class='petrol-panel petrol-instruments' aria-label='Instruments'>
       <div class='petrol-gauges'>
         <Gauge
-          name='Speed'
+          name={driving ? 'Engine' : 'Speed'}
           unit='rpm'
           most={7000}
           ticks={[0, 3500, 7000]}
@@ -411,24 +654,64 @@ function Instruments({ controller, grid, board: { moment, now, before } }: Desks
           text={number(10 * Math.round(rpm / 10))}
           marks={[[petrolBench.limit, 'limit']]}
         />{' '}
-        {/* prettier-ignore */}
-        <Gauge name='Torque' unit='N m' most={40} ticks={[0, 20, 40]} value={reading.torque} text={number(reading.torque)} />{' '}
-        {/* prettier-ignore */}
-        <Gauge name='Power' unit='kW' most={20} ticks={[0, 10, 20]} value={reading.power} text={number(reading.power, 1)} />{' '}
-        {/* prettier-ignore */}
+        {driving ? (
+          <>
+            <Gauge
+              name='Speed'
+              unit='km/h'
+              most={160}
+              ticks={[0, 80, 160]}
+              value={Math.abs(vehicle?.kmh ?? 0)}
+              text={number(vehicle?.kmh ?? 0)}
+            />
+            <figure class='petrol-gear'>
+              <figcaption>Gear</figcaption>
+              <b>{vehicle?.gear || 'N'}</b>
+            </figure>
+          </>
+        ) : (
+          <>
+            {/* prettier-ignore */}
+            <Gauge name='Torque' unit='N m' most={40} ticks={[0, 20, 40]} value={reading.torque} text={number(reading.torque)} />{' '}
+            {/* prettier-ignore */}
+            <Gauge name='Power' unit='kW' most={20} ticks={[0, 10, 20]} value={reading.power} text={number(reading.power, 1)} />{' '}
+            {/* prettier-ignore */}
+          </>
+        )}
       </div>
       <dl class='petrol-numbers'>
+        {driving ? (
+          <>
+            <div>
+              <dt>Fuel now</dt>
+              <dd data-petrol='now'>{litres(vehicle?.now)}</dd>
+            </div>
+            <div>
+              <dt>Mean</dt>
+              <dd data-petrol='mean'>{litres(vehicle?.mean)}</dd>
+            </div>
+            <div>
+              <dt>Torque</dt>
+              <dd>{number(reading.torque)} N m</dd>
+            </div>
+            <div>
+              <dt>Power</dt>
+              <dd>{number(reading.power, 1)} kW</dd>
+            </div>
+          </>
+        ) : (
+          <div>
+            <dt>Fuel</dt>
+            <dd>
+              {reading.consumption === undefined
+                ? `${number(reading.fuel, 2)} g/s`
+                : `${number(reading.consumption)} g/kWh`}
+            </dd>
+          </div>
+        )}
         <div>
           <dt>Efficiency</dt>
           <dd data-petrol='efficiency'>{percent(reading.efficiency)}</dd>
-        </div>
-        <div>
-          <dt>Fuel</dt>
-          <dd>
-            {reading.consumption === undefined
-              ? `${number(reading.fuel, 2)} g/s`
-              : `${number(reading.consumption)} g/kWh`}
-          </dd>
         </div>
         <div>
           <dt>Exhaust</dt>
@@ -452,6 +735,15 @@ function Instruments({ controller, grid, board: { moment, now, before } }: Desks
           Repair
         </button>
       </div>
+      {vehicle &&
+        vehicle.clutch.temperature > 40 &&
+        bar(
+          'Clutch',
+          vehicle.clutch.temperature / 300,
+          `${number(vehicle.clutch.temperature)} °C`,
+          vehicle.clutch.temperature > 200,
+        )}
+      {driving && <Vehicle {...{ controller, grid, board, set, hold, end }} />}
       <Curve name='Pressure over crank angle' over='angle' now={now} before={before} most={most} />
       <Curve name='Pressure over volume' over='volume' now={now} before={before} most={most} />
       <p class='petrol-note'>Bright: now. Faint: before your last change. Orange: ignition.</p>

@@ -1,0 +1,551 @@
+// The gas as one flow: from the air before the trumpet past the throttle, through the open valves and the cylinder to the end
+// of the sawn pipe it is one volume with one field of speeds, and one set of dots goes through all of it. Where it can go
+// follows from the walls and from the metal that moves.
+// The flow is flat, in the cut, in DECIMETRES of the head's frame and seconds before the eye: faces hold the speeds, cells the
+// push that keeps the gas's volume. How much comes and leaves, and how the cylinder's gas swells and is pressed together, are
+// the engine's (model/petrol-run.ts); ways, jets, tumbling and mixing are worked out here. runtime/petrol-flow.ts puts sizes in front.
+struct Asked {
+  /** s since the last picture; grid steps in it; counts pictures; begins afresh. */
+  seconds: f32, steps: f32, turn: u32, anew: f32,
+  /** Piston's crown and how far the valves are open: at the last picture, and now. */
+  crown: vec2f, lifts_in: vec2f, lifts_out: vec2f,
+  /** Along the throttle's plate. */
+  plate: vec2f,
+  /** dm²/s that come in, and that leave the cylinder in all; 1/s by which what has not burnt swells; the flame's ball. */
+  comes: f32, leaves: f32, swells: f32, radius: f32,
+  /** 1: all in the cylinder has burnt. K of the burnt gas there, and as it leaves. Its density over the air's. */
+  burnt: f32, heat: f32, out_heat: f32, dense: f32,
+  /** The density behind the throttle; drops of petrol that the injector sprays in a second; s the eye adds up. */
+  thin: f32, sprays: f32, shutter: f32, spare: f32,
+}
+/** `state`: 0 is no more there, 1 gas, 2 burnt gas, 3 petrol as drops, 4 petrol on metal. `petrol`: how much of it is in the air there, 1 where it just burns up. `trail`: the way it is on, newest first. */
+struct Dot { at: vec2f, state: u32, there: f32, heat: f32, goes: f32, petrol: f32, depth: f32, speed: vec2f, spare: vec2f, trail: array<vec2f, TRAIL> }
+/** `mixed`: the petrol in the cylinder's air, all in all. */
+struct Now { step: u32, crown: f32, lift_in: f32, lift_out: f32, rises: f32, swells: f32, swells_burnt: f32, mixed: f32, falls: f32, share: f32, sums: array<vec2f, SIZE.y> }
+@group(0) @binding(0) var<uniform> asked: Asked;
+@group(0) @binding(1) var<storage, read_write> now: Now;
+@group(0) @binding(2) var<storage, read_write> grid: array<f32>;
+@group(0) @binding(3) var<storage, read_write> crowds: array<atomic<u32>, 2 * CROWDS>;
+@group(0) @binding(4) var<storage, read_write> dots: array<Dot>;
+
+fn size_of(level: u32) -> vec2u { return vec2u(SIZE.x >> level, SIZE.y >> level); }
+fn spot(c: vec2u) -> u32 { return c.y * SIZE.x + c.x; }
+fn cells_at(p: vec2f) -> vec2f { return (p - LOW) / CELL; }
+fn place_of(cells: vec2f) -> vec2f { return LOW + cells * CELL; }
+const PLUG = vec2f(0.0, ROOF - 0.03);
+
+// ---- Metal
+/** m into the still metal; below 0 where gas can be. */
+fn walls_at(p: vec2f) -> f32 {
+  let at = clamp(cells_at(p) - 0.5, vec2f(0.0), vec2f(SIZE) - 1.001);
+  let i = spot(vec2u(at));
+  let f = fract(at);
+  return mix(mix(grid[WALLS + i], grid[WALLS + i + 1u], f.x), mix(grid[WALLS + i + SIZE.x], grid[WALLS + i + SIZE.x + 1u], f.x), f.y);
+}
+/** A valve's head that is open so far: to its metal, below 0 in it. Its stem is left out: in the flat cut it would part the channel, where the gas goes round it. */
+fn valve_at(p: vec2f, way: vec2f, r: f32, lift: f32) -> f32 {
+  let q = p - (way * (BALL - lift) + vec2f(0.0, ROOF - BALL));
+  let t = dot(q, way);
+  let s = abs(q.x * way.y - q.y * way.x);
+  let wide = select(mix(r, 0.6 * r, saturate((t - 0.024) / 0.026)), r, t < 0.024);
+  return max(max(-0.014 - t, t - 0.05), 0.8 * (s - wide));
+}
+fn throttle_at(p: vec2f) -> f32 {
+  let q = p - vec2f(-1.72, 0.5);
+  return max(abs(dot(q, asked.plate)) - 0.15, abs(q.x * asked.plate.y - q.y * asked.plate.x) - 0.012);
+}
+/** To what moves, below 0 in it. */
+fn metal_at(p: vec2f) -> f32 {
+  if (p.x < -1.2) { return throttle_at(p); }
+  let valves = min(valve_at(p, INTAKE_WAY, INTAKE_WIDE, now.lift_in), valve_at(p, EXHAUST_WAY, EXHAUST_WIDE, now.lift_out));
+  return min(valves, select(1.0, p.y - now.crown, abs(p.x) < HALF + 0.02));
+}
+@compute @workgroup_size(1) fn move_metal() {
+  now.step = select(now.step + 1u, 1u, f32(now.step) >= asked.steps);
+  let share = f32(now.step) / asked.steps;
+  now.crown = mix(asked.crown.x, asked.crown.y, share);
+  now.lift_in = mix(asked.lifts_in.x, asked.lifts_in.y, share);
+  now.lift_out = mix(asked.lifts_out.x, asked.lifts_out.y, share);
+  now.rises = (asked.crown.y - asked.crown.x) / max(asked.seconds, 1e-4);
+}
+fn in_piston(p: vec2f) -> bool { return abs(p.x) < HALF && p.y < now.crown; }
+@compute @workgroup_size(8, 8) fn shape(@builtin(global_invocation_id) id: vec3u) {
+  let i = spot(id.xy);
+  let low = place_of(vec2f(id.xy));
+  var open = vec3f(grid[STILL + i], grid[STILL + CELLS + i], grid[STILL + 2u * CELLS + i]);
+  if (any(open > vec3f(0.0))) {
+    var free = vec3f(0.0);
+    for (var k = 0; k < 4; k++) {
+      let t = (f32(k) + 0.5) * 0.25 * CELL;
+      let s = (f32((k * 2 + 1) & 3) + 0.5) * 0.25 * CELL;
+      free += select(vec3f(0.0), vec3f(0.25), vec3f(metal_at(low + vec2f(0.0, t)), metal_at(low + vec2f(t, 0.0)), metal_at(low + vec2f(t, s))) > vec3f(0.0));
+    }
+    open *= free;
+  }
+  // A lower face is either in the piston or free, an upright one by its middle, so what it pushes comes out even.
+  if (in_piston(low + vec2f(0.5 * CELL, 0.0))) { open.y = 0.0; }
+  if (in_piston(low + vec2f(0.0, 0.5 * CELL))) { open.x = 0.0; }
+  grid[OPEN_X + i] = select(open.x, 0.0, open.x < 0.02);
+  grid[OPEN_Y + i] = select(open.y, 0.0, open.y < 0.02);
+  grid[ROOM + i] = open.z;
+}
+/** The open parts of the coarser cells' faces, and of the cells. */
+fn halve(level: u32, c: vec2u) {
+  let size = size_of(level + 1u);
+  if (any(c >= size)) { return; }
+  let wide = size.x * 2u;
+  let a = LEVEL[level] + 2u * c.y * wide + 2u * c.x;
+  let i = LEVEL[level + 1u] + c.y * size.x + c.x;
+  grid[OPEN_X + i] = 0.5 * (grid[OPEN_X + a] + grid[OPEN_X + a + wide]);
+  grid[OPEN_Y + i] = 0.5 * (grid[OPEN_Y + a] + grid[OPEN_Y + a + 1u]);
+  grid[ROOM + i] = 0.25 * (grid[ROOM + a] + grid[ROOM + a + 1u] + grid[ROOM + a + wide] + grid[ROOM + a + wide + 1u]);
+}
+@compute @workgroup_size(8, 8) fn halve_0(@builtin(global_invocation_id) id: vec3u) { halve(0u, id.xy); }
+@compute @workgroup_size(8, 8) fn halve_1(@builtin(global_invocation_id) id: vec3u) { halve(1u, id.xy); }
+@compute @workgroup_size(8, 8) fn halve_2(@builtin(global_invocation_id) id: vec3u) { halve(2u, id.xy); }
+
+// ---- How the cylinder's gas swells
+/** dm/s that the piston takes along through a cell's lower face, by the part of it that it shuts. */
+fn swept(c: vec2u) -> f32 {
+  let i = spot(c);
+  return select(0.0, grid[STILL + CELLS + i] * now.rises, in_piston(place_of(vec2f(c) + vec2f(0.5, 0.0))));
+}
+fn in_chamber(p: vec2f) -> bool { return abs(p.x) < HALF && distance(p, vec2f(0.0, ROOF - BALL)) < BALL; }
+fn in_flame(p: vec2f) -> bool { return asked.burnt > 0.0 || distance(p, PLUG) < asked.radius; }
+var<workgroup> rows: array<vec4f, SIZE.y>;
+/** The burnt gas swells by just as much as makes the cylinder come out even with what the piston takes and what leaves. */
+@compute @workgroup_size(SIZE.y) fn swell(@builtin(local_invocation_index) row: u32) {
+  var own = vec4f(0.0);
+  for (var x = 0u; x < SIZE.x; x++) {
+    let c = vec2u(x, row);
+    let p = place_of(vec2f(c) + 0.5);
+    if (!in_chamber(p)) { continue; }
+    let room = grid[ROOM + spot(c)];
+    own.w += room * grid[PETROL + spot(c)];
+    if (in_flame(p)) { own.y += room; } else { own.x += room; }
+    if (row + 1u < SIZE.y) { own.z += swept(c + vec2u(0u, 1u)) - swept(c); }
+  }
+  rows[row] = own;
+  workgroupBarrier();
+  if (row != 0u) { return; }
+  var all = vec4f(0.0);
+  for (var k = 0u; k < SIZE.y; k++) { all += rows[k]; }
+  now.mixed = all.w / max(1.0, all.x + all.y);
+  let out = asked.leaves / CELL + all.z;
+  // With a flame of a few cells only, or none, all swells alike.
+  if (all.y < 30.0 || all.x < 30.0) { now.swells = out / max(1.0, all.x + all.y) / CELL; now.swells_burnt = now.swells; return; }
+  now.swells = asked.swells;
+  now.swells_burnt = (out - asked.swells * CELL * all.x) / all.y / CELL;
+}
+
+// ---- The flow
+fn face(plane: u32, x: i32, y: i32) -> f32 {
+  let c = clamp(vec2i(x, y), vec2i(0), vec2i(SIZE) - 1);
+  return grid[plane + u32(c.y) * SIZE.x + u32(c.x)];
+}
+fn between(plane: u32, at: vec2f) -> f32 {
+  let i = vec2i(floor(at));
+  let f = fract(at);
+  return mix(mix(face(plane, i.x, i.y), face(plane, i.x + 1, i.y), f.x), mix(face(plane, i.x, i.y + 1), face(plane, i.x + 1, i.y + 1), f.x), f.y);
+}
+/** dm/s at a place, in cells from the grid's corner. */
+fn speeds_at(plane: u32, at: vec2f) -> vec2f { return vec2f(between(plane, at - vec2f(0.0, 0.5)), between(plane + CELLS, at - vec2f(0.5, 0.0))); }
+/** Faster gas is shown slower: as it is up to `CALM`, then only a little faster for each doubling. */
+fn shown(v: vec2f) -> vec2f {
+  let fast = length(v);
+  return select(v * (CALM * (1.0 + log(max(fast, CALM) / CALM)) / max(fast, 1e-6)), v, fast <= CALM);
+}
+fn is_free(at: vec2f) -> bool {
+  let c = vec2u(max(at, vec2f(0.0)));
+  return all(c < SIZE) && grid[ROOM + spot(min(c, SIZE - 1u))] > 0.02;
+}
+fn moved(at: vec2f, seconds: f32) -> f32 { return length(shown(speeds_at(SPEED, at))) * seconds / CELL; }
+/** Where the gas that is at a place now was a step ago. It carries its swing as fast as it is shown, so swirls and dots go together. */
+fn came_from(at: vec2f, seconds: f32) -> vec2f {
+  var p = at;
+  let parts = clamp(ceil(0.5 * moved(at, seconds)), 1.0, 8.0);
+  for (var k = 0.0; k < parts; k += 1.0) {
+    let half_ = p - 0.5 * seconds / parts / CELL * shown(speeds_at(SPEED, p));
+    let next = p - seconds / parts / CELL * shown(speeds_at(SPEED, half_));
+    if (!is_free(next)) { break; }
+    p = next;
+  }
+  return p;
+}
+/** The mean of what is round a place, wider the more cells the gas `goes`: swirls too small for the cells die out over the same way at any speed. */
+fn smeared(plane: u32, at: vec2f, goes: f32) -> f32 {
+  let wide = sqrt(SMEARS * goes);
+  var sum = 0.0;
+  for (var y = -1; y <= 1; y++) {
+    for (var x = -1; x <= 1; x++) { sum += f32((2 - abs(x)) * (2 - abs(y))) * between(plane, at + wide * vec2f(vec2i(x, y))); }
+  }
+  return sum / 16.0;
+}
+fn eased_swing(v: f32, at: vec2f) -> f32 {
+  let all = speeds_at(SPEED, at);
+  return v * sqrt(length(shown(all)) / max(length(all), 1e-3));
+}
+@compute @workgroup_size(8, 8) fn carry(@builtin(global_invocation_id) id: vec3u) {
+  let c = id.xy;
+  let i = spot(c);
+  let seconds = asked.seconds / asked.steps;
+  if (asked.anew > 0.0) {
+    grid[CARRIED + i] = 0.0;
+    grid[CARRIED + CELLS + i] = 0.0;
+    grid[PETROL + CELLS + i] = 0.0;
+    return;
+  }
+  let keeps = exp(-seconds / CALMS);
+  let left = came_from(vec2f(c) + vec2f(0.0, 0.5), seconds);
+  let below = came_from(vec2f(c) + vec2f(0.5, 0.0), seconds);
+  grid[CARRIED + i] = keeps * eased_swing(smeared(SPEED, left - vec2f(0.0, 0.5), moved(left, seconds)), left);
+  grid[CARRIED + CELLS + i] = keeps * eased_swing(smeared(SPEED + CELLS, below - vec2f(0.5, 0.0), moved(below, seconds)), below);
+  // The air's petrol goes along and burns. In the cylinder whirls too small for the flat cut mix it through.
+  let was = came_from(vec2f(c) + 0.5, seconds);
+  let p = place_of(vec2f(c) + 0.5);
+  var petrol = between(PETROL, was - 0.5);
+  if (in_chamber(p)) { petrol = select(mix(now.mixed, petrol, exp(-seconds / MIXES)), 0.0, in_flame(p)); }
+  grid[PETROL + CELLS + i] = select(petrol, 0.0, grid[ROOM + i] <= 0.0);
+}
+/** What comes in from the room goes in evenly. */
+fn enters(c: vec2u) -> f32 { return select(0.0, asked.comes / ENTRY, grid[STILL + spot(c)] > 0.0); }
+@compute @workgroup_size(8, 8) fn owe(@builtin(global_invocation_id) id: vec3u) {
+  let c = id.xy;
+  let i = spot(c);
+  grid[PETROL + i] = grid[PETROL + CELLS + i];
+  grid[PUSH + i] = 0.0;
+  grid[SUM + i] = 0.0;
+  grid[WAY + i] = 0.0;
+  if (c.x == 0u) { grid[CARRIED + i] = enters(c); }
+  var out = 0.0;
+  if (c.x + 1u < SIZE.x) { out += grid[OPEN_X + i + 1u] * grid[CARRIED + i + 1u]; } else { out += grid[ROOM + i] * grid[CARRIED + i]; }
+  if (c.y + 1u < SIZE.y) { out += grid[OPEN_Y + i + SIZE.x] * grid[CARRIED + CELLS + i + SIZE.x] + swept(c + vec2u(0u, 1u)); }
+  out -= grid[OPEN_X + i] * select(grid[CARRIED + i], enters(c), c.x == 0u) + swept(c) + grid[OPEN_Y + i] * grid[CARRIED + CELLS + i];
+  let p = place_of(vec2f(c) + 0.5);
+  if (in_chamber(p)) { out -= select(now.swells, now.swells_burnt, in_flame(p)) * grid[ROOM + i] * CELL; }
+  grid[OWES + i] = select(0.0, out, dot(round_(0u, c).open, vec4f(1.0)) > 1e-4);
+}
+/** The openings round a cell, left, right, below, above, and the pushes behind them. At the right end the pipe is open: no push. */
+struct Round { open: vec4f, push_: vec4f }
+fn round_(level: u32, c: vec2u) -> Round {
+  let size = size_of(level);
+  let i = LEVEL[level] + c.y * size.x + c.x;
+  var r = Round();
+  if (c.x > 0u) { r.open.x = grid[OPEN_X + i]; r.push_.x = grid[PUSH + i - 1u]; }
+  if (c.x + 1u < size.x) { r.open.y = grid[OPEN_X + i + 1u]; r.push_.y = grid[PUSH + i + 1u]; } else { r.open.y = grid[ROOM + i]; }
+  if (c.y > 0u) { r.open.z = grid[OPEN_Y + i]; r.push_.z = grid[PUSH + i - size.x]; }
+  if (c.y + 1u < size.y) { r.open.w = grid[OPEN_Y + i + size.x]; r.push_.w = grid[PUSH + i + size.x]; }
+  return r;
+}
+fn smooth_(level: u32, odd: u32, id: vec2u) {
+  let c = vec2u(2u * id.x + ((id.y + odd) & 1u), id.y);
+  let size = size_of(level);
+  if (any(c >= size)) { return; }
+  let i = LEVEL[level] + c.y * size.x + c.x;
+  let r = round_(level, c);
+  let open = dot(r.open, vec4f(1.0)) + GIVES;
+  if (open > 1e-4) { grid[PUSH + i] = (dot(r.open, r.push_) - grid[OWES + i]) / open; }
+}
+fn left_over(level: u32, c: vec2u) -> f32 {
+  let i = LEVEL[level] + c.y * size_of(level).x + c.x;
+  let r = round_(level, c);
+  return grid[OWES + i] - dot(r.open, r.push_ - grid[PUSH + i]) + GIVES * grid[PUSH + i];
+}
+fn coarser(level: u32, c: vec2u) {
+  let size = size_of(level + 1u);
+  if (any(c >= size)) { return; }
+  let i = LEVEL[level + 1u] + c.y * size.x + c.x;
+  grid[OWES + i] = left_over(level, 2u * c) + left_over(level, 2u * c + vec2u(1u, 0u)) + left_over(level, 2u * c + vec2u(0u, 1u)) + left_over(level, 2u * c + 1u);
+  grid[PUSH + i] = 0.0;
+}
+fn finer(level: u32, c: vec2u) {
+  let size = size_of(level);
+  if (any(c >= size)) { return; }
+  grid[PUSH + LEVEL[level] + c.y * size.x + c.x] += grid[PUSH + LEVEL[level + 1u] + (c.y / 2u) * (size.x / 2u) + c.x / 2u];
+}
+@compute @workgroup_size(8, 8) fn smooth_0_0(@builtin(global_invocation_id) id: vec3u) { smooth_(0u, 0u, id.xy); }
+@compute @workgroup_size(8, 8) fn smooth_0_1(@builtin(global_invocation_id) id: vec3u) { smooth_(0u, 1u, id.xy); }
+@compute @workgroup_size(8, 8) fn smooth_1_0(@builtin(global_invocation_id) id: vec3u) { smooth_(1u, 0u, id.xy); }
+@compute @workgroup_size(8, 8) fn smooth_1_1(@builtin(global_invocation_id) id: vec3u) { smooth_(1u, 1u, id.xy); }
+@compute @workgroup_size(8, 8) fn smooth_2_0(@builtin(global_invocation_id) id: vec3u) { smooth_(2u, 0u, id.xy); }
+@compute @workgroup_size(8, 8) fn smooth_2_1(@builtin(global_invocation_id) id: vec3u) { smooth_(2u, 1u, id.xy); }
+@compute @workgroup_size(8, 8) fn coarser_0(@builtin(global_invocation_id) id: vec3u) { coarser(0u, id.xy); }
+@compute @workgroup_size(8, 8) fn coarser_1(@builtin(global_invocation_id) id: vec3u) { coarser(1u, id.xy); }
+@compute @workgroup_size(8, 8) fn coarser_2(@builtin(global_invocation_id) id: vec3u) { coarser(2u, id.xy); }
+@compute @workgroup_size(8, 8) fn finer_0(@builtin(global_invocation_id) id: vec3u) { finer(0u, id.xy); }
+@compute @workgroup_size(8, 8) fn finer_1(@builtin(global_invocation_id) id: vec3u) { finer(1u, id.xy); }
+@compute @workgroup_size(8, 8) fn finer_2(@builtin(global_invocation_id) id: vec3u) { finer(2u, id.xy); }
+/** The coarsest level in one go. */
+const COARSE = vec2u(SIZE.x / 8u, SIZE.y / 8u);
+const HELD = COARSE.x * COARSE.y;
+var<workgroup> held: array<f32, HELD>;
+@compute @workgroup_size(240) fn coarsest(@builtin(local_invocation_index) own: u32) {
+  for (var k = own; k < HELD; k += 240u) { held[k] = 0.0; }
+  workgroupBarrier();
+  for (var n = 0u; n < SWEEPS; n++) {
+    for (var k = own; k < HELD; k += 240u) {
+      let c = vec2u(k % COARSE.x, k / COARSE.x);
+      if (((c.x + c.y + n) & 1u) == 1u) { continue; }
+      let i = LEVEL[3] + k;
+      var open = GIVES;
+      var sum = -grid[OWES + i];
+      if (c.x > 0u) { open += grid[OPEN_X + i]; sum += grid[OPEN_X + i] * held[k - 1u]; }
+      if (c.y > 0u) { open += grid[OPEN_Y + i]; sum += grid[OPEN_Y + i] * held[k - COARSE.x]; }
+      if (c.x + 1u < COARSE.x) { open += grid[OPEN_X + i + 1u]; sum += grid[OPEN_X + i + 1u] * held[k + 1u]; } else { open += grid[ROOM + i]; }
+      if (c.y + 1u < COARSE.y) { open += grid[OPEN_Y + i + COARSE.x]; sum += grid[OPEN_Y + i + COARSE.x] * held[k + COARSE.x]; }
+      if (open > 1e-4) { held[k] = mix(held[k], sum / open, 1.8); }
+    }
+    workgroupBarrier();
+  }
+  for (var k = own; k < HELD; k += 240u) { grid[PUSH + LEVEL[3] + k] = held[k]; }
+}
+// The levels alone hardly get through a valve's narrow gap. So each round over them only proposes a way, straight to all ways
+// before it, and the push goes along that as far as it helps (conjugate gradients).
+var<workgroup> part: array<vec2f, 240>;
+fn row_sum(own: u32, row: u32, value: vec2f) {
+  part[own] = value;
+  workgroupBarrier();
+  if (own != 0u) { return; }
+  var sum = vec2f(0.0);
+  for (var k = 0u; k < 240u; k++) { sum += part[k]; }
+  now.sums[row] = sum;
+}
+@compute @workgroup_size(240) fn weigh(@builtin(local_invocation_index) own: u32, @builtin(workgroup_id) at: vec3u) {
+  let i = at.y * SIZE.x + 2u * own;
+  let push_ = vec2f(grid[PUSH + i], grid[PUSH + i + 1u]);
+  row_sum(own, at.y, vec2f(dot(push_, vec2f(grid[OWES + i], grid[OWES + i + 1u])), dot(push_, vec2f(grid[DOES + i], grid[DOES + i + 1u]))));
+}
+fn total() -> vec2f {
+  var sum = vec2f(0.0);
+  for (var k = 0u; k < SIZE.y; k++) { sum += now.sums[k]; }
+  return sum;
+}
+@compute @workgroup_size(1) fn begin() { now.falls = 0.0; }
+@compute @workgroup_size(1) fn turn_way() {
+  let all = total();
+  now.share = select(0.0, -now.share * all.y / now.falls, abs(now.falls) > 1e-12);
+  now.falls = all.x;
+}
+@compute @workgroup_size(8, 8) fn head(@builtin(global_invocation_id) id: vec3u) {
+  let i = spot(id.xy);
+  grid[WAY + i] = grid[PUSH + i] + now.share * grid[WAY + i];
+}
+/** What a way does to the balance of a cell. */
+fn does(i: u32, c: vec2u) -> f32 {
+  let own = grid[WAY + i];
+  var sum = -GIVES * own;
+  if (c.x > 0u) { sum += grid[OPEN_X + i] * (grid[WAY + i - 1u] - own); }
+  if (c.x + 1u < SIZE.x) { sum += grid[OPEN_X + i + 1u] * (grid[WAY + i + 1u] - own); } else { sum -= grid[ROOM + i] * own; }
+  if (c.y > 0u) { sum += grid[OPEN_Y + i] * (grid[WAY + i - SIZE.x] - own); }
+  if (c.y + 1u < SIZE.y) { sum += grid[OPEN_Y + i + SIZE.x] * (grid[WAY + i + SIZE.x] - own); }
+  return sum;
+}
+@compute @workgroup_size(240) fn try_way(@builtin(local_invocation_index) own: u32, @builtin(workgroup_id) at: vec3u) {
+  let i = at.y * SIZE.x + 2u * own;
+  let a = does(i, vec2u(2u * own, at.y));
+  let b = does(i + 1u, vec2u(2u * own + 1u, at.y));
+  grid[DOES + i] = a;
+  grid[DOES + i + 1u] = b;
+  row_sum(own, at.y, vec2f(a * grid[WAY + i] + b * grid[WAY + i + 1u], 0.0));
+}
+@compute @workgroup_size(1) fn how_far() {
+  let does_ = total().x;
+  now.share = select(0.0, now.falls / does_, abs(does_) > 1e-12);
+}
+@compute @workgroup_size(8, 8) fn go_way(@builtin(global_invocation_id) id: vec3u) {
+  let i = spot(id.xy);
+  grid[SUM + i] += now.share * grid[WAY + i];
+  grid[OWES + i] -= now.share * grid[DOES + i];
+  grid[PUSH + i] = 0.0;
+}
+@compute @workgroup_size(8, 8) fn drive(@builtin(global_invocation_id) id: vec3u) {
+  let c = id.xy;
+  let i = spot(c);
+  let r = round_(0u, c);
+  let own = grid[SUM + i];
+  grid[SPEED + i] = select(select(0.0, clamp(grid[CARRIED + i] - (own - grid[SUM + i - 1u]), -400.0, 400.0), r.open.x > 0.0), enters(c), c.x == 0u);
+  grid[SPEED + CELLS + i] = select(swept(c), clamp(grid[CARRIED + CELLS + i] - (own - grid[SUM + i - SIZE.x]), -400.0, 400.0), r.open.z > 0.0);
+}
+/** Along a wall the gas slides: the faces in it take the speed beside them. */
+@compute @workgroup_size(8, 8) fn slide(@builtin(global_invocation_id) id: vec3u) {
+  let c = id.xy;
+  if (any(c == vec2u(0u)) || any(c + 1u >= SIZE)) { return; }
+  let i = spot(c);
+  for (var k = 0u; k < 2u; k++) {
+    let open = select(OPEN_X, OPEN_Y, k == 1u);
+    let beside = select(SIZE.x, 1u, k == 1u);
+    let a = grid[open + i - beside];
+    let b = grid[open + i + beside];
+    if (grid[open + i] <= 0.0 && a + b > 0.0) {
+      grid[SPEED + k * CELLS + i] = (a * grid[SPEED + k * CELLS + i - beside] + b * grid[SPEED + k * CELLS + i + beside]) / (a + b);
+    }
+  }
+}
+/**
+ * A trail is what the eye adds up over its exposure, not the flow of one moment. Speeds count as far as a trail can show them,
+ * or what is much too fast would come at once and go late.
+ */
+fn trailed(v: vec2f) -> vec2f {
+  let s = shown(v);
+  return s * min(1.0, MARK_LONG / MARK / max(length(s), 1e-6));
+}
+@compute @workgroup_size(8, 8) fn linger(@builtin(global_invocation_id) id: vec3u) {
+  let i = spot(id.xy);
+  let at = vec2f(id.xy);
+  let v = vec2f(trailed(speeds_at(SPEED, at + vec2f(0.0, 0.5))).x, trailed(speeds_at(SPEED, at + vec2f(0.5, 0.0))).y);
+  let follows = select(1.0 - exp(-asked.seconds / asked.shutter), 1.0, asked.anew > 0.0);
+  grid[TRAILS + i] = mix(grid[TRAILS + i], v.x, follows);
+  grid[TRAILS + CELLS + i] = mix(grid[TRAILS + CELLS + i], v.y, follows);
+}
+
+// ---- The dots: the same gas all the way. They come where there are too few for its density, and leave with the exhaust.
+const CROWD_WIDE = SIZE.x / 4u;
+const CROWD_HIGH = SIZE.y / 4u;
+fn crowd_at(p: vec2f) -> u32 {
+  let c = vec2u(clamp(cells_at(p) / 4.0, vec2f(0.0), vec2f(f32(CROWD_WIDE) - 1.0, f32(CROWD_HIGH) - 1.0)));
+  return c.y * CROWD_WIDE + c.x;
+}
+/** The gas's density over the air's. */
+fn density_at(p: vec2f) -> f32 {
+  if (in_chamber(p)) { return asked.dense; }
+  if (p.x > 0.0) { return 0.4; }
+  return mix(1.0, asked.thin, smoothstep(-1.86, -1.58, p.x));
+}
+/** Dots at the last step over how many there should be, round about. */
+fn crowded(p: vec2f) -> f32 {
+  let i = crowd_at(p);
+  let c = vec2i(i32(i % CROWD_WIDE), i32(i / CROWD_WIDE));
+  let wide = CROWD_WIDE * CROWD_HIGH;
+  var count = 0.0;
+  var room = 0.0;
+  for (var k = 0; k < 9; k++) {
+    let n = c + vec2i(k % 3, k / 3) - 1;
+    if (any(n < vec2i(0)) || any(n >= vec2i(i32(CROWD_WIDE), i32(CROWD_HIGH)))) { continue; }
+    let j = u32(n.y) * CROWD_WIDE + u32(n.x);
+    let near_ = select(1.0, 4.0, k == 4);
+    count += near_ * f32(atomicLoad(&crowds[CROWDS + j]));
+    room += near_ * grid[ROOM + LEVEL[2] + j] * 16.0 * CELL * CELL;
+  }
+  return count / max(room * DENSE * density_at(p), 1e-3);
+}
+@compute @workgroup_size(64) fn count(@builtin(global_invocation_id) id: vec3u) {
+  if (id.x >= CROWDS) { return; }
+  atomicStore(&crowds[CROWDS + id.x], atomicLoad(&crowds[id.x]));
+  atomicStore(&crowds[id.x], 0u);
+}
+fn into(p: vec2f) -> f32 { return max(walls_at(p), -metal_at(p)); }
+/** Out of the metal, or where it was. */
+fn put_out(p: vec2f, was: vec2f) -> vec2f {
+  var q = p;
+  for (var k = 0; k < 3; k++) {
+    let deep = into(q) + 0.002;
+    if (deep <= 0.002) { return q; }
+    let e = 0.003;
+    let up = vec2f(into(q + vec2f(e, 0.0)) - into(q - vec2f(e, 0.0)), into(q + vec2f(0.0, e)) - into(q - vec2f(0.0, e)));
+    q -= up / max(length(up), 1e-6) * deep;
+  }
+  return select(was, q, into(q) <= 0.0);
+}
+/** dm/s of its swing as shown, or for the trails. */
+fn step_on(p: vec2f, seconds: f32, trails: bool) -> vec2f {
+  if (trails) {
+    let half_ = p + 0.5 * seconds * speeds_at(TRAILS, cells_at(p));
+    return p + seconds * speeds_at(TRAILS, cells_at(half_));
+  }
+  let half_ = p + 0.5 * seconds * shown(speeds_at(SPEED, cells_at(p)));
+  return p + seconds * shown(speeds_at(SPEED, cells_at(half_)));
+}
+@compute @workgroup_size(64) fn ride(@builtin(global_invocation_id) id: vec3u) {
+  let i = id.x;
+  let n = 16u * i + 1000003u * (asked.turn * 8u + now.step);
+  let seconds = asked.seconds / asked.steps;
+  let anew = asked.anew > 0.0;
+  var d = dots[i];
+  if (anew) { d.state = 0u; }
+  let drop = i >= GASES;
+  if (d.state == 0u) {
+    d = Dot();
+    if (drop) {
+      if (hash(n) * f32(DROPS) >= asked.sprays * seconds) { dots[i].state = 0u; return; }
+      // A cone from the injector to the back of the valve.
+      let wide = 0.26 * (hash(n + 1u) + hash(n + 2u) - 1.0);
+      let way = vec2f(SPRAY.z * cos(wide) - SPRAY.w * sin(wide), SPRAY.w * cos(wide) + SPRAY.z * sin(wide));
+      d.speed = way * mix(3.4, 5.4, hash(n + 3u));
+      d.at = SPRAY.xy + d.speed * seconds * hash(n + 4u);
+      d.state = 3u;
+      d.there = 1.0;
+      d.heat = 1.0;
+    } else {
+      var least = 1e9;
+      for (var k = 0u; k < 4u; k++) {
+        let p = LOW + vec2f(hash(n + 2u * k), hash(n + 2u * k + 1u)) * vec2f(SIZE) * CELL;
+        if (into(p) > -0.004) { continue; }
+        let much = select(crowded(p), hash(n + 9u), anew);
+        if (much < least) { least = much; d.at = p; }
+      }
+      let comes = select((LEAST - least) * COMES * seconds, FILL, anew);
+      if (least > 1e8 || hash(n + 14u) >= comes) { dots[i].state = 0u; return; }
+      d.state = select(1u, 2u, select(d.at.x > 0.0 && !anew, in_flame(d.at), in_chamber(d.at)));
+      d.heat = select(300.0, select(asked.out_heat, asked.heat, in_chamber(d.at)), d.state == 2u);
+      d.there = f32(anew);
+    }
+  } else if (drop) {
+    let flow = shown(speeds_at(SPEED, cells_at(d.at)));
+    if (d.state == 3u) {
+      d.speed += (flow - d.speed) * (1.0 - exp(-seconds / 0.09));
+      let to = d.at + seconds * d.speed;
+      if (into(to) > 0.0) { d.at = put_out(to, d.at); d.state = 4u; } else { d.at = to; }
+    } else {
+      // On hot metal it creeps, is taken along with the valve, and dries.
+      d.at = put_out(d.at + 0.05 * seconds * flow, d.at);
+    }
+    // Drops dry, and the air takes the petrol along.
+    let dries = seconds / select(0.55, 0.4, d.state == 4u) * mix(0.6, 1.4, hash(i));
+    d.heat -= dries;
+    if (in_chamber(d.at) && in_flame(d.at)) { d.heat = 0.0; }
+    if (d.heat <= 0.0 || d.at.x < LOW.x || d.at.x > 0.6) { dots[i].state = 0u; return; }
+    let c = vec2u(clamp(cells_at(d.at), vec2f(2.0), vec2f(SIZE) - 3.0));
+    let gives = dries * DRIES;
+    for (var k = 0u; k < 9u; k++) { grid[PETROL + spot(c + vec2u(k % 3u, k / 3u) - 1u)] += gives / 9.0; }
+  } else {
+    var left = seconds;
+    for (var k = 0; k < 24 && left > 1e-7; k++) {
+      let v = length(shown(speeds_at(SPEED, cells_at(d.at))));
+      let dt = select(min(left, 1.2 * CELL / max(v, 1e-3)), left, k == 23);
+      left -= dt;
+      d.at = put_out(step_on(d.at, dt, false), d.at);
+    }
+    let much = crowded(d.at);
+    let most = select(1.45, 8.0, d.at.x > 0.0 && !in_chamber(d.at));
+    if (hash(n) < seconds * (1.0 / LASTS + 5.0 * max(0.0, much - most))) { d.goes = 1.0; }
+    if (into(d.at) > 0.003) { d.goes = 1.0; }
+    d.there = saturate(d.there + seconds / FADES * select(1.0, -1.0, d.goes > 0.0));
+    if (in_chamber(d.at)) {
+      if (in_flame(d.at)) { d.state = 2u; }
+      if (d.state == 2u) { d.heat = asked.heat; }
+    } else if (d.state == 2u) {
+      // Out of the cylinder it cools on the pipe.
+      d.heat += (min(asked.out_heat, d.heat) - 250.0 * d.at.x - d.heat) * (1.0 - exp(-seconds / 0.6));
+      d.heat = max(d.heat, 500.0);
+    }
+    d.petrol = between(PETROL, cells_at(d.at) - 0.5);
+    let ends = cells_at(d.at);
+    if (d.there <= 0.0 || ends.x < 1.0 || ends.x > f32(SIZE.x) - 2.0) { dots[i].state = 0u; return; }
+  }
+  if (!drop) { atomicAdd(&crowds[crowd_at(d.at)], 1u); }
+  dots[i] = d;
+}
+/** The way that the flow of the eye's last moments leads to each dot: it bends with the gas. */
+@compute @workgroup_size(64) fn trace(@builtin(global_invocation_id) id: vec3u) {
+  let i = id.x;
+  if (dots[i].state == 0u) { return; }
+  var p = dots[i].at;
+  for (var k = 0u; k < TRAIL; k++) {
+    if (i >= GASES) { p = dots[i].at - min(f32(k + 1u) * 0.002, distance(dots[i].at, SPRAY.xy) / max(length(dots[i].speed), 1e-3)) * dots[i].speed * f32(dots[i].state == 3u); }
+    else {
+      let to = step_on(p, -MARK, true);
+      p = select(p, to, into(to) < 0.0);
+    }
+    dots[i].trail[k] = p;
+  }
+}

@@ -38,18 +38,19 @@ registerProcessor(
       };
     }
 
-    process(_: unknown, [[out]]: Float32Array[][]) {
+    process(_: unknown, [[left, right]]: Float32Array[][]) {
       if (this.waits <= 0 && this.level < 1e-3) {
         this.level = 0;
         return !this.over;
       }
-      this.voice.render(out!, this.pace);
+      this.voice.render(left!, right!, this.pace);
       const ease = 1 / (fades * sampleRate);
-      for (let i = 0; i < out!.length; i++) {
+      for (let i = 0; i < left!.length; i++) {
         this.level += (Number(this.waits > 0) - this.level) * ease;
-        out![i]! *= this.level;
+        left![i]! *= this.level;
+        right![i]! *= this.level;
       }
-      this.waits -= out!.length;
+      this.waits -= left!.length;
       return true;
     }
   },

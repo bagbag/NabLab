@@ -3,10 +3,10 @@ import { signal, type ReadonlySignal } from '@preact/signals';
 import type { GridFieldObject } from '../model/field-document';
 import { gridLattice } from '../model/grid-field';
 import { createPetrolPlayback, petrolSample, petrolWavesKey } from '../model/petrol-playback';
-import type { PetrolCycle, PetrolMoment, PetrolOrder } from '../model/petrol-run';
-import { petrolHandsOf, petrolSettingsOf } from '../model/petrol-scene';
+import { petrolSamples, type PetrolCycle, type PetrolMoment, type PetrolOrder } from '../model/petrol-run';
+import { petrolDriveSettingsOf, petrolHandsOf, petrolSettingsOf } from '../model/petrol-scene';
 import type { PetrolShown } from '../model/petrol-shown';
-import { petrolTable, type PetrolNoise } from '../model/petrol-sound';
+import { petrolPipe, petrolTable, type PetrolNoise } from '../model/petrol-sound';
 import type { GridAdapter } from './grid-webgpu';
 import { createPetrolLink } from './petrol-link';
 import type { WebGpuContext } from './webgpu-context';
@@ -45,14 +45,20 @@ function curveOf(cycle: PetrolCycle): PetrolCurve {
 
 export function createPetrolAdapter(context: WebGpuContext, node: GridFieldObject): GridAdapter {
   const { gpu } = context.device,
-    link = createPetrolLink(petrolSettingsOf(node.grid.params)),
+    link = createPetrolLink(petrolSettingsOf(node.grid.params), petrolDriveSettingsOf(node.grid.params)),
     exhaust = new Float32Array(petrolTable),
-    intake = new Float32Array(petrolTable);
+    intake = new Float32Array(petrolTable),
+    pressure = new Float32Array(petrolTable);
   let current = node,
     disposed = false,
     time = 0,
     playback = createPetrolPlayback(),
     knock = { angle: 0, swing: 0 },
+    /** Of the last cycle, for the sound. */
+    fired = { exhaustHeat: 293, mixture: 1, unburnt: 0 },
+    /** Started, and no whole cycle of this start yet: the sound has no tables, and the starter's whine goes on. */
+    awaits = false,
+    cranking = false,
     now: PetrolCurve | undefined,
     before: PetrolCurve | undefined,
     waves: ReturnType<typeof link.waves>,
@@ -76,7 +82,19 @@ export function createPetrolAdapter(context: WebGpuContext, node: GridFieldObjec
       const angle = (4 * Math.PI * k) / petrolTable;
       exhaust[k] = petrolSample(cycle, 'exhaust', angle);
       intake[k] = petrolSample(cycle, 'intake', angle);
+      pressure[k] = petrolSample(cycle, 'pressure', angle);
     }
+    // What the exhaust carried out of the fuel unburnt.
+    const { mixture, speed } = cycle.hands,
+      seconds = (4 * Math.PI) / petrolSamples / ((speed * Math.PI) / 30);
+    let unburnt = 0;
+    for (let k = 0; k < petrolSamples; k++) {
+      const angle = (4 * Math.PI * k) / petrolSamples,
+        out = Math.max(0, petrolSample(cycle, 'exhaust', angle));
+      unburnt += ((out * petrolSample(cycle, 'fresh', angle) * mixture) / (mixture + 14.7)) * seconds;
+    }
+    fired = { exhaustHeat: cycle.exhaustHeat, mixture, unburnt };
+    awaits = false;
     knock = cycle.knock ?? { angle: 0, swing: 0 };
   };
   const picture = (): PetrolPicture => {
@@ -92,9 +110,13 @@ export function createPetrolAdapter(context: WebGpuContext, node: GridFieldObjec
       // A copy of the tables goes on to the sound's thread with each picture.
       noise: {
         rpm: moment.rpm,
-        cranking: moment.state === 'cranking',
+        cranking: moment.state === 'cranking' || (moment.state === 'running' && awaits),
         exhaust,
         intake,
+        pressure,
+        ...fired,
+        pipe: { ...petrolPipe, tail: current.grid.params.tailpipe! },
+        muffling: current.grid.params.muffling!,
         knock: moment.state === 'off' ? { angle: 0, swing: 0 } : { angle: knock.angle, swing: knock.swing },
       },
     };
@@ -148,8 +170,11 @@ export function createPetrolAdapter(context: WebGpuContext, node: GridFieldObjec
       now = before = waves = undefined;
       exhaust.fill(0);
       intake.fill(0);
+      pressure.fill(0);
       knock = { angle: 0, swing: 0 };
-      link.start(petrolSettingsOf(current.grid.params));
+      fired = { exhaustHeat: 293, mixture: 1, unburnt: 0 };
+      awaits = cranking = false;
+      link.start(petrolSettingsOf(current.grid.params), petrolDriveSettingsOf(current.grid.params));
       board.value = { moment: link.moment, now, before, slow: playback.slow };
     },
     advance(seconds, outputs, offset) {
@@ -171,9 +196,11 @@ export function createPetrolAdapter(context: WebGpuContext, node: GridFieldObjec
         changedAt = time;
         set = changed;
       }
-      link.advance(seconds, settings);
+      link.advance(seconds, settings, petrolDriveSettingsOf(params));
       const cycle = link.take(),
         { moment } = link;
+      awaits ||= moment.state === 'cranking' && !cranking;
+      cranking = moment.state === 'cranking';
       if (cycle) {
         takes(cycle);
       }

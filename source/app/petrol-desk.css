@@ -1,7 +1,7 @@
 /* The petrol engine's bench: controls left of the picture, instruments right of it, the middle left free. */
 .main-explorer .petrol-panel {
   --desk-text: clamp(10px, min(100vw / 112, 100vh / 69), 24px);
-  --lever: 8em;
+  --lever: 6.5em;
   position: absolute;
   z-index: 2;
   box-sizing: border-box;
@@ -80,13 +80,6 @@
   margin: 0.2em 0;
 }
 
-.main-explorer .petrol-panel h3 {
-  margin: 0.5em 0 0.2em;
-  color: var(--soft);
-  font-size: 0.9em;
-  font-weight: 400;
-}
-
 .main-explorer .petrol-row {
   display: flex;
   gap: 0.5em;
@@ -121,6 +114,29 @@
   width: 5.6em;
 }
 
+.main-explorer .petrol-levers[data-drive] .desk-lever {
+  width: 4.5em;
+}
+
+.main-explorer .petrol-pair b {
+  width: 1.2em;
+  font-size: 1.3em;
+  text-align: center;
+}
+
+.main-explorer .petrol-gear {
+  display: grid;
+  align-content: start;
+  justify-items: center;
+  width: 6em;
+  margin: 0;
+}
+
+.main-explorer .petrol-gear b {
+  font-size: 3.4em;
+  line-height: 1.6;
+}
+
 .main-explorer .petrol-pair {
   display: flex;
   align-items: center;
@@ -138,7 +154,7 @@
   display: flex;
   align-items: center;
   gap: 0.5em;
-  margin: 0.3em 0;
+  margin: 0.15em 0;
 }
 
 .main-explorer .petrol-slider input {
@@ -147,14 +163,14 @@
 }
 
 .main-explorer .petrol-slider output {
-  width: 4.5em;
+  width: 5.6em;
   text-align: right;
   white-space: nowrap;
 }
 
 .main-explorer .petrol-task {
-  margin-top: 0.6em;
-  padding-top: 0.6em;
+  margin-top: 0.4em;
+  padding-top: 0.4em;
   border-top: 1px solid var(--line);
 }
 
@@ -162,8 +178,15 @@
   width: 100%;
 }
 
-.main-explorer .petrol-task progress {
-  width: 100%;
+.main-explorer .petrol-best {
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+}
+
+.main-explorer .petrol-best progress {
+  flex: 1;
+  min-width: 0;
 }
 
 .main-explorer .petrol-gauges {
@@ -208,6 +231,7 @@
 }
 
 .main-explorer .petrol-numbers dd {
+  white-space: nowrap;
   margin: 0;
   font-weight: 600;
 }

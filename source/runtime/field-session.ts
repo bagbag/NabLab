@@ -312,6 +312,9 @@ import { createWindGauge, windHolds, type WindReading } from './wind-gauge';
 import { createWingHoles, type WingSkin } from './wind-holes';
 import type { WineReading } from './wine-grid';
 
+/** The petrol engine's bench stands indoors; one object, as the sound compares it at every picture. */
+const workshop = { open: 1, glass: 0, panel: 0, wall: 0, room: 1 } as const;
+
 /** A surface is the canvas of the scene's view with this id. */
 export type FieldSurfaceId = number;
 export type FieldSessionGpuTimingSample = WebGpuProfilerSample;
@@ -4808,7 +4811,12 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               ...(core && { reactor: core.live }),
               ...(engine && {
                 petrol: engine.board,
-                hearing: { now: grids.get(grid!.id)!.since, sounds: [], engine: engine.noise },
+                hearing: {
+                  now: grids.get(grid!.id)!.since,
+                  sounds: [],
+                  engine: engine.noise,
+                  room: workshop,
+                },
               }),
               ...(drop && {
                 drop: drop.reading,
