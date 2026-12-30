@@ -213,7 +213,7 @@ export async function createLocoExhaust(shared: WebGpuContext, sun: readonly num
       }),
     ),
     // INDIRECT besides.
-    work = buffer(12, 0x80 | 0x04 | 0x100),
+    work = buffer(36, 0x80 | 0x04 | 0x100),
     [busy, rests] = [0, 1].map(() => buffer(4 * blocks[0] * blocks[1] * blocks[2])),
     groups = new Map<string, GPUBindGroup>();
   gpu.queue.writeTexture(

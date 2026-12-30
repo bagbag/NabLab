@@ -122,9 +122,9 @@ export async function createFieldSteam(shared: WebGpuContext) {
           texture: { viewDimension: '2d-array' as const },
         })),
         ...[28, 31].map((binding) => ({ binding, visibility: 1, buffer: storage })),
-        ...[9, 16, 30].map((binding) => ({ binding, visibility: 2, texture: {} })),
+        ...[9, 16, 30, 34].map((binding) => ({ binding, visibility: 2, texture: {} })),
         { binding: 19, visibility: 3, buffer: storage },
-        { binding: 26, visibility: 2, buffer: storage },
+        ...[26, 33].map((binding) => ({ binding, visibility: 2, buffer: storage })),
         ...[17, 18, 25, 27, 29, 32].map((binding) => ({
           binding,
           visibility: 2,
@@ -203,9 +203,9 @@ export async function createFieldSteam(shared: WebGpuContext) {
           moves: GPUBindGroup;
         }>
       | undefined,
-    /** The flames, and the steam in the open, half as large as the picture. */
+    /** The flames, half as large as the picture; the steam in the open and the puffs low on the engine, about 1280 wide. */
     fires: GPUTexture | undefined,
-    steams: GPUTexture | undefined;
+    steams: readonly GPUTexture[] | undefined;
   shared.assertAlive();
   return {
     prepare(encoder: GPUCommandEncoder, steam: FieldSteam, view: ViewTransform) {
@@ -222,16 +222,16 @@ export async function createFieldSteam(shared: WebGpuContext) {
         bound?.machine !== machine ||
         fires?.width !== half[0] ||
         fires.height !== half[1] ||
-        steams?.width !== soft[0] ||
-        steams.height !== soft[1]
+        steams?.[0].width !== soft[0] ||
+        steams[0].height !== soft[1]
       ) {
-        const old = [fires, steams],
+        const old = [fires, ...(steams ?? [])],
           made = (fires = texture(half[0], half[1])),
-          hangs = (steams = texture(soft[0], soft[1]));
+          hangs = (steams = [0, 1].map(() => texture(soft[0], soft[1])));
         shared.deferCleanup(() => old.forEach((one) => one?.destroy()));
         const buffers = (them: readonly (readonly [number, GPUBuffer])[]) =>
           them.map(([binding, buffer]) => ({ binding, resource: { buffer } }));
-        const group = (flames: GPUTexture, steamed: GPUTexture) =>
+        const group = (flames: GPUTexture, [steamed, tufted]: readonly GPUTexture[]) =>
           gpu.createBindGroup({
             layout: own,
             entries: [
@@ -245,18 +245,20 @@ export async function createFieldSteam(shared: WebGpuContext) {
               ...fire.entries,
               { binding: 25, resource: cloud.shown.createView() },
               { binding: 26, resource: { buffer: cloud.stream } },
+              { binding: 33, resource: { buffer: cloud.work } },
               { binding: 27, resource: cloud.lights.createView() },
               { binding: 32, resource: cloud.chimney.shown.createView() },
               { binding: 29, resource: cloud.eddies.createView() },
               { binding: 16, resource: flames.createView() },
               { binding: 30, resource: steamed.createView() },
+              { binding: 34, resource: tufted.createView() },
             ],
           });
         kept = '';
         bound = {
           machine,
           group: group(made, hangs),
-          painting: group(blank, blank),
+          painting: group(blank, [blank, blank]),
           moves: gpu.createBindGroup({
             layout: placing.getBindGroupLayout(0),
             entries: buffers([
@@ -387,9 +389,11 @@ export async function createFieldSteam(shared: WebGpuContext) {
         pass.setPipeline(burning);
         pass.draw(4);
       });
-      paint(steams!, (pass) => {
+      paint(steams![0], (pass) => {
         pass.setPipeline(billows);
         pass.draw(3);
+      });
+      paint(steams![1], (pass) => {
         pass.setPipeline(tufts);
         pass.draw(4, low.count);
       });
@@ -421,7 +425,7 @@ export async function createFieldSteam(shared: WebGpuContext) {
       );
       [params, blank].forEach((one) => one.destroy());
       fires?.destroy();
-      steams?.destroy();
+      steams?.forEach((one) => one.destroy());
       cloud.dispose();
       low.dispose();
       flow.dispose();

@@ -379,7 +379,7 @@ fn whitens(p: vec2f) -> vec4f {
   let up = smoothstep(LOCO_NOZZLE_Y - 0.09, LOCO_NOZZLE_Y, p.y);
   if (up <= 0.0 || p.y > LOCO_NOZZLE_Y || !in_pipe(p)) { return vec4f(0.0); }
   let jet = vec3f(p.x, LOCO_NOZZLE_Y + STACK_FINE, 0.0);
-  let its = seen_at(jet);
+  let its = seen_at(jet, false);
   let stops = 1.0 - exp(-2.0 * LOCO_NOZZLE_RADIUS * (its.thick.x + its.thick.y) * (1.0 - 0.85 * view.heat));
   return vec4f(shone(light_in(jet, its.thick, its.far)), 1.0) * up * stops;
 }
@@ -410,36 +410,52 @@ fn shone(light: vec3f) -> vec3f { return pow(exposed(light), vec3f(2.2)); }
 
 // ---- Steam in the open air
 struct Air { @builtin(position) at: vec4f, @location(0) q: vec3f }
-// It is soft: a picture about 1280 wide holds it, made anew each time (`cloud`), and `air3` lays it between the metal
-// by its depth. The cloud is in fields/loco-cloud.wgsl.
+// It is soft: a picture about 1280 wide holds it, made anew each time (`cloud`, `low`), and `air3` lays it between the metal.
+// The cloud is in fields/loco-cloud.wgsl.
 @group(0) @binding(30) var steamed: texture_2d<f32>;
+@group(0) @binding(34) var tufted: texture_2d<f32>;
 /** How many of the window's pixels, across, one of that picture stands for (as in runtime/field-steam.ts). */
 fn coarse() -> f32 { return max(2.0, floor(eye.middle.z / 1280.0 + 0.5)); }
+/** The middle of the one of them through which it looks and whose metal it takes. */
+fn stands_for(soft: vec2i) -> vec2f { return floor(coarse() * (vec2f(soft) + 0.5)) + 0.5; }
 /** The soft picture over the finished one, from the grass before the bank up. */
 @vertex fn air3_vertex(@builtin(vertex_index) i: u32) -> Air {
   let q = vec3f(select(-34.0, 23.0, (i & 1u) == 1u), select(-6.0, 35.5, i > 1u), LOCO_FRONT_Z + 0.02);
   return Air(shown_at(leaned(q, tilt())), q);
 }
-/** Of its four nearest pixels, those that end at metal as far off as here. */
+/** Of the four soft pixels round it, those that end at metal as far off as here. Where they differ, by metal or by an edge in the
+ * steam, it looks for itself. */
 @fragment fn air3_fragment(in: Air) -> @location(0) vec4f {
   let at = in_picture(in.at).xy;
-  let full = in_full(at);
-  if (full == 1.0) { return cloud_at(at); }
   let near_ = 1.0 / far_at(vec2i(at));
   let last = vec2i(textureDimensions(steamed)) - 1;
-  let q = at / coarse() - 0.5;
+  let q = (at - stands_for(vec2i(0))) / coarse();
   let first = vec2i(floor(q));
   let f = fract(q);
-  var sum = vec4f(0.0);
+  var steam = vec4f(0.0);
+  var puffs_ = vec4f(0.0);
   var weight = 0.0;
+  var least = vec4f(1e9);
+  var most = vec4f(-1e9);
+  var apart = 0.0;
   for (var k = 0; k < 4; k++) {
     let step_ = vec2i(k & 1, k >> 1u);
     let there = clamp(first + step_, vec2i(0), last);
     let share = mix(1.0 - f, f, vec2f(step_));
-    let w = share.x * share.y * exp(-600.0 * abs(1.0 / far_at(vec2i(coarse() * (vec2f(there) + 0.5))) - near_)) + 1e-6;
-    sum += w * textureLoad(steamed, there, 0);
+    let off = 600.0 * abs(1.0 / far_at(vec2i(stands_for(there))) - near_);
+    let w = share.x * share.y * exp(-off) + 1e-6;
+    let its = textureLoad(steamed, there, 0);
+    steam += w * its;
+    puffs_ += w * textureLoad(tufted, there, 0);
     weight += w;
+    least = min(least, its);
+    most = max(most, its);
+    apart = max(apart, off);
   }
-  if (full == 0.0) { return sum / weight; }
-  return mix(sum / weight, cloud_at(at), full);
+  steam /= weight;
+  puffs_ /= weight;
+  if (any(most - least > vec4f(AGREES)) || (most.a > 0.0 && apart > 0.003)) { steam = cloud_at(at); }
+  return puffs_ + (1.0 - puffs_.a) * steam;
 }
+/** Of full light: by so much the four may differ. What is between them is off by a small part of that. */
+const AGREES = 0.03;

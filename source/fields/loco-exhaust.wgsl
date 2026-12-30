@@ -6,8 +6,8 @@
 // fields/loco-pressure.wgsl stand in front.
 struct Asked { ago: f32, fresh: f32, share: f32, time: f32 } // s from the step's end to now; how far between the last two steps; s
 const FOLDS = 0.3; // s that a drawn fold lasts
-/** How many groups the smoke's work takes: 8 for each busy block. */
-struct Work { each: u32, blocks: atomic<u32>, deep: u32 }
+/** How many groups the smoke's work takes: 8 for each busy block. And the first and the last block along each axis with anything to see. */
+struct Work { each: u32, blocks: atomic<u32>, deep: u32, low: array<atomic<i32>, 3>, high: array<atomic<i32>, 3> }
 @group(0) @binding(0) var<uniform> asked: Asked;
 @group(0) @binding(1) var<storage, read> machine: Machine;
 @group(0) @binding(2) var<storage, read> puffs: array<vec4f>;
@@ -227,11 +227,11 @@ fn blown_from(from_: texture_3d<f32>, id: vec3u, held: bool, dt: f32) -> vec3f {
   }
   textureStore(out, id, vec4f(u, 0.0));
 }
-/** What the other outlets give a place within a step: their push, m/s, and the steam of safety valves and whistle as a share of
+/** What the first so many of the other outlets give a place within a step: their push, m/s, and the steam of safety valves and whistle as a share of
  * the air. That of the outlets lower down goes in puffs of its own (fields/loco-low.wgsl). */
-fn let_out(p: vec3f) -> vec4f {
+fn let_out(p: vec3f, first: i32) -> vec4f {
   var sum = vec4f(0.0);
-  for (var k = 0; k < OUTLETS; k++) {
+  for (var k = 0; k < first; k++) {
     let its = stream.outlets[k];
     if (its.much < 1e-4) { continue; }
     let d = p - its.place - its.long * its.way;
@@ -253,7 +253,7 @@ fn let_out(p: vec3f) -> vec4f {
     u = blown_from(rode, id, !still_, AIR_STEP - first_step(id));
     // Exhaust is lighter than the air around it.
     u.y += AIR_STEP * stream.lift * textureSampleLevel(smoke, ending, (vec3f(id) + face_of(1)) / SIZE_F, 0.0).x;
-    u += let_out(air_place(vec3f(id) + 0.5)).xyz;
+    u += let_out(air_place(vec3f(id) + 0.5), OUTLETS).xyz;
   }
   if (q.y == 0) { u.y = 0.0; }
   textureStore(out, id, vec4f(told(q, u), 0.0));
@@ -320,6 +320,10 @@ fn clear(id: vec3u) -> bool { return textureLoad(near, id / 8u, 0).x < 1e-4; }
   work.each = 8u;
   atomicStore(&work.blocks, 0u);
   work.deep = 1u;
+  for (var k = 0; k < 3; k++) {
+    atomicStore(&work.low[k], 1000);
+    atomicStore(&work.high[k], -1000);
+  }
 }
 @compute @workgroup_size(4, 4, 4) fn crowd_near(@builtin(global_invocation_id) id: vec3u) {
   let last = vec3i(textureDimensions(near)) - 1;
@@ -334,6 +338,12 @@ fn clear(id: vec3u) -> bool { return textureLoad(near, id / 8u, 0).x < 1e-4; }
   let mouth = air_place(4.0 * vec3f(id) + 2.0) - MOUTH;
   if (length(mouth.xz) > 3.0 || mouth.y > 12.0) { most.x = most.y; }
   textureStore(out, id, vec4f(most, 0.0, 0.0));
+  if (most.y >= 1e-4) {
+    for (var k = 0; k < 3; k++) {
+      atomicMin(&work.low[k], i32(id[k]));
+      atomicMax(&work.high[k], i32(id[k]));
+    }
+  }
   // A block that has emptied is written for some steps more, until none of the volumes that take turns holds anything there.
   let size = vec3u(last + 1);
   let i = (id.z * size.y + id.y) * size.x + id.x;
@@ -396,7 +406,7 @@ fn borne(rides: texture_3d<f32>, here: vec3f, held: bool) -> vec4f {
   }
   var load = vec4f(0.0);
   if (asked.fresh == 0.0) { load = borne(smoke_rode, c, true); }
-  let more = min(let_out(p).w, max(0.0, 1.0 - load.x));
+  let more = min(let_out(p, 2).w, max(0.0, 1.0 - load.x));
   load += vec4f(more, more, 0.0, 0.0);
   load.w = settling(load, machine.smoke, AIR_STEP);
   textureStore(out, id, load);

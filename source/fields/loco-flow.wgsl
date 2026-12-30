@@ -823,9 +823,8 @@ fn onward(a: Spot, way: vec2f, metal: vec2f) -> Spot {
   }
   return b;
 }
-/** One step of `dt` s on its way, by the speeds before the eye. */
-fn step_on(a: Spot, dt: f32, when: f32, later: f32, metal: vec2f) -> Spot {
-  let v = speed_at(a, when);
+/** One step of `dt` s on its way, by the speeds before the eye, of which `v` is that where it is. */
+fn step_on(a: Spot, v: vec2f, dt: f32, later: f32, metal: vec2f) -> Spot {
   let half_ = onward(a, 0.5 * dt * v, metal);
   // From one place to the next the speeds are not told in the same directions.
   return onward(a, dt * select(v, speed_at(half_, later), half_.place == a.place), metal);
@@ -870,9 +869,10 @@ const FRESH = 2u;
     var left = asked.seconds;
     for (var k = 0; k < 48 && left > 1e-7 && a.place != 0u; k++) {
       let when = 1.0 - left / asked.seconds;
-      let dt = select(min(left, 1.5 * CELL / max(length(speed_at(a, when)), 1e-3)), left, k == 47);
+      let v = speed_at(a, when);
+      let dt = select(min(left, 1.5 * CELL / max(length(v), 1e-3)), left, k == 47);
       left -= dt;
-      a = step_on(a, dt, when, when + 0.5 * dt / asked.seconds, metal_of(a, 1.0 - left / asked.seconds));
+      a = step_on(a, v, dt, when + 0.5 * dt / asked.seconds, metal_of(a, 1.0 - left / asked.seconds));
     }
     let much = crowded(a.place, a.p, a.along, a.across);
     if (hash(n) < asked.seconds * eye * (1.0 / LASTS + 5.0 * max(0.0, much - 1.15))) { flags |= GOES; }
@@ -914,9 +914,9 @@ const FRESH = 2u;
   let leads = i % LEADS == 0u;
   for (var k = 0u; k < TRAIL; k++) {
     if (b.place != 0u && (leads || k == 0u)) {
-      let dt = min(MARK * asked.rate, 0.02 / max(length(speed_at(b, 1.0)), 1e-3));
-      let c = step_on(b, -dt, 1.0, 1.0, metal_of(b, 1.0));
-      b = c;
+      let v = speed_at(b, 1.0);
+      let dt = min(MARK * asked.rate, 0.02 / max(length(v), 1e-3));
+      b = step_on(b, v, -dt, 1.0, metal_of(b, 1.0));
     }
     d.trail[k] = select(d.trail[max(k, 1u) - 1u], drawn(b).xy, b.place != 0u);
   }

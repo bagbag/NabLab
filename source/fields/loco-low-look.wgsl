@@ -1,5 +1,5 @@
-// The puffs of fields/loco-low.wgsl as they are seen: each a soft tuft that stops as much light as its drops do, laid into the
-// soft picture of the open steam and lit as the chimney's cloud is.
+// The puffs of fields/loco-low.wgsl as they are seen: each a soft tuft that stops as much light as its drops do, lit as the
+// chimney's cloud is. They have a soft picture of their own.
 @group(0) @binding(31) var<storage, read> tufts: array<Tuft>;
 struct LowShown { @builtin(position) at: vec4f, @location(0) q: vec2f, @location(1) @interpolate(flat) own: vec4f, // m that it reaches; m ahead; what its middle stops; seed
   @location(2) @interpolate(flat) sunny: vec3f, @location(3) @interpolate(flat) shady: vec3f, @location(4) @interpolate(flat) way: vec2f }
@@ -46,7 +46,7 @@ const LOW_REACH = 2.0; // of its radius
   // A jet is even where it leaves the hole: single dark specks would show there.
   let rough = (a.z + 0.6 * b.z) * smoothstep(0.0, 0.1, in.own.x);
   let round_ = exp(-d * (1.0 - 0.7 * rough)) - 0.0183;
-  let far = far_at(vec2i(coarse() * in.at.xy));
+  let far = far_at(vec2i(stands_for(vec2i(in.at.xy))));
   let free = smoothstep(-0.5, 1.0, (far - in.own.y) / min(in.own.x, 0.08));
   let stops = in.own.z * max(0.0, round_) * max(0.0, 1.0 + 1.2 * rough) * free;
   let lit_ = saturate(0.5 + 0.35 * dot(flat_, SUN_WAY.xy) + 0.5 * dot(vec2f(a.x, a.y), SUN_WAY.xy) + 0.2 * b.x);

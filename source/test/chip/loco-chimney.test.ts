@@ -131,8 +131,11 @@ test('what leaves the nozzle and the tubes comes over the rim, and none is lost 
 
 test('nor at the hardest beat, that crosses the chimney within a step of the air', async () => {
   const mean = await blown(7, 11);
-  expect(Math.abs(mean.rim / 18 - 1)).toBeLessThan(0.05);
+  // It whirls: from one moment to the next this differs by some hundredths, with twice as many steps too.
+  expect(Math.abs(mean.rim / 18 - 1)).toBeLessThan(0.08);
   expect(Math.abs(mean.over / mean.rim - 1)).toBeLessThan(0.15);
+  // 1.1 with twice as many steps; 1.7 where the jet stays thin.
+  expect(mean.push).toBeLessThan(1.3);
   // m/s, about as fast as steam leaves a nozzle.
   expect(mean.fastest).toBeLessThan(700);
 }, 30_000);

@@ -59,12 +59,12 @@ const entries = {
   gather_in: [5, 6, 7, 8, 24, 26],
   spread_in: [5, 6, 7, 24, 26],
   still_in: [0, 4, 5, 6, 7, 11, 15, 16, 17, 24, 26],
-  wind_ride: [0, 1, 4, 9, 10, 15, 16, 17, 18, 24, 26],
-  wind_back: [0, 1, 9, 10, 11, 15, 16, 17, 18, 24, 26],
-  wind_mend: [0, 1, 4, 9, 10, 11, 15, 16, 17, 18, 24, 26],
-  smoke_ride: [0, 1, 4, 9, 10, 12, 15, 16, 17, 18, 19, 26],
-  smoke_back: [0, 1, 9, 10, 12, 13, 15, 16, 17, 18, 26],
-  smoke_mend: [0, 1, 4, 9, 10, 12, 13, 15, 16, 17, 18, 19, 26],
+  wind_ride: [0, 1, 4, 9, 10, 15, 16, 17, 18, 24, 26, 29],
+  wind_back: [0, 10, 11, 9, 15, 24, 26, 29],
+  wind_mend: [0, 4, 9, 10, 11, 15, 16, 17, 24, 26, 29],
+  smoke_ride: [0, 1, 4, 9, 10, 12, 15, 16, 17, 18, 19, 26, 29],
+  smoke_back: [0, 9, 12, 13, 15, 26, 29],
+  smoke_mend: [0, 1, 4, 9, 12, 13, 15, 16, 17, 19, 26, 29],
   show: [0, 1, 9, 10, 12, 14, 15, 18, 20, 26],
 } as const;
 type Entry = keyof typeof entries;
@@ -114,6 +114,7 @@ export async function createLocoChimney(
     list = gpu.createBuffer({ size: 8 * bricks[0] * bricks[1] * bricks[2], usage: 0x80 }),
     counted = gpu.createBuffer({ size: 8, usage: 0x80 | 0x04 }),
     groups = new Map<string, GPUBindGroup>();
+  let ways: GPUBuffer | undefined;
   let now = 0;
   const group = (name: Entry, machine: GPUBuffer | undefined, slot: number) => {
     const air = shared.smoke(),
@@ -141,6 +142,7 @@ export async function createLocoChimney(
           26: { buffer: list },
           27: { buffer: list },
           28: { buffer: counted },
+          29: { buffer: ways as GPUBuffer },
           15: {
             wind_ride: rode,
             wind_back: pushed,
@@ -183,6 +185,8 @@ export async function createLocoChimney(
   await read.mapAsync(1);
   const [flowing, carrying] = new Uint32Array(read.getMappedRange());
   [read, counted].forEach((one) => one.destroy());
+  // As for `ways_of`: 128 cells to a brick, two ways of 3 half numbers for each of a cell's faces or for the cell.
+  ways = gpu.createBuffer({ size: 4 * 128 * 3 * Math.max(3 * flowing, carrying), usage: 0x80 });
   return {
     wind,
     /** What the picture reads: what a metre stops by drops and by soot, and what stands between a place and the sun and the sky. */
@@ -226,6 +230,7 @@ export async function createLocoChimney(
     dispose() {
       press.destroy();
       list.destroy();
+      ways?.destroy();
     },
   };
 }

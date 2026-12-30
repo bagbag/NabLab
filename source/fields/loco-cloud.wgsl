@@ -6,6 +6,9 @@
 @group(0) @binding(27) var lights: texture_3d<f32>; // how much stands between a place and the sun, and between it and the sky
 @group(0) @binding(29) var eddies: texture_3d<f32>;
 @group(0) @binding(32) var stacked: texture_3d<f32>; // of smokebox and chimney: what a metre stops by drops and by soot, what stands before the sun and what before the sky
+/** Between which blocks, of 4 of the box's cells each, the air holds anything (`Work` in fields/loco-exhaust.wgsl). */
+struct Reach { groups: array<u32, 3>, low: array<i32, 3>, high: array<i32, 3> }
+@group(0) @binding(33) var<storage, read> reach: Reach;
 const AIR_SIZE = AIR_CELLS;
 const BORE_STEP = 0.04; // m between two looks into smokebox and chimney, whose swirls are small
 
@@ -14,7 +17,8 @@ fn upright_place(p: vec3f) -> vec3f { return vec3f(PIVOT, 0.0, 0.0) + upright_wa
 fn boxed(p: vec3f) -> vec3f { return clamp(air_cell(p), vec3f(1.0), AIR_SIZE - 1.0) / AIR_SIZE; }
 /** What a metre stops at a place, by drops and by soot, and what stands between it and the sun, and it and the sky. */
 struct Veil { thick: vec2f, far: vec2f }
-fn seen_at(p: vec3f) -> Veil {
+/** `piped`: a pipe in the smokebox stands before it. They lie on the plane of the saw, before its gas. */
+fn seen_at(p: vec3f, piped: bool) -> Veil {
   let inside = in_stack(p);
   var out = Veil();
   if (inside < 1.0) {
@@ -27,8 +31,7 @@ fn seen_at(p: vec3f) -> Veil {
   if (inside > 0.0) {
     let last = 0.5 / STACK_CELLS;
     let stack = textureSampleLevel(stacked, evenly, clamp(stack_cell(p) / STACK_CELLS, last, 1.0 - last), 0.0);
-    // The pipes in the smokebox lie on the plane of the saw, before its gas.
-    let free = uncut(p) * select(1.0, 0.0, p.y < SMOKEBOX.w && in_pipe(p.xy));
+    let free = uncut(p) * select(1.0, 0.0, piped && p.y < SMOKEBOX.w);
     out.thick = mix(out.thick, free * stack.xy, inside);
     out.far = mix(out.far, stack.zw, inside);
   }
@@ -111,22 +114,38 @@ fn pump_at(p: vec3f) -> f32 {
   let then = (machine.pump_stroke - wisp.y) / PUMP_BLOWS;
   return select(0.0, 1.3 * wisp.x * (1.0 - cos(6.2832 * then)), then > 0.0 && then < 1.0);
 }
-@fragment fn cloud_fragment(in: Whole) -> @location(0) vec4f { return cloud_at(coarse() * in.at.xy); }
-/** Smokebox and chimney are walked in the finished picture, for metal ends there everywhere, and a soft picture would fray; and
- * so is the stream until it is as wide as the soft picture's cells are small. 1 there, and less where the one passes into the other. */
-fn in_full(at: vec2f) -> f32 {
-  let from_ = upright_place(eye.at.xyz);
-  let way = upright_way(sight(at));
-  let p = from_ - way * from_.z / way.z;
-  let high = STACK_LOW.y + STACK_FINE * STACK_CELLS.y;
-  let aside = min(p.x - SMOKEBOX.x, SMOKEBOX.y - p.x);
-  if (p.y < MOUTH.y) { return f32(aside > -0.1 && p.y > SMOKEBOX.z - 0.1); }
-  return smoothstep(high, MOUTH.y + 0.4, p.y) * smoothstep(-0.1, 0.3, aside);
-}
 /** Where the steps are short: from the same plane on for all lines of sight, or an edge would show between two that begin apart. */
 fn looks_close(p: vec3f) -> bool {
   let c = stack_cell(p);
   return p.z < 0.5 && all(c > vec3f(0.0)) && all(c < STACK_CELLS);
+}
+@fragment fn cloud_fragment(in: Whole) -> @location(0) vec4f { return cloud_at(stands_for(vec2i(in.at.xy))); }
+/** From where to where a line of sight is in a box, counted in `way`; far off where it misses it. */
+fn span(from_: vec3f, way: vec3f, low: vec3f, high: vec3f) -> vec2f {
+  let a = (low - from_) / way;
+  let b = (high - from_) / way;
+  let near_ = min(a, b);
+  let far_ = max(a, b);
+  let on = vec2f(max(max(near_.x, near_.y), near_.z), min(min(far_.x, far_.y), far_.z));
+  return select(vec2f(1e9, -1e9), on, on.x < on.y);
+}
+fn joined(a: vec2f, b: vec2f) -> vec2f { return vec2f(min(a.x, b.x), max(a.y, b.y)); }
+/** From where to where there can be anything on a line of sight: smoke in the air, with a cell round its blocks for what is
+ * read between cells; the back half of smokebox and chimney; the stream before it; the first metre over the rim; and the two
+ * planes of what is drawn. */
+fn holds(from_: vec3f, way: vec3f) -> vec2f {
+  let drum = SMOKEBOX.w - SMOKEBOX_MIDDLE;
+  let high = STACK_LOW + STACK_FINE * STACK_CELLS;
+  let planes = (vec2f(0.0, PUMP.z) - from_.z) / way.z;
+  var all_ = joined(planes, span(from_, way, vec3f(SMOKEBOX.x, SMOKEBOX_MIDDLE - drum, -drum), vec3f(SMOKEBOX.y, MOUTH.y, 0.0)));
+  all_ = joined(all_, span(from_, way, vec3f(MOUTH.x - 1.1 * OPENING, NOZZLE_AT, 0.0), vec3f(MOUTH.x + 1.1 * OPENING, MOUTH.y, 1.1 * OPENING)));
+  all_ = joined(all_, span(from_, way, vec3f(STACK_LOW.x, MOUTH.y, -high.z), high));
+  if (reach.low[0] <= reach.high[0]) {
+    let first = 4.0 * vec3f(f32(reach.low[0]), f32(reach.low[1]), f32(reach.low[2]));
+    let last = 4.0 * vec3f(f32(reach.high[0]), f32(reach.high[1]), f32(reach.high[2])) + 4.0;
+    all_ = joined(all_, span(from_, way, air_place(first - 1.0), air_place(last + 1.0)));
+  }
+  return all_;
 }
 fn cloud_at(at: vec2f) -> vec4f {
   let from_ = upright_place(eye.at.xyz);
@@ -136,10 +155,16 @@ fn cloud_at(at: vec2f) -> vec4f {
   let high = air_place(AIR_SIZE);
   let a = (low - from_) / way;
   let b = (high - from_) / way;
-  let enters = max(max(min(a.x, b.x), min(a.y, b.y)), min(a.z, b.z));
+  let held = holds(from_, way);
+  let from_layer = air_place(vec3f(0.0, 0.0, ceil(air_cell(vec3f(0.0, 0.0, from_.z + way.z * held.x)).z - 0.5) + 1.5)).z;
+  // It begins in clear air, on the layer before the first with anything.
+  let enters = max((from_layer - from_.z) / way.z, max(max(min(a.x, b.x), min(a.y, b.y)), min(a.z, b.z)));
   let leaves = min(min(min(max(a.x, b.x), max(a.y, b.y)), max(a.z, b.z)), far_at(vec2i(at)));
   if (leaves <= enters) { return vec4f(0.0); }
   let metre = length(way);
+  let cut = from_.xy - way.xy * from_.z / way.z;
+  // Its own half behind the plane ends the line of sight there; past a pipe that has left the plane the gas goes on.
+  let piped = cut.y < SMOKEBOX.w && from_.z + way.z * leaves > -1.5 * LOCO_BORES_EXHAUST && in_pipe(cut);
   let ahead = way / metre;
   // The steps lie in the middle of the box's layers for all lines of sight, so that nothing shows where one of them begins.
   var z = from_.z + way.z * enters;
@@ -155,7 +180,7 @@ fn cloud_at(at: vec2f) -> vec4f {
     let t = (z - from_.z) / way.z;
     let last = t > leaves;
     let p = from_ + way * min(t, leaves);
-    let here = seen_at(p);
+    let here = seen_at(p, piped);
     // What is only drawn lies on two planes: over the middle, and behind the chimney.
     for (var k = 0; k < 2; k++) {
       let plane = select(0.0, PUMP.z, k == 1);
@@ -182,7 +207,7 @@ fn cloud_at(at: vec2f) -> vec4f {
     }
     before_ = all;
     far_ = here.far;
-    if (last) { break; }
+    if (last || t > held.y) { break; }
   }
   let cover = 1.0 - free;
   if (cover < 0.004) { return vec4f(0.0); }

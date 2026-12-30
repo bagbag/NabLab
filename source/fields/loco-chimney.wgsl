@@ -21,6 +21,8 @@ struct Asked { ago: f32, fresh: f32, share: f32, time: f32 } // share: how far t
 @group(0) @binding(27) var<storage, read_write> bricking: array<u32>;
 @group(0) @binding(28) var<storage, read_write> counted: array<atomic<u32>>;
 
+@group(0) @binding(29) var<storage, read_write> ways: array<u32>; // m from each place of a brick: where what is there came from in a step, and where it goes; six halves in three
+
 const N = STACK_WIND;
 const WIND = vec3f(STACK_WIND);
 /** How much of the steam comes out of the nozzle as drops. They form as it does work in the cylinders: what a standing engine lets
@@ -141,22 +143,39 @@ fn in_jet(p: vec3f, clear_: f32) -> f32 {
 fn sideways(n: i32) -> vec3f { return select(vec3f(1.0, 0.0, 0.0), vec3f(0.0, 0.0, 1.0), n > 1) * f32(1 - 2 * (n & 1)); }
 /** Where what is at a place was `dt` before. A hard blast crosses tens of cells in a step: it is followed in shorter pieces, or
  * neighbours would come from ways that cross. */
-fn came(p: vec3f, dt: f32) -> vec3f {
-  var q = p - dt * gust(p);
-  let u = stack_wind(p);
+fn came(p: vec3f, dt: f32, gust_: vec3f, u: vec3f) -> vec3f {
+  var q = p - dt * gust_;
   let pieces = clamp(ceil(abs(dt) * length(u) / (4.0 * STACK_FINE)), 1.0, 12.0);
   for (var k = 0.0; k < pieces; k += 1.0) { q -= dt / pieces * stack_wind(q - 0.5 * dt / pieces * stack_wind(q)); }
   return q;
 }
+/** Where what is at `p` was a step before and where what is at `here` goes: the ride finds both for the two passes after it. */
+fn keep_ways(at: u32, p: vec3f, here: vec3f, gust_: vec3f) {
+  var u = stack_wind(p);
+  let from_ = came(p, STACK_STEP, gust_, u);
+  if (any(p != here)) { u = stack_wind(here); }
+  let to = came(here, -STACK_STEP, gust_, u);
+  let a = from_ - here;
+  let b = to - here;
+  ways[at] = pack2x16float(a.xy);
+  ways[at + 1u] = pack2x16float(vec2f(a.z, b.x));
+  ways[at + 2u] = pack2x16float(b.yz);
+}
+fn way_from(at: u32, here: vec3f) -> vec3f { return here + vec3f(unpack2x16float(ways[at]), unpack2x16float(ways[at + 1u]).x); }
+fn way_to(at: u32, here: vec3f) -> vec3f { return here + vec3f(unpack2x16float(ways[at + 1u]).y, unpack2x16float(ways[at + 2u])); }
+/** Where the ways of a brick's cell begin, `each` numbers a cell. */
+fn ways_of(group: vec3u, own: vec3u, each: u32) -> u32 { return each * (128u * group.x + 32u * own.z + 8u * own.y + own.x); }
 fn face_of(k: i32) -> vec3f { return vec3f(0.5) - 0.5 * vec3f(f32(k == 0), f32(k == 1), f32(k == 2)); }
-fn blown_from(from_: texture_3d<f32>, id: vec3u, held: bool) -> vec3f {
+/** The wind of a step ago at each face, whose ways begin at `at`, out of `from_`. */
+fn blown_from(from_: texture_3d<f32>, id: vec3u, at: u32, held: bool) -> vec3f {
   var u = vec3f(0.0);
   for (var k = 0; k < 3; k++) {
-    let q = came(stack_place(vec3f(id) + face_of(k)), STACK_STEP);
+    let q = way_from(at + 3u * u32(k), stack_place(vec3f(id) + face_of(k)));
     // Air that is drawn in from over the rim was at rest: did it keep its speed, it would come in ever faster.
     if (q.y > MOUTH.y) { continue; }
     let c = stack_cell(q) - face_of(k) + 0.5;
-    u[k] = textureSampleLevel(from_, ending, c / WIND, 0.0)[k];
+    let middle = textureSampleLevel(from_, ending, c / WIND, 0.0)[k];
+    u[k] = middle;
     if (held) {
       // Beyond the eight values it came from, the ride without the correction.
       let i = vec3i(floor(c - 0.5));
@@ -168,7 +187,6 @@ fn blown_from(from_: texture_3d<f32>, id: vec3u, held: bool) -> vec3f {
         high = max(high, v);
       }
       if (u[k] < low || u[k] > high) { u[k] = textureSampleLevel(wind, ending, c / WIND, 0.0)[k]; }
-      let middle = textureSampleLevel(from_, ending, c / WIND, 0.0)[k];
       // Each gives a neighbour as much as it takes. Beside the metal, whose cells would slow what is read, one only takes: the
       // pressure sees to it that no more goes up for that.
       let here = in_jet(q, 0.0);
@@ -184,7 +202,15 @@ fn blown_from(from_: texture_3d<f32>, id: vec3u, held: bool) -> vec3f {
 @compute @workgroup_size(8, 4, 4) fn wind_ride(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) own: vec3u) {
   let id = brick_at(group.x) + own;
   var u = vec3f(0.0);
-  if (asked.fresh == 0.0 && within(vec3i(id)) != 2) { u = blown_from(wind, id, false); }
+  if (asked.fresh == 0.0 && within(vec3i(id)) != 2) {
+    let at = ways_of(group, own, 9u);
+    let gust_ = gust(stack_place(vec3f(id) + 0.5));
+    for (var k = 0; k < 3; k++) {
+      let here = stack_place(vec3f(id) + face_of(k));
+      keep_ways(at + 3u * u32(k), here, here, gust_);
+    }
+    u = blown_from(wind, id, at, false);
+  }
   textureStore(out, id, vec4f(u, 0.0));
 }
 @compute @workgroup_size(8, 4, 4) fn wind_back(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) own: vec3u) {
@@ -192,7 +218,7 @@ fn blown_from(from_: texture_3d<f32>, id: vec3u, held: bool) -> vec3f {
   var u = textureLoad(wind, id, 0).xyz;
   if (asked.fresh == 0.0 && within(vec3i(id)) != 2) {
     for (var k = 0; k < 3; k++) {
-      let c = stack_cell(came(stack_place(vec3f(id) + face_of(k)), -STACK_STEP)) - face_of(k) + 0.5;
+      let c = stack_cell(way_to(ways_of(group, own, 9u) + 3u * u32(k), stack_place(vec3f(id) + face_of(k)))) - face_of(k) + 0.5;
       if (all(c > vec3f(0.5)) && all(c < WIND - 0.5)) { u[k] += 0.5 * (u[k] - textureSampleLevel(rode, ending, c / WIND, 0.0)[k]); }
     }
   }
@@ -202,7 +228,7 @@ fn blown_from(from_: texture_3d<f32>, id: vec3u, held: bool) -> vec3f {
   let id = brick_at(group.x) + own;
   let q = vec3i(id);
   var u = vec3f(0.0);
-  if (asked.fresh == 0.0 && within(q) != 2) { u = blown_from(rode, id, true); }
+  if (asked.fresh == 0.0 && within(q) != 2) { u = blown_from(rode, id, ways_of(group, own, 9u), true); }
   // Rubbing along its walls, the chimney's stream becomes even: a blast is out before that, but beside a slow draught cold air
   // would sink in.
   let p = stack_place(vec3f(id) + 0.5);
@@ -235,9 +261,9 @@ fn coming(p: vec3f) -> vec4f {
   let q = vec3f(3.0 * asked.time, p.yz * 3.0);
   return vec4f(1.0, 0.0, stream.soot * max(0.1, 1.0 + 1.3 * uneven(q).x + 0.8 * uneven(3.0 * q).y), 0.0);
 }
-fn borne(from_: texture_3d<f32>, here: vec3f, held: bool) -> vec4f {
+fn borne(from_: texture_3d<f32>, here: vec3f, at: u32, held: bool) -> vec4f {
   let p = off_wall(here);
-  var q = came(p, STACK_STEP);
+  var q = way_from(at, here);
   // Nothing comes up over the rim but through it, and just over the metal lies air.
   if (p.y > MOUTH.y && length(q.xz - MOUTH.xz) > OPENING) {
     if (q.y < MOUTH.y) { return vec4f(0.0); }
@@ -263,7 +289,12 @@ fn borne(from_: texture_3d<f32>, here: vec3f, held: bool) -> vec4f {
 @compute @workgroup_size(8, 4, 4) fn smoke_ride(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) own: vec3u) {
   let id = brick_at(STACK_BRICKS + group.x) + own;
   var load = vec4f(0.0);
-  if (asked.fresh == 0.0) { load = borne(smoke, stack_place(vec3f(id) + 0.5), false); }
+  if (asked.fresh == 0.0) {
+    let here = stack_place(vec3f(id) + 0.5);
+    let at = ways_of(group, own, 3u);
+    keep_ways(at, off_wall(here), here, gust(off_wall(here)));
+    load = borne(smoke, here, at, false);
+  }
   textureStore(out, id, load);
 }
 @compute @workgroup_size(8, 4, 4) fn smoke_back(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) own: vec3u) {
@@ -271,7 +302,7 @@ fn borne(from_: texture_3d<f32>, here: vec3f, held: bool) -> vec4f {
   var load = vec4f(0.0);
   if (asked.fresh == 0.0) {
     load = textureLoad(smoke, id, 0);
-    let c = stack_cell(came(stack_place(vec3f(id) + 0.5), -STACK_STEP));
+    let c = stack_cell(way_to(ways_of(group, own, 3u), stack_place(vec3f(id) + 0.5)));
     if (all(c > vec3f(0.5)) && all(c < STACK_CELLS - 0.5)) { load += 0.5 * (load - textureSampleLevel(smoke_rode, ending, c / STACK_CELLS, 0.0)); }
   }
   textureStore(out, id, load);
@@ -281,7 +312,7 @@ fn borne(from_: texture_3d<f32>, here: vec3f, held: bool) -> vec4f {
   let p = stack_place(vec3f(id) + 0.5);
   var load = vec4f(0.0);
   if (asked.fresh == 0.0) {
-    load = borne(smoke_rode, p, true);
+    load = borne(smoke_rode, p, ways_of(group, own, 3u), true);
     load.w = settling(load, machine.smoke, STACK_STEP);
   } else if (p.y < MOUTH.y) {
     // It begins filled with gas, and the chimney with what the engine sends.
