@@ -2323,7 +2323,7 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       { key: 'octane', label: 'Octane', min: 85, max: 102, initial: 91 },
       {
         key: 'brake',
-        label: 'Brake (free 0, holds the speed 1)',
+        label: 'Generator (free 0, holds the speed 1)',
         min: 0,
         max: 1,
         initial: 0,
@@ -2331,10 +2331,10 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
         step: 1,
       },
       { key: 'speed', label: 'Held speed (rpm)', min: 100, max: 6000, initial: 3000 },
-      { key: 'load', label: 'Brake load (N m at full speed)', min: 0, max: 700, initial: 25 },
+      { key: 'load', label: 'Lamp load (N m at full speed)', min: 0, max: 700, initial: 25 },
       // Of `petrolTasks` (model/petrol-tasks.ts) or `dieselTasks` (model/diesel-tasks.ts).
       { key: 'task', label: 'Task', min: 0, max: 5, initial: 0, integer: true, step: 1 },
-      { key: 'flywheel', label: 'Flywheel (kg m²)', min: 0.05, max: 300, initial: 0.2 },
+      { key: 'flywheel', label: 'Flywheel (kg m²)', min: 0.05, max: 600, initial: 0.2 },
       { key: 'muffling', label: 'Silencer', min: 0, max: 1, initial: 0.6 },
       { key: 'tailpipe', label: 'Tailpipe (m)', min: 0.3, max: 1.5, initial: 0.7 },
       { key: 'slow', label: 'Picture slowed (times)', min: 1, max: 3000, initial: 40 },

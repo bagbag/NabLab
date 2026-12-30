@@ -1,5 +1,6 @@
 import { expect, test } from 'vite-plus/test';
 
+import { lampsOn } from '../model/engine-lamps';
 import { machines } from '../model/engine-machine';
 import { createPetrolPlayback } from '../model/petrol-playback';
 import { createPetrolRun, petrolSettings, type PetrolRun, type PetrolSettings } from '../model/petrol-run';
@@ -21,7 +22,7 @@ function started(settings: Partial<PetrolSettings> = {}, seconds = 4) {
   return run;
 }
 
-test('with a free brake the engine’s torque and the brake’s load decide the speed, from the starter to standstill', () => {
+test('with a free generator the engine’s torque and the generator’s load decide the speed, from the starter to standstill', () => {
   const run = started({}, 6);
   expect(run.moment.state).toBe('running');
   expect(run.moment.rpm).toBeGreaterThan(machines.small.speeds.idle - 120);
@@ -29,7 +30,7 @@ test('with a free brake the engine’s torque and the brake’s load decide the 
   const settled = (next: Partial<PetrolSettings>) => {
     run.set({ ...petrolSettings, ...next });
     on(run, 12);
-    // Where it settles, the shaft gives what the brake takes, at the mean speed: one cylinder turns unevenly.
+    // Where it settles, the shaft gives what the generator takes, at the mean speed: one cylinder turns unevenly.
     let rpm = 0,
       torque = 0;
     for (let k = 0; k < 300; k++) {
@@ -99,7 +100,12 @@ test('the picture plays a kept cycle slowly, stands with the engine, and shows t
     cycle = run.take()!,
     playback = createPetrolPlayback(),
     shown = () =>
-      playback.shown(run.moment, cycle.hands, 'chamber', waves, { machine: 'small', flywheel: 0.2 });
+      playback.shown(run.moment, cycle.hands, 'chamber', waves, {
+        machine: 'small',
+        flywheel: 0.2,
+        hold: false,
+        load: 25,
+      });
   let waves: ReturnType<typeof petrolWaves>;
   playback.take(cycle);
   const rpm = cycle.hands.speed;
@@ -125,7 +131,12 @@ test('the picture plays a kept cycle slowly, stands with the engine, and shows t
     fresh.take(cycle);
     fresh.advance(0, rpm, slow);
     fresh.advance(turns * slow, rpm, slow);
-    return fresh.shown(run.moment, cycle.hands, 'chamber', waves, { machine: 'small', flywheel: 0.2 });
+    return fresh.shown(run.moment, cycle.hands, 'chamber', waves, {
+      machine: 'small',
+      flywheel: 0.2,
+      hold: false,
+      load: 25,
+    });
   };
   const momentary = at(2000),
     envelope = at(100);
@@ -145,8 +156,12 @@ test('a shown cycle lights once: its flame grows until it has burnt all, and the
   playback.advance(0, cycle.hands.speed, 100);
   for (let k = 0; k < 2800; k++) {
     burnt.push(
-      playback.shown(run.moment, cycle.hands, 'chamber', undefined, { machine: 'small', flywheel: 0.2 }).flame
-        .burnt,
+      playback.shown(run.moment, cycle.hands, 'chamber', undefined, {
+        machine: 'small',
+        flywheel: 0.2,
+        hold: false,
+        load: 25,
+      }).flame.burnt,
     );
     playback.advance((100 * 120) / cycle.hands.speed / 2880, cycle.hands.speed, 100);
   }
@@ -226,6 +241,8 @@ test('the throttle’s plate follows the hand evenly, also at idle, in the engin
       playback.shown(run.moment, playback.cycle!.hands, 'chamber', undefined, {
         machine: 'small',
         flywheel: 0.2,
+        hold: false,
+        load: 25,
       }).hands.throttle,
     );
   }
@@ -234,4 +251,52 @@ test('the throttle’s plate follows the hand evenly, also at idle, in the engin
   // No picture jumps far more than the mean one.
   expect(Math.max(...steps.slice(20))).toBeLessThan(3 * (0.3 / 60));
   expect(seen.at(-1)).toBeGreaterThan(0.4);
+});
+
+test('the generator’s lamps go on by the load and glow with the crank’s speed of the moment, lagging it', () => {
+  const run = createPetrolRun({
+      ...petrolSettings,
+      machine: 'big',
+      flywheel: 80,
+      load: 70,
+      compression: 5.5,
+      throttle: 0,
+    }),
+    playback = createPetrolPlayback();
+  run.order('crank');
+  for (let k = 0; k < 600; k++) {
+    run.advance(1 / 30);
+  }
+  const cycle = run.take()!;
+  playback.take(cycle);
+  const bench = { machine: 'big', flywheel: 80, hold: false, load: 70 } as const,
+    seen: number[][] = [];
+  for (let k = 0; k < 400; k++) {
+    playback.advance(1 / 100, run.moment.rpm, 1);
+    seen.push([...playback.shown(run.moment, cycle.hands, 'engine', undefined, bench).lamps]);
+  }
+  const first = seen.slice(200).map((lamps) => lamps[0]!),
+    last = seen.at(-1)!;
+  // 70 N m of 700 are one of the ten lamps.
+  expect(last[0]).toBeGreaterThan(0);
+  expect(last.slice(1)).toEqual(Array(9).fill(0));
+  // With a light wheel the speed swings in each turn, and the lamps with it.
+  expect(Math.max(...first) - Math.min(...first)).toBeGreaterThan(0.1 * Math.max(...first));
+});
+
+test('where the generator holds the speed, its lamps take the power that it takes off the shaft', () => {
+  // Half of the big engine's full speed: the 140 N m take as much power as 70 N m at full speed, one lamp's worth.
+  expect(lampsOn(machines.big, 140, 185)).toBeCloseTo(1);
+  const run = createPetrolRun({ ...petrolSettings, hold: true, speed: 2000, throttle: 0.6 });
+  run.order('crank');
+  for (let k = 0; k < 300; k++) {
+    run.advance(1 / 30);
+  }
+  expect(run.moment.takes).toBeGreaterThan(0);
+  run.set({ ...petrolSettings, hold: true, speed: 2000, throttle: 0 });
+  for (let k = 0; k < 300; k++) {
+    run.advance(1 / 30);
+  }
+  // Slower than set it takes nothing, and no lamp is on.
+  expect(run.moment.takes).toBe(0);
 });

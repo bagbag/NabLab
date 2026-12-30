@@ -76,7 +76,12 @@ export function createPetrolAdapter(context: WebGpuContext, node: GridFieldObjec
         petrolHandsOf(current.grid.params),
         (['chamber', 'engine', 'carburettor'] as const)[current.grid.params.stand!]!,
         waves,
-        { machine: machineOf(current.grid.params), flywheel: current.grid.params.flywheel! },
+        {
+          machine: machineOf(current.grid.params),
+          flywheel: current.grid.params.flywheel!,
+          hold: current.grid.params.brake === 1,
+          load: current.grid.params.load!,
+        },
       ),
       board,
       noise: {

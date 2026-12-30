@@ -203,3 +203,57 @@ fn in_cylinder(p: vec2f) -> bool { return abs(p.x) < HALF && distance(p, vec2f(0
   let a = in.color.a * smoothstep(1.0, 0.3, length(in.p));
   return vec4f(pow(exposed(in.color.rgb), vec3f(2.2)) * a, 0.7 * a);
 }
+
+/** The generator's lamps over the finished picture: clear glass, the filament in it and the glow about it. */
+struct Bulb { @builtin(position) at: vec4f, @location(0) p: vec2f, @location(1) far: f32, @location(2) @interpolate(flat) k: u32 }
+/** How far the glow reaches, in bulbs' radii. */
+const HALO = 3.5;
+@vertex fn lamp_vertex(@builtin(vertex_index) corner: u32, @builtin(instance_index) k: u32) -> Bulb {
+  let there = shown_at(LAMP_AT[k]);
+  let far = dot(LAMP_AT[k] - eye.at.xyz, eye.ahead.xyz);
+  let p = (vec2f(f32(corner & 1u), f32(corner >> 1u)) * 2.0 - 1.0) * HALO;
+  return Bulb(vec4f(there.xy + p * LAMP_R * eye.right.w / far / (0.5 * eye.middle.zw) * there.w, there.zw), p, far, k);
+}
+/** How far from the straight piece between two places. */
+fn off_line(p: vec2f, a: vec2f, b: vec2f) -> f32 {
+  let along_ = b - a;
+  return length(p - a - along_ * saturate(dot(p - a, along_) / dot(along_, along_)));
+}
+@fragment fn lamp_fragment(in: Bulb) -> @location(0) vec4f {
+  // What stands nearer hides it.
+  if (in.far - 1.2 * LAMP_R > far_at(vec2i(in_picture(in.at).xy))) { discard; }
+  let p = in.p;
+  let d = length(p);
+  // Set: as an eye takes a bare filament, which is far brighter than the room: the faint one is lifted and the full one
+  // held back, so that a flicker shows and a full lamp does not outshine the fire.
+  let lit_ = pow(max(engine.lamps[in.k / 4u][in.k % 4u], 0.0), 1.75);
+  let glows = lamp_color(in.k) * lit_ / (lit_ + 0.05);
+  var light = glows * 0.12 * exp(-1.4 * max(0.0, d - 0.7)) * smoothstep(HALO, 1.0, d);
+  var cover = 0.0;
+  // The globe and the neck down into its socket.
+  let neck = p.y < -0.6 && p.y > -1.4 && abs(p.x) < mix(0.40, 0.66, saturate((p.y + 1.4) / 0.7));
+  if (d < 1.0 || neck) {
+    // Clear glass: the room shows in its rim and in a spot on its side toward the window.
+    let rim = smoothstep(0.66, 1.0, min(d, 1.0)) * select(1.0, 0.35, neck && d >= 1.0);
+    let glint = exp(-30.0 * dot(p - vec2f(-0.45, 0.45), p - vec2f(-0.45, 0.45))) + 0.35 * exp(-60.0 * dot(p - vec2f(0.55, -0.30), p - vec2f(0.55, -0.30)));
+    light += vec3f(0.20, 0.22, 0.26) * rim * rim + vec3f(1.0, 0.86, 0.66) * 0.5 * glint + glows * 1.3 * exp(-1.8 * d * d);
+    cover = 0.08 + 0.30 * rim * rim;
+    // The filament in a zigzag on its two wires, up from the glass stem.
+    var wire = 9.0;
+    var hot = 9.0;
+    for (var i = 0; i < 6; i++) {
+      let x = -0.42 + 0.14 * f32(i);
+      hot = min(hot, off_line(p, vec2f(x, select(0.02, 0.26, (i & 1) == 1)), vec2f(x + 0.14, select(0.26, 0.02, (i & 1) == 1))));
+    }
+    for (var side = -1.0; side <= 1.0; side += 2.0) {
+      wire = min(wire, off_line(p, vec2f(side * 0.42, select(0.26, 0.02, side < 0.0)), vec2f(side * 0.10, -0.85)));
+    }
+    wire = min(wire, off_line(p, vec2f(0.0, -1.3), vec2f(0.0, -0.55)) - 0.09);
+    let metal = smoothstep(0.05, 0.015, wire);
+    let core = smoothstep(0.085, 0.025, hot);
+    light = mix(light, vec3f(0.06, 0.055, 0.05) + glows * 0.5, metal * 0.85);
+    light = mix(light, vec3f(0.09, 0.08, 0.07), core * 0.8) + glows * (6.0 * core + 1.2 * exp(-9.0 * hot));
+    cover = max(cover, 0.85 * max(core, metal));
+  }
+  return vec4f(pow(exposed(light), vec3f(2.2)), cover);
+}

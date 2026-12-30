@@ -5,7 +5,7 @@ import { createGasLine, gasLine, gasLineStart, type GasRoom } from './gas-line';
 import { directInjection, type DirectInjection } from './injection';
 
 /**
- * A four-stroke petrol engine with one cylinder on a test bench, at the speed it is given (what drives it, brake and
+ * A four-stroke petrol engine with one cylinder on a test bench, at the speed it is given (what drives it, generator and
  * flywheel: `model/petrol-run.ts`). Metres, kilograms, seconds,
  * kelvins and pascals; the crank's angle in radians, 0 at the top where it fires, 4 pi a cycle.
  *
@@ -44,7 +44,7 @@ export type PetrolHands = {
   octane: number;
   /** Fuel by what the air can burn. */
   mixture: number;
-  /** Turns a minute, held by the brake. */
+  /** Turns a minute, held by the generator. */
   speed: number;
 };
 export const petrolStart: PetrolHands = {
@@ -586,10 +586,10 @@ export function createPetrolEngine(
       rubs = frictionWork(speed, machine),
       degrees = (value = Number.NaN) => (value * 180) / PI;
     return {
-      /** J a cycle: on the piston over all four strokes, and what is left for the brake. */
+      /** J a cycle: on the piston over all four strokes, and what is left for the shaft. */
       work,
       brake: work - rubs,
-      /** N m and kW at the brake. */
+      /** N m and kW at the shaft. */
       torque: (work - rubs) / cycle,
       power: ((work - rubs) * speed) / 120 / 1000,
       paid: sums.paid,

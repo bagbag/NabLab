@@ -1,5 +1,5 @@
 /**
- * The bench: the crank with its flywheel, what brakes it and the starter, for the petrol engine of
+ * The bench: the crank with its flywheel, the generator that loads it and the starter, for the petrol engine of
  * `model/petrol-engine.ts` or the diesel of `model/diesel-engine.ts` (`model/diesel-cylinder.ts`). Here too what belongs to
  * the petrol engine alone: what the bench's controller does where one leaves it to it and the damage that knocking does.
  * All in true time. Seconds, turns a minute, N m.
@@ -27,10 +27,11 @@ export type PetrolSettings = Readonly<{
   idleOwn: boolean;
   compression: number;
   octane: number;
-  /** The brake takes what it must to let the engine turn no faster than `speed`; else its torque grows with the speed, and that and the engine's decide the speed. */
+  /** The generator takes what it must to let the engine turn no faster than `speed`; else its torque grows with the
+   * speed, and that and the engine's decide the speed. */
   hold: boolean;
   speed: number;
-  /** N m that the free brake takes at 3000 turns a minute. */
+  /** N m that the free generator takes at 3000 turns a minute. */
   load: number;
   /** kg m² of the crank and its flywheel. */
   flywheel: number;
@@ -88,7 +89,7 @@ export const petrolSettings: PetrolSettings = {
 export type PetrolOrder = 'crank' | 'stop' | 'repair';
 
 /** Set: how far the idle control opens the throttle at most, N m of drag of a wholly damaged piston by the small engine's
- * size, and how quickly the holding brake answers, 1/s. */
+ * size, and how quickly the holding generator answers, 1/s. */
 export const petrolBench = {
   idles: 0.35,
   /** Seconds in which a governor's flyweights follow the speed. */
@@ -120,6 +121,8 @@ export const pipeChannels = ['mouth', 'throttle', 'onward', 'dense in', 'dense o
 /** What is kept of every sample of a cycle, in this order. */
 export const petrolChannels = [
   'pressure', 'volume', 'intake', 'exhaust', 'heat', 'burntHeat', 'radius', 'burning', 'burnt', 'fine', 'fresh', 'spark',
+  // rpm of the crank at this angle: a single cylinder turns unevenly.
+  'speed',
   ...pipeChannels,
 ] as const; // prettier-ignore
 export type PetrolChannel = (typeof petrolChannels)[number];
@@ -170,11 +173,11 @@ export type PetrolCycle = Readonly<{
 /** What the bench reads, over the last whole cycles. */
 export type PetrolReading = Readonly<{
   torque: number;
-  /** kW at the brake. */
+  /** kW at the shaft. */
   power: number;
-  /** Power at the brake by the heat of the fuel. */
+  /** Power at the shaft by the heat of the fuel. */
   efficiency: number;
-  /** g/s of fuel, and g for each kWh at the brake; none while it gives no power. */
+  /** g/s of fuel, and g for each kWh at the shaft; none while it gives no power. */
   fuel: number;
   consumption: number | undefined;
   /** Share of the fuel, by its heat, that leaves the engine unburnt, 0 to 1. */
@@ -212,7 +215,7 @@ export type PetrolMoment = Readonly<{
   limited: boolean;
   /** 0 to 1. */
   damage: number;
-  /** N m of a task's load on the shaft, beside the brake. */
+  /** N m of a task's load on the shaft, beside the desk's. */
   load: number;
   task: PetrolTaskState;
   /** Where a carburettor mixes, as it is now: m of petrol in the bowl, kg on the pipe's wall, how warm the pipe is (0 to
@@ -231,6 +234,8 @@ export type PetrolMoment = Readonly<{
     | undefined;
   /** Set where the petrol is injected straight into the cylinder. */
   direct?: true | undefined;
+  /** N m that a holding generator took through the last cycle. */
+  takes: number;
   /** Of the diesel: mg a stroke and degrees of injection start as they are, whoever set them, K of the glow plug's tip
    * and °C of the engine. `spark`, `mixture`, `retard` and `damage` then say nothing. */
   diesel:
@@ -738,6 +743,9 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
     limited = false,
     /** N m that the holding brake has found to take. */
     takes = 0,
+    /** N m s that it has taken in the cycle under way, and N m that it took through the last one. */
+    taken = 0,
+    took = 0,
     /** rpm as the governor's flyweights feel it, which do not follow each stroke. */
     felt = 0,
     /** Of the cycle under way: seconds, whether it began at its beginning, exhaust mass and mass times heat. */
@@ -849,12 +857,18 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
         ],
         (at + 1) * petrolChannels.length - pipeChannels.length,
       );
+      samples[at * petrolChannels.length + petrolChannels.indexOf('speed')] = rpm();
     }
     const { torque, to } = cylinder.starter,
-      starts = state === 'cranking' ? torque * Math.max(0, 1 - speed / to) : 0,
-      sum = cylinder.torque(speed) + starts - (state === 'cranking' ? 0 : brakes(speed, seconds) + task.load);
+      starts = state === 'cranking' ? torque * Math.max(0, 1 - speed / to) : 0;
+    const taking = state === 'cranking' ? 0 : brakes(speed, seconds);
+    taken += taking * seconds;
+    const sum = cylinder.torque(speed) + starts - (state === 'cranking' ? 0 : taking + task.load);
     turns = Math.sqrt(Math.max(0, turns * turns + (2 * sum * by) / settings.flywheel));
     if (cylinder.angle() < was) {
+      // It takes by fits and starts within a turn: what counts for the lamps is the mean.
+      took = taken / long;
+      taken = 0;
       turn();
       begin();
     }
@@ -954,6 +968,7 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
         reading: cylinder.reading(),
         ...cylinder.moment(turns > 0),
         limited: limited || governed() < settings.throttle,
+        takes: settings.hold && state === 'running' ? took : 0,
         load: task.load,
         task: task.state,
       };

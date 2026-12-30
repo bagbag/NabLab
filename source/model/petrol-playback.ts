@@ -6,6 +6,7 @@
  * Its pressure waves, if it knocked, show once they are worked out for those settings.
  */
 import { dieselChannels, type DieselChannel, type DieselCycle } from './diesel-cylinder';
+import { lampCount, lampLags, lampsOn } from './engine-lamps';
 import { machines } from './engine-machine';
 import { engineGap } from './petrol-parts';
 import {
@@ -33,7 +34,9 @@ const ringing = 6400,
   flickers = 8;
 
 /** What stands on the bench. */
-export type PetrolBench = Pick<PetrolShown, 'machine' | 'flywheel'>;
+export type PetrolBench = Pick<PetrolShown, 'machine' | 'flywheel'> &
+  /** The generator: whether it holds the speed, and the N m that it takes at full speed where it does not. */
+  Readonly<{ hold: boolean; load: number }>;
 
 /** What the waves of a cycle depend on; cycles that differ in less show the same. */
 export const petrolWavesKey = ({ hands, knock }: PetrolCycle) =>
@@ -128,6 +131,7 @@ function dieselShown(
 }
 
 export function createPetrolPlayback() {
+  const lamps = Array.from({ length: lampCount }, () => 0);
   let shown: PetrolCycle | undefined,
     latest: PetrolCycle | undefined,
     /** Radians of the shown cycle that have played, and that have played in all. */
@@ -143,6 +147,8 @@ export function createPetrolPlayback() {
     plate: number | undefined,
     flap = 0,
     due = 0,
+    /** Engine time that the filaments have not yet followed. */
+    lived = 0,
     /** Mean kg/s of the shown cycle's intake. */
     through = 0;
   const show = (next: PetrolCycle) => {
@@ -169,6 +175,8 @@ export function createPetrolPlayback() {
       due += passed;
       slow = times;
       pace = (rpm * PI) / 30 / slow;
+      // The lamps follow the picture's time, which a standing engine does not slow.
+      lived += rpm && shown ? (pace * passed * 30) / PI / shown.hands.speed : passed;
       if (!rpm) {
         // At the next start no cycle from before is shown. The crank stays where the picture left it.
         shown = latest = undefined;
@@ -211,7 +219,35 @@ export function createPetrolPlayback() {
       const mixes = moment.carburettor && { ...moment.carburettor, choke: flap },
         from = moment.rpm > 0 ? shown : undefined,
         angle = (start + played) % cycle,
-        common = { ...bench, stand, seconds, damage: moment.damage, angle, turned, gap: head };
+        machine = machines[bench.machine],
+        /** Of the crank at this moment of the shown cycle. */
+        rpm = from ? petrolSample(from, 'speed', angle) : moment.rpm,
+        held = bench.hold && moment.state === 'running',
+        // The free generator's voltage goes with the speed; a holding one is regulated to it at the mean speed.
+        rated = held ? (from?.hands.speed ?? moment.rpm) || 1 : machine.speeds.full,
+        // While the starter turns it the generator is off the shaft.
+        on =
+          moment.state === 'cranking'
+            ? 0
+            : lampsOn(machine, (held ? moment.takes : bench.load) + moment.load, rated),
+        follows = 1 - Math.exp(-lived / lampLags);
+      lived = 0;
+      for (let k = 0; k < lampCount; k++) {
+        // A filament beyond its rating would burn through; that is left out.
+        const power = Math.max(0, Math.min(1, on - k)) * Math.min(1.6, (rpm / rated) ** 2);
+        lamps[k] = lamps[k]! + (power - lamps[k]!) * follows;
+      }
+      const common = {
+        machine: bench.machine,
+        flywheel: bench.flywheel,
+        stand,
+        seconds,
+        damage: moment.damage,
+        angle,
+        turned,
+        gap: head,
+        lamps: [...lamps],
+      };
       if (!from) {
         return {
           ...common,
@@ -250,7 +286,7 @@ export function createPetrolPlayback() {
       }
       const blur = Math.max(0, Math.min(1, (pace - 25) / 50)),
         at = (channel: PetrolChannel) => petrolSample(from, channel, angle),
-        rings = (ringing * machines.small.bore) / machines[bench.machine].bore / slow <= flickers,
+        rings = (ringing * machines.small.bore) / machine.bore / slow <= flickers,
         // In a diesel only what still burns is as hot as its flame.
         burns = from.diesel ? 1 - Math.exp(-dieselSample(from.diesel, 'rate', angle) / 6e4) : 1;
       let field: Float32Array | undefined;

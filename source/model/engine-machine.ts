@@ -55,7 +55,7 @@ export type Machine = Readonly<{
   flywheel: Readonly<Record<'petrol' | 'diesel', number>>;
   /** mg of diesel fuel a stroke: the most, and what it gets to start. */
   dose: Readonly<{ most: number; starting: number }>;
-  /** What the desk shows as one chooses it: N m of the brake at full speed, both compressions, the idle screw, and how many
+  /** What the desk shows as one chooses it: N m of the generator at full speed, both compressions, the idle screw, and how many
    * times slower than true it is shown. */
   begins: Readonly<{
     load: number;
@@ -67,7 +67,7 @@ export type Machine = Readonly<{
   /** The desk's: where its gauges end, and how far its levers and sliders go. */
   desk: Readonly<{
     gauges: Readonly<{ speed: Readonly<Record<'petrol' | 'diesel', number>>; torque: number; power: number }>;
-    /** rpm that the brake can be set to hold; a diesel's ends at its limit. N m of its load at most. */
+    /** rpm that the generator can be set to hold; a diesel's ends at its limit. N m of its load at most. */
     held: Readonly<Record<'petrol' | 'diesel', readonly [number, number]>>;
     load: number;
     flywheel: readonly [number, number];
@@ -169,6 +169,7 @@ const big: Machine = {
     petrol: { torque: 1800, to: 80, gives: 12 },
     diesel: { torque: 4000, to: 90, gives: 12 },
   },
+  // A rim of 1.6 m across (`driveOf` in `model/petrol-parts.ts`).
   flywheel: { petrol: 250, diesel: 250 },
   dose: { most: 560, starting: 330 },
   begins: { load: 200, compression: 5.5, diesel_compression: 15, screw: 0.12, slow: 1 },
@@ -177,7 +178,8 @@ const big: Machine = {
     gauges: { speed: { petrol: 600, diesel: 600 }, torque: 700, power: 30 },
     held: { petrol: [150, 400], diesel: [150, 400] },
     load: 700,
-    flywheel: [10, 300],
+    // Up to a rim of 1.9 m.
+    flywheel: [10, 600],
     compression: [4, 8],
     diesel_compression: [13, 18],
     screw: [0.06, 0.2],

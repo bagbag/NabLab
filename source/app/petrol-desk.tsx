@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { carburettor, rests } from '../model/carburettor';
 import { dieselGoals, dieselTasks } from '../model/diesel-tasks';
+import { lampsOn } from '../model/engine-lamps';
 import { machines, sizesOf, type MachineName } from '../model/engine-machine';
 import type { GridFieldObject } from '../model/field-document';
 import { petrolSlowdowns } from '../model/petrol-playback';
@@ -136,9 +137,16 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
     held = params.brake === 1,
     spark = params.spark_own ? params.spark! : moment.spark,
     mixture = params.mixture_own && !carb ? params.mixture! : moment.mixture,
-    /** rpm that the holding brake can be set to, and what it is rounded to. */
+    /** rpm that the holding generator can be set to, and what it is rounded to. */
     [slowest, fastest] = desk.held[diesel ? 'diesel' : 'petrol'],
     fine = speeds.full > 1000 ? 100 : 10,
+    /** Of the generator's lamps, those that are switched on, a partly loaded one among them. */
+    lit = Math.ceil(
+      (held && moment.state === 'running'
+        ? lampsOn(machine, moment.takes + moment.load, moment.rpm)
+        : lampsOn(machine, params.load! + moment.load)) - 0.05,
+    ),
+    lamps = <span class='petrol-lit'>{lit === 1 ? '1 lamp' : `${lit} lamps`}</span>,
     /** Why the idle screw does nothing now: the throttle is open past it. */
     screwless = !carb
       ? undefined
@@ -319,7 +327,7 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
                 : moment.retard >= 1
                   ? `It knocked: the spark is held back ${number(moment.retard)}°.`
                   : running && held && moment.rpm < 0.93 * params.speed!
-                    ? `Too weak for ${number(params.speed!)} rpm: the brake lets go. More ${diesel ? 'fuel' : 'throttle'}.`
+                    ? `Too weak for ${number(params.speed!)} rpm: the generator takes nothing. More ${diesel ? 'fuel' : 'throttle'}.`
                     : glows
                       ? 'The fire keeps it warm: the glow plug can go off.'
                       : running && !params.idle_own && !carb && moment.throttle > accelerator + 0.005
@@ -451,7 +459,9 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
             onMove={(speed) => set({ speed: fine * Math.round(speed / fine) }, 'speed')}
             onHold={hold('speed', 'Held speed')}
             onLeave={end}
-          />
+          >
+            {lamps}
+          </Lever>
         ) : (
           <Lever
             label='Load'
@@ -460,12 +470,14 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
             value={params.load!}
             says={`${number(params.load!)} N m`}
             onMove={(load) => set({ load: Math.round(load) }, 'load')}
-            onHold={hold('load', 'Brake load')}
+            onHold={hold('load', 'Lamp load')}
             onLeave={end}
-          />
+          >
+            {lamps}
+          </Lever>
         )}
       </div>
-      {pair('Bench brake', params.brake!, 'brake', ['free', 'holds speed'])}
+      {pair('Generator', params.brake!, 'brake', ['free', 'holds speed'])}
       <div
         class='petrol-slider'
         title='Stores the turning: a heavy wheel idles evener and slower and rides out a load, a light one revs quicker'

@@ -53,7 +53,7 @@ export const petrolTasks = [
     unit: 'rpm',
     less: true,
     digits: 0,
-    begins: { brake: 0, load: 0, idle_own: 1, throttle: 0.12, flywheel: 80 },
+    begins: { brake: 0, load: 0, idle_own: 1, throttle: 0.12, flywheel: 250 },
   },
   {
     task: 5,
@@ -153,7 +153,7 @@ export function createPetrolTask(task: number) {
         : 'Take ignition and mixture into your own hand.';
     }
     if (!settings.hold || Math.abs(rpm - power.speed) > 60) {
-      return `Let the brake hold ${power.speed} rpm.`;
+      return `Let the generator hold ${power.speed} rpm.`;
     }
     if (task === 1) {
       return settings.octane !== power.octane
@@ -199,7 +199,7 @@ export function createPetrolTask(task: number) {
       line = !settings.idleOwn
         ? 'Take the idle into your own hand.'
         : settings.hold || settings.load > 0
-          ? 'Free the shaft: brake free, load 0.'
+          ? 'Free the shaft: generator free, load 0.'
           : `Idle below ${most} rpm: now ${Math.round(rpm)}.`;
       return;
     }
@@ -302,7 +302,7 @@ export function createPetrolTask(task: number) {
         line = !settings.idleOwn
           ? 'Take the idle into your own hand.'
           : settings.hold || settings.load > 0
-            ? 'Free the shaft: brake free, load 0.'
+            ? 'Free the shaft: generator free, load 0.'
             : `Idle below ${idle.most} rpm: now ${Math.round(rpm)}.`;
         return;
       }

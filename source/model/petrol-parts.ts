@@ -2,6 +2,7 @@ import { carburettor } from './carburettor';
 import { dieselGap } from './diesel-engine';
 import { pistonAt } from './engine-crank';
 import { valveLift } from './engine-gas';
+import { lampCount } from './engine-lamps';
 import { machines, type Machine, type MachineName } from './engine-machine';
 import { layDirect } from './petrol-direct-parts';
 import { gapOf } from './petrol-engine';
@@ -23,7 +24,7 @@ export const petrolMaterials = [
 export const petrolGroups = [
   'fixed', 'head', 'piston', 'rod', 'crank', 'intake', 'exhaust', 'intake_spring', 'exhaust_spring', 'intake_cam',
   'exhaust_cam', 'throttle', 'choke', 'float', 'needle', 'pool', 'tap', 'intake_rocker', 'exhaust_rocker', 'intake_push',
-  'exhaust_push', 'brake', 'lace',
+  'exhaust_push', 'dynamo', 'lace',
 ] as const; // prettier-ignore
 const of = Object.fromEntries(petrolMaterials.map((name, k) => [name, k])) as Record<
     (typeof petrolMaterials)[number],
@@ -49,18 +50,23 @@ const of = Object.fromEntries(petrolMaterials.map((name, k) => [name, k])) as Re
   }; // prettier-ignore
 
 /**
- * The flywheel, the belt and the brake, in world decimetres. The wheel is an iron rim (7200 kg/m³; 0.2 of its radius deep,
- * 0.2 wide: set) whose moment of inertia is the set one, so its radius goes as the fifth root; hub and spokes add nothing.
- * The brake's pulley stands beside it (set), and a flat belt joins the two.
+ * The flywheel, the belt and the dynamo's pulley, in world decimetres. The wheel is an iron rim (7200 kg/m³) whose moment
+ * of inertia is the set one, so its radius goes as the fifth root; hub and spokes are not counted. The small engine's rim
+ * is 0.2 of its radius deep and wide, the big one's 0.15 deep and 0.14 wide (set). The pulley stands beside it (set), and
+ * a flat belt joins the two.
  */
 export function driveOf({ unit, gear }: EngineShape, inertia: number) {
-  const radius = 10 * (inertia / 1335) ** 0.2,
-    wide = 0.2 * radius,
-    big = gear === 'pushrods',
+  const big = gear === 'pushrods',
+    share = big ? 0.14 : 0.2,
+    /** Of its radius, inside the rim. */
+    inner = big ? 0.85 : 0.8,
+    radius = 10 * (inertia / ((PI / 2) * 7200 * share * (1 - inner ** 4))) ** 0.2,
+    wide = share * radius,
     pulley = big ? 1.7 : 0.6,
     thick = big ? 0.12 : 0.05,
-    x = Math.max(big ? 9.5 : 3.7, radius + pulley + 0.5),
     y = big ? -7.6 : -0.62,
+    // Far enough for the belt to pass from the one to the other, however large the wheel.
+    x = Math.max(big ? 9.5 : 3.7, sqrt(Math.max(0, (radius + pulley + 0.4) ** 2 - y * y))),
     /** The wheel's middle behind the cut: its front stays behind what turns there. */
     z = -(big ? 1.2 * unit : 1.13) - wide / 2,
     lean = Math.atan2(y, x),
@@ -94,7 +100,7 @@ export function driveOf({ unit, gear }: EngineShape, inertia: number) {
       }
       return line(on(x, y, pulley, lean + half), on(0, 0, radius, lean + half), (left - over) / straight);
     };
-  return { radius, wide, pulley, thick, x, y, z, long, around, straight, over, at };
+  return { radius, inner, wide, pulley, thick, x, y, z, long, around, straight, over, at };
 }
 
 /** `Placed` for each group: its middle, and where its own x points, as long as that is stretched. */
@@ -177,7 +183,7 @@ export function petrolPlaces(
     inlet.push,
     outlet.push,
   ];
-  // All of these are in head units; the brake's pulley and the belt's joint stand in the world's.
+  // All of these are in head units; the dynamo's pulley and the belt's joint stand in the world's.
   return Float32Array.from(
     [
       ...places.map(([x, y, u, v]) => [unit * x!, unit * y!, u!, v!]),
@@ -242,12 +248,16 @@ export const petrolWords = ({
   exhaust,
   ports,
   mixer,
+  gear,
 }: EngineShape) =>
   [
     ...petrolMaterials.map((name, k) => `const OF_${name.toUpperCase()} = ${k}u;`),
     ...petrolGroups.map((name, k) => `const BY_${name.toUpperCase()} = ${k}u;`),
     `const GROUPS = ${petrolGroups.length}u;`,
     `const UNIT = ${unit.toFixed(5)};`,
+    `const LAMP_R = ${lampsOf({ gear }).r}; const LAMP_AT = array<vec3f, ${lampCount}>(${lampsOf({ gear })
+      .at.map((at) => `vec3f(${at.map((v) => v.toFixed(3)).join(', ')})`)
+      .join(', ')});`,
     `const CROWN = ${crown.toFixed(4)}; const HALF = ${half.toFixed(4)}; const ROOF = ${roof.toFixed(4)}; const BALL = ${ball.toFixed(4)};`,
     ...(['intake', 'exhaust'] as const).map(
       (name) =>
@@ -266,6 +276,22 @@ export const petrolWords = ({
     '  return 0.0;',
     '}',
   ].join('\n');
+
+/** Where the generator's lamps stand, in the world's decimetres, and how large their bulbs are: a row of large ones on a
+ * board on the wall behind the big engine, and two rows on a stand at the front of the small one's bench. */
+export function lampsOf({ gear }: Pick<EngineShape, 'gear'>): Readonly<{ r: number; at: readonly Place[] }> {
+  const big = gear === 'pushrods';
+  return {
+    r: big ? 0.45 : 0.13,
+    at: Array.from({ length: lampCount }, (_, k): Place => {
+      const column = k % 5,
+        back = k >= 5;
+      return big
+        ? [6.9 + 1.1 * column, back ? 11.4 : 13.4, -16.1]
+        : [-3.04 + 0.36 * column, back ? -0.3 : -0.68, back ? 0.42 : 0.78];
+    }),
+  };
+}
 
 /** Bends through these places, softly. */
 const soft = (through: readonly Point[], steps = 8): Point[] =>
@@ -460,8 +486,8 @@ export function layPetrol(shape: EngineShape) {
     /** What the big engine's body is cast of and painted, and the small one's. */
     body = big ? of.iron : of.cast,
     coat = big ? of.bed : of.cast,
-    /** Where what hangs from the engine ends: the big one's lines go down to the floor. */
-    floor = -11 / unit,
+    /** Where the big one's fuel lines end, in the head's frame: inside the tank of `laySupply`. */
+    floor = -4 / unit - shape.top - 0.5,
     { plate, turned, within, pipe, halfPipe, nut, rivet } = solids,
     /** Round an axis along z, or one that stands upright with only its half behind the cut. */
     spun = (at: Place, profile: readonly Point[], material: number, steps = 32) =>
@@ -646,7 +672,7 @@ export function layPetrol(shape: EngineShape) {
           [-4.1, -1.5],
           [-4.3, -2.9],
         ];
-    pipe(soft([[-0.92, 0.995], [-1.15, 1.19], [-1.75, 1.2], [-2.7, 0.75], ...down]).map(([x, y], k): Place => [x, y, -0.035 * k]), 0.035, big ? of.copper : of.rubber, 10); // prettier-ignore
+    pipe(soft([[-0.92, 0.995], [-1.15, 1.19], [-1.75, 1.2], [-2.7, 0.75], ...down]).map(([x, y], k): Place => [x, y, big ? Math.max(-0.035 * k, -0.235) : -0.035 * k]), 0.035, big ? of.copper : of.rubber, 10); // prettier-ignore
   }
 
   // ---- Head: three pieces of its section between the channels, what they enclose, its walls.
@@ -1025,7 +1051,67 @@ export function layPetrol(shape: EngineShape) {
     layBed();
   }
   layRoom();
+  layLamps();
+  if (big && !mixes && !burnsByItself) {
+    laySupply();
+  }
   return solids.done();
+
+  /** The tank on its post, where the injector's fuel lines end; the pump in it is not drawn. */
+  function laySupply() {
+    within({ at: [-3.8 * unit, 0, -0.45], x: [0, 1, 0], y: [1, 0, 0] }, () => {
+      turned(
+        [
+          [-11, 0],
+          [-11, 0.6],
+          [-10.8, 0.6],
+          [-10.8, 0.14],
+          [-5.3, 0.14],
+          [-5.3, 0],
+        ],
+        of.steel,
+        { steps: 20 },
+      );
+      turned([[-5.3, 0], [-5.3, 0.55], [-5.15, 0.62], [-3.45, 0.62], [-3.2, 0.3], [-3.0, 0.22], [-3.0, 0]], of.brass, { steps: 32 }); // prettier-ignore
+    });
+  }
+
+  /** The lamps' board and their sockets; the bulbs themselves are clear and drawn over the picture. */
+  function layLamps() {
+    const { r, at } = lampsOf(shape);
+    if (big) {
+      plate(oblong(6.1, 12.1, 10.1, 14.4, 0.15), -17, -16.7, of.wood, { bevel: 0.08 });
+    } else {
+      plate(oblong(-3.25, -1.42, -1.4, -0.96), 0.2, 0.98, of.wood, { bevel: 0.02 });
+      plate(oblong(-3.25, -1.42, -1.4, -0.58), 0.24, 0.56, of.wood, { bevel: 0.02 });
+    }
+    for (const [x, y, z] of at) {
+      const top = y - 1.35 * r,
+        china = top - 0.55 * r,
+        // Down to the step of the small one's stand; the big one's stick out of their board.
+        tall = big ? 0.3 : china - (y < -0.5 ? -0.96 : -0.58);
+      // A brass screw socket on a porcelain foot, as the bulbs of the time had.
+      within({ at: [x, top, z], x: [0, 1, 0], y: [1, 0, 0] }, () => {
+        turned([[-0.6 * r, 0], [-0.5 * r, 0.4 * r], [-0.42 * r, 0.5 * r], [-0.2 * r, 0.42 * r], [-0.12 * r, 0.5 * r], [0.05 * r, 0.48 * r], [0.05 * r, 0]], of.brass, { steps: 18 }); // prettier-ignore
+      });
+      within({ at: [x, china, z], x: [0, 1, 0], y: [1, 0, 0] }, () => {
+        turned(
+          [
+            [-tall, 0],
+            [-tall, 0.72 * r],
+            [0, 0.66 * r],
+            [0, 0],
+          ],
+          of.china,
+          { steps: 18 },
+        );
+      });
+      if (big) {
+        // Its arm out of the board.
+        pipe([[x, china - 0.15, -16.75], [x, china - 0.15, z]], 0.07, of.steel, 8); // prettier-ignore
+      }
+    }
+  }
 
   /** The big engine's column: it carries the cylinder over the crankcase, open in front, and the pushrods' guides. */
   function layColumn(neck: number) {
@@ -1165,7 +1251,8 @@ export function layPetrol(shape: EngineShape) {
   }
 }
 
-/** The flywheel on the crankshaft, the flat belt and the brake's pulley: what is laid anew as the flywheel is changed. */
+/** The flywheel on the crankshaft, the flat belt and the dynamo that it drives: what is laid anew as the flywheel is
+ * changed. */
 export function layDrive(shape: EngineShape, inertia: number) {
   const solids = createSolids(sawn),
     { plate, turned, within, pipe, nut } = solids,
@@ -1185,15 +1272,24 @@ export function layDrive(shape: EngineShape, inertia: number) {
   };
   within({ group: by.crank }, () => {
     const axle = big ? 0.3 : 0.14,
-      inner = 0.8 * radius;
+      inner = drive.inner * radius,
+      hub = (big ? 0.19 : 0.24) * radius;
     spun([0, 0, 0], [[back - 0.06, 0], [back - 0.06, axle], [big ? -1.3 : -0.7, axle], [big ? -1.3 : -0.7, 0]], of.steel, 28); // prettier-ignore
     plate(round(0, 0, radius, 96), back, front, of.iron, {
       holes: [round(0, 0, inner, 96)],
       bevel: 0.06 * wide,
     });
     spokes(inner, 0.2 * radius, 6, z - 0.22 * wide, z + 0.22 * wide, of.iron);
-    plate(round(0, 0, 0.24 * radius, 40), back, front + 0.02, of.iron, { bevel: 0.05 * wide });
+    plate(round(0, 0, hub, 40), back, front + 0.02, of.iron, { bevel: 0.08 * wide });
     nut([0, 0, front + 0.02], [0, 0, 1], axle * 0.8, of.steel);
+    if (big) {
+      // The rim's face, turned bright; the hub, split and drawn up on its shaft by two bolts, with its key.
+      plate(round(0, 0, 0.985 * radius, 96), front, front + 0.012, of.forged, { holes: [round(0, 0, 0.93 * radius, 96)] }); // prettier-ignore
+      for (const side of [-1, 1]) {
+        nut([0, side * 0.7 * hub, front + 0.02], [0, 0, 1], 0.09 * hub, of.steel);
+      }
+      plate(oblong(-0.07, 0.07, axle * 0.7, axle * 1.25), front, front + 0.06, of.steel);
+    }
     // A chalk mark, by which one sees it turn.
     plate(
       oblong(0.82 * radius, 0.98 * radius, -0.02 * radius, 0.02 * radius),
@@ -1221,44 +1317,86 @@ export function layDrive(shape: EngineShape, inertia: number) {
   within({ group: by.lace }, () => {
     plate(oblong(-2.5 * thick, 2.5 * thick, -0.6 * thick, 0.35 * thick), z - 0.4 * wide - 0.01, z + 0.4 * wide + 0.01, of.brass, { bevel: 0.2 * thick }); // prettier-ignore
   });
-  // ---- The brake: its pulley on a shaft, its house behind the belt, and an arm that holds it against the scale.
-  const size = pulley / 0.6,
-    floor = big ? -11 : -1.4,
-    house = back - 0.15;
-  within({ group: by.brake, at: [0, 0, 0] }, () => {
-    plate(round(0, 0, pulley, 64), z - 0.42 * wide, z + 0.42 * wide, of.iron, { holes: [round(0, 0, 0.82 * pulley, 48)], bevel: 0.03 * size }); // prettier-ignore
-    spokes(0.82 * pulley, 0.25 * pulley, 4, z - 0.15 * wide, z + 0.15 * wide, of.iron);
-    plate(round(0, 0, 0.26 * pulley, 28), z - 0.45 * wide, z + 0.45 * wide + 0.02, of.iron, {
-      bevel: 0.02 * size,
-    });
-    nut([0, 0, z + 0.45 * wide + 0.02], [0, 0, 1], 0.1 * size, of.steel);
-    spun([0, 0, 0], [[house - 0.2, 0], [house - 0.2, 0.11 * size], [z, 0.11 * size], [z, 0]], of.steel, 20); // prettier-ignore
-  });
-  within({ at: [x, y, house] }, () => {
-    plate(round(0, 0, 0.85 * size, 56), -0.9 * size, 0, of.bed, { bevel: 0.08 * size });
-    plate(round(0, 0, 0.6 * size, 48), -0.02, 0.05 * size, of.bed, { bevel: 0.02 * size });
-    for (let k = 0; k < 10; k++) {
-      nut(
-        [0.72 * size * cos((k * PI) / 5), 0.72 * size * sin((k * PI) / 5), 0],
-        [0, 0, 1],
-        0.05 * size,
-        of.steel,
-      );
-    }
-    const down = floor - y,
-      weigh = 1.75 * size;
-    plate([[0.6 * size, -0.12 * size], [weigh + 0.1 * size, -0.07 * size], [weigh + 0.1 * size, 0.07 * size], [0.6 * size, 0.12 * size]], -0.3 * size, -0.18 * size, of.bed, { bevel: 0.02 }); // prettier-ignore
-    pipe(
-      [
-        [weigh, 0, -0.24 * size],
-        [weigh, down, -0.24 * size],
-      ],
-      0.045 * size,
-      of.steel,
-    );
-    plate(oblong(weigh - 0.22 * size, weigh + 0.22 * size, down * 0.62, down * 0.62 + 0.5 * size, 0.05), -0.4 * size, -0.08 * size, of.bright, { bevel: 0.02 }); // prettier-ignore
-    // Its feet down to the bench, or to the floor on their concrete.
-    plate([[-0.7 * size, down], [-0.3 * size, -0.5 * size], [0.3 * size, -0.5 * size], [0.7 * size, down]], -0.75 * size, -0.25 * size, big ? of.concrete : of.bed, { bevel: 0.05 }); // prettier-ignore
-  });
+  layDynamo();
   return solids.done();
+
+  /** A belt-driven dynamo of about 1910, its pulley in front: the commutator with its brushes shows through the pulley's
+   * spokes, behind it the yoke with four field coils, on top the terminals from which a cable runs to the lamps. */
+  function layDynamo() {
+    const size = pulley / 0.6,
+      floor = big ? -11 : -1.4,
+      house = back - 0.15,
+      /** Its own measure: the yoke is 0.95 of this across the middle, as far as it clears what it stands on. */
+      r = Math.min(size, (y - floor - (big ? 0.6 : 0.05)) / 0.95);
+    within({ group: by.dynamo, at: [0, 0, 0] }, () => {
+      plate(round(0, 0, pulley, 64), z - 0.42 * wide, z + 0.42 * wide, of.iron, { holes: [round(0, 0, 0.82 * pulley, 48)], bevel: 0.03 * size }); // prettier-ignore
+      spokes(0.82 * pulley, 0.25 * pulley, 4, z - 0.15 * wide, z + 0.15 * wide, of.iron);
+      plate(round(0, 0, 0.24 * pulley, 28), z - 0.45 * wide, z + 0.45 * wide + 0.02, of.iron, {
+        bevel: 0.02 * size,
+      });
+      nut([0, 0, z + 0.45 * wide + 0.02], [0, 0, 1], 0.1 * size, of.steel);
+      spun([0, 0, 0], [[house - 1.7 * r, 0], [house - 1.7 * r, 0.11 * size], [z, 0.11 * size], [z, 0]], of.steel, 20); // prettier-ignore
+      // The commutator: copper bars with mica between them.
+      const bars = house - 0.14 * r;
+      plate(round(0, 0, 0.36 * r, 48), house - 0.42 * r, bars, of.copper, { bevel: 0.015 * r });
+      for (let k = 0; k < 20; k++) {
+        const a = (PI * k) / 10;
+        plate(band([[0.16 * r * cos(a), 0.16 * r * sin(a)], [0.355 * r * cos(a), 0.355 * r * sin(a)]], 0.022 * r), bars, bars + 0.006, of.rubber); // prettier-ignore
+      }
+      // The armature in its slots.
+      plate(toothed(0.5 * r, 0.07 * r, 18), house - 1.4 * r, house - 0.55 * r, of.forged);
+    });
+    within({ at: [x, y, house] }, () => {
+      // The yoke, open in front, with its pole shoes and field coils.
+      plate(round(0, 0, 0.95 * r, 72), -1.45 * r, -0.5 * r, of.bed, { holes: [round(0, 0, 0.76 * r, 72)], bevel: 0.06 * r }); // prettier-ignore
+      plate(round(0, 0, 0.78 * r, 56), -1.62 * r, -1.45 * r, of.bed, { bevel: 0.04 * r });
+      for (let k = 0; k < 4; k++) {
+        const a = PI / 4 + (PI / 2) * k;
+        within({ at: [0, 0, 0], x: [cos(a), sin(a), 0], y: [-sin(a), cos(a), 0] }, () => {
+          plate(oblong(0.54 * r, 0.6 * r, -0.24 * r, 0.24 * r, 0.02 * r), -1.35 * r, -0.55 * r, of.iron);
+          plate(oblong(0.6 * r, 0.77 * r, -0.19 * r, 0.19 * r, 0.05 * r), -1.35 * r, -0.52 * r, of.copper, { bevel: 0.04 * r }); // prettier-ignore
+          for (let turn = 0; turn < 3; turn++) {
+            const at = (0.63 + 0.045 * turn) * r;
+            plate(oblong(at, at + 0.012 * r, -0.19 * r, 0.19 * r), -0.53 * r, -0.515 * r, of.rubber);
+          }
+        });
+      }
+      // The front bearing on three arms.
+      for (const a of [-PI / 2, PI / 6, (5 * PI) / 6]) {
+        plate(band([[0.1 * r * cos(a), 0.1 * r * sin(a)], [0.86 * r * cos(a), 0.86 * r * sin(a)]], 0.14 * r), -0.04 * r, 0.04 * r, of.bed, { bevel: 0.03 * r }); // prettier-ignore
+      }
+      plate(round(0, 0, 0.17 * r, 28), -0.08 * r, 0.1 * r, of.bed, { bevel: 0.04 * r });
+      // The brushes in their holders, with their leads.
+      for (const a of [0.2 * PI, 0.8 * PI]) {
+        within({ at: [0, 0, 0], x: [cos(a), sin(a), 0], y: [-sin(a), cos(a), 0] }, () => {
+          plate(oblong(0.36 * r, 0.44 * r, -0.05 * r, 0.05 * r), -0.34 * r, -0.2 * r, of.rubber);
+          plate(oblong(0.42 * r, 0.62 * r, -0.08 * r, 0.08 * r, 0.02 * r), -0.38 * r, -0.16 * r, of.brass, { bevel: 0.015 * r }); // prettier-ignore
+        });
+        pipe([[0.55 * r * cos(a), 0.55 * r * sin(a), -0.16 * r], [0.3 * r * Math.sign(cos(a)), 0.98 * r, -0.5 * r], [0.2 * r * Math.sign(cos(a)), 1.2 * r, -0.85 * r]], 0.028 * r, of.rubber, 8); // prettier-ignore
+      }
+      // The terminal board on top.
+      plate(oblong(-0.34 * r, 0.34 * r, 0.9 * r, 1.14 * r, 0.04 * r), -1.15 * r, -0.62 * r, of.wood, { bevel: 0.03 * r }); // prettier-ignore
+      for (const side of [-1, 1]) {
+        nut([side * 0.2 * r, 1.14 * r, -0.85 * r], [0, 1, 0], 0.07 * r, of.brass);
+      }
+      // Feet on two slide rails, by which the belt is drawn tight; the big one's on a block of concrete.
+      const down = floor - y,
+        rails = down + (big ? 0.6 : 0.04);
+      plate([[-0.85 * r, rails], [-0.45 * r, -0.66 * r], [0.45 * r, -0.66 * r], [0.85 * r, rails]], -1.4 * r, -0.5 * r, of.bed, { bevel: 0.05 * r }); // prettier-ignore
+      plate(oblong(-1.3 * r, 1.3 * r, rails - 0.06 * r, rails + 0.06 * r), -1.2 * r, -0.7 * r, of.steel);
+      if (big) {
+        plate(oblong(-1.25 * r, 1.25 * r, down, rails - 0.06 * r, 0.05), -1.7 * r, -0.2 * r, of.concrete, { bevel: 0.08 }); // prettier-ignore
+      }
+    });
+    // The cable to the lamps' board, over the bench's front for the big one, along the bench behind the small one.
+    const from: Place = [x, y + 1.14 * r, house - 0.85 * r];
+    pipe(
+      big
+        ? [from, [x + 0.3, -3.4, -6], [11.9, -0.6, -10], [11.9, 5, -16.6], [11.6, 10.2, -16.6]]
+        : [from, [x - 0.5, -0.2, -2.2], [x - 1.2, -1.36, -2.7], [-3.3, -1.36, -2.7], [-3.35, -1.36, 0.3], [-3.2, -1.2, 0.4]], // prettier-ignore
+      big ? 0.09 : 0.03,
+      of.rubber,
+      10,
+    );
+  }
 }

@@ -45,7 +45,7 @@ function held(speed: number, throttle: number, pump = true) {
   };
 }
 
-/** The bench's engine with a carburettor, its brake let off. */
+/** The bench's engine with a carburettor, its generator switched off. */
 function bench(carburettor: Partial<CarburettorSettings> = {}) {
   let settings: PetrolSettings = {
     ...petrolSettings,

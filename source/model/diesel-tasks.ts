@@ -75,10 +75,10 @@ export function createDieselTask(task: number): BenchTask {
   /** What keeps a cycle from counting. */
   function lacks({ rpm, power, soot: smoke, settings }: BenchCycle) {
     if (task === 2 && (!settings.hold || Math.abs(rpm - torque.speed) > 60)) {
-      return `Let the brake hold ${torque.speed} rpm.`;
+      return `Let the generator hold ${torque.speed} rpm.`;
     }
     if (task === 3 && !settings.hold) {
-      return 'Let the brake hold a speed of your choice.';
+      return 'Let the generator hold a speed of your choice.';
     }
     if (task === 3 && !settings.diesel!.startOwn) {
       return 'Take the injection start into your own hand.';

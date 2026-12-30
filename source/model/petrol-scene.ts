@@ -15,7 +15,7 @@ export const petrolSceneCatalogue = [
     name: 'Combustion engine',
     group: 'Machines',
     description:
-      'A four-stroke single-cylinder engine on a test bench, petrol or diesel, computed cycle by cycle: flame or fuel spray, knocking or smoke, crank, flywheel and brake. It runs at true speed for sound and readings; the picture is slowed like under a stroboscope.',
+      'A four-stroke single-cylinder engine on a test bench, petrol or diesel, computed cycle by cycle: flame or fuel spray, knocking or smoke, crank, flywheel and a dynamo on a row of lamps. It runs at true speed for sound and readings; the picture is slowed like under a stroboscope.',
     tryThis:
       'Start, open the throttle, turn compression up and octane down, then set the ignition too early and listen.',
   },
@@ -119,7 +119,7 @@ export function engineChosen(
     flywheel: flywheel[diesel ? 'diesel' : 'petrol'],
     speed: diesel && name === 'small' ? 2000 : speeds.full,
     fuel: dose.starting,
-    // A carburettor has no idle control: the brake is let off, so that the screw can hold the idle.
+    // A carburettor has no idle control: the generator is switched off, so that the screw can hold the idle.
     load: feed === 'carburettor' ? 0 : load,
     ...(name !== machineOf(now) && rest),
   };

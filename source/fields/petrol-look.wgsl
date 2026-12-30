@@ -20,6 +20,8 @@ struct Engine {
   done: f32, soot: f32, glow: f32, fuel: f32,
   // A carburettor's: dm of petrol in its bowl, 1 while its main and its idle jet flow, 0 to 1 how wet the pipe's wall is.
   level: f32, mains: f32, idles: f32, wet: f32,
+  // What each of the generator's lamps glows with: its filament's warmth by its rating.
+  lamps: array<vec4f, 3>,
 }
 struct Placed { at: vec2f, x: vec2f }
 @group(0) @binding(0) var<uniform> engine: Engine;
@@ -88,6 +90,26 @@ fn flamelight(q: vec3f, n: vec3f) -> vec3f {
   let inside_ = step(abs(q.x), HALF + 0.006) * step(q.y, top + 0.02) * step(engine.crown - 0.02, q.y) * smoothstep(-0.004, -0.03, q.z);
   let off = max(abs(q.x) - HALF, max(engine.crown - q.y, q.y - top));
   return light * engine.burning * mix(0.010 * smoothstep(0.34, 0.0, off), 0.014, inside_);
+}
+/** A filament's colour and light: from a dull red to the yellow white of its rating, its light rising far faster than its
+ * power (about as the voltage to the 3.5, which is the power to the 1.75). */
+fn filament(k: u32) -> vec3f {
+  return lamp_color(k) * pow(max(engine.lamps[k / 4u][k % 4u], 0.0), 1.75);
+}
+fn lamp_color(k: u32) -> vec3f {
+  return mix(vec3f(1.0, 0.20, 0.015), vec3f(1.0, 0.62, 0.30), smoothstep(0.1, 1.0, engine.lamps[k / 4u][k % 4u]));
+}
+/** What the lamps throw on what is near them, in the world's decimetres. */
+fn lamplight(q: vec3f, n: vec3f) -> vec3f {
+  let far = 9.0 * LAMP_R;
+  if (any(q < LAMP_AT[5] - far) || any(q > LAMP_AT[4] + far)) { return vec3f(0.0); }
+  var light = vec3f(0.0);
+  for (var k = 0u; k < 10u; k++) {
+    let to = LAMP_AT[k] - q;
+    let d2 = dot(to, to);
+    light += filament(k) * (0.25 + 0.75 * max(0.0, dot(n, to) / sqrt(d2))) * LAMP_R * LAMP_R / (d2 + LAMP_R * LAMP_R);
+  }
+  return light * 0.8;
 }
 /** What a part is made of. */
 fn look_of(word: u32, own: vec3f, q: vec3f, n: vec3f) -> Look {
@@ -231,5 +253,5 @@ fn in_seat(own: vec3f, way: vec2f, wide: f32) -> bool {
   let housed = step(abs(h.x), 0.86) * step(h.y, engine.rim + 1.5) * step(-0.8, h.y);
   let chamber = step(abs(h.x), HALF + 0.004) * step(engine.crown - 0.01, h.y) * step(h.y, engine.rim + ROOF) * step(h.z, -0.01);
   let open = mix(1.0, 0.60 + 0.40 * smoothstep(-0.55, 0.0, h.z), housed) * (1.0 - 0.6 * chamber);
-  return vec4f(exposed(lit(look, q, way, flamelight(h, n), open)), 1.0);
+  return vec4f(exposed(lit(look, q, way, flamelight(h, n) + lamplight(q, n), open)), 1.0);
 }

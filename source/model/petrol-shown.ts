@@ -15,6 +15,8 @@ export type PetrolShown = Readonly<{
   angle: number;
   /** Radians that the shown crank has turned in all: it never wraps, for what is geared to it by a belt. */
   turned: number;
+  /** What each of the generator's lamps glows with, by its rating: its filament's warmth, which lags its power. */
+  lamps: readonly number[];
   /** m between the piston's crown at its top and the head's rim. It follows the desk's compression at once, so that one
    * sees the head move. */
   gap: number;

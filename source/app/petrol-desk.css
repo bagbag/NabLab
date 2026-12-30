@@ -380,3 +380,10 @@
     display: none;
   }
 }
+
+/* Under the generator's lever: how many lamps it has switched on. */
+.main-explorer .petrol-levers .petrol-lit {
+  font-size: 0.72em;
+  opacity: 0.6;
+  white-space: nowrap;
+}

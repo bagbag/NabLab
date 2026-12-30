@@ -125,6 +125,8 @@ test('its picture carries the spray of the shown cycle, over stand-ins for the p
     const shown = playback.shown(run.moment, petrolHandsOf(params), 'engine', undefined, {
       machine: 'small',
       flywheel: 0.2,
+      hold: false,
+      load: 25,
     });
     spraying += +shown.diesel!.injecting;
     injected = Math.max(injected, shown.diesel!.injected);
@@ -139,8 +141,12 @@ test('its picture carries the spray of the shown cycle, over stand-ins for the p
   kept.advance(0, run.moment.rpm, 100);
   for (let k = 0; k < 2800; k++) {
     sprayed.push(
-      kept.shown(run.moment, petrolHandsOf(params), 'engine', undefined, { machine: 'small', flywheel: 0.2 })
-        .diesel!.injected,
+      kept.shown(run.moment, petrolHandsOf(params), 'engine', undefined, {
+        machine: 'small',
+        flywheel: 0.2,
+        hold: false,
+        load: 25,
+      }).diesel!.injected,
     );
     kept.advance((100 * 120) / kept.cycle!.hands.speed / 2880, kept.cycle!.hands.speed, 100);
   }

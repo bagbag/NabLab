@@ -2321,9 +2321,10 @@ value. There is no registry, plugin or general framework.
   together freely; changing either starts over with a stopped engine. The small engine has 0.5 l and runs to
   6500 rpm. The big one has 9.1 l and runs at 370 rpm, with bore, stroke, speed and power as of a Ruston CR;
   its other sizes are set. At full throttle it gives half as much again as the 12.7 kW it was rated for. Its
-  brake runs free or holds the speed, and its flywheel can be 0.05 to 300 kg m². The starter turns on as long
-  as it still gets faster, with the throttle a little open. What follows is the petrol engine unless it says
-  diesel; valves, nozzle flow and Woschni's wall heat are shared (`model/engine-gas.ts`).
+  shaft drives a dynamo on a row of lamps, which runs free or holds the speed; the small engine's flywheel can
+  be 0.05 to 5 kg m², the big one's 10 to 600. The starter turns on as long as it still gets faster, with the
+  throttle a little open. What follows is the petrol engine unless it says diesel; valves, nozzle flow and
+  Woschni's wall heat are shared (`model/engine-gas.ts`).
   - Diesel gas (`model/diesel-engine.ts`): no throttle; fuel leaves the nozzle in parcels that fly, take in
     air, evaporate and burn what has found air, after Hiroyasu, Kadota and Arai; soot forms and burns away.
     Checked in `source/test/diesel-engine.test.ts`: the ideal cycle, the energy balance, the ignition delay, a
@@ -2343,14 +2344,15 @@ value. There is no registry, plugin or general framework.
     the pitch of the ringing. The flame goes out where the eddies stretch it too hard for how fast it burns (a
     Karlovitz number over 1.5; the formula is from memory and was not looked up). At 2000 rpm that puts the
     lean limit at 24 kg of gas a kg of fuel; measured are 24 to 26 (SAE 2000-01-1208).
-  - Run (`model/petrol-run.ts`, for both engines): 0.5° steps in true time. A free brake takes a torque that
-    grows with the speed, and that, the gas, friction and the flywheel (0.2 kg m² to begin with) decide the
-    speed; a holding brake takes what it must so that the engine turns no faster than set, and never drives
-    it. Starter, stalling, rev limiter at 6500 rpm; the diesels and the big engine have a governor that takes
-    fuel or throttle back before their limit. Where one leaves them to it, a controller lets half of the
-    mixture burn a little after the top, lights later at once as a throttle that opens fills the cylinder
-    (set), takes the spark back when it knocks, runs rich at full throttle and holds an idle of 900 rpm. By
-    hand the ignition goes from 50° before to 30° after the top.
+  - Run (`model/petrol-run.ts`, for both engines): 0.5° steps in true time. A free generator takes a torque
+    that grows with the speed, as a dynamo on lamps does, and that, the gas, friction and the flywheel (0.2 kg
+    m² in the small engine, 250 in the big one to begin with) decide the speed; a holding generator takes what
+    it must so that the engine turns no faster than set, and never drives it. Starter, stalling, rev limiter
+    at 6500 rpm; the diesels and the big engine have a governor that takes fuel or throttle back before their
+    limit. Where one leaves them to it, a controller lets half of the mixture burn a little after the top,
+    lights later at once as a throttle that opens fills the cylinder (set), takes the spark back when it
+    knocks, runs rich at full throttle and holds an idle of 900 rpm. By hand the ignition goes from 50° before
+    to 30° after the top.
   - Gas line (`model/gas-line.ts`, `model/gas-pipe.ts`): the gas from the air through intake, valves and
     exhaust back to the air is one calculation: three pipes in slices of 2 and 3 cm (Euler's equations, second
     order, HLL), with throttle and valves solved together with the waves that their own flow sends into the
@@ -2433,11 +2435,24 @@ value. There is no registry, plugin or general framework.
     camshafts, pushrods and rockers, a cast column on a concrete plinth and a 2 m door beside it. It stands
     upright, so that the cut cylinder stays in the free middle of the screen. Set or only drawn: the valve
     gear's sizes, the column, the plinth and the room.
-  - Flywheel, belt and brake (`driveOf`, `layDrive`): the wheel on the crankshaft is an iron rim of the chosen
-    inertia (7200 kg/m³, 0.8 to 1 of its radius, 0.2 of it wide; spokes and hub not counted), laid anew when
-    the slider moves, with a chalk mark. A leather belt drives the brake's pulley at the speed of the two
-    radii. Set: the rim's proportions and the pulley. Drawn only: the belt (no slip), the brake and its arm
-    and weight, and the small engine's starter and ring gear; the big engine shows no starter.
+  - Flywheel, belt and dynamo (`driveOf`, `layDrive`): the wheel on the crankshaft is an iron rim (7200 kg/m³)
+    whose moment of inertia is the chosen one (spokes and hub not counted), laid anew when the slider moves,
+    with a chalk mark. It is 0.8 to 1 of its radius and 0.2 of it wide in the small engine, 0.85 to 1 and 0.14
+    wide in the big one, about 1.6 m across to begin with. A leather belt drives the dynamo's pulley at the
+    speed of the two radii. Set: the rim's proportions and the pulley. Drawn only: the belt (no slip), the
+    dynamo's parts, and the small engine's starter and ring gear; the big engine shows no starter. The big
+    engine's injector lines end in a drawn tank on a post.
+  - Lamps (`model/engine-lamps.ts`, `lampsOf`): ten of them, each taking a tenth of the desk's largest load at
+    the engine's full speed. The load switches them on one after another, the last one in part. A free
+    generator's voltage goes with the speed, so a lamp's power goes as the speed squared, taken from the
+    crank's speed at the shown moment of the turn (the run keeps it with the cycle). A holding one is taken to
+    be regulated: as many lamps are on as take the power it takes off the shaft. Each filament follows its
+    power with a lag of 0.15 s of the picture's time, and its light rises as the power to the 1.75, so at a
+    slow idle with a light wheel the lamps flicker with each stroke. Set: the lag (from memory, not looked
+    up), the regulation, and that the dynamo loses nothing. Left out: a lamp burning through (its power is
+    held at 1.6 times its rating). Drawn: bulbs, board, cable and the light they throw, which is set. The
+    bulbs' exposure is set too: a faint filament is lifted and a full one held back, so that the flicker shows
+    and a full lamp does not outshine the fire.
   - The waves of a knock are worked out from the same cycle once more, in a worker of their own
     (`model/petrol-waves.ts`, `model/petrol-knock.ts`): some seconds, so they show a little after the knocking
     begins. Below 800 times slower the ringing would flicker, and the picture gets how strongly it rings; for
@@ -2481,16 +2496,16 @@ value. There is no registry, plugin or general framework.
     to stand. Where strokes only flash by, the fire glows less and the pipes show the mean of what goes
     through them.
   - Desk (`app/petrol-desk.tsx`; levers and gauges shared with the locomotive in `app/desk-parts.tsx`): this
-    scene has no card. Controls stand left of the picture (engine, fuel system, levers, brake, flywheel and
-    the rest), instruments right of it (gauges, readings, pressure curves, tasks). Where gauges, levers and
-    sliders end is the engine's data (`desk` in `model/engine-machine.ts`). "Keep as before" keeps a settled
-    run (speed and torque the same over the two halves of 4 s; each reading its mean over them): its readings
-    and its pressure curve then stand beside what runs now, through another engine or fuel system, with the
-    difference once that has settled too. Changing the fuel system keeps a held speed. Direct injection has
-    two sliders of its own, injection start and rail pressure. A control that does nothing now says so (the
-    idle screw with the throttle past it), and titles say what idle screw, pump, choke, octane, silencer,
-    flywheel and glow plug do. "Slowed" stays as set, also through another engine; "real" and the engine's
-    usual factor are one press away.
+    scene has no card. Controls stand left of the picture (engine, fuel system, levers, generator, flywheel
+    and the rest), instruments right of it (gauges, readings, pressure curves, tasks). Where gauges, levers
+    and sliders end is the engine's data (`desk` in `model/engine-machine.ts`). "Keep as before" keeps a
+    settled run (speed and torque the same over the two halves of 4 s; each reading its mean over them): its
+    readings and its pressure curve then stand beside what runs now, through another engine or fuel system,
+    with the difference once that has settled too. Changing the fuel system keeps a held speed. Direct
+    injection has two sliders of its own, injection start and rail pressure. A control that does nothing now
+    says so (the idle screw with the throttle past it), and titles say what idle screw, pump, choke, octane,
+    silencer, flywheel and glow plug do. "Slowed" stays as set, also through another engine; "real" and the
+    engine's usual factor are one press away.
   - Tasks (`model/petrol-tasks.ts`), offered for the engine whose numbers they are set for. Small: most power
     without knocking and least fuel for 5 kW, both at 3000 rpm and measured over 5 s with ignition and mixture
     by hand; and an idle set by hand, as low as still carries 9 N m that switch on for 8 s. Big, with petrol:
