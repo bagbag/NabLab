@@ -128,7 +128,6 @@ import type { SolarWindReading } from '../model/solar-wind-scene';
 import type { SpatialObjectBase } from '../model/spatial-document';
 import { sandSounds, surfSounds } from '../model/steady-sound';
 import type { SteamState } from '../model/steam-scene';
-import { steamTells } from '../model/steam-view';
 import { mirrorImages, mirrorPoint } from '../model/symmetry';
 import type { TokamakMoment } from '../model/tokamak-run';
 import { pitches, tone } from '../model/tone-sound';
@@ -2996,11 +2995,6 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         ...block.steam,
         ...blockAxes!,
         heat: view.look.frame?.skinView === 'heat',
-        // The board with all controls stands where it would.
-        enlarged:
-          !!(gridObject as GridFieldObject).grid.params.diagram &&
-          !(gridObject as GridFieldObject).grid.params.board &&
-          steamTells(block.steamLook!, view.look.frame?.skinView === 'heat'),
         wagons: (gridObject as GridFieldObject).grid.params.wagons,
       },
       plastic = block?.plastic && {

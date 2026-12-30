@@ -7,15 +7,8 @@ import { mallet, malletMarks, malletSlope } from './mallet';
 import { malletBoiler } from './mallet-boiler';
 import { gripAt } from './rail-grip';
 import { solidEye, solidMeets, solidShown, type SolidEye, type SolidStand } from './solid-camera';
-import type { SteamReading, SteamState } from './steam-scene';
-import {
-  clearEdges,
-  createViewTransform,
-  viewWorldToCss,
-  type ViewPoint,
-  type ViewRaster,
-  type ViewTransform,
-} from './view-transform';
+import type { SteamReading } from './steam-scene';
+import { viewWorldToCss, type ViewPoint, type ViewTransform } from './view-transform';
 
 /** The grid's nodes, one for each cell of the near cylinder. In the picture its frame spans the whole engine, from the rail up. */
 export const steamFrame = { wide: 90, high: 25 } as const;
@@ -28,8 +21,8 @@ const { left, wide } = steamStage,
   { pivot, rear, axis } = locoSizes,
   /** World units a metre while the frame is one unit wide. */
   unit = 1 / wide,
-  /** m that the rail lies under the middle of the window: the steam has the sky above, the instruments the ground below. */
-  railUnder = 2.32;
+  /** m that the rail lies under the middle of the window: the steam has the sky above, the desk the ground below. */
+  railUnder = 1.58;
 export const steamCamera = {
   x: 0.5,
   y: 0.5 + steamFrame.high / steamFrame.wide / 2 - railUnder * unit,
@@ -61,24 +54,9 @@ export const steamStand: SolidStand = {
   turns: 0.65,
   sun: { way: [0.8, 0.22, 0.56], middle: [5, 1.8, -4], across: 14.5, up: 5.4 },
 };
-/** The near high pressure cylinder once more, enlarged: its middle, metres across, and an eye of its own close by. */
-export const steamClose = { x: rear.cylinder, y: 0.95, wide: 1.95 } as const;
-export const steamCloseStand: SolidStand = {
-  ...steamStand,
-  middle: [steamClose.x, steamClose.y, rear.z],
-  away: 9,
-  high: 1.5,
-  lift: 1.5,
-};
 /** The slope under the engine, a height for a length. */
 export const steamSlope = ({ place }: Readonly<{ place: number }>) =>
   malletSlope(place - (locoSizes.long - pivot));
-/** `wide` and `high`: the size of its picture in CSS pixels. The cylinder stays in its middle as the engine tilts. */
-export function steamCloseEye(view: ViewTransform, slope: number, wide: number, high: number) {
-  const scale = wide / steamClose.wide,
-    up = slope * (steamClose.x - pivot);
-  return solidEye(view, { x: wide / 2, y: high / 2 + up * scale, scale }, steamCloseStand);
-}
 export function steamEye(axes: SteamAxes, view: ViewTransform) {
   const { scale, rail } = steamStands(axes, view);
   return solidEye(view, { x: rail.x, y: rail.y - steamStand.middle[1] * scale, scale }, steamStand);
@@ -136,117 +114,6 @@ export function steamProbeView(view: ViewTransform, axes: SteamAxes, slope: numb
 }
 
 export type SteamRect = Readonly<{ left: number; top: number; right: number; bottom: number }>;
-/**
- * Where the instruments stand, in CSS pixels: under the track as the scene opens, clear of the panels. They stay there
- * while the picture is moved. Only a large window has room for the near cylinder once more, enlarged.
- */
-export function steamLayout(raster: ViewRaster, node: SteamAxes, heat: boolean) {
-  const clear = clearEdges(raster),
-    { scale, rail } = steamStands(node, createViewTransform(steamCamera, raster)),
-    room = {
-      left: clear.left + 12,
-      right: clear.right,
-      top: rail.y + 0.35 * scale + 8,
-      bottom: clear.bottom - 8,
-    },
-    big = room.right - room.left > 1500 && room.bottom - room.top > 280,
-    dials = big ? 520 : Math.min(300, (room.right - room.left) * 0.45),
-    legend = big ? 170 : 104,
-    /** A small window has the diagrams over the sleepers, when they are asked for. */
-    top = big
-      ? Math.max(room.top, room.bottom - 390)
-      : Math.min(room.top, Math.max(rail.y + 0.35 * scale, room.bottom - 210)),
-    bottom = Math.min(room.bottom, top + (big ? 380 : 236)),
-    /** In the temperature view it ends before the firebox's curve begins. */
-    closeWide = Math.min(
-      1.4 * (bottom - top - 30),
-      heat ? rail.x - (pivot - locoSizes.firebox.back) * scale - 90 - room.left : Infinity,
-    ),
-    /** Narrower than this it would show no more than the engine itself. */
-    close: SteamRect | undefined =
-      big && closeWide > 240
-        ? {
-            // In the temperature view the curve stands under the boiler, so the cylinder goes to its left.
-            left: heat ? room.left : room.right - legend - 34 - closeWide,
-            right: heat ? room.left + closeWide : room.right - legend - 34,
-            top: top - 10,
-            bottom: top - 10 + closeWide / 1.4,
-          }
-        : undefined,
-    chart: SteamRect = {
-      left: room.left + dials + (big ? 90 : 58),
-      right: (close?.left ?? room.right - legend) - (big ? 50 : 26),
-      top: top + (big ? 40 : 34),
-      bottom: bottom - (big ? 62 : 42),
-    },
-    // Two diagrams with the receiver's gauge between them, which has the names of the second one's scale beside it.
-    gap = big ? 150 : 118,
-    each = (chart.right - chart.left - gap) / 2;
-  return {
-    big,
-    room: { ...room, top, bottom },
-    /** Where the panels begin: with the diagrams, or with speed and pull alone. */
-    panel: (open: boolean) => (open ? top : bottom - (2.5 * dials) / (big ? 7 : 7.2)),
-    dials,
-    close,
-    chart,
-    rear: { ...chart, right: chart.left + each },
-    receiver: chart.left + each + (big ? 52 : 40),
-    front: { ...chart, left: chart.right - each },
-    legend: room.right - legend,
-  };
-}
-/** Ways a name may go from its handle, as parts of the one it has with room all round: across, then up. */
-const nameWays = [
-  [1, 1],
-  [-1, 1],
-  [1, 1.8],
-  [-1, 1.8],
-  [1, -1],
-  [-1, -1],
-  [0.5, 2.4],
-  [-0.5, 2.4],
-] as const;
-/**
- * CSS pixels from each handle to where its name stands, clear of `taken`, of `left` and `right`, of all handles and of the
- * names before it; none for a name that finds no free place.
- */
-export function placeNames(
-  names: readonly Readonly<{ at: ViewPoint; aside: number; up: number; wide: number }>[],
-  taken: readonly SteamRect[],
-  { left, right }: Readonly<{ left: number; right: number }>,
-) {
-  const box = ({ x, y }: ViewPoint, from: number, to: number): SteamRect => ({
-      left: x + from,
-      right: x + to,
-      top: y - 11,
-      bottom: y + 11,
-    }),
-    full = [...taken, ...names.map(({ at }) => box(at, -11, 11))];
-  return names.map(({ at, aside, up, wide }) => {
-    for (const [across, high] of nameWays) {
-      const x = across * aside,
-        y = -high * up,
-        own = box({ x: at.x + x, y: at.y + y }, x < 0 ? -wide : 0, x < 0 ? 0 : wide);
-      if (
-        own.left >= left &&
-        own.right <= right &&
-        full.every(
-          (one) =>
-            one.right <= own.left || one.left >= own.right || one.bottom <= own.top || one.top >= own.bottom,
-        )
-      ) {
-        full.push(own);
-        return { x, y };
-      }
-    }
-    return undefined;
-  });
-}
-/** Whether there is something to tell beside the gauges: in Pressure once the wheels have turned a little. */
-export const steamTells = ({ reading, indicators }: SteamState, heat: boolean) =>
-  heat ? reading.time > 0 : indicators[0].some((bar) => bar > 0);
-
 // ---- Colours ----
 type Rgb = readonly [number, number, number];
 type Colours = Readonly<{ first: Rgb; steps: readonly (readonly [from: number, to: number, colour: Rgb])[] }>;

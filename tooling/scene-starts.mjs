@@ -6,7 +6,7 @@ const press =
   async (page) => {
     for (const name of names) {
       await page
-        .locator('.explorer-card :is(button, input):enabled')
+        .locator(':is(.explorer-card, .steam-train) :is(button, input):enabled')
         .and(page.locator(`[aria-label="${name}"], :text-is("${name}")`))
         .dispatchEvent('click');
     }

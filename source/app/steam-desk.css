@@ -1,0 +1,894 @@
+/* A scene with a desk: the desk along the bottom, all else in the corners over the picture. */
+@media (min-width: 901px) {
+  .main-explorer[data-desk] {
+    /* Everything on the desk grows with the window, as one drawing. */
+    --desk-text: calc(100vw / 160);
+    --desk-high: calc(19.2 * var(--desk-text));
+    --lever: 9.4em;
+    --column: 27rem;
+    --row: 3rem;
+  }
+
+  .main-explorer[data-desk] .explorer-left {
+    bottom: auto;
+    width: max-content;
+  }
+
+  .main-explorer[data-desk] .explorer-transport-slot {
+    top: calc(var(--edge) + 7.6rem);
+    bottom: auto;
+  }
+
+  .main-explorer[data-desk] .explorer-transport {
+    padding: 0.25rem;
+  }
+
+  .main-explorer[data-desk] .explorer-transport button {
+    min-width: 0;
+    padding: 0;
+  }
+
+  .main-explorer[data-desk] .explorer-transport button > span {
+    display: none;
+  }
+
+  .main-explorer[data-desk] .explorer-transport .explorer-icon {
+    width: 2.3rem;
+    height: 2.3rem;
+    padding: 0.6rem;
+  }
+
+  .main-explorer[data-desk] .explorer-bottom {
+    top: calc(var(--edge) + 7.6rem);
+    right: auto;
+    bottom: auto;
+    left: calc(var(--edge) + 12.9rem);
+    align-items: flex-start;
+    width: max-content;
+    max-width: none;
+    transform: none;
+  }
+
+  .main-explorer[data-desk] .explorer-full-view {
+    order: 1;
+  }
+
+  .main-explorer[data-desk] .explorer-playback {
+    flex-wrap: nowrap;
+    padding: 0.25rem 0.25rem 0.25rem 0.9rem;
+  }
+
+  .main-explorer[data-desk] .explorer-playback select {
+    height: 2.3rem;
+  }
+
+  .main-explorer[data-desk] .explorer-slow-motion {
+    top: calc(100% + 4.2rem);
+    bottom: auto;
+  }
+
+  .main-explorer .steam-train {
+    position: absolute;
+    z-index: 2;
+    top: calc(var(--edge) + 11rem);
+    left: var(--edge);
+  }
+
+  .main-explorer .steam-line {
+    position: absolute;
+    z-index: 2;
+    top: var(--edge);
+    left: calc(50% + 1.5rem);
+    width: min(44vw, 75rem);
+    transform: translateX(-50%);
+  }
+
+  /* Tools and panels stand at the right, one under the other. */
+  .main-explorer[data-desk] .explorer-top {
+    display: contents;
+  }
+
+  .main-explorer[data-desk] .explorer-side {
+    bottom: calc(var(--desk-high) + 0.75rem);
+  }
+
+  .main-explorer[data-desk] .explorer-rail :is([role='tab'], .explorer-find > button) {
+    min-height: 2.3rem;
+    padding: 0;
+  }
+
+  .main-explorer[data-desk] .explorer-rail .explorer-icon {
+    display: none;
+  }
+
+  .main-explorer[data-desk] .explorer-toolbar {
+    position: absolute;
+    z-index: 2;
+    top: calc(var(--edge) + 20rem);
+    right: var(--edge);
+    width: var(--rail);
+  }
+
+  .main-explorer[data-desk] .explorer-toolbar :is(.mc-strip, .mc-buttons, .explorer-layer-chips) {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+  }
+
+  .main-explorer[data-desk] .explorer-toolbar .mc-strip :is(button, summary):not([popover] *) {
+    min-height: 2.1rem;
+    padding: 0;
+    font-size: 0.8rem;
+    text-align: center;
+  }
+
+  .main-explorer[data-desk] .explorer-toolbar .explorer-layer-chips {
+    padding: 0.3rem 0 0;
+    border-top: 1px solid var(--line);
+    border-left: 0;
+  }
+
+  .main-explorer[data-desk] .explorer-toolbar .explorer-layer-chips > .explorer-strip-title {
+    text-align: center;
+  }
+
+  .main-explorer[data-desk] .explorer-toolbar .explorer-layer-chip > .explorer-layer-switch {
+    flex: 1;
+  }
+
+  .main-explorer[data-desk] .explorer-toolbar .explorer-layer-chip small {
+    display: none;
+  }
+
+  .main-explorer[data-desk] :is(.explorer-tool-rows, .explorer-alerts) {
+    position: absolute;
+    z-index: 3;
+    top: calc(var(--edge) + 11rem);
+    left: 50%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.5rem;
+    transform: translateX(-50%);
+  }
+
+  .main-explorer[data-desk] .explorer-tool-rows:empty {
+    display: none;
+  }
+
+  .main-explorer[data-desk] .explorer-toast {
+    bottom: calc(var(--desk-high) + 1rem);
+  }
+
+  .main-explorer .explorer-desk {
+    position: absolute;
+    z-index: 2;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    font-size: var(--desk-text);
+  }
+
+  .main-explorer .steam-desk {
+    flex-wrap: nowrap;
+    height: 19.2em;
+  }
+}
+
+/* In a smaller window its three parts take two rows, with shorter levers and gauges. */
+@media (901px <= width <= 1750px) {
+  .main-explorer[data-desk] {
+    --desk-text: clamp(0.72rem, calc(100vw / 113), 0.95rem);
+    --desk-high: calc(30.8 * var(--desk-text));
+    --lever: 5.4em;
+  }
+
+  .main-explorer .steam-desk {
+    flex-wrap: wrap;
+    align-content: start;
+    height: 30.8em;
+  }
+
+  .main-explorer .steam-desk-part:nth-child(2) {
+    order: 1;
+    flex: 1 0 100%;
+    border-top: 1px solid var(--line);
+    border-left: 0;
+  }
+
+  .main-explorer[data-desk] .steam-gauge svg {
+    width: 9.2em;
+  }
+
+  .main-explorer[data-desk] .steam-turn > button {
+    height: 2.05em;
+  }
+
+  .main-explorer[data-desk] .steam-turns {
+    gap: 0.3em;
+  }
+
+  .main-explorer[data-desk] .steam-cylinder svg {
+    width: 11.4em;
+  }
+
+  /* In the line of the part's name. */
+  .main-explorer[data-desk] .steam-desk-says {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 0.5em);
+    min-height: 0;
+    white-space: nowrap;
+  }
+
+  .main-explorer .steam-line .steam-hill text {
+    font-size: 24px;
+  }
+
+  .main-explorer .steam-line {
+    left: calc(50% + 9.6rem);
+    width: 34vw;
+  }
+
+  /* The name and its buttons in one line, the tools in a row under the line: the engine needs the height. */
+  .main-explorer[data-desk] .explorer-title {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+  }
+
+  .main-explorer[data-desk] .explorer-title > h1 {
+    display: none;
+  }
+
+  .main-explorer[data-desk] .explorer-title-scene {
+    margin: 0;
+    font-size: 1.35rem;
+  }
+
+  .main-explorer[data-desk] .explorer-title-actions > button {
+    height: 2.3rem;
+  }
+
+  .main-explorer[data-desk] :is(.explorer-transport-slot, .explorer-bottom) {
+    top: calc(var(--edge) + 2.8rem);
+  }
+
+  .main-explorer .steam-train {
+    top: calc(var(--edge) + 6rem);
+  }
+
+  .main-explorer[data-desk] .explorer-toolbar {
+    top: calc(var(--edge) + 5.6rem);
+    right: auto;
+    left: calc(50% + 9.6rem);
+    width: max-content;
+    transform: translateX(-50%);
+  }
+
+  .main-explorer[data-desk] .explorer-toolbar :is(.mc-strip, .mc-buttons) {
+    flex-direction: row;
+  }
+
+  .main-explorer[data-desk] .explorer-toolbar .mc-strip :is(button, summary):not([popover] *) {
+    min-height: 1.9rem;
+    padding: 0 0.55rem;
+  }
+
+  .main-explorer[data-desk] .explorer-toolbar .explorer-layer-chips {
+    display: none;
+  }
+}
+
+.main-explorer[data-zen] :is(.explorer-desk, .steam-train, .steam-line) {
+  display: none;
+}
+
+/* The train and its line */
+.main-explorer :is(.steam-train, .steam-line) {
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: var(--glass);
+  font-variant-numeric: tabular-nums;
+}
+
+.main-explorer .steam-train {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.25rem;
+}
+
+.main-explorer .steam-train :is(button, select) {
+  height: 2.3rem;
+  padding: 0 0.8rem;
+  border: 0;
+  border-radius: 0.75rem;
+  background: var(--field);
+  color: var(--text);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.main-explorer .steam-train button:hover:not(:disabled) {
+  background: var(--chosen);
+}
+
+.main-explorer .steam-train button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.main-explorer .steam-train .steam-go {
+  padding: 0 1.2rem;
+  background: #ffbf76;
+  color: #24170a;
+  font-weight: 600;
+}
+
+.main-explorer .steam-train .steam-go:hover {
+  background: #ffd09a;
+}
+
+.main-explorer .steam-wagons {
+  display: flex;
+  align-items: center;
+  border-radius: 0.75rem;
+  background: var(--field);
+}
+
+.main-explorer .steam-wagons button {
+  background: none;
+  font-size: 1.1rem;
+}
+
+.main-explorer .steam-wagons output {
+  min-width: 5em;
+  font-weight: 600;
+  text-align: center;
+}
+
+.main-explorer .steam-line {
+  box-sizing: border-box;
+  padding: 0.5rem 0;
+}
+
+.main-explorer .steam-line p {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  margin: 0;
+  padding: 0 1.2rem;
+  color: var(--soft);
+  white-space: nowrap;
+}
+
+.main-explorer .steam-line p[data-steam='task'] {
+  color: var(--text);
+  white-space: normal;
+}
+
+.main-explorer .steam-line b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.main-explorer .steam-hill {
+  display: block;
+  width: 100%;
+}
+
+.main-explorer .steam-hill path {
+  fill: none;
+  stroke: #9fb8c7;
+  stroke-width: 2;
+}
+
+.main-explorer .steam-hill .steam-land {
+  fill: rgb(130 165 185 / 18%);
+  stroke: none;
+}
+
+.main-explorer .steam-hill .steam-station {
+  stroke: #7fe0c0;
+  stroke-width: 3;
+}
+
+.main-explorer .steam-hill .steam-trace {
+  stroke: #ffbf76;
+  stroke-width: 3;
+  stroke-linejoin: round;
+}
+
+.main-explorer .steam-hill .steam-trace[data-before] {
+  stroke: #9fb8c7;
+  stroke-width: 2;
+  stroke-dasharray: 2 6;
+}
+
+.main-explorer .steam-hill circle {
+  fill: #ffbf76;
+}
+
+.main-explorer .steam-hill text {
+  fill: var(--soft);
+  font-size: 13px;
+}
+
+/* The desk */
+.main-explorer .steam-desk {
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  border-top: 1px solid rgb(160 190 210 / 25%);
+  background: rgb(12 24 33 / 94%);
+  color: var(--text);
+  font-size: 1em;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+
+.main-explorer .steam-desk-part {
+  box-sizing: border-box;
+  flex: 1 1 auto;
+  padding: 0.6em 1em 0.4em;
+}
+
+.main-explorer .steam-desk-part + .steam-desk-part {
+  border-left: 1px solid var(--line);
+}
+
+.main-explorer .steam-desk h3 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 1.7em;
+  margin: 0 0 0.35em;
+  padding: 0 0.4em;
+  color: var(--soft);
+  font-size: 0.9em;
+  font-weight: 400;
+}
+
+.main-explorer .steam-desk-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.25em;
+}
+
+.main-explorer .steam-desk button {
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+}
+
+.main-explorer .steam-desk :is(button, [role='slider']):focus-visible {
+  outline: 2px solid var(--mc-accent);
+  outline-offset: 2px;
+}
+
+.main-explorer .steam-desk-shows {
+  display: flex;
+  gap: 0.4em;
+}
+
+.main-explorer .steam-desk-shows button {
+  height: 1.8em;
+  padding: 0 0.9em;
+  border-radius: 0.7em;
+  background: var(--field);
+  color: var(--text);
+}
+
+.main-explorer .steam-desk-shows button[aria-pressed='true'] {
+  background: #e9f1f6;
+  color: #10212d;
+  font-weight: 600;
+}
+
+.main-explorer .steam-desk figure {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  margin: 0;
+}
+
+.main-explorer .steam-desk :is(figcaption, .steam-lever > strong) {
+  height: 1.5em;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Levers */
+.main-explorer .steam-lever {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  width: 5.9em;
+}
+
+.main-explorer .steam-lever:not([data-mine]) > :is(strong, output) {
+  color: #93a9b8;
+}
+
+.main-explorer .steam-lever-way {
+  position: relative;
+  width: 3.8em;
+  height: var(--lever, 9.4em);
+  margin: 0.75em 0;
+  cursor: grab;
+  touch-action: none;
+}
+
+.main-explorer .steam-lever-way:active {
+  cursor: grabbing;
+}
+
+.main-explorer .steam-lever-way::before,
+.main-explorer .steam-lever-way i {
+  position: absolute;
+  left: calc(50% - 0.3em);
+  width: 0.6em;
+  border-radius: 0.3em;
+  content: '';
+}
+
+.main-explorer .steam-lever-way::before {
+  top: 0;
+  bottom: 0;
+  background: rgb(255 255 255 / 13%);
+}
+
+.main-explorer .steam-lever-way i {
+  top: calc(100% * (1 - var(--high)));
+  bottom: calc(100% * var(--low));
+  background: #5d7788;
+}
+
+.main-explorer .steam-lever-way[data-middle]::after {
+  position: absolute;
+  top: calc(50% - 1px);
+  left: calc(50% - 1em);
+  width: 2em;
+  height: 2px;
+  background: #93a9b8;
+  content: '';
+}
+
+.main-explorer .steam-lever-way b {
+  position: absolute;
+  z-index: 1;
+  top: calc(100% * (1 - var(--at)) - 0.75em);
+  left: calc(50% - 1.75em);
+  width: 3.5em;
+  height: 1.5em;
+  border-radius: 0.5em;
+  background: #7d94a4;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 40%);
+}
+
+.main-explorer .steam-lever[data-mine] .steam-lever-way i {
+  background: #cfe6f3;
+}
+
+.main-explorer .steam-lever[data-mine] .steam-lever-way b {
+  background: #e9f1f6;
+}
+
+.main-explorer .steam-desk output {
+  color: inherit;
+  white-space: nowrap;
+}
+
+.main-explorer .steam-desk-whose {
+  padding: 0.1em 0.6em;
+  border-radius: 0.5em;
+  background: none;
+  color: #93a9b8;
+  font-size: 0.82em !important;
+  white-space: nowrap;
+}
+
+.main-explorer .steam-desk-whose[data-mine] {
+  color: #ffbf76;
+}
+
+.main-explorer .steam-desk-whose:hover:not(:disabled) {
+  background: var(--chosen);
+}
+
+.main-explorer .steam-desk-whose kbd {
+  margin-left: 0.5em;
+  color: inherit;
+  font: inherit;
+  opacity: 0.75;
+}
+
+/* What is on or off */
+.main-explorer .steam-turns {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.4em;
+  align-content: start;
+  width: 14.6em;
+}
+
+.main-explorer .steam-turns[data-narrow] {
+  width: 10em;
+}
+
+.main-explorer .steam-turn {
+  position: relative;
+  display: flex;
+  gap: 0.4em;
+}
+
+.main-explorer .steam-turn > button:not(.steam-desk-whose) {
+  flex: 1;
+  height: 2.75em;
+  padding: 0 0.6em 0 0.7em;
+  border-radius: 0.75em;
+  background: var(--field);
+  color: var(--text);
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.main-explorer .steam-turn > button:hover:not(.steam-desk-whose) {
+  background: var(--chosen);
+}
+
+.main-explorer .steam-turn[data-hint] > button:not(.steam-desk-whose) {
+  box-shadow: inset 0 0 0 2px #ffbf76;
+  color: #ffbf76;
+}
+
+.main-explorer .steam-turn > button[aria-pressed='true']:not(.steam-desk-whose) {
+  background: #e9f1f6;
+  color: #10212d;
+  font-weight: 600;
+}
+
+/* Over the end of the button it belongs to; beside a pair it has a place of its own. */
+.main-explorer .steam-turn > .steam-desk-whose {
+  position: absolute;
+  top: 50%;
+  right: 0.5em;
+  transform: translateY(-50%);
+}
+
+.main-explorer .steam-turn > button[aria-pressed='true'] + .steam-desk-whose {
+  color: #4d6171;
+}
+
+.main-explorer .steam-turn > button[aria-pressed='true'] + .steam-desk-whose[data-mine] {
+  color: #8a5210;
+}
+
+.main-explorer .steam-turn > button + button:not(.steam-desk-whose) ~ .steam-desk-whose {
+  position: static;
+  align-self: center;
+  color: #93a9b8;
+  transform: none;
+}
+
+.main-explorer .steam-turn > button + button:not(.steam-desk-whose) ~ .steam-desk-whose[data-mine] {
+  color: #ffbf76;
+}
+
+.main-explorer .steam-desk-says {
+  min-height: 2.6em;
+  margin: 0;
+  color: #ffbf76;
+  font-size: 0.88em;
+}
+
+/* Gauges */
+.main-explorer .steam-gauge svg {
+  width: 10.7em;
+  overflow: visible;
+}
+
+.main-explorer .steam-desk svg text {
+  fill: #93a9b8;
+  font-size: 13px;
+}
+
+.main-explorer .steam-desk svg .steam-value {
+  fill: var(--text);
+  font-size: 34px;
+  font-weight: 600;
+}
+
+.main-explorer .steam-bow {
+  fill: none;
+  stroke: rgb(255 255 255 / 16%);
+  stroke-linecap: round;
+  stroke-width: 8;
+}
+
+.main-explorer .steam-bow[data-full] {
+  stroke: #cfe6f3;
+}
+
+.main-explorer .steam-mark {
+  stroke: #ff7d6e;
+  stroke-linecap: round;
+  stroke-width: 5;
+}
+
+.main-explorer .steam-mark[data-kind='needs'] {
+  stroke: #ffbf76;
+}
+
+.main-explorer .steam-mark[data-kind='target'] {
+  stroke: #7fe0c0;
+}
+
+.main-explorer .steam-aim {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 26;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.main-explorer .steam-gauge p {
+  display: grid;
+  min-height: 2.6em;
+  margin: 0;
+  color: #93a9b8;
+  font-size: 0.88em;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.main-explorer .steam-gauge b {
+  font-weight: 600;
+}
+
+.main-explorer .steam-gauge b[data-kind='needs'] {
+  color: #ffbf76;
+}
+
+.main-explorer .steam-gauge b[data-kind='limit'] {
+  color: #ff7d6e;
+}
+
+/* Cylinders */
+.main-explorer .steam-cylinder svg {
+  width: 13.2em;
+}
+
+.main-explorer .steam-axes {
+  fill: none;
+  stroke: rgb(255 255 255 / 25%);
+}
+
+.main-explorer .steam-cylinder .steam-boiler {
+  stroke: #cdb75f;
+  stroke-dasharray: 6 5;
+}
+
+.main-explorer .steam-cylinder .steam-loop line {
+  stroke-linecap: round;
+  stroke-width: 2.6;
+}
+
+.main-explorer .steam-cylinder .steam-loop[data-far] line {
+  stroke-width: 1.5;
+}
+
+.main-explorer .steam-cylinder circle {
+  fill: #fff;
+}
+
+.main-explorer .steam-cylinder .steam-grip {
+  fill: none;
+  stroke: #5fd3f3;
+  stroke-width: 2.6;
+}
+
+.main-explorer .steam-cylinder .steam-asks {
+  stroke: #ffb340;
+  stroke-dasharray: 8 5;
+}
+
+.main-explorer .steam-cylinder p {
+  display: grid;
+  grid-template-columns: 2.6em 1fr 4.6em;
+  align-items: center;
+  gap: 0.4em;
+  width: 13.6em;
+  margin: 0.15em 0 0;
+  color: #93a9b8;
+  font-size: 0.88em;
+}
+
+.main-explorer .steam-cylinder p i {
+  height: 0.55em;
+  border-radius: 0.3em;
+  background: linear-gradient(#cfe6f3 0 0) 0 / calc(100% * var(--at)) 100% no-repeat rgb(255 255 255 / 13%);
+}
+
+.main-explorer .steam-cylinder p[data-bar='slip'] i {
+  background-image: linear-gradient(#ffbf76 0 0);
+}
+
+.main-explorer .steam-cylinder p b {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.main-explorer .steam-legend svg {
+  width: 3.4em;
+}
+
+.main-explorer .steam-cooling svg {
+  width: 27.5em;
+}
+
+/* Water and numbers */
+.main-explorer .steam-glass {
+  width: 4.6em;
+}
+
+.main-explorer .steam-glass > div {
+  position: relative;
+  overflow: visible;
+  width: 1.5em;
+  height: var(--lever, 9.4em);
+  margin: 0.75em 0;
+  border: 2px solid rgb(220 235 245 / 50%);
+  border-radius: 0.75em;
+  background: rgb(255 255 255 / 5%);
+}
+
+.main-explorer .steam-glass i {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: calc(100% * var(--at));
+  border-radius: 0 0 0.6em 0.6em;
+  background: #4aa3c9;
+}
+
+.main-explorer .steam-glass b {
+  position: absolute;
+  bottom: calc(100% * var(--dry));
+  left: -0.3em;
+  width: 2.8em;
+  height: 3px;
+  background: #ff7d6e;
+}
+
+.main-explorer .steam-glass[data-low] i {
+  background: #ff6a55;
+}
+
+.main-explorer .steam-numbers {
+  display: grid;
+  align-content: start;
+  gap: 0.32em;
+  width: 10.6em;
+  margin: 0;
+}
+
+.main-explorer .steam-numbers div {
+  display: flex;
+  justify-content: space-between;
+}
+
+.main-explorer .steam-numbers dt {
+  color: #93a9b8;
+}
+
+.main-explorer .steam-numbers dd {
+  margin: 0;
+  font-weight: 600;
+}

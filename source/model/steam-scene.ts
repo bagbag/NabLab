@@ -4,7 +4,6 @@ import { defaultGridDefinition } from './grid-field';
 import { malletHill } from './mallet';
 import type { MalletHands } from './mallet-crew';
 import { scalarObjectDefaults } from './scalar-document';
-import type { GridRole, ScenePlay } from './scene-play';
 import { steamFrame } from './steam-view';
 
 /**
@@ -173,18 +172,6 @@ export const steamHands = [
 }[];
 /** Whether the player feeds the coal. */
 export const ownCoal = 'ownCoal';
-const owns = [...steamHands.map(({ own }) => own), ownCoal];
-/** Settings that leave these to the player and the rest to the crew. */
-const leaves = (mine: readonly string[]): Readonly<Record<GridRole, number>> =>
-  Object.fromEntries(owns.map((own) => [`@grid.params.${own}`, +mine.includes(own)]));
-
-/** How a task begins: so many wagons, if it asks for them, with the brake off or on. */
-const begins = (wagons?: number, braked = 0): Readonly<Record<GridRole, number>> => ({
-  ...(wagons !== undefined && { '@grid.params.wagons': wagons }),
-  ...(braked && { '@grid.params.ownBrake': 1 }),
-  '@grid.params.brake': braked,
-});
-
 /** kN that it starts against with boost, wherever its cranks stand: 8 wagons on the steepest ask 384, 9 ask 415 and never start. */
 const starts = 400;
 /** What matters now, in one line; the first that holds. */
@@ -209,7 +196,7 @@ export function steamAdvice(reading: SteamReading) {
     } = reading,
     front = Math.abs(front_slip) > Math.abs(rear_slip);
   if (plug) {
-    return 'The firebox ran dry and its lead plug melted. Press Replay.';
+    return 'The firebox ran dry and its lead plug melted. Press Again.';
   }
   // The mean height: in the glass it swings as the train climbs, tops the hill and brakes.
   if (water < 3.7) {
@@ -233,6 +220,27 @@ export function steamAdvice(reading: SteamReading) {
     return `Top reached after ${top_time.toFixed(0)} s with ${top_burnt.toFixed(0)} kg of coal and ${top_boiled.toFixed(0)} kg of water.`;
   }
   return undefined;
+}
+
+/** What would help now: more pull where it crawls uphill under steam, sand where wheels slip on a bare rail. */
+export function steamHints({
+  slope,
+  speed,
+  throttle,
+  boost,
+  time,
+  sand,
+  rear_slip,
+  front_slip,
+}: SteamReading) {
+  const hints = new Set<keyof MalletHands | 'sand' | 'coal'>();
+  if (time > 4 && slope > 0.004 && Math.abs(speed) < 2 && throttle > 0.5 && !boost) {
+    hints.add('boost');
+  }
+  if ([rear_slip, front_slip].some((slip, u) => Math.abs(slip) > 0.9 && !((sand >> u) & 1))) {
+    hints.add('sand');
+  }
+  return hints as ReadonlySet<string>;
 }
 
 /**
@@ -305,8 +313,6 @@ export function steamTask(task: number, reading: SteamReading): SteamTaskResult 
   return undefined;
 }
 
-/** What a driver does; the crew fires, and sands as the wheels slip. */
-const yours = ['ownThrottle', 'ownLever', 'ownBrake', 'ownBoost'];
 export const steamSceneCatalogue = [
   {
     id: 'steam-train',
@@ -315,131 +321,7 @@ export const steamSceneCatalogue = [
     description:
       'A compound Mallet of 1949, cut open, takes coal wagons over a hill. The rear cylinders use the steam first, the front ones use it once more. Fire, boiler, steam, valve gear, wheels and rails are calculated while you drive.',
     tryThis: 'Set off. How many wagons can it take over the hill?',
-    play: {
-      events: [
-        { buttons: [{ label: 'Set off', event: 'go' }] },
-        {
-          buttons: [{ label: 'Throw coal on', event: 'coal' }],
-          when: { role: '@grid.params.ownCoal', value: 1 },
-        },
-      ],
-      choices: [
-        {
-          label: 'Who does it',
-          role: '@grid.params.crew',
-          options: [
-            {
-              label: 'Auto',
-              value: 0,
-              sets: leaves([]),
-              tryThis: 'Set off: it drives and fires itself. Take over one control after the other.',
-              underWay:
-                'It drives and fires itself. Watch the pull on the climb, or take over: drag regulator, lever or brake.',
-            },
-            {
-              label: 'You drive',
-              value: 1,
-              sets: leaves(yours),
-              tryThis: 'Set off, then find the most steam that the rails can bear.',
-              underWay:
-                'Drag regulator, valve lever or brake. Shorten the lever as it gains speed, and brake downhill.',
-            },
-            {
-              label: 'All by hand',
-              value: 2,
-              sets: leaves(owns),
-              tryThis:
-                'Turn on All controls: feed as much coal as it burns and keep water in the glass. Then open the steam.',
-              underWay:
-                'Under All controls feed coal and keep water in the glass. Shorten the lever as it speeds up, and brake downhill.',
-            },
-          ],
-        },
-        {
-          label: 'Task',
-          role: '@grid.params.task',
-          replay: true,
-          list: true,
-          options: [
-            { label: 'Free', value: 0, sets: begins() },
-            {
-              label: 'Hill',
-              value: 1,
-              sets: begins(steamTasks.hill.wagons),
-              tryThis: `Set off. Take ${steamTasks.hill.wagons} wagons over the top as fast as you can.`,
-              underWay:
-                'Take a run at the hill. When it crawls on the slope, use Boost, and sand if wheels slip.',
-            },
-            {
-              label: 'Coal',
-              value: 2,
-              sets: begins(steamTasks.coal.wagons),
-              tryThis: `Set off. Get ${steamTasks.coal.wagons} wagons over the top within ${steamTasks.coal.within} s on as little coal as you can.`,
-              underWay: `Spare coal: shorten the valve lever once it runs, and leave Boost alone. Be over the top within ${steamTasks.coal.within} s.`,
-            },
-            {
-              label: 'Start on the slope',
-              value: 3,
-              sets: begins(steamTasks.slope.wagons, 1),
-              tryThis: `Set off: the brake holds ${steamTasks.slope.wagons} wagons on the slope. Get them ${steamTasks.slope.run} m up without rolling back.`,
-              underWay:
-                'Boost, sand under all wheels, steam, then let go of the brake. If wheels spin, ease the steam until they grip.',
-            },
-            {
-              label: 'Stop',
-              value: 4,
-              sets: begins(),
-              tryThis: 'Go once round and stop at the station’s mark.',
-              underWay: 'Once round. Shut the steam early and brake to stand at the station’s mark.',
-            },
-          ],
-        },
-        {
-          label: 'Sand',
-          role: '@grid.params.sand',
-          when: { role: '@grid.params.ownSand', value: 1 },
-          options: [
-            { label: 'Off', value: 0 },
-            { label: 'Rear', value: 1 },
-            { label: 'Front', value: 2 },
-            { label: 'Both', value: 3 },
-          ],
-        },
-      ],
-      sliders: [
-        {
-          label: 'Steam',
-          role: '@grid.params.throttle',
-          range: [0, 1],
-          ends: ['shut', 'open'],
-          when: { role: '@grid.params.ownThrottle', value: 1 },
-        },
-        {
-          label: 'Valve lever',
-          role: '@grid.params.lever',
-          range: [-1, 1],
-          ends: ['back', 'forward'],
-          when: { role: '@grid.params.ownLever', value: 1 },
-        },
-        {
-          label: 'Brake',
-          role: '@grid.params.brake',
-          range: [0, 1],
-          ends: ['off', 'full'],
-          when: { role: '@grid.params.ownBrake', value: 1 },
-        },
-        { label: 'Wagons', role: '@grid.params.wagons', range: [0, 10], ends: ['none', 'ten'] },
-      ],
-      switches: [
-        {
-          label: 'Boost',
-          role: '@grid.params.boost',
-          tryThis: 'Boost: all four cylinders take fresh steam. It pulls more, for twice the coal and water.',
-          when: { role: '@grid.params.ownBoost', value: 1 },
-        },
-        { label: 'All controls', role: '@grid.params.board' },
-      ],
-    } satisfies ScenePlay,
+    // No card: its controls are the desk's (app/steam-desk.tsx).
   },
 ] as const;
 export type SteamSceneId = (typeof steamSceneCatalogue)[number]['id'];
@@ -459,10 +341,12 @@ export function steamSceneParts(id: SteamSceneId): Readonly<{ grid: GridFieldObj
         // It opens with the driver's controls in one's own hands, most of the steam and a push for most of each stroke.
         params: {
           ...definition.params,
-          crew: 1,
           throttle: 0.8,
           lever: 0.9,
-          ...Object.fromEntries(yours.map((own) => [own, 1])),
+          ownThrottle: 1,
+          ownLever: 1,
+          ownBrake: 1,
+          ownBoost: 1,
         },
         size: steamFrame.wide,
         extent: { width: 1, height: steamFrame.high / steamFrame.wide },

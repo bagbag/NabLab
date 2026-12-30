@@ -1661,20 +1661,7 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     // The step is fixed (model/mallet.ts): the time step does not apply.
     timeStep: { key: 'timeStep', label: 'Time step', min: 1, max: 1, initial: 1 },
     params: [
-      // Which of the card's three ways was picked last. What counts is whose each control is (`own…`): the player's or the crew's.
-      {
-        key: 'crew',
-        label: 'Automatic, drive, all by hand',
-        min: 0,
-        max: 2,
-        initial: 0,
-        integer: true,
-        step: 1,
-      },
-      // Whether the board with all controls is open.
-      { key: 'board', label: 'All controls', min: 0, max: 1, initial: 0, integer: true, step: 1 },
-      // Whether the diagrams and the enlarged cylinder are shown, and the forces on the engine.
-      { key: 'diagram', label: 'Diagram', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      // Whether the forces are drawn on the engine.
       { key: 'forces', label: 'Forces', min: 0, max: 1, initial: 0, integer: true, step: 1 },
       // 0, or which of the four tasks is under way (model/steam-scene.ts).
       { key: 'task', label: 'Task', min: 0, max: 4, initial: 0, integer: true, step: 1 },

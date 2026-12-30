@@ -167,7 +167,7 @@ export function SceneCard({
   ];
   // What the picked options say; a later choice belongs to what an earlier one brought.
   const picked = choices
-    ?.flatMap((item): readonly Readonly<{ tryThis?: string; underWay?: string }>[] => {
+    ?.flatMap((item): readonly Readonly<{ tryThis?: string }>[] => {
       if (item.among !== undefined) {
         const named = resolveChoice(item, document, view)?.picked;
         return item.options.filter(({ label }) => label === named);
@@ -175,11 +175,7 @@ export function SceneCard({
       return item.role === undefined ? [] : item.options.filter(({ value }) => value === valueOf(item.role));
     })
     .findLast(({ tryThis }) => tryThis);
-  const starts = events.filter(({ label }) => label === undefined),
-    went =
-      starts.length > 0 &&
-      starts.every(({ buttons }) => buttons.every(({ event }) => spent?.includes(event))),
-    underWay = went ? picked?.underWay : undefined;
+  const starts = events.filter(({ label }) => label === undefined);
   const hint =
     choices?.map((item) => changedApart(item, document, view)).find(Boolean)?.tryThis ??
     switches?.find((item) => {
@@ -260,15 +256,7 @@ export function SceneCard({
   };
   return (
     <section ref={self} class='main-controls scene-card' aria-label='Scene overview'>
-      {underWay ? (
-        // In the room that the hint and the button took, so that nothing below moves and no hole stays.
-        <div class='scene-card-under-way'>
-          <div aria-hidden='true'>{opening}</div>
-          <p class='scene-card-hint'>{underWay}</p>
-        </div>
-      ) : (
-        opening
-      )}
+      {opening}
       {versions.length > 0 && (
         // Never disabled: disabling while the scene loads would drop keyboard focus from the row.
         <PresetChoices

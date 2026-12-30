@@ -11,12 +11,10 @@ import {
   heatColour,
   heatShare,
   indicatorLoops,
-  placeNames,
   steamAxes,
   steamCamera,
   steamEye,
   steamForces,
-  steamLayout,
   steamPlace,
   steamProbeView,
   steamStands,
@@ -37,52 +35,21 @@ const grid = createFieldScene('steam-train').document.root.children.find(
     steamReading(steamNames.map((name) => values[name] ?? 0));
 
 test.each([
-  [1440, 900, false],
-  [2560, 1440, true],
-])('the engine and its instruments share a window of %i × %i', (width, height, big) => {
+  [1440, 900, 400],
+  [2560, 1440, 306],
+])('the engine stands over the desk in a window of %i × %i', (width, height, desk) => {
   const axes = steamAxes(grid),
-    screen = raster(width, height),
+    screen = { ...raster(width, height), cover: { left: 0, right: 0, top: 0, bottom: desk } },
     view = createViewTransform(steamCamera, screen),
-    stand = steamStands(axes, view),
     eye = steamEye(axes, view),
     rear = steamPlace(eye, 0, 0, 0),
-    front = steamPlace(eye, 0, 17.6, 4.6),
-    layout = steamLayout(screen, axes, false);
-  expect(front.x - rear.x).toBeCloseTo(17.6 * stand.scale, 3);
-  // What the crew holds stands clear of the card, whose place the tender may take.
-  expect(steamPlace(eye, 0, 0.7, 2.7).x).toBeGreaterThan(273);
+    front = steamPlace(eye, 0, 17.6, 4.6);
+  expect(front.x - rear.x).toBeCloseTo(17.6 * steamStands(axes, view).scale, 3);
+  expect(rear.x).toBeGreaterThan(0);
   expect(front.x).toBeLessThan(width);
   expect(front.y).toBeGreaterThan(40);
-  expect(layout.big).toBe(big);
-  expect(!!layout.close).toBe(big);
-  expect(layout.room.top).toBeGreaterThan(rear.y);
-  expect(layout.room.bottom).toBeLessThanOrEqual(height - 85);
-  // Two diagrams, and the receiver's gauge between them.
-  for (const chart of [layout.rear, layout.front]) {
-    expect(chart.right - chart.left).toBeGreaterThan(180);
-  }
-  expect(layout.receiver).toBeGreaterThan(layout.rear.right + 30);
-  expect(layout.receiver).toBeLessThan(layout.front.left - 60);
-  expect(layout.chart.bottom - layout.chart.top).toBeGreaterThan(100);
-  if (layout.close) {
-    expect(layout.close.left).toBeGreaterThan(layout.chart.right);
-  }
-});
-
-test('a name goes where it is free, clear of the card, of panels and of other names, or stays away', () => {
-  const panel = { left: 0, right: 400, top: 200, bottom: 300 },
-    one = { at: { x: 60, y: 100 }, aside: -50, up: 30, wide: 60 },
-    names = placeNames([one, one, { ...one, at: { x: 300, y: 180 }, up: -30 }], [panel], {
-      left: 50,
-      right: 400,
-    });
-  // The card is on the left: the first goes to the right, the next one above it, and the third up from the panel.
-  expect(names[0]).toEqual({ x: 50, y: -30 });
-  expect(names[1]).toEqual({ x: 50, y: -54 });
-  expect(names[2]!.y).toBeLessThan(0);
-  expect(placeNames([one], [{ left: 0, right: 400, top: 0, bottom: 300 }], { left: 50, right: 400 })).toEqual(
-    [undefined],
-  );
+  // The rail with the wheels on it is in sight.
+  expect(rear.y).toBeLessThan(height - desk);
 });
 
 test('from the side the sawn plane lies flat: the engine turns about its middle with the slope and keeps its size', () => {

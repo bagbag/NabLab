@@ -16,16 +16,7 @@ import { locoRoomsWgsl } from '../model/loco-rooms';
 import { locoSizes, locoSizeWords } from '../model/loco-sizes';
 import { locoGroups, locoWords, trackLong } from '../model/loco-stuff';
 import { solidEyeWords, solidShown } from '../model/solid-camera';
-import {
-  steamCloseEye,
-  steamCloseStand,
-  steamColoursWgsl,
-  steamEye,
-  steamLayout,
-  steamSlope,
-  steamStand,
-  type SteamAxes,
-} from '../model/steam-view';
+import { steamColoursWgsl, steamEye, steamStand, type SteamAxes } from '../model/steam-view';
 import type { SurfaceName } from '../model/surfaces';
 import type { ViewTransform } from '../model/view-transform';
 import { createLocoExhaust, exhaustShared } from './loco-exhaust';
@@ -43,8 +34,6 @@ export type FieldSteam = SteamPicture &
   Readonly<{
     /** Temperatures in place of pressures. */
     heat: boolean;
-    /** The near cylinder once more, enlarged, beside its diagram. */
-    enlarged: boolean;
     /** How many coal wagons follow the tender. */
     wagons: number;
   }>;
@@ -185,14 +174,11 @@ export async function createFieldSteam(shared: WebGpuContext) {
     low = await createLocoLow(shared, cloud),
     flow = await createLocoFlow(shared),
     whole = scene.picture(),
-    close = scene.picture(),
     texture = (width: number, height: number) =>
       gpu.createTexture({ size: [width, height], format: fireFormat, usage: 0x10 | 0x04 }),
     /** For the passes that paint the flames and the open steam, which cannot read them. */
     blank = texture(1, 1);
-  let box: Readonly<{ left: number; top: number; wide: number; high: number }> | undefined,
-    size = [0, 0],
-    /** What the kept picture was drawn from. */
+  let /** What the kept picture was drawn from. */
     kept = '',
     bound:
       | Readonly<{
@@ -210,10 +196,7 @@ export async function createFieldSteam(shared: WebGpuContext) {
   return {
     prepare(encoder: GPUCommandEncoder, steam: FieldSteam, view: ViewTransform) {
       const { machine, seen, film, puffs, heat } = steam,
-        { width, height, cssWidth } = view.raster,
-        dense = width / cssWidth,
-        eye = steamEye(steam, view),
-        room = steam.enlarged ? steamLayout(view.raster, steam, heat).close : undefined;
+        eye = steamEye(steam, view);
       const words = solidEyeWords(eye, view.raster, steamStand, steam.since),
         half = [words[14], words[15]].map((side) => Math.ceil(side / 2));
       const coarse = Math.max(2, Math.round(words[14] / 1280)),
@@ -272,7 +255,9 @@ export async function createFieldSteam(shared: WebGpuContext) {
         perMetre = eye.reach / steamStand.away,
         /** To both sides of the engine's middle, as far as the window shows on its wider side. */
         middle = solidShown(eye, steamStand.middle).x,
-        track3 = 3 + 2 * Math.min(14, Math.ceil(Math.max(middle, cssWidth - middle) / perMetre / trackLong)),
+        track3 =
+          3 +
+          2 * Math.min(14, Math.ceil(Math.max(middle, view.raster.cssWidth - middle) / perMetre / trackLong)),
         /** Spikes and stones are too small to see from far off. */
         fine = perMetre > 25,
         /** The tender and those wagons whose front end is still in the window; what comes after them lies farther out. */
@@ -284,29 +269,13 @@ export async function createFieldSteam(shared: WebGpuContext) {
         followers = Array.from({ length: steam.wagons }, (_, k) =>
           inSight(locoSizes.tenderEnd - k * locoSizes.wagon),
         ).filter(Boolean).length;
-      size = [width, height];
-      box = room && {
-        left: Math.round(room.left * dense),
-        top: Math.round(room.top * dense),
-        wide: Math.round((room.right - room.left) * dense),
-        high: Math.round((room.bottom - room.top) * dense),
-      };
       gpu.queue.writeBuffer(
         params,
         0,
         new Float32Array([steam.since, +heat, fire.run(encoder, machine, steam.since), flow.rate]),
       );
       const // Until it sets off, and while the scene is paused, only steam, water and flames move, and those `draw` draws.
-        now = [
-          steam.changes,
-          heat,
-          steam.wagons,
-          ...words.filter((_, k) => k !== 3),
-          box?.left,
-          box?.top,
-          box?.wide,
-          box?.high,
-        ].join();
+        now = [steam.changes, heat, steam.wagons, ...words.filter((_, k) => k !== 3)].join();
       if (now !== kept) {
         kept = now;
         const moving = encoder.beginComputePass();
@@ -351,29 +320,6 @@ export async function createFieldSteam(shared: WebGpuContext) {
             along.cast(pass, steam.moment.place);
           },
         );
-        if (box) {
-          const { left, top, wide, high } = box;
-          close.prepare(
-            encoder,
-            group,
-            solidEyeWords(
-              steamCloseEye(view, steamSlope(steam.moment), wide / dense, high / dense),
-              { width: wide, height: high, cssWidth: wide / dense, cssHeight: high / dense },
-              steamCloseStand,
-              steam.since,
-              [left, top],
-            ),
-            (pass) => {
-              pass.setPipeline(solid);
-              engine.draw(pass);
-              track.draw(pass, 1);
-              pass.setPipeline(ground);
-              pass.draw(land.ground[0], land.ground[1]);
-              pass.setPipeline(heavens);
-              pass.draw(3);
-            },
-          );
-        }
       }
       cloud.step(encoder, machine, puffs, steam.since);
       low.step(encoder, machine, steam.moment.time);
@@ -408,19 +354,9 @@ export async function createFieldSteam(shared: WebGpuContext) {
       over(planes, 4, 0);
       over(motes, steamFlow.dots, 0, 2 * steamFlow.trail * trailParts + 2);
       over(sky, 1, 0);
-      if (box) {
-        const { left, top, wide, high } = box;
-        pass.setViewport(left, top, wide, high, 0, 1);
-        pass.setScissorRect(left, top, wide, high);
-        close.show(pass, group);
-        over(planes, 1, 2);
-        over(motes, steamFlow.dots, 0, 2 * steamFlow.trail * trailParts + 2);
-        pass.setViewport(0, 0, size[0], size[1], 0, 1);
-        pass.setScissorRect(0, 0, size[0], size[1]);
-      }
     },
     dispose() {
-      [scene, whole, close, valley, fire, engine, tender, wagon, track, poles, along].forEach((one) =>
+      [scene, whole, valley, fire, engine, tender, wagon, track, poles, along].forEach((one) =>
         one.dispose(),
       );
       [params, blank].forEach((one) => one.destroy());

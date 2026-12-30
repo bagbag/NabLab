@@ -103,30 +103,32 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
 - <a id="shell"></a>**Shell** (`fx-4ck`). `ExplorerShell` (`app/explorer-shell.tsx`) lays out the stage, the
   title and scene card at the left, the tools at the top, playback and the look layers at the bottom, and at
   the right a rail that opens one panel at a time ([gui-adoption.md](gui-adoption.md#desktop-stage)). Physics
-  holds the scene list, seed, Mutate and recipes. Objects holds the source list and its inspectors in every
-  tool, plus scene symmetry, root Combine and member motion. Edit brings Objects forward. Look holds the
-  subject and drawing controls ([layered-view.md](layered-view.md#look-panel)). Measure holds the X-ray
-  overlay toggle, analysis, the threshold and its policy, field analytics, cell inspector and probes. Inspect
-  brings Measure forward. Engine holds quality, display, playback settings and runtime diagnostics. The X-ray
-  toggle (`xray?: true` on each view, saved with the recipe, fx-1js28) adds the real marching-squares line
-  using the view's threshold quantity, which the threshold control and histogram also read. Ordinary contours
-  keep their own source. X-ray also draws the analysis grid, point classes and values where the Look shows no
-  Analysis layer (`drawnLook`), without writing to the Look, so switching it off brings back the picture from
-  before. The Analysis layer keeps its own settings. Critical points (peaks, pits, saddles) are their own
-  Analysis key (`criticalPoints` on the Analysis layer, absent is off), saved with the view's Look and
-  independent of X-ray (fx-upe1i, fx-8ejbr). The Look tab's Analysis row names it Critical points and the
-  lattice overlay pass draws it from the same analysis nodes as Point classes (`v_critical_class` in
-  `field-webgpu-view.wgsl`, controls bit 15), after the prototype's rule: a node with any neighbour equal to
-  it marks nothing, so flat plateaus and their rims stay clear; otherwise one beating all eight neighbours is
-  a peak (filled triangle), below all eight a pit (outlined inverted triangle), and one whose neighbour ring
-  alternates above and below four times or more a saddle (cross), all white on a 1 CSS px dark rim so they
-  read on palettes that end in white. Edge nodes mark nothing. A compute pass (`field_view_classify`)
-  classifies every node once into a u32 class buffer, rebuilt on the contour pass's rules and kept only while
-  the key is on (`classifyComputeCount` in the view stats); each overlay pixel reads the classes of the 3x3
-  nodes around its nearest, so a mark keeps its CSS size down to cells of about 6-7 CSS px (it sits up to half
-  a cell from its node) and does not fade with cell size; the prototype's magnitude gates and 120-mark cap are
-  not used. Phase singularities (fx-fctqv, ruling fx-j8o63) share the pass and the class buffer: their own
-  Analysis key (`phaseSingularities` on the Analysis layer, absent is off, disabled off complex outputs by
+  holds the scene list, seed, Mutate and recipes. A scene that one drives (the steam locomotive) hands it a
+  `desk` in place of the card: all its controls and instruments along the bottom, the rest in the corners.
+  Objects holds the source list and its inspectors in every tool, plus scene symmetry, root Combine and member
+  motion. Edit brings Objects forward. Look holds the subject and drawing controls
+  ([layered-view.md](layered-view.md#look-panel)). Measure holds the X-ray overlay toggle, analysis, the
+  threshold and its policy, field analytics, cell inspector and probes. Inspect brings Measure forward. Engine
+  holds quality, display, playback settings and runtime diagnostics. The X-ray toggle (`xray?: true` on each
+  view, saved with the recipe, fx-1js28) adds the real marching-squares line using the view's threshold
+  quantity, which the threshold control and histogram also read. Ordinary contours keep their own source.
+  X-ray also draws the analysis grid, point classes and values where the Look shows no Analysis layer
+  (`drawnLook`), without writing to the Look, so switching it off brings back the picture from before. The
+  Analysis layer keeps its own settings. Critical points (peaks, pits, saddles) are their own Analysis key
+  (`criticalPoints` on the Analysis layer, absent is off), saved with the view's Look and independent of X-ray
+  (fx-upe1i, fx-8ejbr). The Look tab's Analysis row names it Critical points and the lattice overlay pass
+  draws it from the same analysis nodes as Point classes (`v_critical_class` in `field-webgpu-view.wgsl`,
+  controls bit 15), after the prototype's rule: a node with any neighbour equal to it marks nothing, so flat
+  plateaus and their rims stay clear; otherwise one beating all eight neighbours is a peak (filled triangle),
+  below all eight a pit (outlined inverted triangle), and one whose neighbour ring alternates above and below
+  four times or more a saddle (cross), all white on a 1 CSS px dark rim so they read on palettes that end in
+  white. Edge nodes mark nothing. A compute pass (`field_view_classify`) classifies every node once into a u32
+  class buffer, rebuilt on the contour pass's rules and kept only while the key is on (`classifyComputeCount`
+  in the view stats); each overlay pixel reads the classes of the 3x3 nodes around its nearest, so a mark
+  keeps its CSS size down to cells of about 6-7 CSS px (it sits up to half a cell from its node) and does not
+  fade with cell size; the prototype's magnitude gates and 120-mark cap are not used. Phase singularities
+  (fx-fctqv, ruling fx-j8o63) share the pass and the class buffer: their own Analysis key
+  (`phaseSingularities` on the Analysis layer, absent is off, disabled off complex outputs by
   `accepts('phase-singularities')` in `model/quantity.ts`; controls bit 16). `field_view_classify` also
   writes, per cell whose lowest corner is the node, bit 22 (winding +) or 23 (winding −) of the node's class
   word when the cell's four native complex corners are valid and nonzero and their wrapped phase differences,

@@ -10,7 +10,13 @@ import { outputSliceCaption } from '../model/complex-field';
 import { globalLookPreset, gravitySetupChoices, scalarSetupTarget } from '../model/desktop-preset-catalogue';
 import { directionalCouplerFixture } from '../model/directional-coupler';
 import { districtSteps } from '../model/district-scene';
-import { fieldGroupMemberMotion, sceneGrids, sliceRateOf, type FieldDocument } from '../model/field-document';
+import {
+  fieldGroupMemberMotion,
+  sceneGrids,
+  sliceRateOf,
+  type FieldDocument,
+  type GridFieldObject,
+} from '../model/field-document';
 import { fieldRefKey, type FieldRef } from '../model/field-output';
 import {
   viewLetter,
@@ -106,6 +112,7 @@ import {
   ViewSelector,
   WipeDivider,
 } from './split-view';
+import { SteamDesk, SteamHead } from './steam-desk';
 import { DiagnosticsReadout, ThresholdDock } from './threshold-dock';
 import { ToolOptions, ToolStrip } from './tool-strip';
 import { WebGpuRequired } from './webgpu-required';
@@ -1285,7 +1292,11 @@ function MainExplorer({
       });
     }
   };
-  const sceneCard = cardScene ? (
+  // A scene that one drives has a desk with all it can do in place of its card.
+  const train = nodes.find(
+    (node): node is GridFieldObject => node.kind === 'grid' && node.grid.solver === 'steam',
+  );
+  const sceneCard = train ? undefined : cardScene ? (
     <SceneCard
       scene={cardScene}
       view={overviewView}
@@ -1322,6 +1333,15 @@ function MainExplorer({
     </SceneCard>
   ) : (
     sceneControls && <div class='explorer-scene-controls'>{sceneControls}</div>
+  );
+  // The layers draw on the flat slice alone.
+  const layerChips = !cloud && (
+    <LookLayerChips
+      {...panelProps}
+      onOpenLayer={(kind) =>
+        openDrawerControl('look', `[aria-label="${layerNames[kind]} layer"] .explorer-block > summary`)
+      }
+    />
   );
   const setupShown = tabShown('scene');
   const sceneSetup = overviewScene && (
@@ -2026,6 +2046,7 @@ function MainExplorer({
             }}
             onIntent={handleIntent}
           />
+          {train && layerChips}
         </ToolStrip>
       }
       toolRows={
@@ -2076,6 +2097,7 @@ function MainExplorer({
       }
       strip={
         <PlaybackStrip
+          tight={!!train}
           workspace={workspace}
           time={clock}
           fps={controller.fps}
@@ -2091,19 +2113,24 @@ function MainExplorer({
           onIntent={handleIntent}
         >
           <SoundSwitch sound={sound} />
-          {/* The layers draw on the flat slice alone. */}
-          {!cloud && (
-            <LookLayerChips
-              {...panelProps}
-              onOpenLayer={(kind) =>
-                openDrawerControl(
-                  'look',
-                  `[aria-label="${layerNames[kind]} layer"] .explorer-block > summary`,
-                )
-              }
-            />
-          )}
+          {!train && layerChips}
         </PlaybackStrip>
+      }
+      deskHead={train && <SteamHead key={train.id} controller={controller} grid={train} />}
+      desk={
+        train && (
+          <SteamDesk
+            key={train.id}
+            controller={controller}
+            grid={train}
+            shown={overviewView.look.frame?.skinView}
+            views={overviewPresets.map(({ key, label, look }) => ({
+              name: label,
+              heat: look.frame?.skinView === 'heat',
+              pick: () => handleIntent({ kind: 'show-preset', id: key, views: [overviewView.id] }),
+            }))}
+          />
+        )
       }
       aboveStrip={
         cameraMoved && (

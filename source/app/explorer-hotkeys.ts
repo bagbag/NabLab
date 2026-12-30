@@ -68,6 +68,7 @@ export const generalShortcuts: readonly (readonly [keys: string, label: string])
   ['O', 'All scenes'],
   ['Z', 'Hide or show the controls'],
   [wipeKey.toUpperCase(), 'Toggle Wipe with two views'],
+  ['W S A D Q E F H', 'At the locomotive’s desk: steam, valve lever, brake, Boost, whistle'],
   [helpKey, 'Show / hide this sheet'],
 ];
 

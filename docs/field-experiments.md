@@ -2580,7 +2580,8 @@ value. There is no registry, plugin or general framework.
   (`runtime/mallet-chip.ts`, `fields/mallet.wgsl`); its answer comes a picture later. Boiler, fire and crew
   need no more than that and stay on the processor, in `model/steam-run.ts` with what the picture shows;
   `runtime/steam-grid.ts` hands it back to the chip. Numbers and hill are in `model/mallet.ts`. Picture in
-  `runtime/field-steam.ts`, instruments in `app/steam-instrument.tsx`, both placed by `model/steam-view.ts`.
+  `runtime/field-steam.ts`, the handles on it in `app/steam-instrument.tsx`, both placed by
+  `model/steam-view.ts`.
   - Sizes: `model/loco-sizes.ts` is the one list, a 2-6-6-2. Bodies, valve gear, picture and calculation read
     it. Numbers marked `set` are estimated.
   - Steam: 251 slices from the regulator to the chimney, laid out by `model/loco-steam.ts` and
@@ -2690,17 +2691,25 @@ value. There is no registry, plugin or general framework.
     landscape, and how deep steam and water look. The far side's cylinders are calculated and not seen. Water
     in the tender does not go down. In Heat the boiler's plates have the water's temperature, and what is grey
     has none worked out.
-  - Instruments: speed, pull and the scale of the colors, 1 to 16 bar. One click more shows an indicator
-    diagram of each unit's near cylinder, rear and front, to one bar scale, with the receiver's gauge between
-    them: what the rear lets go is what the front takes. At a start the starting valve lets fresh steam in
-    there, until the rear's exhaust pushes it over. While wheels slip, the grip curve of the unit that slips
-    more stands in the place of its diagram. In Heat it is the gas from fire to chimney. A window with much
-    room under the track also shows the near rear cylinder enlarged. Another click shows the forces along the
-    rail, one arrow for each unit, with the most the rail bears. Pull is a mean, while slipping that of the
-    moment. Views: Pressure and Heat. Tilt goes round the engine. A Probe reads the near rear cylinder.
-  - Controls: Auto, You drive (steam, lever, brake, boost; so it opens) or All by hand; All controls lays out
-    each one with Auto and Hand, sand for the rear and the front wheels apart, and as an experiment a lever of
-    its own for the front unit. The handles on the engine can be clicked too: a click takes that control over.
+  - Desk (`app/steam-desk.tsx`, drawn with `app/steam-parts.tsx`): this scene has no card. Every control and
+    instrument is always in sight along the bottom: Driver, Engine, Fire and water; below 1750 pixels of width
+    in two rows. The shell makes room for it (`desk` and `deskHead` of `ExplorerShell`): playback stands at
+    the top left, tools, panels and display layers in a column at the right, the line with this round's speed
+    (orange) and the last one's (dotted) at the top.
+  - Whose a control is stands on it: "you" or "crew". Whoever moves it takes it, a press on the word gives it
+    back. Desk, handles on the engine and keys share one set of hands (`app/steam-hands.ts`). Keys: W and S
+    steam, A and D valve lever, Q and E brake, F boost, H whistle. They come before the page's own, so Wipe,
+    Solo, Duplicate, Edit, Flip and the Hand tool have no key here.
+  - Gauges: speed, pull with what hill and rolling need and what the rails hold, boiler, middle pipe (the
+    receiver: what the rear lets go is what the front takes). A press on the bow of speed or pull sets a mark
+    of one's own. Each unit's near cylinder has its indicator diagram, the share of its grip in use and its
+    slip; while its wheels slip, the grip curve stands in the diagram's place. In Heat the gas from fire to
+    chimney takes the place of both. Forces draws the forces along the rail, one arrow for each unit, with the
+    most the rail bears. Pull is a mean, while slipping that of the moment. Views: Pressure and Heat. Tilt
+    goes round the engine. A Probe reads the near rear cylinder.
+  - It opens with steam, valve lever, brake and boost in the player's hands and the rest with the crew. "All
+    to the crew" lets it drive and fire itself. Sand has a button for the rear and the front wheels each; the
+    front unit's own lever is an experiment. The handles on the engine can be clicked and dragged too.
   - Sound (`model/loco-sound.ts`): a beat for each time a valve lets go into the chimney, placed by its unit's
     own crank. In compound only the front unit beats, in boost both, so a unit that slips is heard running
     through the other's beats. Hiss, whistle, brakes and the roar of slipping wheels go on beside them.

@@ -116,17 +116,3 @@ test('the view a scene opens in is chosen with its line, and leads back to the o
   await expect.element(thermal).toHaveAttribute('aria-pressed', 'true');
   expect(view()).toEqual(opening);
 });
-
-test('once the locomotive goes, the card says what to do now in the room of the hint and "Set off"', async () => {
-  const { controller, card } = await open('steam-train');
-  const start = card.getByRole('button', { name: 'Set off', exact: true });
-  const below = () => card.getByText('Who does it').element().getBoundingClientRect().top;
-  await expect.element(start).toBeVisible();
-  const waiting = below();
-  await start.click();
-  await expect.element(card.getByText(/^Drag regulator/)).toBeVisible();
-  await expect.element(start).not.toBeInTheDocument();
-  expect(below()).toBeCloseTo(waiting, 0);
-  controller.restartTime();
-  await expect.element(start).toBeVisible();
-});

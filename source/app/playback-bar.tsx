@@ -136,6 +136,7 @@ export function PlaybackStrip({
   slowedTo,
   boost,
   busy,
+  tight,
   onIntent: emit,
   children,
 }: PlaybackProps &
@@ -145,6 +146,8 @@ export function PlaybackStrip({
     /** Whole scene seconds per real second while clearly under Speed, else null. */
     reachedSpeed: ReadonlySignal<number | null>;
     slowedTo: ReadonlySignal<number | null>;
+    /** The speeds in one list instead of a button each. */
+    tight?: boolean;
     boost: {
       speed: number | null;
       press: () => void;
@@ -166,18 +169,38 @@ export function PlaybackStrip({
         <span class='explorer-strip-title' aria-hidden='true'>
           Speed
         </span>
-        {speedPicks.map(([value, label]) => (
-          <button
-            type='button'
-            key={value}
+        {tight ? (
+          <select
+            aria-label='Speed'
             disabled={busy}
-            aria-label={`Speed ${value}×`}
-            aria-pressed={boost.speed === null && speed === value}
-            onClick={() => emit({ kind: 'speed', value })}
+            value={picked ? speed : ''}
+            onChange={(event) => emit({ kind: 'speed', value: Number(event.currentTarget.value) })}
           >
-            {label}
-          </button>
-        ))}
+            {!picked && (
+              <option value='' disabled>
+                …
+              </option>
+            )}
+            {speedPicks.map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        ) : (
+          speedPicks.map(([value, label]) => (
+            <button
+              type='button'
+              key={value}
+              disabled={busy}
+              aria-label={`Speed ${value}×`}
+              aria-pressed={boost.speed === null && speed === value}
+              onClick={() => emit({ kind: 'speed', value })}
+            >
+              {label}
+            </button>
+          ))
+        )}
         {!picked && (
           <span class='explorer-speed-now' role='status'>
             {boost.speed === null ? `${speed}×` : `${boost.speed}× boost`}

@@ -21,9 +21,12 @@ export function stageOcclusion({
   transport,
   strip,
   side,
-}: Readonly<Record<'card' | 'toolbar' | 'transport' | 'strip' | 'side', HTMLElement>>): ViewOcclusion {
+  desk,
+}: Readonly<
+  Record<'card' | 'toolbar' | 'transport' | 'strip' | 'side' | 'desk', HTMLElement>
+>): ViewOcclusion {
   return {
-    elements: [card, toolbar, transport, strip, side],
+    elements: [card, toolbar, transport, strip, side, desk],
     cover: (stage) => {
       const covered = (element: HTMLElement, depth: (rect: DOMRect) => number) => {
         const rect = element.getBoundingClientRect();
@@ -37,6 +40,11 @@ export function stageOcclusion({
           : 0;
       };
       const bottom = (element: HTMLElement) => covered(element, ({ top }) => stage.bottom - top);
+      // With a desk the other controls stand in the picture's corners, which its scene may fill.
+      const underDesk = bottom(desk);
+      if (underDesk) {
+        return { left: 0, right: 0, top: 0, bottom: underDesk };
+      }
       const left = covered(card, ({ right }) => right - stage.left);
       // Playback is taller than the strip; it counts where it reaches past the card.
       const beyondCard = covered(transport, ({ right }) => right - stage.left) > left;
@@ -192,6 +200,8 @@ export function ExplorerShell({
   transport,
   strip,
   aboveStrip,
+  desk,
+  deskHead,
   legend,
   tabs,
   tab,
@@ -221,6 +231,10 @@ export function ExplorerShell({
   transport: ComponentChildren;
   strip: ComponentChildren;
   aboveStrip?: ComponentChildren;
+  /** Every control and instrument of a scene that one drives, along the bottom; the rest makes room for it. */
+  desk?: ComponentChildren;
+  /** What belongs to it over the picture. */
+  deskHead?: ComponentChildren;
   legend?: ComponentChildren;
   tabs: readonly DrawerTab[];
   tab: string;
@@ -241,6 +255,7 @@ export function ExplorerShell({
   const transportSlot = useRef<HTMLDivElement>(null);
   const stripSlot = useRef<HTMLDivElement>(null);
   const side = useRef<HTMLElement>(null);
+  const deskSlot = useRef<HTMLDivElement>(null);
   const zenButton = useRef<HTMLButtonElement>(null);
   const wasZen = useRef(zen);
   const bodyId = useId();
@@ -259,6 +274,7 @@ export function ExplorerShell({
         transport: transportSlot.current!,
         strip: stripSlot.current!,
         side: side.current!,
+        desk: deskSlot.current!,
       }),
     [],
   );
@@ -298,6 +314,7 @@ export function ExplorerShell({
       data-drawer={open ? 'open' : 'collapsed'}
       data-card={card && cardOpen ? 'open' : undefined}
       data-zen={zen || undefined}
+      data-desk={!!desk || undefined}
     >
       <div class='explorer-left'>
         {title}
@@ -330,6 +347,10 @@ export function ExplorerShell({
       <section ref={stageRef} class='explorer-render-panel' aria-label='Field stage' tabIndex={-1}>
         <StageOcclusionContext.Provider value={occlusion}>{stage}</StageOcclusionContext.Provider>
       </section>
+      {deskHead}
+      <div ref={deskSlot} class='main-controls explorer-desk' hidden={!desk}>
+        {desk}
+      </div>
       <div ref={transportSlot} class='explorer-transport-slot'>
         {transport}
       </div>
