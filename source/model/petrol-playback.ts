@@ -29,8 +29,9 @@ const ringing = 6400,
   flickers = 8;
 
 /** What the waves of a cycle depend on; cycles that differ in less show the same. */
-export const petrolWavesKey = ({ hands }: PetrolCycle) =>
+export const petrolWavesKey = ({ hands, knock }: PetrolCycle) =>
   [
+    knock?.from.machine,
     Math.round(hands.speed / 200),
     Math.round(50 * hands.throttle),
     Math.round(hands.spark / 1.5),

@@ -1,5 +1,6 @@
 import { leverOf, pistonAt } from './engine-crank';
 import { nozzle, valveArea, valveLift, woschni } from './engine-gas';
+import { machines, sizesOf, type Machine } from './engine-machine';
 import { createGasLine, gasLine, type GasRoom } from './gas-line';
 
 /**
@@ -19,35 +20,16 @@ import { createGasLine, gasLine, type GasRoom } from './gas-line';
  * Only drawn, not worked out: the jet meeting the bowl's wall (its distance flown just goes on).
  */
 export const diesel = {
-  bore: 0.096,
-  crank: { radius: 0.0345, rod: 0.12 },
-  /** In the piston's crown under a flat head; the gap above the crown sets the compression. The petrol engine's domed roof
-      is by itself larger than the room left above a diesel's piston. Set. */
-  bowl: { volume: 18e-6, across: 0.054 },
-  intake: {
-    opens: (350 * Math.PI) / 180,
-    shuts: (590 * Math.PI) / 180,
-    head: 0.039,
-    lift: 0.0095,
-    flows: 0.7,
-  },
-  exhaust: {
-    opens: (130 * Math.PI) / 180,
-    shuts: (372 * Math.PI) / 180,
-    head: 0.033,
-    lift: 0.009,
-    flows: 0.7,
-  },
   /** How often the gas turns round the cylinder while the crank turns once (set, usual for direct injection). */
   swirl: 2,
-  /** Outside, Pa; crankcase behind the rings, Pa, and the m² of the gap past them when warm; a
-      cold engine, its rings not yet bedded in oil, has `cold` times that (both tuned: where cold starts fail). */
+  /** Outside, Pa; crankcase behind the rings, Pa; a cold
+      engine, its rings not yet bedded in oil, has `cold` times the warm one's gap past them (both tuned: where cold starts fail). */
   air: { pressure: gasLine.air },
-  leak: { pressure: 1.013e5, gap: 3e-7, cold: 1.6 },
-  /** Holes of the nozzle, m across each, share of the ideal flow; all set, usual for this size. Droplets: their mean size
+  leak: { pressure: 1.013e5, cold: 1.6 },
+  /** The nozzle's share of the ideal flow (set). Droplets: their mean size
       at 1000 bar (set), K where they boil, J/kg that takes and J/(kg K) that warms them (diesel fuel, middle of its
       range). */
-  nozzle: { holes: 6, across: 1.3e-4, flows: 0.8 },
+  nozzle: { flows: 0.8 },
   fuel: { heat: 4.25e7, air: 14.5, density: 830, drop: 2e-5, boils: 500, latent: 2.5e5, holds: 2000 },
   /** Glow plug: K of its tip, and how far the gas that the jet carries past it gets from its own temperature to the
       tip's (tuned: cold starts). */
@@ -117,9 +99,7 @@ export type DieselParcel = {
 
 const { PI } = Math,
   cycle = 4 * PI,
-  { bore, crank, bowl, fuel, nozzle: holes, mixing, soot, glow } = diesel,
-  area = (PI * bore * bore) / 4,
-  swept = 2 * crank.radius * area,
+  { fuel, mixing, soot, glow } = diesel,
   clamp = (value: number, from: number, to: number) => Math.max(from, Math.min(to, value)),
   /** Parcels that one injection is cut into. */
   cuts = 24;
@@ -130,22 +110,32 @@ export const dieselDelay = (heat: number, pressure: number) =>
   0.44e-3 * (pressure / 1e5) ** -1.19 * Math.exp(4650 / heat);
 
 /** J a cycle that rings, bearings and pumps take, by the pressure's peak (Pa): Chen and Flynn, SAE 650733; constants set. */
-export function dieselFriction(speed: number, peak: number) {
-  const piston = (4 * crank.radius * speed) / 60;
-  return (0.4e5 + 0.005 * peak + 0.09e5 * piston + 90 * piston * piston) * swept;
+export function dieselFriction(speed: number, peak: number, machine: Machine = machines.small) {
+  const { crank } = machine,
+    piston = (4 * crank.radius * speed) / 60;
+  return (0.4e5 + 0.005 * peak + 0.09e5 * piston + 90 * piston * piston) * sizesOf(machine).swept;
 }
 
 /** Metres between the piston's crown at its top and the head. */
-export const dieselGap = (compression: number) => (swept / (compression - 1) - bowl.volume) / area;
+export function dieselGap(compression: number, machine: Machine = machines.small) {
+  const { swept, area } = sizesOf(machine);
+  return (swept / (compression - 1) - machine.bowl.volume) / area;
+}
 
 export type DieselEngine = ReturnType<typeof createDieselEngine>;
-export function createDieselEngine(asked: Partial<DieselHands> = {}, ideal: DieselIdeal = {}) {
-  const hands: DieselHands = { ...dieselStart, ...asked },
+export function createDieselEngine(
+  asked: Partial<DieselHands> = {},
+  ideal: DieselIdeal = {},
+  machine: Machine = machines.small,
+) {
+  const { bore, crank, nozzle: holes } = machine,
+    { area, swept } = sizesOf(machine),
+    hands: DieselHands = { ...dieselStart, ...asked },
     /** In the cylinder: kg in all, of them burnt gas, J of heat. */
     gas = { mass: 0, burnt: 0, energy: 0, heat: 0, pressure: 0, volume: 0 },
     /** kg/s in and out through both valves now. */
     flows = { intake: 0, exhaust: 0 },
-    line = createGasLine(),
+    line = createGasLine(machine.pipes),
     /** What burns now: W released, and of it from fuel mixed before it lit; K in the flame and the share of free air. */
     flame = { lit: false, rate: 0, premixed: 0, heat: 0, oxygen: 1 },
     /** Joules over a cycle. `gone`: enthalpy out through valves and rings less what came in; `formed`: what the products'
@@ -206,7 +196,7 @@ export function createDieselEngine(asked: Partial<DieselHands> = {}, ideal: Dies
     }
     const piston = (4 * crank.radius * hands.speed) / 60,
       { pressure, volume, heat } = gas,
-      open = valveLift(diesel.intake, angle) + valveLift(diesel.exhaust, angle) > 0,
+      open = valveLift(machine.intake, angle) + valveLift(machine.exhaust, angle) > 0,
       motored = shut.pressure * (shut.volume / volume) ** 1.32,
       // Woschni's two numbers for the piston's speed and for the swirl's.
       turned = (diesel.swirl * PI * bore * hands.speed) / 60,
@@ -261,9 +251,9 @@ export function createDieselEngine(asked: Partial<DieselHands> = {}, ideal: Dies
     line.step(
       seconds,
       {
-        throttle: gasLine.throttle.open,
-        intake: valveArea(diesel.intake, angle),
-        exhaust: valveArea(diesel.exhaust, angle),
+        throttle: machine.pipes.throttle,
+        intake: valveArea(machine.intake, angle),
+        exhaust: valveArea(machine.exhaust, angle),
       },
       room,
     );
@@ -271,7 +261,7 @@ export function createDieselEngine(asked: Partial<DieselHands> = {}, ideal: Dies
     flows.exhaust = line.flows.exhaust;
     if (gas.pressure > diesel.leak.pressure) {
       const kg =
-        diesel.leak.gap *
+        machine.leak *
         (diesel.leak.cold - (diesel.leak.cold - 1) * warmth()) *
         nozzle(gas.mass / gas.volume, gas.pressure, diesel.leak.pressure, ratioOf(gas.heat, share())) *
         seconds;
@@ -289,7 +279,7 @@ export function createDieselEngine(asked: Partial<DieselHands> = {}, ideal: Dies
       dose,
       cone: spray.cone,
       drop: across,
-      rate: (holes.holes * holes.flows * PI * holes.across ** 2 * fuel.density * speed) / 4,
+      rate: (holes.holes * diesel.nozzle.flows * PI * holes.across ** 2 * fuel.density * speed) / 4,
     };
     delay = { time: 0, near: 0, plug: 0, angle };
     breathed = gas.mass - gas.burnt;
@@ -472,11 +462,11 @@ export function createDieselEngine(asked: Partial<DieselHands> = {}, ideal: Dies
     if (angle > -PI / 2 && angle < PI / 2) {
       rise = Math.max(rise, (gas.pressure - before) / ((by * 180) / PI));
     }
-    if (parcels.length && angle >= diesel.exhaust.opens) {
+    if (parcels.length && angle >= machine.exhaust.opens) {
       ends();
     }
     breathe(seconds);
-    if (was < diesel.intake.shuts - cycle && angle >= diesel.intake.shuts - cycle) {
+    if (was < machine.intake.shuts - cycle && angle >= machine.intake.shuts - cycle) {
       Object.assign(shut, { pressure: gas.pressure, volume: gas.volume, heat: gas.heat });
     }
     if (angle >= 3 * PI - 1e-9) {
@@ -497,7 +487,7 @@ export function createDieselEngine(asked: Partial<DieselHands> = {}, ideal: Dies
   /** What the cycle since `begin` gave. `speed` is its mean, where that is not what it is now. */
   function result(speed = hands.speed) {
     const work = sums.work + sums.pumping,
-      brake = work - dieselFriction(speed, top.pressure),
+      brake = work - dieselFriction(speed, top.pressure, machine),
       power = (brake * speed) / 120,
       degrees = (value = Number.NaN) => (value * 180) / PI;
     return {

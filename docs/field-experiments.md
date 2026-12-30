@@ -2315,10 +2315,15 @@ value. There is no registry, plugin or general framework.
   - Scene (`model/tokamak-scene.ts`): `fusion-reactor`. The panel keeps the longest time by hand, one for all
     currents.
 - <a id="petrol-engine"></a>**Combustion engine.** The row `petrol` (`runtime/petrol-grid.ts`, run in
-  `runtime/petrol-worker.ts`) is a four-stroke single-cylinder engine of 0.5 l on a test bench, petrol or
-  diesel (the desk's "Engine"; changing it starts over with a stopped one). Its brake runs free or holds the
-  speed, and its flywheel can be 0.05 to 5 kg m². What follows is the petrol engine unless it says diesel;
-  valves, nozzle flow and Woschni's wall heat are shared (`model/engine-gas.ts`).
+  `runtime/petrol-worker.ts`) is a four-stroke single-cylinder engine on a test bench. Which engine it is
+  (`model/engine-machine.ts`: all its sizes, speeds and what its bench needs) and how its fuel comes in
+  (petrol injector, carburettor or diesel, the desk's "Fuel by") are two settings that go together freely;
+  changing either starts over with a stopped engine. The small engine has 0.5 l and runs to 6500 rpm. The big
+  one has 9.1 l and runs at 370 rpm, with bore, stroke, speed and power as of a Ruston CR; its other sizes are
+  set. At full throttle it gives half as much again as the 12.7 kW it was rated for. It is calculated but not
+  drawn yet. Its brake runs free or holds the speed, and its flywheel can be 0.05 to 300 kg m². What follows is
+  the petrol engine unless it says diesel; valves, nozzle flow and Woschni's wall heat are shared
+  (`model/engine-gas.ts`).
   - Diesel gas (`model/diesel-engine.ts`): no throttle; fuel leaves the nozzle in parcels that fly, take in
     air, evaporate and burn what has found air, after Hiroyasu, Kadota and Arai; soot forms and burns away.
     Checked in `source/test/diesel-engine.test.ts`: the ideal cycle, the energy balance, the ignition delay, a

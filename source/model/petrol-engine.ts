@@ -1,5 +1,6 @@
 import { leverOf, pistonAt } from './engine-crank';
 import { valveArea, valveLift, woschni, type Valve } from './engine-gas';
+import { machines, sizesOf, type Machine } from './engine-machine';
 import { createGasLine, gasLine, type GasRoom } from './gas-line';
 
 /**
@@ -12,26 +13,6 @@ import { createGasLine, gasLine, type GasRoom } from './gas-line';
  * engines, 19th Symp. on Combustion, 1982). Why that is enough, and when it is not: `model/petrol-knock.ts`.
  */
 export const petrol = {
-  bore: 0.096,
-  crank: { radius: 0.0345, rod: 0.12 },
-  /** Height of the round roof over the bore's rim. The plug's gap is this far under its top. */
-  roof: 0.01,
-  plug: 0.0025,
-  /** Opens and shuts, radians from the top where it fires; its head and how far it lifts; the share of its gap that flows. */
-  intake: {
-    opens: (350 * Math.PI) / 180,
-    shuts: (590 * Math.PI) / 180,
-    head: 0.039,
-    lift: 0.0095,
-    flows: 0.7,
-  },
-  exhaust: {
-    opens: (130 * Math.PI) / 180,
-    shuts: (372 * Math.PI) / 180,
-    head: 0.033,
-    lift: 0.009,
-    flows: 0.7,
-  },
   /** Outside. */
   air: { pressure: gasLine.air },
   /** K: roof and piston, cylinder. */
@@ -81,12 +62,7 @@ export type PetrolIdeal = Readonly<{
 
 const { PI } = Math,
   cycle = 4 * PI,
-  { bore, crank, roof, fresh, burnt, walls, air, fuel } = petrol,
-  area = (PI * bore * bore) / 4,
-  swept = 2 * crank.radius * area,
-  dome = (PI * roof * (0.75 * bore * bore + roof * roof)) / 6,
-  /** Radius of the ball that the roof is cut from. */
-  ball = (bore * bore) / 8 / roof + roof / 2,
+  { fresh, burnt, walls, air, fuel } = petrol,
   cvFresh = fresh.gas / (fresh.gamma - 1),
   cvBurnt = burnt.gas / (burnt.gamma - 1),
   /** Rays from the plug's gap, evenly by the solid angle they stand for. */
@@ -98,17 +74,19 @@ const { PI } = Math,
 export const pockets = Array.from({ length: 12 }, (_, k) => 1 - (2 * (k + 0.5)) / 12);
 
 /** Of the open throttle's m², the share that is open at this throttle. */
-export const throttleShare = (throttle: number) =>
-  gasLine.throttle.shut + (1 - gasLine.throttle.shut) * throttle ** 2;
+export const throttleShare = (throttle: number) => gasLine.shut + (1 - gasLine.shut) * throttle ** 2;
 
 /** J a cycle that bearings, rings and valves take at this many turns a minute: Barnes-Moss 1975, in bar. */
-export function frictionWork(speed: number) {
+export function frictionWork(speed: number, machine: Machine = machines.small) {
   const thousands = speed / 1000;
-  return (0.97 + 0.15 * thousands + 0.05 * thousands * thousands) * 1e5 * swept;
+  return (0.97 + 0.15 * thousands + 0.05 * thousands * thousands) * 1e5 * sizesOf(machine).swept;
 }
 
 /** Metres between the piston's crown at its top and the rim of the roof: a test engine's head is moved to set its compression. */
-export const gapOf = (compression: number) => (swept / (compression - 1) - dome) / area;
+export function gapOf(compression: number, machine: Machine = machines.small) {
+  const { area, swept, dome } = sizesOf(machine);
+  return (swept / (compression - 1) - dome) / area;
+}
 /** Laminar burning speed of iso-octane, m/s: Metghalchi and Keck 1982; what burnt gas in it takes away, Rhodes and Keck 1985. */
 export function laminarSpeed(mixture: number, heat: number, pressure: number, stale: number) {
   const first = 0.263 - 0.847 * (mixture - 1.13) ** 2,
@@ -125,8 +103,8 @@ export const ignitesAfter = (octane: number, heat: number, pressure: number) =>
   0.01768 * (octane / 100) ** 3.402 * (pressure / 1.013e5) ** -1.7 * Math.exp(3800 / heat);
 
 /** How far each ray from the plug gets before roof, wall or piston; `under` is how far the crown is below the roof's rim. */
-function reaches(under: number) {
-  const high = roof - petrol.plug,
+function reaches({ bore, roof, plug }: Machine, ball: number, under: number) {
+  const high = roof - plug,
     middle = roof - ball;
   return rays.map(([out, down]) => {
     // The way is (out, -down) from (0, high); the roof is a ball round (0, middle).
@@ -162,11 +140,14 @@ export function createPetrolEngine(
   ideal: PetrolIdeal = {},
   /** Without it the mixture is as asked, as an injector gives it. */
   mixes?: PetrolMixes,
+  machine: Machine = machines.small,
 ) {
-  const hands: PetrolHands = { ...petrolStart, ...asked },
+  const { bore, crank } = machine,
+    { area, swept, dome, ball } = sizesOf(machine),
+    hands: PetrolHands = { ...petrolStart, ...asked },
     /** In the cylinder: kg in all, share of it that was burnt before this cycle, J of heat. */
     gas = { mass: 0, stale: 0, energy: 0, pressure: 0, volume: 0 },
-    line = createGasLine(),
+    line = createGasLine(machine.pipes),
     flame = {
       lit: false,
       out: false,
@@ -237,7 +218,7 @@ export function createPetrolEngine(
     const { pressure, volume } = gas,
       piston = (4 * crank.radius * hands.speed) / 60,
       motored = start.pressure * (start.volume / volume) ** 1.32,
-      open = valveLift(petrol.intake, angle) + valveLift(petrol.exhaust, angle) > 0,
+      open = valveLift(machine.intake, angle) + valveLift(machine.exhaust, angle) > 0,
       w =
         (open ? 6.18 : 2.28) * piston +
         (open || !flame.lit
@@ -281,9 +262,9 @@ export function createPetrolEngine(
       return;
     }
     const open = (valve: Valve) => (flame.lit ? 0 : valveArea(valve, angle)),
-      gate = gasLine.throttle.open * throttleShare(hands.throttle),
+      gate = machine.pipes.throttle * throttleShare(hands.throttle),
       throttle = mixes ? mixes.passes(gate) : gate;
-    line.step(seconds, { throttle, intake: open(petrol.intake), exhaust: open(petrol.exhaust) }, room);
+    line.step(seconds, { throttle, intake: open(machine.intake), exhaust: open(machine.exhaust) }, room);
     flows.intake = line.flows.intake;
     flows.exhaust = line.flows.exhaust;
     if (mixes) {
@@ -348,7 +329,7 @@ export function createPetrolEngine(
     }
     const mass = gas.mass,
       density = gas.pressure / (gasOf(gas.stale) * rest.heat),
-      reach = reaches(gapOf(hands.compression) + pistonAt(crank, angle)),
+      reach = reaches(machine, ball, gapOf(hands.compression, machine) + pistonAt(crank, angle)),
       holds =
         flame.burnt / Math.max(1e-9, gas.pressure / (burnt.gas * flame.heat)) +
         (flame.taken - flame.burnt) / density;
@@ -356,7 +337,10 @@ export function createPetrolEngine(
     let { radius } = flame;
     for (let k = 0; k < 6; k++) {
       const { volume, front } = flameIn(reach, radius);
-      radius = Math.max(5e-4, Math.min(0.12, radius + (holds - volume) / Math.max(front, 2e-4)));
+      radius = Math.max(
+        5e-4,
+        Math.min(bore + 2 * crank.radius, radius + (holds - volume) / Math.max(front, 2e-4)),
+      );
     }
     flame.radius = radius;
     flame.front = flameIn(reach, radius).front;
@@ -369,7 +353,7 @@ export function createPetrolEngine(
       (density / flame.density) ** (1 / 3);
     // Eddies half as large as the valve's gap, squeezed with the gas; they burn across their finest sheets, which more
     // turbulence brings closer together (Tabaczynski, Ferguson and Radhakrishnan, SAE 770647).
-    const large = 0.5 * petrol.intake.lift * (density / inlet.density) ** (-1 / 3),
+    const large = 0.5 * machine.intake.lift * (density / inlet.density) ** (-1 / 3),
       stirred = (flame.fast * large * density) / (3.3e-7 * rest.heat ** 0.7);
     flame.eddy = large * Math.min(1, Math.sqrt(15 / Math.max(1, stirred)));
     rest.rings *= Math.exp(-seconds / 1e-3);
@@ -471,17 +455,17 @@ export function createPetrolEngine(
     }
     // Gone out, what little had burnt mixes into the rest.
     const mixes = flame.dead && (flame.burnt < 0.02 * gas.mass || flame.heat < 1.1 * rest.heat);
-    if (flame.lit && (mixes || (angle >= petrol.exhaust.opens && !ideal.sealed))) {
+    if (flame.lit && (mixes || (angle >= machine.exhaust.opens && !ideal.sealed))) {
       // One gas again; what has not burnt by now goes out with it.
       gas.stale = (flame.burnt + (gas.mass - flame.burnt) * gas.stale) / gas.mass;
       flame.lit = false;
     }
     breathe(seconds);
-    if (was < petrol.intake.opens && angle >= petrol.intake.opens) {
+    if (was < machine.intake.opens && angle >= machine.intake.opens) {
       inlet.fuel = 0;
       drew.mass = drew.mixture = 0;
     }
-    if (was < petrol.intake.shuts - cycle && angle >= petrol.intake.shuts - cycle) {
+    if (was < machine.intake.shuts - cycle && angle >= machine.intake.shuts - cycle) {
       start.pressure = gas.pressure;
       start.volume = gas.volume;
       start.heat = heatNow();
@@ -503,7 +487,7 @@ export function createPetrolEngine(
   /** What the cycle since `begin` gave. `speed` is its mean, where that is not what it is now. */
   function result(speed = hands.speed) {
     const work = sums.work + sums.pumping,
-      rubs = frictionWork(speed),
+      rubs = frictionWork(speed, machine),
       degrees = (value = Number.NaN) => (value * 180) / PI;
     return {
       /** J a cycle: on the piston over all four strokes, and what is left for the brake. */
@@ -544,6 +528,7 @@ export function createPetrolEngine(
     gas.energy *= grows;
   }
   return {
+    machine,
     hands,
     gas,
     line,

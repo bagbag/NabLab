@@ -1,7 +1,7 @@
 // The diesel on its bench, on the code the app runs: it idles by itself, a cold one needs its glow plug, the tasks count.
 import { expect, test } from 'vite-plus/test';
 
-import { dieselBench } from '../model/diesel-cylinder';
+import { machines } from '../model/engine-machine';
 import { createPetrolPlayback } from '../model/petrol-playback';
 import {
   createPetrolRun,
@@ -23,7 +23,7 @@ const own: DieselSettings = {
   settings = (next: Partial<PetrolSettings> = {}, diesel: Partial<DieselSettings> = {}): PetrolSettings => ({
     ...petrolSettings,
     load: 0,
-    flywheel: dieselBench.inertia,
+    flywheel: machines.small.flywheel.diesel,
     ...next,
     diesel: { ...own, ...diesel },
   });
@@ -42,9 +42,9 @@ const started = (next: PetrolSettings, seconds: number) => {
 test('it starts and idles by itself, carries a load, governs its top and stops', () => {
   const run = started(settings(), 20);
   expect(run.moment.state).toBe('running');
-  expect(Math.abs(run.moment.rpm - dieselBench.idle)).toBeLessThan(150);
+  expect(Math.abs(run.moment.rpm - machines.small.speeds.idle)).toBeLessThan(150);
   expect(run.moment.diesel!.fuel).toBeLessThan(6);
-  run.set(settings({ throttle: 24 / dieselBench.most, load: 25 }));
+  run.set(settings({ throttle: 24 / machines.small.dose.most, load: 25 }));
   on(run, 12);
   expect(run.moment.rpm).toBeGreaterThan(2000);
   expect(run.moment.reading.torque).toBeGreaterThan(20);
@@ -57,7 +57,7 @@ test('it starts and idles by itself, carries a load, governs its top and stops',
   expect(run.moment.rpm).toBeGreaterThan(600);
   run.set(settings({ throttle: 1 }));
   on(run, 6);
-  expect(run.moment.rpm).toBeLessThan(dieselBench.limit + 300);
+  expect(run.moment.rpm).toBeLessThan(machines.small.speeds.limit.diesel + 300);
   run.order('stop');
   // No throttle brakes it: without the bench's load it would coast for long.
   run.set(settings({ load: 25 }));
@@ -97,7 +97,7 @@ test('the cold start counts only from a standing, cold engine', () => {
 test('the torque task counts only without black smoke, and more rail pressure gives more of it', () => {
   const held = (mg: number, injection: number) =>
     started(
-      settings({ hold: true, speed: 2000, throttle: mg / dieselBench.most, task: 2 }, { injection }),
+      settings({ hold: true, speed: 2000, throttle: mg / machines.small.dose.most, task: 2 }, { injection }),
       12,
     ).moment.task.score;
   expect(held(30, 800)).toBeUndefined();
@@ -107,7 +107,7 @@ test('the torque task counts only without black smoke, and more rail pressure gi
 test('its picture carries the spray of the shown cycle, over stand-ins for the petrol engine’s', () => {
   const run = started(settings({ throttle: 0.5, load: 25 }), 6),
     playback = createPetrolPlayback(),
-    params = { engine: 1, speed: 2000 };
+    params = { feed: 2, speed: 2000 };
   let spraying = 0,
     injected = 0;
   playback.take(run.take()!);
@@ -137,7 +137,7 @@ test('its picture carries the spray of the shown cycle, over stand-ins for the p
 
 test('the desk’s diesel settings reach the bench', () => {
   const params = {
-    engine: 1,
+    feed: 2,
     fuel: 18,
     injection_start: 12,
     start_own: 1,
@@ -153,5 +153,5 @@ test('the desk’s diesel settings reach the bench', () => {
     task: 3,
     diesel: { start: 12, startOwn: true, injection: 900, compression: 16, glow: true, cold: false },
   });
-  expect(petrolSettingsOf({ ...params, engine: 0 }).diesel).toBeUndefined();
+  expect(petrolSettingsOf({ ...params, feed: 0 }).diesel).toBeUndefined();
 });

@@ -1,4 +1,5 @@
 import { pistonAt } from './engine-crank';
+import { sizesOf } from './engine-machine';
 import { gapOf, ignitesAfter, petrol, pockets, type PetrolEngine } from './petrol-engine';
 
 /**
@@ -10,14 +11,12 @@ import { gapOf, ignitesAfter, petrol, pockets, type PetrolEngine } from './petro
  * Columns run from the inlet's side to the exhaust's; row 0 lies at the cut. Metres, seconds, pascals.
  */
 export const knockCells = 64;
-const { bore, fresh, burnt } = petrol,
+const { fresh, burnt } = petrol,
   wide = knockCells,
   deep = wide / 2,
-  cell = bore / wide,
   /** With a rim of two cells all round. */
   across = wide + 4,
   count = across * (deep + 4),
-  ball = (bore * bore) / 8 / petrol.roof + petrol.roof / 2,
   /** Seconds in which a place burns once it has ignited by itself (set). */
   takes = 5e-5,
   { PI } = Math;
@@ -48,9 +47,13 @@ export function createKnockField(
     at = (i: number, j: number) => (j + 2) * across + i + 2;
   let time = 0,
     angle = engine.angle;
-  const turns = (engine.hands.speed * PI) / 30,
-    gap = gapOf(engine.hands.compression),
-    under = () => gap + pistonAt(petrol.crank, angle),
+  const { machine } = engine,
+    { bore, plug } = machine,
+    { ball } = sizesOf(machine),
+    cell = bore / wide,
+    turns = (engine.hands.speed * PI) / 30,
+    gap = gapOf(engine.hands.compression, machine),
+    under = () => gap + pistonAt(machine.crank, angle),
     { gas, flame, rest, hands } = engine;
   for (let j = 0; j < deep; j++) {
     for (let i = 0; i < wide; i++) {
@@ -62,11 +65,11 @@ export function createKnockField(
         continue;
       }
       inside[c] = 1;
-      roof[c] = Math.sqrt(ball * ball - far * far) - ball + petrol.roof;
+      roof[c] = Math.sqrt(ball * ball - far * far) - ball + machine.roof;
       warmer[c] = (unevenly ? 2 * x : 0) / bore;
       // How much of the column the ball of flame has.
       const high = roof[c]! + under(),
-        top = petrol.roof - petrol.plug,
+        top = machine.roof - plug,
         half = Math.sqrt(Math.max(0, flame.radius ** 2 - far * far)),
         own = Math.max(0, Math.min(roof[c]!, top + half) - Math.max(-under(), top - half)) / high,
         cold = rest.heat + petrol.uneven * warmer[c]!,

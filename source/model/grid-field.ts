@@ -2257,17 +2257,27 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     // The engine keeps its own steps (model/petrol-run.ts): the time step does not apply.
     timeStep: { key: 'timeStep', label: 'Time step', min: 1, max: 1, initial: 1 },
     params: [
+      // `machineOf` and `feeds` (model/petrol-scene.ts).
       {
-        key: 'engine',
-        label: 'Engine (petrol 0, diesel 1)',
+        key: 'machine',
+        label: 'Engine (small and fast 0, big and slow 1)',
         min: 0,
         max: 1,
         initial: 0,
         integer: true,
         step: 1,
       },
+      {
+        key: 'feed',
+        label: 'Fuel by (petrol injector 0, carburettor 1, diesel 2)',
+        min: 0,
+        max: 2,
+        initial: 0,
+        integer: true,
+        step: 1,
+      },
       // The diesel's own: its main lever, the injection and what helps a cold one.
-      { key: 'fuel', label: 'Diesel fuel (mg a stroke)', min: 0, max: 36, initial: 18 },
+      { key: 'fuel', label: 'Diesel fuel (mg a stroke)', min: 0, max: 600, initial: 18 },
       {
         key: 'injection_start',
         label: 'Injection start (degrees before the top)',
@@ -2285,7 +2295,7 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
         step: 1,
       },
       { key: 'injection', label: 'Injection pressure (bar)', min: 300, max: 2000, initial: 800 },
-      { key: 'diesel_compression', label: 'Diesel compression', min: 15, max: 20, initial: 17 },
+      { key: 'diesel_compression', label: 'Diesel compression', min: 13, max: 20, initial: 17 },
       { key: 'glow', label: 'Glow plug', min: 0, max: 1, initial: 0, integer: true, step: 1 },
       { key: 'cold', label: 'Cold start at -20 °C', min: 0, max: 1, initial: 0, integer: true, step: 1 },
       { key: 'throttle', label: 'Throttle', min: 0, max: 1, initial: 0 },
@@ -2295,21 +2305,12 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       { key: 'mixture', label: 'Mixture (fuel by what the air can burn)', min: 0.55, max: 1.75, initial: 1 },
       { key: 'mixture_own', label: 'Mixture by hand', min: 0, max: 1, initial: 0, integer: true, step: 1 },
       { key: 'idle_own', label: 'Idle by hand', min: 0, max: 1, initial: 0, integer: true, step: 1 },
-      // The petrol engine's fuel: an injector gives the mixture as set, a carburettor makes its own.
-      {
-        key: 'carburettor',
-        label: 'Fuel by (injector 0, carburettor 1)',
-        min: 0,
-        max: 1,
-        initial: 0,
-        integer: true,
-        step: 1,
-      },
+      // The carburettor's own.
       { key: 'choke', label: 'Choke (0 open to 1 shut)', min: 0, max: 1, initial: 0 },
-      { key: 'screw', label: 'Idle screw (least throttle)', min: 0.02, max: 0.15, initial: 0.035 },
+      { key: 'screw', label: 'Idle screw (least throttle)', min: 0.02, max: 0.2, initial: 0.035 },
       { key: 'tap', label: 'Petrol tap open', min: 0, max: 1, initial: 1, integer: true, step: 1 },
       { key: 'pump', label: 'Accelerator pump', min: 0, max: 1, initial: 1, integer: true, step: 1 },
-      { key: 'compression', label: 'Compression', min: 7, max: 13, initial: 9.5 },
+      { key: 'compression', label: 'Compression', min: 4, max: 13, initial: 9.5 },
       { key: 'octane', label: 'Octane', min: 85, max: 102, initial: 91 },
       {
         key: 'brake',
@@ -2320,11 +2321,11 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
         integer: true,
         step: 1,
       },
-      { key: 'speed', label: 'Held speed (rpm)', min: 1000, max: 6000, initial: 3000 },
-      { key: 'load', label: 'Brake load (N m at 3000 rpm)', min: 0, max: 40, initial: 25 },
+      { key: 'speed', label: 'Held speed (rpm)', min: 100, max: 6000, initial: 3000 },
+      { key: 'load', label: 'Brake load (N m at full speed)', min: 0, max: 400, initial: 25 },
       // Of `petrolTasks` (model/petrol-tasks.ts) or `dieselTasks` (model/diesel-tasks.ts).
       { key: 'task', label: 'Task', min: 0, max: 3, initial: 0, integer: true, step: 1 },
-      { key: 'flywheel', label: 'Flywheel (kg m²)', min: 0.05, max: 5, initial: 0.2 },
+      { key: 'flywheel', label: 'Flywheel (kg m²)', min: 0.05, max: 300, initial: 0.2 },
       { key: 'muffling', label: 'Silencer', min: 0, max: 1, initial: 0.6 },
       { key: 'tailpipe', label: 'Tailpipe (m)', min: 0.3, max: 1.5, initial: 0.7 },
       { key: 'slow', label: 'Picture slowed (times)', min: 1, max: 3000, initial: 40 },

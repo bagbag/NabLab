@@ -6,6 +6,7 @@ import { createDieselEngine, diesel, dieselFriction, type DieselHands } from './
 import { createDieselTask } from './diesel-tasks';
 import { createAbout } from './engine-chance';
 import { pistonAt } from './engine-crank';
+import { sizesOf, type Machine } from './engine-machine';
 import type { PetrolHands } from './petrol-engine';
 import type { Bench, Cylinder, PetrolReading } from './petrol-run';
 
@@ -24,15 +25,8 @@ export type DieselCycle = Readonly<{
   cone: number;
 }>;
 
-/** Set: mg of the most fuel a stroke and of what the governor gives to start; the speeds of idle and of the governed top;
- * the flywheel, twice the petrol engine's to carry it over its compression; the starter; °C of a cold start and of a warm engine, and seconds in which it warms. */
+/** Set: °C of a cold start and of a warm engine, and seconds in which it warms. */
 export const dieselBench = {
-  most: 36,
-  starting: 18,
-  idle: 900,
-  limit: 4500,
-  inertia: 0.4,
-  starter: { torque: 220, to: 450, gives: 5 },
   cold: -20,
   warm: 90,
   warms: 60,
@@ -53,8 +47,6 @@ export const dieselStandIn: PetrolHands = {
 
 const { PI, min, max } = Math,
   cycle = 4 * PI,
-  area = (PI * diesel.bore ** 2) / 4,
-  swept = 2 * diesel.crank.radius * area,
   clamp = (value: number, from: number, to: number) => max(from, min(to, value)),
   round = (angle: number) => ((angle % cycle) + cycle) % cycle,
   still: PetrolReading = {
@@ -71,8 +63,10 @@ const { PI, min, max } = Math,
     diesel: { soot: 0, lambda: Infinity, rise: 0 },
   };
 
-export function createDieselCylinder(bench: Bench): Cylinder {
-  const engine = createDieselEngine({ fuel: 0 });
+export function createDieselCylinder(bench: Bench, machine: Machine): Cylinder {
+  const { speeds, dose } = machine,
+    { area, swept } = sizesOf(machine),
+    engine = createDieselEngine({ fuel: 0 }, {}, machine);
   let reading = still,
     kept = new Float32Array(bench.samples * dieselChannels.length),
     /** The governor: its idle quantity and what it asks for now, both as shares of the most. */
@@ -100,14 +94,14 @@ export function createDieselCylinder(bench: Bench): Cylinder {
     }
     // Starting, it gets its quantity also where the brake then holds the speed.
     const governs = !settings.idleOwn && (state === 'cranking' || (state === 'running' && !settings.hold)),
-      least = !governs ? 0 : state === 'cranking' ? dieselBench.starting / dieselBench.most : opening;
+      least = !governs ? 0 : state === 'cranking' ? dose.starting / dose.most : opening;
     return {
-      fuel: dieselBench.most * max(settings.throttle, least),
+      fuel: dose.most * max(settings.throttle, least),
       // Barely turning, the air is squeezed slowly and loses its heat: fuel given late still finds it hot.
-      start: own.startOwn ? own.start : state === 'cranking' || bench.rpm() < 700 ? 5 : advance,
+      start: own.startOwn ? own.start : state === 'cranking' || bench.rpm() < speeds.slow ? 5 : advance,
       injection: own.injection,
       compression: own.compression,
-      speed: max(150, bench.rpm()),
+      speed: max(speeds.stands, bench.rpm()),
       engine: heat,
       air: cold ? dieselBench.cold : 20,
       glow: own.glow,
@@ -115,8 +109,8 @@ export function createDieselCylinder(bench: Bench): Cylinder {
   }
 
   return {
-    starter: dieselBench.starter,
-    limit: dieselBench.limit,
+    starter: machine.starter.diesel,
+    limit: speeds.limit.diesel,
     task: createDieselTask,
     angle: () => engine.angle,
     step(by, speed) {
@@ -124,14 +118,14 @@ export function createDieselCylinder(bench: Bench): Cylinder {
       if (bench.state() === 'off' || bench.limited()) {
         engine.hands.fuel = 0;
       }
-      engine.hands.speed = max(150, speed);
+      engine.hands.speed = max(speeds.stands, speed);
       const was = round(engine.angle);
       engine.step(by);
       if (engine.injecting) {
         injection = { from: injection?.from ?? was, to: round(engine.angle) };
       }
     },
-    torque: (speed) => engine.torque() - dieselFriction(speed, peak) / cycle,
+    torque: (speed) => engine.torque() - dieselFriction(speed, peak, machine) / cycle,
     exhaust: () => engine.flows.exhaust,
     line: engine.line,
     // Nothing of its fuel lights in the pipe.
@@ -151,7 +145,7 @@ export function createDieselCylinder(bench: Bench): Cylinder {
       samples.set(
         [
           gas.pressure,
-          swept / (used.compression - 1) + area * pistonAt(diesel.crank, engine.angle),
+          swept / (used.compression - 1) + area * pistonAt(machine.crank, engine.angle),
           flows.intake,
           flows.exhaust,
           gas.heat,
@@ -189,7 +183,7 @@ export function createDieselCylinder(bench: Bench): Cylinder {
     turn(long, exhaust) {
       const settings = bench.settings(),
         speed = long > 0 ? (cycle / long) * (30 / PI) : bench.rpm(),
-        result = engine.result(max(150, speed)),
+        result = engine.result(max(speeds.stands, speed)),
         torque = result.brake / cycle,
         power = (torque * speed * PI) / 30 / 1000,
         fuel = (1000 * result.paid) / diesel.fuel.heat / long,
@@ -235,10 +229,11 @@ export function createDieselCylinder(bench: Bench): Cylinder {
 
       // The automatic start lets half of the fuel burn a little after the top; the governor holds the idle.
       if (bench.state() === 'running') {
-        if (!settings.diesel!.startOwn && speed >= 700 && Number.isFinite(result.burns.half)) {
+        if (!settings.diesel!.startOwn && speed >= speeds.slow && Number.isFinite(result.burns.half)) {
           advance = clamp(advance + clamp(0.3 * (result.burns.half - 10), -1.5, 1.5), 5, 25);
         }
-        const short = dieselBench.idle - speed;
+        // As if it idled at 900, whatever its own idle is.
+        const short = 900 * (1 - speed / speeds.idle);
         // Only near idle does it learn its quantity: fast above it, that would run down to nothing and stall it after.
         if (short > -300) {
           idles = clamp(idles + 8e-5 * short * long, 0, 0.6);
@@ -268,11 +263,11 @@ export function createDieselCylinder(bench: Bench): Cylinder {
       return {
         spark: 0,
         mixture: 0,
-        throttle: turning ? used.fuel / dieselBench.most : bench.settings().throttle,
+        throttle: turning ? used.fuel / dose.most : bench.settings().throttle,
         retard: 0,
         damage: 0,
         diesel: {
-          fuel: turning ? used.fuel : dieselBench.most * bench.settings().throttle,
+          fuel: turning ? used.fuel : dose.most * bench.settings().throttle,
           start: used.start,
           injection: used.injection,
           compression: used.compression,

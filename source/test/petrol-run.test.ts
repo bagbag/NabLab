@@ -1,13 +1,8 @@
 import { expect, test } from 'vite-plus/test';
 
+import { machines } from '../model/engine-machine';
 import { createPetrolPlayback } from '../model/petrol-playback';
-import {
-  createPetrolRun,
-  petrolBench,
-  petrolSettings,
-  type PetrolRun,
-  type PetrolSettings,
-} from '../model/petrol-run';
+import { createPetrolRun, petrolSettings, type PetrolRun, type PetrolSettings } from '../model/petrol-run';
 import { petrolFieldWords, petrolWaves } from '../model/petrol-waves';
 
 /** Runs on as the page does, and gives the lowest speed on the way. */
@@ -29,8 +24,8 @@ function started(settings: Partial<PetrolSettings> = {}, seconds = 4) {
 test('with a free brake the engine’s torque and the brake’s load decide the speed, from the starter to standstill', () => {
   const run = started({}, 6);
   expect(run.moment.state).toBe('running');
-  expect(run.moment.rpm).toBeGreaterThan(petrolBench.idle - 120);
-  expect(run.moment.rpm).toBeLessThan(petrolBench.idle + 120);
+  expect(run.moment.rpm).toBeGreaterThan(machines.small.speeds.idle - 120);
+  expect(run.moment.rpm).toBeLessThan(machines.small.speeds.idle + 120);
   const settled = (next: Partial<PetrolSettings>) => {
     run.set({ ...petrolSettings, ...next });
     on(run, 12);
@@ -57,8 +52,8 @@ test('with a free brake the engine’s torque and the brake’s load decide the 
 
 test('unloaded and wide open the rev limiter holds it', () => {
   const run = started({ throttle: 1, load: 0 }, 7);
-  expect(run.moment.rpm).toBeLessThan(petrolBench.limit + 300);
-  expect(run.moment.rpm).toBeGreaterThan(petrolBench.limit - 500);
+  expect(run.moment.rpm).toBeLessThan(machines.small.speeds.limit.petrol + 300);
+  expect(run.moment.rpm).toBeGreaterThan(machines.small.speeds.limit.petrol - 500);
 });
 
 test('the automatic ignition comes near the best torque that setting it by hand finds, without knocking', () => {

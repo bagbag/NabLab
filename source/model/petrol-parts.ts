@@ -1,8 +1,9 @@
 import { carburettor } from './carburettor';
-import { diesel, dieselGap } from './diesel-engine';
+import { dieselGap } from './diesel-engine';
 import { pistonAt } from './engine-crank';
 import { valveLift } from './engine-gas';
-import { gapOf, petrol } from './petrol-engine';
+import { machines } from './engine-machine';
+import { gapOf } from './petrol-engine';
 import type { PetrolShown } from './petrol-shown';
 import { band, createSolids, oblong, round, type Place, type Point } from './solid-shapes';
 
@@ -27,10 +28,12 @@ const of = Object.fromEntries(petrolMaterials.map((name, k) => [name, k])) as Re
     number
   >,
   { PI, sin, cos, sqrt } = Math,
-  /** Of the bore; both engines have the same, and the same crank. */
-  half = 5 * petrol.bore,
-  throwing = 10 * petrol.crank.radius,
-  rodLong = 10 * petrol.crank.rod,
+  /** The engine that is drawn. */
+  machine = machines.small,
+  /** Of the bore. */
+  half = 5 * machine.bore,
+  throwing = 10 * machine.crank.radius,
+  rodLong = 10 * machine.crank.rod,
   /** How far up the valves' stems the cams turn. */
   camAt = 1.1,
   camRound = 0.16;
@@ -45,8 +48,8 @@ export function petrolPlaces(
     high = pin[1] + sqrt(rodLong * rodLong - pin[0] * pin[0]),
     valve = (name: 'intake' | 'exhaust') => {
       const { way, at } = stems[name],
-        open = 10 * valveLift(petrol[name], angle),
-        { opens, shuts } = petrol[name],
+        open = 10 * valveLift(machine[name], angle),
+        { opens, shuts } = machine[name],
         [x, y] = at(-open),
         [u, v] = at(0.5),
         [a, b] = at(camAt),
@@ -110,7 +113,7 @@ export const mixer = {
   tap: [-2.62, 0.13],
 } as const;
 /** The piston's crown over the crankshaft. */
-export const petrolCrown = ({ top }: EngineShape, angle: number) => top - 10 * pistonAt(petrol.crank, angle);
+export const petrolCrown = ({ top }: EngineShape, angle: number) => top - 10 * pistonAt(machine.crank, angle);
 
 export const petrolWords = ({ kind, roof, ball, crown, stems, bowl, plateAt }: EngineShape) =>
   [
@@ -120,7 +123,7 @@ export const petrolWords = ({ kind, roof, ball, crown, stems, bowl, plateAt }: E
     `const CROWN = ${crown.toFixed(4)}; const HALF = ${half.toFixed(4)}; const ROOF = ${roof.toFixed(4)}; const BALL = ${ball.toFixed(4)};`,
     ...(['intake', 'exhaust'] as const).map(
       (name) =>
-        `const ${name.toUpperCase()}_WAY = vec2f(${stems[name].way.map((v) => v.toFixed(5)).join(', ')}); const ${name.toUpperCase()}_WIDE = ${(5 * petrol[name].head).toFixed(4)};`,
+        `const ${name.toUpperCase()}_WAY = vec2f(${stems[name].way.map((v) => v.toFixed(5)).join(', ')}); const ${name.toUpperCase()}_WIDE = ${(5 * machine[name].head).toFixed(4)};`,
     ),
     `const DIESEL = ${kind === 'diesel'}; const MIXER = ${kind === 'carburettor'}; const PLATE_AT = ${plateAt.toFixed(3)};`,
     `const CHOKE_AT = ${mixer.choke}; const THROAT_AT = ${mixer.throat}; const HOLE_AT = ${mixer.hole}; const MOUTH = ${(0.5 - 5 * carburettor.throat + 0.012).toFixed(4)};`,
@@ -190,21 +193,21 @@ const port = (one: Stem, side: -1 | 1, out: number): Point[] => [
   outward = soft([[0.86, 0.44], [0.95, 0.44], [1.2, 0.4], [1.75, 0.17], [2.35, -0.35], [2.9, -0.72], [3.6, -0.8], [5.2, -0.8], [10, -0.8]], 7); // prettier-ignore
 /** The diesel's bowl: how deep below the crown at such places from its middle, all of it by as much as gives its volume. */
 const dieselBowl = (() => {
-  const wide = 5 * diesel.bowl.across,
+  const wide = 5 * machine.bowl.across,
     drawn = [[0, 0.05], [0.1, 0.0515], [0.22, 0.059], [0.36, 0.078], [0.5, 0.098], [0.62, 0.109], [0.72, 0.112], [0.81, 0.107], [0.89, 0.094], [0.95, 0.074], [0.985, 0.048], [1, 0.022], [1.004, 0]].map(([r, deep]): Point => [r! * wide, deep!]), // prettier-ignore
     // Each ring between two places holds what its mean depth gives, a little more where it deepens outward.
     holds = drawn.slice(1).reduce((sum, [r, deep], k) => {
       const [from, was] = drawn[k]!;
       return sum + (PI * (r - from) * (was * (2 * from + r) + deep * (from + 2 * r))) / 3;
     }, 0),
-    by_ = (1000 * diesel.bowl.volume) / holds;
+    by_ = (1000 * machine.bowl.volume) / holds;
   return drawn.map(([r, deep]): Point => [r, deep * by_]);
 })();
 /** What differs in shape between the engines: the head with its valves and channels, and the piston's crown. */
 function shapeOf(kind: 'petrol' | 'carburettor' | 'diesel') {
   const petrols = kind !== 'diesel',
     /** Height of the roof over the rim, and radius of the ball that it is cut from; the diesel's head is all but flat. */
-    roof = petrols ? 10 * petrol.roof : 0.004,
+    roof = petrols ? 10 * machine.roof : 0.004,
     ball = (half * half) / 2 / roof + roof / 2,
     /** From the gudgeon pin to the crown. */
     crown = petrols ? 0.3 : 0.42,
@@ -449,8 +452,8 @@ export function layPetrol({
       of.roof, 48,
     ); // prettier-ignore
     for (const [one, r] of [
-      [intake, 5 * petrol.intake.head],
-      [exhaust, 5 * petrol.exhaust.head],
+      [intake, 5 * machine.intake.head],
+      [exhaust, 5 * machine.exhaust.head],
     ] as const) {
       // Seat and guide are pressed in.
       const [x, y] = one.at(0),
@@ -659,7 +662,7 @@ export function layPetrol({
     });
   });
   for (const name of ['intake', 'exhaust'] as const) {
-    const r = 5 * petrol[name].head;
+    const r = 5 * machine[name].head;
     within({ group: by[name] }, () => {
       turned([[-0.014, 0], [-0.014, r - 0.02], [0.006, r], [0.024, r - 0.004], [0.05, r * 0.62], [0.1, r * 0.33], [0.19, 0.034], [0.28, 0.028], [camAt - camRound - 0.03, 0.028], [camAt - camRound - 0.03, 0]], of[name === 'intake' ? 'steel' : 'hot'], { steps: 36 }); // prettier-ignore
       turned([[0.78, 0.03], [0.84, 0.03], [0.84, 0.13], [0.81, 0.14], [0.78, 0.075]], of.steel, { steps: 24 }); // prettier-ignore
@@ -675,7 +678,7 @@ export function layPetrol({
       pipe(coil, 0.0165, of.steel, 8);
     });
     within({ group: by[`${name}_cam`] }, () => {
-      const { opens, shuts, lift } = petrol[name],
+      const { opens, shuts, lift } = machine[name],
         long = (shuts - opens) / 2,
         lobe = Array.from({ length: 72 }, (_, k): Point => {
           const a = (2 * PI * k) / 72,

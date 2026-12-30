@@ -1,6 +1,7 @@
 import { expect, test } from 'vite-plus/test';
 
 import { pistonAt } from '../model/engine-crank';
+import { machines } from '../model/engine-machine';
 import { createPetrolEngine, gapOf, petrol, type PetrolHands } from '../model/petrol-engine';
 import { createKnockField } from '../model/petrol-knock';
 
@@ -107,10 +108,10 @@ test('once it knocks the pressure rings at the domed bore’s first sideways ton
     best = size > best[0]! ? [size, hertz] : best;
   }
   // (r h p')' / (r h) - p / r² = -k² p with p' = 0 at the wall, h the chamber's height.
-  const radius = petrol.bore / 2,
-    ball = (radius * radius) / 2 / petrol.roof + petrol.roof / 2,
-    under = gapOf(engine.hands.compression) + pistonAt(petrol.crank, 0.3),
-    high = (r: number) => Math.sqrt(ball * ball - r * r) - ball + petrol.roof + under,
+  const radius = machines.small.bore / 2,
+    ball = (radius * radius) / 2 / machines.small.roof + machines.small.roof / 2,
+    under = gapOf(engine.hands.compression) + pistonAt(machines.small.crank, 0.3),
+    high = (r: number) => Math.sqrt(ball * ball - r * r) - ball + machines.small.roof + under,
     slope = (k: number) => {
       let [r, p, q] = [radius / 400, radius / 400, 1];
       const by = (radius - r) / 4000;

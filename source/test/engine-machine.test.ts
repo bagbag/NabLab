@@ -1,0 +1,59 @@
+import { expect, test } from 'vite-plus/test';
+
+import { machines } from '../model/engine-machine';
+import { createPetrolRun, petrolSettings, type PetrolRun, type PetrolSettings } from '../model/petrol-run';
+
+function on(run: PetrolRun, seconds: number) {
+  for (let k = 0; k < 30 * seconds; k++) {
+    run.advance(1 / 30);
+  }
+  return run.moment;
+}
+
+test('the big slow engine runs on each fuel system: it starts, idles slowly and gives its rated power', () => {
+  const { speeds, begins, flywheel } = machines.big,
+    fuels: Readonly<Record<string, Partial<PetrolSettings>>> = {
+      injector: {},
+      carburettor: {
+        idleOwn: true,
+        carburettor: { choke: 0.75, tap: true, pump: true, screw: begins.screw },
+      },
+      diesel: {
+        diesel: {
+          start: 10,
+          startOwn: false,
+          injection: 800,
+          compression: begins.diesel_compression,
+          glow: false,
+          cold: false,
+        },
+      },
+    };
+  for (const [name, own] of Object.entries(fuels)) {
+    let settings: PetrolSettings = {
+      ...petrolSettings,
+      machine: 'big',
+      flywheel: flywheel.petrol,
+      compression: begins.compression,
+      load: 0,
+      ...own,
+    };
+    const run = createPetrolRun(settings),
+      set = (next: Partial<PetrolSettings>) => run.set((settings = { ...settings, ...next }));
+    run.order('crank');
+    on(run, 6);
+    if (settings.carburettor) {
+      set({ throttle: 0.15, carburettor: { ...settings.carburettor, choke: 0.3 } });
+      on(run, 45);
+      set({ throttle: 0, carburettor: { ...settings.carburettor!, choke: 0 } });
+    }
+    const idle = on(run, 45);
+    expect(idle.state, name).toBe('running');
+    expect(idle.rpm, name).toBeGreaterThan(100);
+    expect(idle.rpm, name).toBeLessThan(230);
+    set({ throttle: 0.75, hold: true, speed: speeds.full });
+    // 12.7 kW at 370 turns a minute.
+    expect(on(run, 15).reading.power, name).toBeGreaterThan(12.7);
+    expect(run.moment.reading.power, name).toBeLessThan(21);
+  }
+});

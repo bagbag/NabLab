@@ -144,8 +144,8 @@ export function createPetrolAdapter(context: WebGpuContext, node: GridFieldObjec
     update(next) {
       alive();
       const other =
-        next.grid.params.engine !== current.grid.params.engine ||
-        next.grid.params.carburettor !== current.grid.params.carburettor;
+        next.grid.params.machine !== current.grid.params.machine ||
+        next.grid.params.feed !== current.grid.params.feed;
       current = next;
       // The other engine, or its other fuel system: a stopped one, and nothing shown of the last.
       if (other) {

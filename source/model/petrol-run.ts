@@ -8,12 +8,14 @@ import { createCarburettor, rests } from './carburettor';
 import { createDieselCylinder, type DieselCycle } from './diesel-cylinder';
 import { createAbout, createChance } from './engine-chance';
 import { pistonAt } from './engine-crank';
-import { gasLine, gasLineStart, type GasLine, type GasLineSaved, type GasLineShape } from './gas-line';
+import { machines, sizesOf, type MachineName } from './engine-machine';
+import { gasLineStart, type GasLine, type GasLineSaved, type GasLineShape } from './gas-line';
 import { createPetrolEngine, frictionWork, petrol, petrolStart, type PetrolHands, type PetrolMixes } from './petrol-engine'; // prettier-ignore
 import { createPetrolTask, type PetrolTaskState } from './petrol-tasks';
 
 /** What the desk asks for. `own`: one has it in one's own hand; else the controller sets it. */
 export type PetrolSettings = Readonly<{
+  machine: MachineName;
   throttle: number;
   spark: number;
   sparkOwn: boolean;
@@ -61,7 +63,8 @@ export type DieselSettings = Readonly<{
   cold: boolean;
 }>;
 export const petrolSettings: PetrolSettings = {
-  flywheel: 0.2,
+  machine: 'small',
+  flywheel: machines.small.flywheel.petrol,
   pipes: gasLineStart,
   throttle: 0,
   spark: petrolStart.spark,
@@ -78,18 +81,14 @@ export const petrolSettings: PetrolSettings = {
 };
 export type PetrolOrder = 'crank' | 'stop' | 'repair';
 
-/** Set: what the starter pushes at rest and the speed at which it no longer does, the speeds
- * of idle and of the rev limiter, N m of drag of a wholly damaged piston, and how fast the holding brake moves the speed. */
+/** Set: how far the idle control opens the throttle at most, N m of drag of a wholly damaged piston by the small engine's
+ * size, and how fast the holding brake moves the speed, by the idle speed a second. */
 export const petrolBench = {
-  starter: { torque: 130, to: 500, gives: 5 },
-  idle: 900,
-  /** How far the idle control opens the throttle at most. */
   idles: 0.35,
-  limit: 6500,
   damageDrag: 10,
   /** Unburnt fuel that lights in the pipe: s it burns, m of header it fills, and the share that finds air there. */
   bang: { lasts: 1.2e-3, along: 0.3, share: 0.15 },
-  holds: 1500,
+  holds: 1.7,
   /** How far from the mean a cycle's eddies and its mixture at the plug are about. */
   differs: { stirs: 0.15, mixture: 0.02 },
   /** Seconds of running that warm a carburettor's pipe through. */
@@ -117,6 +116,7 @@ export type CarburettorChannel = (typeof carburettorChannels)[number];
 
 /** All that the cylinder held where a cycle began, from which it can be worked out again (`model/petrol-waves.ts`). */
 export type PetrolSnapshot = Readonly<{
+  machine: MachineName;
   hands: PetrolHands;
   gas: Readonly<{ mass: number; stale: number; energy: number; pressure: number; volume: number }>;
   line: GasLineSaved;
@@ -287,8 +287,6 @@ export type Cylinder = Readonly<{
 
 const { PI } = Math,
   cycle = 4 * PI,
-  area = (PI * petrol.bore ** 2) / 4,
-  swept = 2 * petrol.crank.radius * area,
   clamp = (value: number, from: number, to: number) => Math.max(from, Math.min(to, value)),
   round = (angle: number) => ((angle % cycle) + cycle) % cycle,
   still: PetrolReading = {
@@ -305,7 +303,12 @@ const { PI } = Math,
   };
 
 function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
-  const carb = first.carburettor && createCarburettor(),
+  const machine = machines[first.machine],
+    { speeds } = machine,
+    { area, swept } = sizesOf(machine),
+    /** How much larger it is than what the settings here were made for. */
+    size = swept / sizesOf(machines.small).swept,
+    carb = first.carburettor && createCarburettor(machine.carburettor),
     set = () => bench.settings().carburettor ?? first.carburettor!,
     kept = new Float32Array(carb ? bench.samples * carburettorChannels.length : 0),
     mixes: PetrolMixes | undefined = carb && {
@@ -313,7 +316,12 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
       step: (seconds, came, behind, holds, gone) =>
         carb.step(seconds, came, behind, holds, gone, { ...set(), throttle: engine.hands.throttle, warmth }),
     };
-  const engine = createPetrolEngine({ throttle: first.throttle, compression: first.compression }, {}, mixes);
+  const engine = createPetrolEngine(
+    { throttle: first.throttle, compression: first.compression },
+    {},
+    mixes,
+    machine,
+  );
   /** Of the pipe, 0 cold to 1 warm; and the mixture that the cylinder last drew in, as it was when the intake shut. The
    * engine's own goes on to the next charge. */
   let warmth = 0,
@@ -336,7 +344,7 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
     time = 0,
     /** kg of unburnt fuel in the exhaust, and what it takes to light. */
     pooled = 0,
-    needs = 5e-6,
+    needs = 5e-6 * size,
     /** What lights in this cycle's exhaust, and kg of it still to burn. */
     bang: PetrolCycle['bang'],
     bangs = 0;
@@ -345,8 +353,9 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
   const rpm = bench.rpm,
     /** What this cycle burns. */
     burns = () => (carb ? drawn : engine.hands.mixture),
-    shuts = petrol.intake.shuts - cycle;
+    shuts = machine.intake.shuts - cycle;
   const snapshot = (): PetrolSnapshot => ({
+    machine: first.machine,
     hands: { ...engine.hands },
     gas: { ...engine.gas },
     line: engine.line.save(),
@@ -356,7 +365,7 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
 
   /** Degrees that the controller lights later where the engine pulls hard at low speed and would knock: known before it does. */
   const lugs = (throttle: number) =>
-    16 * clamp((throttle - 0.25) / 0.35, 0, 1) * clamp((2800 - rpm()) / 1600, 0, 1);
+    16 * clamp((throttle - 0.25) / 0.35, 0, 1) * clamp((speeds.lugs.from - rpm()) / speeds.lugs.over, 0, 1);
 
   /** What the engine gets for the next cycle. */
   function hands(): PetrolHands {
@@ -365,7 +374,7 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
       cranking = state === 'cranking',
       throttle = carb ? Math.max(settings.throttle, rests(set())) : !settings.hold && !settings.idleOwn && state !== 'off' ? Math.max(settings.throttle, opening) : settings.throttle; // prettier-ignore
     // Barely turning, a charge has time to knock: the controller lights late until the engine is away.
-    slow = cranking || rpm() < 700;
+    slow = cranking || rpm() < speeds.slow;
     return {
       throttle,
       compression: settings.compression,
@@ -374,7 +383,7 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
         ? settings.spark
         : clamp((slow ? 2 : advance - lugs(throttle)) - retard, -10, 50),
       mixture: carb ? engine.hands.mixture : settings.mixtureOwn ? settings.mixture : cranking ? 1.2 : throttle > 0.8 ? 1.1 : 1, // prettier-ignore
-      speed: Math.max(150, rpm()),
+      speed: Math.max(speeds.stands, rpm()),
     };
   }
   const forget = () => {
@@ -383,13 +392,13 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
   };
 
   return {
-    starter: petrolBench.starter,
-    limit: petrolBench.limit,
+    starter: machine.starter.petrol,
+    limit: speeds.limit.petrol,
     task: createPetrolTask,
     angle: () => engine.angle,
     step(angle, speed) {
       engine.ignition.cut = bench.state() === 'off' || bench.limited();
-      engine.hands.speed = Math.max(150, speed);
+      engine.hands.speed = Math.max(speeds.stands, speed);
       const was = engine.angle,
         seconds = angle / ((speed * PI) / 30);
       engine.step(angle);
@@ -407,7 +416,8 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
       time += seconds;
       rings = Math.max(rings, engine.rest.rings);
     },
-    torque: (speed) => engine.torque() - frictionWork(speed) / cycle - damage * petrolBench.damageDrag,
+    torque: (speed) =>
+      engine.torque() - frictionWork(speed, machine) / cycle - damage * size * petrolBench.damageDrag,
     exhaust: () => engine.flows.exhaust,
     line: engine.line,
     unburnt: () => ((1 - engine.gas.stale) * burns()) / (burns() + petrol.fuel.air),
@@ -422,7 +432,7 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
       samples.set(
         [
           gas.pressure,
-          swept / (used.compression - 1) + area * pistonAt(petrol.crank, engine.angle),
+          swept / (used.compression - 1) + area * pistonAt(machine.crank, engine.angle),
           flows.intake,
           flows.exhaust,
           flame.lit ? (flame.burnt > 0 ? share * flame.heat + (1 - share) * rest.heat : rest.heat) : heat,
@@ -470,12 +480,12 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
     turn(long, exhaust, unburnt) {
       const settings = bench.settings(),
         speed = long > 0 ? (cycle / long) * (30 / PI) : rpm(),
-        result = engine.result(Math.max(150, speed)),
+        result = engine.result(Math.max(speeds.stands, speed)),
         fired = result.released > 1,
         /** Its flame went through at least half of the charge. */
         whole = result.released >= 0.5 * result.trapped * engine.gives(burns()),
-        drag = damage * petrolBench.damageDrag,
-        torque = (result.work - frictionWork(speed)) / cycle - drag,
+        drag = damage * size * petrolBench.damageDrag,
+        torque = (result.work - frictionWork(speed, machine)) / cycle - drag,
         power = (torque * speed * PI) / 30 / 1000,
         burnt = fired ? result.paid / petrol.fuel.heat : engine.inlet.fuel / petrol.fuel.heat,
         fuel = (1000 * burnt) / long,
@@ -491,12 +501,12 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
         banged = bang;
       // It lights in the cycle that now begins.
       bang = lights
-        ? { angle: petrol.exhaust.opens + (0.12 + 0.3 * chance()) * PI, fuel: pooled }
+        ? { angle: machine.exhaust.opens + (0.12 + 0.3 * chance()) * PI, fuel: pooled }
         : undefined;
       bangs = bang?.fuel ?? 0;
       if (lights) {
         pooled = 0;
-        needs = 3e-6 + 8e-6 * chance();
+        needs = size * (3e-6 + 8e-6 * chance());
       }
       const exhaustHeat = exhaust ?? reading.exhaustHeat,
         mix = reading === still ? 1 : 1 - Math.exp(-long / 0.25),
@@ -556,7 +566,8 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
         advance = clamp(advance + clamp(0.3 * (result.burns.half - 9), -1.5, 1.5), 0, 50);
       }
       if (running) {
-        const short = petrolBench.idle - speed,
+        // As if it idled at 900, whatever its own idle is.
+        const short = 900 * (1 - speed / speeds.idle),
           most = petrolBench.idles;
         idles = clamp(idles + 1.5e-4 * short * long, 0, most);
         opening = clamp(idles + 2e-4 * short, 0, most);
@@ -619,7 +630,9 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
     mouth = new Float32Array(petrolSamples * every),
     tail = new Float32Array(petrolSamples * every),
     done: PetrolCycle | undefined;
-  const rpm = () => (turns * 30) / PI;
+  const machine = machines[first.machine],
+    { speeds } = machine,
+    rpm = () => (turns * 30) / PI;
   const bench: Bench = {
       settings: () => settings,
       state: () => state,
@@ -628,7 +641,7 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
       samples: petrolSamples,
       width: petrolChannels.length,
     },
-    cylinder = first.diesel ? createDieselCylinder(bench) : createPetrolCylinder(bench, first);
+    cylinder = first.diesel ? createDieselCylinder(bench, machine) : createPetrolCylinder(bench, first);
   let task = cylinder.task(first.task);
 
   /** The crank has come round: what the cycle gave, and what the next one is given. */
@@ -672,7 +685,7 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
     const seconds = by / turns,
       was = cylinder.angle(),
       speed = rpm();
-    limited = speed > cylinder.limit || (limited && speed > cylinder.limit - 200);
+    limited = speed > cylinder.limit || (limited && speed > 0.97 * cylinder.limit);
     cylinder.step(by, speed);
     long += seconds;
     time += seconds;
@@ -689,7 +702,7 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
     if (++steps % every === 0) {
       const at = Math.round(round(cylinder.angle()) / (by * every)) % petrolSamples,
         { behind } = cylinder.line,
-        far = Math.round(petrolDrawn / gasLine.slice.exhaust);
+        far = Math.round(petrolDrawn / machine.pipes.slice.exhaust);
       cylinder.sample(samples, at);
       samples.set(
         [
@@ -705,12 +718,12 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
     }
     const holding = settings.hold && state === 'running';
     if (holding) {
-      const reach = (petrolBench.holds * PI * seconds) / 30;
+      const reach = (petrolBench.holds * speeds.idle * PI * seconds) / 30;
       turns += clamp((settings.speed * PI) / 30 - turns, -reach, reach);
     } else {
       const { torque, to } = cylinder.starter,
         starts = state === 'cranking' ? torque * Math.max(0, 1 - speed / to) : 0,
-        brakes = settings.hold ? 0 : (settings.load * speed) / 3000,
+        brakes = settings.hold ? 0 : (settings.load * speed) / speeds.full,
         sum = cylinder.torque(speed) + starts - (state === 'cranking' ? 0 : brakes + task.load);
       turns = Math.sqrt(Math.max(0, turns * turns + (2 * sum * by) / settings.flywheel));
     }
@@ -720,15 +733,15 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
     }
     if (state === 'cranking') {
       cranked += seconds;
-      if (rpm() > cylinder.starter.to + 50 && cylinder.caught()) {
+      if (rpm() > 1.1 * cylinder.starter.to && cylinder.caught()) {
         state = 'running';
         cylinder.runs();
       } else if (cranked > cylinder.starter.gives) {
         off('no start');
       }
-    } else if (state === 'running' && rpm() < 250) {
+    } else if (state === 'running' && rpm() < speeds.stalls) {
       off('stalled');
-    } else if (state === 'off' && rpm() < 150) {
+    } else if (state === 'off' && rpm() < speeds.stands) {
       // It comes to rest.
       turns = 0;
       cylinder.still();

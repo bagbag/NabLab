@@ -1,0 +1,154 @@
+import type { Rod } from './engine-crank';
+import type { Valve } from './engine-gas';
+
+/**
+ * The engines that one can put on the bench: what is of iron, and what a bench needs to run it. How the fuel comes in is
+ * another choice (`petrol-run.ts`); each fuel system works on each engine. SI units; angles in radians from the top where it
+ * fires, speeds in turns a minute.
+ */
+export type Machine = Readonly<{
+  bore: number;
+  crank: Rod;
+  /** Height of the round roof over the bore's rim, and how far under its top the plug's gap is. */
+  roof: number;
+  plug: number;
+  /** The diesel has a flat head and this bowl in its piston: m³ and m across; its nozzle's holes and m across each. */
+  bowl: Readonly<{ volume: number; across: number }>;
+  nozzle: Readonly<{ holes: number; across: number }>;
+  /** m² of the gap past the warm rings. */
+  leak: number;
+  intake: Valve;
+  exhaust: Valve;
+  pipes: Readonly<{
+    /** m: from the mouth to the throttle, and from there to the valve; how wide, there and at the port. */
+    intake: Readonly<{ before: number; behind: number; bore: number; port: number }>;
+    /** Header and the silencer's chamber: m long and wide; m across the tailpipe. */
+    exhaust: Readonly<{ header: number; chamber: number; bore: number; wide: number; end: number }>;
+    /** m² of the open throttle. */
+    throttle: number;
+    slice: Readonly<{ intake: number; exhaust: number }>;
+  }>;
+  /** The carburettor by the small engine's: how wide throat and holes are, and once more its main jet. Slow strokes draw
+   * evenly, where quick ones pull the petrol along between them, so a slow engine needs a larger jet. */
+  carburettor: Readonly<{ grown: number; jet: number }>;
+  speeds: Readonly<{
+    /** What it idles at, where it is loaded in full, and where petrol engine and diesel are cut back. */
+    idle: number;
+    full: number;
+    limit: Readonly<{ petrol: number; diesel: number }>;
+    /** Below these a running engine stalls, and one that runs down stands; below `slow` it is lit late. */
+    stalls: number;
+    stands: number;
+    slow: number;
+    /** From here down a pulling engine is lit later, all of that this much further down. */
+    lugs: Readonly<{ from: number; over: number }>;
+  }>;
+  /** N m at rest, and the speed at which it no longer pushes; s that it goes on at most. */
+  starter: Readonly<Record<'petrol' | 'diesel', Readonly<{ torque: number; to: number; gives: number }>>>;
+  /** kg m² of crank and flywheel that it comes with. */
+  flywheel: Readonly<Record<'petrol' | 'diesel', number>>;
+  /** mg of diesel fuel a stroke: the most, and what it gets to start. */
+  dose: Readonly<{ most: number; starting: number }>;
+  /** What the desk shows as one chooses it: N m of the brake at full speed, both compressions, the idle screw, and how many
+   * times slower than true it is shown. */
+  begins: Readonly<{
+    load: number;
+    compression: number;
+    diesel_compression: number;
+    screw: number;
+    slow: number;
+  }>;
+}>;
+
+const { PI } = Math,
+  degrees = (value: number) => (value * PI) / 180;
+
+/** Today's engine of half a litre. */
+const small: Machine = {
+  bore: 0.096,
+  crank: { radius: 0.0345, rod: 0.12 },
+  roof: 0.01,
+  plug: 0.0025,
+  bowl: { volume: 18e-6, across: 0.054 },
+  nozzle: { holes: 6, across: 1.3e-4 },
+  leak: 3e-7,
+  intake: { opens: degrees(350), shuts: degrees(590), head: 0.039, lift: 0.0095, flows: 0.7 },
+  exhaust: { opens: degrees(130), shuts: degrees(372), head: 0.033, lift: 0.009, flows: 0.7 },
+  pipes: {
+    intake: { before: 0.08, behind: 0.16, bore: 0.034, port: 0.0316 },
+    exhaust: { header: 0.6, chamber: 0.45, bore: 0.038, wide: 0.13, end: 0.035 },
+    throttle: 7e-4,
+    slice: { intake: 0.02, exhaust: 0.03 },
+  },
+  carburettor: { grown: 1, jet: 1 },
+  speeds: {
+    idle: 900,
+    full: 3000,
+    limit: { petrol: 6500, diesel: 4500 },
+    stalls: 250,
+    stands: 150,
+    slow: 700,
+    lugs: { from: 2800, over: 1600 },
+  },
+  starter: {
+    petrol: { torque: 130, to: 500, gives: 5 },
+    diesel: { torque: 220, to: 450, gives: 5 },
+  },
+  // The diesel's is twice as heavy, to carry it over its compression.
+  flywheel: { petrol: 0.2, diesel: 0.4 },
+  dose: { most: 36, starting: 18 },
+  begins: { load: 25, compression: 9.5, diesel_compression: 17, screw: 0.035, slow: 40 },
+};
+
+/**
+ * A big slow single of about 1930, bore, stroke, speed and power (12.7 kW at 370) as of the Ruston CR
+ * (gasenginemagazine.com). Set after what was usual then: valves, pipes and all else.
+ */
+const big: Machine = {
+  bore: 0.184,
+  crank: { radius: 0.1715, rod: 0.76 },
+  roof: 0.016,
+  plug: 0.004,
+  bowl: { volume: 3.2e-4, across: 0.12 },
+  nozzle: { holes: 6, across: 2.1e-4 },
+  leak: 8e-7,
+  intake: { opens: degrees(352), shuts: degrees(575), head: 0.064, lift: 0.015, flows: 0.7 },
+  exhaust: { opens: degrees(135), shuts: degrees(368), head: 0.06, lift: 0.015, flows: 0.7 },
+  pipes: {
+    intake: { before: 0.16, behind: 0.28, bore: 0.056, port: 0.054 },
+    exhaust: { header: 1.2, chamber: 0.72, bore: 0.062, wide: 0.22, end: 0.058 },
+    throttle: 1.9e-3,
+    slice: { intake: 0.04, exhaust: 0.06 },
+  },
+  carburettor: { grown: 1.6, jet: 1.25 },
+  speeds: {
+    idle: 150,
+    full: 370,
+    limit: { petrol: 450, diesel: 450 },
+    stalls: 50,
+    stands: 20,
+    slow: 90,
+    lugs: { from: 330, over: 200 },
+  },
+  starter: {
+    petrol: { torque: 1800, to: 80, gives: 12 },
+    diesel: { torque: 4000, to: 90, gives: 12 },
+  },
+  flywheel: { petrol: 80, diesel: 80 },
+  dose: { most: 560, starting: 330 },
+  begins: { load: 200, compression: 5.5, diesel_compression: 15, screw: 0.12, slow: 4 },
+};
+
+export const machines = { small, big };
+export type MachineName = keyof typeof machines;
+
+/** m² of its bore, m³ that a stroke sweeps, m³ under the roof, and the radius of the ball that the roof is cut from. */
+export function sizesOf({ bore, crank, roof }: Machine) {
+  const area = (PI * bore * bore) / 4;
+  return {
+    area,
+    swept: 2 * crank.radius * area,
+    dome: (PI * roof * (0.75 * bore * bore + roof * roof)) / 6,
+    ball: (bore * bore) / 8 / roof + roof / 2,
+  };
+}

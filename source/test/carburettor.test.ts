@@ -1,7 +1,8 @@
 import { expect, test } from 'vite-plus/test';
 
 import { createCarburettor } from '../model/carburettor';
-import { createPetrolEngine, petrol } from '../model/petrol-engine';
+import { machines } from '../model/engine-machine';
+import { createPetrolEngine } from '../model/petrol-engine';
 import {
   createPetrolRun,
   petrolSettings,
@@ -32,7 +33,7 @@ function held(speed: number, throttle: number, pump = true) {
     let drew = 0;
     engine.run(() => {
       // Once the intake has shut, it is the mean of all that came in.
-      drew = engine.angle > petrol.intake.shuts - 4 * Math.PI && !drew ? engine.hands.mixture : drew;
+      drew = engine.angle > machines.small.intake.shuts - 4 * Math.PI && !drew ? engine.hands.mixture : drew;
     }, Math.PI / 360);
     return drew;
   };

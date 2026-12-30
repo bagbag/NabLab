@@ -184,7 +184,7 @@ test(
     await shot('diesel-torque-1440');
     await fits('diesel task');
 
-    await press('petrol');
+    await press('injector');
     expect(gauge('Speed')).toBe(0);
     expect(host.querySelector('[role="slider"][aria-label="Throttle"]')).not.toBeNull();
     await press('Start');

@@ -3,21 +3,16 @@
  * (`model/gas-pipe.ts`) with the throttle, the cylinder and an open mouth between them. Everything that needs the gas in
  * the pipes reads it here. SI units; both pipes of the intake count towards the cylinder, the exhaust away from it.
  */
+import type { Machine } from './engine-machine';
 import { createGasPipe, gasThrough, type GasPipe, type GasSide } from './gas-pipe';
 
 const { PI, max, min, round: near } = Math,
   round = (wide: number) => (PI * wide ** 2) / 4;
 
 export const gasLine = {
-  /** m: from the mouth to the throttle, and from there to the valve; how wide, there and at the port. */
-  intake: { before: 0.08, behind: 0.16, bore: 0.034, port: 0.0316 },
-  /** Header, the silencer's chamber and the tailpipe: m long and wide. */
-  exhaust: { header: 0.6, chamber: 0.45, tail: 0.7, bore: 0.038, wide: 0.13, end: 0.035 },
-  /** The open throttle's m², and the share of it that leaks past the shut one (set: an unloaded engine settles below its
-   * idle speed, so that the idle control has to open). */
-  throttle: { open: 7e-4, shut: 0.004 },
-  /** m of a slice. */
-  slice: { intake: 0.02, exhaust: 0.03 },
+  /** Of the open throttle, the share that leaks past the shut one (set: an unloaded engine settles below its idle speed,
+   * so that the idle control has to open). */
+  shut: 0.004,
   air: 1.013e5,
   /** Gas in the pipes, J/(kg K) and ratio of the specific heats; the exhaust's walls, K (set). */
   fresh: { gas: 274, gamma: 1.38 },
@@ -29,7 +24,7 @@ export const gasLine = {
 
 /** What can be changed about the exhaust. */
 export type GasLineShape = Readonly<{ tail: number; muffling: number }>;
-export const gasLineStart: GasLineShape = { tail: gasLine.exhaust.tail, muffling: 0.6 };
+export const gasLineStart: GasLineShape = { tail: 0.7, muffling: 0.6 };
 
 /** The cylinder as the pipes meet it. `moves` takes in kg (gives out below 0) of such heat and burnt share. */
 export type GasRoom = Readonly<{
@@ -40,8 +35,9 @@ export type GasRoom = Readonly<{
 export type GasGates = Readonly<{ throttle: number; intake: number; exhaust: number }>;
 
 export type GasLine = ReturnType<typeof createGasLine>;
-export function createGasLine(first: GasLineShape = gasLineStart) {
-  const { intake, exhaust, slice, fresh, burnt, walls, packing } = gasLine,
+export function createGasLine(pipes: Machine['pipes'], first: GasLineShape = gasLineStart) {
+  const { fresh, burnt, walls, packing } = gasLine,
+    { intake, exhaust, slice } = pipes,
     /** The air as it comes to the mouth, and as it lies round the tailpipe. The engine warms the first (set by it). */
     air = { pressure: gasLine.air as number, heat: 325 },
     open = { pressure: gasLine.air as number, heat: 295 },
@@ -70,7 +66,9 @@ export function createGasLine(first: GasLineShape = gasLineStart) {
       });
     },
     before = way(fill(intake.before, slice.intake, () => round(intake.bore))),
-    behind = way(fill(intake.behind, slice.intake, (x) => round(x < 0.08 ? intake.bore : intake.port)));
+    behind = way(
+      fill(intake.behind, slice.intake, (x) => round(x < intake.behind / 2 ? intake.bore : intake.port)),
+    );
   let shape = first,
     after = out(first);
   /** kg/s in at the mouth, through throttle and valves, and out of the tailpipe: the mean of the last `step`. */

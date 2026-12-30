@@ -1,4 +1,5 @@
 import { valveLift } from './engine-gas';
+import { machines } from './engine-machine';
 import { petrol } from './petrol-engine';
 import { petrolCrown, type EngineShape } from './petrol-parts';
 import type { PetrolShown } from './petrol-shown';
@@ -114,7 +115,7 @@ export function createPetrolGas(shape: EngineShape) {
       const crown = petrolCrown(shape, angle) - top - 10 * shown.gap,
         mass = (pressure * (PI * half * half * -crown + cap) * 1e-3) / 287 / heat,
         lifts = (['intake', 'exhaust'] as const).map((name) => {
-          const open = 10 * valveLift(petrol[name], angle);
+          const open = 10 * valveLift(machines.small[name], angle);
           // Less than the cells can tell is shut.
           return open < 0.015 ? 0 : open;
         }),

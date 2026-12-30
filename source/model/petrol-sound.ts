@@ -4,8 +4,7 @@
  * the gas tears at the still air as it streams, silencer and bench hum along, and valves, piston and chain rattle on the
  * block (`rough`). It can run slower than true time, as the picture does; then all of it does.
  */
-import { gasLine } from './gas-line';
-import { petrol } from './petrol-engine';
+import { machines } from './engine-machine';
 
 export type PetrolNoise = Readonly<{
   /** Turns a minute now; 0 is silence. */
@@ -26,7 +25,7 @@ const { PI, abs, max, min } = Math,
   takes = 3 * PI,
   /** kg/m³ of the air outside, and m² of the tailpipe. */
   air = 1.2,
-  end = (PI * gasLine.exhaust.end ** 2) / 4;
+  end = (PI * machines.small.pipes.exhaust.end ** 2) / 4;
 
 /** Of the range that the flows span from idle to full load, this share is taken out again (set). */
 const takenUp = 0.45;
@@ -56,12 +55,12 @@ const body = [[58, 3], [97, 4], [155, 4], [235, 5]] as const; // prettier-ignore
 /** What strikes the block: where on the circle of 4 pi, and how hard; the valves as they sit down, the piston as it is
  * pushed over to the cylinder's other side. */
 const strikes = [
-  [petrol.intake.shuts, 1],
-  [petrol.exhaust.shuts, 0.9],
+  [machines.small.intake.shuts, 1],
+  [machines.small.exhaust.shuts, 0.9],
   [0.12, 1.3],
   [2 * PI + 0.1, 0.5],
-  [petrol.intake.opens, 0.35],
-  [petrol.exhaust.opens, 0.4],
+  [machines.small.intake.opens, 0.35],
+  [machines.small.exhaust.opens, 0.4],
 ].map(([at, hard]) => [(at! + 2 * cycle) % cycle, hard!] as const);
 
 /** Of a way: how much comes through, and the share of the step towards it that a low-pass of this pitch takes. */

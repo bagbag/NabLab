@@ -2,6 +2,7 @@
  * The pressure waves of one knocking cycle: the cycle is worked out again from where it began, up to where its rest ignites
  * by itself, and from there in the chamber seen from above (`model/petrol-knock.ts`). Some seconds of work.
  */
+import { machines } from './engine-machine';
 import { createPetrolEngine } from './petrol-engine';
 import { createKnockField, knockCells } from './petrol-knock';
 import type { PetrolSnapshot } from './petrol-run';
@@ -28,7 +29,7 @@ export const petrolFieldWords = knockCells * (knockCells / 2) * 2;
 
 /** None where the cycle does not ignite by itself after all. */
 export function petrolWaves(from: PetrolSnapshot): PetrolWaves | undefined {
-  const engine = createPetrolEngine(from.hands),
+  const engine = createPetrolEngine(from.hands, {}, undefined, machines[from.machine]),
     by = Math.PI / 360;
   Object.assign(engine.gas, from.gas);
   engine.line.load(from.line);

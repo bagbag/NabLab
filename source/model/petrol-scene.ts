@@ -1,6 +1,7 @@
 import type { Look } from '../looks';
-import { dieselBench, dieselStandIn } from './diesel-cylinder';
+import { dieselStandIn } from './diesel-cylinder';
 import { dieselTasks } from './diesel-tasks';
+import { machines, type MachineName } from './engine-machine';
 import type { GridFieldObject } from './field-document';
 import { defaultGridDefinition } from './grid-field';
 import type { PetrolHands } from './petrol-engine';
@@ -21,10 +22,17 @@ export const petrolSceneCatalogue = [
 ] as const;
 export type PetrolSceneId = (typeof petrolSceneCatalogue)[number]['id'];
 
+/** Which engine stands on the bench, and how its fuel comes in, as the grid numbers them. */
+export const machineOf = (params: Readonly<Record<string, number>>): MachineName =>
+  params.machine === 1 ? 'big' : 'small';
+export const feeds = ['injector', 'carburettor', 'diesel'] as const;
+export const feedOf = (params: Readonly<Record<string, number>>) => feeds[params.feed ?? 0]!;
+
 /** The desk's settings from the grid's. */
 export function petrolSettingsOf(params: Readonly<Record<string, number>>): PetrolSettings {
   const settings: PetrolSettings = {
     ...petrolSettings,
+    machine: machineOf(params),
     throttle: params.throttle!,
     spark: params.spark!,
     sparkOwn: params.spark_own === 1,
@@ -40,8 +48,8 @@ export function petrolSettingsOf(params: Readonly<Record<string, number>>): Petr
     pipes: { tail: params.tailpipe!, muffling: params.muffling! },
     task: params.task! < petrolTasks.length ? params.task! : 0,
   };
-  if (params.engine !== 1) {
-    return params.carburettor === 1
+  if (feedOf(params) !== 'diesel') {
+    return feedOf(params) === 'carburettor'
       ? {
           ...settings,
           // Its mixture is nobody's to set, and its idle is the screw's.
@@ -58,7 +66,7 @@ export function petrolSettingsOf(params: Readonly<Record<string, number>>): Petr
   }
   return {
     ...settings,
-    throttle: params.fuel! / dieselBench.most,
+    throttle: params.fuel! / machines[settings.machine].dose.most,
     // The diesel has its own tasks.
     task: params.task! < dieselTasks.length ? params.task! : 0,
     diesel: {
@@ -88,17 +96,32 @@ export function dieselChosen(task: number): Readonly<Record<string, number>> {
     task,
   } as Readonly<Record<string, number>>;
 }
-/** What going over to the other engine puts on the desk: it stands, with its own flywheel and no task. */
-export const engineChosen = (diesel: boolean): Readonly<Record<string, number>> => ({
-  engine: +diesel,
-  task: 0,
-  stand: 0,
-  flywheel: diesel ? dieselBench.inertia : petrolSettings.flywheel,
-  ...(diesel && { speed: 2000 }),
-});
+/** What going over to another engine or fuel system puts on the desk: a stopped engine with what it comes with. */
+export function engineChosen(
+  now: Readonly<Record<string, number>>,
+  next: Readonly<{ machine?: MachineName; feed?: (typeof feeds)[number] }>,
+): Readonly<Record<string, number>> {
+  const name = next.machine ?? machineOf(now),
+    feed = next.feed ?? feedOf(now),
+    { begins, speeds, flywheel, dose } = machines[name],
+    { load, ...rest } = begins,
+    diesel = feed === 'diesel';
+  return {
+    machine: +(name === 'big'),
+    feed: feeds.indexOf(feed),
+    task: 0,
+    stand: feed === 'carburettor' ? 2 : 0,
+    flywheel: flywheel[diesel ? 'diesel' : 'petrol'],
+    speed: diesel && name === 'small' ? 2000 : speeds.full,
+    fuel: dose.starting,
+    // A carburettor has no idle control: the brake is let off, so that the screw can hold the idle.
+    load: feed === 'carburettor' ? 0 : load,
+    ...(name !== machineOf(now) && rest),
+  };
+}
 /** What the engine stands with while it does not run. */
 export const petrolHandsOf = (params: Readonly<Record<string, number>>): PetrolHands =>
-  params.engine === 1
+  feedOf(params) === 'diesel'
     ? { ...dieselStandIn, speed: params.speed! }
     : {
         spark: params.spark!,

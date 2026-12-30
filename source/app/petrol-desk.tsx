@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { carburettor, rests } from '../model/carburettor';
-import { dieselBench } from '../model/diesel-cylinder';
 import { dieselGoals, dieselTasks } from '../model/diesel-tasks';
+import { machines } from '../model/engine-machine';
 import type { GridFieldObject } from '../model/field-document';
 import { petrolSlowdowns } from '../model/petrol-playback';
-import { petrolBench, petrolSettings } from '../model/petrol-run';
-import { dieselChosen, engineChosen, petrolChosen } from '../model/petrol-scene';
+import { dieselChosen, engineChosen, feedOf, feeds, machineOf, petrolChosen } from '../model/petrol-scene';
 import { petrolTasks } from '../model/petrol-tasks';
 import type { PetrolBoard, PetrolCurve } from '../runtime/petrol-grid';
 import { Gauge, Lever, number, path, Whose } from './desk-parts';
@@ -97,15 +96,18 @@ function Slider({
 
 function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks & Parts) {
   const { params } = grid.grid,
-    diesel = params.engine === 1,
-    carb = !diesel && params.carburettor === 1,
+    machine = machines[machineOf(params)],
+    { speeds, dose } = machine,
+    feed = feedOf(params),
+    diesel = feed === 'diesel',
+    carb = feed === 'carburettor',
     bowl = moment.carburettor,
     /** Where a carburettor's throttle rests: on the idle screw, and further open by the choke's cam. */
     rest = carb ? rests({ screw: params.screw!, choke: params.choke! }) : 0,
     /** The main lever, 0 to 1. */
-    accelerator = diesel ? params.fuel! / dieselBench.most : params.throttle!,
+    accelerator = diesel ? params.fuel! / dose.most : params.throttle!,
     pedalled = diesel ? 'Fuel' : 'Throttle',
-    limit = diesel ? dieselBench.limit : petrolBench.limit,
+    limit = speeds.limit[diesel ? 'diesel' : 'petrol'],
     /** The diesel's cycle may be a picture behind the desk. */
     injects = moment.diesel?.start ?? params.injection_start!,
     start = params.start_own ? params.injection_start! : injects,
@@ -217,7 +219,7 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
               : moment.retard >= 1
                 ? `It knocked: the spark is held back ${number(moment.retard)}°.`
                 : running && !held && !params.idle_own && !carb && moment.throttle > accelerator + 0.005
-                  ? `The idle control holds about ${diesel ? dieselBench.idle : petrolBench.idle} rpm.`
+                  ? `The idle control holds about ${speeds.idle} rpm.`
                   : moment.state === 'cranking'
                     ? 'The starter turns it.'
                     : '');
@@ -238,29 +240,6 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
         >
           Start over
         </button>
-        <div class='petrol-engines' role='group' aria-label='Engine'>
-          {['petrol', 'diesel'].map((option, k) => (
-            <button
-              key={option}
-              type='button'
-              aria-pressed={+diesel === k}
-              onClick={() => {
-                if (k === +diesel) {
-                  return;
-                }
-                set(
-                  {
-                    ...engineChosen(k === 1),
-                    speed: k ? 2000 : petrolSettings.speed,
-                  },
-                  'engine',
-                );
-              }}
-            >
-              {option}
-            </button>
-          ))}
-        </div>
       </div>
       <p role='status' class='petrol-says'>
         {says}
@@ -270,7 +249,7 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
           <>
             <Lever
               label='Fuel'
-              to={dieselBench.most}
+              to={dose.most}
               step={1}
               value={params.fuel!}
               says={`${number(params.fuel!)} mg`}
@@ -359,7 +338,7 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
           <Lever
             label='Speed'
             from={1000}
-            to={diesel ? dieselBench.limit : 6000}
+            to={diesel ? limit : 6000}
             step={250}
             value={params.speed!}
             says={`${number(params.speed!)} rpm`}
@@ -398,28 +377,19 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
         />
         <output>{number(params.flywheel!, 2)} kg m²</output>
       </div>
-      {!diesel && (
-        <div class='petrol-pair' role='group' aria-label='Fuel by'>
-          <span>Fuel by</span>
-          {['injector', 'carburettor'].map((option, k) => (
-            <button
-              key={option}
-              type='button'
-              aria-pressed={+carb === k}
-              // A carburettor has no idle control: the brake is let off, so that the screw can hold the idle.
-              onClick={() =>
-                k !== +carb &&
-                set(
-                  { carburettor: k, ...(k ? { load: 0, stand: 2 } : params.stand === 2 && { stand: 0 }) },
-                  'carburettor',
-                )
-              }
-            >
-              {option}
-            </button>
-          ))}
-        </div>
-      )}
+      <div class='petrol-pair' role='group' aria-label='Fuel by'>
+        <span>Fuel by</span>
+        {feeds.map((option) => (
+          <button
+            key={option}
+            type='button'
+            aria-pressed={feed === option}
+            onClick={() => option !== feed && set(engineChosen(params, { feed: option }), 'feed')}
+          >
+            {option}
+          </button>
+        ))}
+      </div>
       {carb ? (
         <>
           {slider(
@@ -434,7 +404,7 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
             'screw',
             'Idle screw',
             0.02,
-            0.15,
+            0.2,
             0.0025,
             params.throttle! > rest ? 'no effect now' : `${number(100 * params.screw!, 1)} %`,
           )}
@@ -517,7 +487,7 @@ function kept(key: string | undefined): number | undefined {
 
 function Task({ grid, moment, set }: { grid: GridFieldObject; moment: PetrolBoard['moment']; set: Edit }) {
   const { params } = grid.grid,
-    diesel = params.engine === 1,
+    diesel = feedOf(params) === 'diesel',
     number_ = params.task!,
     chosen = diesel ? dieselTasks[number_]! : { ...petrolTasks[number_]!, digits: number_ === 1 ? 2 : 0 },
     state = moment.task,
@@ -657,7 +627,8 @@ function Curve({
 function Instruments({ controller, grid, board }: Desks) {
   const { moment, now, before } = board,
     { reading, rpm, damage } = moment,
-    diesel = grid.grid.params.engine === 1,
+    diesel = feedOf(grid.grid.params) === 'diesel',
+    { speeds } = machines[machineOf(grid.grid.params)],
     smoke = reading.diesel?.soot ?? 0,
     lambda = reading.diesel?.lambda ?? Infinity,
     marked = diesel ? 'Injection' : 'Ignition',
@@ -679,7 +650,7 @@ function Instruments({ controller, grid, board }: Desks) {
           ticks={diesel ? [0, 2500, 5000] : [0, 3500, 7000]}
           value={rpm}
           text={number(10 * Math.round(rpm / 10))}
-          marks={[[diesel ? dieselBench.limit : petrolBench.limit, 'limit']]}
+          marks={[[speeds.limit[diesel ? 'diesel' : 'petrol'], 'limit']]}
         />{' '}
         {/* prettier-ignore */}
         <Gauge name='Torque' unit='N m' most={40} ticks={[0, 20, 40]} value={reading.torque} text={number(reading.torque)} />{' '}

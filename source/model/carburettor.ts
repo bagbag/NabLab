@@ -6,6 +6,7 @@
  * in through a hole, and what comes out of it is the froth of both: the pressure in each passage is the one at which as
  * much leaves as comes. What mixture the engine gets follows from the holes' sizes. Lengths in m, kg, s, Pa.
  */
+import type { Machine } from './engine-machine';
 import { gasLine } from './gas-line';
 
 const { PI, sqrt, max, min, exp } = Math;
@@ -79,11 +80,25 @@ export function frothing(petrol: number, holes: number, outer: number, leaves: n
 }
 
 export type Carburettor = ReturnType<typeof createCarburettor>;
-export function createCarburettor() {
-  const { bowl, flows, petrol, air, wall, main, idle } = carburettor,
+/** `grown`: how wide it is by these sizes, `jet`: its main jet once more; what it holds and lets through goes with the area. */
+export function createCarburettor({ grown, jet: larger }: Machine['carburettor'] = { grown: 1, jet: 1 }) {
+  const { flows, petrol, air, wall } = carburettor,
+    more = grown ** 2,
+    wider = <T extends Record<string, number>>(holes: T, ...but: readonly (keyof T)[]) =>
+      Object.fromEntries(
+        Object.entries(holes).map(([name, wide]) => [name, but.includes(name) ? wide : grown * wide]),
+      ) as Record<keyof T, number>,
+    main = wider({ ...carburettor.main, jet: larger * carburettor.main.jet }),
+    idle = wider(carburettor.idle, 'passed'),
+    bowl = {
+      ...carburettor.bowl,
+      area: more * carburettor.bowl.area,
+      fills: more * carburettor.bowl.fills,
+    },
+    pumps = more * carburettor.pump.holds,
     hole = (wide: number) => flows.jet * round(wide),
-    throat = flows.air * round(carburettor.throat),
-    bore = flows.air * round(carburettor.bore),
+    throat = flows.air * round(grown * carburettor.throat),
+    bore = flows.air * round(grown * carburettor.bore),
     state = {
       /** m of petrol in the bowl; kg on the wall; kg as vapour and mist in the pipe; kg the pump has still to give. */
       level: bowl.full as number,
@@ -151,7 +166,7 @@ export function createCarburettor() {
       state.main = wets * runs(state.main, main.jet, gasLine.air - well - lifts, seconds);
       // The idle jet is fed out of the main jet's well.
       state.idle = wets * runs(state.idle, idle.jet, min(gasLine.air, well) - slow - lifts, seconds);
-      state.squirts = hands.pump ? min(carburettor.pump.holds, max(0, state.squirts + max(0, moved) * carburettor.pump.holds)) : 0; // prettier-ignore
+      state.squirts = hands.pump ? min(pumps, max(0, state.squirts + max(0, moved) * pumps)) : 0; // prettier-ignore
       state.pumped = (wets * state.squirts * (1 - exp(-seconds / carburettor.pump.takes))) / seconds;
       state.squirts -= state.pumped * seconds;
       const gives = state.main + state.idle + state.pumped,
@@ -165,7 +180,7 @@ export function createCarburettor() {
       state.mist -= min(state.mist, (state.mist * gone * seconds) / holds);
       const rains = max(0, state.mist - carburettor.holds.mist * holds);
       state.mist -= rains;
-      state.film = min(carburettor.holds.wall, state.film + rains);
+      state.film = min(more * carburettor.holds.wall, state.film + rains);
       const burning = carburettor.volatile + hands.warmth * (1 - carburettor.volatile);
       return (burning * state.mist * air.burns) / (holds - state.mist);
     },
