@@ -313,3 +313,32 @@ test('where the generator holds the speed, it takes off the shaft what the engin
   // Slower than set it takes nothing.
   expect(run.moment.takes).toBe(0);
 });
+
+test('letting go under the idle control neither shuts the plate on petrol still coming nor sets the idle hunting', () => {
+  /** After the hand lets go: the longest time in which it misses, and how far the speed swings in the end. */
+  const lets = (settings: Partial<PetrolSettings>, seconds: number) => {
+    const run = started({ ...settings, throttle: 0.3 }, 6);
+    run.set({ ...petrolSettings, ...settings, throttle: 0 });
+    let missing = 0,
+      longest = 0,
+      low = Infinity,
+      high = 0;
+    for (let k = 0; k < 30 * seconds; k++) {
+      run.advance(1 / 30);
+      missing = run.moment.reading.misfires > 0.5 ? missing + 1 / 30 : 0;
+      longest = Math.max(longest, missing);
+      if (k > 30 * (seconds - 40)) {
+        low = Math.min(low, run.moment.rpm);
+        high = Math.max(high, run.moment.rpm);
+      }
+    }
+    return { longest, low, high };
+  };
+  const big = lets({ machine: 'big', flywheel: machines.big.flywheel.petrol, load: 0 }, 100);
+  // One cycle that misses is read for about a second.
+  expect(big.longest).toBeLessThan(2);
+  // The mean is idle's; one cylinder swings about it within a cycle.
+  expect(big.high - big.low).toBeLessThan(40);
+  const small = lets({ load: 0 }, 45);
+  expect(small.longest).toBeLessThan(0.5);
+});

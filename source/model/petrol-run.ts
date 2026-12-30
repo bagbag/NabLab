@@ -96,6 +96,9 @@ export const petrolBench = {
   feels: 0.15,
   /** How far it stands open while the starter turns: through a shut one the cylinder gets too little to burn. */
   starts: 0.15,
+  /** The idle control's dashpot (set): below `catches` times the learnt idle opening the plate closes over `cycles`
+   * cycles. Shut at once, the petrol on the wall dries off into hardly any air and cycle after cycle misses. */
+  dashpot: { catches: 1.75, cycles: 8 },
   /** Seconds in which the throttle's plate follows the hand by its cable. */
   follows: 0.04,
   damageDrag: 10,
@@ -412,6 +415,8 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
     retard = 0,
     idles = 0.05,
     opening = 0,
+    /** Where the plate is closing from, under the idle control. */
+    closing = 0,
     /** Of the last cycle, as if it idled at 900: how far it was below that. */
     before = 0,
     /** Pa, the widest swing of the pressure in the cycle under way. */
@@ -462,6 +467,18 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
         : settings.throttle;
     return Math.min(opens, bench.governed());
   }
+  /** `asked`, on by this angle of the crank: under the idle control the plate follows the hand down to a little above the
+   * idle opening, and closes the rest slowly. */
+  function closes(angle: number) {
+    const { throttle, idleOwn } = bench.settings(),
+      eases = !carb && !idleOwn && bench.state() === 'running';
+    closing = eases
+      ? throttle +
+        Math.max(0, Math.min(closing, petrolBench.dashpot.catches * idles) - throttle) *
+          Math.exp(-angle / (cycle * petrolBench.dashpot.cycles))
+      : throttle;
+    return Math.max(asked(), Math.min(bench.governed(), closing));
+  }
   /** What the engine gets for the next cycle; the plate moves on its own. */
   function hands(): PetrolHands {
     const settings = bench.settings(),
@@ -504,7 +521,7 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
       const was = engine.angle,
         seconds = angle / ((speed * PI) / 30);
       engine.hands.throttle +=
-        (asked() - engine.hands.throttle) * (1 - Math.exp(-seconds / petrolBench.follows));
+        (closes(angle) - engine.hands.throttle) * (1 - Math.exp(-seconds / petrolBench.follows));
       engine.step(angle);
       if (bang && bangs > 0 && engine.angle >= bang.angle) {
         const kg = Math.min(bangs, (bang.fuel * seconds) / petrolBench.bang.lasts);
@@ -692,11 +709,17 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
           fell = (short - before) / long;
         before = short;
         // It learns only near idle and while it is what feeds the engine: else it would come down to nothing meanwhile.
-        if ((Math.abs(short) < 300 || fell < 60) && opening > settings.throttle) {
-          idles = clamp(idles + 1.5e-4 * clamp(short, -200, 300) * long, 0, most);
+        // And not downwards while the dashpot still holds the plate open: the speed then says nothing about the opening.
+        if (
+          (Math.abs(short) < 300 || fell < 60) &&
+          (short > 0 || closing <= 1.05 * opening) &&
+          opening > settings.throttle
+        ) {
+          // Slowly near idle, or it hunts with a heavy flywheel; fast where it runs far above, as after a start.
+          idles = clamp(idles + (short < -300 ? 3e-4 : 6e-5) * clamp(short, -200, 300) * long, 0, most);
         }
-        // Running down, it stays open far enough for the flame not to go out.
-        opening = clamp(idles + 2e-4 * short, 0.35 * idles, most);
+        // It never closes further than it has learnt that idling takes, or the flame would go out on the way down.
+        opening = clamp(idles + 6e-4 * short, idles, most);
       }
       lit = fired && whole;
       cut = false;
