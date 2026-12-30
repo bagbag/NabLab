@@ -39,13 +39,13 @@ const rough = {
   differs: 0.3,
   crackles: 0.3,
   /** Valves and piston on the block, and each tooth of the wheels or the chain that drive the camshaft. */
-  clatter: 0.116,
+  clatter: 0.22,
   teeth: 0.08,
   /** What of a blow gets out at once, beside the tones that it leaves ringing. */
   skin: 0.3,
 } as const;
 /** The small block's own tones, Hz, and how long each rings; a larger one's are as much lower. */
-const block = [[280, 3], [520, 3], [760, 4], [1180, 4], [1720, 4], [2450, 5], [3350, 5], [4700, 5], [6400, 5]] as const; // prettier-ignore
+const block = [[280, 3], [520, 3], [760, 4], [1180, 4], [1720, 3], [2450, 4], [3350, 5]] as const; // prettier-ignore
 
 /** Of a way: how much comes through, and the share of the step towards it that a low-pass of this pitch takes. */
 const smooth = (hertz: number, rate: number) => 1 - Math.exp((-2 * PI * hertz) / rate);
@@ -109,18 +109,18 @@ function createBody(name: MachineName, rate: number) {
     tones: block.map(([hertz, sharp]) => createTone(hertz / larger, sharp, rate)),
     /** Teeth that land in a turn: a chain's, or a slow engine's wheels. */
     teeth: gear === 'pushrods' ? 36 : 21,
-    /** What strikes the block: where on the circle of 4 pi, and how hard; the valves as they sit down, the piston as it
-     * is pushed over to the cylinder's other side. */
+    /** What strikes the block: where on the circle of 4 pi, how hard, and what throws it there: the cams, or the gas that
+     * pushes the piston over to the cylinder's other side. */
     strikes: [
-      [intake.shuts, 1],
-      [exhaust.shuts, 0.9],
-      [0.12, 1.3],
-      [2 * PI + 0.1, 0.5],
-      [PI + 0.1, 0.4],
-      [3 * PI + 0.1, 0.4],
-      [intake.opens, 0.35],
-      [exhaust.opens, 0.4],
-    ].map(([at, hard]) => [(at! + 2 * cycle) % cycle, hard!] as const),
+      [intake.shuts, 1, 'cam'],
+      [exhaust.shuts, 0.9, 'cam'],
+      [0.12, 1.3, 'gas'],
+      [2 * PI + 0.1, 0.5, 'gas'],
+      [PI + 0.1, 0.4, 'gas'],
+      [3 * PI + 0.1, 0.4, 'gas'],
+      [intake.opens, 0.35, 'cam'],
+      [exhaust.opens, 0.4, 'cam'],
+    ].map(([at, hard, by]) => [(+at! + 2 * cycle) % cycle, +hard!, by] as const),
   };
 }
 
@@ -215,6 +215,9 @@ export function createPetrolVoice(rate: number) {
       come++;
     });
   }
+  /** How hard the cams throw: a valve or a tooth of twice the size is twice as fast at as many turns and sounds from twice
+   * the width. */
+  const cams = () => (of.larger ** 2 * speed) / 3000;
   /** The gain that takes up part of the range, by the strongest beat from a cycle before now to the last that has come: it
    * is right as a beat of another strength comes, and not only after some. */
   function gainNow() {
@@ -281,7 +284,8 @@ export function createPetrolVoice(rate: number) {
         calms = smooth(200 / of.larger, rate),
         rushes = evens(rushing),
         rumbles = smooth(350, rate),
-        rattles = Math.exp(-1 / (3e-4 * of.larger * rate)),
+        // Set: 3 ms for a strike in the small engine; much shorter, and each is a lone click of chance strength.
+        rattles = Math.exp(-1 / (3e-3 * of.larger * rate)),
         fades = Math.exp(-1 / (2.5e-3 * rate)),
         boxed = smooth(1500, rate),
         openEnd = smooth(of.beams, rate),
@@ -334,10 +338,10 @@ export function createPetrolVoice(rate: number) {
           if (before < 2 * PI && angle >= 2 * PI) {
             blow = 1 + rough.differs * noise() * 1.7;
           }
-          for (const [mark, hard] of of.strikes) {
+          for (const [mark, hard, by] of of.strikes) {
             if ((angle - mark + cycle) % cycle < (angle - before + cycle) % cycle) {
-              // Twice as fast, or twice as large at as many turns, what strikes comes down twice as hard.
-              struck += rough.clatter * of.larger * hard * (speed / of.full) * (0.6 + 0.8 * even());
+              const thrown = by === 'cam' ? cams() : of.larger * Math.sqrt(max(0, pressure[one]!) / 30e5);
+              struck += rough.clatter * thrown * hard * (0.8 + 0.4 * even());
             }
           }
           at += steps;
@@ -366,7 +370,7 @@ export function createPetrolVoice(rate: number) {
         teeth += (speed / 60) * (of.teeth / rate);
         if (teeth >= 1) {
           teeth -= 1;
-          struck += rough.teeth * (speed / of.full) ** 1.5 * even();
+          struck += rough.teeth * cams() ** 1.5 * even();
         }
         struck *= rattles;
         calm += calms * (rises - calm);

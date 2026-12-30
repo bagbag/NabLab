@@ -2359,7 +2359,7 @@ value. There is no registry, plugin or general framework.
     flow through an opening. Set: the walls' heat, the silencer's packing, what leaks past the shut throttle.
     The exhaust's walls also take from its sound what Kirchhoff gives for 600 Hz, and the silencer's packing
     soaks it up, so that the tailpipe's ringing dies away between the beats by some 600 dB a second (set;
-    recordings of real singles show 300 to 1100).
+    recordings of five four-stroke singles show 270 to 1440).
   - Port injection (`model/injection.ts`, the button "injector"): petrol in proportion to the gas that flows
     into the cylinder, by the mixture set; gas that flows back and comes again gets none twice. A share of
     what is sprayed wets the wall and dries off later, the same wall as the carburettor's
@@ -2450,11 +2450,15 @@ value. There is no registry, plugin or general framework.
     heard twice. The cylinder's pressure thumps the block and a knock rings at 6.4 kHz. Unburnt fuel that
     lights in the header sends its bang through the same pipe. Gas hisses in the valves' and the throttle's
     gaps as hard as its jets push there. The block's tones, the tailpipe's width, when the valves strike and
-    how hard follow the machine: the large one sounds lower and each of its strikes is heard on its own. It
-    sounds in a workshop's echoes. Set: loudness, how much of its range is taken up, the starter's whine, and
-    (`rough`) how loud roar, hiss and the rattle of valves, piston and camshaft drive are, how much one fire's
-    blow differs from the next, and the small block's tones. The diesel sounds through the same pipes; its
-    harder knock is the steeper rise of its own pressure at the block, with no sound of its own.
+    how hard follow the machine: the large one sounds lower and each of its strikes is heard on its own.
+    Valves strike with the speed and size of their cams, the piston with the root of the pressure that throws
+    it over. It sounds in a workshop's echoes. Set: loudness, how much of its range is taken up, the starter's
+    whine, and (`rough`) how loud roar, hiss and the rattle of valves, piston and camshaft drive are, how much
+    one fire's blow differs from the next, how long a strike rattles, and the small block's tones. The strikes
+    and the block's tones are set after recordings of five four-stroke singles that run free at 167 to 1,300
+    rpm, each beside this engine at the same speed; under load there is none to compare with. The diesel
+    sounds through the same pipes; its harder knock is the steeper rise of its own pressure at the block, with
+    no sound of its own.
   - Picture (`runtime/field-petrol.ts`, parts in `model/petrol-parts.ts`, light and materials in
     `fields/petrol-look.wgsl`): the engine cut open in the light of its workshop, near at the chamber or
     whole. The flame's ball, its fineness, the glow, the knock's waves and the crown's damage are the run's.

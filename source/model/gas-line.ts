@@ -25,7 +25,7 @@ export const gasLine = {
    * tailpipe rings on from one beat to the next. */
   sticks: 1.9,
   /** 1/s by which the full silencer's packing soaks up sound besides (set: the tailpipe's ringing then dies away by some
-   * 600 dB a second, as in recordings of real single-cylinder engines, 300 to 1100). */
+   * 600 dB a second, as in recordings of five four-stroke singles, 270 to 1440). */
   soaks: 250,
 } as const;
 
