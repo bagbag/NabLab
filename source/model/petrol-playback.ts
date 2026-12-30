@@ -122,6 +122,9 @@ export function sprayedBetween(left: (angle: number) => number, from: number, to
     ? rise(first, last)
     : (first < cycle - apart ? rise(first, cycle - apart) : 0) + (last > cycle ? rise(0, last - cycle) : 0);
 }
+/** Set: seconds that an injector's needle takes from one end to the other, of the engine's time as real ones do; and before
+ * the eye at least, which else would see it jump. */
+const needleMoves = { engine: 3e-4, eye: 0.08 };
 /** The most that a channel of an injector's kept cycle reaches. */
 function most(samples: Float32Array, channels: number, channel: number) {
   let top = 0;
@@ -185,6 +188,7 @@ export function createPetrolPlayback() {
     through = 0,
     /** The shown cycle's angle at the last picture of an injector in the head, and what the eye sees of its needle. */
     injected: number | undefined,
+    opens = false,
     lift = 0;
   const show = (next: PetrolCycle) => {
     if (next !== shown) {
@@ -265,9 +269,12 @@ export function createPetrolPlayback() {
         // picture, however short that was. Both ends are read of the same cycle: the next one gives another dose.
         const gone = blur > 0.5 ? (whole * pace * passed) / cycle : sprayedBetween(left, injected ?? angle, angle);
         injected = angle;
-        // As the streaks: what the eye adds up over 1/15 s.
-        lift = Math.max(gone > 0 ? 1 : 0, lift * Math.exp(-passed * 15));
-        return { gone, lift: lift < 0.05 ? 0 : lift, life, reach };
+        // Once it opens it goes all the way up, and down again as nothing more leaves.
+        opens = gone > 0 || (opens && lift < 1);
+        const ran = (passed * pace * 30) / (PI * Math.max(1, from?.hands.speed ?? 1)),
+          moves = Math.min(ran / needleMoves.engine, passed / needleMoves.eye);
+        lift = Math.max(0, Math.min(1, lift + (opens ? moves : -moves)));
+        return { gone, lift: lift * lift * (3 - 2 * lift), life, reach };
       };
       const mixes = moment.carburettor && { ...moment.carburettor, choke: flap },
         from = moment.rpm > 0 ? shown : undefined,

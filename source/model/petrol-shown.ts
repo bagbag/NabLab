@@ -96,7 +96,7 @@ export type CarburettorShown = Readonly<{
   warmth: number;
 }>;
 /** What the eye sees of an injector in the head: the kg that it sprayed since the last picture, how far its needle
- * stood open over the eye's last moments (0 to 1), and of the shown cycle's spray the longest that a drop takes to
+ * stands open (0 to 1), and of the shown cycle's spray the longest that a drop takes to
  * evaporate, s, and flies, m (0 of the diesel, whose drops the model does not follow one by one). */
 export type Spraying = Readonly<{ gone: number; lift: number; life: number; reach: number }>;
 /** What a picture of the diesel needs beside that, at the same moment of the shown cycle. */

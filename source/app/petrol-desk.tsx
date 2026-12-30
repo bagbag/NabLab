@@ -194,19 +194,24 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
         {label}
       </button>
     ),
-    /** What the engine gets where that is not what the lever asks for, and who sees to it. */
-    given = (amount: (share: number) => string) => {
-      const own = moment.throttle;
-      return !running || moment.state === 'cranking' || Math.abs(own - accelerator) < 0.01
-        ? amount(accelerator)
-        : own > accelerator
-          ? params.idle_own
-            ? amount(accelerator)
-            : `${amount(own)} by idle`
-          : speeds.governs[diesel ? 'diesel' : 'petrol'] && moment.limited
-            ? `${amount(own)} by governor`
-            : amount(accelerator);
-    },
+    /** Slow enough for the idle control to be what keeps it running; above that it only runs down. */
+    idles =
+      moment.state === 'running' &&
+      !params.idle_own &&
+      !carb &&
+      moment.rpm < 1.3 * speeds.idle &&
+      moment.throttle > accelerator + 0.01,
+    /** Under the lever, which itself always shows where the hand has put it: who gives the engine another amount. */
+    gives = (amount: (share: number) => string) => (
+      <span class='petrol-lit'>
+        {idles
+          ? `idle ${amount(moment.throttle)}`
+          : running && moment.limited && speeds.governs[diesel ? 'diesel' : 'petrol']
+            ? `governor ${amount(moment.throttle)}`
+            : '\u00a0'}
+      </span>
+    ),
+    milligrams = (share: number) => `${number(share * dose.most)} mg`,
     /** A lever that the controller moves until one takes it. */
     taken = (
       key: 'spark' | 'mixture',
@@ -330,7 +335,7 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
                     ? `Too weak for ${number(params.speed!)} rpm: the generator takes nothing. More ${diesel ? 'fuel' : 'throttle'}.`
                     : glows
                       ? 'The fire keeps it warm: the glow plug can go off.'
-                      : running && !params.idle_own && !carb && moment.throttle > accelerator + 0.005
+                      : idles
                         ? `The idle control holds about ${speeds.idle} rpm.`
                         : moment.state === 'cranking'
                           ? 'The starter turns it.'
@@ -366,11 +371,13 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
               to={dose.most}
               step={Math.ceil(dose.most / 50)}
               value={params.fuel!}
-              says={given((share) => `${number(share * dose.most)} mg`)}
+              says={milligrams(accelerator)}
               onMove={(fuel) => set({ fuel: Math.round(fuel) }, 'fuel')}
               onHold={hold('fuel', 'Fuel a stroke')}
               onLeave={end}
-            />
+            >
+              {gives(milligrams)}
+            </Lever>
             <Lever
               label='Injection'
               to={30}
@@ -416,12 +423,14 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
               says={
                 params.throttle! < rest
                   ? `${percent(rest)} by ${params.choke! > 0.01 ? 'choke' : 'screw'}`
-                  : given(percent)
+                  : percent(accelerator)
               }
               onMove={(throttle) => set({ throttle }, 'throttle')}
               onHold={hold('throttle', 'Throttle')}
               onLeave={end}
-            />
+            >
+              {gives(percent)}
+            </Lever>
             {taken(
               'spark',
               'Ignition',
