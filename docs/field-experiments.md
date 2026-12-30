@@ -3153,9 +3153,9 @@ value. There is no registry, plugin or general framework.
   - Plant (`model/power-plant.ts`): loop, steam generators, turbine, generator, condenser with a river, and
     the city, as a few balances of heat and motion.
   - Four games and one clock (`model/reactor-run.ts`): evening demand, pumps off, save the core, catch the
-    window; real time or up to an hour a second. A worker works it out (`runtime/reactor-worker.ts`) and sends
-    one block of numbers for each moment (`model/reactor-state.ts`). What it cannot work out in time is owed;
-    beyond 0.4 s the scene slows down.
+    window; real time or up to an hour a second, at most ten times as fast while rods move. A worker works it
+    out (`runtime/reactor-worker.ts`) and sends one block of numbers for each moment
+    (`model/reactor-state.ts`). What it cannot work out in time is owed; beyond 0.4 s the scene slows down.
   - No switch for late neutrons: without them the result changed with the length of the step (at 1/160 s the
     power swung between 0 and 4 times full power), so it was taken out. The Chain reaction scene has none that
     come late.

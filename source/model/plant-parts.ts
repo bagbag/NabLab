@@ -461,14 +461,16 @@ function loop(s: Solids) {
       24,
     );
   }
-  const [hx, hz] = aim(generator.x - 1.2, generator.z),
+  /** Both join the generator behind the plane it is opened along, so they stay whole. */
+  const behindCut = generator.z - 0.8,
+    [hx, hz] = aim(generator.x - 1.2, generator.z),
     [cx, cz] = aim(pumpAt.x, pumpAt.z);
   // Hot, to the steam generator.
   pipe(
     [
       [2.3 * hx, legs, 2.3 * hz],
       [8.1 * hx, legs, 8.1 * hz],
-      ...bend([8.2 * hx, legs, 8.2 * hz], [9.4, legs, generator.z], [9.75, legs + 1.15, generator.z]),
+      ...bend([8.2 * hx, legs, 8.2 * hz], [9.6, legs, behindCut], [9.7, legs + 1.4, behindCut]),
     ],
     0.48,
     M.CLADDING,
@@ -501,9 +503,9 @@ function loop(s: Solids) {
   // From the generator down, along and up into the pump.
   pipe(
     [
-      [11.45, 8.0, generator.z],
-      [11.45, 6.6, generator.z],
-      ...bend([11.45, 6.4, generator.z], [11.4, 5.1, generator.z], [10.3, 5.1, generator.z + 0.7]),
+      [11.45, 9.8, behindCut],
+      [11.45, 6.6, behindCut],
+      ...bend([11.45, 6.4, behindCut], [11.4, 5.1, behindCut], [10.3, 5.1, generator.z + 0.4]),
       [7.7, 5.1, 0.55],
       ...bend([7.6, 5.1, 0.6], [pumpAt.x, 5.1, pumpAt.z], [pumpAt.x, 6.3, pumpAt.z]),
       [pumpAt.x, 7.4, pumpAt.z],
@@ -511,10 +513,6 @@ function loop(s: Solids) {
     0.5,
     M.CLADDING,
     24,
-  );
-  // Where it leaves the generator, opened as that is.
-  within({ at: [11.45, 0, generator.z], ...upright, cut: generator.z }, () =>
-    turned(ringOf(7.9, 9.45, 0.42, 0.6), M.FORGED, { ...behind, steps: 24 }),
   );
   // The pump: its casing, and the motor upright on it.
   within({ at: [pumpAt.x, 0, pumpAt.z], ...upright }, () => {
@@ -1233,6 +1231,8 @@ function turbineHall(s: Solids) {
   box(s, [left - 0.02, 1400], [ground - 48, ground - 1.4], [-60, front - 0.6], M.EARTH);
   box(s, [-900, -12], [ground - 48, ground - 0.1], [-60, 70], M.EARTH);
   box(s, [-12, left], [ground - 48, -5.4], [-60, -0.02], M.EARTH);
+  // The ground before the cut lies lower.
+  box(s, [-12, 1400], [-14, -9], [-0.02, 110], M.EARTH);
   // Filled up round the reactor's house.
   s.within({ at: [4.6, 0, -0.02], ...upright }, () =>
     s.turned(ringOf(-5.4, ground - 0.1, 15.26, 27), M.EARTH, { ...behind, steps: 40 }),

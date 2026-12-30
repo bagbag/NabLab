@@ -2529,7 +2529,7 @@ export function CanvasStage({
           controller={controller}
           grid={reactor}
           live={presented.submitted.reactor}
-          hand={currentTool === 'pan'}
+          hand={currentTool === 'pan' && !shownView.look.layers.length}
           view={view}
         />
       )}

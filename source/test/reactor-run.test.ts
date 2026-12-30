@@ -31,6 +31,13 @@ test('the clock loses no time, falls back when a rod moves or an alarm comes, an
   go(1);
   expect(run.moment.pace).toBe(1);
   expect(run.core.time - before).toBeLessThan(1.1);
+  // Ten times as fast it may go on with them.
+  const falling = run.core.time;
+  run.order({ pace: 10 });
+  go(0.1);
+  expect(run.moment.pace).toBe(10);
+  expect(run.core.time - falling).toBeCloseTo(1, 1);
+  run.order({ pace: 1 });
 
   go(3);
   run.order({ pace: 3600 });

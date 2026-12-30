@@ -3695,7 +3695,7 @@
         {
           "id": "heat",
           "label": "Heat",
-          "hint": "Only the heat of fuel and water: bright is hot.",
+          "hint": "How hot the fuel rods' cladding is: bright is hot.",
           "look": {
             "layers": [
               {

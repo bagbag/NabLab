@@ -8,7 +8,7 @@ import { clusters, fuel } from '../model/plant-parts';
 import { plantEye } from '../model/plant-view';
 import { plantLaw } from '../model/power-plant';
 import { rodGroups, type Protection } from '../model/reactor-nodes';
-import { paces, type Alarm, type ReactorMoment } from '../model/reactor-run';
+import { paces, paceWithRods, type Alarm, type ReactorMoment } from '../model/reactor-run';
 import { reactorState } from '../model/reactor-state';
 import { solidShown } from '../model/solid-camera';
 import type { Place } from '../model/solid-shapes';
@@ -31,6 +31,7 @@ const percent = (share: number) => `${Math.round(100 * share)} %`,
   plays = ['evening', 'pumps', 'cooling', 'window'] as const,
   clock: Readonly<Record<(typeof paces)[number], string>> = {
     1: '1×',
+    10: '10×',
     60: '1 min/s',
     300: '5 min/s',
     3600: '1 h/s',
@@ -49,10 +50,17 @@ const percent = (share: number) => `${Math.round(100 * share)} %`,
     'fuel melts': 'fuel melts',
   };
 
-/** Of each group the rod that stands nearest to the eye; the shutdown rods come last. */
-const grips = Array.from({ length: rodGroups }, (_, group) =>
-    clusters.filter((one) => one.group === group).reduce((near, one) => (one.z > near.z ? one : near)),
-  ),
+/** A rod of each group to take hold of, as far apart from left to right as they stand. */
+const grips = Array.from({ length: rodGroups }, (_, group) => clusters.filter((one) => one.group === group))
+    .reduce<(typeof clusters)[]>(
+      (sets, group) => sets.flatMap((set) => group.map((one) => [...set, one])),
+      [[]],
+    )
+    .map((set) => {
+      const across = set.map(({ x }) => x).sort((a, b) => a - b);
+      return { set, apart: Math.min(...across.slice(1).map((x, k) => x - across[k])) };
+    })
+    .reduce((best, one) => (one.apart > best.apart ? one : best)).set,
   long = fuel.to - fuel.from,
   groupName = (group: number) => (group === rodGroups - 1 ? 'Shutdown rods' : `Rod group ${group + 1}`);
 
@@ -153,9 +161,9 @@ export function ReactorInstrument({
     speeds = (
       <>
         <div class='reactor-row' aria-label='Clock'>
-          {paces.map((one) => button(clock[one], `pace ${one}`, pace === one, moving && one > 1))}
+          {paces.map((one) => button(clock[one], `pace ${one}`, pace === one, moving && one > paceWithRods))}
         </div>
-        {moving && <span>The clock waits for the rods.</span>}
+        {moving && <span>At most 10× while rods move.</span>}
       </>
     ),
     doubles = moment.doubles,

@@ -37,7 +37,9 @@ export type ReactorOrder = Readonly<
     pace: number;
   }>
 >;
-export const paces = [1, 60, 300, 3600] as const;
+export const paces = [1, 10, 60, 300, 3600] as const;
+/** So much faster at most while rods move: that is still worked out in steps of a quarter second. */
+export const paceWithRods = 10;
 
 export type Alarm = 'rods fell' | 'steam generators dry' | 'fuel bare' | 'cladding fails' | 'fuel melts';
 export type ReactorMoment = Readonly<{
@@ -175,7 +177,7 @@ export function createReactorRun(play: Play = 'evening') {
           lever = undefined;
           core.move(what.group![1], what.group![0]);
         }
-        pace = 1;
+        pace = pace > paceWithRods ? 1 : pace;
         if (play === 'window' && since !== undefined && (what.lever ?? what.group![1]) < 0.5) {
           pulled ??= core.time;
           score = (pulled - since) / 3600;
@@ -228,10 +230,15 @@ export function createReactorRun(play: Play = 'evening') {
         }
         core.turn({ demand });
         // A lapse shows nothing of what moves in seconds.
-        pace = core.moving ? 1 : pace;
+        pace = core.moving && pace > paceWithRods ? 1 : pace;
         const lapse = pace,
           real = Math.min(owed, longest, Math.max(usual, owed / 3)),
-          done = lapse === 1 ? core.advance(real, longest) : core.advance(owed * lapse, lapseStep, 1);
+          done =
+            lapse === 1
+              ? core.advance(real, longest)
+              : lapse <= paceWithRods
+                ? core.advance(Math.min(owed * lapse, longest), longest)
+                : core.advance(owed * lapse, lapseStep, 1);
         owed -= done / lapse;
         paid += done / lapse;
         if (done) {

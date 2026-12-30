@@ -4504,6 +4504,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           steamLook = grid && grids.get(grid.id)?.steamLook,
           bridge = grid && grids.get(grid.id)?.bridge,
           pane = grid && grids.get(grid.id)?.glass,
+          core = grid && grids.get(grid.id)?.reactor,
           heatPump = plan.request.heatPump && grid && grids.get(grid.id)?.heatPump,
           towers = plan.request.towers && grid && grids.get(grid.id)?.towers,
           sand = plan.request.sand && grid && grids.get(grid.id)?.sand,
@@ -4518,7 +4519,6 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             wine: goblet,
             strings,
             avalanche,
-            reactor,
             cloudChamber,
             motor,
             stirling,
@@ -4797,7 +4797,8 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
                 hearing: { now: grids.get(grid!.id)!.since, sounds: [], strings: strings.loan },
               }),
               ...(avalanche && { avalanche: avalanche.reading }),
-              ...(reactor && { reactor: reactor.live }),
+              // Its readings and controls stay beside the Heat view too.
+              ...(core && { reactor: core.live }),
               ...(drop && {
                 drop: drop.reading,
                 hearing: { now: grids.get(grid!.id)!.since, sounds: drop.sounds },

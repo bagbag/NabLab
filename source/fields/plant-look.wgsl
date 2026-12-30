@@ -132,7 +132,7 @@ fn look_of(word: u32, own: vec3f, q: vec3f, n: vec3f) -> Look {
     case OF_EARTH: {
       let bed = noise3(vec3f(q.x * 0.10, q.y * 0.9 + 0.25 * noise3(q * 0.12), q.z * 0.10));
       var look = faced(WORN, q * 0.4, n, mix(vec3f(0.022, 0.020, 0.018), vec3f(0.044, 0.039, 0.034), bed), 0.95);
-      if (n.y > 0.7) { look.color = vec3f(0.050, 0.062, 0.036) * (0.55 + 0.5 * noise3(q * 0.8) + 0.4 * noise3(q * vec3f(0.02, 1.0, 0.05))); }
+      if (n.y > 0.7 && q.y > 0.0) { look.color = vec3f(0.050, 0.062, 0.036) * (0.55 + 0.5 * noise3(q * 0.8) + 0.4 * noise3(q * vec3f(0.02, 1.0, 0.05))); }
       look.color *= 0.75 + 0.5 * noise3(q * 3.0);
       look.n = n;
       return look;
