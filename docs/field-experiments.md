@@ -2368,8 +2368,11 @@ value. There is no registry, plugin or general framework.
     speed of sound of the warm gas; the cylinder's pressure thumps the block, a knock rings at 6.4 kHz, and
     unburnt fuel bangs in the pipe where the run lights it. It sounds in a workshop's echoes. The desk's
     Silencer and Tailpipe change the pipe. Set: bores, losses, loudness, the bangs' shape and the starter's
-    whine, which goes on until the first whole cycle is there. The diesel sounds through the same pipes; its
-    harder knock is the steeper rise of its own pressure at the block, with no sound of its own.
+    whine, which goes on until the first whole cycle is there. Also set (`rough`): how much strokes differ,
+    the gas's roar and rush, and the rattle of valves, piston and chain, so that cycle likeness, fall between
+    beats and share of noise measure like recordings of ten real engines, most with one cylinder. The diesel
+    sounds through the same pipes; its harder knock is the steeper rise of its own pressure at the block, with
+    no sound of its own.
   - Drive (`model/petrol-drive.ts`, run in the engine's worker): behind the crank a dry clutch, five gears, a
     tyre that can spin, and a vehicle with air drag and rolling resistance on a flat road, a steady climb or
     one that goes up and down. Clutch and gears work by themselves unless taken by hand. The accelerator, the

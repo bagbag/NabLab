@@ -2,11 +2,15 @@
  * What the engine on its bench sounds like, sample by sample, from what it has computed. Pressure waves run through the
  * exhaust (header, muffler's chamber, tailpipe) and the intake's duct, there and back, and what an open end radiates is
  * how fast the flow out of it changes. The block thumps as the cylinder's pressure rises and rings when it knocks; fuel
- * that left unburnt bangs where the model lights it (`model/petrol-run.ts`). The exhaust is on the left, the intake on the right; the workshop's echoes
- * are the scene's `room` (`app/scene-ear.ts`). Set: the pipes' bores and losses, the bangs' shape, the
- * block's own tones, how loud each part is, how much of the range between idle and full load is taken out, how the
- * model's flows are smoothed and its backflow halved, and the starter's whine.
+ * that left unburnt bangs where the model lights it (`model/petrol-run.ts`). No stroke is quite like the last, the gas
+ * streams roughly and roars out of the tailpipe, and valves, piston and chain rattle on the block (`rough`). The exhaust
+ * is on the left, the intake on the right; the workshop's echoes are the scene's `room` (`app/scene-ear.ts`). Set:
+ * `rough`, the pipes' bores and losses, the bangs' shape, the block's own tones, how loud each part is, how much of the
+ * range between idle and full load is taken out, how the model's flows are smoothed and its backflow halved, and the
+ * starter's whine.
  */
+
+import { petrol } from './petrol-engine';
 
 /** Points of a cycle in the tables; the engine keeps every second one, and no others are read. */
 export const petrolTable = 720;
@@ -53,6 +57,43 @@ const { PI, abs, max, min } = Math,
 
 /** Of the range that the flows span from idle to full load, this share is taken out again (set). */
 const takenUp = 0.45;
+
+/**
+ * What makes a real engine rough, set so that it measures like recordings of ten real engines, most with a single
+ * cylinder: how alike one cycle is to the next, how far the sound falls between the beats, how much is high and how much
+ * is noise. In the bass, theirs are alike to some 0.85, between 300 and 1000 Hz to some 0.55.
+ */
+const rough = {
+  /** Of a stroke's exhaust and intake: how far its strength is off the mean, and radians that it comes early or late. */
+  strength: 0.03,
+  late: 0.004,
+  /** Of the flow: its slow gusts, and the hiss at the valve's narrow gap, which grows with the flow's square. */
+  gusts: 0.09,
+  hiss: 0.012,
+  /** The gas that streams on through silencer and tailpipe between the strokes, roaring as it goes. */
+  roar: 0.15,
+  /** The jet out of the tailpipe, by the cube of its speed in 100 m/s, Pa at 1 m. */
+  jet: 0.028,
+  /** How loud silencer, pipe and bench hum along. */
+  body: 0.057,
+  /** Valves, piston and chain on the block. */
+  clatter: 0.13,
+  chain: 0.15,
+} as const;
+/** The block's own tones, Hz, and how long each rings. */
+const block = [[280, 3], [520, 3], [760, 4], [1180, 4], [1720, 4], [2450, 5], [3350, 5], [4700, 5], [6400, 5]] as const; // prettier-ignore
+/** Silencer, pipe and bench, which hum along with the exhaust's beats. */
+const body = [[58, 3], [97, 4], [155, 4], [235, 5]] as const; // prettier-ignore
+/** What strikes the block: where on the circle of 4 pi, and how hard; the valves as they sit down, the piston as it is
+ * pushed over to the cylinder's other side. */
+const strikes = [
+  [petrol.intake.shuts, 1],
+  [petrol.exhaust.shuts, 0.9],
+  [0.12, 1.3],
+  [2 * PI + 0.1, 0.5],
+  [petrol.intake.opens, 0.35],
+  [petrol.exhaust.opens, 0.4],
+].map(([at, hard]) => [(at! + 2 * cycle) % cycle, hard!] as const);
 
 /** Of a way: how much comes through, and the share of the step towards it that a low-pass of this pitch takes. */
 const smooth = (hertz: number, rate: number) => 1 - Math.exp((-2 * PI * hertz) / rate);
@@ -149,10 +190,10 @@ const read = (table: Float32Array, at: number) => {
   return q + 0.5 * t * (r - p + t * (2 * p - 5 * q + 4 * r - s + t * (3 * (q - r) + s - p)));
 };
 
-/** Spreads each point of a table round the cycle over its neighbours, some 4 degrees to each side. */
+/** Spreads each point of a table round the cycle over its neighbours, some 2 degrees to each side. */
 function soften(table: Float32Array) {
   const count = table.length;
-  for (let pass = 0; pass < 8; pass++) {
+  for (let pass = 0; pass < 3; pass++) {
     const first = table[0]!;
     let before = table[count - 1]!;
     for (let k = 0; k < count; k++) {
@@ -177,7 +218,8 @@ export function createPetrolVoice(rate: number) {
     inward = createWay(),
     outward = createWay(),
     ways = [down, up, on, back, out, home, inward, outward],
-    tones = [createTone(280, 3, rate), createTone(750, 4, rate), createTone(1700, 5, rate)];
+    tones = block.map(([hertz, sharp]) => createTone(hertz, sharp, rate)),
+    hums = body.map(([hertz, sharp]) => createTone(hertz, sharp, rate));
   let next: PetrolNoise | undefined,
     taken: PetrolNoise | undefined,
     angle = 0,
@@ -203,8 +245,18 @@ export function createPetrolVoice(rate: number) {
     rang = 0,
     whine = 0,
     cranks = 0,
-    hiss = 0,
     sucks = 0,
+    /** Noise of the gas, each by its low-pass, and how this stroke is off the mean. */
+    hiss = 0,
+    rush = 0,
+    rushed = 0,
+    streams = 0,
+    puff = 1,
+    puffs = 1,
+    late = 0,
+    /** Of the strike under way on the block, and how each of its tones takes it. */
+    struck = 0,
+    whirr = 0,
     seed = 1,
     /** What enters each way now, and what the open ends' low-passes hold. */
     wasDown = 0,
@@ -221,7 +273,24 @@ export function createPetrolVoice(rate: number) {
     loud = 0,
     wasIn = 0;
   const even = () => (seed = (seed * 48271) % 2147483647) / 2147483647,
-    noise = () => 2 * even() - 1;
+    noise = () => 2 * even() - 1,
+    /** About 0, seldom beyond 2. */
+    about = () => 1.4 * (even() + even() + even() - 1.5) * 1.4,
+    /** Brings noise through a low-pass of this share back to a mean square of 1. */
+    evens = (share: number) => Math.sqrt((3 * (2 - share)) / share),
+    /** Noise twice through its low-pass, so that it stays deep where the pipe's end favours what is high. */
+    deep = () => {
+      let once = 0,
+        twice = 0;
+      return (share: number) => {
+        once += share * (noise() - once);
+        twice += share * (once - twice);
+        return 1.4 * twice;
+      };
+    },
+    gust = deep(),
+    gustIn = deep(),
+    roars = deep();
   function take(noised: PetrolNoise) {
     taken = noised;
     let flow = 0;
@@ -252,9 +321,9 @@ export function createPetrolVoice(rate: number) {
 
   function rest() {
     ways.forEach((way) => way.clear());
-    tones.forEach((tone) => tone.clear());
+    [...tones, ...hums].forEach((tone) => tone.clear());
     wasDown = wasUp = wasOn = wasBack = wasTail = wasHome = wasSuck = endLow = mouthLow = loud = 0;
-    bang = swing = hiss = sucks = wasOut = wasIn = gain = 0;
+    bang = swing = hiss = rush = rushed = struck = whirr = streams = sucks = wasOut = wasIn = gain = 0;
     cranks = 0;
     taken = undefined;
     blank = true;
@@ -278,7 +347,18 @@ export function createPetrolVoice(rate: number) {
         ease = 1 / (0.04 * rate),
         warms = 1 / (0.5 * rate),
         follows = 1 / (0.2 * rate),
-        hissing = smooth(1500, rate),
+        gusty = smooth(120, rate),
+        gusts = rough.gusts * evens(gusty),
+        hissing = smooth(2500, rate),
+        hisses = rough.hiss * evens(hissing),
+        rushing = smooth(3500, rate),
+        rushes = rough.jet * evens(rushing),
+        rumbles = smooth(350, rate),
+        roaring = smooth(110, rate),
+        roarings = rough.roar * evens(roaring),
+        /** The silencer lets a stroke's gas go within some hundredths of a second. */
+        lets = 1 / (0.05 * rate),
+        rings = Math.exp(-1 / (3e-4 * rate)),
         boxed = smooth(1500, rate),
         openEnd = smooth(4000, rate),
         walls = smooth(7000, rate);
@@ -301,6 +381,16 @@ export function createPetrolVoice(rate: number) {
         angle = beyond % cycle;
         if (passes(takes)) {
           take(now);
+          // No stroke is like the last: part of it goes on for some strokes, the rest is new.
+          puffs += 0.5 * (1 - puffs) + 0.7 * rough.strength * about();
+          puff = max(0.5, puffs + 0.7 * rough.strength * about());
+          late = rough.late * about();
+        }
+        for (const [at, hard] of strikes) {
+          if (passes(at)) {
+            // Twice as fast, what strikes comes down twice as hard.
+            struck += rough.clatter * hard * (speed / 3000) * (0.6 + 0.8 * even());
+          }
         }
         if (knockSwing > 0 && passes(knockAt)) {
           swing = min(1.5, knockSwing / 30e5);
@@ -328,10 +418,12 @@ export function createPetrolVoice(rate: number) {
           packed = smooth(7000 - 5800 * muffling, rate),
           keeps = 0.97 - 0.3 * muffling,
           shut = turning ? min(1, speed / 100) : 0,
-          flow = read(exhaust, angle) * shut,
-          air = read(intake, angle) * shut;
+          flow = puff * read(exhaust, angle - late) * shut,
+          air = puff * read(intake, angle - late) * shut;
         hiss += hissing * (noise() - hiss);
-        let pushed = (c * (flow + 0.05 * abs(flow) * hiss)) / header;
+        // Of 0.05 kg/s and more the gap at the valve hisses in full.
+        const narrow = min(1, abs(flow) / 0.05);
+        let pushed = (c * flow * (1 + gusts * gust(gusty) + hisses * narrow * hiss)) / header;
         if (bang > 100) {
           const t = banged++ / rate;
           pushed += bang * (1 - Math.exp(-t / 3e-4)) * Math.exp(-t / 1.5e-3) * (1 + 0.8 * noise());
@@ -352,7 +444,9 @@ export function createPetrolVoice(rate: number) {
         // The valve sends back nearly all while shut.
         wasDown = (0.9 - 0.4 * min(1, abs(flow) / 0.02)) * returned;
         wasUp = into * atChamber + (1 - into) * fromChamber;
-        wasOn = (1 + into) * atChamber - into * fromChamber;
+        streams += (abs(flow) - streams) * lets;
+        wasOn =
+          (1 + into) * atChamber - into * fromChamber + (roarings * roars(roaring) * c * streams) / header;
         wasBack = from * atTail + (1 - from) * fromEnd;
         wasTail = (1 + from) * atTail - from * fromEnd;
         wasHome = mirrored;
@@ -363,9 +457,19 @@ export function createPetrolVoice(rate: number) {
           changes = ((leaves - wasOut) * rate * tail) / (4 * PI * c);
         loud += openEnd * (changes - loud);
         wasOut = leaves;
+        // What streams out tears at the still air round it: a rush of its own, which no silencer before it takes away.
+        rush += rushing * (noise() - rush);
+        rushed += rumbles * (rush - rushed);
+        const fast = min(2, abs(leaves * c) / (gamma * outside) / 100),
+          tears = rushes * (rush - rushed) * fast * fast * fast;
+
+        let hum = 0;
+        for (const tone of hums) {
+          hum += tone.pass(loud);
+        }
 
         // The intake: air drawn through the duct and the filter's box.
-        const drawn = (-cold * (air + 0.05 * abs(air) * hiss)) / duct,
+        const drawn = (-cold * air * (1 + gusts * gustIn(gusty) + 0.3 * hisses * hiss)) / duct,
           atMouth = inward.pass(drawn + 0.6 * wasSuck, (intakeLength / cold) * rate, 0.95, walls),
           mouthBack = (mouthLow += openEnd * (-0.9 * atMouth - mouthLow)),
           draws = atMouth - mouthBack;
@@ -377,9 +481,14 @@ export function createPetrolVoice(rate: number) {
         const rises = turning
           ? ((read(pressure, angle) - read(pressure, angle - step)) / max(step, 1e-6)) * ((speed * PI) / 30)
           : 0;
+        // The chain runs over its wheels all the time; twice as fast, its links land with four times the force.
+        whirr = (whirr + (speed / 60) * (21 / rate)) % 1;
+        struck *= rings;
+        const push =
+          rises / 1e9 + noise() * (3 * struck + rough.chain * (speed / 3000) ** 2 * (0.3 + (1 - whirr) ** 3));
         let thump = 0;
         for (const tone of tones) {
-          thump += tone.pass(rises / 1e9);
+          thump += tone.pass(push);
         }
 
         rang += 1 / rate;
@@ -390,7 +499,7 @@ export function createPetrolVoice(rate: number) {
         const starter = 0.02 * cranks * (Math.sin(2 * PI * whine) + 0.4 * Math.sin(6 * PI * whine));
 
         // Part of the range between idle and full load is taken up; what is left of a peak is bent over.
-        const pipes = 0.17 * gain * loud,
+        const pipes = 0.17 * gain * (loud + tears + rough.body * hum),
           mouth = 0.065 * gain * sucks,
           block = 0.2 * gain * thump + 0.12 * knock + starter,
           fades = turning ? 1 : max(0, 1 - still / (0.4 * rate));

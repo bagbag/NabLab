@@ -83,3 +83,16 @@ test('fuel that lights in the pipe bangs', () => {
     without = peak(heard(overrun));
   expect(peak(heard({ ...overrun, bang: { angle: 4, fuel: 3e-6 } }))).toBeGreaterThan(1.5 * without);
 });
+
+test('no stroke is a copy of the one before, but they stay alike', () => {
+  const sound = heard(),
+    cycle = (rate * 120) / running.rpm;
+  let same = 0,
+    all = 0;
+  for (let i = cycle; i < sound.length; i++) {
+    same += sound[i]! * sound[i - cycle]!;
+    all += sound[i]! ** 2;
+  }
+  expect(same / all).toBeGreaterThan(0.6);
+  expect(same / all).toBeLessThan(0.97);
+});
