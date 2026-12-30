@@ -48,16 +48,20 @@ export function createEngineEar() {
   return {
     /** The flows at both ends for so many seconds. */
     hears(seconds: number, mouth: number, tail: number) {
-      // Twice through a low-pass, so that the crank's steps, finer than a sample, leave no false tone.
-      const share = 1 - Math.exp(-seconds * passes);
+      // Twice through a low-pass, and straight from one short step to the next: held still over each, they would come as
+      // stairs, and the stairs fold back as a false tone.
+      const share = 1 - Math.exp(-seconds * passes),
+        [wasDraws, wasBlows, all] = [draws, blows, seconds];
       drew += share * (mouth - drew);
       draws += share * (drew - draws);
       blew += share * (tail - blew);
       blows += share * (blew - blows);
       while (seconds > 0) {
-        const part = Math.min(seconds, left);
-        out += part * blows;
-        drawn += part * draws;
+        const part = Math.min(seconds, left),
+          /** Of the short step, where the middle of this part lies. */
+          at = 1 - (seconds - 0.5 * part) / all;
+        out += part * (wasBlows + at * (blows - wasBlows));
+        drawn += part * (wasDraws + at * (draws - wasDraws));
         seconds -= part;
         left -= part;
         passed += part;

@@ -2356,8 +2356,9 @@ value. There is no registry, plugin or general framework.
     pipes. Power, sound, picture and carburettor all read it, so tailpipe and silencer change all of them.
     Checked in `source/test/gas-pipe.test.ts`: the pitch of a closed pipe, that no gas or energy gets lost,
     flow through an opening. Set: the walls' heat, the silencer's packing, what leaks past the shut throttle.
-    The exhaust's walls also take from its sound what Kirchhoff gives for 600 Hz, so that the tailpipe's
-    ringing dies away.
+    The exhaust's walls also take from its sound what Kirchhoff gives for 600 Hz, and the silencer's packing
+    soaks it up, so that the tailpipe's ringing dies away between the beats by some 600 dB a second (set;
+    recordings of real singles show 300 to 1100).
   - Carburettor (`model/carburettor.ts`, the desk's "Fuel by", petrol only; changing it starts over). Without
     it an injector gives the mixture as set. With it the mixture follows from the run: the air speeds up in a
     25 mm throat, and the fall of pressure there lifts petrol from the bowl through the main jet; behind a

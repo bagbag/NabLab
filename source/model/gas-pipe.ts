@@ -20,9 +20,8 @@ export type GasPipeShape = Readonly<{
   walls?: number;
   /** 1/s by which packing in a slice holds the gas back. */
   packing?: readonly number[];
-  /** What sound loses at the walls besides, where the gas sticks to them and gives them its heat: m/s, by the pipe's
-   * width a rate at which it brakes. */
-  sticks?: number;
+  /** 1/s by which walls and packing brake sound in a slice beside that. */
+  damps?: readonly number[];
 }>;
 /** Gas on one side of an opening: Pa, K, J/(kg K), ratio of the specific heats, m/s towards the opening; `area` m² of the
  * pipe that ends there, none for a room so large that no speed or wave comes back from it. */
@@ -39,7 +38,7 @@ export type GasEnd = Readonly<{ flow: number; heat: number; share: number }> | u
 
 /** Darcy's friction factor of a drawn pipe with some bends (set). */
 const rubs = 0.03;
-/** Only what swings faster than this, 1/s, is braked by `sticks`: what streams on steadily has `rubs`. */
+/** Only what swings faster than this, 1/s, is braked by `damps`: what streams on steadily has `rubs`. */
 const calms = 2 * PI * 300;
 
 /**
@@ -98,16 +97,7 @@ export function gasThrough(area: number, one: GasSide, other: GasSide): number {
 }
 
 export type GasPipe = ReturnType<typeof createGasPipe>;
-export function createGasPipe({
-  slice,
-  areas,
-  gas,
-  gamma,
-  outside,
-  walls,
-  packing,
-  sticks = 0,
-}: GasPipeShape) {
+export function createGasPipe({ slice, areas, gas, gamma, outside, walls, packing, damps }: GasPipeShape) {
   const count = areas.length,
     last = count - 1,
     faces = Float64Array.from({ length: count + 1 }, (_, i) =>
@@ -276,7 +266,7 @@ export function createGasPipe({
           swings = speeds[i]! - calm[i]!;
         calm[i]! += min(1, seconds * calms) * swings;
         density[i]! -= k * (flux[b]! * other - flux[a]! * one);
-        momentum[i] = (momentum[i]! - (seconds * sticks * density[i]! * swings) / wide[i]! - k * (flux[b + 1]! * other - flux[a + 1]! * one - pressures[i]! * (other - one))) / (1 + seconds * (brakes + (packing?.[i] ?? 0))); // prettier-ignore
+        momentum[i] = (momentum[i]! - seconds * (damps?.[i] ?? 0) * density[i]! * swings - k * (flux[b + 1]! * other - flux[a + 1]! * one - pressures[i]! * (other - one))) / (1 + seconds * (brakes + (packing?.[i] ?? 0))); // prettier-ignore
         // Reynolds: what the wall takes of the momentum it takes of the heat, too.
         energy[i]! -=
           k * (flux[b + 2]! * other - flux[a + 2]! * one) +

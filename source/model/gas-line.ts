@@ -23,6 +23,9 @@ export const gasLine = {
   /** What the exhaust's walls take from its sound, m/s: Kirchhoff's losses at 600 Hz in gas of 600 K. Without them the
    * tailpipe rings on from one beat to the next. */
   sticks: 1.9,
+  /** 1/s by which the full silencer's packing soaks up sound besides (set: the tailpipe's ringing then dies away by some
+   * 600 dB a second, as in recordings of real single-cylinder engines, 300 to 1100). */
+  soaks: 250,
 } as const;
 
 /** What can be changed about the exhaust. */
@@ -39,7 +42,7 @@ export type GasGates = Readonly<{ throttle: number; intake: number; exhaust: num
 
 export type GasLine = ReturnType<typeof createGasLine>;
 export function createGasLine(pipes: Machine['pipes'], first: GasLineShape = gasLineStart) {
-  const { fresh, burnt, walls, packing, sticks } = gasLine,
+  const { fresh, burnt, walls, packing, sticks, soaks } = gasLine,
     { intake, exhaust, slice } = pipes,
     /** The air as it comes to the mouth, and as it lies round the tailpipe. The engine warms the first (set by it). */
     air = { pressure: gasLine.air as number, heat: 325 },
@@ -65,7 +68,9 @@ export function createGasLine(pipes: Machine['pipes'], first: GasLineShape = gas
         areas,
         outside: open,
         walls,
-        sticks,
+        damps: areas.map(
+          (area) => sticks / Math.sqrt((4 * area) / PI) + (area > round(bore) ? soaks * muffling : 0),
+        ),
         packing: areas.map((area) => (area > round(bore) ? packing * muffling : 0)),
       });
     },
