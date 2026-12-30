@@ -83,6 +83,7 @@ import {
   type FieldParticles,
   type ParticleField,
 } from './field-particles';
+import { createFieldPetrol, type FieldPetrol, type FieldPetrolArt } from './field-petrol';
 import { createFieldPiston, type FieldPiston } from './field-piston';
 import { toSelectionShape } from './field-plan';
 import { createFieldPlastic, type FieldPlastic } from './field-plastic';
@@ -223,6 +224,8 @@ export type FieldViewRequest = Readonly<{
   strings?: FieldStrings;
   /** A reactor's core, drawn over the whole view. */
   reactor?: FieldReactor;
+  /** A petrol engine, drawn over the whole view. */
+  petrol?: FieldPetrol;
   sand?: FieldSand;
   /** A mountainside under snow, drawn over the whole view. */
   avalanche?: FieldAvalanche;
@@ -1501,6 +1504,7 @@ export async function createFieldWebGpuView(
     stringsArt?.dispose();
     harbourArt?.dispose();
     reactorArt?.dispose();
+    petrolArt?.dispose();
     windArt?.dispose();
     sandArt?.dispose();
     avalancheArt?.dispose();
@@ -1647,6 +1651,7 @@ export async function createFieldWebGpuView(
   let treeArt: Awaited<ReturnType<typeof createFieldTree>> | undefined;
   let stringsArt: Awaited<ReturnType<typeof createFieldStrings>> | undefined;
   let reactorArt: Awaited<ReturnType<typeof createFieldReactor>> | undefined;
+  let petrolArt: FieldPetrolArt | undefined;
   let heatPumpArt: Awaited<ReturnType<typeof createFieldHeatPump>> | undefined;
   let rainArt: Awaited<ReturnType<typeof createFieldRain>> | undefined;
   let avalancheArt: Awaited<ReturnType<typeof createFieldAvalanche>> | undefined;
@@ -2023,6 +2028,10 @@ export async function createFieldWebGpuView(
         }
         if (request.reactor && !reactorArt) {
           reactorArt = await createFieldReactor(shared);
+          counters.compileCount++;
+        }
+        if (request.petrol && !petrolArt) {
+          petrolArt = await createFieldPetrol(shared);
           counters.compileCount++;
         }
         if (request.heatPump && !heatPumpArt) {
@@ -2534,6 +2543,9 @@ export async function createFieldWebGpuView(
         if (request.strings) {
           stringsArt!.prepare(request.strings, createViewTransform(request.camera, request.raster));
         }
+        if (request.petrol) {
+          petrolArt!.prepare(encoder, request.petrol, createViewTransform(request.camera, request.raster));
+        }
         if (request.reactor) {
           reactorArt!.prepare(encoder, request.reactor, createViewTransform(request.camera, request.raster));
         }
@@ -2711,6 +2723,8 @@ export async function createFieldWebGpuView(
           treeArt!.draw(art);
         } else if (request.strings) {
           stringsArt!.draw(art);
+        } else if (request.petrol) {
+          petrolArt!.draw(art);
         } else if (request.reactor) {
           reactorArt!.draw(art);
         } else if (request.heatPump) {

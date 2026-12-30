@@ -1,4 +1,3 @@
-import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 
 import type { SkinView } from '../looks';
@@ -23,9 +22,10 @@ import {
   type SteamState,
 } from '../model/steam-scene';
 import { steamForces } from '../model/steam-view';
+import { Gauge, Lever, number, Whose } from './desk-parts';
 import type { MainController } from './main-controller';
 import { useSteamHands, type SteamHand } from './steam-hands';
-import { Cooling, Cylinder, Gauge, Glass, Legend, Line, number, pastMark, type Trace } from './steam-parts';
+import { Cooling, Cylinder, Glass, Legend, Line, pastMark, type Trace } from './steam-parts';
 
 import './steam-desk.css';
 
@@ -65,103 +65,6 @@ function kept(key: string | undefined): Best | undefined {
 }
 
 type Hands = ReturnType<typeof useSteamHands>;
-/** Whose it is; a press passes it to the other. */
-function Whose({ hands, at, label, keys }: { hands: Hands; at: SteamHand; label: string; keys?: string }) {
-  const mine = hands.mine(at);
-  return (
-    <button
-      type='button'
-      class='steam-desk-whose'
-      data-mine={mine || undefined}
-      aria-label={`${label}: ${mine ? 'yours, give it to the crew' : 'the crew has it, take it'}`}
-      title={mine ? 'Yours. Press to give it to the crew.' : 'The crew has it. Press or move it to take it.'}
-      onClick={() => hands.pass(at)}
-    >
-      {mine ? 'you' : 'crew'}
-      {keys && <kbd>{keys}</kbd>}
-    </button>
-  );
-}
-
-/** An upright lever: up is more. */
-function Lever({
-  label,
-  from = 0,
-  to = 1,
-  value,
-  says,
-  mine = true,
-  onMove,
-  onHold,
-  onLeave,
-  children,
-}: {
-  label: string;
-  from?: number;
-  to?: number;
-  value: number;
-  says: string;
-  mine?: boolean;
-  onMove: (value: number) => void;
-  onHold: () => void;
-  onLeave: () => void;
-  children?: ComponentChildren;
-}) {
-  const share = (value - from) / (to - from),
-    rest = Math.max(0, -from / (to - from)),
-    move = (next: number) => onMove(Math.round(100 * Math.max(from, Math.min(to, next))) / 100),
-    /** Where the grip was taken hold of, so that it does not jump under the hand. */
-    grip = useRef(0),
-    at = (event: PointerEvent) => {
-      const { top, height } = (event.currentTarget as Element).getBoundingClientRect();
-      return 1 - (event.clientY - top) / height;
-    };
-  return (
-    <div class='steam-lever' data-mine={mine || undefined}>
-      <strong>{label}</strong>
-      <div
-        class='steam-lever-way'
-        role='slider'
-        tabIndex={0}
-        aria-label={label}
-        aria-orientation='vertical'
-        aria-valuemin={from}
-        aria-valuemax={to}
-        aria-valuenow={value}
-        aria-valuetext={says}
-        style={{ '--at': share, '--low': Math.min(share, rest), '--high': Math.max(share, rest) }}
-        data-middle={rest > 0 || undefined}
-        onPointerDown={(event) => {
-          event.currentTarget.setPointerCapture(event.pointerId);
-          const off = at(event) - share;
-          grip.current = Math.abs(off) < 0.12 ? off : 0;
-          onHold();
-          move(from + (at(event) - grip.current) * (to - from));
-        }}
-        onPointerMove={(event) => {
-          if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-            move(from + (at(event) - grip.current) * (to - from));
-          }
-        }}
-        onLostPointerCapture={onLeave}
-        onKeyDown={(event) => {
-          const step = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[event.key];
-          if (step) {
-            event.preventDefault();
-            event.stopPropagation();
-            move(value + 0.05 * step);
-          }
-        }}
-      >
-        <i />
-        <b />
-      </div>
-      <output>{says}</output>
-      {children}
-    </div>
-  );
-}
-
 /** What the keys do while the desk is there: they come before the page's own. */
 const keys: Readonly<Record<string, readonly [key: 'throttle' | 'lever' | 'brake', by: number]>> = {
   w: ['throttle', 0.05],
@@ -526,7 +429,7 @@ function Desk({
         onHold={() => begin(key, label)}
         onLeave={end}
       >
-        <Whose hands={hands} at={key} label={label} keys={keyed} />
+        <Whose mine={mine(key)} onPass={() => hands.pass(key)} label={label} keys={keyed} />
       </Lever>
     ),
     turn = (key: SteamHand, label: string, keyed?: string) => (
@@ -534,7 +437,7 @@ function Desk({
         <button type='button' aria-pressed={!!now(key)} onClick={() => move(key, +!now(key))}>
           {label}
         </button>
-        <Whose hands={hands} at={key} label={label} keys={keyed} />
+        <Whose mine={mine(key)} onPass={() => hands.pass(key)} label={label} keys={keyed} />
       </div>
     ),
     way = now('lever'),
@@ -576,7 +479,7 @@ function Desk({
           >
             <button
               type='button'
-              class='steam-desk-whose'
+              class='desk-whose'
               data-mine={!!params.front || undefined}
               title='An experiment: the real engine had one lever for both.'
               disabled={!params.front}
@@ -609,14 +512,14 @@ function Desk({
                   {label}
                 </button>
               ))}
-              <Whose hands={hands} at='sand' label='Sand' />
+              <Whose mine={mine('sand')} onPass={() => hands.pass('sand')} label='Sand' />
             </div>
             {turn('drains', 'Cylinder cocks')}
             <div class='steam-turn'>
               <button type='button' aria-pressed={!!now('whistle')} {...holds}>
                 Whistle
               </button>
-              <Whose hands={hands} at='whistle' label='Whistle' keys='H' />
+              <Whose mine={mine('whistle')} onPass={() => hands.pass('whistle')} label='Whistle' keys='H' />
             </div>
             <p role='status' class='steam-desk-says'>
               {advice}

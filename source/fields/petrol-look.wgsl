@@ -1,0 +1,186 @@
+// The petrol engine on its bench (model/petrol-parts.ts): where its parts are, what they are made of, the workshop's light
+// and that of the flame. Decimetres.
+struct Engine {
+  time: f32, crown: f32, rim: f32, // seconds; heights of the piston's crown and of the roof's rim
+  radius: f32, // the flame's
+  burning: f32, // 1 while a flame runs, then sinks as the gas cools
+  burnt: f32, // share of the gas
+  fine: f32, // how small the flame's wrinkles are, dm
+  knocks: f32, // 1 where `field` has the pressures of the moment, 2 where it has how strongly they ring
+  fresh: f32, // share of the cylinder's gas that has not burnt
+  dense: f32, // against air outside
+  heat: f32, out_heat: f32, // K, in the cylinder and in the exhaust
+  damage: f32, spark: f32,
+  leaves: f32, // 1 while the cylinder empties
+  spare: f32,
+  now: Flow, before: Flow, // before: over the eye's last moments
+}
+/** How far the gas has got: the crown, how full the cylinder is, the ways through both channels in their lengths, its tumble. */
+struct Flow { crown: f32, share: f32, came: f32, went: f32, stir: f32, a: f32, b: f32, c: f32 }
+struct Placed { at: vec2f, x: vec2f }
+@group(0) @binding(0) var<uniform> engine: Engine;
+@group(0) @binding(1) var<storage, read> places: array<Placed, GROUPS>;
+/** Seen from above, half of the bore: how far the pressure is off its mean, bar, and the burnt share. */
+@group(0) @binding(2) var<storage, read> field: array<vec2f>;
+/** The way in and the way out, in the head's frame: x, y, radius. */
+@group(0) @binding(3) var<storage, read> ways: array<vec4f>;
+
+struct Corner { @location(0) at: vec3f, @location(1) normal: vec4f, @location(2) word: u32 }
+struct Part { q: vec3f, n: vec3f }
+fn part_of(corner: Corner) -> Part {
+  let place = places[(corner.word >> 8u) & 255u];
+  let along_ = normalize(place.x);
+  let up = vec2f(-along_.y, along_.x);
+  let n = corner.normal.xyz;
+  return Part(vec3f(place.at + corner.at.x * place.x + corner.at.y * up, corner.at.z), vec3f(n.x * along_ + n.y * up, n.z));
+}
+struct Seen { @builtin(position) at: vec4f, @location(0) world: vec3f, @location(1) own: vec3f, @location(2) n: vec3f, @location(3) @interpolate(flat) word: u32 }
+@vertex fn solid_vertex(corner: Corner) -> Seen {
+  let part = part_of(corner);
+  return Seen(shown_at(part.q), part.q, corner.at, part.n, corner.word);
+}
+@vertex fn shadow_vertex(corner: Corner) -> @builtin(position) vec4f { return vec4f(shadow_at(part_of(corner).q), 1.0); }
+
+/** A lit opening of the room, seen this way: `at` its middle, `size` half its width and height, both as shares of the way there. */
+fn opening(n: vec3f, at: vec3f, side: vec3f, size: vec2f, rough: f32) -> f32 {
+  let ahead = dot(n, at);
+  let p = vec2f(dot(n, side), dot(n, cross(at, side))) / max(ahead, 0.05);
+  let soft = mix(0.03, 0.9, rough);
+  let edge = smoothstep(vec2f(soft), vec2f(-soft), abs(p) - size);
+  // Bars between its panes.
+  let bars = abs(fract(p / size * 1.5 + 0.5) - 0.5) * size;
+  let pane = mix(smoothstep(0.012, 0.03, min(bars.x, bars.y)), 0.9, smoothstep(0.05, 0.3, rough));
+  return edge.x * edge.y * step(0.0, ahead) * pane * mix(1.0, 0.45, rough);
+}
+/** The room: dim walls and a ceiling, a dark floor, tall windows on the left before and behind the engine, a lamp above. */
+fn around(n: vec3f, rough: f32) -> vec3f {
+  let soft = mix(0.12, 0.8, rough);
+  let wall = mix(vec3f(0.085, 0.090, 0.098), vec3f(0.150, 0.152, 0.158), smoothstep(-0.6, 0.6, n.y));
+  var c = mix(vec3f(0.045, 0.040, 0.036), wall, smoothstep(-soft, soft, n.y + 0.15));
+  c *= 1.0 - 0.45 * smoothstep(-0.4, 0.8, n.x);
+  c += vec3f(1.25, 1.00, 0.74) * opening(n, normalize(vec3f(-0.75, 0.42, 0.62)), normalize(vec3f(0.62, 0.0, 0.75)), vec2f(0.42, 0.75), rough);
+  c += vec3f(0.42, 0.58, 0.82) * opening(n, normalize(vec3f(-0.55, 0.30, -0.80)), normalize(vec3f(-0.80, 0.0, 0.55)), vec2f(0.30, 0.42), rough);
+  c += vec3f(0.42, 0.36, 0.28) * opening(n, normalize(vec3f(0.80, 0.48, 0.35)), normalize(vec3f(0.35, 0.0, -0.80)), vec2f(0.12, 0.50), rough);
+  return c;
+}
+
+const FRONT_BLUE = vec3f(0.13, 0.40, 1.0);
+const BURNT_WARM = vec3f(1.0, 0.46, 0.15);
+/** What the flame throws on the chamber and a little beyond it. */
+fn flamelight(q: vec3f, n: vec3f) -> vec3f {
+  if (engine.burning <= 0.0) { return vec3f(0.0); }
+  let top = engine.rim + ROOF;
+  if (abs(q.x) > HALF + 0.45 || q.y > top + 0.35 || q.y < engine.crown - 0.35) { return vec3f(0.0); }
+  let wide = min(engine.radius, HALF);
+  var light = vec3f(0.0);
+  for (var k = 0; k < 5; k++) {
+    let x = (f32(k) - 2.0) * 0.4 * wide;
+    let to = vec3f(x, 0.5 * (engine.crown + engine.rim + ROOF * (1.0 - x * x / HALF / HALF)), -0.12) - q;
+    let d2 = dot(to, to);
+    light += mix(BURNT_WARM, FRONT_BLUE, 0.35 * f32(abs(k - 2)) / 2.0) * (0.25 + 0.75 * max(0.0, dot(n, to) / sqrt(d2))) / (0.018 + d2);
+  }
+  // Metal keeps most of it from what lies outside; on what stands before the cut only a glimmer falls.
+  let inside_ = step(abs(q.x), HALF + 0.006) * step(q.y, top + 0.02) * step(engine.crown - 0.02, q.y) * smoothstep(-0.004, -0.03, q.z);
+  let off = max(abs(q.x) - HALF, max(engine.crown - q.y, q.y - top));
+  return light * engine.burning * mix(0.010 * smoothstep(0.34, 0.0, off), 0.014, inside_);
+}
+/** What a part is made of. */
+fn look_of(word: u32, own: vec3f, q: vec3f, n: vec3f) -> Look {
+  let stuff = word & 255u;
+  if (stuff == OF_WALL) {
+    // Whitewashed brick over a dado of oil paint. A photograph's metre is ten of ours.
+    let at = vec2f(q.x, -q.y) * 0.1;
+    let stone = material(BRICK, at, dpdx(at), dpdy(at));
+    let broad = noise3(q * 0.23) * 0.6 + noise3(q * 0.9) * 0.4;
+    let worn = smoothstep(0.62, 0.72, noise3(q * 0.55 + 9.0) * 0.7 + noise3(q * 3.1) * 0.3);
+    let dado = smoothstep(1.24, 1.20, q.y);
+    let line_ = smoothstep(0.10, 0.07, abs(q.y - 1.3));
+    var c = mix(vec3f(0.265, 0.250, 0.215) * (0.72 + 0.5 * broad), vec3f(0.060, 0.082, 0.080) * (0.85 + 0.3 * broad), dado);
+    c = mix(c, vec3f(0.20, 0.175, 0.150), 0.20 * worn * (1.0 - dado));
+    c = mix(c, vec3f(0.030, 0.034, 0.032), line_);
+    c *= mix(vec3f(1.0), stone.color, 0.35) * (0.80 + 0.28 * stone.height);
+    // The far wall lies out of the window's light.
+    c *= 0.30;
+    return Look(c, 0.0, mix(0.9, 0.50, dado), normalize(n + 0.35 * vec3f(stone.normal.xy * vec2f(1.0, -1.0), 0.0)), vec3f(0.0));
+  }
+  if (stuff == OF_FLOOR) { return Look(vec3f(0.070, 0.064, 0.058) * (0.7 + 0.6 * noise3(q * 0.4)), 0.0, 0.5, n, vec3f(0.0)); }
+  if (stuff == OF_PANE) {
+    // Old glass; behind it roofs and trees stand before an evening sky, out of focus.
+    let ridge = 1.2 + 1.7 * noise3(vec3f(q.x * 0.55, 0.0, 3.0)) + 0.7 * noise3(vec3f(q.x * 1.9, 0.0, 8.0));
+    let sky = mix(vec3f(0.80, 0.44, 0.20), vec3f(0.10, 0.17, 0.31), smoothstep(-1.0, 7.0, q.y)) * (0.40 + 0.10 * noise3(vec3f(q.xy * 0.6, 0.0)));
+    return Look(vec3f(0.02), 0.0, 0.22, n, mix(vec3f(0.030, 0.034, 0.042), sky, smoothstep(-0.55, 0.65, q.y - ridge)));
+  }
+  let s = touch_at(own, n, f32((word >> 16u) & 255u) / 255.0, 0.25);
+  if (((word >> 8u) & 255u) == BY_PISTON && own.y > CROWN - 0.09) {
+    // Knocking eats pits into the crown, from its edge inward.
+    let edge = smoothstep(0.1, 0.48, length(own.xz));
+    let pit = smoothstep(0.02, -0.05, noise3(own * 42.0) * 0.6 + noise3(own * 95.0) * 0.4 - engine.damage * (0.25 + 0.6 * edge) - 0.09);
+    if (pit * engine.damage > 0.02) {
+      return Look(mix(vec3f(0.42, 0.40, 0.375), vec3f(0.020, 0.016, 0.014), pit), 0.4 * (1.0 - pit), 0.7, dented(s, -0.006 * pit), vec3f(0.0));
+    }
+  }
+  switch stuff {
+    // Clean and oiled, as a test bench keeps it.
+    case OF_STEEL: { return Look(vec3f(0.62, 0.615, 0.60) * (0.9 + 0.12 * s.broad), 1.0, 0.24 + 0.02 * s.small + 0.05 * s.fine, n, vec3f(0.0)); }
+    case OF_FORGED: { return Look(vec3f(0.285, 0.28, 0.275) * (0.88 + 0.22 * s.broad), 0.95, 0.36 + 0.04 * s.small, dented(s, 0.00015 * s.small), vec3f(0.0)); }
+    case OF_IRON: { return Look(vec3f(0.17, 0.17, 0.175) * (0.85 + 0.25 * s.broad), 0.85, 0.40 + 0.08 * s.fine, n, vec3f(0.0)); }
+    case OF_CAST: {
+      // Aluminium as it comes from sand, wiped with oil.
+      let c = mix(vec3f(0.33, 0.335, 0.34), vec3f(0.225, 0.215, 0.20), 0.4 * smoothstep(0.35, 0.8, s.broad));
+      return Look(c, 0.75, 0.50 + 0.16 * s.small, dented(s, 0.0006 * s.fine + 0.0006 * s.small), vec3f(0.0));
+    }
+    case OF_BRIGHT: { return Look(vec3f(0.80, 0.80, 0.80) * (0.85 + 0.2 * s.broad), 1.0, 0.30 + 0.08 * s.fine, dented(s, 0.0002 * s.small), vec3f(0.0)); }
+    case OF_ROOF: {
+      let c = mix(vec3f(0.42, 0.40, 0.375), vec3f(0.12, 0.10, 0.088), smoothstep(0.35, 0.75, s.broad * 0.6 + s.small * 0.4));
+      return Look(c, 0.6, 0.45 + 0.2 * s.small, n, vec3f(0.0));
+    }
+    case OF_INSIDE: { return Look(vec3f(0.105, 0.100, 0.095) * (0.7 + 0.5 * s.broad), 0.4, 0.55, dented(s, 0.0012 * s.small), vec3f(0.0)); }
+    case OF_BRASS: { return brass(s); }
+    case OF_COPPER: { return copper(s, 0.35); }
+    case OF_HOT: {
+      // Steel tempered straw and blue where it gets hot; it glows a dull red by the port and on the valve's neck.
+      let valve = ((word >> 8u) & 255u) == BY_EXHAUST;
+      let near = select(clamp(1.0 - (q.x - 0.8) / 2.6, 0.0, 1.0), smoothstep(0.75, 0.05, own.x), valve) + 0.10 * (s.broad - 0.5);
+      let straw = mix(vec3f(0.50, 0.48, 0.45), vec3f(0.50, 0.38, 0.23), smoothstep(0.15, 0.5, near));
+      let c = mix(straw, vec3f(0.255, 0.25, 0.265), smoothstep(0.5, 0.8, near));
+      return Look(c, 0.95, 0.30 + 0.08 * s.small, n, vec3f(0.60, 0.13, 0.015) * pow(clamp(near, 0.0, 1.0), 5.0) * 0.07);
+    }
+    case OF_RUBBER: { return Look(vec3f(0.014, 0.014, 0.015), 0.0, 0.48 + 0.2 * s.small, n, vec3f(0.0)); }
+    case OF_BED: { return enamel(s, vec3f(0.052, 0.082, 0.076)); }
+    case OF_RED: { return enamel(s, vec3f(0.33, 0.030, 0.018)); }
+    case OF_CHINA: { return Look(vec3f(0.80, 0.79, 0.75), 0.0, 0.12, n, vec3f(0.0)); }
+    case OF_WHITE: { return Look(vec3f(0.80, 0.78, 0.70), 0.0, 0.5, n, vec3f(0.0)); }
+    case OF_SAWN: { return sawn(s, vec3f(0.120, 0.019, 0.016)); }
+    case OF_SAWN_STEEL: { return Look(vec3f(0.34, 0.34, 0.34), 0.9, 0.42 + 0.06 * s.fine, n, vec3f(0.0)); }
+    case OF_WOOD: {
+      let at = select(vec2f(own.x, own.z), own.xy, abs(n.z) > 0.6).yx * 0.1;
+      let board = material(BOARDS, at, dpdx(at), dpdy(at));
+      return Look(vec3f(0.070, 0.046, 0.030) * board.color * (0.6 + 0.6 * board.height), 0.0, 0.62, n, vec3f(0.0));
+    }
+    case OF_DIAL: { return Look(vec3f(0.115, 0.062, 0.014), 0.0, 0.05, n, vec3f(0.0)); }
+    default: { return Look(vec3f(0.2), 0.0, 0.5, n, vec3f(0.0)); }
+  }
+}
+/** The roof is open where a valve sits in it. */
+fn in_seat(own: vec3f, way: vec2f, wide: f32) -> bool {
+  let p = own - vec3f(0.0, ROOF - BALL, 0.0);
+  let along_ = dot(p.xy, way);
+  return length(p - vec3f(way * along_, 0.0)) < wide - 0.012;
+}
+@fragment fn solid_fragment(in: Seen) -> @location(0) vec4f {
+  let way = normalize(in.world - eye.at.xyz);
+  var n = normalize(in.n);
+  if (dot(n, way) > 0.0) { n = -n; }
+  let q = in.world;
+  let look = look_of(in.word, in.own, q, n);
+  if ((in.word & 255u) == OF_ROOF) {
+    // The head's frame: its rim is 0.
+    let own = vec3f(q.x, q.y - engine.rim, q.z);
+    if (in_seat(own, INTAKE_WAY, INTAKE_WIDE) || in_seat(own, EXHAUST_WAY, EXHAUST_WIDE)) { discard; }
+  }
+  // Within the housings little of the room is left.
+  let housed = step(abs(q.x), 0.86) * step(q.y, 3.4) * step(-0.8, q.y);
+  let chamber = step(abs(q.x), HALF + 0.004) * step(engine.crown - 0.01, q.y) * step(q.y, engine.rim + ROOF) * step(q.z, -0.01);
+  let open = mix(1.0, 0.60 + 0.40 * smoothstep(-0.55, 0.0, q.z), housed) * (1.0 - 0.6 * chamber);
+  return vec4f(exposed(lit(look, q, way, flamelight(q, n), open)), 1.0);
+}

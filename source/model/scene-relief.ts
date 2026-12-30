@@ -55,6 +55,7 @@ const sceneRounds: Readonly<Record<string, ViewTilt | undefined>> = {
   tornado: { turn: 0, pitch: tiltPitchLimit, height: 1, round: 0 },
   // From a little before it; without Tilt from the side, where the section reads as a drawing does.
   'steam-train': { turn: 0.44, pitch: 0.85 * tiltPitchLimit, height: 1, round: 0 },
+  'petrol-engine': { turn: -0.24, pitch: 0.9 * tiltPitchLimit, height: 1, round: 0 },
   'reactor-rods': { turn: -0.3, pitch: 0.8 * tiltPitchLimit, height: 1, round: 0 },
 };
 

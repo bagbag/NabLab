@@ -6,6 +6,7 @@ import type { GlassSound } from './glass-sound';
 import type { Knock } from './knock-sound';
 import type { Chuff } from './loco-sound';
 import type { MicrophonePlace, Room } from './microphone';
+import type { PetrolNoise } from './petrol-sound';
 import type { Rubble } from './rubble-sound';
 import type { Steady, SteadyRecipe } from './steady-sound';
 import type { StringLoan } from './string-play';
@@ -65,6 +66,8 @@ export type SceneHearing = Readonly<{
   steady?: readonly (Steady | Tone)[];
   /** Strings under a hand, which swing beside the sound while they are heard (`app/strings-voice.ts`). */
   strings?: StringLoan;
+  /** A petrol engine, whose sound is made beside the page (`app/petrol-voice.ts`). */
+  engine?: PetrolNoise;
   /** What it happens in: a quiet night outdoors. */
   around?: 'night';
   /** The room that all of it is heard in. */

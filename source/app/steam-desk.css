@@ -196,7 +196,7 @@
     border-left: 0;
   }
 
-  .main-explorer[data-desk] .steam-gauge svg {
+  .main-explorer[data-desk] .desk-gauge svg {
     width: 9.2em;
   }
 
@@ -596,115 +596,15 @@
   margin: 0;
 }
 
-.main-explorer .steam-desk :is(figcaption, .steam-lever > strong) {
+.main-explorer .steam-desk figcaption {
   height: 1.5em;
   font-weight: 600;
   white-space: nowrap;
 }
 
-/* Levers */
-.main-explorer .steam-lever {
-  display: grid;
-  justify-items: center;
-  align-content: start;
-  width: 5.9em;
-}
-
-.main-explorer .steam-lever:not([data-mine]) > :is(strong, output) {
-  color: #93a9b8;
-}
-
-.main-explorer .steam-lever-way {
-  position: relative;
-  width: 3.8em;
-  height: var(--lever, 9.4em);
-  margin: 0.75em 0;
-  cursor: grab;
-  touch-action: none;
-}
-
-.main-explorer .steam-lever-way:active {
-  cursor: grabbing;
-}
-
-.main-explorer .steam-lever-way::before,
-.main-explorer .steam-lever-way i {
-  position: absolute;
-  left: calc(50% - 0.3em);
-  width: 0.6em;
-  border-radius: 0.3em;
-  content: '';
-}
-
-.main-explorer .steam-lever-way::before {
-  top: 0;
-  bottom: 0;
-  background: rgb(255 255 255 / 13%);
-}
-
-.main-explorer .steam-lever-way i {
-  top: calc(100% * (1 - var(--high)));
-  bottom: calc(100% * var(--low));
-  background: #5d7788;
-}
-
-.main-explorer .steam-lever-way[data-middle]::after {
-  position: absolute;
-  top: calc(50% - 1px);
-  left: calc(50% - 1em);
-  width: 2em;
-  height: 2px;
-  background: #93a9b8;
-  content: '';
-}
-
-.main-explorer .steam-lever-way b {
-  position: absolute;
-  z-index: 1;
-  top: calc(100% * (1 - var(--at)) - 0.75em);
-  left: calc(50% - 1.75em);
-  width: 3.5em;
-  height: 1.5em;
-  border-radius: 0.5em;
-  background: #7d94a4;
-  box-shadow: 0 2px 6px rgb(0 0 0 / 40%);
-}
-
-.main-explorer .steam-lever[data-mine] .steam-lever-way i {
-  background: #cfe6f3;
-}
-
-.main-explorer .steam-lever[data-mine] .steam-lever-way b {
-  background: #e9f1f6;
-}
-
 .main-explorer .steam-desk output {
   color: inherit;
   white-space: nowrap;
-}
-
-.main-explorer .steam-desk-whose {
-  padding: 0.1em 0.6em;
-  border-radius: 0.5em;
-  background: none;
-  color: #93a9b8;
-  font-size: 0.82em !important;
-  white-space: nowrap;
-}
-
-.main-explorer .steam-desk-whose[data-mine] {
-  color: #ffbf76;
-}
-
-.main-explorer .steam-desk-whose:hover:not(:disabled) {
-  background: var(--chosen);
-}
-
-.main-explorer .steam-desk-whose kbd {
-  margin-left: 0.5em;
-  color: inherit;
-  font: inherit;
-  opacity: 0.75;
 }
 
 /* What is on or off */
@@ -727,7 +627,7 @@
   gap: 0.4em;
 }
 
-.main-explorer .steam-turn > button:not(.steam-desk-whose) {
+.main-explorer .steam-turn > button:not(.desk-whose) {
   flex: 1;
   height: 2.75em;
   padding: 0 0.6em 0 0.7em;
@@ -739,45 +639,45 @@
   white-space: nowrap;
 }
 
-.main-explorer .steam-turn > button:hover:not(.steam-desk-whose) {
+.main-explorer .steam-turn > button:hover:not(.desk-whose) {
   background: var(--chosen);
 }
 
-.main-explorer .steam-turn[data-hint] > button:not(.steam-desk-whose) {
+.main-explorer .steam-turn[data-hint] > button:not(.desk-whose) {
   box-shadow: inset 0 0 0 2px #ffbf76;
   color: #ffbf76;
 }
 
-.main-explorer .steam-turn > button[aria-pressed='true']:not(.steam-desk-whose) {
+.main-explorer .steam-turn > button[aria-pressed='true']:not(.desk-whose) {
   background: #e9f1f6;
   color: #10212d;
   font-weight: 600;
 }
 
 /* Over the end of the button it belongs to; beside a pair it has a place of its own. */
-.main-explorer .steam-turn > .steam-desk-whose {
+.main-explorer .steam-turn > .desk-whose {
   position: absolute;
   top: 50%;
   right: 0.5em;
   transform: translateY(-50%);
 }
 
-.main-explorer .steam-turn > button[aria-pressed='true'] + .steam-desk-whose {
+.main-explorer .steam-turn > button[aria-pressed='true'] + .desk-whose {
   color: #4d6171;
 }
 
-.main-explorer .steam-turn > button[aria-pressed='true'] + .steam-desk-whose[data-mine] {
+.main-explorer .steam-turn > button[aria-pressed='true'] + .desk-whose[data-mine] {
   color: #8a5210;
 }
 
-.main-explorer .steam-turn > button + button:not(.steam-desk-whose) ~ .steam-desk-whose {
+.main-explorer .steam-turn > button + button:not(.desk-whose) ~ .desk-whose {
   position: static;
   align-self: center;
   color: #93a9b8;
   transform: none;
 }
 
-.main-explorer .steam-turn > button + button:not(.steam-desk-whose) ~ .steam-desk-whose[data-mine] {
+.main-explorer .steam-turn > button + button:not(.desk-whose) ~ .desk-whose[data-mine] {
   color: #ffbf76;
 }
 
@@ -805,76 +705,9 @@
   font-size: 0.88em;
 }
 
-/* Gauges */
-.main-explorer .steam-gauge svg {
-  width: 10.7em;
-  overflow: visible;
-}
-
 .main-explorer .steam-desk svg text {
   fill: #93a9b8;
   font-size: 13px;
-}
-
-.main-explorer .steam-desk svg .steam-value {
-  fill: var(--text);
-  font-size: 34px;
-  font-weight: 600;
-}
-
-.main-explorer .steam-bow {
-  fill: none;
-  stroke: rgb(255 255 255 / 16%);
-  stroke-linecap: round;
-  stroke-width: 8;
-}
-
-.main-explorer .steam-bow[data-full] {
-  stroke: #cfe6f3;
-}
-
-.main-explorer .steam-mark {
-  stroke: #ff7d6e;
-  stroke-linecap: round;
-  stroke-width: 5;
-}
-
-.main-explorer .steam-mark[data-kind='needs'] {
-  stroke: #ffbf76;
-}
-
-.main-explorer .steam-mark[data-kind='target'] {
-  stroke: #7fe0c0;
-}
-
-.main-explorer .steam-aim {
-  fill: none;
-  stroke: transparent;
-  stroke-width: 26;
-  cursor: crosshair;
-  touch-action: none;
-}
-
-.main-explorer .steam-gauge p {
-  display: grid;
-  min-height: 2.6em;
-  margin: 0;
-  color: #93a9b8;
-  font-size: 0.88em;
-  text-align: center;
-  white-space: nowrap;
-}
-
-.main-explorer .steam-gauge b {
-  font-weight: 600;
-}
-
-.main-explorer .steam-gauge b[data-kind='needs'] {
-  color: #ffbf76;
-}
-
-.main-explorer .steam-gauge b[data-kind='limit'] {
-  color: #ff7d6e;
 }
 
 /* Cylinders */

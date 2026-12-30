@@ -14,9 +14,10 @@ import {
   steamStands,
 } from '../model/steam-view';
 import type { ViewTransform } from '../model/view-transform';
+import { number } from './desk-parts';
 import type { MainController } from './main-controller';
 import { useSteamHands, type SteamHand } from './steam-hands';
-import { Forces, number } from './steam-parts';
+import { Forces } from './steam-parts';
 
 import './steam-instrument.css';
 

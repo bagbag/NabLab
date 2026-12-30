@@ -117,6 +117,7 @@ import {
 } from './optical-two-bit-adder';
 import { coupledWaveguideGeometry, coupledWaveguideLaunchProfile } from './optical-waveguides';
 import { createPaintedPattern, paintedPatterns } from './painted-patterns';
+import { petrolSceneCatalogue, petrolSceneParts, type PetrolSceneId } from './petrol-scene';
 import {
   photonicCrystal,
   photonicCrystalCatalogue,
@@ -1644,6 +1645,7 @@ export const fieldScenePresets = [
   ...plasticSceneCatalogue,
   ...motorSceneCatalogue,
   ...stirlingSceneCatalogue,
+  ...petrolSceneCatalogue,
   ...tokamakSceneCatalogue,
   ...heatPumpSceneCatalogue,
   ...steamSceneCatalogue,
@@ -2523,6 +2525,7 @@ type WaveSceneId = Exclude<
   | PlasticSceneId
   | MotorSceneId
   | StirlingSceneId
+  | PetrolSceneId
   | TokamakSceneId
   | BuildingSceneId
   | HeatPumpSceneId
@@ -6659,6 +6662,7 @@ function createBuiltScene(
     | PlasticSceneId
     | MotorSceneId
     | StirlingSceneId
+    | PetrolSceneId
     | TokamakSceneId
     | BuildingSceneId
     | FaultSceneId
@@ -6705,17 +6709,19 @@ function createBuiltScene(
                                       ? machineRoomSceneParts(id)
                                       : id === 'motor-lamps'
                                         ? motorSceneParts(id)
-                                        : id === 'stirling-engine'
-                                          ? stirlingSceneParts(id)
-                                          : id === 'fusion-reactor'
-                                            ? tokamakSceneParts(id)
-                                            : id === 'glass-drop'
-                                              ? dropSceneParts(id)
-                                              : id === 'solar-wind'
-                                                ? solarWindSceneParts(id)
-                                                : id === 'steam-train'
-                                                  ? steamSceneParts(id)
-                                                  : citySceneParts(id);
+                                        : id === 'petrol-engine'
+                                          ? petrolSceneParts(id)
+                                          : id === 'stirling-engine'
+                                            ? stirlingSceneParts(id)
+                                            : id === 'fusion-reactor'
+                                              ? tokamakSceneParts(id)
+                                              : id === 'glass-drop'
+                                                ? dropSceneParts(id)
+                                                : id === 'solar-wind'
+                                                  ? solarWindSceneParts(id)
+                                                  : id === 'steam-train'
+                                                    ? steamSceneParts(id)
+                                                    : citySceneParts(id);
   const { grid, look } = parts;
   const scene = sceneRecipe(
     id,
@@ -6750,6 +6756,7 @@ function createBuiltScene(
     'force-lab': { x: 0.4297, y: 0.589, zoom: 1.13 },
     'motor-lamps': { x: 0.5, y: 0.5, zoom: 0.665 },
     'stirling-engine': { x: 0.5, y: 0.5, zoom: 1 },
+    'petrol-engine': { x: 0.5, y: 0.5, zoom: 1 },
     'fusion-reactor': { x: 0.5, y: 0.5, zoom: 1.1 },
     'building-fall': { x: 0.428, y: 0.42, zoom: 2.4 },
     'quake-fault': { x: 0.5, y: 0.5, zoom: 2.5 },
@@ -7053,6 +7060,7 @@ function authoredFieldScene(id: FieldSceneId, seed: number): FieldScene {
     case 'force-lab':
     case 'motor-lamps':
     case 'stirling-engine':
+    case 'petrol-engine':
     case 'fusion-reactor':
     case 'building-fall':
     case 'quake-fault':

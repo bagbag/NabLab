@@ -6,6 +6,7 @@ import type { Steady } from '../model/steady-sound';
 import type { StringLoan } from '../model/string-play';
 import { soundRate } from '../model/thunder';
 import type { Tone } from '../model/tone-sound';
+import { petrolVoice } from './petrol-voice';
 import { sceneEar } from './scene-ear';
 import { steadyVoice } from './steady-voice';
 import { stringsVoice } from './strings-voice';
@@ -130,6 +131,7 @@ export class SceneSound {
     { sounding: SceneSounding; wanted: SoundRecipe; since: number }
   >();
   private strings: ReturnType<typeof stringsVoice> | undefined;
+  private engine: ReturnType<typeof petrolVoice> | undefined;
   private lastNow = 0;
   /** The context's time when `lastNow` was shown. */
   private lastAt = 0;
@@ -184,6 +186,7 @@ export class SceneSound {
     const wanted = heard !== undefined && this.settings.peek().on;
     this.waiting.value = wanted && !this.woken;
     this.playStrings(heard?.strings, wanted && this.woken ? speed : 0);
+    this.playEngine(heard?.engine, wanted && this.woken ? speed : 0);
     if (!wanted) {
       this.stop();
       if (this.context?.state === 'running' && this.context.currentTime > this.quiet) {
@@ -268,6 +271,18 @@ export class SceneSound {
       this.quiet = this.context!.currentTime + patience;
     } else {
       this.strings?.rest();
+    }
+  }
+
+  /** The engine sounds at the pace of the scene, and not at all in a pause. */
+  private playEngine(noise: SceneHearing['engine'], speed: number) {
+    if (!noise) {
+      this.engine?.end();
+      this.engine = undefined;
+    } else if (speed && speed <= fastest && this.context!.state === 'running') {
+      this.engine ??= petrolVoice(this.context!, this.ear!.input);
+      this.engine.follow(noise, speed);
+      this.quiet = this.context!.currentTime + patience;
     }
   }
 
@@ -401,6 +416,7 @@ export class SceneSound {
   dispose = () => {
     presses.forEach((press) => removeEventListener(press, this.wake, true));
     this.strings?.end();
+    this.engine?.end();
     this.stop();
     this.all.forEach((worker) => worker.terminate());
     void this.context?.close();

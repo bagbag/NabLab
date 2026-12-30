@@ -6,7 +6,7 @@ const press =
   async (page) => {
     for (const name of names) {
       await page
-        .locator(':is(.explorer-card, .steam-train) :is(button, input):enabled')
+        .locator(':is(.explorer-card, .steam-train, .petrol-controls) :is(button, input):enabled')
         .and(page.locator(`[aria-label="${name}"], :text-is("${name}")`))
         .dispatchEvent('click');
     }
@@ -174,6 +174,7 @@ export const starts = {
   'glass-tension': strikeHard,
   'motor-lamps': turnMagnet,
   'stirling-engine': runEngine,
+  'petrol-engine': press('Start'),
   'fusion-reactor': press('Machine steers', 'Start'),
   'glass-drop': press('Drop it', 'Snip the tail'),
   'liquids-oil-and-water': press('Shake'),
@@ -230,6 +231,8 @@ export const overlays = [
   '.motor-power',
   '.stirling-mark',
   '.stirling-power',
+  '.petrol-controls',
+  '.petrol-instruments',
   '.tokamak-mark',
   '.tokamak-panel',
   '.pump',

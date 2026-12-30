@@ -20,16 +20,9 @@ import {
   type SteamUnit,
 } from '../model/steam-view';
 import type { ViewPoint } from '../model/view-transform';
+import { number, path } from './desk-parts';
 
-/** What the locomotive's desk and picture are drawn with. */
-export const number = (value: number, digits = 0) =>
-    value
-      .toFixed(digits)
-      .replace(/^-(?=0\.?0*$)/, '')
-      .replace('-', '−'),
-  spot = ({ x, y }: ViewPoint) => `${x.toFixed(1)} ${y.toFixed(1)}`,
-  path = (points: readonly ViewPoint[]) => `M${points.map(spot).join('L')}`,
-  shares = Array.from({ length: 21 }, (_, k) => k / 20);
+const shares = Array.from({ length: 21 }, (_, k) => k / 20);
 const { firebox } = locoSizes;
 
 function Arrow({
@@ -71,115 +64,6 @@ function frame({ left, top, right, bottom }: SteamRect, acrossMost: number, upMo
     x: left + (across / acrossMost) * (right - left),
     y: bottom - (up / upMost) * (bottom - top),
   });
-}
-
-/** A round gauge: a bow filled to its value, with marks across it. */
-export function Gauge({
-  name,
-  unit,
-  most,
-  ticks,
-  value,
-  text,
-  marks = [],
-  target,
-  onTarget,
-  children,
-}: {
-  name: string;
-  unit: string;
-  most: number;
-  ticks: readonly number[];
-  value: number;
-  text: string;
-  marks?: readonly (readonly [at: number, kind: 'limit' | 'needs'])[];
-  /** A mark that one sets oneself, by a press or a drag on the bow; pressed again where it is, it goes. */
-  target?: number;
-  onTarget?: (value: number | undefined) => void;
-  /** Words under it. */
-  children?: ComponentChildren;
-}) {
-  const [x, y, r] = [92, 94, 78],
-    from = 140,
-    span = 260,
-    at = (amount: number, far: number) => {
-      const turn = ((from + span * Math.max(0, Math.min(1, amount / most))) * Math.PI) / 180;
-      return { x: x + far * Math.cos(turn), y: y + far * Math.sin(turn) };
-    },
-    bow = (to: number) =>
-      `M${spot(at(0, r))}A${r} ${r} 0 ${(span * to) / most > 180 ? 1 : 0} 1 ${spot(at(to, r))}`,
-    aimed = (event: PointerEvent) => {
-      const box = (event.currentTarget as SVGElement).ownerSVGElement!.getBoundingClientRect(),
-        scale = 184 / box.width,
-        turn =
-          (Math.atan2((event.clientY - box.top) * scale - y, (event.clientX - box.left) * scale - x) * 180) /
-          Math.PI,
-        share = ((turn - from + 50 + 720) % 360) - 50;
-      return Math.max(0, Math.min(most, Math.round((share / span) * most)));
-    };
-  return (
-    <figure class='steam-gauge'>
-      <figcaption>{name}</figcaption>
-      <svg viewBox='0 0 184 166' role='img' aria-label={`${name} ${text} ${unit}`}>
-        <path class='steam-bow' d={bow(most)} />
-        <path class='steam-bow' data-full d={bow(Math.max(0, Math.min(most, value)))} />
-        {ticks.map((tick) => {
-          const place = at(tick, r - 21);
-          return (
-            <text key={tick} x={place.x} y={place.y + 5} text-anchor='middle'>
-              {tick}
-            </text>
-          );
-        })}
-        {marks.map(([where, kind]) => (
-          <path
-            key={kind}
-            class='steam-mark'
-            data-kind={kind}
-            d={path([at(where, r - 9), at(where, r + 9)])}
-          />
-        ))}
-        {target !== undefined && (
-          <path
-            class='steam-mark'
-            data-kind='target'
-            data-target={target}
-            d={path([at(target, r - 9), at(target, r + 13)])}
-          />
-        )}
-        <text class='steam-value' x={x} y={y + 12} text-anchor='middle'>
-          {text}
-        </text>
-        <text x={x} y={y + 33} text-anchor='middle'>
-          {unit}
-        </text>
-        {onTarget && (
-          <path
-            class='steam-aim'
-            role='slider'
-            aria-label={`Target on the ${name} gauge`}
-            aria-valuemin={0}
-            aria-valuemax={most}
-            aria-valuenow={target}
-            d={bow(most)}
-            onPointerDown={(event) => {
-              event.currentTarget.setPointerCapture(event.pointerId);
-              const next = aimed(event);
-              onTarget(target !== undefined && Math.abs(next - target) <= most / 40 ? undefined : next);
-            }}
-            onPointerMove={(event) => {
-              if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-                onTarget(aimed(event));
-              }
-            }}
-          >
-            <title>Press to set a mark of your own</title>
-          </path>
-        )}
-      </svg>
-      <p>{children}</p>
-    </figure>
-  );
 }
 
 const box: SteamRect = { left: 24, top: 8, right: 206, bottom: 122 };

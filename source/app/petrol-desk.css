@@ -1,0 +1,311 @@
+/* The petrol engine's bench: controls left of the picture, instruments right of it, the middle left free. */
+.main-explorer .petrol-panel {
+  --desk-text: clamp(10px, min(100vw / 112, 100vh / 69), 24px);
+  --lever: 8em;
+  position: absolute;
+  z-index: 2;
+  box-sizing: border-box;
+  width: 24.5em;
+  max-height: calc(100% - 2 * var(--edge));
+  overflow: hidden auto;
+  padding: 0.6em 0.8em;
+  border: 1px solid var(--line);
+  border-radius: 1em;
+  background: rgb(12 24 33 / 92%);
+  color: var(--text);
+  font-size: var(--desk-text);
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+
+.main-explorer .petrol-controls {
+  top: calc(var(--edge) + 7.2rem);
+  left: var(--edge);
+  /* Between the scene's name above it and the playback below. */
+  max-height: calc(100% - 2 * var(--edge) - 13.6rem);
+}
+
+.main-explorer .petrol-instruments {
+  top: var(--edge);
+  right: calc(var(--edge) + var(--rail) + 0.6rem);
+}
+
+.main-explorer[data-zen] .petrol-panel {
+  display: none;
+}
+
+.main-explorer .petrol-panel :is(button, select) {
+  min-height: 2em;
+  padding: 0 0.8em;
+  border: 0;
+  border-radius: 0.6em;
+  background: var(--field);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.main-explorer .petrol-panel button:hover:not(:disabled, [aria-pressed='true']) {
+  background: var(--chosen);
+}
+
+.main-explorer .petrol-panel button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.main-explorer .petrol-panel button[aria-pressed='true'] {
+  background: #e9f1f6;
+  color: #10212d;
+  font-weight: 600;
+}
+
+.main-explorer .petrol-panel :is(button, select, input, [role='slider']):focus-visible {
+  outline: 2px solid var(--mc-accent);
+  outline-offset: 2px;
+}
+
+.main-explorer .petrol-panel .desk-whose {
+  min-height: 1.6em;
+  background: none;
+  color: #93a9b8;
+  font-size: 0.85em;
+}
+
+.main-explorer .petrol-panel .desk-whose[data-mine] {
+  color: #ffbf76;
+}
+
+.main-explorer .petrol-panel p {
+  margin: 0.2em 0;
+}
+
+.main-explorer .petrol-panel h3 {
+  margin: 0.5em 0 0.2em;
+  color: var(--soft);
+  font-size: 0.9em;
+  font-weight: 400;
+}
+
+.main-explorer .petrol-row {
+  display: flex;
+  gap: 0.5em;
+}
+
+.main-explorer .petrol-row button {
+  flex: 1;
+}
+
+.main-explorer .petrol-panel button.petrol-go {
+  background: #ffbf76;
+  color: #24170a;
+  font-weight: 600;
+}
+
+.main-explorer .petrol-panel button.petrol-go:hover {
+  background: #ffd09a;
+}
+
+.main-explorer .petrol-panel .petrol-says {
+  min-height: 2.6em;
+  color: #ffbf76;
+  font-size: 0.9em;
+}
+
+.main-explorer .petrol-levers {
+  display: flex;
+  justify-content: space-between;
+}
+
+.main-explorer .petrol-levers .desk-lever {
+  width: 5.6em;
+}
+
+.main-explorer .petrol-pair {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  margin: 0.3em 0;
+}
+
+.main-explorer .petrol-pair > span,
+.main-explorer .petrol-slider > span {
+  width: 6.5em;
+  color: var(--soft);
+}
+
+.main-explorer .petrol-slider {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  margin: 0.3em 0;
+}
+
+.main-explorer .petrol-slider input {
+  flex: 1;
+  min-width: 0;
+}
+
+.main-explorer .petrol-slider output {
+  width: 4.5em;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.main-explorer .petrol-task {
+  margin-top: 0.6em;
+  padding-top: 0.6em;
+  border-top: 1px solid var(--line);
+}
+
+.main-explorer .petrol-task select {
+  width: 100%;
+}
+
+.main-explorer .petrol-task progress {
+  width: 100%;
+}
+
+.main-explorer .petrol-gauges {
+  display: flex;
+  justify-content: space-between;
+}
+
+.main-explorer .petrol-gauges .desk-gauge figcaption {
+  height: 1.3em;
+}
+
+.main-explorer .petrol-gauges .desk-gauge svg {
+  width: 7.4em;
+}
+
+.main-explorer .petrol-gauges .desk-gauge svg text {
+  font-size: 17px;
+}
+
+.main-explorer .petrol-gauges .desk-gauge svg .desk-value {
+  font-size: 36px;
+}
+
+.main-explorer .petrol-gauges .desk-gauge p {
+  display: none;
+}
+
+.main-explorer .petrol-numbers {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.1em 1.2em;
+  margin: 0.4em 0;
+}
+
+.main-explorer .petrol-numbers div {
+  display: flex;
+  justify-content: space-between;
+}
+
+.main-explorer .petrol-numbers dt {
+  color: var(--soft);
+}
+
+.main-explorer .petrol-numbers dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.main-explorer .petrol-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+}
+
+.main-explorer .petrol-bar span {
+  width: 3.6em;
+  color: var(--soft);
+}
+
+.main-explorer .petrol-bar i {
+  flex: 1;
+  height: 0.55em;
+  border-radius: 0.3em;
+  background: linear-gradient(90deg, #cfe6f3 calc(100% * var(--at)), rgb(255 255 255 / 13%) 0);
+}
+
+.main-explorer .petrol-bar output {
+  width: 5.6em;
+  text-align: right;
+}
+
+.main-explorer .petrol-bar[data-bad] i {
+  background: linear-gradient(90deg, #ff7d6e calc(100% * var(--at)), rgb(255 255 255 / 13%) 0);
+}
+
+.main-explorer .petrol-bar[data-bad] output {
+  color: #ff7d6e;
+}
+
+.main-explorer .petrol-health {
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+}
+
+.main-explorer .petrol-health .petrol-bar {
+  flex: 1;
+}
+
+.main-explorer .petrol-curve {
+  margin: 0.4em 0 0;
+}
+
+.main-explorer .petrol-curve figcaption {
+  color: var(--soft);
+  font-size: 0.9em;
+}
+
+.main-explorer .petrol-curve svg {
+  display: block;
+  width: 100%;
+}
+
+.main-explorer .petrol-curve text {
+  fill: #93a9b8;
+  font-size: 10px;
+}
+
+.main-explorer .petrol-axes {
+  fill: none;
+  stroke: rgb(255 255 255 / 25%);
+}
+
+.main-explorer .petrol-line {
+  fill: none;
+  stroke: #cfe6f3;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+
+.main-explorer .petrol-line[data-before] {
+  stroke: rgb(207 230 243 / 35%);
+  stroke-width: 1.2;
+}
+
+.main-explorer path.petrol-spark {
+  stroke: #ffbf76;
+  stroke-dasharray: 4 3;
+}
+
+.main-explorer circle.petrol-spark {
+  fill: #ffbf76;
+}
+
+.main-explorer .petrol-note {
+  color: var(--soft);
+  font-size: 0.8em;
+}
+
+/* Where the window is narrow the panels stand in the page's way less than they would cover the picture. */
+@media (width <= 900px) {
+  .main-explorer .petrol-panel {
+    display: none;
+  }
+}

@@ -2314,6 +2314,44 @@ value. There is no registry, plugin or general framework.
     its light. The nodes publish million °C. There is no sound.
   - Scene (`model/tokamak-scene.ts`): `fusion-reactor`. The panel keeps the longest time by hand, one for all
     currents.
+- <a id="petrol-engine"></a>**Petrol engine.** The row `petrol` (`runtime/petrol-grid.ts`, run in
+  `runtime/petrol-worker.ts`) is a four-stroke single-cylinder engine of 0.5 l on a test bench.
+  - Gas (`model/petrol-engine.ts`): one pressure; while it burns a burnt and an unburnt part with a ball of
+    flame between them, heat to the walls after Woschni, the valves and the throttle as nozzles, friction
+    after Barnes-Moss. What is left of the unburnt gas ignites by itself after Douaud and Eyzat. Checked in
+    `source/test/petrol-engine.test.ts`: the ideal cycle's work, the best ignition and how long it burns, what
+    makes it knock, the energy balance and the pitch of the ringing.
+  - Run (`model/petrol-run.ts`): 0.5° steps in true time. A free brake takes a torque that grows with the
+    speed, and that, the gas, friction and 0.2 kg m² of flywheel decide the speed; a holding brake sets it and
+    drives the engine where it gives nothing. Starter, stalling, rev limiter at 6500 rpm. Where one leaves
+    them to it, a controller lets half of the mixture burn a little after the top, takes the spark back when
+    it knocks, runs rich at full throttle and holds an idle of 900 rpm. A cycle takes about 1.3 ms.
+  - Knocking damages the piston's crown, which then drags on the shaft, up to 10 N m, until Repair. That loss
+    is set, not worked out: no gas blows past a holed piston.
+  - Two clocks (`model/petrol-playback.ts`): readings and sound go at true speed. The picture plays the last
+    whole cycle that ran, slowed 10 to 3000 times (left to itself 3 s a cycle), and then takes the newest, so
+    a change is seen in the next shown cycle. What it gets of a frame is `PetrolShown`
+    (`model/petrol-shown.ts`).
+  - The waves of a knock are worked out from the same cycle once more, in a worker of their own
+    (`model/petrol-waves.ts`, `model/petrol-knock.ts`): some seconds, so they show a little after the knocking
+    begins. Below 800 times slower the ringing would flicker, and the picture gets how strongly it rings.
+  - Sound (`model/petrol-sound.ts`, `app/petrol-worklet.ts`): the computed exhaust and intake flow over the
+    crank's angle, played at the speed the crank turns now, and the ringing at 6.4 kHz. Set: the loudness, the
+    pipe's echo and the starter's whine.
+  - Picture (`runtime/field-petrol.ts`, parts in `model/petrol-parts.ts`, light and materials in
+    `fields/petrol-look.wgsl`): the engine cut open in the light of its workshop, near at the chamber or
+    whole. The flame's ball, its fineness, the glow, the knock's waves and the crown's damage are the run's.
+    In `fields/petrol-flame.wgsl` grains of gas show what flows: how much of them there is, how far they get
+    in the channels, their colour and which of them are burnt is computed; their tumbling in the cylinder is
+    drawn, as strong as what streams in, and so is the flame's ragged edge. Streaks are what the eye adds up
+    over 1/15 s.
+  - Desk (`app/petrol-desk.tsx`; levers and gauges shared with the locomotive in `app/desk-parts.tsx`): this
+    scene has no card. Controls stand left of the picture, instruments right of it.
+  - Tasks (`model/petrol-tasks.ts`): most power without knocking and least fuel for 5 kW, both at 3000 rpm and
+    measured over 5 s with ignition and mixture by hand; and an idle set by hand, as low as still carries 9 N
+    m that switch on for 8 s. The best of each is kept in the browser.
+  - Scene (`model/petrol-scene.ts`): `petrol-engine`. Tests: `source/test/petrol-engine.test.ts`,
+    `source/test/petrol-run.test.ts` and `source/test/browser/petrol-engine.test.ts`.
 - <a id="fridge-cycle"></a>**How a heat pump works.** The row `heat-pump` (`runtime/heat-pump-grid.ts`,
   picture in `runtime/field-heat-pump.ts` and `fields/field-heat-pump.wgsl`) runs a heat pump cut open:
   propane boils in the outside air's heat, a compressor squeezes it, it turns liquid as it heats water or a
@@ -2697,11 +2735,11 @@ value. There is no registry, plugin or general framework.
     landscape, and how deep steam and water look. The far side's cylinders are calculated and not seen. Water
     in the tender does not go down. In Heat the boiler's plates have the water's temperature, and what is grey
     has none worked out.
-  - Desk (`app/steam-desk.tsx`, drawn with `app/steam-parts.tsx`): this scene has no card. Every control and
-    instrument is always in sight along the bottom: Driver, Engine, Fire and water; below 1750 pixels of width
-    in two rows. The shell makes room for it (`desk` and `deskHead` of `ExplorerShell`): playback stands at
-    the top left, tools, panels and display layers in a column at the right, the line with this round's speed
-    (orange) and the last one's (dotted) at the top.
+  - Desk (`app/steam-desk.tsx`, drawn with `app/steam-parts.tsx` and `app/desk-parts.tsx`): this scene has no
+    card. Every control and instrument is always in sight along the bottom: Driver, Engine, Fire and water;
+    below 1750 pixels of width in two rows. The shell makes room for it (`desk` and `deskHead` of
+    `ExplorerShell`): playback stands at the top left, tools, panels and display layers in a column at the
+    right, the line with this round's speed (orange) and the last one's (dotted) at the top.
   - Whose a control is stands on it: "you" or "crew". Whoever moves it takes it, a press on the word gives it
     back. Desk, handles on the engine and keys share one set of hands (`app/steam-hands.ts`). Keys: W and S
     steam, A and D valve lever, Q and E brake, F boost, H whistle. They come before the page's own, so Wipe,

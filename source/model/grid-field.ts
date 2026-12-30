@@ -75,6 +75,7 @@ export const gridSolvers = [
   'tornado',
   'avalanche',
   'reactor',
+  'petrol',
   'magnet-gas',
 ] as const;
 export type GridSolver = (typeof gridSolvers)[number];
@@ -2250,6 +2251,42 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     roles: [],
     outputs: [{ selection: { output: 'value' }, label: 'Heat', units: 'dimensionless' }],
     edges: ['reflect'],
+  },
+  petrol: {
+    label: 'Petrol engine',
+    // The engine keeps its own steps (model/petrol-run.ts): the time step does not apply.
+    timeStep: { key: 'timeStep', label: 'Time step', min: 1, max: 1, initial: 1 },
+    params: [
+      { key: 'throttle', label: 'Throttle', min: 0, max: 1, initial: 0 },
+      { key: 'spark', label: 'Ignition (degrees before the top)', min: 0, max: 50, initial: 18 },
+      // Whether one sets it oneself; else the bench's controller does.
+      { key: 'spark_own', label: 'Ignition by hand', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      { key: 'mixture', label: 'Mixture (fuel by what the air can burn)', min: 0.7, max: 1.3, initial: 1 },
+      { key: 'mixture_own', label: 'Mixture by hand', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      { key: 'idle_own', label: 'Idle by hand', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      { key: 'compression', label: 'Compression', min: 7, max: 13, initial: 9.5 },
+      { key: 'octane', label: 'Octane', min: 85, max: 102, initial: 91 },
+      {
+        key: 'brake',
+        label: 'Brake (free 0, holds the speed 1)',
+        min: 0,
+        max: 1,
+        initial: 0,
+        integer: true,
+        step: 1,
+      },
+      { key: 'speed', label: 'Held speed (rpm)', min: 1000, max: 6000, initial: 3000 },
+      { key: 'load', label: 'Brake load (N m at 3000 rpm)', min: 0, max: 40, initial: 25 },
+      // In the order of `petrolTasks` (model/petrol-tasks.ts).
+      { key: 'task', label: 'Task', min: 0, max: 3, initial: 0, integer: true, step: 1 },
+      { key: 'slow', label: 'Picture slowed (times)', min: 10, max: 3000, initial: 75 },
+      { key: 'slow_own', label: 'Slowdown by hand', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      // From where one looks: into the chamber, or at the whole engine.
+      { key: 'stand', label: 'Whole engine', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+    ],
+    roles: [],
+    outputs: [{ selection: { output: 'value' }, label: 'Gas temperature in °C', units: 'dimensionless' }],
+    edges: ['open'],
   },
   reactor: {
     label: 'Reactor core',

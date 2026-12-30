@@ -385,6 +385,7 @@ export function planSourceMarkers(
       [
         'nuclei-sheet',
         'reactor-core',
+        'petrol-engine',
         'city-block',
         'bridge',
         'cooling-circuit',

@@ -1,0 +1,196 @@
+/* Levers, gauges and whose hand has them: parts of a scene's desk. */
+/* Levers */
+.main-explorer .desk-lever {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  width: 5.9em;
+}
+
+.main-explorer .desk-lever:not([data-mine]) > :is(strong, output) {
+  color: #93a9b8;
+}
+
+.main-explorer .desk-lever-way {
+  position: relative;
+  width: 3.8em;
+  height: var(--lever, 9.4em);
+  margin: 0.75em 0;
+  cursor: grab;
+  touch-action: none;
+}
+
+.main-explorer .desk-lever-way:active {
+  cursor: grabbing;
+}
+
+.main-explorer .desk-lever-way::before,
+.main-explorer .desk-lever-way i {
+  position: absolute;
+  left: calc(50% - 0.3em);
+  width: 0.6em;
+  border-radius: 0.3em;
+  content: '';
+}
+
+.main-explorer .desk-lever-way::before {
+  top: 0;
+  bottom: 0;
+  background: rgb(255 255 255 / 13%);
+}
+
+.main-explorer .desk-lever-way i {
+  top: calc(100% * (1 - var(--high)));
+  bottom: calc(100% * var(--low));
+  background: #5d7788;
+}
+
+.main-explorer .desk-lever-way[data-middle]::after {
+  position: absolute;
+  top: calc(50% - 1px);
+  left: calc(50% - 1em);
+  width: 2em;
+  height: 2px;
+  background: #93a9b8;
+  content: '';
+}
+
+.main-explorer .desk-lever-way b {
+  position: absolute;
+  z-index: 1;
+  top: calc(100% * (1 - var(--at)) - 0.75em);
+  left: calc(50% - 1.75em);
+  width: 3.5em;
+  height: 1.5em;
+  border-radius: 0.5em;
+  background: #7d94a4;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 40%);
+}
+
+.main-explorer .desk-lever[data-mine] .desk-lever-way i {
+  background: #cfe6f3;
+}
+
+.main-explorer .desk-lever[data-mine] .desk-lever-way b {
+  background: #e9f1f6;
+}
+
+.main-explorer .desk-lever > strong {
+  height: 1.5em;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.main-explorer .desk-lever output {
+  color: inherit;
+  white-space: nowrap;
+}
+
+.main-explorer .desk-whose {
+  padding: 0.1em 0.6em;
+  border-radius: 0.5em;
+  background: none;
+  color: #93a9b8;
+  font-size: 0.82em !important;
+  white-space: nowrap;
+}
+
+.main-explorer .desk-whose[data-mine] {
+  color: #ffbf76;
+}
+
+.main-explorer .desk-whose:hover:not(:disabled) {
+  background: var(--chosen);
+}
+
+.main-explorer .desk-whose kbd {
+  margin-left: 0.5em;
+  color: inherit;
+  font: inherit;
+  opacity: 0.75;
+}
+
+/* Gauges */
+.main-explorer .desk-gauge {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  margin: 0;
+}
+
+.main-explorer .desk-gauge figcaption {
+  height: 1.5em;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.main-explorer .desk-gauge svg {
+  width: 10.7em;
+  overflow: visible;
+}
+
+.main-explorer .desk-gauge svg text {
+  fill: #93a9b8;
+  font-size: 13px;
+}
+
+.main-explorer .desk-gauge svg .desk-value {
+  fill: var(--text);
+  font-size: 34px;
+  font-weight: 600;
+}
+
+.main-explorer .desk-bow {
+  fill: none;
+  stroke: rgb(255 255 255 / 16%);
+  stroke-linecap: round;
+  stroke-width: 8;
+}
+
+.main-explorer .desk-bow[data-full] {
+  stroke: #cfe6f3;
+}
+
+.main-explorer .desk-mark {
+  stroke: #ff7d6e;
+  stroke-linecap: round;
+  stroke-width: 5;
+}
+
+.main-explorer .desk-mark[data-kind='needs'] {
+  stroke: #ffbf76;
+}
+
+.main-explorer .desk-mark[data-kind='target'] {
+  stroke: #7fe0c0;
+}
+
+.main-explorer .desk-aim {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 26;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.main-explorer .desk-gauge p {
+  display: grid;
+  min-height: 2.6em;
+  margin: 0;
+  color: #93a9b8;
+  font-size: 0.88em;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.main-explorer .desk-gauge b {
+  font-weight: 600;
+}
+
+.main-explorer .desk-gauge b[data-kind='needs'] {
+  color: #ffbf76;
+}
+
+.main-explorer .desk-gauge b[data-kind='limit'] {
+  color: #ff7d6e;
+}

@@ -254,6 +254,7 @@ import { createOpticalHalfAdderReader, type OpticalHalfAdderReadout } from './op
 import { createOpticalTwoBitAdder, type OpticalTwoBitReadout } from './optical-two-bit-adder';
 import { createPanGauge, type PanReading } from './pan-gauge';
 import { createPeakGauges, createWallGauges, type PeakGauge } from './peak-gauges';
+import type { PetrolPicture } from './petrol-grid';
 import { createPlaneSum, type PlaneSum } from './plane-sum';
 import type { PlasticReading } from './plastic-grid';
 import { createPresentationReads } from './presentation-read';
@@ -672,6 +673,8 @@ export type FieldSubmittedView = Readonly<{
   avalanche?: AvalancheReading;
   /** The shown reactor's moments, as its worker sends them. */
   reactor?: ReactorPicture['live'];
+  /** The shown petrol engine, for its desk. */
+  petrol?: PetrolPicture['board'];
   /** Where the load of the shown sand goes. */
   sand?: SandReading;
   /** What stands in the shown cloud chamber. */
@@ -2895,6 +2898,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
         'tornado',
         'avalanche',
         'reactor-core',
+        'petrol-engine',
         'sand',
         'cloud-chamber',
         'ship',
@@ -2943,6 +2947,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       tree = block?.tree && { ...block.tree, ...blockAxes!, shown: view.look.frame?.skinView },
       wine = block?.wine && { ...block.wine, ...blockAxes! },
       reactor = block?.reactor,
+      petrol = block?.petrol,
       rain = block?.rain && {
         ...block.rain,
         frame: spatialWorldFrames(current.document.root, drawnSpatialState(current.state)).get(
@@ -3253,6 +3258,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       ...(strings && { strings }),
       ...(avalanche && { avalanche }),
       ...(reactor && { reactor }),
+      ...(petrol && { petrol: petrol.shown }),
       ...(sand && { sand }),
       ...(cloudChamber && { cloudChamber }),
       ...(ship && { ship }),
@@ -4505,6 +4511,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
           bridge = grid && grids.get(grid.id)?.bridge,
           pane = grid && grids.get(grid.id)?.glass,
           core = grid && grids.get(grid.id)?.reactor,
+          engine = plan.request.petrol && grid && grids.get(grid.id)?.petrol,
           heatPump = plan.request.heatPump && grid && grids.get(grid.id)?.heatPump,
           towers = plan.request.towers && grid && grids.get(grid.id)?.towers,
           sand = plan.request.sand && grid && grids.get(grid.id)?.sand,
@@ -4799,6 +4806,10 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
               ...(avalanche && { avalanche: avalanche.reading }),
               // Its readings and controls stay beside the Heat view too.
               ...(core && { reactor: core.live }),
+              ...(engine && {
+                petrol: engine.board,
+                hearing: { now: grids.get(grid!.id)!.since, sounds: [], engine: engine.noise },
+              }),
               ...(drop && {
                 drop: drop.reading,
                 hearing: { now: grids.get(grid!.id)!.since, sounds: drop.sounds },

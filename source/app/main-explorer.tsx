@@ -83,6 +83,7 @@ import { ObjectSceneControls } from './object-scene-controls';
 import { OpticalHalfAdderControls } from './optical-half-adder-controls';
 import { OpticalTwoBitAdderControls } from './optical-two-bit-adder-controls';
 import { descendants, outputChoices } from './output-choices';
+import { PetrolDesk } from './petrol-desk';
 import { PlaybackStrip, Transport } from './playback-bar';
 import { QualityPanel } from './quality-panel';
 import { RecipeActions } from './recipe-actions';
@@ -1296,44 +1297,48 @@ function MainExplorer({
   const train = nodes.find(
     (node): node is GridFieldObject => node.kind === 'grid' && node.grid.solver === 'steam',
   );
-  const sceneCard = train ? undefined : cardScene ? (
-    <SceneCard
-      scene={cardScene}
-      view={overviewView}
-      card={{
-        document,
-        selection: workspace.selection,
-        outputAvailable: controller.outputAvailable,
-        readView: () => activeView(controller.displayWorkspace, overviewView.id) ?? overviewView,
-        edit: (operations, key) => {
-          void controller.edit(operations, key);
-        },
-        begin: controller.beginPropertyGesture.bind(controller),
-        end: () => controller.endPropertyGesture(),
-        freshFood: () => controller.freshFood(),
-        trigger: (grid, event) => controller.triggerGrid(grid, event),
-        openObjects: () => openDrawerControl('objects', 'input[aria-label="Source name"]'),
-        openSettings: () => openDrawerControl('scene', ':is(button, select, input)'),
-      }}
-      showPresets={overviewPresets}
-      globalPresets={globalPresetsFor([overviewView])}
-      canRestoreLook={controller.canRestoreLook(overviewView.id)}
-      disabled={busy || controller.replacementPending.value}
-      onPreview={controller.previewLook}
-      onThreshold={setOverviewThreshold}
-      onIntent={handleIntent}
-      cloud={!!cloud}
-      later={dropWaits.value ? ['hammer', 'snip'] : undefined}
-      spent={setOff.value ? ['go'] : undefined}
-      onTryDrop={
-        toolReason('touch') === null ? () => handleIntent({ kind: 'tool', tool: 'touch' }) : undefined
-      }
-    >
-      {sceneControls}
-    </SceneCard>
-  ) : (
-    sceneControls && <div class='explorer-scene-controls'>{sceneControls}</div>
+  const petrol = nodes.find(
+    (node): node is GridFieldObject => node.kind === 'grid' && node.grid.solver === 'petrol',
   );
+  const sceneCard =
+    train || petrol ? undefined : cardScene ? (
+      <SceneCard
+        scene={cardScene}
+        view={overviewView}
+        card={{
+          document,
+          selection: workspace.selection,
+          outputAvailable: controller.outputAvailable,
+          readView: () => activeView(controller.displayWorkspace, overviewView.id) ?? overviewView,
+          edit: (operations, key) => {
+            void controller.edit(operations, key);
+          },
+          begin: controller.beginPropertyGesture.bind(controller),
+          end: () => controller.endPropertyGesture(),
+          freshFood: () => controller.freshFood(),
+          trigger: (grid, event) => controller.triggerGrid(grid, event),
+          openObjects: () => openDrawerControl('objects', 'input[aria-label="Source name"]'),
+          openSettings: () => openDrawerControl('scene', ':is(button, select, input)'),
+        }}
+        showPresets={overviewPresets}
+        globalPresets={globalPresetsFor([overviewView])}
+        canRestoreLook={controller.canRestoreLook(overviewView.id)}
+        disabled={busy || controller.replacementPending.value}
+        onPreview={controller.previewLook}
+        onThreshold={setOverviewThreshold}
+        onIntent={handleIntent}
+        cloud={!!cloud}
+        later={dropWaits.value ? ['hammer', 'snip'] : undefined}
+        spent={setOff.value ? ['go'] : undefined}
+        onTryDrop={
+          toolReason('touch') === null ? () => handleIntent({ kind: 'tool', tool: 'touch' }) : undefined
+        }
+      >
+        {sceneControls}
+      </SceneCard>
+    ) : (
+      sceneControls && <div class='explorer-scene-controls'>{sceneControls}</div>
+    );
   // The layers draw on the flat slice alone.
   const layerChips = !cloud && (
     <LookLayerChips
@@ -2113,10 +2118,16 @@ function MainExplorer({
           onIntent={handleIntent}
         >
           <SoundSwitch sound={sound} />
-          {!train && layerChips}
+          {!train && !petrol && layerChips}
         </PlaybackStrip>
       }
-      deskHead={train && <SteamHead key={train.id} controller={controller} grid={train} />}
+      deskHead={
+        train ? (
+          <SteamHead key={train.id} controller={controller} grid={train} />
+        ) : (
+          petrol && <PetrolDesk key={petrol.id} controller={controller} grid={petrol} />
+        )
+      }
       desk={
         train && (
           <SteamDesk

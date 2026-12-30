@@ -73,6 +73,7 @@ export const objectAppearances = [
   { id: 'bar-magnet', name: 'Bar magnet' },
   { id: 'nuclei-sheet', name: 'Sheet of nuclei' },
   { id: 'reactor-core', name: 'Reactor core' },
+  { id: 'petrol-engine', name: 'Petrol engine' },
   { id: 'cloud-chamber', name: 'Cloud chamber' },
   { id: 'compass', name: 'Compass' },
   { id: 'blast-field', name: 'Open field' },

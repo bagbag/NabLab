@@ -104,9 +104,10 @@ them: art evaluation, field contour lines, particles and view scale (fx-re4.33),
   title and scene card at the left, the tools at the top, playback and the look layers at the bottom, and at
   the right a rail that opens one panel at a time ([gui-adoption.md](gui-adoption.md#desktop-stage)). Physics
   holds the scene list, seed, Mutate and recipes. A scene that one drives (the steam locomotive) hands it a
-  `desk` in place of the card: all its controls and instruments along the bottom, the rest in the corners.
-  Objects holds the source list and its inspectors in every tool, plus scene symmetry, root Combine and member
-  motion. Edit brings Objects forward. Look holds the subject and drawing controls
+  `desk` in place of the card: all its controls and instruments along the bottom, the rest in the corners. The
+  petrol engine, which is tall, has no card either and stands its controls and instruments at both sides of
+  the picture. Objects holds the source list and its inspectors in every tool, plus scene symmetry, root
+  Combine and member motion. Edit brings Objects forward. Look holds the subject and drawing controls
   ([layered-view.md](layered-view.md#look-panel)). Measure holds the X-ray overlay toggle, analysis, the
   threshold and its policy, field analytics, cell inspector and probes. Inspect brings Measure forward. Engine
   holds quality, display, playback settings and runtime diagnostics. The X-ray toggle (`xray?: true` on each

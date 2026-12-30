@@ -3680,6 +3680,23 @@
       ],
       "compare": []
     },
+    "petrol": {
+      "label": "Petrol engine",
+      "matches": ["grid:petrol"],
+      "fallback": "scalar",
+      "views": [
+        {
+          "id": "engine",
+          "label": "Engine",
+          "hint": "The engine on its bench, sawn open.",
+          "default": true,
+          "look": { "layers": [] }
+        }
+      ],
+      "setups": [],
+      "dials": [],
+      "compare": []
+    },
     "reactor": {
       "label": "Reactor core",
       "matches": ["grid:reactor"],

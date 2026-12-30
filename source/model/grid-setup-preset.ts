@@ -61,6 +61,7 @@ const families = {
   brake: 'brake',
   chain: 'chain',
   reactor: 'reactor',
+  petrol: 'petrol',
   sound: 'sound',
   radar: 'radar',
   ising: 'spins',

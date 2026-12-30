@@ -86,6 +86,7 @@ import { tankKernelsOf } from './heat-tank';
 import { createMachineRoomAdapter, type MachineRoomPicture } from './machine-room-grid';
 import { magnetTableBytes } from './magnet-table';
 import { createMotorAdapter, loadMotorFields, motorFieldsLoaded, type MotorPicture } from './motor-grid';
+import { createPetrolAdapter, type PetrolPicture } from './petrol-grid';
 import { createPipelineCache, programCacheLimit, type PipelineCache } from './pipeline-cache';
 import { createPlasticAdapter, plasticKernelsOf, type PlasticPicture } from './plastic-grid';
 import { withRadar, type RadarReading } from './radar-grid';
@@ -337,7 +338,7 @@ export type WingState = Readonly<{ tilt: number }>;
  * Every row but those with an adapter of their own (runtime/city-grid.ts, bridge-grid.ts, heat-pump-grid.ts,
  * towers-grid.ts, sand-grid.ts, cloud-chamber-grid.ts, ship-grid.ts,
  * glass-grid.ts, wine-grid.ts, drop-grid.ts, plastic-grid.ts, building-grid.ts, rain-grid.ts, tree-grid.ts, fault-grid.ts,
- * strings-grid.ts, machine-room-grid.ts, tornado-grid.ts, avalanche-grid.ts, reactor-grid.ts, motor-grid.ts, stirling-grid.ts, solar-wind-grid.ts,
+ * strings-grid.ts, machine-room-grid.ts, tornado-grid.ts, avalanche-grid.ts, reactor-grid.ts, petrol-grid.ts, motor-grid.ts, stirling-grid.ts, solar-wind-grid.ts,
  * steam-grid.ts, tokamak-grid.ts).
  */
 type NodeSolver = Exclude<
@@ -363,6 +364,7 @@ type NodeSolver = Exclude<
   | 'tornado'
   | 'avalanche'
   | 'reactor'
+  | 'petrol'
   | 'motor'
   | 'stirling'
   | 'tokamak'
@@ -617,6 +619,8 @@ export type GridAdapter = {
   readonly avalanche?: AvalanchePicture;
   /** What draws a reactor's core and its readings. */
   readonly reactor?: ReactorPicture;
+  /** What draws a petrol engine, its desk and its sound. */
+  readonly petrol?: PetrolPicture;
   /** What draws sand, and where its load goes. */
   readonly sand?: SandPicture;
   /** What draws a cloud chamber, and what stands in it. */
@@ -998,6 +1002,7 @@ export function checkGridLimits(
     kind === 'tornado' ||
     kind === 'avalanche' ||
     kind === 'reactor' ||
+    kind === 'petrol' ||
     kind === 'magnet-gas'
   ) {
     return;
@@ -1392,7 +1397,8 @@ const compilesNothing = (
   solver === 'stirling' ||
   solver === 'steam' ||
   solver === 'tokamak' ||
-  solver === 'reactor';
+  solver === 'reactor' ||
+  solver === 'petrol';
 /** Whether a grid of this solver can be created without waiting on a compile. */
 export function gridSolverReady(context: WebGpuContext, solver: GridSolver): boolean {
   return (
@@ -1556,6 +1562,9 @@ export async function createGridAdapter(
   }
   if (node.grid.solver === 'avalanche') {
     return createAvalancheAdapter(context, node);
+  }
+  if (node.grid.solver === 'petrol') {
+    return createPetrolAdapter(context, node);
   }
   if (node.grid.solver === 'reactor') {
     return createReactorAdapter(context, node);

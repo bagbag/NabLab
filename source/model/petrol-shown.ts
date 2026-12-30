@@ -1,0 +1,41 @@
+import type { PetrolHands } from './petrol-engine';
+
+/**
+ * All that one frame of the petrol engine's picture shows. It is a moment of a cycle that the engine has run with the
+ * settings of the desk, played back slowly (`model/petrol-playback.ts`), not the engine's moment now.
+ */
+export type PetrolShown = Readonly<{
+  /** From where one looks. */
+  stand: 'engine' | 'chamber';
+  /** Of the crank, 0 to 4 pi, 0 at the top where it fires. */
+  angle: number;
+  /** As the shown cycle had them. */
+  hands: PetrolHands;
+  /** Shown engine time: true seconds by the slowdown, summed up. It stands still when paused and while the engine stands. */
+  seconds: number;
+  /** The ball of flame: its radius in m, whether its front still runs, the share of the cylinder's mass that is burnt,
+   * and the size in m of the finest wrinkles of its front. All 0 and false before the spark and after the exhaust opens. */
+  flame: Readonly<{ radius: number; burning: boolean; burnt: number; fine: number }>;
+  /**
+   * Only for the 2 ms after the rest has ignited by itself, once worked out: two numbers for each of 64 by 32 cells of
+   * the chamber seen from above (`PetrolWaves`). With `rings` the pressure off the mean in bar, else how strongly it rings there, never negative;
+   * then the burnt share.
+   */
+  field?: Float32Array;
+  rings: boolean;
+  /** kg/s: into the cylinder, and out of it; negative the other way round. */
+  intake: number;
+  exhaust: number;
+  /** Mean K of the gas and its Pa; K of the burnt gas in the flame (the mean where there is none), and of what leaves
+   * through the exhaust, over the cycle. */
+  heat: number;
+  pressure: number;
+  burntHeat: number;
+  exhaustHeat: number;
+  /** Share of the cylinder's gas that is fresh mixture, 0 to 1. */
+  fresh: number;
+  /** Of the piston's crown, 0 to 1. */
+  damage: number;
+  /** True around the moment of ignition. */
+  spark: boolean;
+}>;
