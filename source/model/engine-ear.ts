@@ -17,7 +17,7 @@ export type EngineHeard = Readonly<{
    * out: they tear at the gas behind them. */
   drawing: Float32Array<ArrayBuffer>;
   leaving: Float32Array<ArrayBuffer>;
-  /** Pa in the cylinder, and how far it swings there by knocking. */
+  /** Pa in the cylinder without the jumps of knocking, and how far it swings by those. */
   pressure: Float32Array<ArrayBuffer>;
   rings: Float32Array<ArrayBuffer>;
   /** Of the crank on its circle of 4 pi, 0 at the top where it fires. */
@@ -89,14 +89,18 @@ export function createEngineEar() {
         // Round over three steps, half a step late: straight from one to the next, its rise would come as stairs, a false
         // tone that follows the speed.
         kept.pressure.push(
-          0.5 * ((1 - share) ** 2 * older + (1 + 2 * share * (1 - share)) * last + share ** 2 * pressure),
+          0.5 *
+            ((1 - share) ** 2 * older +
+              (1 + 2 * share * (1 - share)) * last +
+              share ** 2 * (pressure - rings)),
         );
         kept.rings.push(rings);
       }
       ends = [];
       passed = 0;
       older = last;
-      last = pressure;
+      // What jumps as unburnt gas goes off by itself is heard as the swinging that it leaves, and not a second time as a blow.
+      last = pressure - rings;
     },
     /** All since it was last asked. */
     take(): EngineHeard | undefined {

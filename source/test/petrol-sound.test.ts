@@ -75,3 +75,22 @@ test('a page whose pictures come unevenly, or not for a while, does not tear the
   expect(steepest(heard({ late: (k) => (k % 3) * 0.012 }))).toBeLessThan(1.3 * even);
   expect(steepest(heard({ late: (k) => (k === 15 ? 0.2 : 0) }))).toBeLessThan(1.3 * even);
 });
+
+test('knocking rings at the tone that fits across the bore, and lower in the larger engine', () => {
+  const tones = { small: 5800, big: 3020 },
+    ringing = (machine: 'small' | 'big', hertz: number) => {
+      const voice = createPetrolVoice(rate),
+        left = new Float32Array(rate / 2),
+        one = stretch(0, earRate);
+      // A knock of 30 bar a little after each firing, gone within some thousandths of a second.
+      const rings = one.angle.map((at) => 30e5 * (at > 0.3 ? Math.exp(-(at - 0.3) / 0.3) : 0));
+      voice.set({ machine, rpm: 3000, cranking: false, heard: [{ ...one, rings }] });
+      voice.render(left, new Float32Array(rate / 2));
+      return toneAt(left.subarray(rate / 8), hertz);
+    };
+  // Between two of the beat's own overtones it would be weak in either.
+  const near = (machine: 'small' | 'big', hertz: number) =>
+    Math.max(...[-50, -25, 0, 25, 50].map((off) => ringing(machine, 25 * Math.round(hertz / 25) + off)));
+  expect(near('small', tones.small)).toBeGreaterThan(3 * near('small', 4500));
+  expect(near('big', tones.big)).toBeGreaterThan(3 * near('big', 7200));
+});

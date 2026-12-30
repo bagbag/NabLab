@@ -41,11 +41,22 @@ const rough = {
   /** Valves and piston on the block, and each tooth of the wheels or the chain that drive the camshaft. */
   clatter: 0.22,
   teeth: 0.08,
+  /** Of the gas that rings in the cylinder as it knocks: how hard 30 bar of it shake the block, how much each of its
+   * tones differs from knock to knock, and how long they ring. */
+  pings: 11,
+  uneven: 0.6,
+  sharp: 20,
   /** What of a blow gets out at once, beside the tones that it leaves ringing. */
   skin: 0.3,
 } as const;
 /** The small block's own tones, Hz, and how long each rings; a larger one's are as much lower. */
 const block = [[280, 3], [520, 3], [760, 4], [1180, 4], [1720, 3], [2450, 4], [3350, 5]] as const; // prettier-ignore
+
+/** The tones of gas that swings across a round cylinder, by the first zeros of the Bessel functions' slopes (Draper 1935),
+ * and how strong each is beside the lowest (set). */
+const across = [[1.841, 1], [3.054, 0.5], [3.832, 0.35]] as const; // prettier-ignore
+/** m/s of sound in the burnt gas as it knocks. */
+const sound = 950;
 
 /** Of a way: how much comes through, and the share of the step towards it that a low-pass of this pitch takes. */
 const smooth = (hertz: number, rate: number) => 1 - Math.exp((-2 * PI * hertz) / rate);
@@ -107,6 +118,14 @@ function createBody(name: MachineName, rate: number) {
     /** Samples from the valve to the tailpipe's end, at some 550 m/s. */
     way: ((header + chamber + 0.7) / 550) * earRate,
     tones: block.map(([hertz, sharp]) => createTone(hertz / larger, sharp, rate)),
+    /** What rings in the gas: each tone, and what makes a blow of 1 swing it by its share. */
+    gas: across.map(([zero, share]) => {
+      const hertz = (zero * sound) / (PI * bore);
+      return {
+        tone: createTone(hertz, rough.sharp, rate),
+        blow: (share * rough.sharp) / Math.sin((2 * PI * hertz) / rate),
+      };
+    }),
     /** Teeth that land in a turn: a chain's, or a slow engine's wheels. */
     teeth: gear === 'pushrods' ? 36 : 21,
     /** What strikes the block: where on the circle of 4 pi, how hard, and what throws it there: the cams, or the gas that
@@ -151,8 +170,8 @@ export function createPetrolVoice(rate: number) {
     speed = 0,
     gain = 0,
     angle = 0,
-    swing = 0,
-    phase = 0,
+    /** Pa by which the gas swung a sample ago. */
+    swung = 0,
     whine = 0,
     cranks = 0,
     /** Of the strike under way on the block. */
@@ -247,9 +266,10 @@ export function createPetrolVoice(rate: number) {
       }
       if (at === undefined && still > 0.5 * rate) {
         of.tones.forEach((tone) => tone.clear());
+        of.gas.forEach(({ tone }) => tone.clear());
         speed =
           struck =
-          swing =
+          swung =
           offOut =
           offIn =
           wasOut =
@@ -286,7 +306,6 @@ export function createPetrolVoice(rate: number) {
         rumbles = smooth(350, rate),
         // Set: 3 ms for a strike in the small engine; much shorter, and each is a lone click of chance strength.
         rattles = Math.exp(-1 / (3e-3 * of.larger * rate)),
-        fades = Math.exp(-1 / (2.5e-3 * rate)),
         boxed = smooth(1500, rate),
         openEnd = smooth(of.beams, rate),
         towards = at === undefined ? gain : gainNow(),
@@ -296,6 +315,7 @@ export function createPetrolVoice(rate: number) {
           hisses = 0,
           sips = 0,
           turning = 0,
+          knock = 0,
           streams = offOut,
           draws = offIn;
         if (at !== undefined && at + 3 > come) {
@@ -329,7 +349,9 @@ export function createPetrolVoice(rate: number) {
           hisses = read(leaving, max(first, at - of.way));
           sips = read(drawing, at);
           rises = 0.5 * earRate * pace * ((1 - t) * (pressure[two]! - pressure[zero]!) + t * (pressure[three]! - pressure[one]!)); // prettier-ignore
-          swing = max(swing, min(1.5, rings[one]! / 30e5));
+          // Each pocket of the gas that goes off by itself is a blow; in between it dies away.
+          knock = max(0, rings[one]! - swung) / 30e5;
+          swung = rings[one]!;
           const step = (angles[two]! - angles[one]! + cycle) % cycle,
             before = angle;
           angle = (angles[one]! + t * step) % cycle;
@@ -375,14 +397,16 @@ export function createPetrolVoice(rate: number) {
         struck *= rattles;
         calm += calms * (rises - calm);
         const push = (calm + blow * (rises - calm) * (1 + crackles * spark)) / 1e9 + 3 * noise() * struck;
-        let thump = rough.skin * push;
+        let ringing = 0;
+        for (const { tone, blow: hard } of of.gas) {
+          ringing += tone.pass(knock && knock * hard * (1 + rough.uneven * noise()));
+        }
+        const shakes = push + rough.pings * ringing;
+        let thump = rough.skin * shakes;
         for (const tone of of.tones) {
-          thump += tone.pass(push);
+          thump += tone.pass(shakes);
         }
 
-        swing *= fades;
-        phase = (phase + 6400 / rate) % 1;
-        const pings = swing * Math.sin(2 * PI * phase);
         // It comes and goes within some hundredths of a second, so that it does not click.
         cranks += (Number(now.cranking) - cranks) * ease;
         whine = (whine + (speed / 60) * (23 / rate)) % 1;
@@ -391,7 +415,7 @@ export function createPetrolVoice(rate: number) {
         // Part of the range between idle and full load is taken up; what is left of a peak is bent over.
         const pipes = 0.17 * gain * (loud + tears * (rough.jet * fast * fast * fast + rough.leaves * hisses)),
           intake = 0.065 * gain * (sucks + rough.draws * sips * tears),
-          knocks = 0.2 * gain * thump + 0.12 * pings + starter;
+          knocks = 0.2 * gain * thump + starter;
         left[i] = 0.7 * Math.tanh((pipes + 0.3 * intake + knocks) / 0.7);
         right[i] = 0.7 * Math.tanh((0.4 * pipes + intake + knocks) / 0.7);
       }
