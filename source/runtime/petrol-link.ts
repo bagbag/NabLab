@@ -1,7 +1,12 @@
+import type { EngineHeard } from '../model/engine-ear';
 import { createPetrolRun, type PetrolCycle, type PetrolMoment, type PetrolOrder, type PetrolSettings } from '../model/petrol-run'; // prettier-ignore
 import type { PetrolWaves } from '../model/petrol-waves';
 import type { PetrolWavesAnswer, PetrolWavesAsk } from './petrol-waves-worker';
 import type { PetrolAnswer, PetrolAsk } from './petrol-worker';
+
+/** Stretches of a thirtieth of a second that are kept for the sound: a picture that comes later than all of them has
+ * missed some. */
+const stretches = 12;
 
 /** The page's side of the petrol engine: tells orders and settings, asks for time, and has what came last. */
 export function createPetrolLink(first: PetrolSettings) {
@@ -15,6 +20,8 @@ export function createPetrolLink(first: PetrolSettings) {
     failed: string | undefined,
     moment: PetrolMoment = createPetrolRun(first).moment,
     cycle: PetrolCycle | undefined,
+    /** The last stretches for the sound, each kept as long as it may still be of use. */
+    heard: readonly EngineHeard[] = [],
     working: string | undefined;
   /** The waves worked out last: in free running the speed moves between a few keys. */
   const known = new Map<string, PetrolWaves | undefined>();
@@ -23,6 +30,7 @@ export function createPetrolLink(first: PetrolSettings) {
     if (data.run === run) {
       moment = data.moment;
       cycle = data.cycle ?? cycle;
+      heard = data.heard ? [...heard, data.heard].slice(-stretches) : heard;
     }
   };
   worker.onerror = (event) => (failed = event.message);
@@ -38,6 +46,7 @@ export function createPetrolLink(first: PetrolSettings) {
     run++;
     owed = 0;
     cycle = undefined;
+    heard = [];
     moment = createPetrolRun(settings).moment;
     ask({ do: 'start', run, settings });
   };
@@ -59,6 +68,9 @@ export function createPetrolLink(first: PetrolSettings) {
     },
     get moment() {
       return moment;
+    },
+    get heard() {
+      return heard;
     },
     /** A cycle that has not been taken yet. */
     take() {

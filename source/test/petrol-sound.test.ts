@@ -1,29 +1,38 @@
 import { expect, test } from 'vite-plus/test';
 
-import { createPetrolVoice, type PetrolNoise } from '../model/petrol-sound';
+import { earRate } from '../model/engine-ear';
+import { createPetrolVoice } from '../model/petrol-sound';
 
-const rate = 48000;
-const points = 720;
-/** One pulse out of the tailpipe a cycle, m³/s. */
-const pulse = new Float32Array(points).map((_, k) =>
-  k > 130 && k < 370 ? 0.1 * Math.sin((Math.PI * (k - 130)) / 240) ** 4 : 0,
-);
-const running: PetrolNoise = {
-  rpm: 3000,
-  cranking: false,
-  tail: pulse,
-  mouth: new Float32Array(points),
-  pressure: new Float32Array(points).fill(1e5),
-  knock: { angle: 0, swing: 0 },
-};
+const rate = 48000,
+  /** At 3000 turns a minute. */
+  lasts = 0.04;
+/** One pulse out of the tailpipe a cycle, from the sample `from` on. */
+function stretch(from: number, count: number) {
+  const angle = new Float32Array(count).map((_, i) => (((from + i) / earRate / lasts) % 1) * 4 * Math.PI);
+  return {
+    from,
+    angle,
+    tail: angle.map((at) => (at > 2.3 && at < 6.5 ? 0.1 * Math.sin((Math.PI * (at - 2.3)) / 4.2) ** 4 : 0)),
+    mouth: new Float32Array(count),
+    pressure: new Float32Array(count).fill(1e5),
+    rings: new Float32Array(count),
+  };
+}
 
-/** A second of the left side, in blocks as a worklet asks for them. */
-function heard(change: Partial<PetrolNoise> = {}) {
+/** A second of the left side, in blocks as a worklet asks for them; the page brings a stretch every so many blocks. */
+function heard({ rpm = 3000, late = () => 0 }: { rpm?: number; late?: (picture: number) => number } = {}) {
   const voice = createPetrolVoice(rate),
     left = new Float32Array(rate),
     right = new Float32Array(rate);
-  voice.set({ ...running, ...change });
-  for (let at = 0; at < rate; at += 128) {
+  let come = 0;
+  for (let at = 0, k = 0, next = 0; at < rate; at += 128) {
+    if (at >= next) {
+      const count = Math.max(0, Math.round((at / rate) * earRate) + 800 - come);
+      voice.set({ rpm, cranking: false, heard: rpm && count ? [stretch(come, count)] : [] });
+      come += count;
+      k++;
+      next = (k * rate) / 30 + late(k) * rate;
+    }
     voice.render(left.subarray(at, at + 128), right.subarray(at, at + 128));
   }
   return left.subarray(rate / 4);
@@ -49,4 +58,13 @@ test('it fires every second turn: 25 times a second at 3000 turns a minute', () 
 
 test('a standing engine is silent', () => {
   expect(level(heard({ rpm: 0 }))).toBe(0);
+});
+
+test('a page whose pictures come unevenly, or not for a while, does not tear the sound', () => {
+  /** The steepest step in it: a tear is a click. */
+  const steepest = (sound: Float32Array) =>
+      sound.reduce((most, v, i) => (i ? Math.max(most, Math.abs(v - sound[i - 1]!)) : 0), 0),
+    even = steepest(heard());
+  expect(steepest(heard({ late: (k) => (k % 3) * 0.012 }))).toBeLessThan(1.3 * even);
+  expect(steepest(heard({ late: (k) => (k === 15 ? 0.2 : 0) }))).toBeLessThan(1.3 * even);
 });

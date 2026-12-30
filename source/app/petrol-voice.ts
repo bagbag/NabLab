@@ -7,7 +7,9 @@ export type PetrolAsked = Readonly<{ noise: PetrolNoise; pace: number }> | Reado
 /** An engine that sounds into `output` while `follow` is called on every picture. */
 export function petrolVoice(context: BaseAudioContext, output: AudioNode) {
   let node: AudioWorkletNode | undefined,
-    ended = false;
+    ended = false,
+    /** The last stretch that the worklet has. */
+    last: PetrolNoise['heard'][number] | undefined;
   context.audioWorklet.addModule(workletUrl).then(
     () => {
       if (ended) {
@@ -22,7 +24,14 @@ export function petrolVoice(context: BaseAudioContext, output: AudioNode) {
   );
   return {
     follow(noise: PetrolNoise, pace: number) {
-      node?.port.postMessage({ noise, pace } satisfies PetrolAsked);
+      if (!node) {
+        return;
+      }
+      // Each stretch goes over once.
+      const { heard } = noise,
+        fresh = heard.slice(last ? heard.indexOf(last) + 1 : 0);
+      last = heard.at(-1);
+      node.port.postMessage({ noise: { ...noise, heard: fresh }, pace } satisfies PetrolAsked);
     },
     end() {
       node?.port.postMessage({ ends: true } satisfies PetrolAsked);

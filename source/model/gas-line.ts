@@ -20,6 +20,9 @@ export const gasLine = {
   walls: 550,
   /** 1/s by which the full silencer's packing holds the gas back (set). */
   packing: 25,
+  /** What the exhaust's walls take from its sound, m/s: Kirchhoff's losses at 600 Hz in gas of 600 K. Without them the
+   * tailpipe rings on from one beat to the next. */
+  sticks: 1.9,
 } as const;
 
 /** What can be changed about the exhaust. */
@@ -36,7 +39,7 @@ export type GasGates = Readonly<{ throttle: number; intake: number; exhaust: num
 
 export type GasLine = ReturnType<typeof createGasLine>;
 export function createGasLine(pipes: Machine['pipes'], first: GasLineShape = gasLineStart) {
-  const { fresh, burnt, walls, packing } = gasLine,
+  const { fresh, burnt, walls, packing, sticks } = gasLine,
     { intake, exhaust, slice } = pipes,
     /** The air as it comes to the mouth, and as it lies round the tailpipe. The engine warms the first (set by it). */
     air = { pressure: gasLine.air as number, heat: 325 },
@@ -62,6 +65,7 @@ export function createGasLine(pipes: Machine['pipes'], first: GasLineShape = gas
         areas,
         outside: open,
         walls,
+        sticks,
         packing: areas.map((area) => (area > round(bore) ? packing * muffling : 0)),
       });
     },
@@ -70,9 +74,13 @@ export function createGasLine(pipes: Machine['pipes'], first: GasLineShape = gas
       fill(intake.behind, slice.intake, (x) => round(x < intake.behind / 2 ? intake.bore : intake.port)),
     );
   let shape = first,
-    after = out(first);
+    after = out(first),
+    /** The gates as the last step left them. */
+    were: GasGates | undefined;
   /** kg/s in at the mouth, through throttle and valves, and out of the tailpipe: the mean of the last `step`. */
-  const flows = { mouth: 0, throttle: 0, intake: 0, exhaust: 0, tail: 0 };
+  const flows = { mouth: 0, throttle: 0, intake: 0, exhaust: 0, tail: 0 },
+    /** Told of each short step: its seconds, and m³/s in at the mouth and out of the tailpipe. */
+    ear: { hears?: (seconds: number, mouth: number, tail: number) => void } = {};
 
   /** What a valve lets through into the pipe in so many s, kg/s; the cylinder gets or gives just that. */
   function through(
@@ -99,6 +107,7 @@ export function createGasLine(pipes: Machine['pipes'], first: GasLineShape = gas
     behind,
     air,
     flows,
+    ear,
     get after() {
       return after;
     },
@@ -117,22 +126,28 @@ export function createGasLine(pipes: Machine['pipes'], first: GasLineShape = gas
     },
     /** Still air everywhere. */
     rest() {
+      were = undefined;
       for (const pipe of [before, behind, after]) {
         pipe.fill(air.pressure, air.heat);
       }
       Object.assign(flows, { mouth: 0, throttle: 0, intake: 0, exhaust: 0, tail: 0 });
     },
+    /** On by so many seconds, in which the gates go evenly to `gates` from where the last step left them;
+     * one that has shut is shut. */
     step(seconds: number, gates: GasGates, room: GasRoom) {
       Object.assign(flows, { mouth: 0, throttle: 0, intake: 0, exhaust: 0, tail: 0 });
       for (let left = seconds; left > 1e-3 * seconds;) {
         const longest = min(before.longest(), behind.longest(), after.longest()),
           by = left / Math.ceil(left / longest),
           part = by / seconds,
+          still = (left - 0.5 * by) / seconds,
+          open = (which: keyof GasGates) =>
+            gates[which] && gates[which] + still * ((were ?? gates)[which] - gates[which]),
           [near_, far] = [before.side(1), behind.side(-1)],
-          came = gasThrough(gates.throttle, near_, far),
+          came = gasThrough(open('throttle'), near_, far),
           giver = came > 0 ? near_ : far,
-          drawn = through(room, gates.intake, behind, 1, by, 'intake'),
-          gone = through(room, gates.exhaust, after, -1, by, 'exhaust'),
+          drawn = through(room, open('intake'), behind, 1, by, 'intake'),
+          gone = through(room, open('exhaust'), after, -1, by, 'exhaust'),
           passing = { flow: came, heat: giver.heat, share: giver.share };
         before.step(by, undefined, passing);
         behind.step(by, passing, {
@@ -150,11 +165,14 @@ export function createGasLine(pipes: Machine['pipes'], first: GasLineShape = gas
         flows.intake -= part * (drawn?.flow ?? 0);
         flows.exhaust += part * (gone?.flow ?? 0);
         flows.tail += part * after.flows.last;
+        ear.hears?.(by, before.flows.first / before.density[0]!, after.flows.last / after.density.at(-1)!);
         left -= by;
       }
+      were = gates;
     },
     save: () => ({ shape, before: before.save(), behind: behind.save(), after: after.save() }),
     load(saved: GasLineSaved) {
+      were = undefined;
       shape = saved.shape;
       after = out(shape);
       before.load(saved.before);

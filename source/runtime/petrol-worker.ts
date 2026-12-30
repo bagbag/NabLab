@@ -1,3 +1,4 @@
+import type { EngineHeard } from '../model/engine-ear';
 import { createPetrolRun, type PetrolCycle, type PetrolMoment, type PetrolOrder, type PetrolRun, type PetrolSettings } from '../model/petrol-run'; // prettier-ignore
 
 /** What the page tells. Each answer carries the `run` of the last start, so that one from before a restart can be told. */
@@ -6,8 +7,13 @@ export type PetrolAsk = Readonly<
   | { do: 'order'; order: PetrolOrder }
   | { do: 'advance'; seconds: number; settings: PetrolSettings }
 >;
-/** `cycle`: the last whole one, if a new one ran meanwhile. */
-export type PetrolAnswer = Readonly<{ run: number; moment: PetrolMoment; cycle: PetrolCycle | undefined }>;
+/** `cycle`: the last whole one, if a new one ran meanwhile. `heard`: what the engine gave its sound meanwhile. */
+export type PetrolAnswer = Readonly<{
+  run: number;
+  moment: PetrolMoment;
+  cycle: PetrolCycle | undefined;
+  heard: EngineHeard | undefined;
+}>;
 
 let run: PetrolRun | undefined, number: number;
 /** Runs the engine beside the page, at its true speed: at 6000 turns a minute a tenth of a second's work a second. */
@@ -23,15 +29,15 @@ self.onmessage = ({ data }: MessageEvent<PetrolAsk>) => {
   }
   run!.set(data.settings);
   run!.advance(data.seconds);
-  const cycle = run!.take();
-  self.postMessage({ run: number, moment: run!.moment, cycle } satisfies PetrolAnswer, {
-    transfer: cycle
-      ? [
-          cycle.samples.buffer,
-          cycle.tail.buffer,
-          cycle.mouth.buffer,
-          ...(cycle.carburettor ? [cycle.carburettor.buffer] : []),
-        ]
-      : [],
+  const cycle = run!.take(),
+    heard = run!.heard();
+  self.postMessage({ run: number, moment: run!.moment, cycle, heard } satisfies PetrolAnswer, {
+    transfer: [
+      ...(cycle ? [cycle.samples.buffer] : []),
+      ...(cycle?.carburettor ? [cycle.carburettor.buffer] : []),
+      ...(heard
+        ? [heard.tail, heard.mouth, heard.pressure, heard.rings, heard.angle].map((of) => of.buffer)
+        : []),
+    ],
   });
 };

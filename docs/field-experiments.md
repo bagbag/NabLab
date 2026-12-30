@@ -2347,14 +2347,17 @@ value. There is no registry, plugin or general framework.
     grows with the speed, and that, the gas, friction and the flywheel (0.2 kg m² to begin with) decide the
     speed; a holding brake sets it and drives the engine where it gives nothing. Starter, stalling, rev
     limiter at 6500 rpm. Where one leaves them to it, a controller lets half of the mixture burn a little
-    after the top, takes the spark back when it knocks, runs rich at full throttle and holds an idle of 900
-    rpm. By hand the ignition goes from 50° before to 30° after the top.
+    after the top, lights later at once as a throttle that opens fills the cylinder (set), takes the spark
+    back when it knocks, runs rich at full throttle and holds an idle of 900 rpm. By hand the ignition goes
+    from 50° before to 30° after the top.
   - Gas line (`model/gas-line.ts`, `model/gas-pipe.ts`): the gas from the air through intake, valves and
     exhaust back to the air is one calculation: three pipes in slices of 2 and 3 cm (Euler's equations, second
     order, HLL), with throttle and valves solved together with the waves that their own flow sends into the
     pipes. Power, sound, picture and carburettor all read it, so tailpipe and silencer change all of them.
     Checked in `source/test/gas-pipe.test.ts`: the pitch of a closed pipe, that no gas or energy gets lost,
     flow through an opening. Set: the walls' heat, the silencer's packing, what leaks past the shut throttle.
+    The exhaust's walls also take from its sound what Kirchhoff gives for 600 Hz, so that the tailpipe's
+    ringing dies away.
   - Carburettor (`model/carburettor.ts`, the desk's "Fuel by", petrol only; changing it starts over). Without
     it an injector gives the mixture as set. With it the mixture follows from the run: the air speeds up in a
     25 mm throat, and the fall of pressure there lifts petrol from the bowl through the main jet; behind a
@@ -2402,12 +2405,14 @@ value. There is no registry, plugin or general framework.
     (`model/petrol-waves.ts`, `model/petrol-knock.ts`): some seconds, so they show a little after the knocking
     begins. Below 800 times slower the ringing would flicker, and the picture gets how strongly it rings.
   - Sound (`model/petrol-sound.ts`, `app/petrol-worklet.ts`), stereo: what the gas line gives at the
-    tailpipe's end and at the intake's mouth, kept for every half degree, is what one hears; the cylinder's
-    pressure thumps the block and a knock rings at 6.4 kHz. Unburnt fuel that lights in the header sends its
-    bang through the same pipe. It sounds in a workshop's echoes. Set: loudness, the starter's whine, which
-    goes on until the first whole cycle is there, and (`rough`) how much strokes differ, the gas's roar and
-    rush, and the rattle of valves, piston and chain. The diesel sounds through the same pipes; its harder
-    knock is the steeper rise of its own pressure at the block, with no sound of its own.
+    tailpipe's end and at the intake's mouth is what one hears. The run writes it down without a gap, 24,000
+    times a second (`model/engine-ear.ts`), and the sound's thread plays it some 0.1 s later, so every stroke
+    is heard once, as it was, also while the throttle moves; only where the page is late is the last cycle
+    heard twice. The cylinder's pressure thumps the block and a knock rings at 6.4 kHz. Unburnt fuel that
+    lights in the header sends its bang through the same pipe. It sounds in a workshop's echoes. Set:
+    loudness, how much of its range is taken up, the starter's whine, and (`rough`) the gas's roar and rush
+    and the rattle of valves, piston and chain. The diesel sounds through the same pipes; its harder knock is
+    the steeper rise of its own pressure at the block, with no sound of its own.
   - Picture (`runtime/field-petrol.ts`, parts in `model/petrol-parts.ts`, light and materials in
     `fields/petrol-look.wgsl`): the engine cut open in the light of its workshop, near at the chamber or
     whole. The flame's ball, its fineness, the glow, the knock's waves and the crown's damage are the run's.

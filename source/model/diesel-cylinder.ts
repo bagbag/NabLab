@@ -136,6 +136,8 @@ export function createDieselCylinder(bench: Bench, machine: Machine): Cylinder {
     // Nothing of its fuel lights in the pipe.
     unburnt: () => 0,
     heat: () => engine.heat(),
+    pressure: () => engine.gas.pressure,
+    rings: () => 0,
     sample(samples, at) {
       const { gas, flows, flame, parcels, hands: used } = engine,
         own = [0, 0, 0, 0, 0, flame.rate];

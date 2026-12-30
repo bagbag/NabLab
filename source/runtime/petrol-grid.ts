@@ -31,8 +31,7 @@ export type PetrolPicture = Readonly<{
   noise: PetrolNoise;
 }>;
 
-const points = 180,
-  pressures = 360;
+const points = 180;
 function curveOf(cycle: PetrolCycle): PetrolCurve {
   const read = (channel: 'pressure' | 'volume', by: number) =>
     Float32Array.from(
@@ -44,20 +43,11 @@ function curveOf(cycle: PetrolCycle): PetrolCurve {
 
 export function createPetrolAdapter(context: WebGpuContext, node: GridFieldObject): GridAdapter {
   const { gpu } = context.device,
-    link = createPetrolLink(petrolSettingsOf(node.grid.params)),
-    silent = new Float32Array(1);
+    link = createPetrolLink(petrolSettingsOf(node.grid.params));
   let current = node,
     disposed = false,
     time = 0,
     playback = createPetrolPlayback(),
-    knock = { angle: 0, swing: 0 },
-    /** Of the last cycle, for the sound. */
-    tail: Float32Array = silent,
-    mouth: Float32Array = silent,
-    pressure: Float32Array = silent,
-    /** Started, and no whole cycle of this start yet: the sound has no tables, and the starter's whine goes on. */
-    awaits = false,
-    cranking = false,
     now: PetrolCurve | undefined,
     before: PetrolCurve | undefined,
     waves: ReturnType<typeof link.waves>,
@@ -77,12 +67,6 @@ export function createPetrolAdapter(context: WebGpuContext, node: GridFieldObjec
   const takes = (cycle: PetrolCycle) => {
     playback.take(cycle);
     now = curveOf(cycle);
-    ({ tail, mouth } = cycle);
-    pressure = Float32Array.from({ length: pressures }, (_, k) =>
-      petrolSample(cycle, 'pressure', (4 * Math.PI * k) / pressures),
-    );
-    awaits = false;
-    knock = cycle.knock ?? { angle: 0, swing: 0 };
   };
   const picture = (): PetrolPicture => {
     const { moment } = link;
@@ -94,24 +78,13 @@ export function createPetrolAdapter(context: WebGpuContext, node: GridFieldObjec
         waves,
       ),
       board,
-      // A copy of the tables goes on to the sound's thread with each picture.
-      noise: {
-        rpm: moment.rpm,
-        cranking: moment.state === 'cranking' || (moment.state === 'running' && awaits),
-        tail,
-        mouth,
-        pressure,
-        knock: moment.state === 'off' ? { angle: 0, swing: 0 } : { angle: knock.angle, swing: knock.swing },
-      },
+      noise: { rpm: moment.rpm, cranking: moment.state === 'cranking', heard: link.heard },
     };
   };
   /** A stopped, unharmed engine as the desk now has it, and nothing kept of the one before. */
   const startAnew = () => {
     playback = createPetrolPlayback();
     now = before = waves = undefined;
-    tail = mouth = pressure = silent;
-    knock = { angle: 0, swing: 0 };
-    awaits = cranking = false;
     link.start(petrolSettingsOf(current.grid.params));
     board.value = { moment: link.moment, now, before };
   };
@@ -201,8 +174,6 @@ export function createPetrolAdapter(context: WebGpuContext, node: GridFieldObjec
       link.advance(seconds, settings);
       const cycle = link.take(),
         { moment } = link;
-      awaits ||= moment.state === 'cranking' && !cranking;
-      cranking = moment.state === 'cranking';
       if (cycle) {
         takes(cycle);
       }
