@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 
+import { dieselBench } from '../model/diesel-cylinder';
+import { dieselGoals, dieselTasks } from '../model/diesel-tasks';
 import type { GridFieldObject } from '../model/field-document';
 import { petrolDriveTasks, petrolGears, petrolGrade, petrolVehicle } from '../model/petrol-drive';
 import { petrolSlowdowns } from '../model/petrol-playback';
-import { petrolBench } from '../model/petrol-run';
-import { petrolBenchTasks, petrolChosen } from '../model/petrol-scene';
+import { petrolBench, petrolSettings } from '../model/petrol-run';
+import { dieselChosen, engineChosen, petrolBenchTasks, petrolChosen } from '../model/petrol-scene';
 import { petrolTasks } from '../model/petrol-tasks';
 import type { PetrolBoard, PetrolCurve } from '../runtime/petrol-grid';
 import { Gauge, Lever, number, path, Whose } from './desk-parts';
@@ -93,8 +95,22 @@ function Slider({
   );
 }
 
+/** Going over to the drive, or leaving it: the diesel's accelerator is let go too, and its injection left to itself. */
+const driveChosen = (diesel: boolean, driving: boolean) => ({
+  ...petrolChosen('drive', driving),
+  ...(diesel && { fuel: 0, start_own: 0 }),
+});
+
 function Controls({ controller, grid, board: { moment, slow }, set, hold, end }: Desks & Parts) {
   const { params } = grid.grid,
+    diesel = params.engine === 1,
+    /** The main lever, 0 to 1. */
+    accelerator = diesel ? params.fuel! / dieselBench.most : params.throttle!,
+    pedalled = diesel ? 'Fuel' : 'Throttle',
+    limit = diesel ? dieselBench.limit : petrolBench.limit,
+    /** The diesel's cycle may be a picture behind the desk. */
+    injects = moment.diesel?.start ?? params.injection_start!,
+    start = params.start_own ? params.injection_start! : injects,
     running = moment.state !== 'off',
     held = params.brake === 1,
     driving = params.brake === 2,
@@ -171,53 +187,53 @@ function Controls({ controller, grid, board: { moment, slow }, set, hold, end }:
       ? ''
       : moment.state === 'off'
         ? moment.ended === 'stalled'
-          ? 'It stalled. Press Start, then give more throttle.'
+          ? `It stalled. Press Start, then give more ${pedalled.toLowerCase()}.`
           : params.gear_own || params.clutch_own
             ? 'Press Start.'
-            : 'Press Start, then push the Throttle up.'
+            : `Press Start, then push the ${pedalled} up.`
         : moment.state === 'cranking' || !vehicle
           ? ''
           : vehicle.kmh < -1
-            ? 'Rolling back: more throttle, or the brake.'
+            ? `Rolling back: more ${pedalled.toLowerCase()}, or the brake.`
             : vehicle.spins
-              ? 'The wheel spins: less throttle.'
+              ? `The wheel spins: less ${pedalled.toLowerCase()}.`
               : params.gear_own && moment.limited
                 ? 'Rev limiter: shift up with +.'
                 : vehicle.kmh > 3
                   ? ''
                   : params.road_brake! > 0.1
                     ? params.clutch_own
-                      ? 'Throttle up, Clutch half up, then let the Brake go.'
+                      ? `${pedalled} up, Clutch half up, then let the Brake go.`
                       : 'Let the brake go to move off.'
                     : params.gear_own && !gear
                       ? 'Shift into first with +.'
                       : params.clutch_own
-                        ? 'Give some throttle, then let the Clutch up slowly.'
-                        : params.throttle! < 0.1
+                        ? `Give some ${pedalled.toLowerCase()}, then let the Clutch up slowly.`
+                        : accelerator < 0.1
                           ? params.gear_own
-                            ? 'Full throttle, then shift up with + near 4500 rpm.'
-                            : 'Push the Throttle up: clutch and gears work by themselves.'
+                            ? `Full ${pedalled.toLowerCase()}, then shift up with + near ${diesel ? 3500 : 4500} rpm.`
+                            : `Push the ${pedalled} up: clutch and gears work by themselves.`
                           : '',
     says =
       way ||
       (moment.ended === 'stalled'
-        ? 'It stalled. Less load, or more throttle.'
+        ? `It stalled. Less load, or more ${pedalled.toLowerCase()}.`
         : moment.ended === 'no start'
-          ? 'It did not catch. Try other settings.'
+          ? diesel && params.cold && !params.glow
+            ? 'It did not catch: cold, the fuel does not light. Glow plug on.'
+            : 'It did not catch. Try other settings.'
           : moment.limited
-            ? `Rev limiter: no spark above ${petrolBench.limit} rpm.`
+            ? `${diesel ? 'Governor: no fuel' : 'Rev limiter: no spark'} above ${limit} rpm.`
             : moment.reading.misfires > 0.05
-              ? mixture > 0.9 && mixture < 1.3
-                ? 'Misfires: the flame goes out before it is through.'
-                : `Misfires: too ${mixture < 1 ? 'lean' : 'rich'}, the flame goes out.`
+              ? diesel
+                ? 'Misfires: cold, the fuel does not light. Glow plug on.'
+                : mixture > 0.9 && mixture < 1.3
+                  ? 'Misfires: the flame goes out before it is through.'
+                  : `Misfires: too ${mixture < 1 ? 'lean' : 'rich'}, the flame goes out.`
               : moment.retard >= 1
                 ? `It knocked: the spark is held back ${number(moment.retard)}°.`
-                : running &&
-                    !driving &&
-                    !held &&
-                    !params.idle_own &&
-                    moment.throttle > params.throttle! + 0.005
-                  ? `The idle control holds about ${petrolBench.idle} rpm.`
+                : running && !driving && !held && !params.idle_own && moment.throttle > accelerator + 0.005
+                  ? `The idle control holds about ${diesel ? dieselBench.idle : petrolBench.idle} rpm.`
                   : moment.state === 'cranking'
                     ? 'The starter turns it.'
                     : '');
@@ -238,31 +254,108 @@ function Controls({ controller, grid, board: { moment, slow }, set, hold, end }:
         >
           Start over
         </button>
+        <div class='petrol-engines' role='group' aria-label='Engine'>
+          {['petrol', 'diesel'].map((option, k) => (
+            <button
+              key={option}
+              type='button'
+              aria-pressed={+diesel === k}
+              onClick={() => {
+                if (k === +diesel) {
+                  return;
+                }
+                set(
+                  {
+                    ...engineChosen(k === 1),
+                    speed: k ? 2000 : petrolSettings.speed,
+                    ...(driving && { throttle: 0, fuel: 0 }),
+                  },
+                  'engine',
+                );
+              }}
+            >
+              {option}
+            </button>
+          ))}
+        </div>
       </div>
       <p role='status' class='petrol-says'>
         {says}
       </p>
       <div class='petrol-levers' data-drive={driving || undefined}>
-        <Lever
-          label='Throttle'
-          value={params.throttle!}
-          says={percent(params.throttle!)}
-          onMove={(throttle) => set({ throttle }, 'throttle')}
-          onHold={hold('throttle', 'Throttle')}
-          onLeave={end}
-        />
-        {taken('spark', 'Ignition', spark, 0, 50, `${number(spark)}° early`)}
-        {taken(
-          'mixture',
-          'Mixture',
-          mixture,
-          0.55,
-          1.75,
-          mixture > 1.005
-            ? `rich ${number(mixture, 2)}`
-            : mixture < 0.995
-              ? `lean ${number(mixture, 2)}`
-              : 'exact',
+        {diesel ? (
+          <>
+            <Lever
+              label='Fuel'
+              to={dieselBench.most}
+              step={1}
+              value={params.fuel!}
+              says={`${number(params.fuel!)} mg`}
+              onMove={(fuel) => set({ fuel: Math.round(fuel) }, 'fuel')}
+              onHold={hold('fuel', 'Fuel a stroke')}
+              onLeave={end}
+            />
+            <Lever
+              label='Injection'
+              to={30}
+              step={1}
+              value={start}
+              says={`${number(start)}° early`}
+              mine={!!params.start_own}
+              onMove={(next) => set({ injection_start: Math.round(next), start_own: 1 }, 'injection_start')}
+              onHold={hold('injection_start', 'Injection start')}
+              onLeave={end}
+            >
+              <Whose
+                auto
+                mine={!!params.start_own}
+                onPass={() =>
+                  set(
+                    params.start_own
+                      ? { start_own: 0 }
+                      : { injection_start: Math.round(start), start_own: 1 },
+                    'injection_start',
+                  )
+                }
+                label='Injection'
+              />
+            </Lever>
+            <Lever
+              label='Pressure'
+              from={300}
+              to={2000}
+              step={100}
+              value={params.injection!}
+              says={`${number(params.injection!)} bar`}
+              onMove={(injection) => set({ injection: 10 * Math.round(injection / 10) }, 'injection')}
+              onHold={hold('injection', 'Injection pressure')}
+              onLeave={end}
+            />
+          </>
+        ) : (
+          <>
+            <Lever
+              label='Throttle'
+              value={params.throttle!}
+              says={percent(params.throttle!)}
+              onMove={(throttle) => set({ throttle }, 'throttle')}
+              onHold={hold('throttle', 'Throttle')}
+              onLeave={end}
+            />
+            {taken('spark', 'Ignition', spark, 0, 50, `${number(spark)}° early`)}
+            {taken(
+              'mixture',
+              'Mixture',
+              mixture,
+              0.55,
+              1.75,
+              mixture > 1.005
+                ? `rich ${number(mixture, 2)}`
+                : mixture < 0.995
+                  ? `lean ${number(mixture, 2)}`
+                  : 'exact',
+            )}
+          </>
         )}{' '}
         {/* prettier-ignore */}
         {driving ? (
@@ -296,7 +389,7 @@ function Controls({ controller, grid, board: { moment, slow }, set, hold, end }:
           <Lever
             label='Speed'
             from={1000}
-            to={6000}
+            to={diesel ? dieselBench.limit : 6000}
             step={250}
             value={params.speed!}
             says={`${number(params.speed!)} rpm`}
@@ -348,10 +441,10 @@ function Controls({ controller, grid, board: { moment, slow }, set, hold, end }:
               }
               set(
                 k === 2
-                  ? petrolChosen('drive', driving)
+                  ? driveChosen(diesel, driving)
                   : {
                       brake: k,
-                      ...(driving && { throttle: 0 }),
+                      ...(driving && { throttle: 0, ...(diesel && { fuel: 0 }) }),
                       // A task of the drive ends with it.
                       ...((driving || params.task! > petrolBenchTasks) && { task: 0 }),
                     },
@@ -365,8 +458,40 @@ function Controls({ controller, grid, board: { moment, slow }, set, hold, end }:
       </div>
       {/* A holding brake keeps the speed: the idle control has nothing to do then. */}
       {!held && pair('Idle control', params.idle_own!, 'idle_own', ['on', 'off'])}
-      {slider('compression', 'Compression', 7, 13, 0.1, `${number(params.compression!, 1)} : 1`)}
-      {slider('octane', 'Octane', 85, 102, 1, number(params.octane!))}
+      {diesel ? (
+        <>
+          {slider(
+            'diesel_compression',
+            'Compression',
+            15,
+            20,
+            0.1,
+            `${number(params.diesel_compression!, 1)} : 1`,
+          )}
+          <div class='petrol-pair' role='group' aria-label='Cold start'>
+            <span>Cold start</span>
+            <button
+              type='button'
+              aria-pressed={!!params.cold}
+              onClick={() => set({ cold: +!params.cold }, 'cold')}
+            >
+              −20 °C
+            </button>
+            <button
+              type='button'
+              aria-pressed={!!params.glow}
+              onClick={() => set({ glow: +!params.glow }, 'glow')}
+            >
+              glow plug
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          {slider('compression', 'Compression', 7, 13, 0.1, `${number(params.compression!, 1)} : 1`)}
+          {slider('octane', 'Octane', 85, 102, 1, number(params.octane!))}
+        </>
+      )}
       {slider('muffling', 'Silencer', 0, 1, 0.05, percent(params.muffling!))}
       {slider('tailpipe', 'Tailpipe', 0.3, 1.5, 0.05, `${number(params.tailpipe!, 2)} m`)}
       {pair('Look at', params.stand!, 'stand', ['chamber', 'engine'])}
@@ -422,12 +547,22 @@ const driveBests = [
 
 function Task({ grid, moment, set }: { grid: GridFieldObject; moment: PetrolBoard['moment']; set: Edit }) {
   const { params } = grid.grid,
+    diesel = params.engine === 1,
     driving = params.brake === 2,
     number_ = params.task!,
-    mine = driving ? Math.max(0, number_ - petrolBenchTasks) : number_ > petrolBenchTasks ? 0 : number_,
+    // The diesel drives freely only: the drive's goals are the petrol engine's.
+    mine = driving
+      ? diesel
+        ? 0
+        : Math.max(0, number_ - petrolBenchTasks)
+      : number_ > petrolBenchTasks
+        ? 0
+        : number_,
     chosen = driving
       ? { ...petrolDriveTasks[mine]!, ...driveBests[mine]!, less: true }
-      : { ...petrolTasks[mine]!, digits: mine === 1 ? 2 : 0 },
+      : diesel
+        ? dieselTasks[mine]!
+        : { ...petrolTasks[mine]!, digits: mine === 1 ? 2 : 0 },
     state = driving ? moment.drive?.task : moment.task,
     { line = '', share = 0, score } = state ?? {},
     [best, setBest] = useState(() => kept(chosen.key));
@@ -454,18 +589,25 @@ function Task({ grid, moment, set }: { grid: GridFieldObject; moment: PetrolBoar
         value={driving && !mine ? 'drive' : String(number_)}
         onChange={(event) => {
           const { value } = event.currentTarget;
-          set(petrolChosen(value === 'drive' ? value : Number(value), driving), 'task');
+          set(
+            value === 'drive'
+              ? driveChosen(diesel, driving)
+              : diesel
+                ? { ...(driving && { brake: 0, fuel: 0 }), ...dieselChosen(Number(value)) }
+                : petrolChosen(Number(value), driving),
+            'task',
+          );
         }}
       >
         <optgroup label='Test bench'>
-          {petrolTasks.map(({ name, task }) => (
+          {(diesel ? dieselTasks : petrolTasks).map(({ name, task }) => (
             <option key={task} value={String(task)}>
               {task ? `Task: ${name}` : name}
             </option>
           ))}
         </optgroup>
         <optgroup label='Drive'>
-          {petrolDriveTasks.map(({ name, task }) => (
+          {(diesel ? petrolDriveTasks.slice(0, 1) : petrolDriveTasks).map(({ name, task }) => (
             <option key={task} value={task ? String(task + petrolBenchTasks) : 'drive'}>
               {task ? `Task: ${name}` : name}
             </option>
@@ -494,9 +636,12 @@ function Curve({
   now,
   before,
   most,
+  marks,
 }: {
   name: string;
   over: 'angle' | 'volume';
+  /** What the orange mark stands for. */
+  marks: string;
   now: PetrolCurve | undefined;
   before: PetrolCurve | undefined;
   most: number;
@@ -542,7 +687,7 @@ function Curve({
             ))}
             {mark !== undefined && (
               <path class='petrol-spark' d={`M${across((360 - mark) / 720)} 8V${bottom}`}>
-                <title>Ignition</title>
+                <title>{marks}</title>
               </path>
             )}
           </>
@@ -560,7 +705,7 @@ function Curve({
             cy={y(now!.pressure[at]!)}
             r={4}
           >
-            <title>Ignition</title>
+            <title>{marks}</title>
           </circle>
         )}
       </svg>
@@ -643,9 +788,13 @@ function Vehicle({ grid, board: { moment }, set, hold, end }: Desks & Parts) {
 function Instruments({ controller, grid, board, set, hold, end }: Desks & Parts) {
   const { moment, now, before } = board,
     { reading, rpm, damage } = moment,
+    diesel = grid.grid.params.engine === 1,
+    smoke = reading.diesel?.soot ?? 0,
+    lambda = reading.diesel?.lambda ?? Infinity,
     driving = grid.grid.params.brake === 2,
     vehicle = driving ? moment.drive?.reading : undefined,
     litres = (value: number | undefined) => (value === undefined ? '–' : `${number(value, 1)} L/100 km`),
+    marked = diesel ? 'Injection' : 'Ignition',
     most = 20 * Math.ceil(Math.max(20, ...(now?.pressure ?? []), ...(before?.pressure ?? [])) / 20),
     bar = (name: string, share: number, says: string, bad: boolean) => (
       <p class='petrol-bar' data-bad={bad || undefined}>
@@ -660,11 +809,11 @@ function Instruments({ controller, grid, board, set, hold, end }: Desks & Parts)
         <Gauge
           name={driving ? 'Engine' : 'Speed'}
           unit='rpm'
-          most={7000}
-          ticks={[0, 3500, 7000]}
+          most={diesel ? 5000 : 7000}
+          ticks={diesel ? [0, 2500, 5000] : [0, 3500, 7000]}
           value={rpm}
           text={number(10 * Math.round(rpm / 10))}
-          marks={[[petrolBench.limit, 'limit']]}
+          marks={[[diesel ? dieselBench.limit : petrolBench.limit, 'limit']]}
         />{' '}
         {driving ? (
           <>
@@ -729,28 +878,55 @@ function Instruments({ controller, grid, board, set, hold, end }: Desks & Parts)
           <dt>Exhaust</dt>
           <dd data-petrol='exhaust'>{number(reading.exhaustHeat - 273.15)} °C</dd>
         </div>
-        <div title='Cycles whose flame went out before half had burnt'>
-          <dt>Misfires</dt>
-          <dd data-petrol='misfires'>{percent(reading.misfires)}</dd>
-        </div>
+        {(!diesel || !!grid.grid.params.cold || reading.misfires > 0.005) && (
+          <div
+            title={
+              diesel ? 'Cycles whose fuel did not light' : 'Cycles whose flame went out before half had burnt'
+            }
+          >
+            <dt>Misfires</dt>
+            <dd data-petrol='misfires'>{percent(reading.misfires)}</dd>
+          </div>
+        )}
         <div>
           <dt>Peak</dt>
           <dd data-petrol='peak'>{number(reading.peak)} bar</dd>
         </div>
+        {diesel && (
+          <>
+            <div>
+              <dt title='Air by what the fuel needs'>Air excess</dt>
+              <dd data-petrol='air'>{Number.isFinite(lambda) ? number(lambda, 1) : '–'}</dd>
+            </div>
+            <div>
+              <dt title='The steepest rise of the pressure: the knock one hears'>Rise</dt>
+              <dd data-petrol='rise'>{number(reading.diesel?.rise ?? 0, 1)} bar/°</dd>
+            </div>
+          </>
+        )}
       </dl>
-      {bar(
-        'Knock',
-        reading.knock / 40,
-        reading.knock > 0.5 ? `±${number(reading.knock)} bar` : 'none',
-        reading.knock > 0.5,
-      )}{' '}
-      {/* prettier-ignore */}
-      <div class='petrol-health'>
-        {bar('Piston', 1 - damage, percent(1 - damage), damage > 0.05)}
-        <button type='button' disabled={!damage} onClick={() => controller.triggerGrid(grid.id, 'repair')}>
-          Repair
-        </button>
-      </div>
+      {diesel ? (
+        bar('Smoke', smoke / (5 * dieselGoals.soot), `${number(smoke)} mg/m³`, smoke > dieselGoals.soot)
+      ) : (
+        <>
+          {bar(
+            'Knock',
+            reading.knock / 40,
+            reading.knock > 0.5 ? `±${number(reading.knock)} bar` : 'none',
+            reading.knock > 0.5,
+          )}
+          <div class='petrol-health'>
+            {bar('Piston', 1 - damage, percent(1 - damage), damage > 0.05)}
+            <button
+              type='button'
+              disabled={!damage}
+              onClick={() => controller.triggerGrid(grid.id, 'repair')}
+            >
+              Repair
+            </button>
+          </div>
+        </>
+      )}
       {vehicle &&
         vehicle.clutch.temperature > 40 &&
         bar(
@@ -760,9 +936,16 @@ function Instruments({ controller, grid, board, set, hold, end }: Desks & Parts)
           vehicle.clutch.temperature > 200,
         )}
       {driving && <Vehicle {...{ controller, grid, board, set, hold, end }} />}
-      <Curve name='Pressure over crank angle' over='angle' now={now} before={before} most={most} />
-      <Curve name='Pressure over volume' over='volume' now={now} before={before} most={most} />
-      <p class='petrol-note'>Bright: now. Faint: before your last change. Orange: ignition.</p>
+      <Curve
+        name='Pressure over crank angle'
+        over='angle'
+        marks={marked}
+        now={now}
+        before={before}
+        most={most}
+      />
+      <Curve name='Pressure over volume' over='volume' marks={marked} now={now} before={before} most={most} />
+      <p class='petrol-note'>Bright: now. Faint: before your last change. Orange: {marked.toLowerCase()}.</p>
     </section>
   );
 }

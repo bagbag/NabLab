@@ -113,6 +113,19 @@ export function createPetrolAdapter(context: WebGpuContext, node: GridFieldObjec
       },
     };
   };
+  /** A stopped, unharmed engine as the desk now has it, and nothing kept of the one before. */
+  const startAnew = () => {
+    playback = createPetrolPlayback();
+    now = before = waves = undefined;
+    exhaust.fill(0);
+    intake.fill(0);
+    pressure.fill(0);
+    knock = { angle: 0, swing: 0 };
+    fired = quiet;
+    awaits = cranking = false;
+    link.start(petrolSettingsOf(current.grid.params), petrolDriveSettingsOf(current.grid.params));
+    board.value = { moment: link.moment, now, before, slow: playback.slow };
+  };
   return {
     id: node.id,
     get definition() {
@@ -141,7 +154,12 @@ export function createPetrolAdapter(context: WebGpuContext, node: GridFieldObjec
     fits: ({ grid }) => grid.solver === 'petrol',
     update(next) {
       alive();
+      const other = next.grid.params.engine !== current.grid.params.engine;
       current = next;
+      // The other engine: a stopped one, and nothing shown of the last.
+      if (other) {
+        startAnew();
+      }
     },
     reserve: async () => alive(),
     release: () => undefined,
@@ -158,16 +176,7 @@ export function createPetrolAdapter(context: WebGpuContext, node: GridFieldObjec
     restart() {
       alive();
       time = 0;
-      playback = createPetrolPlayback();
-      now = before = waves = undefined;
-      exhaust.fill(0);
-      intake.fill(0);
-      pressure.fill(0);
-      knock = { angle: 0, swing: 0 };
-      fired = quiet;
-      awaits = cranking = false;
-      link.start(petrolSettingsOf(current.grid.params), petrolDriveSettingsOf(current.grid.params));
-      board.value = { moment: link.moment, now, before, slow: playback.slow };
+      startAnew();
     },
     advance(seconds, outputs, offset) {
       alive();
@@ -181,6 +190,11 @@ export function createPetrolAdapter(context: WebGpuContext, node: GridFieldObjec
           settings.compression,
           settings.octane,
           settings.hold ? settings.speed : -settings.load,
+          settings.diesel?.startOwn && settings.diesel.start,
+          settings.diesel?.injection,
+          settings.diesel?.compression,
+          settings.diesel?.glow,
+          settings.diesel?.cold,
         ].join();
       if (changed !== set) {
         // The faint curve stays from before the whole adjustment, not from its last small step.

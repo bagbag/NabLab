@@ -1,4 +1,5 @@
 import { leverOf, pistonAt } from './engine-crank';
+import { nozzle, valveArea, valveLift, woschni } from './engine-gas';
 
 /**
  * A four-stroke petrol engine with one cylinder on a test bench, at the speed it is given (what drives it, brake and
@@ -94,21 +95,9 @@ const { PI } = Math,
   rays = Array.from({ length: 96 }, (_, k) => {
     const down = 1 - (2 * (k + 0.5)) / 96;
     return [Math.sqrt(1 - down * down), down] as const;
-  }),
-  rises = (from: number, to: number, angle: number) =>
-    angle > from && angle < to ? Math.sin((PI * (angle - from)) / (to - from)) ** 2 : 0;
+  });
 /** Pockets of unburnt gas from the hottest to the coolest: each ignites by itself when its own time has come. */
 export const pockets = Array.from({ length: 12 }, (_, k) => 1 - (2 * (k + 0.5)) / 12);
-
-/** Mass through a hole a unit of area and time, from gas at rest: an ideal nozzle, choked where the pressure falls enough. */
-export function nozzle(density: number, pressure: number, beyond: number, gamma: number) {
-  const least = (2 / (gamma + 1)) ** (gamma / (gamma - 1)),
-    ratio = Math.max(least, Math.min(1, beyond / pressure));
-  return (
-    ratio ** (1 / gamma) *
-    Math.sqrt(((2 * gamma) / (gamma - 1)) * pressure * density * (1 - ratio ** ((gamma - 1) / gamma)))
-  );
-}
 
 /** J a cycle that bearings, rings and valves take at this many turns a minute: Barnes-Moss 1975, in bar. */
 export function frictionWork(speed: number) {
@@ -116,20 +105,6 @@ export function frictionWork(speed: number) {
   return (0.97 + 0.15 * thousands + 0.05 * thousands * thousands) * 1e5 * swept;
 }
 
-/** Metres that a valve is open. */
-export function valveLift(
-  { opens, shuts, lift }: typeof petrol.intake | typeof petrol.exhaust,
-  angle: number,
-) {
-  return (
-    lift *
-    Math.max(
-      rises(opens, shuts, angle),
-      rises(opens, shuts, angle + cycle),
-      rises(opens, shuts, angle - cycle),
-    )
-  );
-}
 /** Metres between the piston's crown at its top and the rim of the roof: a test engine's head is moved to set its compression. */
 export const gapOf = (compression: number) => (swept / (compression - 1) - dome) / area;
 /** Laminar burning speed of iso-octane, m/s: Metghalchi and Keck 1982; what burnt gas in it takes away, Rhodes and Keck 1985. */
@@ -253,14 +228,7 @@ export function createPetrolEngine(asked: Partial<PetrolHands> = {}, ideal: Petr
           ? 0
           : ((3.24e-3 * swept * start.heat) / (start.pressure * start.volume)) *
             Math.max(0, pressure - motored));
-    return (
-      129.8 *
-      bore ** -0.2 *
-      (pressure / 1e5) ** 0.8 *
-      heat ** -0.55 *
-      w ** 0.8 *
-      (1 + (3 * rest.rings) / pressure)
-    );
+    return woschni(bore, pressure, heat, w) * (1 + (3 * rest.rings) / pressure);
   }
   /** W from gas of this heat that covers this share of the walls. */
   function loses(heat: number, share: number) {
@@ -287,8 +255,7 @@ export function createPetrolEngine(asked: Partial<PetrolHands> = {}, ideal: Petr
         { valve: petrol.exhaust, pressure: air.back as number, heat: 900, stale: 1 },
       ];
     kinds.forEach(({ valve, pressure, heat: outside, stale }, k) => {
-      const open =
-        Math.min(PI * valve.head * valveLift(valve, angle), 0.2 * PI * valve.head ** 2) * valve.flows;
+      const open = valveArea(valve, angle);
       if (open <= 0) {
         return;
       }

@@ -1,6 +1,6 @@
 /** The bench's tasks: each measures what the engine does over some seconds. A score counts only where the player had the
  * hand on what the task is about. */
-import type { PetrolSettings } from './petrol-run';
+import type { PetrolSettings, PetrolState } from './petrol-run';
 
 /** `begins`: what choosing the task puts on the desk; `less`: a lower score is better. */
 export const petrolTasks = [
@@ -128,8 +128,8 @@ export function createPetrolTask(task: number) {
         begin();
       }
     },
-    tick(seconds: number, running: boolean, rpm: number, settings: PetrolSettings) {
-      if (task !== 3 || !running) {
+    tick(seconds: number, state: PetrolState, rpm: number, settings: PetrolSettings) {
+      if (task !== 3 || state !== 'running') {
         return;
       }
       if (loaded) {

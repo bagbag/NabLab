@@ -1,0 +1,278 @@
+import { createDieselEngine, diesel, dieselFriction, type DieselHands } from './diesel-engine';
+/**
+ * The diesel of `model/diesel-engine.ts` on the bench of `model/petrol-run.ts`: what its governor and the automatic start
+ * of injection do where one leaves it to them, how it warms from a cold start, and what the bench reads and keeps of it.
+ */
+import { createDieselTask } from './diesel-tasks';
+import { pistonAt } from './engine-crank';
+import type { PetrolHands } from './petrol-engine';
+import type { Bench, Cylinder, PetrolReading } from './petrol-run';
+
+/** What is kept of the diesel beside the bench's `samples`, for each of its angles. */
+export const dieselChannels = ['fuel', 'vapor', 'burnt', 'soot', 'reach', 'rate'] as const;
+export type DieselChannel = (typeof dieselChannels)[number];
+export type DieselCycle = Readonly<{
+  hands: DieselHands;
+  /** `dieselChannels` at each sample: mg in the cylinder of fuel injected, evaporated and burnt and of soot; m that the
+   * leading fuel has flown, also past the bowl's wall, which is not worked out; W of the burning. All 0 once the exhaust
+   * has opened. */
+  samples: Float32Array<ArrayBuffer>;
+  /** On the circle of 4 pi, where the nozzle opened and shut; none without fuel. */
+  injection: Readonly<{ from: number; to: number }> | undefined;
+  /** The full opening of each jet, radians. */
+  cone: number;
+}>;
+
+/** Set: mg of the most fuel a stroke and of what the governor gives to start; the speeds of idle and of the governed top;
+ * the flywheel, twice the petrol engine's to carry it over its compression; the starter; °C of a cold start and of a warm engine, and seconds in which it warms. */
+export const dieselBench = {
+  most: 36,
+  starting: 18,
+  idle: 900,
+  limit: 4500,
+  inertia: 0.4,
+  starter: { torque: 220, to: 450, gives: 5 },
+  cold: -20,
+  warm: 90,
+  warms: 60,
+} as const;
+
+/** What stands where the petrol engine's settings are asked for: an open intake and no petrol in the air. The diesel's
+ * own are in `DieselCycle`. */
+export const dieselStandIn: PetrolHands = {
+  spark: 0,
+  throttle: 1,
+  compression: 9.5,
+  octane: 91,
+  mixture: 0,
+  speed: 0,
+};
+
+const { PI, min, max } = Math,
+  cycle = 4 * PI,
+  area = (PI * diesel.bore ** 2) / 4,
+  swept = 2 * diesel.crank.radius * area,
+  clamp = (value: number, from: number, to: number) => max(from, min(to, value)),
+  round = (angle: number) => ((angle % cycle) + cycle) % cycle,
+  still: PetrolReading = {
+    torque: 0,
+    power: 0,
+    efficiency: 0,
+    fuel: 0,
+    consumption: undefined,
+    knock: 0,
+    knockShare: 0,
+    exhaustHeat: 293,
+    peak: 1,
+    misfires: 0,
+    diesel: { soot: 0, lambda: Infinity, rise: 0 },
+  };
+
+export function createDieselCylinder(bench: Bench): Cylinder {
+  const engine = createDieselEngine({ fuel: 0 });
+  let reading = still,
+    kept = new Float32Array(bench.samples * dieselChannels.length),
+    /** The governor: its idle quantity and what it asks for now, both as shares of the most. */
+    idles = 0.14,
+    opening = 0,
+    /** The automatic start of injection, degrees before the top. */
+    advance = 10,
+    cold: boolean | undefined,
+    heat: number = dieselBench.warm,
+    /** Whether the last whole cycle burnt most of its fuel. A crank that bounces off its compression does not run. */
+    fired = false,
+    /** Pa, of the last cycle: what rubs depends on it. */
+    peak = 40e5,
+    injection: { from: number; to: number } | undefined;
+
+  /** What the engine gets for the next cycle. */
+  function hands(): DieselHands {
+    const settings = bench.settings(),
+      own = settings.diesel!,
+      state = bench.state();
+    if (own.cold !== cold) {
+      cold = own.cold;
+      heat = cold ? dieselBench.cold : dieselBench.warm;
+    }
+    // Starting, it gets its quantity also where the brake then holds the speed.
+    const governs =
+        !settings.idleOwn &&
+        (state === 'cranking' || (state === 'running' && (bench.driven() || !settings.hold))),
+      least = !governs ? 0 : state === 'cranking' ? dieselBench.starting / dieselBench.most : opening;
+    return {
+      fuel: dieselBench.most * max(settings.throttle, least),
+      // Barely turning, the air is squeezed slowly and loses its heat: fuel given late still finds it hot.
+      start: own.startOwn ? own.start : state === 'cranking' || bench.rpm() < 700 ? 5 : advance,
+      injection: own.injection,
+      compression: own.compression,
+      speed: max(150, bench.rpm()),
+      engine: heat,
+      air: cold ? dieselBench.cold : 20,
+      glow: own.glow,
+    };
+  }
+
+  return {
+    starter: dieselBench.starter,
+    inertia: dieselBench.inertia,
+    limit: dieselBench.limit,
+    task: createDieselTask,
+    angle: () => engine.angle,
+    step(by, speed) {
+      // Switched off or at the governed top, the pump gives nothing from this moment on.
+      if (bench.state() === 'off' || bench.limited()) {
+        engine.hands.fuel = 0;
+      }
+      engine.hands.speed = max(150, speed);
+      const was = round(engine.angle);
+      engine.step(by);
+      if (engine.injecting) {
+        injection = { from: injection?.from ?? was, to: round(engine.angle) };
+      }
+    },
+    torque: (speed) => engine.torque() - dieselFriction(speed, peak) / cycle,
+    exhaust: () => engine.flows.exhaust,
+    // Nothing of its fuel lights in the pipe.
+    unburnt: () => 0,
+    heat: () => engine.heat(),
+    sample(samples, at) {
+      const { gas, flows, flame, parcels, hands: used } = engine,
+        own = [0, 0, 0, 0, 0, flame.rate];
+      for (const one of parcels) {
+        own[0] += 1e6 * one.fuel;
+        own[1] += 1e6 * one.vapor;
+        own[2] += 1e6 * one.burnt;
+        own[3] += 1e6 * one.soot;
+        own[4] = max(own[4]!, one.reach);
+      }
+      kept.set(own, at * dieselChannels.length);
+      samples.set(
+        [
+          gas.pressure,
+          swept / (used.compression - 1) + area * pistonAt(diesel.crank, engine.angle),
+          flows.intake,
+          flows.exhaust,
+          gas.heat,
+          flame.lit ? flame.heat : gas.heat,
+          // No ball of flame, so no share of it, no wrinkles and no spark.
+          0,
+          0,
+          0,
+          0,
+          clamp(1 - gas.burnt / gas.mass, 0, 1),
+          0,
+        ],
+        at * bench.width,
+      );
+    },
+    adopt() {
+      engine.adopt(hands());
+      if (bench.state() === 'off') {
+        // Standing, it takes the outside's heat again where the start is to be cold.
+        heat = cold ? dieselBench.cold : dieselBench.warm;
+        engine.hands.engine = heat;
+        engine.rest();
+      }
+    },
+    begin() {
+      engine.adopt(hands());
+      engine.begin();
+      injection = undefined;
+    },
+    turn(long, exhaust) {
+      const settings = bench.settings(),
+        speed = long > 0 ? (cycle / long) * (30 / PI) : bench.rpm(),
+        result = engine.result(max(150, speed)),
+        torque = result.brake / cycle,
+        power = (torque * speed * PI) / 30 / 1000,
+        fuel = (1000 * result.paid) / diesel.fuel.heat / long,
+        exhaustHeat = exhaust ?? reading.exhaustHeat,
+        mix = reading === still ? 1 : 1 - Math.exp(-long / 0.25),
+        eased = (was: number, now: number) =>
+          Number.isFinite(was) && Number.isFinite(now) ? was + mix * (now - was) : now,
+        next = {
+          torque: eased(reading.torque, torque),
+          power: eased(reading.power, power),
+          fuel: eased(reading.fuel, fuel),
+          exhaustHeat: eased(reading.exhaustHeat, exhaustHeat),
+          peak: eased(reading.peak, result.peak.bar),
+          knock: 0,
+          knockShare: 0,
+          // Fuel went in and never lit.
+          misfires: eased(reading.misfires, +(result.paid > 0 && !result.delay)),
+          diesel: {
+            soot: eased(reading.diesel!.soot, result.soot),
+            lambda: eased(reading.diesel!.lambda, result.lambda),
+            rise: eased(reading.diesel!.rise, result.rise),
+          },
+        },
+        heats = next.fuel * diesel.fuel.heat * 1e-6;
+      reading = {
+        ...next,
+        efficiency: heats > 0 ? max(0, next.power / heats) : 0,
+        consumption: next.power > 0.2 ? (next.fuel * 3600) / next.power : undefined,
+      };
+      peak = result.peak.bar * 1e5;
+      fired = result.released > 0.5 * result.paid && result.paid > 0;
+      // What was injected: at the governed top the pump is shut again before the cycle ends.
+      const used = { ...engine.hands, speed, fuel: (1e6 * result.paid) / diesel.fuel.heat },
+        done = {
+          hands: { ...dieselStandIn, speed },
+          exhaustHeat,
+          spark: injection ? used.start : undefined,
+          knock: undefined,
+          bang: undefined,
+          diesel: { hands: used, samples: kept, injection, cone: engine.cone },
+        };
+      kept = new Float32Array(kept.length);
+
+      // The automatic start lets half of the fuel burn a little after the top; the governor holds the idle.
+      if (bench.state() === 'running') {
+        if (!settings.diesel!.startOwn && speed >= 700 && Number.isFinite(result.burns.half)) {
+          advance = clamp(advance + clamp(0.3 * (result.burns.half - 10), -1.5, 1.5), 5, 25);
+        }
+        const short = dieselBench.idle - speed;
+        // Only near idle does it learn its quantity: fast above it, that would run down to nothing and stall it after.
+        if (short > -300) {
+          idles = clamp(idles + 8e-5 * short * long, 0, 0.6);
+        }
+        opening = clamp(idles + 4e-4 * short, 0, 0.6);
+        heat += (dieselBench.warm - heat) * (1 - Math.exp(-long / dieselBench.warms));
+      }
+      return {
+        cycle: done,
+        now: { rpm: speed, torque, power, fuel, share: 0, soot: result.soot },
+      };
+    },
+    caught: () => fired,
+    runs: () => (opening = idles),
+    stops() {
+      opening = 0;
+      fired = false;
+    },
+    still() {
+      fired = false;
+      reading = { ...still, exhaustHeat: reading.exhaustHeat };
+    },
+    repair() {},
+    reading: () => reading,
+    moment(turning) {
+      const used = turning ? engine.hands : hands();
+      return {
+        spark: 0,
+        mixture: 0,
+        throttle: turning ? used.fuel / dieselBench.most : bench.settings().throttle,
+        retard: 0,
+        damage: 0,
+        diesel: {
+          fuel: turning ? used.fuel : dieselBench.most * bench.settings().throttle,
+          start: used.start,
+          injection: used.injection,
+          compression: used.compression,
+          glow: used.glow ? diesel.glow.heat : 273 + used.engine,
+          engine: used.engine,
+        },
+      };
+    },
+  };
+}

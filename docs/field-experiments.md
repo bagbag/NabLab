@@ -2314,9 +2314,22 @@ value. There is no registry, plugin or general framework.
     its light. The nodes publish million °C. There is no sound.
   - Scene (`model/tokamak-scene.ts`): `fusion-reactor`. The panel keeps the longest time by hand, one for all
     currents.
-- <a id="petrol-engine"></a>**Petrol engine.** The row `petrol` (`runtime/petrol-grid.ts`, run in
-  `runtime/petrol-worker.ts`) is a four-stroke single-cylinder engine of 0.5 l on a test bench. Its brake runs
-  free, holds the speed, or acts as a light vehicle ("drive").
+- <a id="petrol-engine"></a>**Combustion engine.** The row `petrol` (`runtime/petrol-grid.ts`, run in
+  `runtime/petrol-worker.ts`) is a four-stroke single-cylinder engine of 0.5 l on a test bench, petrol or
+  diesel (the desk's "Engine"; changing it starts over with a stopped one). Its brake runs free, holds the
+  speed, or acts as a light vehicle ("drive"). What follows is the petrol engine unless it says diesel;
+  valves, nozzle flow and Woschni's wall heat are shared (`model/engine-gas.ts`).
+  - Diesel gas (`model/diesel-engine.ts`): no throttle; fuel leaves the nozzle in parcels that fly, take in
+    air, evaporate and burn what has found air, after Hiroyasu, Kadota and Arai; soot forms and burns away.
+    Checked in `source/test/diesel-engine.test.ts`: the ideal cycle, the energy balance, the ignition delay, a
+    small engine's consumption, peak and smoke, cold starting. Not worked out: the jet meeting the bowl's
+    wall.
+  - Diesel on the bench (`model/diesel-cylinder.ts`): fuel 0 to 36 mg a stroke is its main lever. A governor
+    holds an idle of 900 rpm, gives 18 mg to start and nothing above 4500 rpm. Left to itself, injection
+    starts where half the fuel is burnt a little after the top (5 to 25° early, 5° when barely turning).
+    Flywheel 0.4 kg m², twice the petrol engine's. A cold start has engine and air at −20 °C: it catches only
+    with the glow plug, and then warms to 90 °C over some minutes. Set: the governor's gains, starter,
+    warming.
   - Gas (`model/petrol-engine.ts`): one pressure; while it burns a burnt and an unburnt part with a ball of
     flame between them, heat to the walls after Woschni, the valves and the throttle as nozzles, friction
     after Barnes-Moss. What is left of the unburnt gas ignites by itself after Douaud and Eyzat. Checked in
@@ -2325,11 +2338,12 @@ value. There is no registry, plugin or general framework.
     stretch it too hard for how fast it burns (a Karlovitz number over 1.5; the formula is from memory and was
     not looked up). At 2000 rpm that puts the lean limit at 24 kg of gas a kg of fuel; measured are 24 to 26
     (SAE 2000-01-1208).
-  - Run (`model/petrol-run.ts`): 0.5° steps in true time. A free brake takes a torque that grows with the
-    speed, and that, the gas, friction and 0.2 kg m² of flywheel decide the speed; a holding brake sets it and
-    drives the engine where it gives nothing. Starter, stalling, rev limiter at 6500 rpm. Where one leaves
-    them to it, a controller lets half of the mixture burn a little after the top, takes the spark back when
-    it knocks, runs rich at full throttle and holds an idle of 900 rpm. A cycle takes about 1.3 ms.
+  - Run (`model/petrol-run.ts`, for both engines): 0.5° steps in true time. A free brake takes a torque that
+    grows with the speed, and that, the gas, friction and 0.2 kg m² of flywheel decide the speed; a holding
+    brake sets it and drives the engine where it gives nothing. Starter, stalling, rev limiter at 6500 rpm.
+    Where one leaves them to it, a controller lets half of the mixture burn a little after the top, takes the
+    spark back when it knocks, runs rich at full throttle and holds an idle of 900 rpm. A cycle takes about
+    1.3 ms.
   - Misfires: no two cycles have the same eddies and mixture at the plug (set: 15 % and 2 %), so near its
     limits the engine misses some cycles and beyond them all. Fuel that left unburnt collects in the exhaust
     and lights behind the next hot charge, also at the rev limiter; one hears the bang and sees it burn there.
@@ -2339,7 +2353,13 @@ value. There is no registry, plugin or general framework.
   - Two clocks (`model/petrol-playback.ts`): readings and sound go at true speed. The picture plays the last
     whole cycle that ran, slowed up to 3000 times (left to itself 3 s a cycle) or not at all, and then takes
     the newest, so a change is seen in the next shown cycle; only the head moves at once with the compression.
-    What it gets of a frame is `PetrolShown` (`model/petrol-shown.ts`).
+    What it gets of a frame is `PetrolShown` (`model/petrol-shown.ts`), for the diesel with a part of its own
+    (`DieselShown`: spray, evaporated and burnt fuel, soot and glow plug). Each engine has its shape in
+    `engineShapes` (`model/petrol-parts.ts`): roof, piston crown, valves and channels, from which its bodies
+    are laid and the gas flow gets its walls. The diesel has an all but flat head with upright valves, a bowl
+    in the piston that holds the computed volume, an injector with six jets and a glow plug. How far the jets
+    fly, how much is still liquid, burns or has turned to soot is computed; drawn are their curls, how they
+    fill the bowl and rise from it, and the share of light that the soot takes.
   - The waves of a knock are worked out from the same cycle once more, in a worker of their own
     (`model/petrol-waves.ts`, `model/petrol-knock.ts`): some seconds, so they show a little after the knocking
     begins. Below 800 times slower the ringing would flicker, and the picture gets how strongly it rings.
@@ -2348,13 +2368,16 @@ value. There is no registry, plugin or general framework.
     speed of sound of the warm gas; the cylinder's pressure thumps the block, a knock rings at 6.4 kHz, and
     unburnt fuel bangs in the pipe where the run lights it. It sounds in a workshop's echoes. The desk's
     Silencer and Tailpipe change the pipe. Set: bores, losses, loudness, the bangs' shape and the starter's
-    whine, which goes on until the first whole cycle is there.
+    whine, which goes on until the first whole cycle is there. The diesel sounds through the same pipes; its
+    harder knock is the steeper rise of its own pressure at the block, with no sound of its own.
   - Drive (`model/petrol-drive.ts`, run in the engine's worker): behind the crank a dry clutch, five gears, a
     tyre that can spin, and a vehicle with air drag and rolling resistance on a flat road, a steady climb or
     one that goes up and down. Clutch and gears work by themselves unless taken by hand. The accelerator, the
     road brake, hill, mass and flywheel are on the desk; it reads km/h, gear, L/100 km, the road ahead and,
     once warm, the clutch. Left out: losses in gears and chain, wheel inertia; the crank never turns backward.
-    Choosing drive lets go of throttle, brake and everything taken by hand on spark, mixture and idle.
+    Choosing drive lets go of throttle, brake and everything taken by hand on spark, mixture and idle. With
+    the diesel the automatic gearbox shifts lower, litres are of diesel fuel, and there is free driving only:
+    the drive's tasks are set for the petrol engine.
   - Picture (`runtime/field-petrol.ts`, parts in `model/petrol-parts.ts`, light and materials in
     `fields/petrol-look.wgsl`): the engine cut open in the light of its workshop, near at the chamber or
     whole. The flame's ball, its fineness, the glow, the knock's waves and the crown's damage are the run's.
@@ -2380,9 +2403,13 @@ value. There is no registry, plugin or general framework.
     3000 rpm and measured over 5 s with ignition and mixture by hand; and an idle set by hand, as low as still
     carries 9 N m that switch on for 8 s. Drive (`model/petrol-drive.ts`): 0 to 80 km/h with gears by hand; a
     hill start with the clutch by hand, rolling back at most 30 cm; and 5 km in 7 min on little fuel. Choosing
-    a task switches to its side and road. The best of each is kept in the browser.
+    a task switches to its side and road. The best of each is kept in the browser. Diesel
+    (`model/diesel-tasks.ts`): a cold start, the fewest seconds of starter; the most torque at 2000 rpm with
+    at most 100 mg/m³ of soot; and 5 kW on the least fuel at any held speed, without black smoke and with the
+    injection start by hand.
   - Scene (`model/petrol-scene.ts`): `petrol-engine`. Tests: `source/test/petrol-engine.test.ts`,
-    `source/test/petrol-run.test.ts`, `source/test/petrol-sound.test.ts`, `source/test/petrol-drive.test.ts`
+    `source/test/petrol-run.test.ts`, `source/test/petrol-sound.test.ts`, `source/test/petrol-drive.test.ts`,
+    `source/test/diesel-engine.test.ts`, `source/test/diesel-run.test.ts`,
     `source/test/chip/petrol-flow.test.ts` and `source/test/browser/petrol-engine.test.ts`.
 - <a id="fridge-cycle"></a>**How a heat pump works.** The row `heat-pump` (`runtime/heat-pump-grid.ts`,
   picture in `runtime/field-heat-pump.ts` and `fields/field-heat-pump.wgsl`) runs a heat pump cut open:

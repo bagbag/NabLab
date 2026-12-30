@@ -89,6 +89,12 @@
   flex: 1;
 }
 
+/* Which engine is on the bench. */
+.main-explorer .petrol-engines {
+  display: flex;
+  gap: 0.2em;
+}
+
 .main-explorer .petrol-panel button.petrol-go {
   background: #ffbf76;
   color: #24170a;

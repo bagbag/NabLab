@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from 'vite-plus/test';
 
 import type { PetrolFlowAsks } from '../../model/petrol-gas';
-import { petrolShape } from '../../model/petrol-parts';
+import { engineShapes } from '../../model/petrol-parts';
 import { createPetrolFlow, petrolFlow, petrolPlanes } from '../../runtime/petrol-flow';
 import type { WebGpuContext } from '../../runtime/webgpu-context';
 
@@ -13,15 +13,15 @@ afterAll(() => gpu.destroy());
 
 const [wide, high] = petrolFlow.size,
   cells = wide * high,
-  { half } = petrolShape,
+  { half } = engineShapes.petrol,
   still: PetrolFlowAsks = {
     seconds: 1 / 60, anew: false, crown: -0.4, liftIn: 0, liftOut: 0, plate: 1.52, comes: 0, goes: 0, swells: 0,
     radius: 0, burnt: false, heat: 400, outHeat: 1200, dense: 1, thin: 1, sprays: 0,
-    bang: 0,
+    bang: 0, jet: { reach: 0, speed: 0, widens: 0, drives: 0 }, soot: 0,
   }; // prettier-ignore
 
 async function open() {
-  const flow = await createPetrolFlow({ device: { gpu } } as unknown as WebGpuContext),
+  const flow = await createPetrolFlow({ device: { gpu } } as unknown as WebGpuContext, engineShapes.petrol),
     read = async (buffer: GPUBuffer) => {
       const to = gpu.createBuffer({ size: buffer.size, usage: 9 }),
         encoder = gpu.createCommandEncoder();

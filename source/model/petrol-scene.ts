@@ -1,19 +1,21 @@
 import type { Look } from '../looks';
+import { dieselBench, dieselStandIn } from './diesel-cylinder';
+import { dieselTasks } from './diesel-tasks';
 import type { GridFieldObject } from './field-document';
 import { defaultGridDefinition } from './grid-field';
 import { petrolDriveTasks, type PetrolDriveSettings } from './petrol-drive';
 import type { PetrolHands } from './petrol-engine';
-import { petrolSettings, type PetrolSettings } from './petrol-run';
+import { petrolBench, petrolSettings, type PetrolSettings } from './petrol-run';
 import { petrolTasks } from './petrol-tasks';
 import { scalarObjectDefaults } from './scalar-document';
 
 export const petrolSceneCatalogue = [
   {
     id: 'petrol-engine',
-    name: 'Petrol engine',
+    name: 'Combustion engine',
     group: 'Machines',
     description:
-      'A four-stroke single-cylinder engine on a test bench, computed cycle by cycle: flame, knocking, crank and brake, or the drive of a light vehicle. It runs at true speed for sound and readings; the picture is slowed like under a stroboscope.',
+      'A four-stroke single-cylinder engine on a test bench, petrol or diesel, computed cycle by cycle: flame or fuel spray, knocking or smoke, crank and brake, or the drive of a light vehicle. It runs at true speed for sound and readings; the picture is slowed like under a stroboscope.',
     tryThis:
       'Start, open the throttle, turn compression up and octane down, then set the ignition too early and listen.',
   },
@@ -25,7 +27,7 @@ export const petrolBenchTasks = petrolTasks.length - 1;
 
 /** The desk's settings from the grid's. */
 export function petrolSettingsOf(params: Readonly<Record<string, number>>): PetrolSettings {
-  return {
+  const settings: PetrolSettings = {
     ...petrolSettings,
     throttle: params.throttle!,
     spark: params.spark!,
@@ -39,6 +41,23 @@ export function petrolSettingsOf(params: Readonly<Record<string, number>>): Petr
     speed: params.speed!,
     load: params.load!,
     task: params.brake !== 2 && params.task! <= petrolBenchTasks ? params.task! : 0,
+  };
+  if (params.engine !== 1) {
+    return settings;
+  }
+  return {
+    ...settings,
+    throttle: params.fuel! / dieselBench.most,
+    // The diesel has its own tasks, on the bench only.
+    task: params.brake !== 2 && params.task! <= dieselTasks.length - 1 ? params.task! : 0,
+    diesel: {
+      start: params.injection_start!,
+      startOwn: params.start_own === 1,
+      injection: params.injection!,
+      compression: params.diesel_compression!,
+      glow: params.glow === 1,
+      cold: params.cold === 1,
+    },
   };
 }
 /** The vehicle, where the brake is set to drive. */
@@ -56,7 +75,8 @@ export function petrolDriveSettingsOf(
         brake: params.road_brake!,
         hill: params.hill!,
         road: params.road!,
-        task: Math.max(0, params.task! - petrolBenchTasks),
+        task: params.engine === 1 ? 0 : Math.max(0, params.task! - petrolBenchTasks),
+        diesel: params.engine === 1,
       }
     : undefined;
 }
@@ -94,22 +114,44 @@ export function petrolChosen(task: number | 'drive', driving: boolean): Readonly
   }
   return { ...(driving && { brake: 0, throttle: 0 }), task, ...petrolTasks[task]!.begins };
 }
-/** What the engine stands with while it does not run. */
-export const petrolHandsOf = (params: Readonly<Record<string, number>>): PetrolHands => ({
-  spark: params.spark!,
-  throttle: params.throttle!,
-  compression: params.compression!,
-  octane: params.octane!,
-  mixture: params.mixture!,
-  speed: params.speed!,
+/** What choosing a task of the diesel puts on the desk. */
+export function dieselChosen(task: number): Readonly<Record<string, number>> {
+  const { injection, compression, start, ...begins }: Partial<Record<string, number>> =
+    dieselTasks[task]!.begins;
+  return {
+    ...begins,
+    ...(injection !== undefined && { injection }),
+    ...(compression !== undefined && { diesel_compression: compression }),
+    ...(start !== undefined && { injection_start: start }),
+    task,
+  } as Readonly<Record<string, number>>;
+}
+/** What going over to the other engine puts on the desk: it stands, with its own flywheel and no task. */
+export const engineChosen = (diesel: boolean): Readonly<Record<string, number>> => ({
+  engine: +diesel,
+  task: 0,
+  flywheel: diesel ? dieselBench.inertia : petrolBench.inertia,
+  ...(diesel && { speed: 2000 }),
 });
+/** What the engine stands with while it does not run. */
+export const petrolHandsOf = (params: Readonly<Record<string, number>>): PetrolHands =>
+  params.engine === 1
+    ? { ...dieselStandIn, speed: params.speed! }
+    : {
+        spark: params.spark!,
+        throttle: params.throttle!,
+        compression: params.compression!,
+        octane: params.octane!,
+        mixture: params.mixture!,
+        speed: params.speed!,
+      };
 
 /** The engine, and the Look that leaves the picture to it. */
 export function petrolSceneParts(id: PetrolSceneId): Readonly<{ grid: GridFieldObject; look: Look }> {
   return {
     grid: {
       ...scalarObjectDefaults(`${id}-grid`),
-      name: 'Petrol engine',
+      name: 'Combustion engine',
       appearance: 'petrol-engine',
       frame: { x: 0.5, y: 0.5, size: 1, rotation: 0 },
       motion: { mode: 'still' },

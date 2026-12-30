@@ -3681,7 +3681,7 @@
       "compare": []
     },
     "petrol": {
-      "label": "Petrol engine",
+      "label": "Combustion engine",
       "matches": ["grid:petrol"],
       "fallback": "scalar",
       "views": [

@@ -136,7 +136,7 @@ its tail. In Tornado a drag takes the storm over the land and a click lets cold 
 pulls the plastic. In Two ways to warm a room it switches the wall unit and the garden's heat pump. In Tree in
 a storm it pulls a branch until it breaks. In Avalanche it saws into the weak layer, lets a boulder down on
 the snow or lets it snow, and drags the wall or the dam. In Steer a reactor it draws the control rods up and
-down. Petrol engine has no card: its controls stand at the left, its instruments at the right. In Motor and
+down. Combustion engine has no card: its controls stand at the left, its instruments at the right. In Motor and
 generator it turns the magnet. In Solar wind it turns the Earth's magnet. In Two strings it pulls a string
 aside or strokes with the bow. Focus an Edit canvas to nudge the selection with the arrow keys or rotate an
 eligible single selected object or group with [ and ]. When canvas rotation applies, [ rotates instead of

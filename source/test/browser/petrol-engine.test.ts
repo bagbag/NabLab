@@ -16,6 +16,53 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** The bench's desk as a hand and an eye have it. */
+function desk(controller: ReturnType<typeof mountMainExplorer>['controller']) {
+  const value = (name: string) => host.querySelector(`[data-petrol="${name}"]`)?.textContent ?? '',
+    gauge = (name: string) =>
+      Number(
+        host
+          .querySelector(`.petrol-gauges [aria-label^="${name} "]`)
+          ?.getAttribute('aria-label')
+          ?.split(' ')[1]
+          ?.replace('−', '-'),
+      ),
+    button = (name: string) =>
+      [...host.querySelectorAll('.petrol-controls button')].find((one) => one.textContent === name)!,
+    lever = (name: string) => host.querySelector<HTMLElement>(`[role="slider"][aria-label="${name}"]`)!,
+    push = async (name: string, key: 'ArrowUp' | 'ArrowDown', times: number) => {
+      lever(name).focus();
+      for (let k = 0; k < times; k++) {
+        await userEvent.keyboard(`{${key}}`);
+        await applied(controller);
+      }
+    },
+    shot = (name: string) => page.screenshot({ path: browserScreenshotPath(`petrol/${name}.png`) });
+  return { value, gauge, button, lever, push, shot };
+}
+/** Both panels hold all of their controls and instruments at every size, and do not cover each other. */
+async function fits(what: string) {
+  for (const [wide, high] of [
+    [1280, 720],
+    [1440, 900],
+    [2560, 1440],
+  ] as const) {
+    await page.viewport(wide, high);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const [left, right] = [...host.querySelectorAll('.petrol-panel')] as HTMLElement[];
+    for (const panel of [left!, right!]) {
+      expect(panel.scrollHeight - panel.clientHeight, `${what} ${wide}×${high}`).toBeLessThanOrEqual(1);
+    }
+    expect(left!.getBoundingClientRect().right).toBeLessThan(right!.getBoundingClientRect().left);
+    if (wide === 1280) {
+      await page.screenshot({
+        path: browserScreenshotPath(`petrol/fits-${what.replaceAll(' ', '-')}-1280.png`),
+      });
+    }
+  }
+  await page.viewport(1440, 900);
+}
+
 test('the engine starts and idles, and the throttle and the spark change what the bench reads', async () => {
   // Nothing leaves the page: what the engine gives is read before the volume.
   localStorage.setItem('nablab:sound', '{"on":true,"volume":0}');
@@ -40,26 +87,7 @@ test('the engine starts and idles, and the throttle and the spark change what th
   const { controller } = mounted;
   await controller.ready;
   await applied(controller);
-  const value = (name: string) => host.querySelector(`[data-petrol="${name}"]`)?.textContent ?? '',
-    gauge = (name: string) =>
-      Number(
-        host
-          .querySelector(`.petrol-gauges [aria-label^="${name} "]`)
-          ?.getAttribute('aria-label')
-          ?.split(' ')[1]
-          ?.replace('−', '-'),
-      ),
-    button = (name: string) =>
-      [...host.querySelectorAll('.petrol-controls button')].find((one) => one.textContent === name)!,
-    lever = (name: string) => host.querySelector<HTMLElement>(`[role="slider"][aria-label="${name}"]`)!,
-    push = async (name: string, key: 'ArrowUp' | 'ArrowDown', times: number) => {
-      lever(name).focus();
-      for (let k = 0; k < times; k++) {
-        await userEvent.keyboard(`{${key}}`);
-        await applied(controller);
-      }
-    },
-    shot = (name: string) => page.screenshot({ path: browserScreenshotPath(`petrol/${name}.png`) });
+  const { value, gauge, button, push, shot } = desk(controller);
 
   await expect.poll(() => host.querySelector('.petrol-instruments')).not.toBeNull();
   await shot('standing-1440');
@@ -86,3 +114,94 @@ test('the engine starts and idles, and the throttle and the spark change what th
   await userEvent.click(button('Stop'));
   await expect.poll(() => gauge('Speed'), { timeout: 30_000 }).toBe(0);
 });
+
+test(
+  'the same bench takes the diesel: fuel, a cold start that needs the glow plug, and back to petrol',
+  { timeout: 240_000 },
+  async () => {
+    await page.viewport(1440, 900);
+    document.body.append(host);
+    mounted = mountMainExplorer(host, initialMainRecipe('petrol-engine'));
+    const { controller } = mounted;
+    await controller.ready;
+    await applied(controller);
+    const { value, gauge, button, push, shot } = desk(controller),
+      press = async (name: string) => {
+        await userEvent.click(button(name));
+        await applied(controller);
+      },
+      choose = async (task: string) => {
+        await userEvent.selectOptions(host.querySelector('[aria-label="Task"]')!, task);
+        await applied(controller);
+      },
+      wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    await expect.poll(() => host.querySelector('.petrol-instruments')).not.toBeNull();
+    await fits('petrol free');
+    await press('holds speed');
+    await fits('petrol held');
+    await press('drive');
+    await fits('petrol drive');
+    for (const task of ['4', '5', '6']) {
+      await choose(task);
+      await fits(`petrol drive ${task}`);
+    }
+    await choose('drive');
+    await press('free');
+
+    await press('diesel');
+    expect(gauge('Speed')).toBe(0);
+    await shot('diesel-standing-1440');
+    await push('Fuel', 'ArrowDown', 18);
+    await press('Start');
+    await expect.poll(() => gauge('Speed'), { timeout: 30_000 }).toBeGreaterThan(600);
+    await wait(12_000);
+    expect(gauge('Speed')).toBeLessThan(1300);
+    await shot('diesel-idle-1440');
+    await push('Fuel', 'ArrowUp', 24);
+    await expect.poll(() => gauge('Speed'), { timeout: 30_000 }).toBeGreaterThan(2000);
+    await wait(5000);
+    await expect.poll(() => gauge('Torque')).toBeGreaterThan(18);
+    await shot('diesel-load-1440');
+    await fits('diesel free');
+    await page.viewport(2560, 1440);
+    await wait(2000);
+    await shot('diesel-load-2560');
+    await page.viewport(1440, 900);
+    await press('holds speed');
+    await fits('diesel held');
+    await press('drive');
+    await fits('diesel drive');
+    await push('Fuel', 'ArrowUp', 36);
+    await wait(8000);
+    await shot('diesel-drive-1440');
+    await press('free');
+    await press('Stop');
+    await expect.poll(() => gauge('Speed'), { timeout: 30_000 }).toBe(0);
+
+    // The cold start: without the glow plug it does not catch, with it it runs, and the task counts.
+    await choose('1');
+    await press('Start');
+    await expect.poll(() => value('task'), { timeout: 30_000 }).toContain('No start');
+    await shot('diesel-cold-1440');
+    await fits('diesel no start');
+    await press('glow plug');
+    await press('Start');
+    await expect.poll(() => value('task'), { timeout: 30_000 }).toContain('It caught');
+    await shot('diesel-cold-glow-1440');
+    await press('Stop');
+
+    await choose('2');
+    await press('Start');
+    await expect.poll(() => value('task'), { timeout: 30_000 }).toContain('Measured');
+    await shot('diesel-torque-1440');
+    await fits('diesel task');
+
+    await press('petrol');
+    expect(gauge('Speed')).toBe(0);
+    expect(host.querySelector('[role="slider"][aria-label="Throttle"]')).not.toBeNull();
+    await press('Start');
+    await expect.poll(() => gauge('Speed'), { timeout: 30_000 }).toBeGreaterThan(700);
+    await wait(2000);
+    await shot('diesel-back-to-petrol-1440');
+  },
+);

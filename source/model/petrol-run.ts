@@ -1,8 +1,10 @@
 /**
- * The petrol engine of `model/petrol-engine.ts` as it runs on its bench: the crank with its flywheel, what brakes it, the
- * starter, what the bench's controller does where one leaves it to it, the damage that knocking does and the tasks. All in
- * true time. Seconds, turns a minute, N m.
+ * The bench: the crank with its flywheel, what brakes it and the starter, for the petrol engine of
+ * `model/petrol-engine.ts` or the diesel of `model/diesel-engine.ts` (`model/diesel-cylinder.ts`). Here too what belongs to
+ * the petrol engine alone: what the bench's controller does where one leaves it to it and the damage that knocking does.
+ * All in true time. Seconds, turns a minute, N m.
  */
+import { createDieselCylinder, type DieselCycle } from './diesel-cylinder';
 import { pistonAt } from './engine-crank';
 import type { PetrolDrive, PetrolDriveReading, PetrolDriveTaskState } from './petrol-drive';
 import { createPetrolEngine, frictionWork, petrol, petrolStart, type PetrolHands } from './petrol-engine';
@@ -23,8 +25,22 @@ export type PetrolSettings = Readonly<{
   speed: number;
   /** N m that the free brake takes at 3000 turns a minute. */
   load: number;
-  /** 0 none, else the task (`model/petrol-tasks.ts`). */
+  /** 0 none, else the task (`model/petrol-tasks.ts`, `model/diesel-tasks.ts`). */
   task: number;
+  /** Set for the diesel. Its main lever is `throttle`: the share of the most fuel a stroke. */
+  diesel?: DieselSettings | undefined;
+}>;
+/** What the desk asks of the diesel beside what both engines have. */
+export type DieselSettings = Readonly<{
+  /** Start of injection, degrees before the top, and whether one sets it oneself. */
+  start: number;
+  startOwn: boolean;
+  /** Bar in the rail. */
+  injection: number;
+  compression: number;
+  glow: boolean;
+  /** Engine and air start at 20 °C below zero. */
+  cold: boolean;
 }>;
 export const petrolSettings: PetrolSettings = {
   throttle: 0,
@@ -80,8 +96,10 @@ export type PetrolCycle = Readonly<{
   hands: PetrolHands;
   samples: Float32Array<ArrayBuffer>;
   exhaustHeat: number;
-  /** Degrees before the top where the spark jumped; none where it did not. */
+  /** Degrees before the top where the spark jumped, or where the diesel's injection began; none where neither did. */
   spark: number | undefined;
+  /** Of a diesel's cycle; `hands` then are stand-ins for the drawing, with the true speed. */
+  diesel?: DieselCycle;
   /** The share of the mixture that ignited by itself, where on the circle of 4 pi it began, the pressure's swing in Pa. */
   knock: Readonly<{ share: number; angle: number; swing: number; from: PetrolSnapshot }> | undefined;
   /** What had left unburnt lit in the hot pipe: where on the circle of 4 pi, and kg of fuel. */
@@ -103,8 +121,11 @@ export type PetrolReading = Readonly<{
   knockShare: number;
   exhaustHeat: number;
   peak: number;
-  /** Share of the last cycles that were lit and burnt less than half. */
+  /** Share of the last cycles that burnt less than half: petrol that was lit, or the diesel's fuel that never lit. */
   misfires: number;
+  /** Of the diesel only: mg of soot in a m³ of exhaust, air by what the fuel needs (Infinity without fuel) and the
+   * steepest rise of the pressure in bar a degree. */
+  diesel?: Readonly<{ soot: number; lambda: number; rise: number }> | undefined;
 }>;
 export type PetrolState = 'off' | 'cranking' | 'running';
 export type PetrolMoment = Readonly<{
@@ -131,6 +152,92 @@ export type PetrolMoment = Readonly<{
   task: PetrolTaskState;
   /** The vehicle behind the crank, where the brake is set to drive. */
   drive: Readonly<{ reading: PetrolDriveReading; task: PetrolDriveTaskState }> | undefined;
+  /** Of the diesel: mg a stroke and degrees of injection start as they are, whoever set them, K of the glow plug's tip
+   * and °C of the engine. `spark`, `mixture`, `retard` and `damage` then say nothing. */
+  diesel:
+    | Readonly<{
+        fuel: number;
+        start: number;
+        injection: number;
+        compression: number;
+        glow: number;
+        engine: number;
+      }>
+    | undefined;
+}>;
+
+/** What a task of either engine is to the bench. */
+export type BenchTask = Readonly<{
+  /** N m that the task puts on the shaft now. */
+  load: number;
+  state: PetrolTaskState;
+  /** A whole cycle of this many seconds. */
+  cycle(seconds: number, now: BenchCycle): void;
+  tick(seconds: number, state: PetrolState, rpm: number, settings: PetrolSettings): void;
+  /** The engine was stopped, or stopped by itself. */
+  stopped(why: PetrolMoment['ended']): void;
+}>;
+export type BenchCycle = Readonly<{
+  rpm: number;
+  torque: number;
+  power: number;
+  fuel: number;
+  /** Petrol: share of the mixture that ignited by itself. Diesel: mg of soot in a m³. */
+  share: number;
+  soot: number;
+  settings: PetrolSettings;
+}>;
+/** What a cylinder knows of its bench. */
+export type Bench = Readonly<{
+  settings(): PetrolSettings;
+  state(): PetrolState;
+  rpm(): number;
+  limited(): boolean;
+  driven(): boolean;
+  /** Angles of a kept cycle, and the numbers that `samples` keeps of each. */
+  samples: number;
+  width: number;
+}>;
+/** An engine on the bench: what differs between the petrol engine and the diesel. */
+export type Cylinder = Readonly<{
+  starter: Readonly<{ torque: number; to: number; gives: number }>;
+  inertia: number;
+  /** Turns a minute at which it is cut back. */
+  limit: number;
+  task(number: number): BenchTask;
+  /** The crank's angle, -pi to 3 pi. */
+  angle(): number;
+  /** The engine on by this angle at this speed. */
+  step(by: number, speed: number): void;
+  /** N m on the crank: the gas, less what rubs and drags. */
+  torque(speed: number): number;
+  /** kg/s out through the exhaust, and the K of the gas. */
+  exhaust(): number;
+  /** The share of it that is fuel that did not burn and may light in the pipe. */
+  unburnt(): number;
+  heat(): number;
+  /** `petrolChannels` of this moment into `samples`, and what it keeps of its own at this sample. */
+  sample(samples: Float32Array, at: number): void;
+  /** Takes what one has set, standing. */
+  adopt(): void;
+  /** Takes what one has set, and a new cycle begins. */
+  begin(): void;
+  /** The crank has come round after this many seconds: reads it, and gives the cycle's own part. `exhaustHeat`: of what
+   * left in it, if anything did; `fuel`: kg of it unburnt. */
+  turn(long: number, exhaustHeat: number | undefined, fuel: number): { cycle: Omit<PetrolCycle, 'number' | 'samples'>; now: Omit<BenchCycle, 'settings'> } | undefined; // prettier-ignore
+  /** Whether the fire has caught, so that a fast enough crank runs by itself. */
+  caught(): boolean;
+  /** It has begun to run by itself. */
+  runs(): void;
+  /** Stopped, by hand or by itself: the controller lets go. */
+  stops(): void;
+  /** Nothing is read any more. */
+  still(): void;
+  repair(): void;
+  reading(): PetrolReading;
+  moment(
+    turning: boolean,
+  ): Pick<PetrolMoment, 'spark' | 'mixture' | 'throttle' | 'retard' | 'damage' | 'diesel'>;
 }>;
 
 const { PI } = Math,
@@ -152,49 +259,28 @@ const { PI } = Math,
     misfires: 0,
   };
 
-export type PetrolRun = ReturnType<typeof createPetrolRun>;
-export function createPetrolRun(first: PetrolSettings = petrolSettings) {
-  let settings = first,
-    engine = createPetrolEngine({ throttle: first.throttle, compression: first.compression }),
-    task = createPetrolTask(first.task),
-    state: PetrolState = 'off',
-    ended: PetrolMoment['ended'],
-    time = 0,
-    owed = 0,
-    /** Radians a second. */
-    turns = 0,
-    cranked = 0,
-    damage = 0,
+function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
+  const engine = createPetrolEngine({ throttle: first.throttle, compression: first.compression });
+  let damage = 0,
     reading = still,
     /** The controller: ignition as the burning asks for it, what knocking takes off it, and its idle opening. */
     advance = 15,
     retard = 0,
     idles = 0.05,
     opening = 0,
-    limited = false,
-    /** Of the cycle under way: seconds, whether it began at its beginning, exhaust mass and mass times heat. */
-    long = 0,
-    whole = false,
-    left = { mass: 0, heat: 0, fuel: 0 },
-    /** kg of unburnt fuel in the exhaust, what it takes to light, and a row of chances that is the same in every run. */
-    pooled = 0,
-    needs = 5e-6,
-    seed = 1,
     /** Pa, the widest swing of the pressure in the cycle under way. */
     rings = 0,
     from: PetrolSnapshot | undefined,
-    steps = 0,
-    number = 0,
-    samples = new Float32Array(petrolSamples * petrolChannels.length),
-    done: PetrolCycle | undefined,
     knocked: { at: number; swing: number; share: number }[] = [],
-    /** The vehicle on the crank where the brake is set to "Drive", and whether one has switched the ignition off. */
-    drive: PetrolDrive | undefined,
-    keyOff = false;
+    time = 0,
+    /** kg of unburnt fuel in the exhaust, what it takes to light, and a row of chances that is the same in every run. */
+    pooled = 0,
+    needs = 5e-6,
+    seed = 1;
   const chance = () => (seed = (seed * 48271) % 2147483647) / 2147483647,
     /** Off 1 by about this much, seldom by over twice of it. */
     about = (much: number) => 1 + much * 1.4 * (chance() + chance() + chance() - 1.5);
-  const rpm = () => (turns * 30) / PI;
+  const rpm = bench.rpm;
   const snapshot = (): PetrolSnapshot => ({
     hands: { ...engine.hands },
     gas: { ...engine.gas },
@@ -209,10 +295,12 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
 
   /** What the engine gets for the next cycle. */
   function hands(): PetrolHands {
-    const cranking = state === 'cranking',
+    const settings = bench.settings(),
+      state = bench.state(),
+      cranking = state === 'cranking',
       // Barely turning, a charge has time to knock: the controller lights late until the engine is away.
       slow = cranking || rpm() < 700,
-      throttle = (drive || !settings.hold) && !settings.idleOwn && state !== 'off' ? Math.max(settings.throttle, opening) : settings.throttle; // prettier-ignore
+      throttle = (bench.driven() || !settings.hold) && !settings.idleOwn && state !== 'off' ? Math.max(settings.throttle, opening) : settings.throttle; // prettier-ignore
     return {
       throttle,
       compression: settings.compression,
@@ -224,150 +312,235 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
       speed: Math.max(150, rpm()),
     };
   }
+  const forget = () => {
+    reading = { ...still, exhaustHeat: reading.exhaustHeat };
+    knocked = [];
+  };
 
-  function sample() {
-    const at = Math.round(round(engine.angle) / (by * every)) % petrolSamples,
-      { flame, gas, flows, rest, hands: used } = engine,
-      burning = flame.lit && !flame.out && !flame.dead,
-      share = flame.lit ? Math.min(1, flame.burnt / gas.mass) : 0,
-      spark = round(engine.angle + (used.spark * PI) / 180),
-      heat = engine.heat(),
-      stale = flame.lit ? (flame.burnt + (gas.mass - flame.burnt) * gas.stale) / gas.mass : gas.stale;
-    samples.set(
-      [
-        gas.pressure,
-        swept / (used.compression - 1) + area * pistonAt(petrol.crank, engine.angle),
-        flows.intake,
-        flows.exhaust,
-        flame.lit ? (flame.burnt > 0 ? share * flame.heat + (1 - share) * rest.heat : rest.heat) : heat,
-        flame.lit ? flame.heat : heat,
-        flame.lit ? flame.radius : 0,
-        +burning,
-        share,
-        flame.lit ? flame.eddy : 0,
-        clamp(1 - stale, 0, 1),
-        +(!engine.ignition.cut && (spark < 0.14 || spark > cycle - 0.04)),
-      ],
-      at * petrolChannels.length,
-    );
-  }
+  return {
+    starter: petrolBench.starter,
+    inertia: petrolBench.inertia,
+    limit: petrolBench.limit,
+    task: createPetrolTask,
+    angle: () => engine.angle,
+    step(angle, speed) {
+      engine.ignition.cut = bench.state() === 'off' || bench.limited();
+      engine.hands.speed = Math.max(150, speed);
+      engine.step(angle);
+      time += angle / ((speed * PI) / 30);
+      rings = Math.max(rings, engine.rest.rings);
+    },
+    torque: (speed) => engine.torque() - frictionWork(speed) / cycle - damage * petrolBench.damageDrag,
+    exhaust: () => engine.flows.exhaust,
+    unburnt: () => ((1 - engine.gas.stale) * engine.hands.mixture) / (engine.hands.mixture + petrol.fuel.air),
+    heat: () => engine.heat(),
+    sample(samples, at) {
+      const { flame, gas, flows, rest, hands: used } = engine,
+        burning = flame.lit && !flame.out && !flame.dead,
+        share = flame.lit ? Math.min(1, flame.burnt / gas.mass) : 0,
+        spark = round(engine.angle + (used.spark * PI) / 180),
+        heat = engine.heat(),
+        stale = flame.lit ? (flame.burnt + (gas.mass - flame.burnt) * gas.stale) / gas.mass : gas.stale;
+      samples.set(
+        [
+          gas.pressure,
+          swept / (used.compression - 1) + area * pistonAt(petrol.crank, engine.angle),
+          flows.intake,
+          flows.exhaust,
+          flame.lit ? (flame.burnt > 0 ? share * flame.heat + (1 - share) * rest.heat : rest.heat) : heat,
+          flame.lit ? flame.heat : heat,
+          flame.lit ? flame.radius : 0,
+          +burning,
+          share,
+          flame.lit ? flame.eddy : 0,
+          clamp(1 - stale, 0, 1),
+          +(!engine.ignition.cut && (spark < 0.14 || spark > cycle - 0.04)),
+        ],
+        at * petrolChannels.length,
+      );
+    },
+    adopt: () => engine.adopt(hands()),
+    begin() {
+      engine.adopt(hands());
+      // Set: no two cycles are alike in their eddies and in how the petrol has mixed.
+      engine.varies.stirs = about(petrolBench.differs.stirs);
+      engine.varies.mixture = about(petrolBench.differs.mixture);
+      engine.begin();
+      from = snapshot();
+      rings = 0;
+    },
+    turn(long, exhaust, unburnt) {
+      const settings = bench.settings(),
+        speed = long > 0 ? (cycle / long) * (30 / PI) : rpm(),
+        result = engine.result(Math.max(150, speed)),
+        fired = result.released > 1,
+        drag = damage * petrolBench.damageDrag,
+        torque = (result.work - frictionWork(speed)) / cycle - drag,
+        power = (torque * speed * PI) / 30 / 1000,
+        burnt = fired ? result.paid / petrol.fuel.heat : engine.inlet.fuel / petrol.fuel.heat,
+        fuel = (1000 * burnt) / long,
+        share = result.knock?.share ?? 0,
+        swing = rings;
+      if (share > 0) {
+        knocked.push({ at: time, swing, share });
+      }
+      knocked = knocked.filter(({ at }) => time - at < 1);
+      // A quarter of what lay in the pipe is blown out; enough of it lights where a hot charge follows and meets it.
+      pooled = 0.75 * pooled + unburnt;
+      const lights = pooled > needs && exhaust !== undefined && exhaust > 750,
+        bang = lights
+          ? { angle: petrol.exhaust.opens + (0.12 + 0.3 * chance()) * PI, fuel: pooled }
+          : undefined;
+      if (lights) {
+        pooled = 0;
+        needs = 3e-6 + 8e-6 * chance();
+      }
+      const exhaustHeat = exhaust ?? reading.exhaustHeat,
+        mix = reading === still ? 1 : 1 - Math.exp(-long / 0.25),
+        eased = (was: number, now: number) => was + mix * (now - was),
+        next = {
+          torque: eased(reading.torque, torque),
+          power: eased(reading.power, power),
+          fuel: eased(reading.fuel, fuel),
+          exhaustHeat: eased(reading.exhaustHeat, exhaustHeat),
+          peak: eased(reading.peak, result.peak.bar),
+          misfires: eased(
+            reading.misfires,
+            +(
+              result.paid > 0 &&
+              !engine.ignition.cut &&
+              result.released < 0.5 * result.trapped * engine.gives()
+            ),
+          ),
+          knock: Math.max(0, ...knocked.map((one) => one.swing)) / 1e5,
+          knockShare: Math.max(0, ...knocked.map((one) => one.share)),
+        },
+        heats = next.fuel * petrol.fuel.heat * 1e-6;
+      reading = {
+        ...next,
+        efficiency: heats > 0 ? Math.max(0, next.power / heats) : 0,
+        consumption: next.power > 0.2 ? (next.fuel * 3600) / next.power : undefined,
+      };
+      const done = {
+        hands: { ...engine.hands, speed },
+        exhaustHeat,
+        spark: fired ? engine.hands.spark : undefined,
+        knock:
+          result.knock && from
+            ? { share, swing, angle: round((result.knock.angle * PI) / 180), from }
+            : undefined,
+        bang,
+      };
+      // Set: heavy knocking scuffs the crown, a share of the mixture beyond a tenth over some thousand cycles.
+      damage = Math.min(1, damage + 0.0006 * Math.max(0, share - 0.08));
+
+      // The controller: it lets half of the mixture burn a little after the top, and takes the spark back when it knocks.
+      if (share > 0.02) {
+        retard = Math.min(30, retard + 2);
+      } else {
+        retard = Math.max(0, retard - 0.1);
+      }
+      const running = bench.state() === 'running';
+      if (
+        fired &&
+        !retard &&
+        !lugs(engine.hands.throttle) &&
+        running &&
+        !settings.sparkOwn &&
+        Number.isFinite(result.burns.half)
+      ) {
+        advance = clamp(advance + clamp(0.3 * (result.burns.half - 9), -1.5, 1.5), 0, 50);
+      }
+      if (running) {
+        const short = petrolBench.idle - speed;
+        idles = clamp(idles + 6e-5 * short * long, 0, 0.3);
+        opening = clamp(idles + 1.2e-4 * short, 0, 0.35);
+      }
+      return { cycle: done, now: { rpm: speed, torque, power, fuel, share, soot: 0 } };
+    },
+    caught: () => true,
+    runs: () => (idles = Math.max(idles, 0.04)),
+    stops: () => (opening = 0),
+    still: forget,
+    repair: () => (damage = 0),
+    reading: () => reading,
+    moment(turning) {
+      const used = turning ? engine.hands : hands();
+      return {
+        spark: used.spark,
+        mixture: used.mixture,
+        throttle: used.throttle,
+        retard: bench.settings().sparkOwn ? 0 : retard,
+        damage,
+        diesel: undefined,
+      };
+    },
+  };
+}
+
+export type PetrolRun = ReturnType<typeof createPetrolRun>;
+export function createPetrolRun(first: PetrolSettings = petrolSettings) {
+  let settings = first,
+    state: PetrolState = 'off',
+    ended: PetrolMoment['ended'],
+    time = 0,
+    owed = 0,
+    /** Radians a second. */
+    turns = 0,
+    cranked = 0,
+    limited = false,
+    /** Of the cycle under way: seconds, whether it began at its beginning, exhaust mass and mass times heat. */
+    long = 0,
+    whole = false,
+    left = { mass: 0, heat: 0, fuel: 0 },
+    steps = 0,
+    number = 0,
+    samples = new Float32Array(petrolSamples * petrolChannels.length),
+    done: PetrolCycle | undefined,
+    /** The vehicle on the crank where the brake is set to "Drive", and whether one has switched the ignition off. */
+    drive: PetrolDrive | undefined,
+    keyOff = false;
+  const rpm = () => (turns * 30) / PI;
+  const bench: Bench = {
+      settings: () => settings,
+      state: () => state,
+      rpm,
+      limited: () => limited,
+      driven: () => !!drive,
+      samples: petrolSamples,
+      width: petrolChannels.length,
+    },
+    cylinder = first.diesel ? createDieselCylinder(bench) : createPetrolCylinder(bench, first);
+  let task = cylinder.task(first.task);
 
   /** The crank has come round: what the cycle gave, and what the next one is given. */
   function turn() {
-    const speed = long > 0 ? (cycle / long) * (30 / PI) : rpm(),
-      result = engine.result(Math.max(150, speed)),
-      fired = result.released > 1,
-      drag = damage * petrolBench.damageDrag,
-      torque = (result.work - frictionWork(speed)) / cycle - drag,
-      power = (torque * speed * PI) / 30 / 1000,
-      burnt = fired ? result.paid / petrol.fuel.heat : engine.inlet.fuel / petrol.fuel.heat,
-      fuel = (1000 * burnt) / long,
-      share = result.knock?.share ?? 0,
-      swing = rings;
     if (!whole) {
       return;
     }
-    number++;
-    if (share > 0) {
-      knocked.push({ at: time, swing, share });
+    const turned = cylinder.turn(long, left.mass > 0 ? left.heat / left.mass : undefined, left.fuel);
+    if (turned) {
+      done = { ...turned.cycle, number: ++number, samples: samples.slice() };
+      task.cycle(long, { ...turned.now, settings });
     }
-    knocked = knocked.filter(({ at }) => time - at < 1);
-    // A quarter of what lay in the pipe is blown out; enough of it lights where a hot charge follows and meets it.
-    pooled = 0.75 * pooled + left.fuel;
-    const lights = pooled > needs && left.mass > 0 && left.heat / left.mass > 750,
-      bang = lights
-        ? { angle: petrol.exhaust.opens + (0.12 + 0.3 * chance()) * PI, fuel: pooled }
-        : undefined;
-    if (lights) {
-      pooled = 0;
-      needs = 3e-6 + 8e-6 * chance();
-    }
-    const exhaustHeat = left.mass > 0 ? left.heat / left.mass : reading.exhaustHeat,
-      mix = reading === still ? 1 : 1 - Math.exp(-long / 0.25),
-      eased = (was: number, now: number) => was + mix * (now - was),
-      next = {
-        torque: eased(reading.torque, torque),
-        power: eased(reading.power, power),
-        fuel: eased(reading.fuel, fuel),
-        exhaustHeat: eased(reading.exhaustHeat, exhaustHeat),
-        peak: eased(reading.peak, result.peak.bar),
-        misfires: eased(
-          reading.misfires,
-          +(
-            result.paid > 0 &&
-            !engine.ignition.cut &&
-            result.released < 0.5 * result.trapped * engine.gives()
-          ),
-        ),
-        knock: Math.max(0, ...knocked.map((one) => one.swing)) / 1e5,
-        knockShare: Math.max(0, ...knocked.map((one) => one.share)),
-      },
-      heats = next.fuel * petrol.fuel.heat * 1e-6;
-    reading = {
-      ...next,
-      efficiency: heats > 0 ? Math.max(0, next.power / heats) : 0,
-      consumption: next.power > 0.2 ? (next.fuel * 3600) / next.power : undefined,
-    };
-    done = {
-      number,
-      hands: { ...engine.hands, speed },
-      samples: samples.slice(),
-      exhaustHeat,
-      spark: fired ? engine.hands.spark : undefined,
-      knock:
-        result.knock && from
-          ? { share, swing, angle: round((result.knock.angle * PI) / 180), from }
-          : undefined,
-      bang,
-    };
-    // Set: heavy knocking scuffs the crown, a share of the mixture beyond a tenth over some thousand cycles.
-    damage = Math.min(1, damage + 0.0006 * Math.max(0, share - 0.08));
-
-    // The controller: it lets half of the mixture burn a little after the top, and takes the spark back when it knocks.
-    if (share > 0.02) {
-      retard = Math.min(30, retard + 2);
-    } else {
-      retard = Math.max(0, retard - 0.1);
-    }
-    if (
-      fired &&
-      !retard &&
-      !lugs(engine.hands.throttle) &&
-      state === 'running' &&
-      !settings.sparkOwn &&
-      Number.isFinite(result.burns.half)
-    ) {
-      advance = clamp(advance + clamp(0.3 * (result.burns.half - 9), -1.5, 1.5), 0, 50);
-    }
-    if (state === 'running') {
-      const short = petrolBench.idle - speed;
-      idles = clamp(idles + 6e-5 * short * long, 0, 0.3);
-      opening = clamp(idles + 1.2e-4 * short, 0, 0.35);
-    }
-    task.cycle(long, { rpm: speed, power, fuel, share, settings });
   }
 
   /** A new cycle begins here. */
   function begin() {
-    engine.adopt(hands());
-    // Set: no two cycles are alike in their eddies and in how the petrol has mixed.
-    engine.varies.stirs = about(petrolBench.differs.stirs);
-    engine.varies.mixture = about(petrolBench.differs.mixture);
-    engine.begin();
-    from = snapshot();
+    cylinder.begin();
     long = 0;
     left = { mass: 0, heat: 0, fuel: 0 };
-    rings = 0;
     whole = true;
   }
 
   /** The vehicle takes and gives at the crank. Rolled fast enough with the ignition on, the engine runs again. */
   function roll(vehicle: PetrolDrive, seconds: number, free: number) {
-    const next = vehicle.step(seconds, free, { state, throttle: settings.throttle, burns: reading.fuel });
-    if (state === 'off' && !keyOff && (next * 30) / PI > petrolBench.starter.to) {
+    const burns = cylinder.reading().fuel,
+      next = vehicle.step(seconds, free, { state, throttle: settings.throttle, burns });
+    if (state === 'off' && !keyOff && (next * 30) / PI > cylinder.starter.to) {
       state = 'running';
       ended = undefined;
-      idles = Math.max(idles, 0.04);
+      cylinder.runs();
     }
     return next;
   }
@@ -376,9 +549,8 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
     state = 'off';
     ended = why;
     turns = drive ? turns : 0;
-    opening = 0;
-    reading = { ...still, exhaustHeat: reading.exhaustHeat };
-    knocked = [];
+    cylinder.stops();
+    cylinder.still();
     done = undefined;
     task.stopped(why);
   }
@@ -386,56 +558,45 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
   /** One step of the crank; the seconds it took. */
   function step() {
     const seconds = by / turns,
-      was = engine.angle,
+      was = cylinder.angle(),
       speed = rpm();
-    limited = speed > petrolBench.limit || (limited && speed > petrolBench.limit - 200);
-    engine.ignition.cut = state === 'off' || limited;
-    engine.hands.speed = Math.max(150, speed);
-    engine.step(by);
+    limited = speed > cylinder.limit || (limited && speed > cylinder.limit - 200);
+    cylinder.step(by, speed);
     long += seconds;
     time += seconds;
-    rings = Math.max(rings, engine.rest.rings);
-    if (engine.flows.exhaust > 0) {
-      left.mass += engine.flows.exhaust * seconds;
-      left.heat += engine.flows.exhaust * seconds * engine.heat();
-      left.fuel +=
-        (engine.flows.exhaust * seconds * (1 - engine.gas.stale) * engine.hands.mixture) /
-        (engine.hands.mixture + petrol.fuel.air);
+    const out = cylinder.exhaust();
+    if (out > 0) {
+      left.mass += out * seconds;
+      left.heat += out * seconds * cylinder.heat();
+      left.fuel += out * seconds * cylinder.unburnt();
     }
     if (++steps % every === 0) {
-      sample();
+      cylinder.sample(samples, Math.round(round(cylinder.angle()) / (by * every)) % petrolSamples);
     }
     const holding = !drive && settings.hold && state === 'running';
     if (holding) {
       const reach = (petrolBench.holds * PI * seconds) / 30;
       turns += clamp((settings.speed * PI) / 30 - turns, -reach, reach);
     } else {
-      const { torque, to } = petrolBench.starter,
+      const { torque, to } = cylinder.starter,
         starts = state === 'cranking' ? torque * Math.max(0, 1 - speed / to) : 0,
         brakes = settings.hold || drive ? 0 : (settings.load * speed) / 3000,
-        sum =
-          engine.torque() +
-          starts -
-          frictionWork(speed) / cycle -
-          damage * petrolBench.damageDrag -
-          (state === 'cranking' ? 0 : brakes + task.load);
-      turns = Math.sqrt(
-        Math.max(0, turns * turns + (2 * sum * by) / (drive?.inertia ?? petrolBench.inertia)),
-      );
+        sum = cylinder.torque(speed) + starts - (state === 'cranking' ? 0 : brakes + task.load);
+      turns = Math.sqrt(Math.max(0, turns * turns + (2 * sum * by) / (drive?.inertia ?? cylinder.inertia)));
     }
     if (drive) {
       turns = roll(drive, seconds, turns);
     }
-    if (engine.angle < was) {
+    if (cylinder.angle() < was) {
       turn();
       begin();
     }
     if (state === 'cranking') {
       cranked += seconds;
-      if (rpm() > petrolBench.starter.to + 50) {
+      if (rpm() > cylinder.starter.to + 50 && cylinder.caught()) {
         state = 'running';
-        idles = Math.max(idles, 0.04);
-      } else if (cranked > petrolBench.starter.gives) {
+        cylinder.runs();
+      } else if (cranked > cylinder.starter.gives) {
         off('no start');
       }
     } else if (state === 'running' && rpm() < 250) {
@@ -443,8 +604,7 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
     } else if (state === 'off' && (drive ? !turns : rpm() < 150)) {
       // It comes to rest.
       turns = 0;
-      reading = { ...still, exhaustHeat: reading.exhaustHeat };
-      knocked = [];
+      cylinder.still();
     }
     return seconds;
   }
@@ -456,12 +616,15 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
     },
     set(next: PetrolSettings) {
       if (next.task !== settings.task) {
-        task = createPetrolTask(next.task);
+        task = cylinder.task(next.task);
       }
       settings = next;
     },
     order(order: PetrolOrder) {
       if (order === 'crank' && state === 'off') {
+        if (!turns) {
+          cylinder.adopt();
+        }
         state = 'cranking';
         keyOff = false;
         ended = undefined;
@@ -471,10 +634,10 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
       } else if (order === 'stop' && state !== 'off') {
         state = 'off';
         keyOff = true;
-        opening = 0;
+        cylinder.stops();
         task.stopped(undefined);
       } else if (order === 'repair') {
-        damage = 0;
+        cylinder.repair();
       }
     },
     /** Runs on by this much true time. */
@@ -486,18 +649,25 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
           owed -= step();
           continue;
         }
-        // Standing, only the vehicle moves on.
-        const stands = drive ? Math.min(owed, 0.002) : owed;
+        // Standing, only the vehicle moves on; and a starter that cannot turn the crank over gives up in time.
+        const stands = drive || state === 'cranking' ? Math.min(owed, 0.002) : owed;
         time += stands;
         owed -= stands;
         if (drive) {
           turns = roll(drive, stands, 0);
         }
+        if (state === 'cranking') {
+          cranked += stands;
+          turns = Math.max(turns, 1);
+          if (cranked > cylinder.starter.gives) {
+            off('no start');
+          }
+        }
         if (state === 'off') {
-          engine.adopt(hands());
+          cylinder.adopt();
         }
       }
-      task.tick(seconds, state === 'running', rpm(), settings);
+      task.tick(seconds, state, rpm(), settings);
     },
     /** The last whole cycle, if a new one is there since it was asked. */
     take(): PetrolCycle | undefined {
@@ -506,20 +676,15 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
       return taken;
     },
     get moment(): PetrolMoment {
-      const used = turns > 0 ? engine.hands : hands();
       return {
         time,
         state,
         ended,
         rpm: rpm(),
-        angle: round(engine.angle),
-        reading,
-        spark: used.spark,
-        mixture: used.mixture,
-        throttle: used.throttle,
-        retard: settings.sparkOwn ? 0 : retard,
+        angle: round(cylinder.angle()),
+        reading: cylinder.reading(),
+        ...cylinder.moment(turns > 0),
         limited,
-        damage,
         load: task.load,
         task: task.state,
         drive: drive && { reading: drive.reading, task: drive.task },

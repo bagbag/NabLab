@@ -2030,8 +2030,10 @@ export async function createFieldWebGpuView(
           reactorArt = await createFieldReactor(shared);
           counters.compileCount++;
         }
-        if (request.petrol && !petrolArt) {
-          petrolArt = await createFieldPetrol(shared);
+        if (request.petrol && petrolArt?.kind !== (request.petrol.diesel ? 'diesel' : 'petrol')) {
+          const next = await createFieldPetrol(shared, request.petrol.diesel ? 'diesel' : 'petrol');
+          petrolArt?.dispose();
+          petrolArt = next;
           counters.compileCount++;
         }
         if (request.heatPump && !heatPumpArt) {

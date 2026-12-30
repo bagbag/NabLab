@@ -4,6 +4,8 @@
  * through, the newest one is taken. So what one changes is seen in the next shown cycle, and every shown cycle is one that
  * ran. Its pressure waves, if it knocked, show once they are worked out for those settings.
  */
+import { dieselChannels, type DieselChannel, type DieselCycle } from './diesel-cylinder';
+import { engineGap } from './petrol-parts';
 import {
   petrolChannels,
   petrolSamples,
@@ -11,7 +13,7 @@ import {
   type PetrolCycle,
   type PetrolMoment,
 } from './petrol-run';
-import type { PetrolShown } from './petrol-shown';
+import type { DieselShown, PetrolShown } from './petrol-shown';
 import { petrolFieldWords, type PetrolWaves } from './petrol-waves';
 
 const { PI } = Math,
@@ -36,18 +38,52 @@ export const petrolWavesKey = ({ hands }: PetrolCycle) =>
     Math.round(hands.octane),
   ].join(' ');
 
-const ofFlame: ReadonlySet<PetrolChannel> = new Set(['radius', 'burning', 'burnt', 'fine']);
-/** A value of a kept cycle at an angle of the circle of 4 pi. */
-export function petrolSample({ samples }: PetrolCycle, channel: PetrolChannel, angle: number): number {
-  const wide = petrolChannels.length,
-    at = ((angle % cycle) / cycle) * petrolSamples,
+/** Between the two samples next to an angle, of the channel `one` of `wide` that are kept of each. `ends`: a value that
+ * falls to 0 is held until it is there. */
+function between(samples: Float32Array, wide: number, one: number, angle: number, ends = false) {
+  const at = ((angle % cycle) / cycle) * petrolSamples,
     low = Math.floor(at),
     share = at - low,
-    one = petrolChannels.indexOf(channel),
     a = samples[(low % petrolSamples) * wide + one]!,
     b = samples[((low + 1) % petrolSamples) * wide + one]!;
-  // The flame's numbers end from one sample to the next, as the exhaust opens; halfway down they would be a small new flame.
-  return b === 0 && ofFlame.has(channel) ? a : a + share * (b - a);
+  return ends && b === 0 ? a : a + share * (b - a);
+}
+const ofFlame: ReadonlySet<PetrolChannel> = new Set(['radius', 'burning', 'burnt', 'fine']);
+/** A value of a kept cycle at an angle of the circle of 4 pi. The flame's numbers end from one sample to the next, as
+ * the exhaust opens; halfway down they would be a small new flame. */
+export const petrolSample = ({ samples }: PetrolCycle, channel: PetrolChannel, angle: number) =>
+  between(samples, petrolChannels.length, petrolChannels.indexOf(channel), angle, ofFlame.has(channel));
+/** The same of what is kept of a diesel's cycle beside that. All but the burning's power ends at once, as the exhaust
+ * opens: halfway down it would be a spray falling back into the nozzle. */
+export const dieselSample = ({ samples }: DieselCycle, channel: DieselChannel, angle: number) =>
+  between(samples, dieselChannels.length, dieselChannels.indexOf(channel), angle, channel !== 'rate');
+
+/** The diesel's part of a picture at this angle of its shown cycle; standing, nothing of a spray. */
+function dieselShown(
+  now: NonNullable<PetrolMoment['diesel']>,
+  from: DieselCycle | undefined,
+  angle: number,
+): DieselShown {
+  const hands = from?.hands ?? now,
+    at = (channel: DieselChannel) => (from ? dieselSample(from, channel, angle) : 0),
+    since = (to: number, begins: number) => (to - begins + cycle) % cycle,
+    opened = from?.injection,
+    injected = at('fuel');
+  return {
+    compression: hands.compression,
+    fuel: from?.hands.fuel ?? now.fuel,
+    start: hands.start,
+    injection: hands.injection,
+    injecting: !!opened && since(angle, opened.from) <= since(opened.to, opened.from),
+    injected,
+    reach: at('reach'),
+    cone: from?.cone ?? 0,
+    evaporated: at('vapor'),
+    burnt: injected > 0 ? Math.min(1, at('burnt') / injected) : 0,
+    soot: at('soot'),
+    rate: at('rate'),
+    glow: now.glow,
+  };
 }
 
 export function createPetrolPlayback() {
@@ -60,7 +96,7 @@ export function createPetrolPlayback() {
     /** Radians that the last picture took, and pictures so far. */
     took = 0,
     pictures = 0,
-    /** Compression as the head stands, and true seconds that it has not moved for. */
+    /** m between crown and rim as the head stands, and true seconds that it has not moved for. */
     head: number | undefined,
     due = 0,
     /** Mean kg/s of the shown cycle's intake. */
@@ -123,18 +159,20 @@ export function createPetrolPlayback() {
       stand: PetrolShown['stand'],
       waves: PetrolWaves | undefined,
     ): PetrolShown {
-      head =
-        head === undefined
-          ? hands.compression
-          : head + (hands.compression - head) * (1 - Math.exp(-due / 0.2));
+      const gap = moment.diesel
+        ? engineGap('diesel', moment.diesel.compression)
+        : engineGap('petrol', hands.compression);
+      head = head === undefined ? gap : head + (gap - head) * (1 - Math.exp(-due / 0.2));
       due = 0;
       const from = moment.rpm > 0 ? shown : undefined,
         common = { stand, seconds, damage: moment.damage };
       if (!from) {
         return {
           ...common,
+          ...(moment.diesel && { diesel: dieselShown(moment.diesel, undefined, moment.angle) }),
           angle: moment.angle,
-          hands: { ...hands, compression: head },
+          gap: head,
+          hands,
           blur: 0,
           through: 0,
           flame: { radius: 0, burning: false, burnt: 0, fine: 0 },
@@ -156,7 +194,9 @@ export function createPetrolPlayback() {
         angle =
           (start + played + 2 * cycle - (blur ? ((pictures * 0.618034) % 1) * (took % cycle) : 0)) % cycle,
         at = (channel: PetrolChannel) => petrolSample(from, channel, angle),
-        rings = ringing / slow <= flickers;
+        rings = ringing / slow <= flickers,
+        // In a diesel only what still burns is as hot as its flame.
+        burns = from.diesel ? 1 - Math.exp(-dieselSample(from.diesel, 'rate', angle) / 6e4) : 1;
       let field: Float32Array | undefined;
       if (waves && from.knock && !blur) {
         const since = (((angle - waves.onset + cycle) % cycle) * 30) / PI / from.hands.speed,
@@ -167,8 +207,10 @@ export function createPetrolPlayback() {
       }
       return {
         ...common,
+        ...(moment.diesel && from.diesel && { diesel: dieselShown(moment.diesel, from.diesel, angle) }),
         angle,
-        hands: { ...from.hands, compression: head },
+        gap: head,
+        hands: from.hands,
         blur,
         through,
         flame: {
@@ -183,7 +225,7 @@ export function createPetrolPlayback() {
         exhaust: at('exhaust'),
         heat: at('heat'),
         pressure: at('pressure'),
-        burntHeat: at('burntHeat'),
+        burntHeat: burns * at('burntHeat') + (1 - burns) * at('heat'),
         exhaustHeat: from.exhaustHeat,
         fresh: at('fresh'),
         // It runs through the pipe within some 50 degrees of the crank.

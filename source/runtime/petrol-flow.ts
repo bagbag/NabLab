@@ -1,6 +1,6 @@
 import flowWgsl from '../fields/petrol-flow.wgsl?raw';
 import type { PetrolFlowAsks } from '../model/petrol-gas';
-import { petrolSpray, petrolWalls, petrolWords } from '../model/petrol-parts';
+import { petrolJets, petrolSpray, petrolWalls, petrolWords, type EngineShape } from '../model/petrol-parts';
 import type { WebGpuContext } from './webgpu-context';
 
 /** The grid of the gas in the cut and its dots (fields/petrol-flow.wgsl); lengths in decimetres of the head's frame. */
@@ -39,7 +39,7 @@ export const petrolPlanes = Object.fromEntries(
 ) as Record<'push' | 'owes' | 'open_x' | 'open_y' | 'room' | 'sum' | 'way' | 'does' | 'speed' | 'carried' | 'still' | 'walls' | 'trails' | 'petrol' | 'end', number>; // prettier-ignore
 
 /** Of the walls: the open part of each cell's left and lower face, of the cell, and dm to them at its middle. */
-function layWalls() {
+function layWalls(shape: EngineShape) {
   const values = new Float32Array(4 * cells);
   let entry = 0,
     free = 0;
@@ -48,25 +48,26 @@ function layWalls() {
       y = low[1] + cell * Math.floor(k / size[0]),
       parts = [0, 1, 2, 3].map((n) => (n + 0.5) * 0.25 * cell),
       open = (at: (t: number, n: number) => readonly [number, number]) =>
-        parts.filter((t, n) => petrolWalls(...at(t, n)) < 0).length / 4;
+        parts.filter((t, n) => petrolWalls(shape, ...at(t, n)) < 0).length / 4;
     values[k] = open((t) => [x, y + t]);
     values[cells + k] = k < size[0] ? 0 : open((t) => [x + t, y]);
     values[2 * cells + k] = open((t, n) => [x + t, y + parts[(2 * n + 1) & 3]!]);
-    values[3 * cells + k] = petrolWalls(x + cell / 2, y + cell / 2);
+    values[3 * cells + k] = petrolWalls(shape, x + cell / 2, y + cell / 2);
     entry += k % size[0] ? 0 : values[k]!;
     free += values[2 * cells + k]!;
   }
   return { values, entry: entry * cell, free: free / cells };
 }
 
-export async function createPetrolFlow(shared: WebGpuContext) {
+export async function createPetrolFlow(shared: WebGpuContext, shape: EngineShape) {
   const { gpu } = shared.device,
-    { values, entry, free } = layWalls(),
+    { values, entry, free } = layWalls(shape),
     f = (value: number) => value.toFixed(5),
     module = gpu.createShaderModule({
       label: 'petrol-flow',
       code: [
-        petrolWords,
+        petrolWords(shape),
+        petrolJets,
         `const SIZE = vec2u(${size.join('u, ')}u); const LOW = vec2f(${low.map(f).join(', ')}); const CELL = ${f(cell)};`,
         `const CELLS = ${cells}u; const LEVEL = array<u32, 4>(${levels.map((_, k) => `${levels.slice(0, k).reduce((sum, one) => sum + one, 0)}u`).join(', ')});`,
         ...Object.entries(petrolPlanes).map(([name, at]) => `const ${name.toUpperCase()} = ${at}u;`),
@@ -135,7 +136,7 @@ export async function createPetrolFlow(shared: WebGpuContext) {
       ),
     ), // prettier-ignore
     buffer = (bytes: number, usage = 0x80 | 0x04 | 0x08) => gpu.createBuffer({ size: bytes, usage }),
-    asked = buffer(96, 0x40 | 0x08),
+    asked = buffer(128, 0x40 | 0x08),
     now = buffer(48 + 8 * size[1]),
     grid = buffer(4 * petrolPlanes.end),
     tallies = buffer(8 * crowds),
@@ -171,6 +172,7 @@ export async function createPetrolFlow(shared: WebGpuContext) {
           asks.seconds, steps, 0, +anew, was.crown, asks.crown, was.liftIn, asks.liftIn, was.liftOut, asks.liftOut,
           Math.sin(asks.plate), Math.cos(asks.plate), asks.comes, asks.goes - asks.comes, asks.swells, asks.radius,
           +asks.burnt, asks.heat, asks.outHeat, asks.dense, asks.thin, asks.sprays, petrolFlow.exposure, asks.bang,
+          asks.jet.reach, asks.jet.speed, asks.jet.widens, asks.jet.drives, asks.soot, 0, 0, 0,
         ]); // prettier-ignore
       new Uint32Array(words.buffer)[2] = turn++;
       last = asks;

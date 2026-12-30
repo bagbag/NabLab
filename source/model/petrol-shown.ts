@@ -9,7 +9,10 @@ export type PetrolShown = Readonly<{
   stand: 'engine' | 'chamber';
   /** Of the crank, 0 to 4 pi, 0 at the top where it fires. */
   angle: number;
-  /** As the shown cycle had them; the compression follows the desk at once, so that one sees the head move. */
+  /** m between the piston's crown at its top and the head's rim. It follows the desk's compression at once, so that one
+   * sees the head move. */
+  gap: number;
+  /** As the shown cycle had them. */
   hands: PetrolHands;
   /** Shown engine time: true seconds by the slowdown, summed up. It stands still when paused and while the engine stands. */
   seconds: number;
@@ -44,4 +47,34 @@ export type PetrolShown = Readonly<{
   bang: number;
   /** True around the moment of ignition. */
   spark: boolean;
+  /**
+   * Set for the diesel. Then of `hands` only the speed is true (`dieselStandIn`); there is no flame ball, `field` or
+   * `spark`; `burntHeat` goes from the K of its flame to that of all its gas (`heat`) as the burning ends, and `fresh` is
+   * the share of fresh air.
+   */
+  diesel?: DieselShown;
+}>;
+/** What a picture of the diesel needs beside that, at the same moment of the shown cycle. */
+export type DieselShown = Readonly<{
+  /** As the shown cycle had them: compression ratio, mg of fuel a stroke, degrees of injection start before the top and
+   * bar in the rail. */
+  compression: number;
+  fuel: number;
+  start: number;
+  injection: number;
+  /** Whether the nozzle is open, and mg that have left it so far. 0 once the exhaust has opened, like what follows. */
+  injecting: boolean;
+  injected: number;
+  /** Metres that the leading fuel has flown, also past the bowl's wall, which is not worked out; and each jet's full
+   * opening in radians. */
+  reach: number;
+  cone: number;
+  /** mg of the fuel evaporated, share of the injected fuel burnt (0 to 1), mg of soot in the cylinder and W of the
+   * burning. */
+  evaporated: number;
+  burnt: number;
+  soot: number;
+  rate: number;
+  /** K of the glow plug's tip: its own heat while on, else the engine's. */
+  glow: number;
 }>;

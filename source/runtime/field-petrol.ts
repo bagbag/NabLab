@@ -1,15 +1,17 @@
 import hashWgsl from '../fields/hash.wgsl?raw';
 import flameWgsl from '../fields/petrol-flame.wgsl?raw';
 import lookWgsl from '../fields/petrol-look.wgsl?raw';
-import { gapOf, petrol } from '../model/petrol-engine';
+import { petrol } from '../model/petrol-engine';
 import { createPetrolGas } from '../model/petrol-gas';
 import {
   layPetrol,
   petrolCrown,
   petrolGroups,
   petrolPlaces,
-  petrolShape,
+  petrolJets,
   petrolWords,
+  engineShapes,
+  type EngineShape,
 } from '../model/petrol-parts';
 import type { PetrolShown } from '../model/petrol-shown';
 import { petrolEye, petrolStands } from '../model/petrol-view';
@@ -21,24 +23,27 @@ import { createPetrolFlow, petrolFlow } from './petrol-flow';
 import { createSolidScene, solidShader } from './solid-scene';
 import type { WebGpuContext } from './webgpu-context';
 
-const surfaces: readonly SurfaceName[] = ['brick', 'boards'],
-  { half } = petrolShape;
-export const petrolShader = [
-  'diagnostic(off, derivative_uniformity);',
-  petrolWords,
-  `const TRAIL = ${petrolFlow.trail}u;`,
-  'const SUNLIGHT = vec3f(3.9, 3.05, 2.15);',
-  hashWgsl,
-  solidShader(surfaces),
-  lookWgsl,
-  flameWgsl,
-].join('\n');
+const surfaces: readonly SurfaceName[] = ['brick', 'boards'];
+export const petrolShader = (shape: EngineShape) =>
+  [
+    'diagnostic(off, derivative_uniformity);',
+    petrolWords(shape),
+    petrolJets,
+    `const TRAIL = ${petrolFlow.trail}u;`,
+    'const SUNLIGHT = vec3f(3.9, 3.05, 2.15);',
+    hashWgsl,
+    solidShader(surfaces),
+    lookWgsl,
+    flameWgsl,
+  ].join('\n');
 
 /** The petrol engine to draw. */
 export type FieldPetrol = PetrolShown;
 
-export async function createFieldPetrol(shared: WebGpuContext) {
-  const { gpu } = shared.device,
+export async function createFieldPetrol(shared: WebGpuContext, kind: EngineShape['kind']) {
+  const shape = engineShapes[kind],
+    { half } = shape,
+    { gpu } = shared.device,
     storage = { type: 'read-only-storage' } as const,
     own = gpu.createBindGroupLayout({
       entries: [
@@ -48,19 +53,19 @@ export async function createFieldPetrol(shared: WebGpuContext) {
         { binding: 3, visibility: 1, buffer: storage },
       ],
     }),
-    scene = await createSolidScene(shared, petrolShader, own, surfaces),
+    scene = await createSolidScene(shared, petrolShader(shape), own, surfaces),
     [solid, flame, grain, glow] = await Promise.all([
       scene.pipeline('solid', 'solid', { bodies: true }),
       scene.finish('flame', 'flame'),
       scene.finish('grain', 'grain'),
       scene.finish('glow', 'glow'),
     ]),
-    bodies = scene.bodies(layPetrol()),
-    engine = gpu.createBuffer({ size: 64, usage: 0x40 | 0x08 }),
+    bodies = scene.bodies(layPetrol(shape)),
+    engine = gpu.createBuffer({ size: 96, usage: 0x40 | 0x08 }),
     places = gpu.createBuffer({ size: 16 * petrolGroups.length, usage: 0x80 | 0x08 }),
     field = gpu.createBuffer({ size: 8 * 64 * 32, usage: 0x80 | 0x08 }),
-    flow = await createPetrolFlow(shared),
-    gas = createPetrolGas(),
+    flow = await createPetrolFlow(shared, shape),
+    gas = createPetrolGas(shape),
     blurs = await createEyeBlur(shared),
     group = gpu.createBindGroup({
       layout: own,
@@ -86,10 +91,12 @@ export async function createFieldPetrol(shared: WebGpuContext) {
   };
   shared.assertAlive();
   return {
+    kind,
     prepare(encoder: GPUCommandEncoder, shown: PetrolShown, view: ViewTransform) {
       const { angle, hands, flame: fire } = shown,
-        rim = petrolShape.top + 10 * gapOf(hands.compression),
-        crown = petrolCrown(angle),
+        rim = shape.top + 10 * shown.gap,
+        jets = shown.diesel,
+        crown = petrolCrown(shape, angle),
         stand = petrolStands[shown.stand],
         /** How brightly the burnt gas glows, also once the flame has reached all of it. */
         glows = Math.min(1, Math.max(0, (shown.burntHeat - 1150) / 1250) ** 2),
@@ -103,7 +110,7 @@ export async function createFieldPetrol(shared: WebGpuContext) {
       if (asks) {
         flow.step(encoder, asks);
       }
-      gpu.queue.writeBuffer(places, 0, petrolPlaces(shown));
+      gpu.queue.writeBuffer(places, 0, petrolPlaces(shape, shown));
       gpu.queue.writeBuffer(
         engine,
         0,
@@ -112,6 +119,8 @@ export async function createFieldPetrol(shared: WebGpuContext) {
           glows, Math.max(fire.burnt, filled), Math.max(0.03, 10 * fire.fine), shown.field ? (shown.rings ? 1 : 2) : 0,
           shown.fresh, shown.pressure / petrol.air.pressure * 300 / shown.heat, shown.heat, shown.exhaustHeat,
           shown.damage, +shown.spark, shown.blur, +fire.burning,
+          10 * (jets?.reach ?? 0), jets ? Math.tan(jets.cone / 2) : 0, jets ? (jets.injecting ? 1 : jets.injected && Math.max(0, 1 - jets.evaporated / jets.injected)) : 0, (jets?.rate ?? 0) / 1e5,
+          jets?.burnt ?? 0, jets?.soot ?? 0, jets?.glow ?? 293, jets?.injected ?? 0,
         ]),
       ); // prettier-ignore
       if (shown.field) {

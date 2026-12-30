@@ -2253,10 +2253,41 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     edges: ['reflect'],
   },
   petrol: {
-    label: 'Petrol engine',
+    label: 'Combustion engine',
     // The engine keeps its own steps (model/petrol-run.ts): the time step does not apply.
     timeStep: { key: 'timeStep', label: 'Time step', min: 1, max: 1, initial: 1 },
     params: [
+      {
+        key: 'engine',
+        label: 'Engine (petrol 0, diesel 1)',
+        min: 0,
+        max: 1,
+        initial: 0,
+        integer: true,
+        step: 1,
+      },
+      // The diesel's own: its main lever, the injection and what helps a cold one.
+      { key: 'fuel', label: 'Diesel fuel (mg a stroke)', min: 0, max: 36, initial: 18 },
+      {
+        key: 'injection_start',
+        label: 'Injection start (degrees before the top)',
+        min: 0,
+        max: 30,
+        initial: 10,
+      },
+      {
+        key: 'start_own',
+        label: 'Injection start by hand',
+        min: 0,
+        max: 1,
+        initial: 0,
+        integer: true,
+        step: 1,
+      },
+      { key: 'injection', label: 'Injection pressure (bar)', min: 300, max: 2000, initial: 800 },
+      { key: 'diesel_compression', label: 'Diesel compression', min: 15, max: 20, initial: 17 },
+      { key: 'glow', label: 'Glow plug', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      { key: 'cold', label: 'Cold start at -20 °C', min: 0, max: 1, initial: 0, integer: true, step: 1 },
       { key: 'throttle', label: 'Throttle', min: 0, max: 1, initial: 0 },
       { key: 'spark', label: 'Ignition (degrees before the top)', min: 0, max: 50, initial: 18 },
       // Whether one sets it oneself; else the bench's controller does.

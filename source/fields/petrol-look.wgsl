@@ -13,6 +13,10 @@ struct Engine {
   damage: f32, spark: f32,
   blur: f32, // 1: so fast that the eye sees all strokes at once
   runs: f32, // 1 while the flame's front does
+  // The diesel's: how far its jets reach, how much they widen, how much of them is still liquid, 0.1 MW of burning.
+  reach: f32, widens: f32, liquid: f32, rate: f32,
+  // Share of the fuel burnt, mg of soot, K of the glow plug's tip, mg of fuel injected.
+  done: f32, soot: f32, glow: f32, fuel: f32,
 }
 struct Placed { at: vec2f, x: vec2f }
 @group(0) @binding(0) var<uniform> engine: Engine;
@@ -148,6 +152,8 @@ fn look_of(word: u32, own: vec3f, q: vec3f, n: vec3f) -> Look {
     case OF_RED: { return enamel(s, vec3f(0.33, 0.030, 0.018)); }
     case OF_CHINA: { return Look(vec3f(0.80, 0.79, 0.75), 0.0, 0.12, n, vec3f(0.0)); }
     case OF_WHITE: { return Look(vec3f(0.80, 0.78, 0.70), 0.0, 0.5, n, vec3f(0.0)); }
+    // Its tip: dark steel that shines as hot as it is.
+    case OF_GLOW: { let hot = max(0.0, engine.glow - 750.0) / 400.0; return Look(vec3f(0.20, 0.19, 0.185), 0.9, 0.4, n, vec3f(2.6, 0.62, 0.10) * hot * hot); }
     case OF_SAWN: { return sawn(s, vec3f(0.120, 0.019, 0.016)); }
     case OF_SAWN_STEEL: { return Look(vec3f(0.34, 0.34, 0.34), 0.9, 0.42 + 0.06 * s.fine, n, vec3f(0.0)); }
     case OF_WOOD: {

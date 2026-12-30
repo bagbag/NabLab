@@ -1,14 +1,17 @@
+import { diesel, dieselGap } from './diesel-engine';
 import { pistonAt } from './engine-crank';
-import { gapOf, petrol, valveLift, type PetrolEngine } from './petrol-engine';
+import { valveLift } from './engine-gas';
+import { gapOf, petrol } from './petrol-engine';
+import type { PetrolShown } from './petrol-shown';
 import { band, createSolids, oblong, round, type Place, type Point } from './solid-shapes';
 
 /**
- * The petrol engine as solid bodies, sawn open in the plane z = 0, on its bench in a workshop. In DECIMETRES, so that the
+ * The petrol engine or the diesel as solid bodies, sawn open in the plane z = 0, on its bench in a workshop. In DECIMETRES, so that the
  * light, its shadows and marks (fields/solid-light.wgsl) fall as on a machine of a man's size; y up from the crankshaft.
  */
 export const petrolMaterials = [
   'steel', 'forged', 'iron', 'cast', 'bright', 'brass', 'copper', 'rubber', 'bed', 'red', 'china', 'roof', 'hot', 'sawn',
-  'sawn_steel', 'wood', 'wall', 'floor', 'pane', 'dial', 'white', 'inside',
+  'sawn_steel', 'glow', 'wood', 'wall', 'floor', 'pane', 'dial', 'white', 'inside',
 ] as const; // prettier-ignore
 export const petrolGroups = [
   'fixed', 'head', 'piston', 'rod', 'crank', 'intake', 'exhaust', 'intake_spring', 'exhaust_spring', 'intake_cam',
@@ -23,42 +26,24 @@ const of = Object.fromEntries(petrolMaterials.map((name, k) => [name, k])) as Re
     number
   >,
   { PI, sin, cos, sqrt } = Math,
-  /** Radius of the bore and of the ball that the roof is cut from, its middle under the rim. */
+  /** Of the bore; both engines have the same, and the same crank. */
   half = 5 * petrol.bore,
-  roof = 10 * petrol.roof,
-  ball = (half * half) / 2 / roof + roof / 2,
   throwing = 10 * petrol.crank.radius,
   rodLong = 10 * petrol.crank.rod,
-  /** From the gudgeon pin to the crown. */
-  crown = 0.3,
-  top = throwing + rodLong + crown,
-  /** Where the valves sit in the roof, and how far up their stems the cams turn. */
-  seats = { intake: -0.26, exhaust: 0.25 },
+  /** How far up the valves' stems the cams turn. */
   camAt = 1.1,
   camRound = 0.16;
-/** From a valve's seat up along its stem, in the head's frame. */
-const stem = (x: number) => {
-  const lean = x / ball,
-    way: Point = [lean, sqrt(1 - lean * lean)];
-  return { way, at: (t: number): Point => [way[0] * (ball + t), way[1] * (ball + t) + roof - ball] };
-};
-export const petrolShape = {
-  half,
-  roof,
-  ball,
-  top,
-  seats,
-  stems: { intake: stem(seats.intake), exhaust: stem(seats.exhaust) },
-};
-
 /** `Placed` for each group: its middle, and where its own x points, as long as that is stretched. */
-export function petrolPlaces({ angle, hands }: Readonly<{ angle: number; hands: PetrolEngine['hands'] }>) {
-  const rim = top + 10 * gapOf(hands.compression),
+export function petrolPlaces(
+  { top, stems }: EngineShape,
+  { angle, hands, gap }: Pick<PetrolShown, 'angle' | 'hands' | 'gap'>,
+) {
+  const rim = top + 10 * gap,
     [s, c] = [sin(angle), cos(angle)],
     pin = [throwing * s, throwing * c] as const,
     high = pin[1] + sqrt(rodLong * rodLong - pin[0] * pin[0]),
     valve = (name: 'intake' | 'exhaust') => {
-      const { way, at } = petrolShape.stems[name],
+      const { way, at } = stems[name],
         open = 10 * valveLift(petrol[name], angle),
         { opens, shuts } = petrol[name],
         [x, y] = at(-open),
@@ -93,19 +78,28 @@ export function petrolPlaces({ angle, hands }: Readonly<{ angle: number; hands: 
   );
 }
 /** The piston's crown over the crankshaft. */
-export const petrolCrown = (angle: number) => top - 10 * pistonAt(petrol.crank, angle);
+export const petrolCrown = ({ top }: EngineShape, angle: number) => top - 10 * pistonAt(petrol.crank, angle);
 
-export const petrolWords = [
-  ...petrolMaterials.map((name, k) => `const OF_${name.toUpperCase()} = ${k}u;`),
-  ...petrolGroups.map((name, k) => `const BY_${name.toUpperCase()} = ${k}u;`),
-  `const GROUPS = ${petrolGroups.length}u;`,
-  `const CROWN = ${crown.toFixed(4)}; const HALF = ${half.toFixed(4)}; const ROOF = ${roof.toFixed(4)}; const BALL = ${ball.toFixed(4)};`,
-  ...(['intake', 'exhaust'] as const).map(
-    (name) =>
-      `const ${name.toUpperCase()}_WAY = vec2f(${petrolShape.stems[name].way.map((v) => v.toFixed(5)).join(', ')}); const ${name.toUpperCase()}_WIDE = ${(5 * petrol[name].head).toFixed(4)};`,
-  ),
-  '',
-].join('\n');
+export const petrolWords = ({ kind, roof, ball, crown, stems, bowl }: EngineShape) =>
+  [
+    ...petrolMaterials.map((name, k) => `const OF_${name.toUpperCase()} = ${k}u;`),
+    ...petrolGroups.map((name, k) => `const BY_${name.toUpperCase()} = ${k}u;`),
+    `const GROUPS = ${petrolGroups.length}u;`,
+    `const CROWN = ${crown.toFixed(4)}; const HALF = ${half.toFixed(4)}; const ROOF = ${roof.toFixed(4)}; const BALL = ${ball.toFixed(4)};`,
+    ...(['intake', 'exhaust'] as const).map(
+      (name) =>
+        `const ${name.toUpperCase()}_WAY = vec2f(${stems[name].way.map((v) => v.toFixed(5)).join(', ')}); const ${name.toUpperCase()}_WIDE = ${(5 * petrol[name].head).toFixed(4)};`,
+    ),
+    `const DIESEL = ${kind === 'diesel'};`,
+    // How deep the bowl in the piston's crown is, so far from its middle.
+    `fn bowl_at(r: f32) -> f32 {`,
+    ...bowl.slice(1).map(([r, deep], k) => {
+      const [from, was] = bowl[k]!;
+      return `  if (r < ${r.toFixed(4)}) { return mix(${was.toFixed(5)}, ${deep.toFixed(5)}, (r - ${from.toFixed(4)}) / ${(r - from).toFixed(4)}); }`;
+    }),
+    '  return 0.0;',
+    '}',
+  ].join('\n');
 
 /** Bends through these places, softly. */
 const soft = (through: readonly Point[], steps = 8): Point[] =>
@@ -152,15 +146,60 @@ const bone = (long: number, one: number, other: number): Point[] => {
   ];
 };
 
+type Stem = Readonly<{ way: Point; at: (t: number) => Point }>;
 /** Middle lines of the channels in the head, from the valves outward, how wide they are, and the exhaust pipe's. */
-const port = (one: ReturnType<typeof stem>, side: -1 | 1, out: number): Point[] => [
+const port = (one: Stem, side: -1 | 1, out: number): Point[] => [
     ...soft([one.at(0), one.at(0.13), [side * 0.52, 0.36], [side * 0.8, out]]),
     [side * 0.86, out],
   ],
-  wayIn = port(petrolShape.stems.intake, -1, 0.5),
-  wayOut = port(petrolShape.stems.exhaust, 1, 0.44),
   wide = { in: 0.158, out: 0.138 },
   outward = soft([[0.86, 0.44], [0.95, 0.44], [1.2, 0.4], [1.75, 0.17], [2.35, -0.35], [2.9, -0.72], [3.6, -0.8], [5.2, -0.8], [10, -0.8]], 7); // prettier-ignore
+/** The diesel's bowl: how deep below the crown at such places from its middle, all of it by as much as gives its volume. */
+const dieselBowl = (() => {
+  const wide = 5 * diesel.bowl.across,
+    drawn = [[0, 0.05], [0.1, 0.0515], [0.22, 0.059], [0.36, 0.078], [0.5, 0.098], [0.62, 0.109], [0.72, 0.112], [0.81, 0.107], [0.89, 0.094], [0.95, 0.074], [0.985, 0.048], [1, 0.022], [1.004, 0]].map(([r, deep]): Point => [r! * wide, deep!]), // prettier-ignore
+    // Each ring between two places holds what its mean depth gives, a little more where it deepens outward.
+    holds = drawn.slice(1).reduce((sum, [r, deep], k) => {
+      const [from, was] = drawn[k]!;
+      return sum + (PI * (r - from) * (was * (2 * from + r) + deep * (from + 2 * r))) / 3;
+    }, 0),
+    by_ = (1000 * diesel.bowl.volume) / holds;
+  return drawn.map(([r, deep]): Point => [r, deep * by_]);
+})();
+/** What differs in shape between the engines: the head with its valves and channels, and the piston's crown. */
+function shapeOf(kind: 'petrol' | 'diesel') {
+  const petrols = kind === 'petrol',
+    /** Height of the roof over the rim, and radius of the ball that it is cut from; the diesel's head is all but flat. */
+    roof = petrols ? 10 * petrol.roof : 0.004,
+    ball = (half * half) / 2 / roof + roof / 2,
+    /** From the gudgeon pin to the crown. */
+    crown = petrols ? 0.3 : 0.42,
+    /** From a valve's seat up along its stem, in the head's frame. */
+    stem = (x: number): Stem => {
+      const lean = x / ball,
+        way: Point = [lean, sqrt(1 - lean * lean)];
+      return { way, at: (t) => [way[0] * (ball + t), way[1] * (ball + t) + roof - ball] };
+    },
+    stems = { intake: stem(-0.26), exhaust: stem(0.25) };
+  return {
+    kind,
+    half,
+    roof,
+    ball,
+    crown,
+    top: throwing + rodLong + crown,
+    stems,
+    wayIn: port(stems.intake, -1, 0.5),
+    wayOut: port(stems.exhaust, 1, 0.44),
+    bowl: petrols ? [] : dieselBowl,
+  };
+}
+export type EngineShape = ReturnType<typeof shapeOf>;
+export const engineShapes = { petrol: shapeOf('petrol'), diesel: shapeOf('diesel') };
+/** Metres between the piston's crown at its top and the rim of the head. */
+export const engineGap = (kind: EngineShape['kind'], compression: number) =>
+  kind === 'diesel' ? dieselGap(compression) : gapOf(compression);
+
 /** How far from a line. */
 const offLine = (line: readonly Point[], x: number, y: number) => {
   let near = Infinity;
@@ -173,7 +212,7 @@ const offLine = (line: readonly Point[], x: number, y: number) => {
   return near;
 };
 /** The still walls round the gas in the cut, in the head's frame: dm to them, below 0 where gas can be. */
-export function petrolWalls(x: number, y: number) {
+export function petrolWalls({ roof, ball, wayIn, wayOut }: EngineShape, x: number, y: number) {
   const trumpet =
     x > -1.3 ? wide.in : x > -2.1 ? 0.17 : 0.18 + 0.155 * Math.max(0, Math.min(1, (-2.38 - x) / 0.18)) ** 1.5;
   return Math.min(
@@ -188,8 +227,12 @@ export function petrolWalls(x: number, y: number) {
 /** Where the injector's tip is, and which way it sprays: at the back of the intake's valve. */
 export const petrolSpray = { at: [-0.572, 0.547], way: [0.617, -0.787] } as const;
 
-export function layPetrol() {
-  const solids = createSolids({
+/** The diesel's six jets: at what height of the head's frame they leave the nozzle, and which way in the cut (set: 15° down). */
+export const petrolJets = 'const NOZZLE = -0.02; const JET = vec2f(0.9659, -0.2588);';
+
+export function layPetrol({ kind, roof, ball, crown, top, stems, wayIn, wayOut, bowl }: EngineShape) {
+  const burnsByItself = kind === 'diesel',
+    solids = createSolids({
       [of.cast]: of.sawn, [of.iron]: of.sawn, [of.bright]: of.sawn_steel, [of.steel]: of.sawn_steel, [of.forged]: of.sawn_steel,
       [of.hot]: of.sawn_steel, [of.inside]: of.sawn, [of.roof]: of.sawn, [of.rubber]: of.rubber,
     }), // prettier-ignore
@@ -217,7 +260,7 @@ export function layPetrol() {
 
   // ---- Head: three pieces of its section between the channels, what they enclose, its walls.
   within({ group: by.head, cut: 0 }, () => {
-    const { intake, exhaust } = petrolShape.stems,
+    const { intake, exhaust } = stems,
       // Left of a line that runs out to the left lies its lower wall.
       [inLow, inHigh] = [beside(wayIn, wide.in), beside(wayIn, -wide.in)],
       [outHigh, outLow] = [beside(wayOut, wide.out), beside(wayOut, -wide.out)],
@@ -297,11 +340,16 @@ export function layPetrol() {
     plate(oblong(-edge, edge, 0, deck), -0.64, -0.6, of.cast);
     // Over it the cams' house, its lid held by screws.
     const [a, b] = [intake.at(camAt), exhaust.at(camAt)],
+      // As wide as the head, whatever lies in it.
+      [left, right] = [
+        engineShapes.petrol.stems.intake.at(camAt),
+        engineShapes.petrol.stems.exhaust.at(camAt),
+      ],
       hood = (r: number, foot: number): Point[] => [
-        ...round(b[0], b[1], r, 10, 0, PI / 2),
-        ...round(a[0], a[1], r, 10, PI / 2, PI),
-        [a[0] - r, foot],
-        [b[0] + r, foot],
+        ...round(right[0], a[1], r, 10, 0, PI / 2),
+        ...round(left[0], a[1], r, 10, PI / 2, PI),
+        [left[0] - r, foot],
+        [right[0] + r, foot],
       ];
     plate(hood(0.38, deck), -0.62, 0, of.cast, { holes: [hood(0.335, deck + 0.04)] });
     plate(hood(0.37, deck), -0.64, -0.6, of.cast);
@@ -323,25 +371,42 @@ export function layPetrol() {
       nut([x, -1.0, -0.2], [0, 1, 0], 0.055, of.steel);
       pipe([[x, -1.0, -0.2], [x, 0, -0.2]], 0.022, of.steel, 8); // prettier-ignore
     }
-    // Plug: whole, before its well.
-    within({ at: [0.005, roof + 0.0, 0.0], x: [0, 1, 0], y: [0, 0, 1] }, () => {
-      turned([[-0.005, 0], [-0.005, 0.045], [0.19, 0.05], [0.19, 0.075], [0.21, 0.075], [0.21, 0]], of.steel, { steps: 20 }); // prettier-ignore
-      turned([[0.21, 0], [0.21, 0.092], [0.31, 0.092], [0.33, 0.06], [0.33, 0]], of.steel, { steps: 6 }); // prettier-ignore
-      turned([[0.33, 0], [0.33, 0.052], [0.56, 0.042], [0.56, 0]], of.china, { steps: 18 }); // prettier-ignore
-      turned([[0.52, 0], [0.52, 0.062], [0.72, 0.07], [0.80, 0.05], [0.80, 0]], of.rubber, { steps: 18 }); // prettier-ignore
-      turned([[-0.028, 0], [-0.028, 0.009], [0, 0.012], [0, 0]], of.steel, { steps: 8 }); // prettier-ignore
-    });
-    pipe([[0.052, roof, 0], [0.052, roof - 0.045, 0], [-0.004, roof - 0.049, 0]], 0.010, of.steel, 8); // prettier-ignore
-    pipe(soft([[0.0, roof + 0.78], [0.0, 1.3], [0.02, 1.7], [0.16, 1.95], [0.42, 1.86], [0.6, 1.4], [0.66, 0.6]]).map(([x, y], k): Place => [x, y, -Math.max(0, k - 10) * 0.032]), 0.032, of.rubber, 10); // prettier-ignore
+    const lead = soft([[0.0, roof + 0.78], [0.0, 1.3], [0.02, 1.7], [0.16, 1.95], [0.42, 1.86], [0.6, 1.4], [0.66, 0.6]]).map(([x, y], k): Place => [x, y, -Math.max(0, k - 10) * 0.032]); // prettier-ignore
+    if (burnsByItself) {
+      // Injector: whole, before its well, its line of thick steel. Behind it the glow plug's tip looks into the bowl.
+      within({ at: [0, roof, 0], x: [0, 1, 0], y: [0, 0, 1] }, () => {
+        turned([[-0.032, 0], [-0.03, 0.008], [-0.014, 0.018], [0, 0.03], [0.17, 0.033], [0.17, 0]], of.steel, { steps: 18 }); // prettier-ignore
+        turned([[0.17, 0], [0.17, 0.058], [0.36, 0.064], [0.38, 0.05], [0.38, 0]], of.bright, { steps: 20 }); // prettier-ignore
+        turned([[0.38, 0], [0.38, 0.05], [0.68, 0.05], [0.68, 0]], of.forged, { steps: 18 }); // prettier-ignore
+        turned([[0.68, 0], [0.68, 0.066], [0.77, 0.066], [0.77, 0]], of.brass, { steps: 6 }); // prettier-ignore
+        turned([[0.77, 0], [0.77, 0.034], [0.83, 0.024], [0.83, 0]], of.brass, { steps: 14 }); // prettier-ignore
+      });
+      pipe(lead, 0.018, of.steel, 10);
+      within({ at: [0.075, 0, -0.15], x: [0, 1, 0], y: [0, 0, 1] }, () =>
+        turned([[-0.085, 0], [-0.08, 0.01], [-0.07, 0.014], [0.02, 0.014], [0.02, 0]], of.glow, { steps: 14 }),
+      ); // prettier-ignore
+    } else {
+      // Plug: whole, before its well.
+      within({ at: [0.005, roof + 0.0, 0.0], x: [0, 1, 0], y: [0, 0, 1] }, () => {
+        turned([[-0.005, 0], [-0.005, 0.045], [0.19, 0.05], [0.19, 0.075], [0.21, 0.075], [0.21, 0]], of.steel, { steps: 20 }); // prettier-ignore
+        turned([[0.21, 0], [0.21, 0.092], [0.31, 0.092], [0.33, 0.06], [0.33, 0]], of.steel, { steps: 6 }); // prettier-ignore
+        turned([[0.33, 0], [0.33, 0.052], [0.56, 0.042], [0.56, 0]], of.china, { steps: 18 }); // prettier-ignore
+        turned([[0.52, 0], [0.52, 0.062], [0.72, 0.07], [0.80, 0.05], [0.80, 0]], of.rubber, { steps: 18 }); // prettier-ignore
+        turned([[-0.028, 0], [-0.028, 0.009], [0, 0.012], [0, 0]], of.steel, { steps: 8 }); // prettier-ignore
+      });
+      pipe([[0.052, roof, 0], [0.052, roof - 0.045, 0], [-0.004, roof - 0.049, 0]], 0.010, of.steel, 8); // prettier-ignore
+      pipe(lead, 0.032, of.rubber, 10);
+    }
     // Chain and its wheels, behind.
     const low = -(top + 0.03),
-      back = -0.74;
+      back = -0.74,
+      gear = Math.min(0.29, (b[0] - a[0]) / 2 - 0.01);
     for (const [x, y] of [a, b]) {
-      within({ at: [x, y, back] }, () => plate(toothed(0.29, 0.035, 30), -0.04, 0.0, of.steel, { holes: [0, 1, 2].map((k) => round(0.17 * cos(2.1 * k), 0.17 * sin(2.1 * k), 0.06, 12)) })); // prettier-ignore
+      within({ at: [x, y, back] }, () => plate(toothed(gear, 0.035, 30), -0.04, 0.0, of.steel, { holes: [0, 1, 2].map((k) => round(0.58 * gear * cos(2.1 * k), 0.58 * gear * sin(2.1 * k), 0.2 * gear, 12)) })); // prettier-ignore
       spun([x, y, 0], [[-0.76, 0], [-0.76, 0.1], [0.1, 0.1], [0.1, 0]], of.steel, 24); // prettier-ignore
     }
     solids.swept(
-      flat([[-0.16, low], [a[0] - 0.29, a[1]], ...round(a[0], a[1], 0.29, 8, PI, PI / 2), ...round(b[0], b[1], 0.29, 8, PI / 2, 0), [0.16, low]], back - 0.02),
+      flat([[-0.16, low], [a[0] - gear, a[1]], ...round(a[0], a[1], gear, 8, PI, PI / 2), ...round(b[0], b[1], gear, 8, PI / 2, 0), [0.16, low]], back - 0.02),
       [[-0.022, -0.035], [0.022, -0.035], [0.022, 0.035], [-0.022, 0.035]], of.forged,
     ); // prettier-ignore
 
@@ -355,17 +420,21 @@ export function layPetrol() {
       tube(-1.3, -2.1, 0.17, 0.055, of.cast);
       tube(-1.36, -1.42, 0.225, 0.05, of.cast);
       tube(-2.02, -2.1, 0.225, 0.05, of.cast);
-      spun([-1.72, 0, 0], [[-0.36, 0], [-0.36, 0.022], [0.02, 0.022], [0.02, 0]], of.brass, 12); // prettier-ignore
-      spun([-1.72, 0, 0], [[-0.40, 0], [-0.40, 0.11], [-0.27, 0.11], [-0.27, 0]], of.brass, 20); // prettier-ignore
+      if (!burnsByItself) {
+        spun([-1.72, 0, 0], [[-0.36, 0], [-0.36, 0.022], [0.02, 0.022], [0.02, 0]], of.brass, 12); // prettier-ignore
+        spun([-1.72, 0, 0], [[-0.40, 0], [-0.40, 0.11], [-0.27, 0.11], [-0.27, 0]], of.brass, 20); // prettier-ignore
+      }
       within({ at: [-2.1, 0, 0], x: [-1, 0, 0], y: [0, 1, 0] }, () => {
         turned([[0, 0.17], [0.3, 0.18], [0.42, 0.25], [0.46, 0.33], [0.45, 0.345], [0.40, 0.265], [0.28, 0.2], [0, 0.19]], of.bright, { steps: 40 }); // prettier-ignore
       });
     });
-    within({ at: [-0.8, 0.838, 0], x: [0.617, -0.787, 0], y: [0.787, 0.617, 0] }, () => {
-      turned([[0.34, 0], [0.34, 0.03], [0.2, 0.034], [0.2, 0.062], [-0.05, 0.062], [-0.05, 0.05], [-0.2, 0.05], [-0.2, 0]], of.brass, { steps: 18 }); // prettier-ignore
-      turned([[0.17, 0.05], [0.17, 0.075], [0.0, 0.075], [0.0, 0.05]], of.rubber, { steps: 18 }); // prettier-ignore
-    });
-    pipe(soft([[-0.92, 0.995], [-1.15, 1.19], [-1.75, 1.2], [-2.7, 0.75], [-3.6, -0.2], [-4.1, -1.5], [-4.3, -2.9]]).map(([x, y], k): Place => [x, y, -0.035 * k]), 0.035, of.rubber, 10); // prettier-ignore
+    if (!burnsByItself) {
+      within({ at: [-0.8, 0.838, 0], x: [0.617, -0.787, 0], y: [0.787, 0.617, 0] }, () => {
+        turned([[0.34, 0], [0.34, 0.03], [0.2, 0.034], [0.2, 0.062], [-0.05, 0.062], [-0.05, 0.05], [-0.2, 0.05], [-0.2, 0]], of.brass, { steps: 18 }); // prettier-ignore
+        turned([[0.17, 0.05], [0.17, 0.075], [0.0, 0.075], [0.0, 0.05]], of.rubber, { steps: 18 }); // prettier-ignore
+      });
+      pipe(soft([[-0.92, 0.995], [-1.15, 1.19], [-1.75, 1.2], [-2.7, 0.75], [-3.6, -0.2], [-4.1, -1.5], [-4.3, -2.9]]).map(([x, y], k): Place => [x, y, -0.035 * k]), 0.035, of.rubber, 10); // prettier-ignore
+    }
 
     // ---- Exhaust: flange, a pipe sawn open as far as its bend, then whole.
     const place = flat(outward);
@@ -382,9 +451,11 @@ export function layPetrol() {
 
   // ---- What moves.
   within({ group: by.piston, cut: 0 }, () => {
-    const groove = (y: number, thick: number): Point[] => [[y + thick, half - 0.004], [y + thick, half - 0.04], [y, half - 0.04], [y, half - 0.004]], // prettier-ignore
+    /** The bowl's deepest place. */
+    const floor = Math.max(0, ...bowl.map(([, deep]) => deep)),
+      groove = (y: number, thick: number): Point[] => [[y + thick, half - 0.004], [y + thick, half - 0.04], [y, half - 0.04], [y, half - 0.004]], // prettier-ignore
       side: Point[] = [[crown, half - 0.004], ...groove(crown - 0.075, 0.018), ...groove(crown - 0.13, 0.018), ...groove(crown - 0.19, 0.03), [-0.12, half - 0.003]]; // prettier-ignore
-    halved([...side, [-0.12, half - 0.04], [crown - 0.23, half - 0.07], [crown - 0.09, half - 0.13], [crown - 0.065, 0], [crown, 0]], of.bright, 56); // prettier-ignore
+    halved([...side, [-0.12, half - 0.04], [crown - 0.23, half - 0.07], ...(burnsByItself ? [[crown - 0.2, half - 0.1], [crown - floor - 0.055, half - 0.2], [crown - floor - 0.05, 0]] satisfies Point[] : [[crown - 0.09, half - 0.13], [crown - 0.065, 0], [crown, 0]] satisfies Point[]), ...bowl.map(([r, deep]): Point => [crown - deep, r])], of.bright, 56); // prettier-ignore
     for (const [y, thick] of [
       [crown - 0.075, 0.016],
       [crown - 0.13, 0.016],
@@ -395,7 +466,7 @@ export function layPetrol() {
     }
     // The boss that carries the pin, behind the rod.
     plate(round(0, 0, 0.17, 28), -0.4, -0.13, of.bright, { holes: [round(0, 0, 0.1, 24)] });
-    plate([[-0.17, 0], [0.17, 0], [0.24, crown - 0.08], [-0.24, crown - 0.08]], -0.4, -0.13, of.bright); // prettier-ignore
+    plate([[-0.17, 0], [0.17, 0], [0.24, crown - 0.08 - floor], [-0.24, crown - 0.08 - floor]], -0.4, -0.13, of.bright); // prettier-ignore
     spun([0, 0, 0], [[-0.38, 0.055], [0.1, 0.055], [0.1, 0.1], [-0.38, 0.1]], of.steel, 28); // prettier-ignore
   });
   within({ group: by.rod }, () => {
@@ -470,6 +541,10 @@ export function layPetrol() {
   }
   within({ group: by.throttle }, () => {
     plate(round(0, 0, 0.001, 3), -0.001, 0, of.brass);
+    // A diesel takes all the air it can get.
+    if (burnsByItself) {
+      return;
+    }
     within({ x: [1, 0, 0], y: [0, 0, 1] }, () =>
       plate(
         round(0, 0, 0.168, 40).filter(([, y]) => y <= 0.001),

@@ -28,6 +28,8 @@ export type PetrolDriveSettings = Readonly<{
   road: number;
   /** 0 none, else of `petrolDriveTasks`. A task sets road, hill and mass itself. */
   task: number;
+  /** A diesel is on the crank: its gearbox shifts at lower speeds and its fuel is heavier. */
+  diesel: boolean;
 }>;
 export const petrolDriveSettings: PetrolDriveSettings = {
   mass: 400,
@@ -40,6 +42,7 @@ export const petrolDriveSettings: PetrolDriveSettings = {
   hill: 0,
   road: 0,
   task: 0,
+  diesel: false,
 };
 
 /** The gearbox's ratios and the final drive. Top speed falls near the engine's best power (some 4500 turns a minute) in
@@ -61,8 +64,12 @@ export const petrolVehicle = {
   spring: 150,
   damper: 3,
   disc: 0.005,
-  /** g in a litre of petrol. */
+  /** g in a litre of petrol and of diesel fuel. */
   petrol: 745,
+  diesel: 830,
+  /** The automatic gearbox's turns a minute: up above the first and the throttle's share of the second, down below the
+      third and the throttle's squared share of the fourth. */
+  shifts: { petrol: [2300, 2900, 1200, 1600], diesel: [1800, 2000, 1000, 1100] },
 } as const;
 
 /** Where a stretch of road begins, m, and its grade from there on. Before 0 the first one goes on. */
@@ -185,7 +192,8 @@ export function createPetrolDrive(first: PetrolDriveSettings = petrolDriveSettin
     /** Of the measurement under way: seconds, where it began, the furthest back, g of fuel then. */
     run: { from: number; time: number; back: number; fuel: number } | undefined;
 
-  const mass = () => (settings.task ? petrolDriveSettings.mass : settings.mass),
+  const density = () => (settings.diesel ? petrolVehicle.diesel : petrolVehicle.petrol),
+    mass = () => (settings.task ? petrolDriveSettings.mass : settings.mass),
     road = () => petrolDriveTasks[settings.task]?.road ?? settings.road,
     grade = () => petrolGrade(road(), x) + (settings.task ? 0 : settings.hill / 100),
     overall = (which: number) => (which ? petrolGears.ratios[which - 1]! * petrolGears.final : 0),
@@ -202,10 +210,11 @@ export function createPetrolDrive(first: PetrolDriveSettings = petrolDriveSettin
     if (since < 0.8) {
       return gear;
     }
-    if (gear < petrolGears.ratios.length && rpmIn(gear) > 2300 + 2900 * throttle) {
+    const [up, upMore, down, downMore] = petrolVehicle.shifts[settings.diesel ? 'diesel' : 'petrol'];
+    if (gear < petrolGears.ratios.length && rpmIn(gear) > up + upMore * throttle) {
       return gear + 1;
     }
-    return gear > 1 && rpmIn(gear) < 1200 + 1600 * throttle ** 2 ? gear - 1 : gear;
+    return gear > 1 && rpmIn(gear) < down + downMore * throttle ** 2 ? gear - 1 : gear;
   }
 
   function change(to: number) {
@@ -280,7 +289,7 @@ export function createPetrolDrive(first: PetrolDriveSettings = petrolDriveSettin
       } else if (run.time >= 0) {
         run.time += seconds;
         share = clamp(x / economy.length, 0, 1);
-        const used = (((fuel - run.fuel) / petrolVehicle.petrol) * 1e5) / max(100, x);
+        const used = (((fuel - run.fuel) / density()) * 1e5) / max(100, x);
         line = `${(x / 1000).toFixed(2)} km, ${Math.max(0, economy.within - run.time).toFixed(0)} s left.`;
         if (x >= economy.length) {
           score = min(score ?? Infinity, used);
@@ -416,7 +425,7 @@ export function createPetrolDrive(first: PetrolDriveSettings = petrolDriveSettin
       disc = discNext;
     }
     fuel += burns * seconds;
-    now = abs(v) > 1.5 ? ((burns / petrolVehicle.petrol) * 1e5) / abs(v) : undefined;
+    now = abs(v) > 1.5 ? ((burns / density()) * 1e5) / abs(v) : undefined;
     watch(seconds, state);
     if (state !== 'off') {
       return (crank = max(crank, floor));
@@ -450,8 +459,8 @@ export function createPetrolDrive(first: PetrolDriveSettings = petrolDriveSettin
         height: high,
         grade: grade(),
         now,
-        mean: x > 100 ? ((fuel / petrolVehicle.petrol) * 1e5) / x : undefined,
-        litres: fuel / petrolVehicle.petrol,
+        mean: x > 100 ? ((fuel / density()) * 1e5) / x : undefined,
+        litres: fuel / density(),
       };
     },
     get task(): PetrolDriveTaskState {

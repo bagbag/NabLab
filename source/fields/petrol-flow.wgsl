@@ -19,6 +19,10 @@ struct Asked {
   thin: f32, sprays: f32, shutter: f32,
   /** 0 to 1 while what is unburnt in the exhaust burns there. */
   bang: f32,
+  /** The diesel's jets: how far they reach, how fast their tips fly, how much they widen, how strongly they drive. */
+  jet: vec4f,
+  /** 0 to 1: how black the diesel's fire leaves the gas. */
+  soot: f32,
 }
 /** `state`: 0 is no more there, 1 gas, 2 burnt gas, 3 petrol as drops, 4 petrol on metal. `petrol`: how much of it is in the air there, 1 where it just burns up. `trail`: the way it is on, newest first. */
 struct Dot { at: vec2f, state: u32, there: f32, heat: f32, goes: f32, petrol: f32, depth: f32, speed: vec2f, spare: vec2f, trail: array<vec2f, TRAIL> }
@@ -58,9 +62,9 @@ fn throttle_at(p: vec2f) -> f32 {
 }
 /** To what moves, below 0 in it. */
 fn metal_at(p: vec2f) -> f32 {
-  if (p.x < -1.2) { return throttle_at(p); }
+  if (p.x < -1.2) { return select(throttle_at(p), 1.0, DIESEL); }
   let valves = min(valve_at(p, INTAKE_WAY, INTAKE_WIDE, now.lift_in), valve_at(p, EXHAUST_WAY, EXHAUST_WIDE, now.lift_out));
-  return min(valves, select(1.0, p.y - now.crown, abs(p.x) < HALF + 0.02));
+  return min(valves, select(1.0, p.y - now.crown + bowl_at(abs(p.x)), abs(p.x) < HALF + 0.02));
 }
 @compute @workgroup_size(1) fn move_metal() {
   now.step = select(now.step + 1u, 1u, f32(now.step) >= asked.steps);
@@ -70,7 +74,7 @@ fn metal_at(p: vec2f) -> f32 {
   now.lift_out = mix(asked.lifts_out.x, asked.lifts_out.y, share);
   now.rises = (asked.crown.y - asked.crown.x) / max(asked.seconds, 1e-4);
 }
-fn in_piston(p: vec2f) -> bool { return abs(p.x) < HALF && p.y < now.crown; }
+fn in_piston(p: vec2f) -> bool { return abs(p.x) < HALF && p.y < now.crown - bowl_at(abs(p.x)); }
 @compute @workgroup_size(8, 8) fn shape(@builtin(global_invocation_id) id: vec3u) {
   let i = spot(id.xy);
   let low = place_of(vec2f(id.xy));
@@ -187,6 +191,15 @@ fn eased_swing(v: f32, at: vec2f) -> f32 {
   let all = speeds_at(SPEED, at);
   return v * sqrt(length(shown(all)) / max(length(all), 1e-3));
 }
+/** The two of the diesel's jets that lie in the cut: the speed they give the gas here, and how firmly. */
+fn jet_at(p: vec2f) -> vec3f {
+  let q = vec2f(abs(p.x), p.y - NOZZLE);
+  let s = dot(q, JET);
+  let off = abs(q.x * JET.y - q.y * JET.x);
+  let wide = 0.012 + s * asked.jet.z;
+  let firm = asked.jet.w * step(0.0, s) * step(s, asked.jet.x) * smoothstep(1.2 * wide, 0.4 * wide, off);
+  return vec3f(vec2f(select(-1.0, 1.0, p.x > 0.0) * JET.x, JET.y) * asked.jet.y / (1.0 + s / 0.1), firm);
+}
 @compute @workgroup_size(8, 8) fn carry(@builtin(global_invocation_id) id: vec3u) {
   let c = id.xy;
   let i = spot(c);
@@ -202,11 +215,17 @@ fn eased_swing(v: f32, at: vec2f) -> f32 {
   let below = came_from(vec2f(c) + vec2f(0.5, 0.0), seconds);
   grid[CARRIED + i] = keeps * eased_swing(smeared(SPEED, left - vec2f(0.0, 0.5), moved(left, seconds)), left);
   grid[CARRIED + CELLS + i] = keeps * eased_swing(smeared(SPEED + CELLS, below - vec2f(0.5, 0.0), moved(below, seconds)), below);
-  // The air's petrol goes along and burns. In the cylinder whirls too small for the flat cut mix it through.
+  if (DIESEL && asked.jet.w > 0.0) {
+    let a = jet_at(place_of(vec2f(c) + vec2f(0.0, 0.5)));
+    let b = jet_at(place_of(vec2f(c) + vec2f(0.5, 0.0)));
+    grid[CARRIED + i] = mix(grid[CARRIED + i], a.x, a.z);
+    grid[CARRIED + CELLS + i] = mix(grid[CARRIED + CELLS + i], b.y, b.z);
+  }
+  // The air's petrol goes along and burns; in a diesel it is soot that goes along, and comes from the fire. In the cylinder whirls too small for the flat cut mix it through.
   let was = came_from(vec2f(c) + 0.5, seconds);
   let p = place_of(vec2f(c) + 0.5);
   var petrol = between(PETROL, was - 0.5);
-  if (in_chamber(p)) { petrol = select(mix(now.mixed, petrol, exp(-seconds / MIXES)), 0.0, in_flame(p)); }
+  if (in_chamber(p)) { petrol = select(mix(now.mixed, petrol, exp(-seconds / MIXES)), select(0.0, asked.soot, DIESEL), in_flame(p)); }
   grid[PETROL + CELLS + i] = select(petrol, 0.0, grid[ROOM + i] <= 0.0);
 }
 /** What comes in from the room goes in evenly. */
