@@ -43,6 +43,25 @@ export const surfaces = [
   { name: 'brick', source: 'brick_wall_006', metres: 3, relief: 0.02, hue: 0.7, rough: 0.9, grain: true },
   { name: 'tiled', source: 'roof_tiles_14', metres: 2.4, relief: 0.05, hue: 0.6, rough: 0.75, grain: true },
   { name: 'bark', source: 'bark_brown_02', metres: 1, relief: 0.04, hue: 0.4, rough: 0.95, grain: true },
+  /** Poured between boards, and a floor worn by wheels. */
+  {
+    name: 'concrete',
+    source: 'brushed_concrete',
+    metres: 2.5,
+    relief: 0.012,
+    hue: 0.4,
+    rough: 0.85,
+    grain: true,
+  },
+  {
+    name: 'worn',
+    source: 'concrete_floor_worn_001',
+    metres: 3,
+    relief: 0.006,
+    hue: 0.4,
+    rough: 0.6,
+    grain: false,
+  },
   /** From the air, for what only shows from farther off. */
   {
     name: 'country',

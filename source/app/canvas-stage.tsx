@@ -2528,7 +2528,7 @@ export function CanvasStage({
           key={reactor.id}
           controller={controller}
           grid={reactor}
-          reading={presented.submitted.reactor}
+          live={presented.submitted.reactor}
           hand={currentTool === 'pan'}
           view={view}
         />

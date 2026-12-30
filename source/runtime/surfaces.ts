@@ -4,6 +4,7 @@ import ballast from './surfaces/ballast.webp';
 import bark from './surfaces/bark.webp';
 import boards from './surfaces/boards.webp';
 import brick from './surfaces/brick.webp';
+import concrete from './surfaces/concrete.webp';
 import country from './surfaces/country.webp';
 import grass from './surfaces/grass.webp';
 import gravel from './surfaces/gravel.webp';
@@ -11,6 +12,7 @@ import sheet from './surfaces/sheet.webp';
 import soil from './surfaces/soil.webp';
 import straw from './surfaces/straw.webp';
 import tiled from './surfaces/tiled.webp';
+import worn from './surfaces/worn.webp';
 import type { WebGpuContext } from './webgpu-context';
 
 const pictures: Readonly<Record<SurfaceName, string>> = {
@@ -25,6 +27,8 @@ const pictures: Readonly<Record<SurfaceName, string>> = {
     brick,
     tiled,
     bark,
+    concrete,
+    worn,
   },
   size = 512,
   levels = Math.log2(size) + 1,

@@ -2535,7 +2535,7 @@ export async function createFieldWebGpuView(
           stringsArt!.prepare(request.strings, createViewTransform(request.camera, request.raster));
         }
         if (request.reactor) {
-          reactorArt!.prepare(request.reactor, createViewTransform(request.camera, request.raster));
+          reactorArt!.prepare(encoder, request.reactor, createViewTransform(request.camera, request.raster));
         }
         if (request.heatPump) {
           heatPumpArt!.prepare(request.heatPump, createViewTransform(request.camera, request.raster));

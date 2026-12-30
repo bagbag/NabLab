@@ -2253,25 +2253,27 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
   },
   reactor: {
     label: 'Reactor core',
-    // The step is fixed (model/reactor.ts): the time step does not apply.
+    // The core keeps its own steps (model/reactor-run.ts): the time step does not apply.
     timeStep: { key: 'timeStep', label: 'Time step', min: 1, max: 1, initial: 1 },
     params: [
+      // Which of the four games of model/reactor-run.ts is played.
       {
-        key: 'late',
-        label: 'Late neutrons (0 off, 1 on)',
+        key: 'situation',
+        label: 'Task (0 evening, 1 pumps off, 2 save the core, 3 catch the window)',
         min: 0,
-        max: 1,
-        initial: 1,
+        max: 3,
+        initial: 0,
         integer: true,
         step: 1,
       },
+      // From where one looks: at the open core, or over the whole plant.
+      { key: 'plant', label: 'Whole plant', min: 0, max: 1, initial: 0, integer: true, step: 1 },
     ],
     roles: [],
     outputs: [
       {
         selection: { output: 'value' },
-        // Water boils at 286 °C; what goes into steam counts on.
-        label: 'Heat (°C, in water with what went into steam)',
+        label: 'Heat (°C of the cladding, upright cut through the middle)',
         units: 'dimensionless',
       },
     ],

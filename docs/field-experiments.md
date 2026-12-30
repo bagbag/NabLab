@@ -3141,36 +3141,45 @@ value. There is no registry, plugin or general framework.
     without edges against the formula, each slider crosses k = 1, growth by k each generation) and the click
     in `source/test/browser/main-grab.test.ts`.
 - <a id="reactor-rods"></a>**Steer a reactor (k8z75).** The row `reactor` (`runtime/reactor-grid.ts`): the
-  core of a water-cooled power reactor in upright section, 12 fuel plates and 5 control rods in water. All
-  nuclear values are relative and set for this one layout (`reactorLaw` in `model/reactor.ts`); the water is
-  that of 70 bar.
-  - `fields/reactor-core.wgsl` flies every neutron 60 times a second. A bounce on water takes energy away,
-    only slow ones split fuel, plates also keep some half-slowed ones, rods swallow all but the fast. Flights
-    look around at random distances (Woodcock's method), so thin rods and any time step are exact. Neutrons
-    that come late wait in the same buffer. At full power about 16,000 fly and 75,000 wait.
-  - Heat goes from the plates into the water, which rises, warms and boils on a grid of 95 × 53. Thinner water
-    slows fewer neutrons, so steam calms the reaction by itself: 40 % steam takes away 1.3 times the share of
-    late ones. Hotter plates keep more half-slowed neutrons, which does less here than in a real core.
-  - Checked against point kinetics with k and lifetime measured apart: after a step of the rods the power
-    follows within a few percent over 12 s. The worth of the rods follows the textbook's S-curve only roughly.
-  - Neutrons live 0.2 s here, in a water reactor about 5·10⁻⁵ s. With the real 0.65 % of late neutrons they
-    would hardly slow the climb at this pace, so 20 % come late, after 5 s on average (really 12.5 s;
-    DOE-HDBK-1019). Without them the climb is much faster, yet a careful hand can still come close to 100 %,
-    as steam helps.
-  - The scene opens at 3 %, which a weak steady source keeps up: k is 0.87 there. The CPU works out that state
-    once (`openedReactor`), moves the rods and reads the splits back a frame or two late for the gauge, the
-    tasks and the limit of 120 %, at which all rods drop.
-  - `fields/field-reactor.wgsl` draws it. The blue glow follows the splits, the bubbles the share of steam. Of
-    the neutrons only 1 in 6 is shown (`SHOWN_OF`), always the same ones for all their life, marked by a whole
-    turn more in their direction; those still to come only shimmer. Of the splits 1 in 12 flashes
-    (`FLASH_OF`). A flash is an entry in the neutrons' buffer that only fades.
-  - Only drawn: grid plates, vessel, pool, hall and city. The calculation has water up to the edges of its
-    field and no such steel; neutrons past the vessel's wall are not shown. The core counts as 3.7 m high,
-    which sets the size of the rail and the ladder. The lights of the city are the gauge's power
-    (`cityLights`): none below 10 %, all from 95 % on, and dark within seconds once the rods have dropped.
-    `app/reactor-instrument.tsx` has the rods to drag, the slider for all and the tasks.
-  - Scene (`model/nuclear-scenes.ts`): `reactor-rods`. Tests: `source/test/reactor.test.ts` and, on the chip
-    against the model, `source/test/chip/reactor-grid.test.ts`.
+  core of a large pressurised water plant in 193 fuel assemblies by 24 heights, in real time, and the plant
+  behind it. The plant is invented; sizes and material values are textbooks', rounded, and `set` in the code
+  marks what was chosen to give the known behaviour of such cores.
+  - Neutrons (`model/neutron-nodes.ts`): diffusion in two groups with Keepin's six groups of late neutrons,
+    each step solved implicitly. k of a bare block is within 6·10⁻⁵ of the formula and the climb within 2 % of
+    the in-hour equation.
+  - Core (`model/reactor-nodes.ts`): four groups of rods, heat in pellet, cladding and water, boiling and dry
+    rods, flow by pumps and by the water's own lift, iodine and xenon, decay heat, damage, and protection that
+    drops the rods. Left out: pressuriser, boron, cross flow, burning cladding, anything after melting.
+  - Plant (`model/power-plant.ts`): loop, steam generators, turbine, generator, condenser with a river, and
+    the city, as a few balances of heat and motion.
+  - Four games and one clock (`model/reactor-run.ts`): evening demand, pumps off, save the core, catch the
+    window; real time or up to an hour a second. A worker works it out (`runtime/reactor-worker.ts`) and sends
+    one block of numbers for each moment (`model/reactor-state.ts`). What it cannot work out in time is owed;
+    beyond 0.4 s the scene slows down.
+  - No switch for late neutrons: without them the result changed with the length of the step (at 1/160 s the
+    power swung between 0 and 4 times full power), so it was taken out. The Chain reaction scene has none that
+    come late.
+  - The picture (`runtime/field-reactor.ts`) gets `CoreShown` (`model/core-shown.ts`): for every box blue
+    light, cladding's temperature, steam and damage, the rods' heights and where the water ends. The plant
+    stands in space, in metres (`model/plant-parts.ts`), and is seen from two places (`model/plant-view.ts`):
+    `plant` 0 at the core, 1 over all of it. What stands still is kept until the view changes
+    (`fields/plant-*.wgsl`). The Heat view shows the cladding's temperature in an upright cut through the
+    middle.
+  - Blue light: 0.7 of it from splits and 0.3 from fission products at full power (set), so some stays when
+    the rods have fallen. Hot fuel is drawn no brighter past about 1400 °C.
+  - The town (`model/plant-town.ts`) is invented. Of its lamps as many are on as the evening wants, by
+    districts as far as the supplied megawatts reach.
+  - Streaks in the vessel, bubbles, wisps of steam and drops follow the computed flow of water and steam in
+    speed and number, much slower than real; their ways are drawn, and real steam in a turbine is clear. Only
+    drawn as well: 34 assemblies left out to look in, assemblies 1 cm apart instead of 1 mm, fewer and thicker
+    tubes, houses close together, a slow shaft, one whole loop of four, how broken and molten fuel looks.
+  - `app/reactor-instrument.tsx` has a grip for each of the four groups of rods in the picture (at the core,
+    with the Hand), the slider for all rods, what the task needs, the reactor's power and the city's
+    megawatts; single groups of rods, protection, pumps, water, the balance of the reaction and further
+    readings are behind "More".
+  - Scene (`model/nuclear-scenes.ts`): `reactor-rods`. Tests: `source/test/reactor-nodes.test.ts`,
+    `reactor-run.test.ts`, `core-shown.test.ts`, `power-plant.test.ts` and
+    `source/test/browser/reactor-grid.test.ts`.
 - <a id="cloud-chamber"></a>**Cloud chamber.** The row `cloud-chamber` (`runtime/cloud-chamber-grid.ts`,
   `fields/cloud-chamber.wgsl`, picture in `runtime/field-cloud-chamber.ts` and
   `fields/field-cloud-chamber.wgsl`): a diffusion chamber of 20 × 11.2 × 5 cm seen from above. School and

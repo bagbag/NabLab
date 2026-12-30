@@ -96,12 +96,7 @@ import {
 import { magnetSceneCatalogue, magnetTable, type MagnetSceneId } from './magnet-scenes';
 import { microphoneAt } from './microphone';
 import { motorSceneCatalogue, motorSceneParts, type MotorSceneId } from './motor-scene';
-import {
-  nuclearSceneCatalogue,
-  nuclearSceneParts,
-  reactorCamera,
-  type NuclearSceneId,
-} from './nuclear-scenes';
+import { nuclearSceneCatalogue, nuclearSceneParts, type NuclearSceneId } from './nuclear-scenes';
 import {
   opticalHalfAdderCalibration,
   opticalHalfAdderFixture,
@@ -129,6 +124,7 @@ import {
   type PhotonicCrystalSceneId,
 } from './photonic-crystal-scene';
 import { pistonSceneCatalogue, pistonSceneParts, type PistonSceneId } from './piston-scene';
+import { plantCamera } from './plant-view';
 import { plasticSceneCatalogue, plasticSceneParts, type PlasticSceneId } from './plastic-scene';
 import {
   poissonSceneCatalogue,
@@ -6786,9 +6782,7 @@ function createNuclearScene(id: NuclearSceneId, seed: number): FieldScene {
       [],
       look,
     );
-  return id === 'reactor-rods'
-    ? { ...scene, workspace: { ...scene.workspace, camera: reactorCamera } }
-    : scene;
+  return id === 'reactor-rods' ? { ...scene, workspace: { ...scene.workspace, camera: plantCamera } } : scene;
 }
 
 /** Light as a wave (model/light-scenes.ts), opening on its colours. */

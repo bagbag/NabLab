@@ -119,7 +119,6 @@ import { createShaking, createTownListener, rumbleSounds } from '../model/quake-
 import { kindOf, typeOf } from '../model/quantity';
 import { radarThings, type RadarThing } from '../model/radar-scene';
 import { showerSeed } from '../model/rain';
-import type { ControlReading } from '../model/reactor';
 import type { SceneHearing } from '../model/scene-hearing';
 import { roomMetres, type BeachDepths, type ObjectAppearance } from '../model/scene-presentation';
 import { tiltedRelief } from '../model/scene-relief';
@@ -262,6 +261,7 @@ import { createPushGauge, type PushTrace } from './push-gauge';
 import { quakeSkinWords } from './quake-skin';
 import type { RadarReading } from './radar-grid';
 import type { StormReading } from './rain-storm';
+import type { ReactorPicture } from './reactor-grid';
 import { readWords } from './read-words';
 import { createRoomGauge, type RoomReading } from './room-gauge';
 import type { SandReading } from './sand-grid';
@@ -670,8 +670,8 @@ export type FieldSubmittedView = Readonly<{
   wine?: WineReading;
   /** What became of the shown mountainside. */
   avalanche?: AvalancheReading;
-  /** Rods, power and task of the shown reactor. */
-  reactor?: ControlReading;
+  /** The shown reactor's moments, as its worker sends them. */
+  reactor?: ReactorPicture['live'];
   /** Where the load of the shown sand goes. */
   sand?: SandReading;
   /** What stands in the shown cloud chamber. */
@@ -2942,7 +2942,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
       strings = block?.strings && { ...block.strings, ...blockAxes! },
       tree = block?.tree && { ...block.tree, ...blockAxes!, shown: view.look.frame?.skinView },
       wine = block?.wine && { ...block.wine, ...blockAxes! },
-      reactor = block?.reactor && { ...block.reactor, ...blockAxes! },
+      reactor = block?.reactor,
       rain = block?.rain && {
         ...block.rain,
         frame: spatialWorldFrames(current.document.root, drawnSpatialState(current.state)).get(
@@ -4797,7 +4797,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
                 hearing: { now: grids.get(grid!.id)!.since, sounds: [], strings: strings.loan },
               }),
               ...(avalanche && { avalanche: avalanche.reading }),
-              ...(reactor && { reactor: reactor.reading }),
+              ...(reactor && { reactor: reactor.live }),
               ...(drop && {
                 drop: drop.reading,
                 hearing: { now: grids.get(grid!.id)!.since, sounds: drop.sounds },

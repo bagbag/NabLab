@@ -1,7 +1,6 @@
 import type { Look } from '../looks';
 import type { GridFieldObject } from './field-document';
 import { defaultGridDefinition } from './grid-field';
-import { reactorGrid } from './reactor';
 import { scalarObjectDefaults } from './scalar-document';
 import type { ScenePlay } from './scene-play';
 
@@ -46,26 +45,39 @@ export const nuclearSceneCatalogue = [
     name: 'Steer a reactor',
     group: 'Nuclei',
     description:
-      'Fuel plates in water, cut open. Water slows the neutrons, control rods swallow them, steam calms the reaction. The city is lit from 10 % power. Not a real reactor: neutrons fly far slower, and 20 in 100 come late (in truth 0.65), so that one can steer.',
+      'A large reactor core, computed assembly by assembly: neutrons, late ones too, heat, steam, xenon and damage, with turbine and city behind it. An invented plant after textbook physics.',
     tryThis:
-      'Pull the rods up, one by one or all with the slider, until the whole city has light. At 120 % they drop and it goes dark.',
+      'Let the evening begin, then draw the rods a little at a time, ahead of the demand. Miss less than 5 MWh.',
     play: {
       sliders: [],
       choices: [
         {
-          label: 'Late neutrons',
-          role: '@grid.params.late',
+          label: 'Task',
+          role: '@grid.params.situation',
           options: [
-            { label: 'On', value: 1 },
+            { label: 'Evening demand', value: 0 },
             {
-              label: 'Off',
-              value: 0,
-              tryThis: 'Now all come at once. Draw the rods again: how fast does it climb?',
+              label: 'Pumps off',
+              value: 1,
+              tryThis: 'Full power, protection off. Stop the pumps and watch what the core does by itself.',
+            },
+            {
+              label: 'Save the core',
+              value: 2,
+              tryThis:
+                'Cut the current, then speed up the clock. Restore feed water before the bare fuel is damaged.',
+            },
+            {
+              label: 'Catch the window',
+              value: 3,
+              tryThis:
+                'Fuel nearly spent. Drop the rods, wait, then draw them all out and reach the old power within 15 minutes.',
             },
           ],
         },
       ],
-      events: [{ buttons: [{ label: 'Drop the rods', event: 'drop' }] }],
+      // With a label it is a plain button: the big one would read as the thing to do first.
+      events: [{ label: 'Shutdown', buttons: [{ label: 'Drop the rods', event: 'drop' }] }],
       again: 'Start again',
     } satisfies ScenePlay,
   },
@@ -77,8 +89,6 @@ export const nuclearSceneParts = (id: NuclearSceneId): Parts =>
   id === 'reactor-rods' ? reactorCore(id) : nucleiSheet(id);
 
 const reactorNodes = 64;
-/** The hall with the reactor's pool, and the city beside it. */
-export const reactorCamera = { x: 0.68, y: 0.406, zoom: 0.84 };
 
 function reactorCore(id: NuclearSceneId): Parts {
   return {
@@ -91,15 +101,15 @@ function reactorCore(id: NuclearSceneId): Parts {
       kind: 'grid',
       grid: {
         ...defaultGridDefinition('reactor'),
-        // The coarsest a grid may be; the camera makes up for how small that is.
+        // The coarsest a grid may be; the camera makes up for how small that is. It holds the Heat view's cut.
         size: reactorNodes,
-        extent: { width: reactorGrid.nx / reactorNodes, height: reactorGrid.ny / reactorNodes },
+        extent: { width: 95 / reactorNodes, height: 53 / reactorNodes },
       },
     },
     look: {
       layers: [],
       frame: { objects: 'skins' },
-      effects: { bloom: { field: 0.35, threshold: 0.75, spread: 26 } },
+      effects: { bloom: { field: 0.22, threshold: 0.85, spread: 26 } },
     },
   };
 }

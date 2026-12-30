@@ -19,17 +19,28 @@
   background:
     linear-gradient(#33424e, #33424e) center 38% / 45% 2px no-repeat,
     linear-gradient(#33424e, #33424e) center 62% / 45% 2px no-repeat,
-    #e8eef2;
+    #ffd58a;
   box-shadow: 0 1px 6px rgb(0 0 0 / 55%);
 }
 
 .main-explorer .reactor-rod:hover i,
 .main-explorer .reactor-rod:active i {
-  background-color: #ffd58a;
+  background-color: #ffe9bf;
 }
 
 .main-explorer .reactor-rod:focus-visible {
   outline: 2px solid #ffd58a;
+}
+
+/* Where a group is on its way to. */
+.main-explorer .reactor-goes {
+  position: absolute;
+  z-index: 1;
+  width: 1.5rem;
+  height: 2px;
+  margin-left: -0.75rem;
+  background: #ffd58a;
+  pointer-events: none;
 }
 
 .main-explorer .reactor-state {
@@ -47,15 +58,20 @@
   background: rgb(21 34 44 / 88%);
   color: #b3c4cd;
   font-size: 0.9375rem;
-  pointer-events: none;
+  max-height: calc(100% - var(--clear-top) - 1rem);
+  overflow-y: auto;
 }
 
 .main-explorer .reactor-state[data-reactor-state='dropped'] {
   border-left-color: #f0703c;
 }
 
-.main-explorer .reactor-state[data-reactor-state='2'] {
+.main-explorer .reactor-state[data-reactor-state='won'] {
   border-left-color: #a8dba0;
+}
+
+.main-explorer .reactor-state[data-reactor-state='lost'] {
+  border-left-color: #ff5a4d;
 }
 
 .main-explorer .reactor-state strong {
@@ -64,45 +80,29 @@
   font-weight: 600;
 }
 
-.main-explorer .reactor-state output {
+.main-explorer .reactor-state output,
+.main-explorer .reactor-state dd {
   color: #fff;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
-.main-explorer .reactor-held,
+.main-explorer .reactor-alarm {
+  color: #ffb08a;
+}
+
 .main-explorer .reactor-gauge {
   position: relative;
   overflow: hidden;
-  height: 1.35rem;
-  border-radius: 0.35rem;
+  height: 0.6rem;
+  border-radius: 0.3rem;
   background: rgb(214 229 238 / 14%);
 }
 
-.main-explorer .reactor-held i,
 .main-explorer .reactor-gauge i {
   position: absolute;
   inset: 0 auto 0 0;
-  background: #4f8a5b;
-}
-
-.main-explorer .reactor-gauge i {
   background: #ef8f45;
-}
-
-.main-explorer .reactor-held em {
-  position: relative;
-  padding-left: 0.5rem;
-  color: #fff;
-  font-style: normal;
-  line-height: 1.35rem;
-}
-
-.main-explorer .reactor-gauge b {
-  position: absolute;
-  inset: 0 auto;
-  border: 2px solid #a8dba0;
-  border-radius: 0.2rem;
 }
 
 .main-explorer .reactor-gauge u {
@@ -112,37 +112,60 @@
   background: #ff5a4d;
 }
 
-.main-explorer .reactor-state label {
-  pointer-events: auto;
-}
-
 .main-explorer .reactor-state input {
   display: block;
   width: 100%;
   margin: 0.3rem 0 0;
 }
 
-.main-explorer .reactor-state small {
-  font-size: 0.8125rem;
+.main-explorer .reactor-row {
+  display: flex;
+  gap: 0.4rem;
 }
 
-.main-explorer .reactor-state small i {
-  display: inline-block;
-  width: 0.55rem;
-  height: 0.55rem;
-  margin-left: 0.35rem;
-  border-radius: 50%;
-  background: #ffcc6b;
+.main-explorer .reactor-row button {
+  flex: 1;
+  padding: 0.35rem 0.2rem;
+  border: 1px solid rgb(214 229 238 / 30%);
+  border-radius: 0.5rem;
+  background: none;
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
 }
 
-.main-explorer .reactor-state small i:first-child {
-  margin-left: 0;
+.main-explorer .reactor-row button:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
-.main-explorer .reactor-state small i[data-kind='slow'] {
-  background: #4de0ff;
+.main-explorer .reactor-row button[aria-pressed='true'] {
+  background: #fff;
+  color: #14222c;
 }
 
-.main-explorer .reactor-state small i[data-kind='late'] {
-  background: #9e6bf2;
+.main-explorer .reactor-state details {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.main-explorer .reactor-state summary {
+  cursor: pointer;
+}
+
+.main-explorer .reactor-state details > * + * {
+  margin-top: 0.35rem;
+}
+
+.main-explorer .reactor-state dl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.15rem 0.6rem;
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.main-explorer .reactor-state dd {
+  margin: 0;
+  text-align: right;
 }

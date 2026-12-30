@@ -3688,7 +3688,7 @@
         {
           "id": "core",
           "label": "Core",
-          "hint": "Fuel, water, rods and the neutrons between them.",
+          "hint": "Fuel, water and rods: the blue light shows the splits.",
           "default": true,
           "look": { "layers": [] }
         },

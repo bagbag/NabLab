@@ -23,13 +23,15 @@ const sawSnow = async (page) => {
   await page.mouse.click(x + 0.5 * width, y + 0.5 * height, { delay: 120 });
 };
 
-/** Draws the rods of the reactor far enough for most of its power. */
-const drawRods = (page) =>
-  page.locator('input[aria-label="All rods"]').evaluate((slider) => {
-    slider.value = 65;
+/** Begins the reactor's evening and draws the rods for most of its power. */
+const drawRods = async (page) => {
+  await page.getByRole('button', { name: 'Evening begins' }).click();
+  await page.locator('input[aria-label="All rods"]').evaluate((slider) => {
+    slider.value = 85;
     slider.dispatchEvent(new Event('input', { bubbles: true }));
     slider.dispatchEvent(new Event('change', { bubbles: true }));
   });
+};
 
 /** Pulls the plate down on the sand and leaves it there. */
 const pressSand = async (page) => {

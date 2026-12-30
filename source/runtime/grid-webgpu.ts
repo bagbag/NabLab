@@ -90,7 +90,6 @@ import { createPipelineCache, programCacheLimit, type PipelineCache } from './pi
 import { createPlasticAdapter, plasticKernelsOf, type PlasticPicture } from './plastic-grid';
 import { withRadar, type RadarReading } from './radar-grid';
 import { createRainAdapter, rainKernelsOf, type RainPicture, type Shower } from './rain-grid';
-import { reactorKernelsOf } from './reactor-core';
 import { createReactorAdapter, type ReactorPicture } from './reactor-grid';
 import { roomKernelsOf } from './room-air';
 import { createSandAdapter, sandKernelsOf, type SandPicture } from './sand-grid';
@@ -616,7 +615,7 @@ export type GridAdapter = {
   readonly tornado?: TornadoPicture;
   /** What draws a mountainside under snow, and what became of it. */
   readonly avalanche?: AvalanchePicture;
-  /** What draws a reactor's core, its rods and its gauge. */
+  /** What draws a reactor's core and its readings. */
   readonly reactor?: ReactorPicture;
   /** What draws sand, and where its load goes. */
   readonly sand?: SandPicture;
@@ -1392,7 +1391,8 @@ const compilesNothing = (
   solver === 'strings' ||
   solver === 'stirling' ||
   solver === 'steam' ||
-  solver === 'tokamak';
+  solver === 'tokamak' ||
+  solver === 'reactor';
 /** Whether a grid of this solver can be created without waiting on a compile. */
 export function gridSolverReady(context: WebGpuContext, solver: GridSolver): boolean {
   return (
@@ -1409,33 +1409,31 @@ export function gridSolverReady(context: WebGpuContext, solver: GridSolver): boo
               ? shipKernelsOf(context).ready
               : solver === 'glass'
                 ? glassKernelsOf(context).ready
-                : solver === 'reactor'
-                  ? reactorKernelsOf(context).ready
-                  : solver === 'tornado'
-                    ? tornadoKernelsOf(context).ready
-                    : solver === 'avalanche'
-                      ? avalancheKernelsOf(context).ready
-                      : solver === 'tree'
-                        ? treeKernelsOf(context).ready
-                        : solver === 'fault'
-                          ? faultKernelsOf(context).ready
-                          : solver === 'machine-room'
-                            ? roomKernelsOf(context).ready
-                            : solver === 'wine'
-                              ? wineKernelsOf(context).ready
-                              : solver === 'plastic'
-                                ? plasticKernelsOf(context).ready
-                                : solver === 'building'
-                                  ? buildingKernelsOf(context).ready
-                                  : solver === 'rain'
-                                    ? rainKernelsOf(context).ready
-                                    : solver === 'motor'
-                                      ? motorFieldsLoaded()
-                                      : solver === 'drop'
-                                        ? dropKernelsOf(context).ready
-                                        : solver === 'magnet-gas'
-                                          ? solarWindKernelsOf(context).ready
-                                          : solverSetsOf(context).ready(solver))
+                : solver === 'tornado'
+                  ? tornadoKernelsOf(context).ready
+                  : solver === 'avalanche'
+                    ? avalancheKernelsOf(context).ready
+                    : solver === 'tree'
+                      ? treeKernelsOf(context).ready
+                      : solver === 'fault'
+                        ? faultKernelsOf(context).ready
+                        : solver === 'machine-room'
+                          ? roomKernelsOf(context).ready
+                          : solver === 'wine'
+                            ? wineKernelsOf(context).ready
+                            : solver === 'plastic'
+                              ? plasticKernelsOf(context).ready
+                              : solver === 'building'
+                                ? buildingKernelsOf(context).ready
+                                : solver === 'rain'
+                                  ? rainKernelsOf(context).ready
+                                  : solver === 'motor'
+                                    ? motorFieldsLoaded()
+                                    : solver === 'drop'
+                                      ? dropKernelsOf(context).ready
+                                      : solver === 'magnet-gas'
+                                        ? solarWindKernelsOf(context).ready
+                                        : solverSetsOf(context).ready(solver))
   );
 }
 /** Compiles a solver's pipelines ahead of the update that creates the first grid of it; rejects if the driver refuses one. */
@@ -1459,33 +1457,31 @@ export async function compileGridSolver(context: WebGpuContext, solver: GridSolv
             ? shipKernelsOf(context).kernels
             : solver === 'glass'
               ? glassKernelsOf(context).kernels
-              : solver === 'reactor'
-                ? reactorKernelsOf(context).kernels
-                : solver === 'tornado'
-                  ? tornadoKernelsOf(context).kernels
-                  : solver === 'avalanche'
-                    ? avalancheKernelsOf(context).kernels
-                    : solver === 'tree'
-                      ? treeKernelsOf(context).kernels
-                      : solver === 'fault'
-                        ? faultKernelsOf(context).kernels
-                        : solver === 'machine-room'
-                          ? roomKernelsOf(context).kernels
-                          : solver === 'wine'
-                            ? wineKernelsOf(context).kernels
-                            : solver === 'plastic'
-                              ? plasticKernelsOf(context).kernels
-                              : solver === 'building'
-                                ? buildingKernelsOf(context).kernels
-                                : solver === 'rain'
-                                  ? rainKernelsOf(context).kernels
-                                  : solver === 'motor'
-                                    ? loadMotorFields()
-                                    : solver === 'drop'
-                                      ? dropKernelsOf(context).kernels
-                                      : solver === 'magnet-gas'
-                                        ? solarWindKernelsOf(context).kernels
-                                        : solverSetsOf(context).get(solver));
+              : solver === 'tornado'
+                ? tornadoKernelsOf(context).kernels
+                : solver === 'avalanche'
+                  ? avalancheKernelsOf(context).kernels
+                  : solver === 'tree'
+                    ? treeKernelsOf(context).kernels
+                    : solver === 'fault'
+                      ? faultKernelsOf(context).kernels
+                      : solver === 'machine-room'
+                        ? roomKernelsOf(context).kernels
+                        : solver === 'wine'
+                          ? wineKernelsOf(context).kernels
+                          : solver === 'plastic'
+                            ? plasticKernelsOf(context).kernels
+                            : solver === 'building'
+                              ? buildingKernelsOf(context).kernels
+                              : solver === 'rain'
+                                ? rainKernelsOf(context).kernels
+                                : solver === 'motor'
+                                  ? loadMotorFields()
+                                  : solver === 'drop'
+                                    ? dropKernelsOf(context).kernels
+                                    : solver === 'magnet-gas'
+                                      ? solarWindKernelsOf(context).kernels
+                                      : solverSetsOf(context).get(solver));
 }
 
 /**
