@@ -15,7 +15,7 @@ export const petrolSceneCatalogue = [
     name: 'Combustion engine',
     group: 'Machines',
     description:
-      'A four-stroke single-cylinder engine on a test bench, petrol or diesel, computed cycle by cycle: flame or fuel spray, knocking or smoke, crank, flywheel and a dynamo on a row of lamps. It runs at true speed for sound and readings; the picture is slowed like under a stroboscope.',
+      'A four-stroke single-cylinder engine on a test bench, petrol or diesel, computed cycle by cycle: flame or fuel spray, knocking or smoke, crank, flywheel and a dynamo on a load bank. It runs at true speed for sound and readings; the picture is slowed like under a stroboscope.',
     tryThis:
       'Start, open the throttle, turn compression up and octane down, then set the ignition too early and listen.',
   },

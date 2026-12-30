@@ -1,9 +1,10 @@
 import { expect, test } from 'vite-plus/test';
 
-import { lampsOn } from '../model/engine-lamps';
+import { coilKilowatts, coilRated, coilWarmed, loadOn } from '../model/engine-load';
 import { machines } from '../model/engine-machine';
 import { createPetrolPlayback } from '../model/petrol-playback';
 import { createPetrolRun, petrolSettings, type PetrolRun, type PetrolSettings } from '../model/petrol-run';
+import type { PetrolShown } from '../model/petrol-shown';
 import { petrolFieldWords, petrolWaves } from '../model/petrol-waves';
 
 /** Runs on as the page does, and gives the lowest speed on the way. */
@@ -253,7 +254,7 @@ test('the throttle’s plate follows the hand evenly, also at idle, in the engin
   expect(seen.at(-1)).toBeGreaterThan(0.4);
 });
 
-test('the generator’s lamps go on by the load and glow with the crank’s speed of the moment, lagging it', () => {
+test('the bulb flickers with the crank’s speed of the moment, and the switched coils warm without flicker', () => {
   const run = createPetrolRun({
       ...petrolSettings,
       machine: 'big',
@@ -270,23 +271,35 @@ test('the generator’s lamps go on by the load and glow with the crank’s spee
   const cycle = run.take()!;
   playback.take(cycle);
   const bench = { machine: 'big', flywheel: 80, hold: false, load: 70 } as const,
-    seen: number[][] = [];
+    seen: PetrolShown['bank'][] = [];
   for (let k = 0; k < 400; k++) {
     playback.advance(1 / 100, run.moment.rpm, 1);
-    seen.push([...playback.shown(run.moment, cycle.hands, 'engine', undefined, bench).lamps]);
+    seen.push(playback.shown(run.moment, cycle.hands, 'engine', undefined, bench).bank);
   }
-  const first = seen.slice(200).map((lamps) => lamps[0]!),
+  const bulb = seen.slice(200).map((bank) => bank.bulb),
+    coil = seen.slice(200).map((bank) => bank.coils[0]!),
     last = seen.at(-1)!;
-  // 70 N m of 700 are one of the ten lamps.
-  expect(last[0]).toBeGreaterThan(0);
-  expect(last.slice(1)).toEqual(Array(9).fill(0));
-  // With a light wheel the speed swings in each turn, and the lamps with it.
-  expect(Math.max(...first) - Math.min(...first)).toBeGreaterThan(0.1 * Math.max(...first));
+  // 70 N m of 700 are one of the ten coils.
+  expect(last.on).toBeCloseTo(1);
+  expect(last.coils[0]).toBeGreaterThan(last.coils[1]!);
+  // With a light wheel the speed swings in each turn, and the bulb with it; the coil only warms.
+  expect(Math.max(...bulb) - Math.min(...bulb)).toBeGreaterThan(0.1 * Math.max(...bulb));
+  expect(coil.every((kelvin, at) => at === 0 || kelvin >= coil[at - 1]!)).toBe(true);
 });
 
-test('where the generator holds the speed, its lamps take the power that it takes off the shaft', () => {
-  // Half of the big engine's full speed: the 140 N m take as much power as 70 N m at full speed, one lamp's worth.
-  expect(lampsOn(machines.big, 140, 185)).toBeCloseTo(1);
+test('each coil takes a tenth of the largest load and glows by what it takes, radiating as the fourth power', () => {
+  expect(coilKilowatts(machines.big)).toBeCloseTo(2.7, 1);
+  expect(coilKilowatts(machines.small)).toBeCloseTo(1.26, 1);
+  // At half the full speed a free generator gives a quarter of the rating; a holding one, whose voltage is held, all of
+  // it to as many coils as take the torque's power.
+  expect(loadOn(machines.big, false, 70, 185)).toEqual({ on: 1, share: 0.25 });
+  expect(loadOn(machines.big, true, 140, 185)).toEqual({ on: 1, share: 1 });
+  expect(coilWarmed(293, 1, 60)).toBeCloseTo(coilRated, 0);
+  // A quarter of the power leaves it far warmer than a quarter of the way: just about where it begins to show.
+  expect(coilWarmed(293, 0.25, 60)).toBeCloseTo((293 ** 4 + 0.25 * (coilRated ** 4 - 293 ** 4)) ** 0.25, 0);
+});
+
+test('where the generator holds the speed, it takes off the shaft what the engine gives beyond that speed', () => {
   const run = createPetrolRun({ ...petrolSettings, hold: true, speed: 2000, throttle: 0.6 });
   run.order('crank');
   for (let k = 0; k < 300; k++) {
@@ -297,6 +310,6 @@ test('where the generator holds the speed, its lamps take the power that it take
   for (let k = 0; k < 300; k++) {
     run.advance(1 / 30);
   }
-  // Slower than set it takes nothing, and no lamp is on.
+  // Slower than set it takes nothing.
   expect(run.moment.takes).toBe(0);
 });

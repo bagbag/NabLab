@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { carburettor, rests } from '../model/carburettor';
 import { dieselGoals, dieselTasks } from '../model/diesel-tasks';
-import { lampsOn } from '../model/engine-lamps';
+import { coilKilowatts, loadOn } from '../model/engine-load';
 import { machines, sizesOf, type MachineName } from '../model/engine-machine';
 import type { GridFieldObject } from '../model/field-document';
 import { petrolSlowdowns } from '../model/petrol-playback';
@@ -140,13 +140,20 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
     /** rpm that the holding generator can be set to, and what it is rounded to. */
     [slowest, fastest] = desk.held[diesel ? 'diesel' : 'petrol'],
     fine = speeds.full > 1000 ? 100 : 10,
-    /** Of the generator's lamps, those that are switched on, a partly loaded one among them. */
-    lit = Math.ceil(
-      (held && moment.state === 'running'
-        ? lampsOn(machine, moment.takes + moment.load, moment.rpm)
-        : lampsOn(machine, params.load! + moment.load)) - 0.05,
+    /** What the load bank takes now. A coil counts while it is partly loaded. */
+    bank = loadOn(
+      machine,
+      held && moment.state === 'running',
+      (held && moment.state === 'running' ? moment.takes : params.load!) + moment.load,
+      moment.rpm,
     ),
-    lamps = <span class='petrol-lit'>{lit === 1 ? '1 lamp' : `${lit} lamps`}</span>,
+    coils = Math.ceil(bank.on - 0.05),
+    bankSays = (
+      <span class='petrol-lit'>
+        <span>{coils === 1 ? '1 coil' : `${coils} coils`}</span>
+        <span>{`${number(moment.state === 'running' ? coilKilowatts(machine) * bank.on * bank.share : 0, 1)} kW`}</span>
+      </span>
+    ),
     /** Why the idle screw does nothing now: the throttle is open past it. */
     screwless = !carb
       ? undefined
@@ -469,7 +476,7 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
             onHold={hold('speed', 'Held speed')}
             onLeave={end}
           >
-            {lamps}
+            {bankSays}
           </Lever>
         ) : (
           <Lever
@@ -479,10 +486,10 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
             value={params.load!}
             says={`${number(params.load!)} N m`}
             onMove={(load) => set({ load: Math.round(load) }, 'load')}
-            onHold={hold('load', 'Lamp load')}
+            onHold={hold('load', 'Load')}
             onLeave={end}
           >
-            {lamps}
+            {bankSays}
           </Lever>
         )}
       </div>

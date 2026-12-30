@@ -876,7 +876,7 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
     const sum = cylinder.torque(speed) + starts - (state === 'cranking' ? 0 : taking + task.load);
     turns = Math.sqrt(Math.max(0, turns * turns + (2 * sum * by) / settings.flywheel));
     if (cylinder.angle() < was) {
-      // It takes by fits and starts within a turn: what counts for the lamps is the mean.
+      // It takes by fits and starts within a turn: what counts for the load bank is the mean.
       took = taken / long;
       taken = 0;
       turn();

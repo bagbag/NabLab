@@ -1,7 +1,6 @@
 import hashWgsl from '../fields/hash.wgsl?raw';
 import flameWgsl from '../fields/petrol-flame.wgsl?raw';
 import lookWgsl from '../fields/petrol-look.wgsl?raw';
-import { lampCount } from '../model/engine-lamps';
 import type { MachineName } from '../model/engine-machine';
 import { petrol } from '../model/petrol-engine';
 import { createPetrolGas } from '../model/petrol-gas';
@@ -60,12 +59,12 @@ export async function createFieldPetrol(
       ],
     }),
     scene = await createSolidScene(shared, petrolShader(shape), own, surfaces),
-    [solid, flame, grain, glow, lamp] = await Promise.all([
+    [solid, flame, grain, glow, bulb] = await Promise.all([
       scene.pipeline('solid', 'solid', { bodies: true }),
       scene.finish('flame', 'flame'),
       scene.finish('grain', 'grain'),
       scene.finish('glow', 'glow'),
-      scene.finish('lamp', 'lamp'),
+      scene.finish('bulb', 'bulb'),
     ]),
     bodies = scene.bodies(layPetrol(shape)),
     engine = gpu.createBuffer({ size: 160, usage: 0x40 | 0x08 }),
@@ -93,8 +92,8 @@ export async function createFieldPetrol(
     pass.draw(4, petrolFlow.gases);
     pass.setPipeline(grain);
     pass.draw(2 * (petrolFlow.trail + 2), petrolFlow.gases + petrolFlow.drops);
-    pass.setPipeline(lamp);
-    pass.draw(4, lampCount);
+    pass.setPipeline(bulb);
+    pass.draw(4);
   };
   shared.assertAlive();
   return {
@@ -139,8 +138,8 @@ export async function createFieldPetrol(
           jets?.burnt ?? 0, jets?.soot ?? 0, jets?.glow ?? 293, jets?.injected ?? 0,
           // The bowl's level over its floor, what flows from its jets, and how wet the pipe's wall is.
           units * (mixes?.level ?? 0), +((mixes?.main ?? 0) > 0), +((mixes?.idle ?? 0) > 0), Math.min(1, (mixes?.film ?? 0) / 3e-4),
-          // Ten lamps in three vectors of four.
-          ...shown.lamps, 0, 0,
+          // Ten coils, the bulb and the switches, in three vectors of four.
+          ...shown.bank.coils, shown.bank.bulb, shown.bank.on,
         ]),
       ); // prettier-ignore
       if (shown.field) {

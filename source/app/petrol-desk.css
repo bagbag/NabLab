@@ -381,8 +381,11 @@
   }
 }
 
-/* Under the generator's lever: how many lamps it has switched on. */
+/* Under a lever: who gives the engine another amount than it shows, or what the load lever has switched on. */
 .main-explorer .petrol-levers .petrol-lit {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   font-size: 0.72em;
   opacity: 0.6;
   white-space: nowrap;

@@ -209,30 +209,30 @@ fn in_cylinder(p: vec2f) -> bool { return abs(p.x) < HALF && distance(p, vec2f(0
   return vec4f(pow(exposed(in.color.rgb), vec3f(2.2)) * a, 0.7 * a);
 }
 
-/** The generator's lamps over the finished picture: clear glass, the filament in it and the glow about it. */
-struct Bulb { @builtin(position) at: vec4f, @location(0) p: vec2f, @location(1) far: f32, @location(2) @interpolate(flat) k: u32 }
+/** The generator's bulb over the finished picture: clear glass, the filament in it and the glow about it. */
+struct Bulb { @builtin(position) at: vec4f, @location(0) p: vec2f, @location(1) far: f32 }
 /** How far the glow reaches, in bulbs' radii. */
 const HALO = 3.5;
-@vertex fn lamp_vertex(@builtin(vertex_index) corner: u32, @builtin(instance_index) k: u32) -> Bulb {
-  let there = shown_at(LAMP_AT[k]);
-  let far = dot(LAMP_AT[k] - eye.at.xyz, eye.ahead.xyz);
+@vertex fn bulb_vertex(@builtin(vertex_index) corner: u32) -> Bulb {
+  let there = shown_at(BULB_AT);
+  let far = dot(BULB_AT - eye.at.xyz, eye.ahead.xyz);
   let p = (vec2f(f32(corner & 1u), f32(corner >> 1u)) * 2.0 - 1.0) * HALO;
-  return Bulb(vec4f(there.xy + p * LAMP_R * eye.right.w / far / (0.5 * eye.middle.zw) * there.w, there.zw), p, far, k);
+  return Bulb(vec4f(there.xy + p * BULB_R * eye.right.w / far / (0.5 * eye.middle.zw) * there.w, there.zw), p, far);
 }
 /** How far from the straight piece between two places. */
 fn off_line(p: vec2f, a: vec2f, b: vec2f) -> f32 {
   let along_ = b - a;
   return length(p - a - along_ * saturate(dot(p - a, along_) / dot(along_, along_)));
 }
-@fragment fn lamp_fragment(in: Bulb) -> @location(0) vec4f {
+@fragment fn bulb_fragment(in: Bulb) -> @location(0) vec4f {
   // What stands nearer hides it.
-  if (in.far - 1.2 * LAMP_R > far_at(vec2i(in_picture(in.at).xy))) { discard; }
+  if (in.far - 1.2 * BULB_R > far_at(vec2i(in_picture(in.at).xy))) { discard; }
   let p = in.p;
   let d = length(p);
   // Set: as an eye takes a bare filament, which is far brighter than the room: the faint one is lifted and the full one
-  // held back, so that a flicker shows and a full lamp does not outshine the fire.
-  let lit_ = pow(max(engine.lamps[in.k / 4u][in.k % 4u], 0.0), 1.75);
-  let glows = lamp_color(in.k) * lit_ / (lit_ + 0.05);
+  // held back, so that a flicker shows and a full bulb does not outshine the fire.
+  let shine = filament();
+  let glows = shine.rgb * shine.w / (shine.w + 0.05);
   var light = glows * 0.12 * exp(-1.4 * max(0.0, d - 0.7)) * smoothstep(HALO, 1.0, d);
   var cover = 0.0;
   // The globe and the neck down into its socket.

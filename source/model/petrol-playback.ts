@@ -6,7 +6,7 @@
  * Its pressure waves, if it knocked, show once they are worked out for those settings.
  */
 import { dieselChannels, type DieselChannel, type DieselCycle } from './diesel-cylinder';
-import { lampCount, lampLags, lampsOn } from './engine-lamps';
+import { bulbLags, coilCold, coilCount, coilWarmed, loadOn } from './engine-load';
 import { machines } from './engine-machine';
 import { engineGap } from './petrol-parts';
 import {
@@ -166,7 +166,7 @@ function dieselShown(
 }
 
 export function createPetrolPlayback() {
-  const lamps = Array.from({ length: lampCount }, () => 0);
+  const coils = Array.from({ length: coilCount }, () => coilCold);
   let shown: PetrolCycle | undefined,
     latest: PetrolCycle | undefined,
     /** Radians of the shown cycle that have played, and that have played in all. */
@@ -182,8 +182,10 @@ export function createPetrolPlayback() {
     plate: number | undefined,
     flap = 0,
     due = 0,
-    /** Engine time that the filaments have not yet followed. */
+    /** The bulb's warmth by its rating; the engine time that it, and the true time that the coils have not followed. */
+    bulb = 0,
     lived = 0,
+    waited = 0,
     /** Mean kg/s of the shown cycle's intake. */
     through = 0,
     /** The shown cycle's angle at the last picture of an injector in the head, and what the eye sees of its needle. */
@@ -214,7 +216,8 @@ export function createPetrolPlayback() {
       due += passed;
       slow = times;
       pace = (rpm * PI) / 30 / slow;
-      // The lamps follow the picture's time, which a standing engine does not slow.
+      waited += passed;
+      // The bulb follows the picture's time, which a standing engine does not slow; the coils are too slow for that.
       lived += rpm && shown ? (pace * passed * 30) / PI / shown.hands.speed : passed;
       if (!rpm) {
         // At the next start no cycle from before is shown. The crank stays where the picture left it.
@@ -283,20 +286,17 @@ export function createPetrolPlayback() {
         /** Of the crank at this moment of the shown cycle. */
         rpm = from ? petrolSample(from, 'speed', angle) : moment.rpm,
         held = bench.hold && moment.state === 'running',
-        // The free generator's voltage goes with the speed; a holding one is regulated to it at the mean speed.
-        rated = held ? (from?.hands.speed ?? moment.rpm) || 1 : machine.speeds.full,
         // While the starter turns it the generator is off the shaft.
-        on =
-          moment.state === 'cranking'
-            ? 0
-            : lampsOn(machine, (held ? moment.takes : bench.load) + moment.load, rated),
-        follows = 1 - Math.exp(-lived / lampLags);
-      lived = 0;
-      for (let k = 0; k < lampCount; k++) {
-        // A filament beyond its rating would burn through; that is left out.
-        const power = Math.max(0, Math.min(1, on - k)) * Math.min(1.6, (rpm / rated) ** 2);
-        lamps[k] = lamps[k]! + (power - lamps[k]!) * follows;
+        fed = moment.state !== 'cranking',
+        { on, share } = loadOn(machine, held, (held ? moment.takes : bench.load) + moment.load, moment.rpm),
+        // A holding generator is regulated to its voltage at the mean speed.
+        rated = held ? (from?.hands.speed ?? moment.rpm) || 1 : machine.speeds.full,
+        lit = fed ? Math.min(1.6, (rpm / rated) ** 2) : 0;
+      bulb += (lit - bulb) * (1 - Math.exp(-lived / bulbLags));
+      for (let k = 0; k < coilCount; k++) {
+        coils[k] = coilWarmed(coils[k]!, fed ? Math.max(0, Math.min(1, on - k)) * share : 0, waited);
       }
+      lived = waited = 0;
       const common = {
         machine: bench.machine,
         flywheel: bench.flywheel,
@@ -306,7 +306,7 @@ export function createPetrolPlayback() {
         angle,
         turned,
         gap: head,
-        lamps: [...lamps],
+        bank: { coils: [...coils], bulb, on },
       };
       if (!from) {
         return {
