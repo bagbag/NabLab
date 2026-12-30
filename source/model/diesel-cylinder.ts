@@ -96,11 +96,10 @@ export function createDieselCylinder(bench: Bench, machine: Machine): Cylinder {
       heat = cold ? dieselBench.cold : dieselBench.warm;
       skin = cold ? 0 : dieselStart.skin;
     }
-    // Starting, it gets its quantity also where the brake then holds the speed.
-    const governs = !settings.idleOwn && (state === 'cranking' || (state === 'running' && !settings.hold)),
+    const governs = !settings.idleOwn && (state === 'cranking' || state === 'running'),
       least = !governs ? 0 : state === 'cranking' ? dose.starting / dose.most : opening;
     return {
-      fuel: dose.most * max(settings.throttle, least),
+      fuel: dose.most * Math.min(max(settings.throttle, least), bench.governed()),
       // Barely turning, the air is squeezed slowly and loses its heat: fuel given late still finds it hot.
       start: own.startOwn ? own.start : state === 'cranking' || bench.rpm() < speeds.slow ? 5 : advance,
       injection: own.injection,
@@ -248,7 +247,7 @@ export function createDieselCylinder(bench: Bench, machine: Machine): Cylinder {
         if (short > -300 || opening > settings.throttle) {
           idles = clamp(idles + 8e-5 * short * long, 0, 0.6);
         }
-        opening = clamp(idles + 4e-4 * short, 0, 0.6);
+        opening = clamp(idles + 1.2e-3 * short, 0, 0.8);
         heat += (dieselBench.warm - heat) * (1 - Math.exp(-long / dieselBench.warms));
         skin += (+fired * dieselStart.skin - skin) * (1 - Math.exp(-long / dieselBench.skins));
       }
@@ -258,7 +257,8 @@ export function createDieselCylinder(bench: Bench, machine: Machine): Cylinder {
       };
     },
     caught: () => fired,
-    runs: () => (opening = idles),
+    // Until it has come round once, it gets what it was started with.
+    runs: () => (opening = dose.starting / dose.most),
     stops() {
       opening = 0;
       fired = false;

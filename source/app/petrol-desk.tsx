@@ -137,7 +137,7 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
     spark = params.spark_own ? params.spark! : moment.spark,
     mixture = params.mixture_own && !carb ? params.mixture! : moment.mixture,
     /** rpm that the holding brake can be set to, and what it is rounded to. */
-    [slowest, fastest] = [desk.held[0], diesel ? limit : desk.held[1]],
+    [slowest, fastest] = desk.held[diesel ? 'diesel' : 'petrol'],
     fine = speeds.full > 1000 ? 100 : 10,
     /** Why the idle screw does nothing now: the throttle is open past it. */
     screwless = !carb
@@ -186,6 +186,19 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
         {label}
       </button>
     ),
+    /** What the engine gets where that is not what the lever asks for, and who sees to it. */
+    given = (amount: (share: number) => string) => {
+      const own = moment.throttle;
+      return !running || moment.state === 'cranking' || Math.abs(own - accelerator) < 0.01
+        ? amount(accelerator)
+        : own > accelerator
+          ? params.idle_own
+            ? amount(accelerator)
+            : `${amount(own)} by idle`
+          : speeds.governs[diesel ? 'diesel' : 'petrol'] && moment.limited
+            ? `${amount(own)} by governor`
+            : amount(accelerator);
+    },
     /** A lever that the controller moves until one takes it. */
     taken = (
       key: 'spark' | 'mixture',
@@ -242,7 +255,10 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
           // The held speed stays while the engine does.
           ...(held &&
             !next.machine && {
-              speed: Math.min(params.speed!, next.feed === 'diesel' ? speeds.limit.diesel : desk.held[1]),
+              speed: Math.min(
+                params.speed!,
+                desk.held[(next.feed ?? feedOf(params)) === 'diesel' ? 'diesel' : 'petrol'][1],
+              ),
             }),
         },
         key,
@@ -291,7 +307,9 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
           : starved
             ? 'No pump: the opened throttle lets in mostly air until the petrol follows.'
             : moment.limited
-              ? `${diesel ? 'Governor: no fuel' : 'Rev limiter: no spark'} above ${limit} rpm.`
+              ? speeds.governs[diesel ? 'diesel' : 'petrol']
+                ? `The governor takes ${diesel ? 'fuel' : 'throttle'} back: no faster than ${limit} rpm.`
+                : `Rev limiter: no spark above ${limit} rpm.`
               : moment.reading.misfires > 0.05
                 ? diesel
                   ? 'Misfires: cold, the fuel does not light. Glow plug on.'
@@ -300,15 +318,17 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
                     : `Misfires: too ${mixture < 1 ? 'lean' : 'rich'}, the flame goes out.`
                 : moment.retard >= 1
                   ? `It knocked: the spark is held back ${number(moment.retard)}°.`
-                  : glows
-                    ? 'The fire keeps it warm: the glow plug can go off.'
-                    : running && !held && !params.idle_own && !carb && moment.throttle > accelerator + 0.005
-                      ? `The idle control holds about ${speeds.idle} rpm.`
-                      : moment.state === 'cranking'
-                        ? 'The starter turns it.'
-                        : screwless && running
-                          ? `Idle screw: no effect, ${screwless}.`
-                          : '');
+                  : running && held && moment.rpm < 0.93 * params.speed!
+                    ? `Too weak for ${number(params.speed!)} rpm: the brake lets go. More ${diesel ? 'fuel' : 'throttle'}.`
+                    : glows
+                      ? 'The fire keeps it warm: the glow plug can go off.'
+                      : running && !params.idle_own && !carb && moment.throttle > accelerator + 0.005
+                        ? `The idle control holds about ${speeds.idle} rpm.`
+                        : moment.state === 'cranking'
+                          ? 'The starter turns it.'
+                          : screwless && running
+                            ? `Idle screw: no effect, ${screwless}.`
+                            : '');
   return (
     <section class='petrol-panel petrol-controls' aria-label='Controls'>
       <div class='petrol-row'>
@@ -338,7 +358,7 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
               to={dose.most}
               step={Math.ceil(dose.most / 50)}
               value={params.fuel!}
-              says={`${number(params.fuel!)} mg`}
+              says={given((share) => `${number(share * dose.most)} mg`)}
               onMove={(fuel) => set({ fuel: Math.round(fuel) }, 'fuel')}
               onHold={hold('fuel', 'Fuel a stroke')}
               onLeave={end}
@@ -388,7 +408,7 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
               says={
                 params.throttle! < rest
                   ? `${percent(rest)} by ${params.choke! > 0.01 ? 'choke' : 'screw'}`
-                  : percent(params.throttle!)
+                  : given(percent)
               }
               onMove={(throttle) => set({ throttle }, 'throttle')}
               onHold={hold('throttle', 'Throttle')}
@@ -526,8 +546,7 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
           </div>
         </>
       ) : (
-        // A holding brake keeps the speed: the idle control has nothing to do then.
-        !held && pair('Idle control', params.idle_own!, 'idle_own', ['on', 'off'])
+        pair('Idle control', params.idle_own!, 'idle_own', ['on', 'off'])
       )}
       {diesel && (
         <div class='petrol-pair' role='group' aria-label='Cold start'>

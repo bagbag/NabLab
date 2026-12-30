@@ -49,11 +49,11 @@ test('the big slow engine runs on each fuel system: it starts, idles slowly and 
     }
     const idle = on(run, 45);
     expect(idle.state, name).toBe('running');
-    expect(idle.rpm, name).toBeGreaterThan(100);
-    expect(idle.rpm, name).toBeLessThan(230);
+    expect(idle.rpm, name).toBeGreaterThan(70);
+    expect(idle.rpm, name).toBeLessThan(190);
     set({ throttle: 0.75, hold: true, speed: speeds.full });
     // 12.7 kW at 370 turns a minute.
-    expect(on(run, 15).reading.power, name).toBeGreaterThan(12.7);
+    expect(on(run, 35).reading.power, name).toBeGreaterThan(12.7);
     expect(run.moment.reading.power, name).toBeLessThan(21);
   }
 });
@@ -99,4 +99,34 @@ test('from full throttle the idle control catches either engine without a stall'
     expect(run.moment.state, name).toBe('running');
     expect(lowest, name).toBeGreaterThan(0.7 * speeds.idle);
   }
+});
+
+test('the big engine’s governor keeps it under its limit without a bang, and picks a loaded diesel up from idle', () => {
+  const { begins, flywheel, speeds, dose } = machines.big,
+    settings = {
+      ...petrolSettings,
+      machine: 'big' as const,
+      flywheel: flywheel.petrol,
+      compression: begins.compression,
+      load: 0,
+    },
+    run = createPetrolRun(settings);
+  run.order('crank');
+  on(run, 6);
+  run.set({ ...settings, throttle: 1 });
+  on(run, 34);
+  for (let k = 0; k < 300; k++) {
+    run.advance(1 / 30);
+    expect(run.moment.rpm).toBeLessThan(speeds.limit.petrol);
+    expect(run.moment.rpm).toBeGreaterThan(0.85 * speeds.limit.petrol);
+    expect(run.take()?.bang).toBeUndefined();
+  }
+  const diesel = { ...settings, load: begins.load, diesel: { start: 10, startOwn: false, injection: 800, compression: begins.diesel_compression, glow: false, cold: false } }, // prettier-ignore
+    other = createPetrolRun(diesel);
+  other.order('crank');
+  const idle = on(other, 30);
+  expect(idle.state).toBe('running');
+  expect(idle.rpm).toBeGreaterThan(0.7 * speeds.idle);
+  other.set({ ...diesel, load: 200, throttle: 450 / dose.most });
+  expect(on(other, 35).rpm).toBeGreaterThan(speeds.full);
 });

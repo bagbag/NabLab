@@ -2345,11 +2345,12 @@ value. There is no registry, plugin or general framework.
     lean limit at 24 kg of gas a kg of fuel; measured are 24 to 26 (SAE 2000-01-1208).
   - Run (`model/petrol-run.ts`, for both engines): 0.5° steps in true time. A free brake takes a torque that
     grows with the speed, and that, the gas, friction and the flywheel (0.2 kg m² to begin with) decide the
-    speed; a holding brake sets it and drives the engine where it gives nothing. Starter, stalling, rev
-    limiter at 6500 rpm. Where one leaves them to it, a controller lets half of the mixture burn a little
-    after the top, lights later at once as a throttle that opens fills the cylinder (set), takes the spark
-    back when it knocks, runs rich at full throttle and holds an idle of 900 rpm. By hand the ignition goes
-    from 50° before to 30° after the top.
+    speed; a holding brake takes what it must so that the engine turns no faster than set, and never drives
+    it. Starter, stalling, rev limiter at 6500 rpm; the diesels and the big engine have a governor that takes
+    fuel or throttle back before their limit. Where one leaves them to it, a controller lets half of the
+    mixture burn a little after the top, lights later at once as a throttle that opens fills the cylinder
+    (set), takes the spark back when it knocks, runs rich at full throttle and holds an idle of 900 rpm. By
+    hand the ignition goes from 50° before to 30° after the top.
   - Gas line (`model/gas-line.ts`, `model/gas-pipe.ts`): the gas from the air through intake, valves and
     exhaust back to the air is one calculation: three pipes in slices of 2 and 3 cm (Euler's equations, second
     order, HLL), with throttle and valves solved together with the waves that their own flow sends into the

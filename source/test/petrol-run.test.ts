@@ -83,8 +83,8 @@ test('long heavy knocking damages the piston, which costs power until it is repa
 
 test('a task’s best counts only by one’s own hand: most power, and idling under a sudden load', () => {
   const power = { task: 1, hold: true, throttle: 1, compression: 9, spark: 18 },
-    crew = started(power, 8),
-    own = started({ ...power, sparkOwn: true, mixtureOwn: true }, 8);
+    crew = started(power, 14),
+    own = started({ ...power, sparkOwn: true, mixtureOwn: true }, 14);
   expect(crew.moment.task.score).toBeUndefined();
   expect(own.moment.task.score).toBeGreaterThan(5);
   const idle = (throttle: number) => started({ task: 3, idleOwn: true, throttle, load: 0 }, 15).moment;
@@ -178,8 +178,30 @@ test('too lean or too rich the flame goes out in some cycles, then in all; what 
   expect(lean.bangs).toBeGreaterThan(0);
   expect(lean.torque).toBeLessThan(0.6 * right.torque);
   for (const mixture of [0.58, 1.75]) {
-    expect(held(mixture).misfires).toBeGreaterThan(0.95);
+    const run = started({ hold: true, speed: 2000, throttle: 0.4 }, 2);
+    run.set({ ...petrolSettings, hold: true, speed: 2000, throttle: 0.4, mixture, mixtureOwn: true });
+    on(run, 15);
+    expect(run.moment.ended).toBe('stalled');
   }
+});
+
+test('the holding brake only takes: the engine reaches the speed by itself, and without throttle it falls to idle', () => {
+  const at = { ...petrolSettings, hold: true, speed: 3000, throttle: 0.6 },
+    run = started(at, 6),
+    mean = () => {
+      let sum = 0;
+      for (let k = 0; k < 60; k++) {
+        run.advance(1 / 60);
+        sum += run.moment.rpm / 60;
+      }
+      return sum;
+    };
+  expect(mean()).toBeGreaterThan(2950);
+  expect(mean()).toBeLessThan(3050);
+  run.set({ ...at, throttle: 0 });
+  on(run, 16);
+  expect(run.moment.state).toBe('running');
+  expect(mean()).toBeLessThan(1.3 * machines.small.speeds.idle);
 });
 
 test('the throttle’s plate follows the hand evenly, also at idle, in the engine and in the picture', () => {

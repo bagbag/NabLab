@@ -107,10 +107,10 @@ test('the torque task counts only without black smoke, and more rail pressure gi
   const held = (mg: number, injection: number) =>
     started(
       settings({ hold: true, speed: 2000, throttle: mg / machines.small.dose.most, task: 2 }, { injection }),
-      12,
+      16,
     ).moment.task.score;
   expect(held(30, 800)).toBeUndefined();
-  expect(held(26, 2000)).toBeGreaterThan(held(22, 800)! + 3);
+  expect(held(26, 2000)).toBeGreaterThan(held(20, 800)! + 3);
 });
 
 test('its picture carries the spray of the shown cycle, over stand-ins for the petrol engine’s', () => {

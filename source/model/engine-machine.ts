@@ -38,6 +38,8 @@ export type Machine = Readonly<{
     idle: number;
     full: number;
     limit: Readonly<{ petrol: number; diesel: number }>;
+    /** Over how many rpm below that a governor takes throttle or fuel back; 0: there is none, and the spark is cut. */
+    governs: Readonly<{ petrol: number; diesel: number }>;
     /** Below these a running engine stalls, and one that runs down stands; below `slow` it is lit late. */
     stalls: number;
     stands: number;
@@ -64,7 +66,7 @@ export type Machine = Readonly<{
   desk: Readonly<{
     gauges: Readonly<{ speed: Readonly<Record<'petrol' | 'diesel', number>>; torque: number; power: number }>;
     /** rpm that the brake can be set to hold; a diesel's ends at its limit. N m of its load at most. */
-    held: readonly [number, number];
+    held: Readonly<Record<'petrol' | 'diesel', readonly [number, number]>>;
     load: number;
     flywheel: readonly [number, number];
     compression: readonly [number, number];
@@ -101,6 +103,7 @@ const small: Machine = {
     idle: 900,
     full: 3000,
     limit: { petrol: 6500, diesel: 4500 },
+    governs: { petrol: 0, diesel: 300 },
     stalls: 250,
     stands: 150,
     slow: 700,
@@ -116,7 +119,7 @@ const small: Machine = {
   begins: { load: 25, compression: 9.5, diesel_compression: 17, screw: 0.035, slow: 40 },
   desk: {
     gauges: { speed: { petrol: 7000, diesel: 5000 }, torque: 40, power: 20 },
-    held: [1000, 6000],
+    held: { petrol: [1000, 6000], diesel: [1000, 4100] },
     load: 40,
     flywheel: [0.05, 5],
     compression: [7, 13],
@@ -149,25 +152,26 @@ const big: Machine = {
   },
   carburettor: { grown: 1.6, jet: 1.25 },
   speeds: {
-    idle: 150,
+    idle: 100,
     full: 370,
     limit: { petrol: 450, diesel: 450 },
-    stalls: 50,
-    stands: 20,
-    slow: 90,
+    governs: { petrol: 40, diesel: 40 },
+    stalls: 25,
+    stands: 12,
+    slow: 65,
     lugs: { from: 330, over: 200 },
   },
   starter: {
     petrol: { torque: 1800, to: 80, gives: 12 },
     diesel: { torque: 4000, to: 90, gives: 12 },
   },
-  flywheel: { petrol: 80, diesel: 80 },
+  flywheel: { petrol: 250, diesel: 250 },
   dose: { most: 560, starting: 330 },
   begins: { load: 200, compression: 5.5, diesel_compression: 15, screw: 0.12, slow: 1 },
   // Held at 450 rpm and full throttle it gives up to 610 N m and 27 kW (the diesel).
   desk: {
     gauges: { speed: { petrol: 600, diesel: 600 }, torque: 700, power: 30 },
-    held: [150, 450],
+    held: { petrol: [150, 400], diesel: [150, 400] },
     load: 700,
     flywheel: [10, 300],
     compression: [4, 8],

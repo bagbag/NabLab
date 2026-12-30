@@ -25,7 +25,7 @@ export type PetrolSettings = Readonly<{
   idleOwn: boolean;
   compression: number;
   octane: number;
-  /** The brake holds the speed; else its torque grows with the speed, and that and the engine's decide the speed. */
+  /** The brake takes what it must to let the engine turn no faster than `speed`; else its torque grows with the speed, and that and the engine's decide the speed. */
   hold: boolean;
   speed: number;
   /** N m that the free brake takes at 3000 turns a minute. */
@@ -83,9 +83,11 @@ export const petrolSettings: PetrolSettings = {
 export type PetrolOrder = 'crank' | 'stop' | 'repair';
 
 /** Set: how far the idle control opens the throttle at most, N m of drag of a wholly damaged piston by the small engine's
- * size, and how fast the holding brake moves the speed, by the idle speed a second. */
+ * size, and how quickly the holding brake answers, 1/s. */
 export const petrolBench = {
   idles: 0.35,
+  /** Seconds in which a governor's flyweights follow the speed. */
+  feels: 0.15,
   /** How far it stands open while the starter turns: through a shut one the cylinder gets too little to burn. */
   starts: 0.15,
   /** Seconds in which the throttle's plate follows the hand by its cable. */
@@ -93,7 +95,7 @@ export const petrolBench = {
   damageDrag: 10,
   /** Unburnt fuel that lights in the pipe: s it burns, m of header it fills, and the share that finds air there. */
   bang: { lasts: 1.2e-3, along: 0.3, share: 0.15 },
-  holds: 1.7,
+  holds: 2,
   /** How far from the mean a cycle's eddies and its mixture at the plug are about. */
   differs: { stirs: 0.15, mixture: 0.02 },
   /** Seconds of running that warm a carburettor's pipe through. */
@@ -247,6 +249,8 @@ export type Bench = Readonly<{
   state(): PetrolState;
   rpm(): number;
   limited(): boolean;
+  /** How far the governor lets throttle or fuel open now, 0 to 1. */
+  governed(): number;
   /** Angles of a kept cycle, and the numbers that `samples` keeps of each. */
   samples: number;
   width: number;
@@ -355,6 +359,8 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
     retard = 0,
     idles = 0.05,
     opening = 0,
+    /** Of the last cycle, as if it idled at 900: how far it was below that. */
+    before = 0,
     /** Pa, the widest swing of the pressure in the cycle under way. */
     rings = 0,
     from: PetrolSnapshot | undefined,
@@ -395,11 +401,12 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
   /** Where the throttle's plate is to go. */
   function asked() {
     const settings = bench.settings();
-    return carb
+    const opens = carb
       ? Math.max(settings.throttle, rests(set()))
-      : !settings.hold && !settings.idleOwn && bench.state() !== 'off'
+      : !settings.idleOwn && bench.state() !== 'off'
         ? Math.max(settings.throttle, bench.state() === 'cranking' ? petrolBench.starts : opening)
         : settings.throttle;
+    return Math.min(opens, bench.governed());
   }
   /** What the engine gets for the next cycle; the plate moves on its own. */
   function hands(): PetrolHands {
@@ -607,13 +614,16 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
       if (running) {
         // As if it idled at 900, whatever its own idle is.
         const short = 900 * (1 - speed / speeds.idle),
-          most = petrolBench.idles;
+          most = petrolBench.idles,
+          /** rpm a second that it gets slower. */
+          fell = (short - before) / long;
+        before = short;
         // It learns only near idle and while it is what feeds the engine: else it would come down to nothing meanwhile.
-        if (Math.abs(short) < 300 && opening > settings.throttle) {
-          idles = clamp(idles + 1.5e-4 * short * long, 0, most);
+        if ((Math.abs(short) < 300 || fell < 60) && opening > settings.throttle) {
+          idles = clamp(idles + 1.5e-4 * clamp(short, -200, 300) * long, 0, most);
         }
         // Running down, it stays open far enough for the flame not to go out.
-        opening = clamp(idles + 2e-4 * short, 0.7 * idles, most);
+        opening = clamp(idles + 2e-4 * short, 0.35 * idles, most);
       }
       lit = fired && whole;
       cut = false;
@@ -667,6 +677,10 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
     cranked = 0,
     fastest = 0,
     limited = false,
+    /** N m that the holding brake has found to take. */
+    takes = 0,
+    /** rpm as the governor's flyweights feel it, which do not follow each stroke. */
+    felt = 0,
     /** Of the cycle under way: seconds, whether it began at its beginning, exhaust mass and mass times heat. */
     long = 0,
     whole = false,
@@ -677,12 +691,18 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
     done: PetrolCycle | undefined;
   const machine = machines[first.machine],
     { speeds } = machine,
-    rpm = () => (turns * 30) / PI;
+    rpm = () => (turns * 30) / PI,
+    /** It lets go a little under the limit, so that the strokes' own unevenness does not reach that. */
+    governed = () => {
+      const band = speeds.governs[first.diesel ? 'diesel' : 'petrol'];
+      return band ? clamp((0.98 * cylinder.limit - felt) / band, 0, 1) : 1;
+    };
   const bench: Bench = {
       settings: () => settings,
       state: () => state,
       rpm,
       limited: () => limited,
+      governed,
       samples: petrolSamples,
       width: petrolChannels.length,
     },
@@ -725,12 +745,25 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
     task.stopped(why);
   }
 
+  /** N m that the brake takes. A holding one only ever takes: it lets go of an engine that is slower than it is set to. */
+  function brakes(speed: number, seconds: number) {
+    if (!settings.hold || state !== 'running') {
+      takes = 0;
+      return settings.hold ? 0 : (settings.load * speed) / speeds.full;
+    }
+    const { holds } = petrolBench,
+      over = ((felt - settings.speed) * PI) / 30;
+    takes = Math.max(0, takes + settings.flywheel * holds * holds * over * seconds);
+    return Math.max(0, takes + 2 * settings.flywheel * holds * over);
+  }
+
   /** One step of the crank; the seconds it took. */
   function step() {
     const seconds = by / turns,
       was = cylinder.angle(),
       speed = rpm();
-    limited = speed > cylinder.limit || (limited && speed > 0.97 * cylinder.limit);
+    felt += (speed - felt) * (1 - Math.exp(-seconds / petrolBench.feels));
+    limited = speed > cylinder.limit || (limited && speed > 0.99 * cylinder.limit);
     cylinder.step(by, speed);
     long += seconds;
     time += seconds;
@@ -758,17 +791,10 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
         (at + 1) * petrolChannels.length - pipeChannels.length,
       );
     }
-    const holding = settings.hold && state === 'running';
-    if (holding) {
-      const reach = (petrolBench.holds * speeds.idle * PI * seconds) / 30;
-      turns += clamp((settings.speed * PI) / 30 - turns, -reach, reach);
-    } else {
-      const { torque, to } = cylinder.starter,
-        starts = state === 'cranking' ? torque * Math.max(0, 1 - speed / to) : 0,
-        brakes = settings.hold ? 0 : (settings.load * speed) / speeds.full,
-        sum = cylinder.torque(speed) + starts - (state === 'cranking' ? 0 : brakes + task.load);
-      turns = Math.sqrt(Math.max(0, turns * turns + (2 * sum * by) / settings.flywheel));
-    }
+    const { torque, to } = cylinder.starter,
+      starts = state === 'cranking' ? torque * Math.max(0, 1 - speed / to) : 0,
+      sum = cylinder.torque(speed) + starts - (state === 'cranking' ? 0 : brakes(speed, seconds) + task.load);
+    turns = Math.sqrt(Math.max(0, turns * turns + (2 * sum * by) / settings.flywheel));
     if (cylinder.angle() < was) {
       turn();
       begin();
@@ -868,7 +894,7 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
         angle: round(cylinder.angle()),
         reading: cylinder.reading(),
         ...cylinder.moment(turns > 0),
-        limited,
+        limited: limited || governed() < settings.throttle,
         load: task.load,
         task: task.state,
       };

@@ -229,7 +229,7 @@ test(
     expect(tasks()).not.toContain('Task: Idle under load');
     expect(button('before ×')).toBeDefined();
     await press('Start');
-    await expect.poll(() => gauge('Speed'), { timeout: 30_000 }).toBeGreaterThan(120);
+    await expect.poll(() => gauge('Speed'), { timeout: 30_000 }).toBeGreaterThan(70);
     await fits('big kept');
     await choose('5');
     await fits('big task');
