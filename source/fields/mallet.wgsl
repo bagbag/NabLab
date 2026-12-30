@@ -32,7 +32,7 @@ struct Asked {
   regulator: f32, cocks: f32, brake: f32, boost: f32, // m², 0 to 1
   flue: f32, brushes: f32, reduced: f32, place: f32, // round the loops; bar over the air's that live steam has for the front; where the train is on this slope:
   slope: f32, bends: f32, mass: f32, rolls: f32, // and how it changes with each m; kg, N, N for each m/s
-  faster: f32, steps: u32, began: u32, spare: u32,
+  faster: f32, steps: u32, began: u32, bare: f32, // the most that a newton on the bare rail grips with
 }
 @group(0) @binding(0) var<uniform> asked: Asked;
 @group(0) @binding(1) var<storage, read> table: Table;
@@ -52,9 +52,9 @@ fn tell(i: i32, which: i32, weight: f32, room: f32) {
 
 fn reservoir(which: i32) -> vec4f { return select(AIR, asked.boiler, which == -1); }
 
-fn grip_at(slip: f32, speed: f32, sand: f32) -> f32 { // `gripAt` for a newton
+fn grip_at(slip: f32, speed: f32, sand: f32, bare: f32) -> f32 { // `gripAt` for a newton
   let w = abs(slip);
-  let rubs = GRIP_MOST * ((1.0 - GRIP_FALLS) * exp(-GRIP_BY * w) + GRIP_FALLS);
+  let rubs = vec2f(bare, GRIP_SANDED) * ((1.0 - GRIP_FALLS) * exp(-GRIP_BY * w) + GRIP_FALLS);
   let e = GRIP_STEEP / rubs * w / max(GRIP_SLOW, abs(speed));
   let f = GRIP_FIRM * e;
   return sign(slip) * dot(vec2f(1.0 - sand, sand), 2.0 * rubs / PI * (f / (1.0 + f * f) + atan(GRIP_SLIDES * e)));
@@ -73,7 +73,7 @@ fn turn(u: i32, near: Cylinder, away: Cylinder) {
   for (var n = 0; n < TURNS; n++) {
     let was = its.turning;
     its.turned += was * STEP;
-    let grips = 9.81 * DRIVEN[u] * grip_at(was * WHEEL - speed, speed, sand);
+    let grips = 9.81 * DRIVEN[u] * grip_at(was * WHEEL - speed, speed, sand, asked.bare);
     impulse += grips * STEP;
     let s = sin(its.angle + its.turned);
     let c = cos(its.angle + its.turned);

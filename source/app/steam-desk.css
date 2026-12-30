@@ -258,8 +258,24 @@
     top: calc(var(--edge) + 6rem);
   }
 
+  /* No room beside the line for how fast it really goes. */
+  .main-explorer[data-desk] .explorer-playback small {
+    display: none;
+  }
+
+  /* The tools stand right under the line, so the finish comes below them. */
+  .main-explorer .steam-finish {
+    position: absolute;
+    top: calc(100% + 4.1rem);
+    right: 0;
+    left: 0;
+    border: 1px solid var(--line);
+    border-radius: 1rem;
+    background: rgb(12 24 33 / 94%);
+  }
+
   .main-explorer[data-desk] .explorer-toolbar {
-    top: calc(var(--edge) + 5.6rem);
+    top: calc(var(--edge) + 6.3rem);
     right: auto;
     left: calc(50% + 9.6rem);
     width: max-content;
@@ -415,6 +431,76 @@
 .main-explorer .steam-hill text {
   fill: var(--soft);
   font-size: 13px;
+}
+
+.main-explorer .steam-hill .steam-limit {
+  stroke: #ff7d6e;
+  stroke-dasharray: 7 5;
+}
+
+.main-explorer .steam-line [data-late] b {
+  color: #ff7d6e;
+}
+
+/* How the run went */
+.main-explorer .steam-finish {
+  padding: 0.6rem 1.2rem 0.3rem;
+  border-top: 1px solid var(--line);
+}
+
+.main-explorer .steam-finish dl {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 1rem;
+  margin: 0 0 0.6rem;
+}
+
+.main-explorer .steam-finish dt {
+  color: var(--soft);
+}
+
+.main-explorer .steam-finish dd {
+  margin: 0;
+  color: #ff7d6e;
+}
+
+.main-explorer .steam-finish [data-ok='open'] dd {
+  color: var(--text);
+}
+
+.main-explorer .steam-finish [data-ok='true'] dd {
+  color: #7fe0c0;
+}
+
+.main-explorer .steam-finish dt + dd {
+  font-size: 1.5rem;
+  font-weight: 600;
+}
+
+.main-explorer .steam-finish p {
+  align-items: center;
+  padding: 0;
+  color: var(--text);
+  white-space: normal;
+}
+
+.main-explorer .steam-finish small {
+  display: block;
+  color: var(--soft);
+  font-size: 0.85em;
+}
+
+.main-explorer .steam-finish button {
+  flex: none;
+  height: 2.3rem;
+  padding: 0 1.2rem;
+  border: 0;
+  border-radius: 0.75rem;
+  background: #ffbf76;
+  color: #24170a;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
 }
 
 /* The desk */
@@ -678,6 +764,23 @@
 
 .main-explorer .steam-turn > button + button:not(.steam-desk-whose) ~ .steam-desk-whose[data-mine] {
   color: #ffbf76;
+}
+
+/* What is left of the sand, along the foot of its buttons. */
+.main-explorer .steam-turn[style]::after {
+  position: absolute;
+  bottom: -0.2em;
+  left: 0;
+  width: calc(100% * var(--sand));
+  height: 0.18em;
+  border-radius: 0.1em;
+  background: #ffbf76;
+  content: '';
+}
+
+.main-explorer .steam-turn > button:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
 .main-explorer .steam-desk-says {

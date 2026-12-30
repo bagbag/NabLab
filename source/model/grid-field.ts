@@ -1663,10 +1663,11 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
     params: [
       // Whether the forces are drawn on the engine.
       { key: 'forces', label: 'Forces', min: 0, max: 1, initial: 0, integer: true, step: 1 },
-      // 0, or which of the four tasks is under way (model/steam-scene.ts).
-      { key: 'task', label: 'Task', min: 0, max: 4, initial: 0, integer: true, step: 1 },
+      // 0, or which of the five tasks is under way (model/steam-scene.ts).
+      { key: 'task', label: 'Task', min: 0, max: 5, initial: 0, integer: true, step: 1 },
       // What follows the tender: 63.5 t each.
       { key: 'wagons', label: 'Coal wagons', min: 0, max: 10, initial: 4, integer: true, step: 1 },
+      { key: 'rain', label: 'Wet rails', min: 0, max: 1, initial: 0, integer: true, step: 1 },
       { key: 'throttle', label: 'Steam', min: 0, max: 1, initial: 0 },
       // How far the valve travels, and so for how long steam comes in; below 0 the wheels turn the other way.
       { key: 'lever', label: 'Valve lever', min: -1, max: 1, initial: 1 },

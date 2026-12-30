@@ -345,29 +345,58 @@ export function Glass({ reading }: { reading: SteamReading }) {
   );
 }
 
-const hillLine = Array.from({ length: malletHill.length / 10 + 1 }, (_, k) => 10 * k);
-export type Trace = readonly (readonly [place: number, speed: number])[];
-/** Where the train is: the hill with its station and top, and how fast it has gone on this round and the one before. */
-export function Line({ reading, now, before }: { reading: SteamReading; now: Trace; before: Trace }) {
+/** m past the mark that still belong to a round, so that a stop there ends its line. */
+export const pastMark = 40;
+const hillLine = Array.from(
+  { length: (malletHill.length + 2 * pastMark) / 10 + 1 },
+  (_, k) => 10 * k - pastMark,
+);
+/** m from the station's mark, and m/s. */
+export type Trace = readonly (readonly [way: number, speed: number])[];
+/** Where the train is, `way` m from the station: the hill between two stops with its top, how fast it has gone on this round and on another one, and the speed allowed downhill. */
+export function Line({
+  way,
+  wagons,
+  now,
+  before,
+  limit,
+}: {
+  way: number;
+  wagons: number;
+  now: Trace;
+  before: Trace;
+  limit: number | undefined;
+}) {
   const [wide, high] = [1120, 88],
-    x = (place: number) => 20 + (place / malletHill.length) * (wide - 40),
-    ground = (place: number) => high - 10 - (malletHeight(place) / 17) * 34,
-    fast = ([place, speed]: Trace[number]) => ({ x: x(place), y: 62 - Math.min(60, Math.abs(speed) * 3) }),
-    hill = path(hillLine.map((place) => ({ x: x(place), y: ground(place) }))),
-    top = malletTop(reading.wagons),
-    mark = { x: x(malletHill.start), y: ground(malletHill.start) };
+    x = (at: number) => 20 + ((at + pastMark) / (malletHill.length + 2 * pastMark)) * (wide - 40),
+    ground = (at: number) => high - 10 - (malletHeight(malletHill.start + at) / 17) * 34,
+    height = (speed: number) => 62 - Math.min(60, Math.abs(speed) * 3),
+    fast = ([at, speed]: Trace[number]) => ({ x: x(at), y: height(speed) }),
+    hill = path(hillLine.map((at) => ({ x: x(at), y: ground(at) }))),
+    top = malletTop(wagons) - malletHill.start,
+    down = malletHill.down.map((place) => place - malletHill.start);
   return (
     <svg class='steam-hill' viewBox={`0 0 ${wide} ${high}`} role='img' aria-label='The line'>
-      <path class='steam-land' d={`${hill}V${high}H${x(0)}Z`} />
+      <path class='steam-land' d={`${hill}V${high}H${x(-pastMark)}Z`} />
       <path d={hill} />
-      <path class='steam-station' d={`M${mark.x} ${mark.y}v-22h13v9h-13`} />
+      {[0, malletHill.length].map((at) => (
+        <path key={at} class='steam-station' d={`M${x(at)} ${ground(at)}v-22h13v9h-13`} />
+      ))}
+      {limit !== undefined && (
+        <>
+          <path class='steam-limit' d={`M${x(down[0])} ${height(limit)}H${x(down[3])}`} />
+          <text x={x(down[3])} y={height(limit) + 17} text-anchor='end'>
+            {number(3.6 * limit)}
+          </text>
+        </>
+      )}
       <path class='steam-top' d={`M${x(top)} ${ground(top)}v-9`} />
-      <text x={x(top)} y={ground(top) - 13} text-anchor='middle'>
+      <text x={x(top)} y={ground(top) + 16} text-anchor='middle'>
         top
       </text>
       {before.length > 1 && <path class='steam-trace' data-before d={path(before.map(fast))} />}
       {now.length > 1 && <path class='steam-trace' d={path(now.map(fast))} />}
-      <circle cx={x(reading.place)} cy={ground(reading.place)} r={6} />
+      <circle cx={x(way)} cy={ground(way)} r={6} />
     </svg>
   );
 }

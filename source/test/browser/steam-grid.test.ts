@@ -43,9 +43,6 @@ test('the Mallet sets off at one click, boosts, sands, takes keys, goes to the c
   await expect
     .element(desk.getByRole('button', { name: 'Boost', exact: true }))
     .toHaveAttribute('aria-pressed', 'true');
-  // The crew may be sanding already: taken over, it stays as it was until a hand moves it.
-  await button('Sand: the crew has it, take it').click();
-  await expect.element(button('Sand: yours, give it to the crew')).toBeVisible();
   const sanded = reads('sand');
   await button('Sand rear').click();
   await expect.poll(() => reads('sand')).toBe(sanded ^ 1);
@@ -58,6 +55,8 @@ test('the Mallet sets off at one click, boosts, sands, takes keys, goes to the c
   await expect.poll(() => reads('whistle')).toBe(1);
   press('h', 'keyup');
   await expect.poll(() => reads('whistle')).toBe(0);
+  await button('Dry rails').click();
+  await expect.element(button('Wet rails')).toBeVisible();
   await button('All to the crew').click();
   await expect.element(button('Steam: the crew has it, take it')).toBeVisible();
 

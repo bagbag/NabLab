@@ -53,6 +53,8 @@ export const malletBoiler = {
   blower: 130,
   blowerTakes: 0.25,
   whistle: 0.032,
+  /** Set: the part of the coal's heat that gets into the water, for what it takes to fill the boiler up again. */
+  keeps: 0.7,
 } as const;
 
 /** 0 to 1 each. */
@@ -112,6 +114,11 @@ export function createMalletBoiler(start: { bar: number; fire: number; bed: numb
     },
     sums = { burnt: 0, thrown: 0, steam: 0, fed: 0, heat: 0, lost: 0 };
   let late = 0;
+  /** J in the water beyond what the injectors would bring. */
+  const stored = () => state.water * (waterHeat(boilingAt(state.bar)) - waterHeat(its.feed)),
+    full = stored(),
+    /** kg of coal that would bring pressure and water back to where they were at the start; below 0 where there is more now. */
+    owes = () => (full - stored()) / (its.keeps * its.coal);
   /** m above the rail at which the water stands on the whole. */
   const mean = () => shell.water + (state.water - its.water) / (its.dense * surface),
     /** 0 to 1 in the glass, at the firebox's back. */
@@ -211,5 +218,5 @@ export function createMalletBoiler(start: { bar: number; fire: number; bed: numb
     sums.heat += into;
     sums.lost += out;
   }
-  return { state, sums, waves, level, mean, run };
+  return { state, sums, waves, level, mean, owes, run };
 }

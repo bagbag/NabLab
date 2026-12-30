@@ -2612,9 +2612,10 @@ value. There is no registry, plugin or general framework.
     picture on what it saw one picture ago. On the slope its brake holds what the steam does not yet push. 8
     wagons start there, after a minute or two where the cranks stand badly; 9 and 10 are too heavy, by hand
     too. Each control is the crew's or the player's by itself.
-  - Set, not worked out: the crew's rules, how far dew lowers the grip, the hill (47 in 1000, short and steep,
-    so that it takes two minutes) and what the files call set. The cylinders' ends are chambers of slices: a
-    jet's swirl in them is not in it, and what a valve edge or a sharp turn costs comes from books.
+  - Set, not worked out: the crew's rules, how well a dry and a wet bare rail grip, the hill (47 in 1000,
+    short and steep, so that it takes two minutes) and what the files call set. The cylinders' ends are
+    chambers of slices: a jet's swirl in them is not in it, and what a valve edge or a sharp turn costs comes
+    from books.
   - Tasks: over the hill with 6 wagons (the crew needs 100 s), least coal with 5 in at most 110 s, a start on
     the full slope with 8 (only with boost and sand; if wheels spin, ease the steam), a stop at the mark. In a
     script by hand the first took 86 s, the second 48 kg.
@@ -2707,9 +2708,20 @@ value. There is no registry, plugin or general framework.
     chimney takes the place of both. Forces draws the forces along the rail, one arrow for each unit, with the
     most the rail bears. Pull is a mean, while slipping that of the moment. Views: Pressure and Heat. Tilt
     goes round the engine. A Probe reads the near rear cylinder.
-  - It opens with steam, valve lever, brake and boost in the player's hands and the rest with the crew. "All
-    to the crew" lets it drive and fire itself. Sand has a button for the rear and the front wheels each; the
-    front unit's own lever is an experiment. The handles on the engine can be clicked and dragged too.
+  - Run on time (`steamTimetable`, `steamRunResult`, `steamRunTip` in `model/steam-scene.ts`), the task it
+    opens with: once round to the next stop, standing within 10 m of the mark, in 150 s and 10 s more for each
+    wagon, at most 40 km/h downhill. The score is coal, kept with its speed line for each number of wagons on
+    dry and on wet rails, and only where the player held steam, lever, brake and sand. The coal is what burnt
+    and what it takes to bring boiler and water back to where they were (70 % of its heat gets in, set):
+    otherwise the steam it starts with carries it round on 4 kg. With 4 wagons a calm drive takes 45 kg in 180
+    s, the levers left as they open 78 kg in 154 s. On this task the sand lasts 90 s under one unit's wheels
+    (set, the real boxes hold more), elsewhere it never ends. Again puts the driver's levers back.
+  - Dry and Wet rails: the most that a bare rail grips with is 0.28 or 0.2 of the weight (`railGrip.bare`),
+    under sand 0.4 on both. Wet, not even 4 wagons got over the hill in any drive without sand. Only the grip
+    changes; there is no rain in the picture.
+  - It opens with steam, valve lever, brake, boost and sand in the player's hands and the rest with the crew.
+    "All to the crew" lets it drive and fire itself. Sand has a button for the rear and the front wheels each;
+    the front unit's own lever is an experiment. The handles on the engine can be clicked and dragged too.
   - Sound (`model/loco-sound.ts`): a beat for each time a valve lets go into the chimney, placed by its unit's
     own crank. In compound only the front unit beats, in boost both, so a unit that slips is heard running
     through the other's beats. Hiss, whistle, brakes and the roar of slipping wheels go on beside them.

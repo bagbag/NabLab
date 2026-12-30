@@ -3,7 +3,7 @@ import { afterAll, beforeAll, expect, test } from 'vite-plus/test';
 import { defaultGridDefinition } from '../../model/grid-field';
 import { malletHill, malletStep } from '../../model/mallet';
 import { coalThrow, createSteamRun, drawnWay, puffs, samples, steamStrips } from '../../model/steam-run';
-import { steamNames, steamSceneParts, steamTasks } from '../../model/steam-scene';
+import { steamNames, steamSceneParts, steamTasks, steamTimetable } from '../../model/steam-scene';
 import { steamFrame } from '../../model/steam-view';
 import { createMalletChip } from '../../runtime/mallet-chip';
 
@@ -113,6 +113,24 @@ test('held by the brake on the slope it stands, and the task starts there', asyn
   expect(place).toBeLessThan(malletHill.up[2]);
   expect(speed).toBeCloseTo(0, 6);
   expect(gone).toBeCloseTo(0, 1);
+});
+
+test('on the run the sand ends, the boiler is owed its steam, and wet rails hold less until they are sanded', async () => {
+  const params = { ...opening, rain: 1, sand: 3, ownCoal: 1, stoker: 0, ownDamper: 1, damper: 0 },
+    run = start(params);
+  run.go();
+  const { rear_limit, burnt } = await pictures(run, params, 3),
+    { record } = run.state;
+  expect(record.sand).toBeCloseTo(steamTimetable.sand - 2 * 3, 0);
+  // Hardly anything burns, but what the cylinders took has to be made again.
+  expect(record.spent).toBeGreaterThan(burnt + 0.5);
+  expect(record.rails).toBe(1);
+  const bare = await pictures(run, { ...params, sand: 0 }, 0.1);
+  expect(bare.rear_limit).toBeLessThan(0.6 * rear_limit);
+  expect((await pictures(run, { ...params, rain: 0, sand: 0 }, 0.1)).rear_limit).toBeGreaterThan(
+    1.3 * bare.rear_limit,
+  );
+  expect(run.state.record.rails).toBeUndefined();
 });
 
 /** The fourth number of a strip's first place, the kg in it, and of its second, the m/s of a pipe's steam. */

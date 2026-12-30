@@ -3,7 +3,13 @@ import { expect, test } from 'vite-plus/test';
 
 import { chuffLead, chuffSound, createLocoListener, locoSteady, valveEvents } from '../model/loco-sound';
 import { steadyBeds, steadySound } from '../model/steady-sound';
-import { steamNames, steamReading, type SteamName, type SteamState } from '../model/steam-scene';
+import {
+  steamNames,
+  steamReading,
+  type SteamName,
+  type SteamRecord,
+  type SteamState,
+} from '../model/steam-scene';
 
 const turn = 2 * Math.PI;
 
@@ -26,6 +32,8 @@ const state = (values: Partial<Record<SteamName, number>>, strongest = 8): Steam
     ),
   ),
   indicators: [4, 2].map((bar) => new Float32Array(144).fill(bar)),
+  // What the run counts is not heard.
+  record: {} as SteamRecord,
   goes: true,
 });
 

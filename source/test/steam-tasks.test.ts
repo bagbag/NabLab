@@ -5,9 +5,12 @@ import {
   steamAdvice,
   steamNames,
   steamReading,
+  steamRunResult,
   steamTask,
   steamTasks,
+  steamTimetable,
   type SteamName,
+  type SteamRecord,
 } from '../model/steam-scene';
 
 const reading = (values: Partial<Record<SteamName, number>>) =>
@@ -47,4 +50,30 @@ test('it says why it stands on the slope, once boost has had its time', () => {
   expect(says({ stuck: 5, asks: 384 })).toContain('cranks');
   expect(says({ stuck: 1, asks: 445 })).toBeUndefined();
   expect(says({ stuck: 5, asks: 384, front_push: 230 })).toBeUndefined();
+});
+
+test('a run scores its coal only on time, within the limit, driven alone and on the same rails', () => {
+  const due = steamTimetable.due(4),
+    run = (record: Partial<SteamRecord>, values: Partial<Record<SteamName, number>> = {}) =>
+      steamRunResult(reading({ wagons_least: 4, ...values }), {
+        spent: 60,
+        refills: 5,
+        arrived: due - 3,
+        gone: malletHill.length + 2,
+        fastest: 10,
+        rails: 0,
+        sand: 20,
+        slipped: 0,
+        blown: 0,
+        boosted: 0,
+        pushed: 0,
+        long: 0,
+        ...record,
+      });
+  expect(run({})).toMatchObject({ score: 60, late: -3, off: 2 });
+  expect(run({ arrived: 0 }).score).toBeUndefined();
+  expect(run({ arrived: due + 1 }).score).toBeUndefined();
+  expect(run({ fastest: steamTimetable.limit + 1 }).score).toBeUndefined();
+  expect(run({ rails: undefined }).score).toBeUndefined();
+  expect(run({}, { aided: 1 }).score).toBeUndefined();
 });

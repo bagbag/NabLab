@@ -119,7 +119,15 @@ type MalletParts = Readonly<{
   }>;
   boiler: ReturnType<typeof createMalletBoiler>;
   cranks: readonly (Rod & { angle: number; speed: number })[];
-  train: { wagons: number; speed: number; place: number; gone: number; levers: number[]; wet: number };
+  train: {
+    wagons: number;
+    speed: number;
+    place: number;
+    gone: number;
+    levers: number[];
+    wet: number;
+    bare: number;
+  };
   sums: { time: number };
   means: { pull: number[]; power: number[]; steam: number; coal: number; cutOff: number[][] };
 }>;
@@ -231,7 +239,13 @@ export function malletReads({ hands, steamed, boiler, cranks, train, sums, means
       slips: [slip(0), slip(1)],
       pulls: [...means.pull],
       limits: [0, 1].map((u) =>
-        gripLimit(9.81 * its.driven[u], train.speed, u ? hands.sandFront : hands.sandRear, its.steep),
+        gripLimit(
+          9.81 * its.driven[u],
+          train.speed,
+          u ? hands.sandFront : hands.sandRear,
+          its.steep,
+          train.bare,
+        ),
       ),
       powers: [...means.power],
       cutOffs: means.cutOff,

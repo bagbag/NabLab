@@ -197,9 +197,13 @@ export type SteamUnit = (typeof steamUnits)[number];
 /** m/s from which the wheels slip for the instruments, and below which they grip again. */
 export const slipping = { from: 0.6, to: 0.2 } as const;
 /** N/kg of the rail on a unit's wheels, as it slips and is sanded. */
-const gives = (unit: SteamUnit, slip: number, { speed, sand }: Pick<SteamReading, 'speed' | 'sand'>) => {
+const gives = (
+  unit: SteamUnit,
+  slip: number,
+  { speed, sand, bare }: Pick<SteamReading, 'speed' | 'sand' | 'bare'>,
+) => {
   const u = steamUnits.indexOf(unit);
-  return gripAt(9.81 * mallet.driven[u], slip, speed, (sand >> u) & 1, mallet.steep) / 1000;
+  return gripAt(9.81 * mallet.driven[u], slip, speed, (sand >> u) & 1, mallet.steep, bare) / 1000;
 };
 /** The unit whose wheels slip more. */
 export const slipsMore = ({ rear_slip, front_slip }: SteamReading): SteamUnit =>
@@ -236,7 +240,11 @@ export function steamForces(reading: SteamReading) {
   };
 }
 /** kN that the rail gives a unit at each slip from 0 to `most` m/s. */
-export const gripCurve = (unit: SteamUnit, reading: Pick<SteamReading, 'speed' | 'sand'>, most: number) =>
+export const gripCurve = (
+  unit: SteamUnit,
+  reading: Pick<SteamReading, 'speed' | 'sand' | 'bare'>,
+  most: number,
+) =>
   Array.from({ length: 121 }, (_, k): readonly [slip: number, pull: number] => {
     const slip = most * (k / 120) ** 2;
     return [slip, gives(unit, slip, reading)];

@@ -13,6 +13,7 @@ import {
 } from './mallet';
 import { malletBoiler } from './mallet-boiler';
 import type { MalletHands } from './mallet-crew';
+import { railGrip } from './rail-grip';
 import { boilingAt, steamHeat, waterHeat } from './steam-facts';
 import {
   ownCoal,
@@ -21,7 +22,9 @@ import {
   steamReading,
   steamTasks,
   steamTaskOf,
+  steamTimetable,
   type SteamName,
+  type SteamRecord,
   type SteamState,
 } from './steam-scene';
 import { looks, saturated } from './steam-state';
@@ -53,6 +56,8 @@ export const samples = 16;
 export const metalWords = 2 * samples + 4;
 /** Moments of the exhaust that make one puff of the picture's ring, how many it holds, and s of one. */
 export const puffs = { beats: 11, count: 256, every: 11 * beatStep * malletStep } as const;
+/** What the player has to hold for a best to count. */
+const drivers = ['ownThrottle', 'ownLever', 'ownBrake', 'ownSand'] as const;
 /** kg that one press throws on: some four shovels. */
 export const coalThrow = 15;
 /**
@@ -117,6 +122,20 @@ export function createSteamRun(params: Params, start: (setup: MalletSetup) => Ch
       wagons: params.wagons,
       back: 0,
     },
+    record: SteamRecord = {
+      spent: 0,
+      refills: 0,
+      arrived: 0,
+      gone: 0,
+      fastest: 0,
+      rails: params.rain,
+      sand: params.task === steamTimetable.task ? steamTimetable.sand : undefined,
+      slipped: 0,
+      blown: 0,
+      boosted: 0,
+      pushed: 0,
+      long: 0,
+    },
     /** Brakes filled at the last look, how often all of them still lack air, s since the pump's last stroke began, and since the injector ran; s that it still spills. */
     helps = { filled: 0, lacks: 0, stroke: airPump.idles / 2, shut: overflow.empties, spills: 0 },
     was = { time: 0, waited: 0, push: 0, puffed: 0, blown: 0, let: 0, air: 0, beats: 0, looked: -Infinity };
@@ -150,6 +169,21 @@ export function createSteamRun(params: Params, start: (setup: MalletSetup) => Ch
     }
     hold('front', next.front);
     train.wagons = next.wagons;
+    train.bare = next.rain ? railGrip.bare.wet : railGrip.bare.dry;
+  }
+
+  /** On the run the sand comes to an end, whoever lets it out. */
+  function sands(seconds: number) {
+    if (record.sand === undefined) {
+      return;
+    }
+    record.sand = Math.max(0, record.sand - (hands.sandRear + hands.sandFront) * seconds);
+    if (!record.sand) {
+      for (const key of ['sandRear', 'sandFront'] as const) {
+        mine.add(key);
+        hands[key] = 0;
+      }
+    }
   }
 
   /** kg in a pipe. */
@@ -289,8 +323,33 @@ export function createSteamRun(params: Params, start: (setup: MalletSetup) => Ch
     ) {
       book.stood = now.gone;
     }
-    if (!(mine.has('throttle') && mine.has('lever') && mine.has('brake'))) {
+    if (!drivers.every((own) => asked![own])) {
       book.aided = 1;
+    }
+    if (!record.arrived) {
+      keep(seconds, now);
+    }
+  }
+
+  /** The run to the next stop, until it stands there. */
+  function keep(seconds: number, { time, gone, speed, slips, slope }: ReturnType<typeof engine.read>) {
+    const { near, stands, slip, fast } = steamTimetable,
+      steams = hands.throttle > 0.1,
+      refills = boiler.owes();
+    record.refills = refills;
+    record.spent = Math.max(0, boiler.sums.burnt + refills);
+    record.gone = gone;
+    record.fastest = slope < -0.004 ? Math.max(record.fastest, speed) : record.fastest;
+    record.slipped += Math.max(...slips.map(Math.abs)) > slip ? seconds : 0;
+    record.blown += boiler.state.safety * seconds;
+    record.boosted += hands.boost && steams ? seconds : 0;
+    record.pushed += steams && book.top.time && gone < malletHill.length - near ? seconds : 0;
+    record.long += steams && speed > fast && Math.abs(hands.lever) > 0.7 ? seconds : 0;
+    if (record.rails !== +(train.bare === railGrip.bare.wet)) {
+      record.rails = undefined;
+    }
+    if (book.still >= stands && Math.abs(gone - malletHill.length) <= near) {
+      record.arrived = time;
     }
   }
 
@@ -354,6 +413,7 @@ export function createSteamRun(params: Params, start: (setup: MalletSetup) => Ch
         slope: now.slope,
         height: malletHeight(now.place),
         wagons: now.wagons,
+        bare: train.bare,
         throttle: hands.throttle,
         lever: hands.lever,
         brake: hands.brake,
@@ -463,6 +523,7 @@ export function createSteamRun(params: Params, start: (setup: MalletSetup) => Ch
       state = {
         reading: steamReading(machine),
         indicators: marks.map((one) => one.slice()),
+        record: { ...record },
         goes: train.goes,
       };
     }
@@ -494,6 +555,7 @@ export function createSteamRun(params: Params, start: (setup: MalletSetup) => Ch
     run(next: Params, seconds: number, shows = seconds) {
       was.waited += shows;
       take(next);
+      sands(train.goes ? seconds : 0);
       engine.run(seconds);
       if (sums.time > was.time) {
         tell();

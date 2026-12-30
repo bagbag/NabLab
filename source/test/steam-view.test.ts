@@ -4,7 +4,7 @@ import type { GridFieldObject } from '../model/field-document';
 import { createFieldScene } from '../model/field-scenes';
 import { locoSizes } from '../model/loco-sizes';
 import { mallet, malletMarks } from '../model/mallet';
-import { gripAt } from '../model/rail-grip';
+import { gripAt, railGrip } from '../model/rail-grip';
 import { steamNames, steamReading } from '../model/steam-scene';
 import {
   gasCelsius,
@@ -104,6 +104,7 @@ test('forces: steady on the hill both units pull what holds the train back, and 
       slope: 0.047,
       brake: 0,
       sand: 1,
+      bare: railGrip.bare.wet,
     },
     { pull, limit, hill, rolling, brakes } = steamForces(now({ ...values, rear_slip: 0.1 })),
     mass = mallet.engine + mallet.tender + 4 * mallet.wagon;
@@ -112,10 +113,13 @@ test('forces: steady on the hill both units pull what holds the train back, and 
   expect(hill).toBeCloseTo((mass * 9.81 * 0.047) / 1000, 6);
   expect(rolling).toBeGreaterThan(0);
   expect(brakes).toBe(0);
-  // Slipping wheels: what the rail gives in this moment, on dew, as only the rear ones are sanded.
+  // Slipping wheels: what the rail gives in this moment, bare and wet, as only the rear ones are sanded.
   const { units } = steamForces(now({ ...values, front_slip: 5 }));
   expect(units[0].pull).toBe(140);
-  expect(units[1].pull).toBeCloseTo(gripAt(9.81 * mallet.driven[1], 5, 6, 0, mallet.steep) / 1000, 6);
+  expect(units[1].pull).toBeCloseTo(
+    gripAt(9.81 * mallet.driven[1], 5, 6, 0, mallet.steep, railGrip.bare.wet) / 1000,
+    6,
+  );
 });
 
 test('the indicator draws only what it has measured, and a closed loop is work', () => {

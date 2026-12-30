@@ -8,44 +8,57 @@ import { malletHill, malletTop } from '../model/mallet';
 import { malletBoiler } from '../model/mallet-boiler';
 import { coalThrow } from '../model/steam-run';
 import {
+  clock,
   steamAdvice,
   steamHints,
+  steamRunLine,
+  steamRunResult,
+  steamRunTip,
+  steamSetOff,
   steamTask,
   steamTaskOf,
   steamTasks,
+  steamTimetable,
   type SteamReading,
   type SteamState,
 } from '../model/steam-scene';
 import { steamForces } from '../model/steam-view';
 import type { MainController } from './main-controller';
 import { useSteamHands, type SteamHand } from './steam-hands';
-import { Cooling, Cylinder, Gauge, Glass, Legend, Line, number, type Trace } from './steam-parts';
+import { Cooling, Cylinder, Gauge, Glass, Legend, Line, number, pastMark, type Trace } from './steam-parts';
 
 import './steam-desk.css';
 
-/** The tasks, how each begins, the unit of its score, and the bests kept from before. */
+/** The tasks in the list's order, how each begins, the unit of its score. */
 const tasks = [
-    { name: 'Free', begins: { brake: 0 } },
-    { name: 'Hill', key: 'hill', unit: 's', begins: { wagons: steamTasks.hill.wagons, brake: 0 } },
-    { name: 'Coal', key: 'coal', unit: 'kg', begins: { wagons: steamTasks.coal.wagons, brake: 0 } },
-    {
-      name: 'Start on the slope',
-      key: 'slope',
-      unit: 's',
-      begins: { wagons: steamTasks.slope.wagons, ownBrake: 1, brake: 1 },
-    },
-    { name: 'Stop', key: 'stop', unit: 'm', begins: { brake: 0 } },
-  ] as const satisfies readonly {
-    name: string;
-    key?: string;
-    unit?: string;
-    begins: Readonly<Record<string, number>>;
-  }[],
-  storeOf = (key: string) => `nablab-mallet-${key}`;
-function kept(key: string | undefined) {
+  { task: steamTimetable.task, name: 'Run on time', key: 'run', unit: 'kg', begins: {} },
+  { task: 0, name: 'Free run', begins: {} },
+  { task: 1, name: 'Hill', key: 'hill', unit: 's', begins: { wagons: steamTasks.hill.wagons } },
+  { task: 2, name: 'Coal', key: 'coal', unit: 'kg', begins: { wagons: steamTasks.coal.wagons } },
+  {
+    task: 3,
+    name: 'Start on the slope',
+    key: 'slope',
+    unit: 's',
+    begins: { wagons: steamTasks.slope.wagons, ownBrake: 1, brake: 1 },
+  },
+  { task: 4, name: 'Stop', key: 'stop', unit: 'm', begins: {} },
+] as const satisfies readonly {
+  task: number;
+  name: string;
+  key?: string;
+  unit?: string;
+  begins: Readonly<Record<string, number>>;
+}[];
+/** The best of a task and how fast it went where, kept from before. */
+type Best = Readonly<{ score: number; line: Trace }>;
+const storeOf = (key: string) => `nablab-mallet-${key}`;
+function kept(key: string | undefined): Best | undefined {
   try {
-    const value = key === undefined ? null : localStorage.getItem(storeOf(key));
-    return value === null ? undefined : Number(value);
+    const best = JSON.parse(
+      (key !== undefined && localStorage.getItem(storeOf(key))) || 'null',
+    ) as Best | null;
+    return Number.isFinite(best?.score) && Array.isArray(best?.line) ? best! : undefined;
   } catch {
     return undefined;
   }
@@ -223,22 +236,35 @@ export function SteamHead(shown: Shown) {
   return state && <Head {...shown} state={state} />;
 }
 function Head({ controller, grid, state }: Shown & { state: SteamState }) {
-  const { reading } = state,
+  const { reading, record } = state,
     { params, set, allToCrew } = useSteamHands(controller, grid, reading),
     task = steamTask(params.task, reading),
-    chosen = tasks[params.task],
-    key = 'key' in chosen ? chosen.key : undefined,
+    chosen = tasks.find((one) => one.task === params.task) ?? tasks[1],
+    runs = params.task === steamTimetable.task,
+    result = steamRunResult(reading, record),
+    arrived = runs && record.arrived > 0,
+    // A run is measured against others with as many wagons on the same rails.
+    key = !('key' in chosen)
+      ? undefined
+      : runs
+        ? `run-${arrived ? reading.wagons_least : params.wagons}-${(arrived ? record.rails : params.rain) ? 'wet' : 'dry'}`
+        : chosen.key,
     [best, setBest] = useState(() => kept(key)),
+    /** The best before this round, which the finish sheet still compares with. */
+    [former, setFormer] = useState<Best>(),
     /** A best counts only where the player drove. */
-    scored = reading.aided ? undefined : task?.score,
+    scored = runs ? result.score : reading.aided ? undefined : task?.score,
+    /** m from the station that it left, on this round. */
+    way = (steamTaskOf(params.task)?.from ?? malletHill.start) - malletHill.start + reading.gone,
+    round = Math.max(0, Math.floor((way - pastMark) / malletHill.length)),
+    here = way - round * malletHill.length,
     /** How fast it went where, on this round and on the one before. */
     traces = useRef<{ round: number; time: number; now: [number, number][]; before: Trace }>({
       round: 0,
       time: 0,
       now: [],
       before: [],
-    }).current,
-    round = Math.floor(reading.gone / malletHill.length);
+    }).current;
   if (reading.time < traces.time || round !== traces.round) {
     traces.before = traces.now.length > 20 ? traces.now : traces.before;
     traces.now = [];
@@ -246,47 +272,35 @@ function Head({ controller, grid, state }: Shown & { state: SteamState }) {
   }
   traces.time = reading.time;
   const last = traces.now.at(-1);
-  if (
-    reading.time > 0 &&
-    reading.place < malletHill.length &&
-    (!last || Math.abs(reading.place - last[0]) > 4)
-  ) {
-    if (last && last[0] - reading.place > 100) {
-      traces.now = [];
-    }
-    traces.now.push([reading.place, reading.speed]);
+  if (reading.time > 0 && !arrived && (!last || Math.abs(here - last[0]) > 4)) {
+    traces.now.push([Math.round(here), Math.round(100 * reading.speed) / 100]);
   }
   useEffect(() => setBest(kept(key)), [key]);
   useEffect(() => {
-    if (key !== undefined && scored !== undefined && !(best !== undefined && best <= scored)) {
-      setBest(scored);
+    if (key !== undefined && scored !== undefined && !(best && best.score <= scored)) {
+      const next = { score: scored, line: [...traces.now] };
+      setFormer(best);
+      setBest(next);
       try {
-        localStorage.setItem(storeOf(key), String(scored));
+        localStorage.setItem(storeOf(key), JSON.stringify(next));
       } catch {
         // Without storage the best lasts as long as the page.
       }
     }
   }, [key, scored, best]);
   const over = malletTop(params.wagons) - malletHill.start,
-    along =
-      (((reading.place - malletHill.start) % malletHill.length) + malletHill.length) % malletHill.length,
-    down = along >= over,
+    down = here >= over,
     grade = Math.round(1000 * reading.slope),
-    minutes = `${Math.floor(reading.time / 60)}:${String(Math.floor(reading.time % 60)).padStart(2, '0')}`;
+    again = () => {
+      // From the station again with the levers as at the first start; on the slope the brake holds it until one lets go.
+      set({ ...steamSetOff, ...(params.ownBrake && { brake: +!!steamTaskOf(params.task) }) }, 'again');
+      controller.restartTime();
+    };
   return (
     <>
       <div class='steam-train' role='group' aria-label='Train'>
         {state.goes ? (
-          <button
-            type='button'
-            onClick={() => {
-              // From the station again; on the slope the brake holds it until one lets go.
-              if (params.ownBrake) {
-                set({ brake: +!!steamTaskOf(params.task) }, 'again');
-              }
-              controller.restartTime();
-            }}
-          >
+          <button type='button' onClick={again}>
             Again
           </button>
         ) : (
@@ -315,18 +329,26 @@ function Head({ controller, grid, state }: Shown & { state: SteamState }) {
             +
           </button>
         </span>
+        <button
+          type='button'
+          aria-pressed={!!params.rain}
+          title='Rain has wetted the rails: the wheels grip less, sand helps.'
+          onClick={() => set({ rain: +!params.rain }, 'rain')}
+        >
+          {params.rain ? 'Wet rails' : 'Dry rails'}
+        </button>
         <select
           aria-label='Task'
           value={params.task}
           onChange={(event) => {
             const next = Number(event.currentTarget.value);
-            set({ task: next, ...tasks[next].begins }, 'task');
+            set({ ...steamSetOff, task: next, ...tasks.find(({ task: k }) => k === next)?.begins }, 'task');
             controller.restartTime();
           }}
         >
-          {tasks.map(({ name }, k) => (
-            <option key={name} value={k}>
-              {k ? `Task: ${name}` : 'Free run'}
+          {tasks.map(({ name, task: k }) => (
+            <option key={k} value={k}>
+              {k && !(k === steamTimetable.task) ? `Task: ${name}` : name}
             </option>
           ))}
         </select>
@@ -337,29 +359,124 @@ function Head({ controller, grid, state }: Shown & { state: SteamState }) {
       <div class='steam-line'>
         <p>
           <span>
-            <b>{down ? 'Downhill' : grade > 1 ? 'Climb' : 'Run-up'}</b>{' '}
-            <span data-steam='to-go'>
-              {number(down ? malletHill.length - along : over - along)} m to the {down ? 'station' : 'top'}
-            </span>
+            {arrived ? (
+              <b>At the station</b>
+            ) : (
+              <>
+                <b>{down ? 'Downhill' : grade > 1 ? 'Climb' : 'Run-up'}</b>{' '}
+                <span data-steam='to-go'>
+                  {number(Math.max(0, down ? malletHill.length - here : over - here))} m to the{' '}
+                  {down ? 'station' : 'top'}
+                </span>
+              </>
+            )}
           </span>
           <span>{grade ? `grade ${number(Math.abs(grade))} in 1000` : 'level'}</span>
-          <span>
-            <b>{minutes}</b>
+          <span data-late={(runs && result.late > 0) || undefined}>
+            <b>{clock(arrived ? record.arrived : reading.time)}</b>
+            {runs && ` of ${clock(steamTimetable.due(reading.wagons_least))}`}
           </span>
           <span>
-            coal <b>{number(reading.burnt)} kg</b>
+            coal <b>{number(runs ? record.spent : reading.burnt)} kg</b>
+            {runs && best && !arrived && ` of best ${number(best.score)}`}
           </span>
         </p>
-        <Line reading={reading} now={traces.now} before={traces.before} />
-        {task && (
+        <Line
+          way={here}
+          wagons={params.wagons}
+          now={traces.now}
+          before={(runs && (arrived ? former : best)?.line) || traces.before}
+          limit={runs ? steamTimetable.limit : undefined}
+        />
+        {arrived ? (
+          <Finish
+            {...{ reading, record, result, again }}
+            best={former ?? best}
+            isBest={scored !== undefined && best?.score === scored}
+          />
+        ) : runs ? (
           <p role='status' data-steam='task'>
-            {task.line}
-            {best !== undefined && 'unit' in chosen && ` Best ${number(best, 1)} ${chosen.unit}.`}
-            {task.score !== undefined && reading.aided > 0 && ' The crew drove: no best.'}
+            {steamRunLine(reading, record)}
           </p>
+        ) : (
+          task && (
+            <p role='status' data-steam='task'>
+              {task.line}
+              {best && 'unit' in chosen && ` Best ${number(best.score, 1)} ${chosen.unit}.`}
+              {task.score !== undefined && reading.aided > 0 && ' The crew drove: no best.'}
+            </p>
+          )
         )}
       </div>
     </>
+  );
+}
+
+/** How the run went, under its line. */
+function Finish({
+  reading,
+  record,
+  result: { kept: held, late, off, score },
+  best,
+  isBest,
+  again,
+}: Pick<SteamState, 'reading' | 'record'> & {
+  result: ReturnType<typeof steamRunResult>;
+  best: Best | undefined;
+  isBest: boolean;
+  again: () => void;
+}) {
+  const { spent, refills, fastest, slipped, boosted, blown, rails } = record,
+    lost = [
+      slipped >= 1 && `wheels slipped ${number(slipped)} s`,
+      boosted >= 1 && `boost ${number(boosted)} s`,
+      blown >= 1 && `safety valves let off ${number(blown)} kg of steam`,
+    ].filter(Boolean);
+  return (
+    <section class='steam-finish' aria-label='How the run went' role='status'>
+      <dl>
+        <div data-ok={held.time}>
+          <dt>Time</dt>
+          <dd>{clock(record.arrived)}</dd>
+          <dd>{late <= 0 ? `${number(-late)} s early` : `${number(late)} s late`}</dd>
+        </div>
+        <div data-ok={held.limit}>
+          <dt>Fastest downhill</dt>
+          <dd>{number(3.6 * fastest)} km/h</dd>
+          <dd>limit {number(3.6 * steamTimetable.limit)}</dd>
+        </div>
+        <div data-ok>
+          <dt>Stopped</dt>
+          <dd>{number(Math.abs(off), 1)} m</dd>
+          <dd>{off > 0 ? 'past the mark' : 'short of the mark'}</dd>
+        </div>
+        <div data-ok={score === undefined ? 'open' : true}>
+          <dt>Coal</dt>
+          <dd>{number(spent)} kg</dd>
+          <dd>
+            {score === undefined
+              ? `no best: ${!held.time ? 'too late' : !held.limit ? 'too fast' : rails === undefined ? 'the rails changed' : 'the crew helped'}`
+              : !isBest
+                ? `best ${number(best?.score ?? spent)}`
+                : best && best.score > spent
+                  ? `new best, before ${number(best.score)}`
+                  : 'your first best'}
+          </dd>
+        </div>
+      </dl>
+      <p>
+        <span>
+          {steamRunTip(reading, record)}{' '}
+          <small>
+            {refills > 1 && `${number(refills)} kg of the coal fill the boiler up again. `}
+            {lost.length > 0 && `Lost on the way: ${lost.join(', ')}. `}
+          </small>
+        </span>
+        <button type='button' class='steam-go' onClick={again}>
+          Again
+        </button>
+      </p>
+    </section>
   );
 }
 
@@ -384,7 +501,7 @@ function Desk({
   heat,
   views,
 }: Shown & { state: SteamState; heat: boolean; views: Views }) {
-  const { reading } = state,
+  const { reading, record } = state,
     hands = useSteamHands(controller, grid, reading),
     { params, set, begin, end, mine, now, move, holds } = hands,
     { pull, limit, hill, rolling } = steamForces(reading),
@@ -393,7 +510,7 @@ function Desk({
       target: targets[name],
       onTarget: (value: number | undefined) => setTargets((all) => ({ ...all, [name]: value })),
     }),
-    hints = steamHints(reading),
+    hints = steamHints(reading, record.sand),
     needs = Math.max(0, hill + rolling),
     speed = Math.abs(3.6 * reading.speed),
     percent = (value: number) => `${number(100 * value)} %`,
@@ -423,7 +540,8 @@ function Desk({
     sand = now('sand'),
     advice =
       reading.time > 0
-        ? (steamAdvice(reading) ?? (hints.has('boost') ? 'Boost helps now: it crawls.' : undefined))
+        ? (steamAdvice(reading, record.sand) ??
+          (hints.has('boost') ? 'Boost helps now: it crawls.' : undefined))
         : undefined,
     gasPlace = useMemo(() => {
       const from = locoSizes.firebox.back,
@@ -469,12 +587,22 @@ function Desk({
           {lever('brake', 'Brake', now('brake') ? percent(now('brake')) : 'off', 0, 'Q E')}
           <div class='steam-turns'>
             {turn('boost', 'Boost', 'F')}
-            <div class='steam-turn' data-hint={hints.has('sand') || undefined}>
+            <div
+              class='steam-turn'
+              data-hint={hints.has('sand') || undefined}
+              style={record.sand === undefined ? undefined : { '--sand': record.sand / steamTimetable.sand }}
+              title={
+                record.sand === undefined
+                  ? undefined
+                  : `Sand for ${number(record.sand)} s under one pair of cylinders' wheels, half as long under both`
+              }
+            >
               {['Sand rear', 'Sand front'].map((label, u) => (
                 <button
                   key={label}
                   type='button'
-                  aria-pressed={!!((sand >> u) & 1)}
+                  aria-pressed={!!((sand >> u) & 1) && record.sand !== 0}
+                  disabled={record.sand === 0}
                   onClick={() => move('sand', sand ^ (1 << u))}
                 >
                   {label}
@@ -521,6 +649,11 @@ function Desk({
             ticks={[0, 20, 40, 60, 80]}
             value={speed}
             text={number(speed, speed < 9.95 ? 1 : 0)}
+            marks={
+              params.task === steamTimetable.task && reading.slope < -0.004
+                ? [[3.6 * steamTimetable.limit, 'limit']]
+                : []
+            }
             {...aims('speed')}
           >
             {reading.speed < -0.05 ? 'backwards' : ''}

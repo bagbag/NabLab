@@ -127,11 +127,11 @@ export function malletTable(setup: MalletSetup) {
         HILL_LONG: malletHill.length,
         GRIP_STEEP: mallet.steep,
         GRIP_SLOW: railGrip.slow,
-        GRIP_FIRM: railGrip.dew.firm,
-        GRIP_SLIDES: railGrip.dew.slides,
-        GRIP_BY: railGrip.dew.by,
-        GRIP_MOST: [railGrip.dew.most, railGrip.sand.most],
-        GRIP_FALLS: [railGrip.dew.falls, railGrip.sand.falls],
+        GRIP_FIRM: railGrip.bare.firm,
+        GRIP_SLIDES: railGrip.bare.slides,
+        GRIP_BY: railGrip.bare.by,
+        GRIP_SANDED: railGrip.sand.most,
+        GRIP_FALLS: [railGrip.bare.falls, railGrip.sand.falls],
       }),
       steamStateWgsl,
       steamLineWgsl,
@@ -356,6 +356,8 @@ function startMallet(
       brakes: [0, 0],
       pulls: [0, 0],
       wet: 0,
+      /** The most that a newton on the bare rail grips with: dry or in rain. */
+      bare: railGrip.bare.dry as number,
     },
     sums = { time: 0, pulled: 0, rubbed: 0, gasSteps: 0 },
     means = {
@@ -558,6 +560,7 @@ function startMallet(
       whole * its.rollsFaster,
     ]);
     new Uint32Array(words.buffer).set([count, steps], 21);
+    words[23] = train.bare;
     return words;
   }
   function send(words: Float32Array<ArrayBuffer>) {

@@ -5,7 +5,7 @@ import { locoSizes } from '../../model/loco-sizes';
 import { layLocoSteam } from '../../model/loco-steam';
 import { beatStep, mallet, malletStep, usualMalletSetup, type MalletSetup } from '../../model/mallet';
 import type { MalletHands } from '../../model/mallet-crew';
-import { gripAt } from '../../model/rail-grip';
+import { gripAt, railGrip } from '../../model/rail-grip';
 import { drySteam, innerOf, looks, saturated, stiffOf } from '../../model/steam-state';
 import { createMalletChip, malletTable, type ChipMallet } from '../../runtime/mallet-chip';
 import { steamStateWgsl } from '../../runtime/steam-line-chip';
@@ -131,7 +131,7 @@ test('valves, pistons and grip in the shader are those that the gauges and the p
     got = await worked(
       `${code}
 fn work(its: vec4f) -> vec4f {
-  return vec4f(valve_at(0, its.x, its.y), valve_at(1, its.x, its.y), piston_from(table.cylinders[0], its.x), grip_at(its.z, 5.0, its.w));
+  return vec4f(valve_at(0, its.x, its.y), valve_at(1, its.x, its.y), piston_from(table.cylinders[0], its.x), grip_at(its.z, 5.0, its.w, 0.2));
 }`,
       asked,
       table,
@@ -140,7 +140,7 @@ fn work(its: vec4f) -> vec4f {
     expect(got[k][0]).toBeCloseTo(way.valveAt(0, angle, lever), 5);
     expect(got[k][1]).toBeCloseTo(way.valveAt(1, angle, lever), 5);
     expect(got[k][2]).toBeCloseTo(pistonAt({ radius: stroke / 2, rod }, angle), 5);
-    expect(got[k][3]).toBeCloseTo(gripAt(1, slip, 5, sand, mallet.steep), 4);
+    expect(got[k][3]).toBeCloseTo(gripAt(1, slip, 5, sand, mallet.steep, railGrip.bare.wet), 4);
   });
 });
 
