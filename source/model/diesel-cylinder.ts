@@ -1,4 +1,4 @@
-import { createDieselEngine, diesel, dieselFriction, type DieselHands } from './diesel-engine';
+import { createDieselEngine, diesel, dieselFriction, dieselStart, type DieselHands } from './diesel-engine';
 /**
  * The diesel of `model/diesel-engine.ts` on the bench of `model/petrol-run.ts`: what its governor and the automatic start
  * of injection do where one leaves it to them, how it warms from a cold start, and what the bench reads and keeps of it.
@@ -30,6 +30,8 @@ export const dieselBench = {
   cold: -20,
   warm: 90,
   warms: 60,
+  /** Seconds in which the fire warms head, crown and rings. */
+  skins: 12,
   /** How far from the mean a cycle's fuel and the time it takes to light are about. */
   differs: { fuel: 0.03, delay: 0.06 },
 } as const;
@@ -76,6 +78,7 @@ export function createDieselCylinder(bench: Bench, machine: Machine): Cylinder {
     advance = 10,
     cold: boolean | undefined,
     heat: number = dieselBench.warm,
+    skin: number = dieselStart.skin,
     /** Whether the last whole cycle burnt most of its fuel. A crank that bounces off its compression does not run. */
     fired = false,
     /** Pa, of the last cycle: what rubs depends on it. */
@@ -91,6 +94,7 @@ export function createDieselCylinder(bench: Bench, machine: Machine): Cylinder {
     if (own.cold !== cold) {
       cold = own.cold;
       heat = cold ? dieselBench.cold : dieselBench.warm;
+      skin = cold ? 0 : dieselStart.skin;
     }
     // Starting, it gets its quantity also where the brake then holds the speed.
     const governs = !settings.idleOwn && (state === 'cranking' || (state === 'running' && !settings.hold)),
@@ -103,6 +107,7 @@ export function createDieselCylinder(bench: Bench, machine: Machine): Cylinder {
       compression: own.compression,
       speed: max(speeds.stands, bench.rpm()),
       engine: heat,
+      skin,
       air: cold ? dieselBench.cold : 20,
       glow: own.glow,
     };
@@ -167,7 +172,9 @@ export function createDieselCylinder(bench: Bench, machine: Machine): Cylinder {
       if (bench.state() === 'off') {
         // Standing, it takes the outside's heat again where the start is to be cold.
         heat = cold ? dieselBench.cold : dieselBench.warm;
+        skin = cold ? 0 : dieselStart.skin;
         engine.hands.engine = heat;
+        engine.hands.skin = skin;
         engine.rest();
       }
     },
@@ -234,12 +241,14 @@ export function createDieselCylinder(bench: Bench, machine: Machine): Cylinder {
         }
         // As if it idled at 900, whatever its own idle is.
         const short = 900 * (1 - speed / speeds.idle);
-        // Only near idle does it learn its quantity: fast above it, that would run down to nothing and stall it after.
-        if (short > -300) {
+        // It learns its quantity only while it is what feeds the engine: running down, that would fall to nothing and
+        // stall it after.
+        if (short > -300 || opening > settings.throttle) {
           idles = clamp(idles + 8e-5 * short * long, 0, 0.6);
         }
         opening = clamp(idles + 4e-4 * short, 0, 0.6);
         heat += (dieselBench.warm - heat) * (1 - Math.exp(-long / dieselBench.warms));
+        skin += (+fired * dieselStart.skin - skin) * (1 - Math.exp(-long / dieselBench.skins));
       }
       return {
         cycle: done,

@@ -59,6 +59,8 @@ export type DieselHands = {
   speed: number;
   /** °C of the engine's coolant and walls, and of the air outside. */
   engine: number;
+  /** K that the fire keeps head and crown above that: they warm in seconds, the coolant in minutes. */
+  skin: number;
   air: number;
   glow: boolean;
 };
@@ -69,6 +71,7 @@ export const dieselStart: DieselHands = {
   compression: 17,
   speed: 2000,
   engine: 90,
+  skin: 120,
   air: 20,
   glow: false,
 };
@@ -207,7 +210,7 @@ export function createDieselEngine(
           : ((3.24e-3 * swept * shut.heat) / (shut.pressure * shut.volume)) *
             Math.max(0, pressure - motored)),
       cool = 273 + hands.engine + 10 * warmth(),
-      hot = cool + 110 * warmth(),
+      hot = 273 + hands.engine + hands.skin,
       // Head and bowled crown, then the liner down to the piston.
       lost =
         seconds *
@@ -247,7 +250,8 @@ export function createDieselEngine(
     if (ideal.sealed) {
       return;
     }
-    line.air.heat = 273 + hands.air + 30 * warmth();
+    // Port and valve warm with the fire, and the air on them.
+    line.air.heat = 273 + hands.air + (30 * hands.skin) / dieselStart.skin;
     line.step(
       seconds,
       {
@@ -262,7 +266,7 @@ export function createDieselEngine(
     if (gas.pressure > diesel.leak.pressure) {
       const kg =
         machine.leak *
-        (diesel.leak.cold - (diesel.leak.cold - 1) * warmth()) *
+        (diesel.leak.cold - (diesel.leak.cold - 1) * Math.max(warmth(), hands.skin / dieselStart.skin)) *
         nozzle(gas.mass / gas.volume, gas.pressure, diesel.leak.pressure, ratioOf(gas.heat, share())) *
         seconds;
       moves(-kg, gas.heat, share());

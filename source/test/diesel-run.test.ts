@@ -74,6 +74,15 @@ test('cold it does not start without the glow plug, and with it starts and wins 
   expect(helped.task.score).toBeLessThan(2);
 });
 
+test('once it has run for a while the glow plug can go off, and the idle comes back from misfires', () => {
+  const run = started(settings({}, { cold: true, glow: true }), 15);
+  run.set(settings({}, { cold: true, glow: false }));
+  on(run, 60);
+  expect(run.moment.state).toBe('running');
+  expect(run.moment.reading.misfires).toBeLessThan(0.05);
+  expect(Math.abs(run.moment.rpm - machines.small.speeds.idle)).toBeLessThan(150);
+});
+
 test('the cold start counts only from a standing, cold engine', () => {
   const run = started(settings({ task: 1 }, { cold: true, glow: true }), 8),
     best = run.moment.task.score;

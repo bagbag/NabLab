@@ -34,7 +34,7 @@ test('without losses it gives the work of the ideal diesel cycle', () => {
 });
 
 test('the fuel’s heat is found again in work, walls, exhaust and what did not burn', () => {
-  for (const hands of [{}, { fuel: 34 }, { engine: -20, air: -20, speed: 200 }]) {
+  for (const hands of [{}, { fuel: 34 }, { engine: -20, skin: 0, air: -20, speed: 200 }]) {
     const engine = createDieselEngine(hands);
     engine.run();
     const { paid, work, lost, exhausted, unburnt, drift } = engine.run();
@@ -99,7 +99,7 @@ test('too much fuel smokes and higher injection pressure smokes less', () => {
 
 test('cold it fails without the glow plug, and with it lights and pulls', () => {
   const cranked = (heat: number, glow: boolean) =>
-    settled({ engine: heat, air: heat, glow, speed: 200, start: 5 });
+    settled({ engine: heat, skin: heat < 0 ? 0 : 120, air: heat, glow, speed: 200, start: 5 });
   expect(cranked(20, false).brake).toBeGreaterThan(0);
   expect(cranked(-20, false).released).toBe(0);
   expect(cranked(-20, true).brake).toBeGreaterThan(0);

@@ -2321,8 +2321,8 @@ value. There is no registry, plugin or general framework.
   changing either starts over with a stopped engine. The small engine has 0.5 l and runs to 6500 rpm. The big
   one has 9.1 l and runs at 370 rpm, with bore, stroke, speed and power as of a Ruston CR; its other sizes are
   set. At full throttle it gives half as much again as the 12.7 kW it was rated for. It is calculated but not
-  drawn yet. Its brake runs free or holds the speed, and its flywheel can be 0.05 to 300 kg m². What follows is
-  the petrol engine unless it says diesel; valves, nozzle flow and Woschni's wall heat are shared
+  drawn yet. Its brake runs free or holds the speed, and its flywheel can be 0.05 to 300 kg m². What follows
+  is the petrol engine unless it says diesel; valves, nozzle flow and Woschni's wall heat are shared
   (`model/engine-gas.ts`).
   - Diesel gas (`model/diesel-engine.ts`): no throttle; fuel leaves the nozzle in parcels that fly, take in
     air, evaporate and burn what has found air, after Hiroyasu, Kadota and Arai; soot forms and burns away.
@@ -2333,8 +2333,9 @@ value. There is no registry, plugin or general framework.
     holds an idle of 900 rpm, gives 18 mg to start and nothing above 4500 rpm. Left to itself, injection
     starts where half the fuel is burnt a little after the top (5 to 25° early, 5° when barely turning).
     Flywheel 0.4 kg m², twice the petrol engine's. A cold start has engine and air at −20 °C: it catches only
-    with the glow plug, and then warms to 90 °C over some minutes. Set: the governor's gains, starter,
-    warming.
+    with the glow plug. The fire then warms head, crown, rings and intake port within some 12 s, the coolant
+    to 90 °C over some minutes. After about 10 s of idling the plug can go off; under load it is needed
+    longer, and a warm engine never needs it. Set: the governor's gains, starter, warming.
   - Gas (`model/petrol-engine.ts`): one pressure; while it burns a burnt and an unburnt part with a ball of
     flame between them, heat to the walls after Woschni, friction after Barnes-Moss. What is left of the
     unburnt gas ignites by itself after Douaud and Eyzat. Checked in `source/test/petrol-engine.test.ts`: the
