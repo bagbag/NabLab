@@ -13,13 +13,13 @@ Work reaches `main` in packages of 3 to 5 finished changes. One session combines
 
 1. Freeze the package once 3 to 5 changes are ready. What comes later goes into the next one; a finished
    change never waits for an unfinished one.
-2. Check it against the version before it (below). Run the full unit suite, and only those chip, browser and
-   e2e files that the changes can affect and that have not passed on the same code yet. A change to code that
-   all scenes share (session, renderer, shell, card, solvers) also gets three to five scenes that use it.
+2. Check it against the version before it (below). Run only the test files (unit, chip, browser, e2e) that the
+   changes can affect and that have not passed on the same code yet. A change to code that all scenes share
+   (session, renderer, shell, card, solvers) also gets three to five scenes that use it.
 3. Fix what fails, rerun only that, and land.
 
-The full chip, browser and e2e suites run once a day at most, while the user is away, and never hold up a
-landing. What they find is fixed in the next package.
+The full suites run once a day at most, while the user is away, and never hold up a landing. What they find is
+fixed in the next package.
 
 ## Look and play
 
@@ -98,9 +98,8 @@ Nothing lands on `main` before these hold:
   Look at each one large; an overview of small pictures hides faults, and a passing test does not show that it
   looks good.
 - **Physics:** a changed solver or grid size keeps its known results.
-- **Tests:** type check, lint, unit and the chosen chip, browser and e2e files show no failure that the
-  version before did not have. Compare with the latest results from `main` instead of running the old version
-  again.
+- **Tests:** type check, lint and the chosen test files show no failure that the version before did not have.
+  Compare with the latest results from `main` instead of running the old version again.
 
 ## Speed
 
