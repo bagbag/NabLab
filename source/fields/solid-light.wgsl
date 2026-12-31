@@ -171,22 +171,30 @@ fn far_at(at: vec2i) -> f32 { return NEAREST / max(textureLoad(deep, clamp(at, v
 @vertex fn finish_vertex(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
   return vec4f(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.0, 1.0);
 }
-/** The depths of every other pixel along each side: `corners` looks far about in them, and near ones then lie close together in memory. */
-@fragment fn halve_fragment(@builtin(position) at_: vec4f) -> @builtin(frag_depth) f32 {
-  return textureLoad(deep, min(vec2i(at_.xy * 2.0), vec2i(textureDimensions(deep)) - 1), 0);
+/** Past all that the shade is worked out for and its reach, in times `sun_middle.w`. */
+const FARTHEST = 48.0;
+@group(3) @binding(2) var apart: texture_2d<f32>;
+/**
+ * How far off every other pixel along each side is: `corners` looks far about in them, and near ones then lie close
+ * together in memory. Two bytes each, as fine steps of the farthest that still matters.
+ */
+@fragment fn halve_fragment(@builtin(position) at_: vec4f) -> @location(0) vec4f {
+  let steps = 255.0 * min(far_at(vec2i(at_.xy * 2.0)) / (FARTHEST * eye.sun_middle.w), 1.0);
+  return vec4f(floor(steps) / 255.0, fract(steps), 0.0, 1.0);
 }
 /** The place in the picture whose depth stands here in the halved one. */
 fn unhalved(at: vec2i) -> vec2f { return 2.0 * vec2f(at) + 1.0; }
-/** Reads the halved depths. */
+/** The same in full precision, for the slope of a face: its neighbors are too alike for the halved ones. */
+fn halved_at(at: vec2i) -> f32 { return far_at(2 * clamp(at, vec2i(0), vec2i(textureDimensions(apart)) - 1) + 1); }
 @fragment fn corners_fragment(@builtin(position) at_: vec4f) -> @location(0) vec4f {
   let at = vec2i(at_.xy);
-  let far = far_at(at);
+  let far = halved_at(at);
   // Farther off the shade would be a pixel or two wide.
   let large = eye.sun_middle.w;
   if (far > 45.0 * large) { return vec4f(1.0, 0.0, 0.0, 1.0); }
   let p = sight(unhalved(at)) * far;
-  let l = far_at(at - vec2i(1, 0)); let r = far_at(at + vec2i(1, 0));
-  let u = far_at(at - vec2i(0, 1)); let d = far_at(at + vec2i(0, 1));
+  let l = halved_at(at - vec2i(1, 0)); let r = halved_at(at + vec2i(1, 0));
+  let u = halved_at(at - vec2i(0, 1)); let d = halved_at(at + vec2i(0, 1));
   let px_ = sight(unhalved(at) + vec2f(2.0, 0.0)) * r - p;
   let mx = p - sight(unhalved(at) - vec2f(2.0, 0.0)) * l;
   let py = sight(unhalved(at) + vec2f(0.0, 2.0)) * d - p;
@@ -196,11 +204,13 @@ fn unhalved(at: vec2i) -> vec2f { return 2.0 * vec2f(at) + 1.0; }
   let start = 6.2831853 * fract(52.9829189 * fract(dot(floor(at_.xy), vec2f(0.06711056, 0.00583715))));
   var dark = 0.0;
   let reach = 0.42 * large;
+  let last = vec2i(textureDimensions(apart)) - 1;
+  let fine = vec2f(1.0, 1.0 / 255.0) * FARTHEST * large;
   for (var k = 0; k < 10; k++) {
     let t = (f32(k) + 0.5) / 10.0;
     let a = start + f32(k) * 2.39996;
     let o = at + vec2i(round(0.5 * vec2f(cos(a), sin(a)) * t * min(reach * eye.right.w / far, 260.0)));
-    let q = sight(unhalved(o)) * far_at(o) - p;
+    let q = sight(unhalved(o)) * dot(textureLoad(apart, clamp(o, vec2i(0), last), 0).xy, fine) - p;
     let d2 = dot(q, q);
     dark += max(0.0, dot(q, looks) - 0.004 * far * 0.1) / (d2 + 0.004 * large * large) * sqrt(d2) * smoothstep(reach * reach * 2.0, 0.0, d2);
   }

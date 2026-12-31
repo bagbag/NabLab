@@ -81,7 +81,6 @@ export async function createSolidScene(
     },
     layout = (...groups: GPUBindGroupLayout[]) => gpu.createPipelineLayout({ bindGroupLayouts: groups }),
     whole = layout(own, eyes, surfaces.layout, shade),
-    finishing = layout(own, eyes, surfaces.layout, done),
     /** In the picture itself: with solid bodies' corners, or without any. */
     pipeline = (
       vertex: string,
@@ -167,12 +166,7 @@ export async function createSolidScene(
           depthBiasSlopeScale: -2,
         },
       }),
-      gpu.createRenderPipelineAsync({
-        layout: finishing,
-        vertex: { module, entryPoint: 'finish_vertex' },
-        fragment: { module, entryPoint: 'halve_fragment', targets: [] },
-        depthStencil: { format: depths, depthWriteEnabled: true, depthCompare: 'always' },
-      }),
+      finish('finish', 'halve', 'triangle-list', 'rg8unorm'),
       finish('finish', 'corners', 'triangle-list', 'rg16float'),
       finish('finish', 'soften', 'triangle-list', 'rg16float'),
       finish('finish', 'finish', 'triangle-list'),
@@ -265,20 +259,20 @@ export async function createSolidScene(
         targets = [
           texture([width, height], paint),
           texture([width, height], depths),
-          ...([depths, 'rg16float', 'rg16float'] as const).map((format) =>
+          ...(['rg8unorm', 'rg16float', 'rg16float'] as const).map((format) =>
             texture([Math.ceil(width / 2), Math.ceil(height / 2)], format),
           ),
         ];
-        const [picture, depth, half, corner, soft] = targets;
+        const [picture, depth, apart, corner, soft] = targets;
         groups = [
-          [depth, blank],
-          [half, blank],
-          [half, corner],
-          [depth, soft],
+          [picture, depth, blank],
+          [apart, depth, blank],
+          [picture, depth, corner],
+          [picture, depth, soft],
         ].map((read) =>
           gpu.createBindGroup({
             layout: done,
-            entries: [picture, ...read].map((one, k) => ({
+            entries: read.map((one, k) => ({
               binding: k + 2,
               resource: one.createView(),
             })),
@@ -294,7 +288,7 @@ export async function createSolidScene(
         drawing: (pass: GPURenderPassEncoder) => void,
         throwing?: (pass: GPURenderPassEncoder) => void,
       ) {
-        const [picture, depth, half, corner, soft] = targets;
+        const [picture, depth, apart, corner, soft] = targets;
         if (throwing) {
           const dark = begin(encoder, group, undefined, shadows);
           dark.setPipeline(shadow);
@@ -303,9 +297,7 @@ export async function createSolidScene(
         }
         solid(encoder, group, picture, depth, drawing);
         [halved, shades, softened].forEach((what, k) => {
-          const last = k
-            ? begin(encoder, group, [corner, soft][k - 1])
-            : begin(encoder, group, undefined, half);
+          const last = begin(encoder, group, [apart, corner, soft][k]);
           last.setBindGroup(2, surfaces.group);
           last.setBindGroup(3, groups[k]);
           last.setPipeline(what);
