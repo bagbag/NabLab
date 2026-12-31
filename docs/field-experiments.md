@@ -2685,6 +2685,9 @@ value. There is no registry, plugin or general framework.
   - Real speed: the picture shows single moments, as a camera does, so an engine in step with the screen seems
     to stand. Where strokes only flash by, the fire glows less and the pipes show the mean of what goes
     through them.
+  - Stopping: the engine runs down at its true speed and the picture slowly, so the two stop at different
+    angles. The drawn crank then swings to where the engine's stands, and the next start goes on from there.
+    That swing is drawn.
   - Desk (`app/petrol-desk.tsx`; levers and gauges shared with the locomotive in `app/desk-parts.tsx`): this
     scene has no card. Controls stand left of the picture (engine, fuel system, levers, generator, flywheel
     and the rest), instruments right of it (gauges, readings, pressure curves, tasks). Where gauges, levers

@@ -174,6 +174,8 @@ export function sprayedBetween(left: (angle: number) => number, from: number, to
 /** Set: seconds that an injector's needle takes from one end to the other, of the engine's time as real ones do; and before
  * the eye at least, which else would see it jump. */
 const needleMoves = { engine: 3e-4, eye: 0.08 };
+/** Set: 1/s at which the drawn crank of a standing engine comes to where that stands, off and to rest softly. */
+const settles = 4;
 /** The most that a channel of an injector's kept cycle reaches. */
 function most(samples: Float32Array, channels: number, channel: number) {
   let top = 0;
@@ -246,8 +248,11 @@ export function createPetrolPlayback() {
     spun = 0,
     /** As the engine was at the last picture: whether a hand or a starter turned it, a two-stroke's way, and its time. */
     was: Readonly<{ cranking: boolean; backwards: boolean | undefined; time: number }> | undefined,
-    /** The crank as it was last drawn turning: a standing engine's stays there. */
+    /** The crank as it was last drawn, as the engine counts. The picture runs slower than the engine and so stops elsewhere:
+     * a standing engine's then swings to where that stands, from where it starts. */
     left: number | undefined,
+    /** Radians a second at which it swings there. */
+    swing = 0,
     /** The two-stroke's drawn crank, and radians that it has turned in all, down as it runs backwards. */
     crankAt = 0,
     wound = 0;
@@ -279,7 +284,7 @@ export function createPetrolPlayback() {
       // The bulb follows the picture's time, which a standing engine does not slow; the coils are too slow for that.
       lived += rpm && shown ? (pace * passed * 30) / PI / shown.hands.speed : passed;
       if (!rpm) {
-        // At the next start no cycle from before is shown. The crank stays where the picture left it.
+        // At the next start no cycle from before is shown.
         shown = latest = undefined;
         return;
       }
@@ -325,19 +330,28 @@ export function createPetrolPlayback() {
       if (was && ((cranking && !was.cranking) || backwards !== was.backwards)) {
         shown = latest = undefined;
       }
+      const long = cycleOf(moment.rotary);
       /** The kept cycle that is shown; without one, a crank that turns and its gas are the run's present moment. */
       const kept = moment.rpm > 0 ? shown : undefined,
         now = !kept && moment.rpm > 0 ? moment.now : undefined,
         present = !kept && moment.rpm > 0;
       if (present) {
         // The kept cycle's playing takes over where the crank then is.
-        const long = cycleOf(moment.rotary);
         played = (((moment.angle - start) % long) + long) % long;
         seconds += Math.max(0, moment.time - (was?.time ?? moment.time));
       }
       was = { cranking, backwards, time: moment.time };
+      /** Radians by which the crank of a standing engine now swings to where that stands. */
+      const round = moment.bulb ? 2 * PI : long,
+        off = moment.rpm > 0 || left === undefined ? 0 : moment.angle - left,
+        far = off - round * Math.round(off / round),
+        // A spring that is damped so that it just does not swing past.
+        fades = Math.exp(-settles * passed),
+        swings = far - (far + (settles * far - swing) * passed) * fades;
+      swing = off ? (swing + settles * (settles * far - swing) * passed) * fades : 0;
       /** Radians a second that the drawn crank turns. */
-      const turns = present ? (moment.rpm * PI) / 30 : pace;
+      const turns = present ? (moment.rpm * PI) / 30 : pace + (passed > 0 ? Math.abs(swings) / passed : 0);
+      turned += swings;
       /** The gas at this angle of a cycle, or of the present moment's row. */
       const gasOf = (of_: Readonly<{ samples: Float32Array; rotary?: unknown }>, angle: number) => {
         const at = (channel: PetrolChannel) => petrolSample(of_ as PetrolCycle, channel, angle);
@@ -374,12 +388,13 @@ export function createPetrolPlayback() {
             ? crankAt + way * pace * passed
             : present || left === undefined
               ? way * moment.angle
-              : crankAt,
+              : crankAt + way * swings,
           on = next - crankAt;
         wound += on - 2 * PI * Math.round(on / (2 * PI));
         crankAt = ((next % (2 * PI)) + 2 * PI) % (2 * PI);
-        const engine = (((way * crankAt) % (2 * PI)) + 2 * PI) % (2 * PI),
-          from = kept ?? now,
+        const engine = (((way * crankAt) % (2 * PI)) + 2 * PI) % (2 * PI);
+        left = engine;
+        const from = kept ?? now,
           drawn = {
             angle: crankAt,
             turned: wound,
@@ -466,7 +481,11 @@ export function createPetrolPlayback() {
           ? moment.angle
           : kept
             ? (start + played) % cycleOf(moment.rotary)
-            : (left ?? (moment.rotary ? moment.angle : (start + played) % cycleOf(moment.rotary))),
+            : left === undefined
+              ? moment.rotary
+                ? moment.angle
+                : (start + played) % long
+              : (left + swings + long) % long,
         machine = machines[bench.machine],
         /** Of the crank at this moment of the shown cycle. */
         rpm = from ? petrolSample(from, 'speed', angle) : moment.rpm,
@@ -482,7 +501,7 @@ export function createPetrolPlayback() {
         coils[k] = coilWarmed(coils[k]!, fed ? Math.max(0, Math.min(1, on - k)) * share : 0, waited);
       }
       lived = waited = 0;
-      if (moment.rpm > 0) {
+      if (!moment.bulb && (moment.rpm > 0 || left !== undefined)) {
         left = angle;
       }
       /** What the eye sees of what stands beside a boosted engine. */

@@ -2,7 +2,7 @@ import { expect, test } from 'vite-plus/test';
 
 import { earRate } from '../model/engine-ear';
 import { coilKilowatts, coilRated, coilWarmed, loadOn } from '../model/engine-load';
-import { machines } from '../model/engine-machine';
+import { hotBulb, machines, wankel } from '../model/engine-machine';
 import { createPetrolPlayback } from '../model/petrol-playback';
 import {
   createPetrolRun,
@@ -142,8 +142,11 @@ test('the picture plays a kept cycle slowly, stands with the engine, and shows t
   };
   expect(turned(2 * rpm) / turned(rpm)).toBeCloseTo(2, 5);
   const stood = shown();
-  playback.advance(1, 0, 100);
-  expect(shown({ ...run.moment, rpm: 0 })).toMatchObject({ seconds: stood.seconds, angle: stood.angle });
+  playback.advance(4, 0, 100);
+  const still = shown({ ...run.moment, rpm: 0 });
+  expect(still.seconds).toBe(stood.seconds);
+  // Its crank has come to where the engine's stands.
+  expect(Math.cos(still.angle - run.moment.angle)).toBeCloseTo(1, 6);
 
   waves = petrolWaves(cycle.knock!.from)!;
   const at = (slow: number) => {
@@ -194,6 +197,61 @@ test('without a kept cycle crank and gas are the run’s present moment; its pla
   playback.advance(0.01, run.moment.rpm, 40);
   expect(shown().angle).toBe(run.moment.angle);
   expect(playback.cycle).toBeUndefined();
+});
+
+test('stopped and started again, every engine’s drawn crank swings to where the engine rests and starts from there', () => {
+  const diesel = { start: 10, startOwn: false, injection: 800, compression: 18, glow: false, cold: false },
+    engines: Record<string, Partial<PetrolSettings>> = {
+      petrol: {},
+      diesel: { diesel },
+      Wankel: { rotary: true, flywheel: wankel.flywheel },
+      'two-stroke': { machine: 'big', flywheel: hotBulb.flywheel, bulb: { lamp: true, backwards: false } },
+    };
+  for (const [name, more] of Object.entries(engines)) {
+    const settings = { ...petrolSettings, load: 0, ...more },
+      run = createPetrolRun(settings),
+      playback = createPetrolPlayback(),
+      picture = () => {
+        run.advance(1 / 30);
+        const cycle = run.take();
+        if (cycle) {
+          playback.take(cycle);
+        }
+        playback.advance(1 / 30, run.moment.rpm, 40);
+        return playback.shown(run.moment, { compression: 8 } as never, 'chamber', undefined, { machine: settings.machine, flywheel: settings.flywheel, hold: false, load: 0 }).angle; // prettier-ignore
+      };
+    if (settings.bulb) {
+      on(run, 25);
+    }
+    // Stopped at another moment each time, so that picture and engine rest apart in other ways.
+    for (const seconds of [6, 7.3, 6.7]) {
+      run.order('crank');
+      for (let k = 0; k < 30 * seconds; k++) {
+        picture();
+      }
+      expect(run.moment.state, name).toBe('running');
+      run.order('stop');
+      let stood = picture();
+      while (run.moment.rpm > 0) {
+        stood = picture();
+      }
+      // It swings there softly.
+      for (let k = 0; k < 90; k++) {
+        const now = picture();
+        expect(Math.abs(Math.atan2(Math.sin(now - stood), Math.cos(now - stood))), name).toBeLessThan(0.4); // prettier-ignore
+        stood = now;
+      }
+      run.order('crank');
+      const next = picture(),
+        // The starter or the hand has had a thirtieth of a second.
+        most = ((run.moment.rpm + 60) * Math.PI) / 30 / 30;
+      expect(Math.abs(Math.atan2(Math.sin(next - stood), Math.cos(next - stood))), name).toBeLessThan(most); // prettier-ignore
+      run.order('stop');
+      while (run.moment.rpm > 0) {
+        picture();
+      }
+    }
+  }
 });
 
 test('a shown cycle lights once: its flame grows until it has burnt all, and then is gone at once', () => {
