@@ -2565,7 +2565,9 @@ value. There is no registry, plugin or general framework.
     - Warm, the mixture is 0.85 to 1.28 from the screw to the open throttle at 900 to 6000 rpm. Unloaded, the
       screw sets an idle of about 1000 rpm at 4 % to 2600 rpm at 15 %. Cold it starts with the choke at least
       0.75 shut; left shut, it floods as the engine warms. Without the pump a throttle opened at once at 1800
-      rpm gives less than half its torque in the next cycle, and most of it only after some ten.
+      rpm gives less than half its torque in the next cycle, and most of it only after some ten. The big
+      engine has a larger main jet and less from the idle way than its throat's size asks: 0.9 to 1.05 at full
+      throttle from 150 to 370 rpm. Unloaded and wide open its governor holds it with next to no misfires.
     - Set, not computed: the holes' sizes, throat, bowl, cam and pump, chosen for those results; the wall's
       shares and times, and how much petrol the wall and the pipe's air hold before the rest runs off; the
       share that evaporates cold; the warming time.

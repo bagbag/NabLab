@@ -1,7 +1,7 @@
 import { expect, test } from 'vite-plus/test';
 
 import { createCarburettor } from '../model/carburettor';
-import { machines } from '../model/engine-machine';
+import { machines, type Machine } from '../model/engine-machine';
 import { createPetrolEngine } from '../model/petrol-engine';
 import {
   createPetrolRun,
@@ -12,8 +12,8 @@ import {
 } from '../model/petrol-run';
 
 /** A warm engine held at a speed, its carburettor's mixture as each cycle draws it in. */
-function held(speed: number, throttle: number, pump = true) {
-  const mixer = createCarburettor(),
+function held(speed: number, throttle: number, pump = true, machine: Machine = machines.small) {
+  const mixer = createCarburettor(machine.carburettor),
     engine = createPetrolEngine(
       { speed, throttle },
       {},
@@ -28,12 +28,13 @@ function held(speed: number, throttle: number, pump = true) {
             warmth: 1,
           }),
       },
+      machine,
     );
   const cycle = () => {
     let drew = 0;
     engine.run(() => {
       // Once the intake has shut, it is the mean of all that came in.
-      drew = engine.angle > machines.small.intake.shuts - 4 * Math.PI && !drew ? engine.hands.mixture : drew;
+      drew = engine.angle > machine.intake.shuts - 4 * Math.PI && !drew ? engine.hands.mixture : drew;
     }, Math.PI / 360);
     return drew;
   };
@@ -74,6 +75,16 @@ test('warm, the mixture stays near the best for power from the idle screw to the
     for (const throttle of [0.035, 0.05, 0.13, 0.3, 1]) {
       const mixture = held(speed, throttle).settled();
       expect(mixture, `${speed} rpm, throttle ${throttle}`).toBeGreaterThan(0.8);
+      expect(mixture, `${speed} rpm, throttle ${throttle}`).toBeLessThan(1.35);
+    }
+  }
+});
+
+test('the big engine is neither too thin at full throttle nor too rich at a part of it', () => {
+  for (const speed of [150, 370]) {
+    for (const throttle of [0.12, 0.3, 1]) {
+      const mixture = held(speed, throttle, true, machines.big).settled();
+      expect(mixture, `${speed} rpm, throttle ${throttle}`).toBeGreaterThan(0.85);
       expect(mixture, `${speed} rpm, throttle ${throttle}`).toBeLessThan(1.35);
     }
   }

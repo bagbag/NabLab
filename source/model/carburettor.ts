@@ -6,7 +6,7 @@
  * in through a hole, and what comes out of it is the froth of both: the pressure in each passage is the one at which as
  * much leaves as comes. What mixture the engine gets follows from the holes' sizes. Lengths in m, kg, s, Pa.
  */
-import type { Machine } from './engine-machine';
+import { machines, type Machine } from './engine-machine';
 import { gasLine } from './gas-line';
 import { evaporates, wetsWall } from './wall-film';
 
@@ -21,9 +21,9 @@ export const carburettor = {
   cam: 0.15,
   /** m across the holes of both ways (set, so that the mixture comes out near the best for power): the jet, the hole that
    * lets air in, and what the froth leaves by. The idle way leaves behind the throttle's plate, and by transfer holes
-   * that the plate's edge passes one after the other until the throttle is `passed` open: before it they let air in. */
+   * that the plate's edge passes one after the other: before it they let air in. */
   main: { jet: 1.07e-3, air: 1.82e-3, out: 3.6e-3 },
-  idle: { jet: 0.36e-3, air: 0.95e-3, out: 0.22e-3, holes: 1.3e-3, passed: 0.235 },
+  idle: { jet: 0.36e-3, air: 0.95e-3, out: 0.22e-3, holes: 1.3e-3 },
   /** What of a hole's opening flows, and m of petrol that a jet has to set moving. */
   flows: { air: 0.85, jet: 0.7 },
   column: 0.03,
@@ -76,16 +76,22 @@ export function frothing(petrol: number, holes: number, outer: number, leaves: n
 }
 
 export type Carburettor = ReturnType<typeof createCarburettor>;
-/** `grown`: how wide it is by these sizes, `jet`: its main jet once more; what it holds and lets through goes with the area. */
-export function createCarburettor({ grown, jet: larger }: Machine['carburettor'] = { grown: 1, jet: 1 }) {
+/** By these sizes, as the machine says; what it holds and lets through goes with the area. */
+export function createCarburettor(sized: Machine['carburettor'] = machines.small.carburettor) {
   const { flows, petrol, air, wall } = carburettor,
+    { grown } = sized,
     more = grown ** 2,
-    wider = <T extends Record<string, number>>(holes: T, ...but: readonly (keyof T)[]) =>
-      Object.fromEntries(
-        Object.entries(holes).map(([name, wide]) => [name, but.includes(name) ? wide : grown * wide]),
-      ) as Record<keyof T, number>,
-    main = wider({ ...carburettor.main, jet: larger * carburettor.main.jet }),
-    idle = wider(carburettor.idle, 'passed'),
+    main = {
+      jet: grown * sized.main * carburettor.main.jet,
+      air: grown * carburettor.main.air,
+      out: grown * carburettor.main.out,
+    },
+    idle = {
+      jet: grown * sized.idle * carburettor.idle.jet,
+      air: grown * carburettor.idle.air,
+      out: grown * carburettor.idle.out,
+      holes: grown * sized.holes * carburettor.idle.holes,
+    },
     bowl = {
       ...carburettor.bowl,
       area: more * carburettor.bowl.area,
@@ -148,7 +154,7 @@ export function createCarburettor({ grown, jet: larger }: Machine['carburettor']
         // The jets sit just over the bowl's floor.
         wets = min(1, max(0, state.level) / 0.003),
         moved = throttle === undefined ? 0 : hands.throttle - throttle,
-        passed = min(1, hands.throttle / idle.passed);
+        passed = min(1, hands.throttle / sized.passed);
       throttle = hands.throttle;
       state.drawn = drawn;
       const well = frothing(state.main, hole(main.air), within, hole(main.out), gasLine.air - drawn),

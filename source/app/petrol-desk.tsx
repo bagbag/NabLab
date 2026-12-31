@@ -885,7 +885,7 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
           onPointerUp={end}
           onInput={(event) => set({ slow: Math.round(Math.exp(event.currentTarget.valueAsNumber)) }, 'slow')}
         />
-        <output>{params.slow! < 1.5 ? 'real' : `1/${number(params.slow!)}`}</output>
+        <output>1/{number(params.slow!)}</output>
         {
           // The second offers what is not set: slow enough to follow the flame, or ten times slower still.
           [1, params.slow === desk.slowed ? 10 * desk.slowed : desk.slowed].map((factor) => (

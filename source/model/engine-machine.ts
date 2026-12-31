@@ -44,9 +44,10 @@ export type Machine = Readonly<{
    * the turbo (`turbo` below) and the belt-driven compressor: m³ a turn, its turns to the crank's one, m² of the
    * gaps past its rotors and of its bypass. */
   boost: Turbo & Readonly<{ belt: Readonly<{ turn: number; ratio: number; leak: number; bypass: number }> }>;
-  /** The carburettor by the small engine's: how wide throat and holes are, and once more its main jet. Slow strokes draw
-   * evenly, where quick ones pull the petrol along between them, so a slow engine needs a larger jet. */
-  carburettor: Readonly<{ grown: number; jet: number }>;
+  /** The carburettor by the small engine's: how wide throat and holes are, and once more its main jet, its idle jet and the
+   * idle way's transfer holes; and how far open the throttle has passed those. Slow strokes draw evenly, where quick ones
+   * pull the petrol along between them, so a slow engine needs a larger main jet, and then less from the idle way. */
+  carburettor: Readonly<{ grown: number; main: number; idle: number; holes: number; passed: number }>;
   speeds: Readonly<{
     /** What it idles at, where it is loaded in full, and where petrol engine and diesel are cut back. */
     idle: number;
@@ -145,7 +146,7 @@ const small: Machine = {
   },
   // A GT06's size (the GT0632SZ's compressor wheel is 32 mm).
   boost: { ...turbo(0.78, 2.9e-4), belt: { turn: 2.5e-4, ratio: 1.6, leak: 8e-6, bypass: 7e-4 } },
-  carburettor: { grown: 1, jet: 1 },
+  carburettor: { grown: 1, main: 1, idle: 1, holes: 1, passed: 0.235 },
   speeds: {
     idle: 900,
     full: 3000,
@@ -200,7 +201,7 @@ const big: Machine = {
   // Its turbo by the flow of one blow of its exhaust, not by the mean, which is about the small engine's. The belt's
   // compressor is large, since the crank turns slowly (set).
   boost: { ...turbo(1.3, 2.2e-4), belt: { turn: 1.1e-3, ratio: 6.5, leak: 3e-5, bypass: 1.9e-3 } },
-  carburettor: { grown: 1.6, jet: 1.25 },
+  carburettor: { grown: 1.6, main: 1.5, idle: 0.75, holes: 0.85, passed: 0.15 },
   speeds: {
     idle: 100,
     full: 370,
