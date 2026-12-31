@@ -20,6 +20,8 @@ struct Engine {
   done: f32, soot: f32, glow: f32, fuel: f32,
   // A carburettor's: dm of petrol in its bowl, 1 while its main and its idle jet flow, 0 to 1 how wet the pipe's wall is.
   level: f32, mains: f32, idles: f32, wet: f32,
+  // How far the diesel's liquid jets reach, 0 while its nozzle has not sprayed since the last picture.
+  tips: f32,
   // The generator's load: K of its ten coils, then the bulb's warmth by its rating and how many coils are switched on.
   bank: array<vec4f, 3>,
 }

@@ -518,7 +518,13 @@ fn step_on(p: vec2f, seconds: f32, trails: bool) -> vec2f {
         let wide = select(0.45, 0.09, DIESEL) * (hash(n + 1u) + hash(n + 2u) - 1.0);
         way = vec2f(way.x * cos(wide) - way.y * sin(wide), way.y * cos(wide) + way.x * sin(wide));
         d.goes = clamp(asked.life, 0.004, 2.0) * mix(0.7, 1.3, hash(n + 6u));
-        d.speed = way * asked.throws * mix(0.45, 1.0, hash(n + 3u)) / d.goes;
+        // Of the diesel only what flies off the jets' tips is a drop by itself: it starts near there.
+        var flown = mix(0.45, 1.0, hash(n + 3u));
+        if (DIESEL) {
+          from_ += way * asked.throws * mix(0.7, 0.95, hash(n + 4u));
+          flown = mix(0.1, 0.35, hash(n + 3u));
+        }
+        d.speed = way * asked.throws * flown / d.goes;
         d.from_ = from_;
         d.heat = seconds * hash(n + 4u);
         d.at = from_ + d.speed * min(d.heat, d.goes);

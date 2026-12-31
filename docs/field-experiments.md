@@ -2437,13 +2437,15 @@ value. There is no registry, plugin or general framework.
     The diesel has an all but flat head with upright valves, a bowl in the piston that holds the computed
     volume, an injector with six jets and a glow plug. How far the jets fly, how much is still liquid, burns
     or has turned to soot is computed; drawn are their curls, how they fill the bowl and rise from it, and the
-    share of light that the soot takes. The direct petrol injector sits in the head's flank under the intake.
-    Both injectors are sawn open (`model/engine-injector-parts.ts`): the fuel's line, the bore full of fuel in
-    the fuel's colour and the needle. What leaves the nozzle since the last picture comes out as drops,
-    however short the injection is (`sprayedBetween`), and each leaves its light along what it flew while the
-    eye adds it up, some 1/15 s. Petrol's last as long and fly as far as the run works out; the diesel's fly
-    to 0.6 of the bowl's radius in 0.4 ms. Drawn only: the needle's lift, which nobody would see at its true
-    size, the drops' number and fan, the diesel drops' flight, and the two colours.
+    share of light that the soot takes. While the nozzle sprays, the liquid fuel is drawn as six jets, thin at
+    the holes and widening to the tips, darker than the fire, with single drops flying off their ends. The
+    direct petrol injector sits in the head's flank under the intake. Both injectors are sawn open
+    (`model/engine-injector-parts.ts`): the fuel's line, the bore full of fuel in the fuel's colour and the
+    needle. What leaves the nozzle since the last picture comes out as drops, however short the injection is
+    (`sprayedBetween`), and each leaves its light along what it flew while the eye adds it up, some 1/15 s.
+    Petrol's last as long and fly as far as the run works out; the diesel's start near the jets' tips. Drawn
+    only: the needle's lift, which nobody would see at its true size, the drops' number and fan, the diesel
+    drops' flight, how wide its jets are, and the colours.
   - Two engines, one layout: `engineShapes[machine][kind]` lays both out in the small engine's decimetres
     ("head units"), drawn `unit` = bore / 96 mm times as large, so shaders and flow serve both. Stroke, rod,
     valves, ports and pipes follow the machine's data. The big engine (`gear: 'pushrods'`) has gear-driven

@@ -67,6 +67,43 @@ fn jets_at(p: vec3f) -> vec4f {
   let smoke = min(9.0, 9.0 * engine.soot) * (0.5 + curls) * smoothstep(1500.0, 1100.0, engine.heat) * smoothstep(0.0, 0.2, engine.done);
   return vec4f(light, 6.0 * haze + veils + smoke);
 }
+/** The liquid fuel of the six jets while the nozzle sprays, too thin for the steps through the gas: each begins as thin
+ * as its hole and widens as it flies. Of the line of sight from `from_` along `way`, gives its color and how much of what
+ * is behind it it hides. Darker than the fire and glinting, so that it reads as wet; how wide, the eddies on it and the
+ * colors are drawn. */
+fn liquid_at(from_: vec3f, way: vec3f, far: f32) -> vec4f {
+  var color = vec3f(0.0);
+  var clear = 1.0;
+  let nozzle = vec3f(0.0, engine.rim + NOZZLE, 0.0);
+  let reach = min(engine.tips, 0.945 * BOWL_ACROSS);
+  let apart = from_ - nozzle;
+  let a = dot(way, way);
+  for (var k = 0; k < 6; k++) {
+    // Where the line of sight and the jet's axis pass each other closest; the turning gas bends the jet as it does its fire.
+    var s = 0.5 * reach;
+    var axis = vec3f(0.0);
+    var t = 0.0;
+    for (var pass_ = 0; pass_ < 2; pass_++) {
+      let round_ = (f32(k) + 0.5 * JET.x * s) * 1.0471976;
+      axis = vec3f(JET.x * cos(round_), JET.y, JET.x * sin(round_));
+      let b = dot(way, axis);
+      t = (b * dot(axis, apart) - dot(way, apart)) / max(a - b * b, 1e-4);
+      s = clamp(dot(axis, apart) + b * t, 0.0, reach);
+    }
+    if (t < 0.0 || t > far || s <= 0.0) { continue; }
+    let at = from_ + way * t;
+    let off = distance(at, nozzle + axis * s);
+    let ripple = soft3(vec3f(s * 55.0 - engine.time * 40.0, f32(k) * 9.0, off * 90.0));
+    let wide = 0.0022 + s * engine.widens * (0.20 + 0.16 * ripple);
+    // Behind the cut the burning gas lies before it.
+    let deep = 1.0 - 0.5 * saturate(-at.z / (0.5 * HALF));
+    let hides = smoothstep(1.25 * wide, 0.55 * wide, off) * smoothstep(reach, 0.7 * reach, s) * deep * clear;
+    let glint = smoothstep(0.62, 0.82, soft3(vec3f(s * 120.0 - engine.time * 90.0, off * 220.0, f32(k) * 3.0)));
+    color += hides * mix(vec3f(0.10, 0.028, 0.001), vec3f(0.95, 0.55, 0.10), glint);
+    clear -= hides;
+  }
+  return vec4f(color, 1.0 - clear);
+}
 /** Light a dm sends out, and what of the light behind it a dm keeps back. */
 fn gas_at(p: vec3f, way: vec3f) -> vec4f {
   if (DIESEL) { return jets_at(p); }
@@ -120,7 +157,12 @@ fn gas_at(p: vec3f, way: vec3f) -> vec4f {
   light += engine.burning * mix(BURNT_WARM, FRONT_BLUE, 0.35) * 0.10 * exp(-off * 11.0) * smoothstep(ROOM, 0.05, off);
   let gap = length(p.xy - vec2f(0.0, engine.rim + ROOF - 0.03));
   light += engine.spark * vec3f(0.55, 0.62, 1.0) * (6.0 * exp(-gap * 90.0) + 0.5 * exp(-gap * 16.0));
-  let shown = pow(exposed(light), vec3f(2.2));
+  var shown = pow(exposed(light), vec3f(2.2));
+  if (DIESEL && engine.tips > 0.0) {
+    let jets = liquid_at(start, way, far);
+    shown = shown * (1.0 - jets.a) + jets.rgb;
+    clear *= 1.0 - jets.a;
+  }
   return vec4f(shown, 1.0 - clear);
 }
 
@@ -176,7 +218,8 @@ fn drawn_at(p: vec3f) -> vec2f { let q = shown_at(UNIT * p); return q.xy / q.w *
   if (sprayed) { color = vec4f(select(PETROL_SPRAY, DIESEL_SPRAY, DIESEL), 0.95); }
   if (in_cylinder(d.at) && !sprayed) { color.a *= 1.0 - saturate(2.0 * engine.blur); }
   // Of a spray the drop itself shows, and faintly the way that it flew while the eye adds up.
-  color.a *= d.there * select(1.0 - f32(i) / f32(last), select(0.14, 1.0, i == 0u), sprayed);
+  // Of the diesel's jets, drawn whole above, only single drops fly off the tips.
+  color.a *= d.there * select(1.0 - f32(i) / f32(last), select(select(0.14, 0.0, DIESEL), 1.0, i == 0u), sprayed);
   // What moves leaves its light along its way.
   let moved = distance(drawn_at(placed(d.at, deep)), drawn_at(placed(d.trail[last - 1u], deep)));
   color.a *= mix(1.0, 0.62, smoothstep(0.0, 12.0 * size, moved));

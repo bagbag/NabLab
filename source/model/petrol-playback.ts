@@ -162,6 +162,7 @@ function dieselShown(
     glow: now.glow,
     gone: spray.gone,
     lift: spray.lift,
+    tips: spray.reach,
   };
 }
 
@@ -368,8 +369,13 @@ export function createPetrolPlayback() {
       const oil = () => {
           const { samples } = from.diesel!,
             fuel = most(samples, dieselChannels.length, dieselChannels.indexOf('fuel'));
+          // Where no single stroke shows, its jets stand as long as they get: the moment's would come and go.
+          const reach =
+            blur > 0.5
+              ? most(samples, dieselChannels.length, dieselChannels.indexOf('reach'))
+              : dieselSample(from.diesel!, 'reach', angle);
           // The samples are in mg.
-          return spraying((at) => 1e-6 * dieselSample(from.diesel!, 'fuel', at), 1e-6 * fuel, 0, 0, blur);
+          return spraying((at) => 1e-6 * dieselSample(from.diesel!, 'fuel', at), 1e-6 * fuel, 0, reach, blur);
         },
         petrols = () => {
           const top = (channel: InjectorChannel) =>

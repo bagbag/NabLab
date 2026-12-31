@@ -83,9 +83,8 @@ export function createPetrolGas(shape: EngineShape) {
      * drops the model does not follow one by one: 0.4 ms. */
     flies = (injects: Spraying | undefined, passed: number, went: number) =>
       injects && went > 0 ? ((injects.life || 4e-4) * passed) / went : 0,
-    /** dm that it flies: as the run works out; drawn for the diesel, to most of the way to the bowl's wall. */
-    throwsOf = (injects: Spraying | undefined) =>
-      injects ? (injects.reach ? units * injects.reach : 0.6 * bowlAcross) : 0;
+    /** dm that it flies, as the run works out. */
+    throwsOf = (injects: Spraying | undefined) => (injects ? units * injects.reach : 0);
   let last: Readonly<{ seconds: number; angle: number; pressure: number; reach: number }> | undefined,
     /** 0 to 1: how black the diesel's fire has left the gas. It goes out with it. */
     soot = 0,
@@ -103,7 +102,13 @@ export function createPetrolGas(shape: EngineShape) {
         drops = (flow: number) => (went > 0 ? (flow * dropsFor * went) / passed / large : 0),
         /** An injector in the head: the drops for what it sprayed since the last picture. */
         injects: Spraying | undefined = shown.diesel
-          ? { gone: shown.diesel.gone, lift: shown.diesel.lift, life: 0, reach: 0 }
+          ? {
+              gone: shown.diesel.gone,
+              lift: shown.diesel.lift,
+              life: 0,
+              // The jets' tips, at most at the bowl's wall.
+              reach: Math.min(shown.diesel.tips, (0.945 * bowlAcross) / units),
+            }
           : shown.direct,
         poured = injects && passed > 0 ? (injects.gone * dropsFor) / passed / large : 0,
         turned = last ? (((angle - last.angle + 3 * cycle) % cycle) + cycle) % cycle : 0,

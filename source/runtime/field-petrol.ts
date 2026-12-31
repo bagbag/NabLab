@@ -67,7 +67,7 @@ export async function createFieldPetrol(
       scene.finish('bulb', 'bulb'),
     ]),
     bodies = scene.bodies(layPetrol(shape)),
-    engine = gpu.createBuffer({ size: 160, usage: 0x40 | 0x08 }),
+    engine = gpu.createBuffer({ size: 176, usage: 0x40 | 0x08 }),
     places = gpu.createBuffer({ size: 16 * petrolGroups.length, usage: 0x80 | 0x08 }),
     field = gpu.createBuffer({ size: 8 * 64 * 32, usage: 0x80 | 0x08 }),
     flow = await createPetrolFlow(shared, shape),
@@ -138,6 +138,8 @@ export async function createFieldPetrol(
           jets?.burnt ?? 0, jets?.soot ?? 0, jets?.glow ?? 293, jets?.injected ?? 0,
           // The bowl's level over its floor, what flows from its jets, and how wet the pipe's wall is.
           units * (mixes?.level ?? 0), +((mixes?.main ?? 0) > 0), +((mixes?.idle ?? 0) > 0), Math.min(1, (mixes?.film ?? 0) / 3e-4),
+          // Padded to the next four.
+          jets && (jets.injecting || jets.gone > 0) ? units * jets.tips : 0, 0, 0, 0,
           // Ten coils, the bulb and the switches, in three vectors of four.
           ...shown.bank.coils, shown.bank.bulb, shown.bank.on,
         ]),
