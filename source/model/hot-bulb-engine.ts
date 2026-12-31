@@ -12,15 +12,14 @@
  */
 import { dieselDelay } from './diesel-engine';
 import { leverOf, pistonAt } from './engine-crank';
-import { woschni } from './engine-gas';
+import { gasOil, woschni } from './engine-gas';
 import { hotBulb, sizesOf } from './engine-machine';
 import { createGasLine, gasLine, sweeping, type GasRoom } from './gas-line';
 import { gasThrough } from './gas-pipe';
-import { petrol } from './petrol-engine';
 
 export const bulbEngine = {
+  /** The air in its pipes. In cylinder and crankcase the gas is `gasOil`'s. */
   fresh: { gas: 287, gamma: 1.38 },
-  burnt: petrol.burnt,
   /** K of the air at the mouth, and of liner and head, which water cools (set). */
   air: 300,
   walls: 420,
@@ -61,12 +60,9 @@ export type BulbHands = {
 const { PI, min, max } = Math,
   turn = 2 * PI,
   { fresh, fuel, bulb: iron } = bulbEngine,
-  { burnt } = petrol,
-  cvFresh = fresh.gas / (fresh.gamma - 1),
-  cvBurnt = burnt.gas / (burnt.gamma - 1),
-  cvOf = (share: number) => share * cvBurnt + (1 - share) * cvFresh,
-  gasOf = (share: number) => share * burnt.gas + (1 - share) * fresh.gas,
-  ratioOf = (share: number) => 1 + gasOf(share) / cvOf(share);
+  { inner, formation, gas: gasOf, ratio: ratioOf } = gasOil,
+  /** J of enthalpy that a kg of this gas carries. */
+  enthalpy = (heat: number, share: number) => inner(heat, share) + gasOf(share) * heat;
 
 /** J a turn that rings and bearings take at this many turns a minute. */
 export const bulbFriction = (speed: number) =>
@@ -122,10 +118,10 @@ export function createHotBulbEngine(asked: Partial<BulbHands> = {}, start: numbe
   const share = () => gas.burnt / gas.mass;
   function settle() {
     const part = share();
-    gas.heat = gas.energy / (gas.mass * cvOf(part));
+    gas.heat = gasOil.heat(gas.energy / gas.mass, part);
     gas.pressure = (gas.mass * gasOf(part) * gas.heat) / gas.volume;
     const other = sump.burnt / sump.mass;
-    sump.heat = sump.energy / (sump.mass * cvOf(other));
+    sump.heat = gasOil.heat(sump.energy / sump.mass, other);
     sump.pressure = (sump.mass * gasOf(other) * sump.heat) / sump.volume;
   }
   /** Still air everywhere. */
@@ -137,7 +133,7 @@ export function createHotBulbEngine(asked: Partial<BulbHands> = {}, start: numbe
       room.volume = volume;
       room.mass = (gasLine.air * volume) / (fresh.gas * bulbEngine.air);
       room.burnt = 0;
-      room.energy = room.mass * cvFresh * bulbEngine.air;
+      room.energy = room.mass * inner(bulbEngine.air, 0);
     }
     gas.vapor = gas.mixed = 0;
     pumps = 0;
@@ -152,7 +148,7 @@ export function createHotBulbEngine(asked: Partial<BulbHands> = {}, start: numbe
 
   /** `kg` into the cylinder (positive) or out, of gas of this heat and burnt share. */
   function moves(kg: number, heat: number, part: number) {
-    const enthalpy = kg * (cvOf(part) + gasOf(part)) * heat;
+    const carried = kg * enthalpy(heat, part);
     if (kg < 0) {
       const goes = min(1, -kg / gas.mass);
       sums.unburnt += goes * gas.vapor * fuel.heat;
@@ -160,13 +156,13 @@ export function createHotBulbEngine(asked: Partial<BulbHands> = {}, start: numbe
       gas.mixed *= 1 - goes;
       scavenge.stays *= 1 - goes;
     }
-    gas.energy += enthalpy;
+    gas.energy += carried;
     gas.burnt = max(0, gas.burnt + kg * part);
     gas.mass += kg;
   }
   /** The same of the crankcase. */
   function fills(kg: number, heat: number, part: number) {
-    sump.energy += kg * (cvOf(part) + gasOf(part)) * heat;
+    sump.energy += kg * enthalpy(heat, part);
     sump.burnt = max(0, sump.burnt + kg * part);
     sump.mass += kg;
   }
@@ -179,13 +175,13 @@ export function createHotBulbEngine(asked: Partial<BulbHands> = {}, start: numbe
             pressure: gas.pressure,
             heat: gas.heat,
             gas: gasOf(share()),
-            gamma: ratioOf(share()),
+            gamma: ratioOf(gas.heat, share()),
             share: share(),
           },
           gas.volume / (gas.volume - left * swung),
         ),
       moves(kg, heat, part) {
-        sums.exhausted -= kg * (cvOf(part) + gasOf(part)) * heat;
+        sums.exhausted -= kg * enthalpy(heat, part);
         sums.out -= kg;
         moves(kg, heat, part);
         settle();
@@ -196,13 +192,19 @@ export function createHotBulbEngine(asked: Partial<BulbHands> = {}, start: numbe
       side: (left) => {
         const part = sump.burnt / sump.mass;
         return sweeping(
-          { pressure: sump.pressure, heat: sump.heat, gas: gasOf(part), gamma: ratioOf(part), share: part },
+          {
+            pressure: sump.pressure,
+            heat: sump.heat,
+            gas: gasOf(part),
+            gamma: ratioOf(sump.heat, part),
+            share: part,
+          },
           sump.volume / (sump.volume + left * swung),
         );
       },
       moves(kg, heat, part) {
         sums.drawn += kg;
-        sums.came += kg * (cvOf(part) + gasOf(part)) * heat;
+        sums.came += kg * enthalpy(heat, part);
         fills(kg, heat, part);
         settle();
       },
@@ -221,11 +223,11 @@ export function createHotBulbEngine(asked: Partial<BulbHands> = {}, start: numbe
         other = share(),
         flow = gasThrough(
           open,
-          { pressure: sump.pressure, heat: sump.heat, gas: gasOf(one), gamma: ratioOf(one) },
-          { pressure: gas.pressure, heat: gas.heat, gas: gasOf(other), gamma: ratioOf(other) },
+          { pressure: sump.pressure, heat: sump.heat, gas: gasOf(one), gamma: ratioOf(sump.heat, one) },
+          { pressure: gas.pressure, heat: gas.heat, gas: gasOf(other), gamma: ratioOf(gas.heat, other) },
         ),
         [heat, part] = flow > 0 ? [sump.heat, one] : [gas.heat, other],
-        meets = Math.abs(sump.pressure - gas.pressure) / (ratioOf(part) * gasOf(part) * heat) / (1 / gas.volume + 1 / sump.volume), // prettier-ignore
+        meets = Math.abs(sump.pressure - gas.pressure) / (ratioOf(heat, part) * gasOf(part) * heat) / (1 / gas.volume + 1 / sump.volume), // prettier-ignore
         kg = Math.sign(flow) * min(Math.abs(flow) * by, meets);
       moves(kg, heat, part);
       fills(-kg, heat, part);
@@ -273,8 +275,8 @@ export function createHotBulbEngine(asked: Partial<BulbHands> = {}, start: numbe
       bulb.film -= kg;
       gas.vapor += kg;
       gas.mass += kg;
-      gas.energy += kg * cvFresh * fuel.boils;
-      sums.gained += kg * cvFresh * fuel.boils;
+      gas.energy += kg * inner(fuel.boils, 0);
+      sums.gained += kg * inner(fuel.boils, 0);
       takes = kg * (fuel.latent + fuel.holds * (fuel.boils - 320));
       sums.boiled += takes;
     }
@@ -297,8 +299,8 @@ export function createHotBulbEngine(asked: Partial<BulbHands> = {}, start: numbe
       gas.vapor -= kg;
       gas.burnt += made;
       // Both kinds count their heat from 0 K; the fuel's is what it gives at 298 K.
-      gas.energy += kg * fuel.heat + made * (cvBurnt - cvFresh) * 298;
-      sums.gained += kg * fuel.heat + made * (cvBurnt - cvFresh) * 298;
+      gas.energy += kg * fuel.heat + made * formation;
+      sums.gained += kg * fuel.heat + made * formation;
       shot.released += kg * fuel.heat;
       shot.rate = (kg * fuel.heat) / seconds;
       sums.released += kg * fuel.heat;

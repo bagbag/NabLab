@@ -50,11 +50,13 @@ function started(lamp = 30, backwards = false) {
 
 describe('the two-stroke with a hot bulb', () => {
   test('gives its rated torque at its rated speed, and the crankcase fills it', () => {
-    const { turn } = held(630, 300, 950),
+    // 28 kW at 630 rpm on 326 g of gas oil a kWh: 240 mg a stroke.
+    const { turn } = held(630, 240, 950),
       result = turn();
-    // 28 kW at 630 rpm.
     expect(result.torque).toBeGreaterThan(400);
-    expect(result.torque).toBeLessThan(470);
+    expect(result.torque).toBeLessThan(450);
+    expect(result.consumption).toBeGreaterThan(300);
+    expect(result.consumption).toBeLessThan(360);
     // Published hot bulb and crankcase figures: 20 to 25 bar above the air's, a delivery ratio of 0.5 to 0.8.
     expect(result.peak.bar).toBeGreaterThan(20);
     expect(result.peak.bar).toBeLessThan(27);
@@ -129,7 +131,8 @@ describe('the two-stroke with a hot bulb', () => {
       const after = one.on(5);
       return { state: after.state, turned: after.bulb!.backwards !== before };
     };
-    expect(thrown(60)).toEqual({ state: 'running', turned: true });
+    // Surest from about 75 rpm: from nearer a stand only some throws turn it.
+    expect(thrown(75)).toEqual({ state: 'running', turned: true });
     expect(thrown(200)).toEqual({ state: 'running', turned: false });
   });
 

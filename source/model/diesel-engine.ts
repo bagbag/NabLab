@@ -1,6 +1,6 @@
 import type { BoostKind } from './engine-boost';
 import { leverOf, pistonAt } from './engine-crank';
-import { nozzle, valveArea, valveLift, woschni, jetOf } from './engine-gas';
+import { nozzle, valveArea, valveLift, woschni, jetOf, gasLaw, gasOil } from './engine-gas';
 import { machines, sizesOf, type Machine } from './engine-machine';
 import { createGasLine, gasLine, sweeping, type GasRoom } from './gas-line';
 
@@ -170,26 +170,18 @@ export function createDieselEngine(
     marks: number[] = [];
 
   const volumeAt = (at: number) => swept / (hands.compression - 1) + area * pistonAt(crank, at),
-    /** Of gas with this share burnt: cv = a + c T in J/(kg K) (set: fitted to air and to lean burnt gas, 300 to 2500 K),
-     * and the gas constant. */
-    a = (share: number) => (ideal.constant ? 287 / 0.4 : 680 + 40 * share),
-    c = (share: number) => (ideal.constant ? 0 : 0.15 + 0.06 * share),
-    gasOf = (share: number) => (ideal.constant ? 287 : 287 + 2 * share),
-    inner = (heat: number, share: number) => a(share) * heat + 0.5 * c(share) * heat * heat,
-    ratioOf = (heat: number, share: number) => 1 + gasOf(share) / (a(share) + c(share) * heat),
-    /** J a kg that burnt gas holds more than air at 298 K. */
-    formation = ideal.constant ? 0 : 40 * 298 + 0.03 * 298 * 298,
+    /** The law of its gas. */
+    law = ideal.constant ? gasLaw(() => 287 / 0.4, () => 0, () => 287, 0) : gasOil, // prettier-ignore
+    { inner, formation } = law,
     /** How warm a running engine is, 0 cold to 1. */
     warmth = () => clamp((hands.engine - 20) / 70, 0, 1),
     share = () => gas.burnt / gas.mass;
 
   /** Temperature and pressure from mass, energy and volume. */
   function settle() {
-    const part = share(),
-      own = gas.energy / gas.mass,
-      slope = c(part);
-    gas.heat = slope ? (Math.sqrt(a(part) ** 2 + 2 * slope * own) - a(part)) / slope : own / a(part);
-    gas.pressure = (gas.mass * gasOf(part) * gas.heat) / gas.volume;
+    const part = share();
+    gas.heat = law.heat(gas.energy / gas.mass, part);
+    gas.pressure = (gas.mass * law.gas(part) * gas.heat) / gas.volume;
   }
   gas.volume = volumeAt(angle);
   gas.mass = (1e5 * gas.volume) / (287 * 340);
@@ -227,7 +219,7 @@ export function createDieselEngine(
 
   /** `kg` in (positive) or out, of gas of this state. */
   function moves(kg: number, heat: number, part: number) {
-    const enthalpy = kg * (inner(heat, part) + gasOf(part) * heat);
+    const enthalpy = kg * (inner(heat, part) + law.gas(part) * heat);
     gas.energy += enthalpy;
     gas.burnt = Math.max(0, gas.burnt + kg * part);
     gas.mass += kg;
@@ -242,8 +234,8 @@ export function createDieselEngine(
         {
           pressure: gas.pressure,
           heat: gas.heat,
-          gas: gasOf(share()),
-          gamma: ratioOf(gas.heat, share()),
+          gas: law.gas(share()),
+          gamma: law.ratio(gas.heat, share()),
           share: share(),
         },
         gas.volume / (gas.volume - left * swung),
@@ -281,7 +273,7 @@ export function createDieselEngine(
       const kg =
         machine.leak *
         (diesel.leak.cold - (diesel.leak.cold - 1) * Math.max(warmth(), hands.skin / dieselStart.skin)) *
-        nozzle(gas.mass / gas.volume, gas.pressure, diesel.leak.pressure, ratioOf(gas.heat, share())) *
+        nozzle(gas.mass / gas.volume, gas.pressure, diesel.leak.pressure, law.ratio(gas.heat, share())) *
         seconds;
       moves(-kg, gas.heat, share());
       settle();
@@ -555,7 +547,7 @@ export function createDieselEngine(
   function rest() {
     const heat = 273 + hands.engine;
     gas.volume = volumeAt(angle);
-    gas.mass = (diesel.air.pressure * gas.volume) / (gasOf(0) * heat);
+    gas.mass = (diesel.air.pressure * gas.volume) / (law.gas(0) * heat);
     gas.burnt = 0;
     gas.energy = gas.mass * inner(heat, 0);
     line.rest();

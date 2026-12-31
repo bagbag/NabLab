@@ -172,7 +172,7 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
             ? 'The hand rocks the wheel up onto the compression.'
             : moment.state === 'running'
               ? moment.bulb?.backwards !== !!params.backwards
-                ? 'Wrong way round: idle control off, fuel to 0 until it all but stops, then give fuel.'
+                ? 'Wrong way round: idle control off, fuel to 0, give it again at about 75 rpm.'
                 : params.lamp
                   ? 'It runs. Under load its fire keeps the bulb hot: put the blowlamp out.'
                   : heat < coldAt

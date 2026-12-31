@@ -16,9 +16,10 @@ import { createPetrolTask } from './petrol-tasks';
 export const bulbChannels = ['crankcase', 'film', 'vapor', 'rate', 'flap', 'burnt', 'share'] as const;
 export type BulbChannel = (typeof bulbChannels)[number];
 
-/** The idle control's shares of the most fuel (set). The quantity it learns is the pump's short
- * stroke at idle. Below the idle speed it gives more for the moment: a hot bulb lights early in a slow engine, and only
- * a larger dose pulls it up to speed. A bulb that goes cold misses with either, and the speed hunts. */
+/** The idle control's shares of the most fuel (set). The quantity it learns is the pump's short stroke at idle. Below
+ * the idle speed it gives more for the moment: a hot bulb lights early in a slow engine, and with the learnt quantity
+ * alone it sags to some 200 rpm for the first minute and a half after a start. A bulb that goes cold misses with either,
+ * and the speed hunts. */
 const idleMost = 0.14,
   liftMost = 0.22;
 

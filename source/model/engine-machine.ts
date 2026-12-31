@@ -281,7 +281,8 @@ export const hotBulb = {
    * can no longer push, s that it goes on without gaining. */
   swing: { torque: 130, to: 200, gives: 8 },
   flywheel: 30,
-  /** mg of fuel a stroke: the most, and what it gets to start. */
+  /** mg of fuel a stroke: the pump's full stroke (set: with it the engine gives the 33 kW of its one hour; the rated
+   * 28 kW takes some 243), and what it gets to start (set). */
   dose: { most: 330, starting: 150 },
 } as const;
 

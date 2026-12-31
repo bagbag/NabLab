@@ -49,3 +49,33 @@ export function jetOf(across: number, drop: number, density: number, liquid: num
       age < breaks ? mouth * age : 2.95 * (drop / density) ** 0.25 * Math.sqrt(across * age),
   };
 }
+/**
+ * A gas whose heat capacity rises with its own heat: of a share of it burnt, cv = a + c T and its gas constant, J/(kg K),
+ * and J a kg that burnt gas holds more than air at 298 K.
+ */
+export function gasLaw(
+  a: (share: number) => number,
+  c: (share: number) => number,
+  gas: (share: number) => number,
+  formation: number,
+) {
+  return {
+    gas,
+    formation,
+    /** J a kg at this heat, from 0 K. */
+    inner: (heat: number, share: number) => a(share) * heat + 0.5 * c(share) * heat * heat,
+    /** K of gas that holds `own` J a kg. */
+    heat(own: number, share: number) {
+      const slope = c(share);
+      return slope ? (Math.sqrt(a(share) ** 2 + 2 * slope * own) - a(share)) / slope : own / a(share);
+    },
+    ratio: (heat: number, share: number) => 1 + gas(share) / (a(share) + c(share) * heat),
+  };
+}
+/** Air with gas oil burnt in it (set: fitted to air and to lean burnt gas, 300 to 2500 K). */
+export const gasOil = gasLaw(
+  (share) => 680 + 40 * share,
+  (share) => 0.15 + 0.06 * share,
+  (share) => 287 + 2 * share,
+  40 * 298 + 0.03 * 298 * 298,
+);

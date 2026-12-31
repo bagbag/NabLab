@@ -2369,12 +2369,12 @@ value. There is no registry, plugin or general framework.
     pipes. Power, sound, picture and carburettor all read it, so tailpipe and silencer change all of them.
     Checked in `source/test/gas-pipe.test.ts`: the pitch of a closed pipe, that no gas or energy gets lost,
     flow through an opening (solved to the end: cut short, it fed a hum that never died behind a shut intake).
-    Set: the walls' heat, the silencer's packing, what leaks past the shut throttle.
-    The exhaust's walls also take from its sound what Kirchhoff gives for 600 Hz, and the silencer's packing
-    soaks it up, so that the tailpipe's ringing dies away between the beats by some 600 dB a second (set;
-    recordings of five four-stroke singles show 270 to 1440). Within each 0.5° step the valves see the
-    cylinder's pressure as the piston sweeps on; taken at once, every step knocked on the open valve and
-    sounded as a tone (1.2 kHz in the big engine at idle).
+    Set: the walls' heat, the silencer's packing, what leaks past the shut throttle. The exhaust's walls also
+    take from its sound what Kirchhoff gives for 600 Hz, and the silencer's packing soaks it up, so that the
+    tailpipe's ringing dies away between the beats by some 600 dB a second (set; recordings of five
+    four-stroke singles show 270 to 1440). Within each 0.5° step the valves see the cylinder's pressure as the
+    piston sweeps on; taken at once, every step knocked on the open valve and sounded as a tone (1.2 kHz in
+    the big engine at idle).
   - Boost (`model/engine-boost.ts`, sizes in `model/engine-machine.ts`; settings `boost` none, turbo or belt
     and `boost_limit`, 0.5 bar to begin with; the desk's "Boost" row). It is part of the one gas line: mouth,
     compressor, a tank of 7 times the stroke's volume, throttle, and behind a turbo the header, turbine with
@@ -2454,30 +2454,35 @@ value. There is no registry, plugin or general framework.
     is still slow and may throw it back again (what the model does, not proven of the real engine). Cycles
     differ by the four-strokes' scatter. From that come: no sure start below a bulb of about 600 K,
     pre-ignition as the bulb overheats, the idle fading with the lamp out (about 350 rpm for about a minute,
-    then slower and uneven with misfires, and the fire dies some 3 to 5 minutes after the lamp; with the lamp
-    left under the bulb it holds), reversing by taking the fuel away until it all but stands. Checked in
+    then slower and uneven with misfires, and the fire dies some 3 to 11 minutes after the lamp, at times
+    after hanging for minutes near 265 rpm on a bulb barely above boiling; with the lamp left under the bulb
+    it holds), reversing by taking the fuel away and giving it back as the engine nearly stands (surest at
+    about 75 rpm; from nearer a stand, in the model, only some two throws in three turn it). Checked in
     `source/test/hot-bulb-engine.test.ts`.
-    - Consumption is a range: published figures are 326 g/kWh, and about 360 inferred from a 1959 trade book;
-      the model burns some 390 freshly started and 450 with the bulb hot, a miss of up to a quarter and more.
-      The reason is in the engine: at a compression of 5 even an ideal cycle turns only about 41 % of the heat
-      into work.
-    - It does not reach the 33 kW that such an engine gave for an hour (about 27 kW), and rated load settles
-      just under 28 kW.
-    - Settled at rated load (420 N m, lamp out), some 5 minutes after a start: 27 kW, 455 g/kWh, the bulb at
-      790 °C; at half load it settles near 485 °C. Freshly started it burns some 390 g/kWh with the bulb near
-      560 °C.
+    - Its cylinder and crankcase hold the diesel's gas, air with gas oil burnt in it, whose heat capacity
+      rises with its heat (`gasOil` in `model/engine-gas.ts`); the pipes are the gas line's.
+    - Published figures are 326 g/kWh, and about 360 inferred from a 1959 trade book. The model burns some 325
+      at rated load freshly started and 330 settled; 240 mg a stroke, which is 326 g/kWh at 28 kW, gives the
+      28 kW at 630 rpm.
+    - For an hour such an engine gave 33 kW: the model does at 630 rpm with some 322 of the pump's 330 mg (369
+      g/kWh, the bulb at 830 °C, above the published 700 to 800). Asked for more than that it slows.
+    - Settled at the desk's rated load (420 N m, lamp out), some 5 minutes after a start: 646 rpm (the
+      governor lets it run over 630), 28.5 kW, 330 g/kWh, the bulb at 705 °C; at half load it settles near 470
+      °C. Without the lamp the bulb holds at 150 N m; at 100 N m and less it goes cold and the engine dies
+      within some minutes.
     - Set: port widths, crankcase, pipes, bulb and lamp, the flame's and gas's heat to the bulb, the lighting
       temperature's share, mixing and burning times, low friction, the swing, the governor, what its idle
       control gives (the quantity it learns, and more below the idle speed), the pump's 135° in both
       directions.
-    - At idle a hot bulb lights early in a slow engine; with the learned quantity alone it would sink to some
-      40 rpm with the lamp on. The larger dose below the idle speed pulls it up. Some real engines also turned
-      the spray to a strong jet into the bulb for idling; that is not worked out here.
+    - At idle a hot bulb lights early in a slow engine; with the learned quantity alone it sags to some 200
+      rpm for the first minute and a half after a start. The larger dose below the idle speed pulls it up.
+      Some real engines also turned the spray to a strong jet into the bulb for idling; that is not worked out
+      here.
     - Picture (`model/hot-bulb-parts.ts`, `fields/hot-bulb.wgsl`): the engine lies on the bench, cut along.
       Its gas is the four-strokes' flow on the chip with walls and piston of its own
       (`model/hot-bulb-gas.ts`), driven by the run's flows: flap, crankcase, transfer passage, over the
       piston's nose, out of the exhaust. The grid lets the fresh charge push the old gas ahead of it, so at
-      rated load some 0.73 of what goes up its exhaust is burnt, where the run's perfect mixing gives 0.52.
+      rated load more of what goes up its exhaust is burnt than the 0.38 that the run's perfect mixing gives.
       Too fast to see single strokes, the picture shows a steady stream with the run's share. Only drawn: the
       size of the fire's ball (from the burnt share), the colours, the blowlamp's flame, the bulb's glow (by
       its temperature) and the depth of the dots.
@@ -2651,9 +2656,9 @@ value. There is no registry, plugin or general framework.
     differs from the next, how long a strike rattles, and the small block's tones. The strikes and the block's
     tones are set after recordings of five four-stroke singles that run free at 167 to 1,300 rpm, each beside
     this engine at the same speed; under load there is none to compare with. Not measured against real ones
-    either: pops, the knock's ringing (only its pitch and height follow published figures), the limiter and the
-    big diesel's idle. The diesel sounds through the same pipes; its harder knock is the steeper rise of its
-    own pressure at the block, with no sound of its own.
+    either: pops, the knock's ringing (only its pitch and height follow published figures), the limiter and
+    the big diesel's idle. The diesel sounds through the same pipes; its harder knock is the steeper rise of
+    its own pressure at the block, with no sound of its own.
   - Picture (`runtime/field-petrol.ts`, parts in `model/petrol-parts.ts`, light and materials in
     `fields/petrol-look.wgsl`): the engine cut open in the light of its workshop, near at the chamber or
     whole. The flame's ball, its fineness, the glow, the knock's waves and the crown's damage are the run's.
