@@ -2434,8 +2434,10 @@ value. There is no registry, plugin or general framework.
       times); a Roots blower's four pulses a turn (US patent 4,827,890: lobes that cross the outlet a second)
       by the pressure it pumps against, and its leak's hiss. The turbine already stands in the model's
       exhaust, so the tailpipe's flow is quieter behind it. Left out: the turbo's blade tone, above hearing
-      only at full speed. Set: every loudness and the pockets' differences; nobody has measured them against a
-      real one.
+      only at full speed. Set: every loudness and the pockets' differences. In recordings of ten turbocharged
+      cars no whistle stands well clear of the rest; one (a Porsche 911 Turbo) has a faint tone falling from
+      2.5 to 1.5 kHz after the throttle shuts, about as fast as ours runs down. No clean flutter or blower's
+      whine was found. So neither the loudnesses nor the flutter or the whine is measured against a real one.
   - Two-stroke (`model/hot-bulb-engine.ts`, `model/hot-bulb-cylinder.ts`, sizes `hotBulb` in
     `model/engine-machine.ts`; settings `bulb`; the desk's "Engine" row, "hot bulb 10.3 l"): a 10.3 l
     horizontal single with no valves, fired by a hot bulb, rated 28 kW at 630 rpm. The piston opens the ports,
@@ -2481,7 +2483,17 @@ value. There is no registry, plugin or general framework.
     - The desk: blowlamp, the bulb's temperature with the range where a start goes as wished (357 to 447 °C),
       the wished direction and the real one, a line that says what to do next, and "Try this". Its sound is
       the four-strokes' voice with a beat a turn and no valves, teeth or starter, its level set near the big
-      one's; no sound of the blowlamp.
+      one's; no sound of the blowlamp. Its piston strikes the block as it does in the four-strokes, its pump
+      as it injects, and its air flaps as they open and shut (how hard: set). Its silencer is a bare pot
+      without packing (Pollock, Hot Bulb Oil Engines and Suitable Vessels, p. 174), and its exhaust is cut in
+      3 cm slices: at 6 cm the blow was smeared and dull. The pipes so take twice the computing; the run is
+      still nine times faster than real time, the big diesel's 24.
+    - Compared with recordings of five other hot-bulb engines and one other two-stroke, speed for speed and in
+      no single score: boats under load and engines at 450 to 530 are near in spectrum. What still differs:
+      beside the two closest recordings (385 and 285 rpm) it is far duller; the beats are too much alike in
+      shape, under load too (below 500 Hz 0.97 to 0.99 of one another against 0.4 to 0.97), and at no load
+      mostly in loudness; the thumps swell faster than most (8 ms; 15 to 40 in three of the recordings). While
+      the hand rocks the flywheel to start it, the intake's pipe hums.
   - Port injection (`model/injection.ts`, the button "injector"): petrol in proportion to the gas that flows
     into the cylinder, by the mixture set; gas that flows back and comes again gets none twice. A share of
     what is sprayed wets the wall and dries off later, the same wall as the carburettor's

@@ -26,8 +26,16 @@ export type Machine = Readonly<{
   pipes: Readonly<{
     /** m: from the mouth to the throttle, and from there to the valve; how wide, there and at the port. */
     intake: Readonly<{ before: number; behind: number; bore: number; port: number }>;
-    /** Header and the silencer's chamber: m long and wide; m across the tailpipe. */
-    exhaust: Readonly<{ header: number; chamber: number; bore: number; wide: number; end: number }>;
+    /** Header and the silencer's chamber: m long and wide; m across the tailpipe. `bare`: the silencer is an empty pot,
+     * with no packing in it. */
+    exhaust: Readonly<{
+      header: number;
+      chamber: number;
+      bore: number;
+      wide: number;
+      end: number;
+      bare?: boolean;
+    }>;
     /** m² of the open throttle. */
     throttle: number;
     slice: Readonly<{ intake: number; exhaust: number }>;
@@ -260,10 +268,13 @@ export const hotBulb = {
   nozzle: { holes: 1, across: 8e-4, before: degrees(135), pressure: 80 },
   pipes: {
     intake: { before: 0.2, behind: 0.15, bore: 0.12, port: 0.12 },
-    exhaust: { header: 0.6, chamber: 0.7, bore: 0.11, wide: 0.32, end: 0.11 },
+    // A bare cast-iron pot with no baffle of any kind (Pollock, Hot Bulb Oil Engines and Suitable Vessels, p. 174,
+    // archive.org/details/hotbulboilengin00pollgoog, who gives it four to five times the cylinder; at the silencer's
+    // starting value this one is 3.5 times).
+    exhaust: { header: 0.6, chamber: 0.7, bore: 0.11, wide: 0.32, end: 0.11, bare: true },
     /** No throttle: the pipe's own width. */
     throttle: 0.0113,
-    slice: { intake: 0.05, exhaust: 0.06 },
+    slice: { intake: 0.05, exhaust: 0.03 },
   },
   speeds: { idle: 350, full: 630, limit: 700, governs: 60, stalls: 0, stands: 20 },
   /** A practised hand that rocks the flywheel to and fro, always along the way it swings: N m, the rpm at which it

@@ -40,6 +40,9 @@ const rough = {
    * lights here and there. */
   differs: 0.3,
   crackles: 0.3,
+  /** Of the two-stroke, beside its piston: its pump's plunger on the cam, and its air flaps on their seats. */
+  pump: 6,
+  flaps: 6,
   /** Valves and piston on the block, and each tooth of the wheels or the chain that drive the camshaft. */
   clatter: 0.22,
   teeth: 0.08,
@@ -140,11 +143,15 @@ function createBody(name: MachineName, rate: number, bulb = false) {
     teeth: bulb ? 0 : gear === 'pushrods' ? 36 : 21,
     /** What strikes the block: where on the circle of 4 pi, how hard, and what throws it there: the cams, or the gas that
      * pushes the piston over to the cylinder's other side. */
-    // The two-stroke's ports open and shut without a sound of their own: only its piston strikes.
+    // The two-stroke's ports open and shut without a sound of their own. Its piston strikes, its pump as it injects, and its
+    // air flaps as they open behind the shut transfer port and shut at the top, when the crankcase has filled.
     strikes: (bulb
       ? [
           [0.12, 1.3, 'gas'],
           [PI + 0.1, 0.5, 'gas'],
+          [-hotBulb.nozzle.before, rough.pump, 'cam'],
+          [PI + hotBulb.ports.transfer.before, rough.flaps, 'cam'],
+          [0, rough.flaps, 'cam'],
         ]
       : [
           [intake.shuts, 1, 'cam'],
@@ -396,9 +403,11 @@ export function createPetrolVoice(rate: number) {
           }
           const { cycle } = of,
             step = (angles[two]! - angles[one]! + cycle) % cycle,
-            before = angle;
-          angle = (angles[one]! + t * step) % cycle;
-          turning = (step * earRate * pace * 30) / PI;
+            /** A two-stroke that its gas throws back goes on from the mirrored angle: it passes nothing on the way. */
+            leaps = step > 0.3,
+            before = leaps ? angles[two]! : angle;
+          angle = leaps ? before : (angles[one]! + t * step) % cycle;
+          turning = leaps ? speed : (step * earRate * pace * 30) / PI;
           // Drawn anew at the top between exhaust and intake, where the pressure stands still.
           if (before < cycle / 2 && angle >= cycle / 2) {
             blow = 1 + rough.differs * noise() * 1.7;

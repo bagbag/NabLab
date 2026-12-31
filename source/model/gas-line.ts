@@ -92,8 +92,9 @@ export function createGasLine(
     /** How many of the exhaust's slices are header, before the turbine. */
     heads = boosted?.kind === 'turbo' ? near(exhaust.header / slice.exhaust) : 0,
     out = ({ tail, muffling }: GasLineShape, from = 0, to?: number) => {
-      const { header, chamber, bore, wide, end } = exhaust,
+      const { header, chamber, bore, wide, end, bare } = exhaust,
         room = round(bore) * (1 + ((wide / bore) ** 2 - 1) * muffling),
+        packed = bare ? 0 : muffling,
         areas = fill(header + chamber + tail, slice.exhaust, (x) =>
           x < header ? round(bore) : x < header + chamber ? room : round(end),
         ).slice(from, to);
@@ -104,9 +105,9 @@ export function createGasLine(
         outside: open,
         walls,
         damps: areas.map(
-          (area) => sticks / Math.sqrt((4 * area) / PI) + (area > round(bore) ? soaks * muffling : 0),
+          (area) => sticks / Math.sqrt((4 * area) / PI) + (area > round(bore) ? soaks * packed : 0),
         ),
-        packing: areas.map((area) => (area > round(bore) ? packing * muffling : 0)),
+        packing: areas.map((area) => (area > round(bore) ? packing * packed : 0)),
       });
     },
     before = way(fill(intake.before, slice.intake, () => round(intake.bore))),
@@ -248,7 +249,8 @@ export function createGasLine(
           before.flows.first / before.density[0]!,
           jet(came, open('throttle'), behind.density[0]!) +
             jet(drawn?.flow ?? 0, open('intake'), behind.density.at(-1)!),
-          (1 - muffles * shape.muffling) * jet(gone?.flow ?? 0, open('exhaust'), after.density[0]!),
+          (1 - muffles * (exhaust.bare ? 0 : shape.muffling)) *
+            jet(gone?.flow ?? 0, open('exhaust'), after.density[0]!),
         );
         left -= by;
       }
