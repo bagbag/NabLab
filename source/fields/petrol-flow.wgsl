@@ -314,25 +314,40 @@ fn finer(level: u32, c: vec2u) {
 const COARSE = vec2u(SIZE.x / 8u, SIZE.y / 8u);
 const HELD = COARSE.x * COARSE.y;
 var<workgroup> held: array<f32, HELD>;
-@compute @workgroup_size(240) fn coarsest(@builtin(local_invocation_index) own: u32) {
-  for (var k = own; k < HELD; k += 240u) { held[k] = 0.0; }
+/** What does not change over the sweeps: a cell's openings left, below, right and above, all of them with the pipe's end, and what it owes. */
+struct Tied { k: u32, open: vec4f, all: f32, owes: f32 }
+const THREADS = 240u;
+/** Each thread's cells: as many of one colour of the chessboard as of the other, so that none waits. */
+const EACH = HELD / THREADS / 2u;
+const_assert HELD % (2u * THREADS) == 0u && COARSE.x % 2u == 0u;
+var<private> tied: array<Tied, 2u * EACH>;
+@compute @workgroup_size(THREADS) fn coarsest(@builtin(local_invocation_index) own: u32) {
+  for (var m = 0u; m < 2u * EACH; m++) {
+    let j = own + THREADS * (m % EACH);
+    let y = j / (COARSE.x / 2u);
+    let c = vec2u(2u * (j % (COARSE.x / 2u)) + ((y + m / EACH) & 1u), y);
+    let k = c.y * COARSE.x + c.x;
+    let i = LEVEL[3] + k;
+    var t = Tied(k, vec4f(0.0), GIVES, grid[OWES + i]);
+    if (c.x > 0u) { t.open.x = grid[OPEN_X + i]; t.all += t.open.x; }
+    if (c.y > 0u) { t.open.y = grid[OPEN_Y + i]; t.all += t.open.y; }
+    if (c.x + 1u < COARSE.x) { t.open.z = grid[OPEN_X + i + 1u]; t.all += t.open.z; } else { t.all += grid[ROOM + i]; }
+    if (c.y + 1u < COARSE.y) { t.open.w = grid[OPEN_Y + i + COARSE.x]; t.all += t.open.w; }
+    tied[m] = t;
+    held[k] = 0.0;
+  }
   workgroupBarrier();
   for (var n = 0u; n < SWEEPS; n++) {
-    for (var k = own; k < HELD; k += 240u) {
-      let c = vec2u(k % COARSE.x, k / COARSE.x);
-      if (((c.x + c.y + n) & 1u) == 1u) { continue; }
-      let i = LEVEL[3] + k;
-      var open = GIVES;
-      var sum = -grid[OWES + i];
-      if (c.x > 0u) { open += grid[OPEN_X + i]; sum += grid[OPEN_X + i] * held[k - 1u]; }
-      if (c.y > 0u) { open += grid[OPEN_Y + i]; sum += grid[OPEN_Y + i] * held[k - COARSE.x]; }
-      if (c.x + 1u < COARSE.x) { open += grid[OPEN_X + i + 1u]; sum += grid[OPEN_X + i + 1u] * held[k + 1u]; } else { open += grid[ROOM + i]; }
-      if (c.y + 1u < COARSE.y) { open += grid[OPEN_Y + i + COARSE.x]; sum += grid[OPEN_Y + i + COARSE.x] * held[k + COARSE.x]; }
-      if (open > 1e-4) { held[k] = mix(held[k], sum / open, 1.8); }
+    for (var m = 0u; m < EACH; m++) {
+      let t = tied[(n & 1u) * EACH + m];
+      // A neighbour that is not there has no opening.
+      let sum = -t.owes + t.open.x * held[max(t.k, 1u) - 1u] + t.open.y * held[max(t.k, COARSE.x) - COARSE.x]
+        + t.open.z * held[min(t.k + 1u, HELD - 1u)] + t.open.w * held[min(t.k + COARSE.x, HELD - 1u)];
+      if (t.all > 1e-4) { held[t.k] = mix(held[t.k], sum / t.all, 1.8); }
     }
     workgroupBarrier();
   }
-  for (var k = own; k < HELD; k += 240u) { grid[PUSH + LEVEL[3] + k] = held[k]; }
+  for (var m = 0u; m < 2u * EACH; m++) { grid[PUSH + LEVEL[3] + tied[m].k] = held[tied[m].k]; }
 }
 // The levels alone hardly get through a valve's narrow gap. So each round over them only proposes a way, straight to all ways
 // before it, and the push goes along that as far as it helps (conjugate gradients).
