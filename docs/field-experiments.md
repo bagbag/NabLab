@@ -2371,7 +2371,9 @@ value. There is no registry, plugin or general framework.
     flow through an opening. Set: the walls' heat, the silencer's packing, what leaks past the shut throttle.
     The exhaust's walls also take from its sound what Kirchhoff gives for 600 Hz, and the silencer's packing
     soaks it up, so that the tailpipe's ringing dies away between the beats by some 600 dB a second (set;
-    recordings of five four-stroke singles show 270 to 1440).
+    recordings of five four-stroke singles show 270 to 1440). Within each 0.5° step the valves see the
+    cylinder's pressure as the piston sweeps on; taken at once, every step knocked on the open valve and
+    sounded as a tone (1.2 kHz in the big engine at idle).
   - Boost (`model/engine-boost.ts`, sizes in `model/engine-machine.ts`; settings `boost` none, turbo or belt
     and `boost_limit`, 0.5 bar to begin with; the desk's "Boost" row). It is part of the one gas line: mouth,
     compressor, a tank of 7 times the stroke's volume, throttle, and behind a turbo the header, turbine with

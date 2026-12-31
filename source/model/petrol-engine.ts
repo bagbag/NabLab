@@ -2,7 +2,7 @@ import type { BoostKind } from './engine-boost';
 import { leverOf, pistonAt } from './engine-crank';
 import { valveArea, valveLift, woschni, type Valve } from './engine-gas';
 import { machines, sizesOf, type Machine } from './engine-machine';
-import { createGasLine, gasLine, gasLineStart, type GasRoom } from './gas-line';
+import { createGasLine, gasLine, gasLineStart, sweeping, type GasRoom } from './gas-line';
 import { directInjection, type DirectInjection } from './injection';
 
 /**
@@ -272,14 +272,20 @@ export function createPetrolEngine(
     return lost > 0 && most > 0 ? most * (1 - Math.exp(-lost / most)) : 0;
   }
 
+  /** m³ that the piston went in the step under way. */
+  let swung = 0;
   const room: GasRoom = {
-    side: () => ({
-      pressure: gas.pressure,
-      heat: heatNow(),
-      gas: gasOf(gas.stale),
-      gamma: gammaOf(gas.stale),
-      share: gas.stale,
-    }),
+    side: (left) =>
+      sweeping(
+        {
+          pressure: gas.pressure,
+          heat: heatNow(),
+          gas: gasOf(gas.stale),
+          gamma: gammaOf(gas.stale),
+          share: gas.stale,
+        },
+        gas.volume / (gas.volume - left * swung),
+      ),
     moves(mass, heat, stale, by) {
       // What comes in by the intake is the pipe's gas.
       const own =
@@ -534,6 +540,7 @@ export function createPetrolEngine(
     angle += by;
     const next = volumeAt(angle),
       room = next - gas.volume;
+    swung = room;
     // The mean of the pressures before and after.
     gas.volume = next;
     const kept = gas.energy,

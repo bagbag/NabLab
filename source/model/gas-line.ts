@@ -48,11 +48,19 @@ function keeps(flow: number, gas: Readonly<{ heat: number; gas: number; gamma: n
 export type GasLineShape = Readonly<{ tail: number; muffling: number }>;
 export const gasLineStart: GasLineShape = { tail: 0.7, muffling: 0.6 };
 
-/** The cylinder as the pipes meet it. `moves` takes in kg (gives out below 0) of such heat and burnt share. */
+/** The cylinder as the pipes meet it, `left` of the piston's step under way still to go. `moves` takes in kg (gives out
+ * below 0) of such heat and burnt share. */
 export type GasRoom = Readonly<{
-  side: () => GasSide & { share: number };
+  side: (left: number) => GasSide & { share: number };
   moves: (kg: number, heat: number, share: number, by: 'intake' | 'exhaust') => void;
 }>;
+/** The cylinder's gas `side` as it was where its volume was `wider` times smaller than at the step's end: the piston sweeps on
+ * evenly through the pipes' short steps. Taken at once, each step of the crank knocked on the open valve, and one heard
+ * it as a tone at the rate of those steps: 1.2 kHz at 100 rpm. */
+export function sweeping(side: GasSide & { share: number }, wider: number): GasSide & { share: number } {
+  const higher = wider ** side.gamma;
+  return { ...side, pressure: side.pressure * higher, heat: (side.heat * higher) / wider };
+}
 /** m² open now. */
 export type GasGates = Readonly<{ throttle: number; intake: number; exhaust: number }>;
 
@@ -139,11 +147,12 @@ export function createGasLine(
     end: -1 | 1,
     seconds: number,
     by: 'intake' | 'exhaust',
+    left: number,
   ) {
     if (area <= 0) {
       return undefined;
     }
-    const inside = room.side(),
+    const inside = room.side(left),
       beyond = pipe.side(end),
       flow = gasThrough(area, inside, beyond),
       giver = flow > 0 ? inside : beyond;
@@ -203,8 +212,8 @@ export function createGasLine(
           [near_, far] = [boost ? boost.side() : before.side(1), behind.side(-1)],
           came = gasThrough(open('throttle'), near_, far),
           giver = came > 0 ? near_ : far,
-          drawn = through(room, open('intake'), behind, 1, by, 'intake'),
-          gone = through(room, open('exhaust'), after, -1, by, 'exhaust'),
+          drawn = through(room, open('intake'), behind, 1, by, 'intake', still),
+          gone = through(room, open('exhaust'), after, -1, by, 'exhaust', still),
           // Out of the tank at rest, the gas's speed beyond the throttle takes its part of the heat.
           warm = boost && came > 0 ? keeps(came, giver, far) : giver.heat,
           passing = { flow: came, heat: giver.heat, share: giver.share },

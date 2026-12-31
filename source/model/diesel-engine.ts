@@ -2,7 +2,7 @@ import type { BoostKind } from './engine-boost';
 import { leverOf, pistonAt } from './engine-crank';
 import { nozzle, valveArea, valveLift, woschni, jetOf } from './engine-gas';
 import { machines, sizesOf, type Machine } from './engine-machine';
-import { createGasLine, gasLine, type GasRoom } from './gas-line';
+import { createGasLine, gasLine, sweeping, type GasRoom } from './gas-line';
 
 /**
  * A four-stroke diesel with one cylinder of the petrol engine's size, direct injection and no throttle, at the speed it is
@@ -234,14 +234,20 @@ export function createDieselEngine(
     sums.gone -= enthalpy;
   }
 
+  /** m³ that the piston went in the step under way. */
+  let swung = 0;
   const room: GasRoom = {
-    side: () => ({
-      pressure: gas.pressure,
-      heat: gas.heat,
-      gas: gasOf(share()),
-      gamma: ratioOf(gas.heat, share()),
-      share: share(),
-    }),
+    side: (left) =>
+      sweeping(
+        {
+          pressure: gas.pressure,
+          heat: gas.heat,
+          gas: gasOf(share()),
+          gamma: ratioOf(gas.heat, share()),
+          share: share(),
+        },
+        gas.volume / (gas.volume - left * swung),
+      ),
     moves(kg, heat, part, by) {
       if (by === 'exhaust' && kg < 0) {
         exhaust.mass -= kg;
@@ -444,6 +450,7 @@ export function createDieselEngine(
     angle += by;
     const next = volumeAt(angle),
       room = next - gas.volume;
+    swung = room;
     settle();
     const held = gas.pressure;
     if (ideal.isobaric && was >= -1e-9) {

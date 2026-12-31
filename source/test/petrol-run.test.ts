@@ -1,5 +1,6 @@
 import { expect, test } from 'vite-plus/test';
 
+import { earRate } from '../model/engine-ear';
 import { coilKilowatts, coilRated, coilWarmed, loadOn } from '../model/engine-load';
 import { machines } from '../model/engine-machine';
 import { createPetrolPlayback } from '../model/petrol-playback';
@@ -415,4 +416,44 @@ test('a throttle opened after the direct injector has metered gets a second puls
     worst = Math.max(worst, run.moment.reading.misfires);
   }
   expect(worst).toBeLessThan(0.05);
+});
+
+test('the piston sweeps on between the crank’s steps: no tone at their rate comes out of the intake', () => {
+  const big = machines.big,
+    run = createPetrolRun({
+      ...petrolSettings,
+      machine: 'big',
+      flywheel: big.flywheel.diesel,
+      compression: big.begins.compression,
+      load: 0,
+      hold: true,
+      speed: 150,
+      diesel: { start: 10, startOwn: false, injection: 800, compression: big.begins.diesel_compression, glow: false, cold: false }, // prettier-ignore
+    });
+  run.order('crank');
+  on(run, 6);
+  run.heard();
+  const mouth: number[] = [];
+  for (let k = 0; k < 45; k++) {
+    run.advance(1 / 30);
+    mouth.push(...(run.heard()?.mouth ?? []));
+  }
+  /** Power of the stream's change at this pitch. */
+  const at = (hertz: number) => {
+      let re = 0,
+        im = 0;
+      for (let i = 1; i < mouth.length; i++) {
+        const soft = 1 - Math.cos((2 * Math.PI * i) / mouth.length),
+          turn = (2 * Math.PI * hertz * i) / earRate,
+          change = (mouth[i]! - mouth[i - 1]!) * soft;
+        re += change * Math.cos(turn);
+        im += change * Math.sin(turn);
+      }
+      return re * re + im * im;
+    },
+    most = (from: number, to: number) =>
+      Math.max(...Array.from({ length: 200 }, (_, k) => at(from + ((to - from) * k) / 199))),
+    // Half a degree of the crank takes 1 / (12 rpm) s.
+    steps = 12 * run.moment.rpm;
+  expect(most(0.85 * steps, 1.15 * steps)).toBeLessThan(30 * most(0.5 * steps, 0.8 * steps));
 });
