@@ -270,12 +270,14 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
           : mixture < 0.995
             ? `lean ${number(mixture, 2)}`
             : 'exact',
-    toggle = (key: 'tap' | 'pump', label: string, title: string) => (
+    /** On or off by itself; `on`: the parameter's value that means on. */
+    toggle = (key: string, label: string, title: string, on = 1) => (
       <button
         type='button'
+        class='petrol-chip'
         title={title}
-        aria-pressed={!!params[key]}
-        onClick={() => set({ [key]: +!params[key] }, key)}
+        aria-pressed={params[key] === on}
+        onClick={() => set({ [key]: 1 - params[key]! }, key)}
       >
         {label}
       </button>
@@ -374,16 +376,18 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
     pair = (name: string, value: number, key: string, options: readonly string[]) => (
       <div class='petrol-pair' role='group' aria-label={name}>
         <span>{name}</span>
-        {options.map((option, k) => (
-          <button
-            key={option}
-            type='button'
-            aria-pressed={value === k}
-            onClick={() => set({ [key]: k }, key)}
-          >
-            {option}
-          </button>
-        ))}
+        <div class='petrol-strip'>
+          {options.map((option, k) => (
+            <button
+              key={option}
+              type='button'
+              aria-pressed={value === k}
+              onClick={() => set({ [key]: k }, key)}
+            >
+              {option}
+            </button>
+          ))}
+        </div>
       </div>
     ),
     { least, most } = petrolSlowdowns;
@@ -597,6 +601,7 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
             <span>Blowlamp</span>
             <button
               type='button'
+              class='petrol-chip'
               title='Heats the bulb from outside. It warms some six times faster here than its iron would.'
               aria-pressed={!!params.lamp}
               onClick={() => set({ lamp: +!params.lamp }, 'lamp')}
@@ -625,17 +630,19 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
           </p>
           <div class='petrol-pair petrol-direction' role='group' aria-label='Direction'>
             <span>Direction</span>
-            {['forwards', 'backwards'].map((option, k) => (
-              <button
-                key={option}
-                type='button'
-                title='The way that the hand starts it'
-                aria-pressed={params.backwards === k}
-                onClick={() => set({ backwards: k }, 'backwards')}
-              >
-                {option}
-              </button>
-            ))}
+            <div class='petrol-strip'>
+              {['forwards', 'backwards'].map((option, k) => (
+                <button
+                  key={option}
+                  type='button'
+                  title='The way that the hand starts it'
+                  aria-pressed={params.backwards === k}
+                  onClick={() => set({ backwards: k }, 'backwards')}
+                >
+                  {option}
+                </button>
+              ))}
+            </div>
             <em data-petrol='turns'>
               {moment.rpm > 0 ? (moment.bulb?.backwards ? 'back' : 'fwd') : 'still'}
             </em>
@@ -643,60 +650,127 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
         </>
       )}
       {pair('Generator', params.brake!, 'brake', ['free', 'holds speed'])}
-      <div
-        class='petrol-slider'
-        title='Stores the turning: a heavy wheel idles evener and slower and rides out a load, a light one revs quicker'
-      >
-        <span>Flywheel</span>
-        <input
-          type='range'
-          aria-label='Flywheel'
-          min={Math.log(desk.flywheel[0])}
-          max={Math.log(desk.flywheel[1])}
-          step={0.01}
-          value={Math.log(params.flywheel!)}
-          onPointerDown={hold('flywheel', 'Flywheel')}
-          onPointerUp={end}
-          onInput={(event) =>
-            set({ flywheel: Number(Math.exp(event.currentTarget.valueAsNumber).toPrecision(2)) }, 'flywheel')
-          }
-        />
-        <output>{number(params.flywheel!, params.flywheel! < 10 ? 2 : 0)} kg m²</output>
-      </div>
-      {/* The four names fill the row, so it goes without a label of its own. */}
-      <div class='petrol-pair petrol-choice petrol-engines' role='group' aria-label='Engine'>
-        {(Object.keys(machines) as MachineName[]).map((option) => (
+      <div class='petrol-group' role='group' aria-label='Engine'>
+        <h3>Engine</h3>
+        <div class='petrol-strip petrol-engines' role='group' aria-label='Engine'>
+          {(Object.keys(machines) as MachineName[]).map((option) => (
+            <button
+              key={option}
+              type='button'
+              title={`Idles at ${machines[option].speeds.idle}, pulls in full at ${machines[option].speeds.full} rpm`}
+              aria-pressed={!bulbous && !rotary && engine === option}
+              onClick={() =>
+                (bulbous || rotary || option !== engine) && choose({ machine: option }, 'machine')
+              }
+            >
+              {engineNames(option)}
+            </button>
+          ))}
           <button
-            key={option}
             type='button'
-            title={`Idles at ${machines[option].speeds.idle}, pulls in full at ${machines[option].speeds.full} rpm`}
-            aria-pressed={!bulbous && !rotary && engine === option}
-            onClick={() => (bulbous || rotary || option !== engine) && choose({ machine: option }, 'machine')}
+            title='A two-stroke without valves, fired by the glowing bulb on its head'
+            aria-pressed={bulbous}
+            onClick={() => !bulbous && set(hotBulbChosen(), 'machine')}
           >
-            {engineNames(option)}
+            {hotBulbName}
           </button>
-        ))}
-        <button
-          type='button'
-          title='A two-stroke without valves, fired by the glowing bulb on its head'
-          aria-pressed={bulbous}
-          onClick={() => !bulbous && set(hotBulbChosen(), 'machine')}
+          <button
+            type='button'
+            title='A rotor that walks round in its housing: three chambers, no valves, one fire a turn of the shaft'
+            aria-pressed={rotary}
+            onClick={() => !rotary && set(wankelChosen(), 'machine')}
+          >
+            {wankelName}
+          </button>
+        </div>
+        {!bulbous &&
+          !rotary &&
+          slider(
+            diesel ? 'diesel_compression' : 'compression',
+            'Compression',
+            diesel ? desk.diesel_compression : desk.compression,
+            0.1,
+            `${number(params[diesel ? 'diesel_compression' : 'compression']!, 1)}:1`,
+            'How far the charge is squeezed: more gets more work out of the fuel, and petrol knocks sooner',
+          )}
+        {!bulbous && !rotary && (
+          <div class='petrol-pair' role='group' aria-label='Boost'>
+            <span>Boost</span>
+            {carb ? (
+              <em class='petrol-unfit' title='Its jets sit at the throttle'>
+                not with the carburettor
+              </em>
+            ) : (
+              <div class='petrol-strip'>
+                {boostNames.map(([name, does], k) => (
+                  <button
+                    key={name}
+                    type='button'
+                    title={does}
+                    aria-pressed={fitted === k}
+                    onClick={() => k !== fitted && boosted({ boost: k }, 'boost')}
+                  >
+                    {name}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+        {fitted > 0 && (
+          <>
+            <label
+              class='petrol-slider'
+              title='The pressure at which the wastegate, or the belt’s bypass, opens'
+            >
+              <span>Boost limit</span>
+              <input
+                type='range'
+                min={0.2}
+                max={1}
+                step={0.05}
+                value={params.boost_limit}
+                onPointerDown={hold('boost_limit', 'Boost limit')}
+                onPointerUp={end}
+                onInput={(event) =>
+                  boosted({ boost_limit: event.currentTarget.valueAsNumber }, 'boost_limit')
+                }
+              />
+              <output>{number(params.boost_limit!, 2)} bar</output>
+            </label>
+            <p class='petrol-short' data-petrol='boost'>
+              {short}
+            </p>
+          </>
+        )}
+        <div
+          class='petrol-slider'
+          title='Stores the turning: a heavy wheel idles evener and slower and rides out a load, a light one revs quicker'
         >
-          {hotBulbName}
-        </button>
-        <button
-          type='button'
-          title='A rotor that walks round in its housing: three chambers, no valves, one fire a turn of the shaft'
-          aria-pressed={rotary}
-          onClick={() => !rotary && set(wankelChosen(), 'machine')}
-        >
-          {wankelName}
-        </button>
+          <span>Flywheel</span>
+          <input
+            type='range'
+            aria-label='Flywheel'
+            min={Math.log(desk.flywheel[0])}
+            max={Math.log(desk.flywheel[1])}
+            step={0.01}
+            value={Math.log(params.flywheel!)}
+            onPointerDown={hold('flywheel', 'Flywheel')}
+            onPointerUp={end}
+            onInput={(event) =>
+              set(
+                { flywheel: Number(Math.exp(event.currentTarget.valueAsNumber).toPrecision(2)) },
+                'flywheel',
+              )
+            }
+          />
+          <output>{number(params.flywheel!, params.flywheel! < 10 ? 2 : 0)} kg m²</output>
+        </div>
       </div>
-      {!bulbous && !rotary && (
-        <>
-          <div class='petrol-pair petrol-choice' role='group' aria-label='Fuel by'>
-            <span>Fuel by</span>
+      <div class='petrol-group' role='group' aria-label='Fuel'>
+        <h3>Fuel</h3>
+        {!bulbous && !rotary && (
+          <div class='petrol-strip petrol-engines' role='group' aria-label='Fuel by'>
             {feeds.map((option) => (
               <button
                 key={option}
@@ -709,211 +783,159 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
               </button>
             ))}
           </div>
-          <div class='petrol-pair petrol-choice' role='group' aria-label='Boost'>
-            <span>Boost</span>
-            {boostNames.map(([name, does], k) => (
-              <button
-                key={name}
-                type='button'
-                title={carb ? 'Not with the carburettor: its jets sit at the throttle' : does}
-                disabled={carb}
-                aria-pressed={!carb && fitted === k}
-                onClick={() => k !== fitted && boosted({ boost: k }, 'boost')}
-              >
-                {name}
-              </button>
-            ))}
-            {carb && <em class='petrol-unfit'>not with the carburettor</em>}
-          </div>
-        </>
-      )}
-      {fitted > 0 && (
-        <>
-          <label
-            class='petrol-slider'
-            title='The pressure at which the wastegate, or the belt’s bypass, opens'
-          >
-            <span>Boost limit</span>
-            <input
-              type='range'
-              min={0.2}
-              max={1}
-              step={0.05}
-              value={params.boost_limit}
-              onPointerDown={hold('boost_limit', 'Boost limit')}
-              onPointerUp={end}
-              onInput={(event) => boosted({ boost_limit: event.currentTarget.valueAsNumber }, 'boost_limit')}
-            />
-            <output>{number(params.boost_limit!, 2)} bar</output>
-          </label>
-          <p class='petrol-short' data-petrol='boost'>
-            {short}
-          </p>
-        </>
-      )}
-      {carb ? (
-        <>
-          {slider(
-            'choke',
-            'Choke',
-            [0, 1],
-            0.05,
-            params.choke === 1 ? 'shut' : params.choke ? percent(params.choke) : 'open',
-            'Shuts the air’s way in for a cold start: more petrol with less air',
-          )}
-          {slider(
-            'screw',
-            'Idle screw',
-            desk.screw,
-            0.0025,
-            screwless ? 'no effect' : `${number(100 * params.screw!, 1)} %`,
-            screwless
-              ? `No effect now: ${screwless}`
-              : 'The throttle rests on it: it sets how fast the engine idles with the lever down',
-          )}
-          <div class='petrol-pair' role='group' aria-label='Carburettor'>
-            <span>Carburettor</span>
-            {toggle('tap', 'petrol tap', 'Lets petrol into the bowl')}
-            {toggle(
-              'pump',
-              'pump',
-              'Squirts petrol as the throttle opens, so that the engine does not get mostly air for a moment',
+        )}
+        {carb && (
+          <>
+            {slider(
+              'choke',
+              'Choke',
+              [0, 1],
+              0.05,
+              params.choke === 1 ? 'shut' : params.choke ? percent(params.choke) : 'open',
+              'Shuts the air’s way in for a cold start: more petrol with less air',
             )}
-            <em class='petrol-squirt'>{since(squirted.current) < 1 ? 'squirts' : ''}</em>
+            {slider(
+              'screw',
+              'Idle screw',
+              desk.screw,
+              0.0025,
+              screwless ? 'no effect' : `${number(100 * params.screw!, 1)} %`,
+              screwless
+                ? `No effect now: ${screwless}`
+                : 'The throttle rests on it: it sets how fast the engine idles with the lever down',
+            )}
+            <div class='petrol-pair' role='group' aria-label='Carburettor'>
+              <span>Petrol</span>
+              {toggle('tap', 'tap', 'Lets petrol into the bowl')}
+              {toggle(
+                'pump',
+                'pump',
+                'Squirts petrol as the throttle opens, so that the engine does not get mostly air for a moment',
+              )}
+              <em class='petrol-squirt'>{since(squirted.current) < 1 ? 'squirts' : ''}</em>
+            </div>
+          </>
+        )}
+        {feed === 'direct' && (
+          <>
+            {slider(
+              'petrol_start',
+              'Injection',
+              [30, 340],
+              5,
+              `${number(params.petrol_start!)}° early`,
+              'Where the injection begins, before the top where it fires: early wets the piston, late has no time to mix',
+            )}
+            {slider(
+              'petrol_pressure',
+              'Rail',
+              [100, 200],
+              5,
+              `${number(params.petrol_pressure!)} bar`,
+              'The fuel’s pressure: higher makes finer drops that evaporate sooner',
+            )}
+          </>
+        )}
+        {diesel && (
+          <div class='petrol-pair' role='group' aria-label='Cold start'>
+            <span>Cold start</span>
+            {toggle('cold', '−20 °C', 'Engine and air start at 20 °C below zero')}
+            {toggle(
+              'glow',
+              'glow plug',
+              'A hot tip in the chamber that lights a cold engine’s fuel; a warm one needs none',
+            )}
           </div>
-        </>
-      ) : (
-        <>
-          {pair('Idle control', params.idle_own!, 'idle_own', ['on', 'off'])}
-          {!diesel && !bulbous && !rotary && pair('Letting go', params.pops!, 'pops', ['fuel off', 'pops'])}
-        </>
-      )}
-      {feed === 'direct' && (
-        <>
-          {slider(
-            'petrol_start',
-            'Injection',
-            [30, 340],
-            5,
-            `${number(params.petrol_start!)}° early`,
-            'Where the injection begins, before the top where it fires: early wets the piston, late has no time to mix',
-          )}
-          {slider(
-            'petrol_pressure',
-            'Rail',
-            [100, 200],
-            5,
-            `${number(params.petrol_pressure!)} bar`,
-            'The fuel’s pressure: higher makes finer drops that evaporate sooner',
-          )}
-        </>
-      )}
-      {diesel && (
-        <div class='petrol-pair' role='group' aria-label='Cold start'>
-          <span>Cold start</span>
-          <button
-            type='button'
-            title='Engine and air start at 20 °C below zero'
-            aria-pressed={!!params.cold}
-            onClick={() => set({ cold: +!params.cold }, 'cold')}
-          >
-            −20 °C
-          </button>
-          <button
-            type='button'
-            title='A hot tip in the chamber that lights a cold engine’s fuel; a warm one needs none'
-            aria-pressed={!!params.glow}
-            onClick={() => set({ glow: +!params.glow }, 'glow')}
-          >
-            glow plug
-          </button>
-        </div>
-      )}
-      {!bulbous &&
-        !rotary &&
-        slider(
-          diesel ? 'diesel_compression' : 'compression',
-          'Compression',
-          diesel ? desk.diesel_compression : desk.compression,
-          0.1,
-          `${number(params[diesel ? 'diesel_compression' : 'compression']!, 1)}:1`,
-          'How far the charge is squeezed: more gets more work out of the fuel, and petrol knocks sooner',
         )}
-      {!diesel &&
-        !bulbous &&
-        slider(
-          'octane',
-          'Octane',
-          [85, 102],
-          1,
-          number(params.octane!),
-          'How hard the petrol is to light by itself: more knocks later',
+        {!diesel &&
+          !bulbous &&
+          slider(
+            'octane',
+            'Octane',
+            [85, 102],
+            1,
+            number(params.octane!),
+            'How hard the petrol is to light by itself: more knocks later',
+          )}
+        {!carb && (
+          <div class='petrol-pair' role='group' aria-label='Automatic'>
+            <span>Automatic</span>
+            {toggle('idle_own', 'idle speed', 'Gives just enough to keep it idling with the lever down', 0)}
+            {!diesel &&
+              !bulbous &&
+              !rotary &&
+              toggle(
+                'pops',
+                'fuel cut',
+                'No petrol while it runs down with the lever shut; without that some burns in the exhaust and pops',
+                0,
+              )}
+          </div>
         )}
-      {slider(
-        'muffling',
-        'Silencer',
-        [0, 1],
-        0.05,
-        percent(params.muffling!),
-        'How much of the exhaust’s noise the silencer takes; it holds the gas back a little',
-      )}
-      {slider(
-        'tailpipe',
-        'Tailpipe',
-        [0.3, 1.5],
-        0.05,
-        `${number(params.tailpipe!, 2)} m`,
-        'Its length tunes the waves in the exhaust: the sound and how well it empties',
-      )}
-      {bulbous && pair('Look at', params.stand!, 'stand', ['cylinder', 'engine'])}
-      {!bulbous &&
-        pair('Look at', params.stand!, 'stand', [
-          'chamber',
-          'engine',
-          ...(carb ? ['carburettor'] : params.boost ? [params.boost === 2 ? 'blower' : 'turbo'] : []),
-        ])}
-      <div class='petrol-slider petrol-slowed' title='How many times slower than the engine the picture runs'>
-        <span>Slowed</span>
-        <input
-          type='range'
-          aria-label='Picture slowed'
-          min={Math.log(least)}
-          max={Math.log(most)}
-          step={0.01}
-          value={Math.log(params.slow!)}
-          onPointerDown={hold('slow', 'Slowdown')}
-          onPointerUp={end}
-          onInput={(event) => set({ slow: Math.round(Math.exp(event.currentTarget.valueAsNumber)) }, 'slow')}
-        />
-        <output>1/{number(params.slow!)}</output>
-        {
-          // The second offers what is not set: slow enough to follow the flame, or ten times slower still.
-          [1, params.slow === desk.slowed ? 10 * desk.slowed : desk.slowed].map((factor) => (
-            <button
-              key={factor}
-              type='button'
-              title={factor === 1 ? 'Show it at true speed' : 'Slow enough to follow the flame'}
-              aria-pressed={params.slow === factor}
-              onClick={() => set({ slow: factor }, 'slow')}
-            >
-              {factor === 1 ? 'real' : `1/${factor}`}
-            </button>
-          ))
-        }
       </div>
-      {bulbous && (
-        <p class='petrol-try'>
-          <strong>Try this.</strong> Load it, put the blowlamp out and watch the bulb; then take the load off.
-          Start it backwards, too. Warming is shortened here: a real bulb takes many minutes.
-        </p>
-      )}
-      {rotary && (
-        <p class='petrol-try'>
-          <strong>Try this.</strong> Slow the picture and count the fires in one turn of the shaft. Hold 6000
-          rpm and compare fuel and exhaust with the small single at the same power. Then idle it and watch the
-          misfires and what gets past the seals.
-        </p>
-      )}
+      <div class='petrol-group' role='group' aria-label='Exhaust'>
+        {slider(
+          'muffling',
+          'Silencer',
+          [0, 1],
+          0.05,
+          percent(params.muffling!),
+          'How much of the exhaust’s noise the silencer takes; it holds the gas back a little',
+        )}
+        {slider(
+          'tailpipe',
+          'Tailpipe',
+          [0.3, 1.5],
+          0.05,
+          `${number(params.tailpipe!, 2)} m`,
+          'Its length tunes the waves in the exhaust: the sound and how well it empties',
+        )}
+      </div>
+      <div class='petrol-group' role='group' aria-label='Picture'>
+        {bulbous && pair('Look at', params.stand!, 'stand', ['cylinder', 'engine'])}
+        {!bulbous &&
+          pair('Look at', params.stand!, 'stand', [
+            'chamber',
+            'engine',
+            ...(carb ? ['carburettor'] : params.boost ? [params.boost === 2 ? 'blower' : 'turbo'] : []),
+          ])}
+        <div
+          class='petrol-slider petrol-slowed'
+          title='How many times slower than the engine the picture runs'
+        >
+          <span>Slowed</span>
+          <input
+            type='range'
+            aria-label='Picture slowed'
+            min={Math.log(least)}
+            max={Math.log(most)}
+            step={0.01}
+            value={Math.log(params.slow!)}
+            onPointerDown={hold('slow', 'Slowdown')}
+            onPointerUp={end}
+            onInput={(event) =>
+              set({ slow: Math.round(Math.exp(event.currentTarget.valueAsNumber)) }, 'slow')
+            }
+          />
+          <output>1/{number(params.slow!)}</output>
+          <div class='petrol-strip'>
+            {
+              // The second offers what is not set: slow enough to follow the flame, or ten times slower still.
+              [1, params.slow === desk.slowed ? 10 * desk.slowed : desk.slowed].map((factor) => (
+                <button
+                  key={factor}
+                  type='button'
+                  title={factor === 1 ? 'Show it at true speed' : 'Slow enough to follow the flame'}
+                  aria-pressed={params.slow === factor}
+                  onClick={() => set({ slow: factor }, 'slow')}
+                >
+                  {factor === 1 ? 'real' : `1/${factor}`}
+                </button>
+              ))
+            }
+          </div>
+        </div>
+      </div>
     </section>
   );
 }
@@ -1096,6 +1118,7 @@ type Run = Readonly<{
 }>;
 type Row = Readonly<{
   name: string;
+  unit: string;
   /** Under this name the now value is read by the tests. */
   key?: string;
   digits: number;
@@ -1143,7 +1166,7 @@ function useSettled(moment: PetrolBoard['moment'], set: string, rows: readonly R
         [first, last] = [mean(halves[0], k)!, mean(halves[1], k)!];
       return Math.abs(first - last) <= Math.max(least, share * Math.abs(last));
     };
-  return still('Speed rpm', 0.02, 4) && still('Torque N m', 0.04, 0.02 * torque)
+  return still('Speed', 0.02, 4) && still('Torque', 0.04, 0.02 * torque)
     ? rows.map((_, k) => mean(seen.rows, k))
     : undefined;
 }
@@ -1176,14 +1199,21 @@ function Instruments({ controller, grid, board, kept, keep, set }: Desks & Keeps
         ) / 20,
       ),
     rows: readonly Row[] = [
-      { name: 'Speed rpm', digits: 0, value: rpm },
-      { name: 'Torque N m', digits: speeds.full > 1000 ? 1 : 0, value: reading.torque },
-      { name: 'Power kW', digits: 1, value: reading.power },
-      { name: 'Fuel g/s', digits: 2, value: reading.fuel },
-      { name: 'Fuel g/kWh', digits: 0, value: reading.consumption },
-      { name: 'Efficiency %', key: 'efficiency', digits: 1, value: 100 * reading.efficiency },
+      { name: 'Speed', unit: 'rpm', digits: 0, value: rpm },
+      { name: 'Torque', unit: 'N m', digits: speeds.full > 1000 ? 1 : 0, value: reading.torque },
+      { name: 'Power', unit: 'kW', digits: 1, value: reading.power },
+      { name: 'Fuel', unit: 'g/s', digits: 2, value: reading.fuel },
       {
-        name: 'Unburnt fuel %',
+        name: 'Per kWh',
+        unit: 'g',
+        title: 'Fuel for each kWh at the shaft',
+        digits: 0,
+        value: reading.consumption,
+      },
+      { name: 'Efficiency', unit: '%', key: 'efficiency', digits: 1, value: 100 * reading.efficiency },
+      {
+        name: 'Unburnt',
+        unit: '%',
         key: 'unburnt',
         digits: 1,
         title: 'Share of the fuel that leaves unburnt',
@@ -1192,38 +1222,50 @@ function Instruments({ controller, grid, board, kept, keep, set }: Desks & Keeps
         says: moment.state === 'running' && (moment.liquid ?? 0) > 0.05 ? 'cold' : undefined,
       },
       {
-        name: 'Filling %',
+        name: 'Filling',
+        unit: '%',
         key: 'filling',
         digits: 0,
         title: 'Air that the cylinder gets, by what its stroke would hold',
         value: 100 * reading.filling,
       },
-      { name: 'Boost bar', key: 'boost-bar', digits: 2, value: moment.boost?.bar, show: !!moment.boost },
       {
-        name: 'Turbo rpm',
+        name: 'Boost',
+        unit: 'bar',
+        key: 'boost-bar',
+        digits: 2,
+        value: moment.boost?.bar,
+        show: !!moment.boost,
+      },
+      {
+        name: 'Turbo',
+        unit: 'rpm',
         digits: 0,
         value: moment.boost && 100 * Math.round(moment.boost.rpm / 100),
         show: !!moment.boost && params.boost === 1,
       },
       {
-        name: 'Belt takes N m',
+        name: 'Belt takes',
+        unit: 'N m',
         digits: speeds.full > 1000 ? 1 : 0,
         title: 'Torque that the belt to the blower takes from the crank',
         value: moment.boost?.takes,
         show: !!moment.boost && params.boost === 2,
       },
       {
-        name: 'Past the seals %',
+        name: 'Past seals',
+        unit: '%',
         key: 'leak',
         digits: 1,
         title: 'Gas that gets past the apexes into the next chamber, by what comes in',
         value: 100 * (reading.leak ?? 0),
         show: rotary,
       },
-      { name: 'Exhaust °C', key: 'exhaust', digits: 0, value: reading.exhaustHeat - 273.15 },
-      { name: 'Peak bar', key: 'peak', digits: 0, value: reading.peak },
+      { name: 'Exhaust', unit: '°C', key: 'exhaust', digits: 0, value: reading.exhaustHeat - 273.15 },
+      { name: 'Peak', unit: 'bar', key: 'peak', digits: 0, value: reading.peak },
       {
-        name: 'Misfires %',
+        name: 'Misfires',
+        unit: '%',
         key: 'misfires',
         digits: 0,
         title: diesel
@@ -1235,6 +1277,7 @@ function Instruments({ controller, grid, board, kept, keep, set }: Desks & Keeps
       },
       {
         name: 'Air excess',
+        unit: '',
         key: 'air',
         digits: 1,
         title: 'Air by what the fuel needs',
@@ -1242,7 +1285,8 @@ function Instruments({ controller, grid, board, kept, keep, set }: Desks & Keeps
         show: diesel,
       },
       {
-        name: 'Rise bar/°',
+        name: 'Rise',
+        unit: 'bar/°',
         key: 'rise',
         digits: 1,
         title: 'The steepest rise of the pressure: the knock one hears',
@@ -1330,98 +1374,135 @@ function Instruments({ controller, grid, board, kept, keep, set }: Desks & Keeps
         {gauge('Torque', 'N m', desk.gauges.torque, reading.torque, number(reading.torque))}
         {gauge('Power', 'kW', desk.gauges.power, reading.power, number(reading.power, 1))}
       </div>
-      <table class='petrol-compare'>
-        <thead>
-          <tr>
-            <th>
-              <button
-                type='button'
-                disabled={!settled}
-                title={
-                  settled
-                    ? 'Keep this run, then change something and compare'
-                    : moment.state === 'running'
-                      ? 'Wait until speed and torque stand still'
-                      : 'Start the engine first'
-                }
-                onClick={keeps}
-              >
-                Keep as before
-              </button>
-            </th>
-            <th>
-              {kept && (
-                <button type='button' title='Forget the kept run' onClick={() => keep(undefined)}>
-                  before ×
-                </button>
-              )}
-            </th>
-            <th>now</th>
-            <th data-petrol='change'>
-              {kept && (settled ? 'change' : moment.state === 'running' ? 'settling' : 'start it')}
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map(
-            ({ name, key, digits, title, value, show = true, says }, k) =>
-              show && (
-                <tr key={name} title={title}>
-                  <th>{name}</th>
-                  <td>{kept && cell(kept.values[k], digits)}</td>
-                  {/* Beside a kept run the settled mean, so that the difference adds up. */}
-                  <td data-petrol={key}>
-                    {cell(kept && settled ? settled[k] : value, digits)}
-                    {says && <small> {says}</small>}
-                  </td>
-                  <td>{kept && change(settled?.[k], kept.values[k], digits)}</td>
+      <div class='petrol-group'>
+        <header>
+          <h3>Readings</h3>
+          {kept && (
+            <button type='button' title='Forget the kept run' onClick={() => keep(undefined)}>
+              Forget
+            </button>
+          )}
+          <button
+            type='button'
+            disabled={!settled}
+            title={
+              settled
+                ? 'Keep this run, then change something and compare'
+                : moment.state === 'running'
+                  ? 'Wait until speed and torque stand still'
+                  : 'Start the engine first'
+            }
+            onClick={keeps}
+          >
+            Keep as before
+          </button>
+        </header>
+        {kept ? (
+          <>
+            <table class='petrol-compare'>
+              <thead>
+                <tr>
+                  <th />
+                  <th>before</th>
+                  <th>now</th>
+                  <th data-petrol='change'>
+                    {settled ? 'change' : moment.state === 'running' ? 'settling' : 'start it'}
+                  </th>
                 </tr>
-              ),
-          )}
-        </tbody>
-      </table>
-      <p class='petrol-note'>
-        {kept
-          ? `Before: ${kept.says}.${held ? '' : ' Hold the speed to compare like with like.'}`
-          : 'Keep a settled run, change something, and compare.'}
-      </p>
-      {bulbous ? null : diesel ? (
-        bar('Smoke', smoke / (5 * dieselGoals.soot), `${number(smoke)} mg/m³`, smoke > dieselGoals.soot)
-      ) : (
-        <>
-          {moment.carburettor &&
-            bar(
-              'Bowl',
-              moment.carburettor.level / carburettor.bowl.full,
-              percent(moment.carburettor.level / carburettor.bowl.full),
-              moment.carburettor.level < 0.1 * carburettor.bowl.full,
+              </thead>
+              <tbody>
+                {rows.map(
+                  ({ name, unit, key, digits, title, value, show = true }, k) =>
+                    show && (
+                      <tr key={name} title={title}>
+                        <th>
+                          {name} <small>{unit}</small>
+                        </th>
+                        <td>{cell(kept.values[k], digits)}</td>
+                        {/* The settled mean, so that the difference adds up. */}
+                        <td data-petrol={key}>{cell(settled ? settled[k] : value, digits)}</td>
+                        <td>{change(settled?.[k], kept.values[k], digits)}</td>
+                      </tr>
+                    ),
+                )}
+              </tbody>
+            </table>
+            <p class='petrol-note'>
+              Before: {kept.says}.{held ? '' : ' Hold the speed to compare like with like.'}
+            </p>
+          </>
+        ) : (
+          // Speed, torque and power stand on the gauges above.
+          <dl class='petrol-readings'>
+            {rows.slice(3).map(
+              ({ name, unit, key, digits, title, value, show = true, says }) =>
+                show && (
+                  <div key={name} title={title}>
+                    <dt>{name}</dt>
+                    <dd>
+                      <span data-petrol={key}>{cell(value, digits)}</span>{' '}
+                      <small>{says ? `${unit} ${says}` : unit}</small>
+                    </dd>
+                  </div>
+                ),
             )}
-          {bar(
-            'Knock',
-            reading.knock / 40,
-            reading.knock > 0.5 ? `±${number(reading.knock)} bar` : 'none',
-            reading.knock > 0.5,
+          </dl>
+        )}
+        {bulbous ? null : diesel ? (
+          bar('Smoke', smoke / (5 * dieselGoals.soot), `${number(smoke)} mg/m³`, smoke > dieselGoals.soot)
+        ) : (
+          <>
+            {moment.carburettor &&
+              bar(
+                'Bowl',
+                moment.carburettor.level / carburettor.bowl.full,
+                percent(moment.carburettor.level / carburettor.bowl.full),
+                moment.carburettor.level < 0.1 * carburettor.bowl.full,
+              )}
+            {bar(
+              'Knock',
+              reading.knock / 40,
+              reading.knock > 0.5 ? `±${number(reading.knock)} bar` : 'none',
+              reading.knock > 0.5,
+            )}
+            {!rotary && (
+              <div class='petrol-health'>
+                {bar('Piston', 1 - damage, percent(1 - damage), damage > 0.05)}
+                {damage > 0.005 && (
+                  <button type='button' onClick={() => controller.triggerGrid(grid.id, 'repair')}>
+                    Repair
+                  </button>
+                )}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+      <div class='petrol-group'>
+        {curve(rotary ? 'Pressure over shaft angle' : 'Pressure over crank angle', 'angle')}
+        {curve('Pressure over volume', 'volume')}
+        <p class='petrol-note'>
+          <i class='petrol-key' /> {marked.toLowerCase()}
+          {faint && (
+            <>
+              <i class='petrol-key' data-faint /> {kept ? 'the kept run' : 'before your last change'}
+            </>
           )}
-          {!rotary && (
-            <div class='petrol-health'>
-              {bar('Piston', 1 - damage, percent(1 - damage), damage > 0.05)}
-              <button
-                type='button'
-                disabled={!damage}
-                onClick={() => controller.triggerGrid(grid.id, 'repair')}
-              >
-                Repair
-              </button>
-            </div>
-          )}
-        </>
+        </p>
+      </div>
+      {bulbous && (
+        <p class='petrol-try petrol-group'>
+          <strong>Try this.</strong> Load it, put the blowlamp out and watch the bulb; then take the load off.
+          Start it backwards, too. Warming is shortened here: a real bulb takes many minutes.
+        </p>
       )}
-      {curve(rotary ? 'Pressure over shaft angle' : 'Pressure over crank angle', 'angle')}
-      {curve('Pressure over volume', 'volume')}
-      <p class='petrol-note'>
-        Bright: now. Faint: {kept ? 'the kept run' : 'before your last change'}. Orange:{' '}
-        {marked.toLowerCase()}.
-      </p>
+      {rotary && (
+        <p class='petrol-try petrol-group'>
+          <strong>Try this.</strong> Slow the picture and count the fires in one turn of the shaft. Hold 6000
+          rpm and compare fuel and exhaust with the small single at the same power. Then idle it and watch the
+          misfires and what gets past the seals.
+        </p>
+      )}
       {!bulbous && !rotary && <Task grid={grid} moment={moment} set={set} />}
     </section>
   );

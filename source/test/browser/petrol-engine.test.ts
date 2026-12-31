@@ -227,7 +227,7 @@ test(
     await press('big 9.1 l');
     expect(tasks()).toContain('Task: Slowest idle');
     expect(tasks()).not.toContain('Task: Idle under load');
-    expect(button('before ×')).toBeDefined();
+    expect(button('Forget')).toBeDefined();
     await press('Start');
     await expect.poll(() => gauge('Speed'), { timeout: 30_000 }).toBeGreaterThan(70);
     await fits('big kept');
@@ -265,7 +265,7 @@ test('fuelled by a carburettor it starts with the choke and reads the mixture it
   expect(value('boost-bar')).not.toBe('');
   await press('Stop');
   await press('carburettor');
-  expect(button('turbo').hasAttribute('disabled')).toBe(true);
+  expect(button('turbo')).toBeUndefined();
   expect(host.querySelector('[data-petrol="boost"]')).toBeNull();
   await expect.poll(() => host.querySelector('.petrol-says')?.textContent).toContain('shut the choke');
   const choke = [...host.querySelectorAll('.petrol-slider')].find((one) =>

@@ -1,6 +1,6 @@
 /* The petrol engine's bench: controls left of the picture, instruments right of it, the middle left free. */
 .main-explorer .petrol-panel {
-  --desk-text: clamp(10px, min(100vw / 112, 100vh / 69), 24px);
+  --desk-text: clamp(10px, 4px + min(100vw / 150, 100vh / 120), 20px);
   --lever: 6.5em;
   position: absolute;
   z-index: 2;
@@ -28,62 +28,9 @@
   --lever: 3.7em;
 }
 
-.main-explorer .petrol-controls :is(button, select) {
-  min-height: 1.5em;
-}
-
-.main-explorer .petrol-controls .petrol-pair {
-  margin: 0.08em 0;
-}
-
-.main-explorer .petrol-controls .petrol-slider {
-  margin: 0;
-}
-
-/* Sliders as low as their grip, so that the boost's rows have room without scrolling. */
-.main-explorer .petrol-controls .petrol-slider input {
-  height: 1.3em;
-  margin-block: 0;
-}
-
-.main-explorer .petrol-controls p {
-  margin: 0.1em 0;
-}
-
 .main-explorer .petrol-controls .desk-lever-way {
   /* Room for the grip, which hangs over both ends. */
   margin: 0.8em 0;
-}
-
-/* Four fuel systems beside their name. */
-.main-explorer .petrol-choice {
-  gap: 0.2em;
-}
-
-.main-explorer .petrol-panel .petrol-choice > span {
-  width: 4em;
-  flex: none;
-}
-
-.main-explorer .petrol-controls .petrol-choice button {
-  flex: auto;
-  padding: 0 0.3em;
-}
-
-.main-explorer .petrol-controls .petrol-engines button {
-  min-height: 1.76em;
-  padding: 0 0.15em;
-  font-size: 0.85em;
-  white-space: nowrap;
-}
-
-.main-explorer .petrol-controls .petrol-slowed button {
-  min-height: 1.6em;
-  padding: 0 0.4em;
-}
-
-.main-explorer .petrol-slider.petrol-slowed output {
-  width: 3.2em;
 }
 
 .main-explorer .petrol-squirt {
@@ -121,9 +68,8 @@
 }
 
 .main-explorer .petrol-panel button[aria-pressed='true'] {
-  background: #e9f1f6;
-  color: #10212d;
-  font-weight: 600;
+  background: #3b5a70;
+  color: #fff;
 }
 
 .main-explorer .petrol-panel :is(button, select, input, [role='slider']):focus-visible {
@@ -180,40 +126,179 @@
   width: 5.6em;
 }
 
-.main-explorer .petrol-pair {
+/* What belongs together stands together, a line apart from the next. */
+.main-explorer .petrol-group {
+  margin-top: 0.45em;
+  padding-top: 0.35em;
+  border-top: 1px solid var(--line);
+}
+
+.main-explorer .petrol-group h3 {
+  margin: 0 0 0.15em;
+  color: #93a9b8;
+  font-weight: 600;
+  font-size: 0.8em;
+  line-height: 1.3;
+}
+
+.main-explorer .petrol-group header {
   display: flex;
   align-items: center;
   gap: 0.4em;
-  margin: 0.3em 0;
 }
 
-.main-explorer .petrol-pair > span,
-.main-explorer .petrol-slider > span {
-  width: 6.5em;
-  color: var(--soft);
+.main-explorer .petrol-group header h3 {
+  flex: 1;
 }
 
-.main-explorer .petrol-slider {
+.main-explorer .petrol-group header button {
+  min-height: 1.7em;
+  padding: 0 0.6em;
+  font-size: 0.85em;
+}
+
+/* One grid for every row: its name, what one moves, what it says. */
+.main-explorer :is(.petrol-pair, .petrol-slider) {
   display: flex;
   align-items: center;
   gap: 0.5em;
-  margin: 0.15em 0;
+  height: 1.65em;
+}
+
+.main-explorer :is(.petrol-pair, .petrol-slider) > span {
+  flex: none;
+  width: 6em;
+  color: var(--soft);
 }
 
 .main-explorer .petrol-slider input {
   flex: 1;
   min-width: 0;
+  height: 1.3em;
+  margin: 0;
 }
 
 .main-explorer .petrol-slider output {
-  width: 5.6em;
+  width: 5em;
   text-align: right;
   white-space: nowrap;
 }
 
+.main-explorer .petrol-slider.petrol-slowed output {
+  width: 3.2em;
+}
+
+/* One of several: a strip whose chosen part is lit. */
+.main-explorer .petrol-strip {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  border-radius: 0.5em;
+  background: var(--field);
+}
+
+.main-explorer .petrol-panel .petrol-strip button {
+  flex: auto;
+  min-height: 1.5em;
+  padding: 0 0.3em;
+  border-radius: 0.5em;
+  background: none;
+  white-space: nowrap;
+}
+
+.main-explorer .petrol-panel .petrol-strip button[aria-pressed='true'] {
+  background: #3b5a70;
+}
+
+.main-explorer .petrol-slowed .petrol-strip {
+  flex: none;
+}
+
+.main-explorer .petrol-strip.petrol-engines {
+  margin-bottom: 0.2em;
+}
+
+.main-explorer .petrol-panel .petrol-engines button {
+  min-height: 1.9em;
+  font-size: 0.87em;
+}
+
+.main-explorer .petrol-panel .petrol-strip button:hover:not([aria-pressed='true']) {
+  background: rgb(255 255 255 / 9%);
+}
+
+/* On or off by itself: a lamp says which. */
+.main-explorer .petrol-panel button.petrol-chip {
+  min-height: 1.5em;
+  padding: 0 0.6em;
+  border-radius: 0.5em;
+  background: var(--field);
+  color: var(--soft);
+}
+
+.main-explorer .petrol-panel button.petrol-chip::before {
+  display: inline-block;
+  width: 0.55em;
+  height: 0.55em;
+  margin-right: 0.4em;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 18%);
+  content: '';
+}
+
+.main-explorer .petrol-panel button.petrol-chip[aria-pressed='true'] {
+  color: var(--text);
+}
+
+.main-explorer .petrol-panel button.petrol-chip[aria-pressed='true']::before {
+  background: #ffbf76;
+}
+
+/* Two readings a row. */
+.main-explorer .petrol-readings {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.1em 1.6em;
+  margin: 0.1em 0 0.3em;
+}
+
+.main-explorer .petrol-readings div {
+  display: flex;
+  justify-content: space-between;
+  white-space: nowrap;
+}
+
+.main-explorer .petrol-readings dt {
+  color: var(--soft);
+}
+
+.main-explorer .petrol-readings dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.main-explorer .petrol-panel :is(.petrol-readings, .petrol-compare) small {
+  color: #93a9b8;
+  font-weight: 400;
+  font-size: 0.8em;
+}
+
+.main-explorer .petrol-key {
+  display: inline-block;
+  width: 1.2em;
+  height: 0.2em;
+  margin: 0 0.2em 0.2em 0;
+  background: #ffbf76;
+}
+
+.main-explorer .petrol-key[data-faint] {
+  margin-left: 1em;
+  background: rgb(207 230 243 / 45%);
+}
+
 .main-explorer .petrol-task {
-  margin-top: 0.4em;
-  padding-top: 0.4em;
+  margin-top: 0.45em;
+  padding-top: 0.45em;
   border-top: 1px solid var(--line);
 }
 
@@ -292,11 +377,6 @@
 
 .main-explorer .petrol-compare td:nth-child(4) {
   color: #ffbf76;
-}
-
-.main-explorer .petrol-compare thead button {
-  min-height: 1.6em;
-  padding: 0 0.6em;
 }
 
 .main-explorer .petrol-bar {
@@ -460,7 +540,7 @@
   white-space: nowrap;
 }
 .main-explorer .petrol-panel .petrol-try {
-  margin: 0;
-  opacity: 0.75;
+  margin-bottom: 0;
+  color: var(--soft);
   font-size: 0.85em;
 }

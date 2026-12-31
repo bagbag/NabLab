@@ -2317,7 +2317,7 @@ value. There is no registry, plugin or general framework.
 - <a id="petrol-engine"></a>**Combustion engine.** The row `petrol` (`runtime/petrol-grid.ts`, run in
   `runtime/petrol-worker.ts`) is a four-stroke single-cylinder engine on a test bench. Which engine it is
   (`model/engine-machine.ts`: all its sizes, speeds and what its bench needs) and how its fuel comes in (port
-  injector, direct petrol injection, carburettor or diesel, the desk's "Fuel by") are two settings that go
+  injector, direct petrol injection, carburettor or diesel, the desk's "Fuel" row) are two settings that go
   together freely; changing either starts over with a stopped engine. The small engine has 0.5 l and runs to
   6500 rpm. The big one has 9.1 l and runs at 370 rpm, with bore, stroke, speed and power as of a Ruston CR;
   its other sizes are set. At full throttle it gives half as much again as the 12.7 kW it was rated for. Its
@@ -2358,7 +2358,7 @@ value. There is no registry, plugin or general framework.
     does (set; a governor is not slowed): shut at once, the petrol on the port's wall dries into hardly any
     air and cycle after cycle misses. On the overrun, with the lever shut above 1.6 times the idle speed, an
     injector gives nothing until the engine is down to 1.3 times it (set, after the usual speeds of a car);
-    what lies on the wall dries on. A carburettor cannot do that. The desk's "Letting go" can have it pop
+    what lies on the wall dries on. A carburettor cannot do that. With the desk's "fuel cut" off it pops
     instead: for the first 4 s (big: 8 s) of the overrun the injector goes on, each stroke takes an idle's
     charge and the spark fires every other cycle only, 30° (big: 15°) after the top, so that the exhaust turns
     hot and what leaves unburnt bangs in it, 6 ms each, a flame of 50 m/s along 0.3 m of header (all set). By
@@ -2549,7 +2549,7 @@ value. There is no registry, plugin or general framework.
     - Direct over port at the right mixture and full throttle: 4 to 6 % better filling, small engine at 1500
       to 5000 rpm and big at 370; SAE 2002-01-0839 measured about 9 %. Cold, 16 % of the fuel leaves unburnt
       against 54 %. The highest compression without knock is only some 0.25 higher; the literature gives more.
-  - Carburettor (`model/carburettor.ts`, the desk's "Fuel by", petrol only; changing it starts over). Without
+  - Carburettor (`model/carburettor.ts`, the desk's "Fuel" row, petrol only; changing it starts over). Without
     it the petrol is injected, in the port or in the cylinder. With it the mixture follows from the run: the
     air speeds up in a 25 mm throat, and the fall of pressure there lifts petrol from the bowl through the
     main jet; behind a nearly shut plate the pipe's vacuum draws the idle jet. Each jet gives into a passage
@@ -2691,8 +2691,8 @@ value. There is no registry, plugin or general framework.
     angles. The drawn crank then swings to where the engine's stands, and the next start goes on from there.
     That swing is drawn.
   - Desk (`app/petrol-desk.tsx`; levers and gauges shared with the locomotive in `app/desk-parts.tsx`): this
-    scene has no card. Controls stand left of the picture (engine, fuel system, levers, generator, flywheel
-    and the rest), instruments right of it (gauges, readings, pressure curves, tasks). Where gauges, levers
+    scene has no card. Controls stand left of the picture in groups (levers and generator; engine; fuel;
+    exhaust; picture), instruments right of it (gauges, readings, pressure curves, tasks). Where gauges, levers
     and sliders end is the engine's data (`desk` in `model/engine-machine.ts`). "Keep as before" keeps a
     settled run (speed and torque the same over the two halves of 4 s; each reading its mean over them): its
     readings and its pressure curve then stand beside what runs now, through another engine or fuel system,
