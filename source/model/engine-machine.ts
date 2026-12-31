@@ -284,3 +284,47 @@ export const hotBulb = {
   /** mg of fuel a stroke: the most, and what it gets to start. */
   dose: { most: 330, starting: 150 },
 } as const;
+
+/**
+ * The Wankel: one rotor of half a litre with ports in the housing. Eccentricity, generating radius,
+ * equidistant and width are those of the first one built into a car (en.wikipedia.org/wiki/NSU_Spider), as are
+ * compression, rated speed and the torque's speed; flank, ports, plug, pipes and all else are set.
+ */
+export const wankel = {
+  eccentricity: 0.014,
+  /** The generating radius and the equidistant around it. */
+  radius: 0.102,
+  width: 0.067,
+  compression: 8.5,
+  /** m that the rotor's flank, taken as an arc, stands over the chord of its apexes (set). The rest of the room left at
+   * the top is a recess in it, over this stretch of the chord. */
+  flank: { rise: 0.02, recess: [0.2, 0.8] },
+  /** Each port's place on the housing and half its width, degrees of the trochoid's angle from the long axis; m² when
+   * the chamber has all of it (all set: with them the exhaust is open from 215 to 595 degrees of the shaft after the
+   * firing top, the intake from 460 to 850). */
+  ports: {
+    exhaust: { at: 225, half: 3.3, area: 9e-4 },
+    intake: { at: 308.3, half: 5.0, area: 1.1e-3 },
+    flows: 0.7,
+    /** m³ of each port's passage in the housing. */
+    passage: 6e-5,
+  },
+  /** The plug's place on the housing, degrees (set). */
+  plug: 90,
+  /** m² of gap at each apex, as an ideal nozzle (set). Danieli's and Eberle and Klomp's figures, read at second hand,
+   * are 1.5 to 2 mm²; with 1 mm² the model loses 42 % of its gas past them and two thirds of its torque at 1000 rpm. */
+  leak: 2e-7,
+  pipes: {
+    /** The intake's pipe is long (tuned: with it the engine pulls in the middle, 58 N m at 2500 and 72 at 3500; with
+     * 0.53 m it gave 48 and 57). The throttle sits near the port: the pipe behind it fills with pushed-back exhaust at
+     * part load, and with all of it there half the charges missed at 3000 rpm and a third open. No figures for the
+     * real one were found. */
+    intake: { before: 1.03, behind: 0.2, bore: 0.034, port: 0.031 },
+    exhaust: { header: 0.6, chamber: 0.45, bore: 0.08, wide: 0.18, end: 0.07 },
+    throttle: 9e-4,
+    slice: { intake: 0.02, exhaust: 0.03 },
+  },
+  speeds: { idle: 1000, full: 6000, limit: 7000, stalls: 350, stands: 150 },
+  starter: { torque: 130, to: 400, gives: 8 },
+  flywheel: 0.2,
+} as const;

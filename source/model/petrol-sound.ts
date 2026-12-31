@@ -7,12 +7,14 @@
  */
 import { createBoostSound, type BoostHeard } from './boost-sound';
 import { earRate, type EngineHeard } from './engine-ear';
-import { hotBulb, machines, type MachineName } from './engine-machine';
+import { hotBulb, machines, wankel, type MachineName } from './engine-machine';
 
 export type PetrolNoise = Readonly<{
   machine: MachineName;
   /** The two-stroke with the hot bulb stands on the bench: ports for valves, and it fires at every turn. */
   bulb?: boolean;
+  /** The Wankel stands there: it fires at every turn of its shaft, and has no valves or timing drive. */
+  rotary?: boolean;
   /** Turns a minute now; 0 is silence. */
   rpm: number;
   cranking: boolean;
@@ -105,16 +107,19 @@ const read = (of: Float32Array, at: number) => {
 };
 
 /** What of an engine's size and build one hears. */
-function createBody(name: MachineName, rate: number, bulb = false) {
+function createBody(name: MachineName, rate: number, bulb = false, rotary = false) {
   const { intake, exhaust, gear } = machines[name],
-    { bore, crank, pipes, speeds } = bulb ? hotBulb : machines[name],
+    { bore, crank } = bulb ? hotBulb : machines[name],
+    // The Wankel has the small engine's size to the ear, and pipes and speeds of its own.
+    { pipes, speeds } = bulb ? hotBulb : rotary ? wankel : machines[name],
     /** Radians of the crank that a cycle takes. */
-    cycle = bulb ? 2 * PI : 4 * PI,
+    cycle = bulb || rotary ? 2 * PI : 4 * PI,
     { header, chamber, end } = pipes.exhaust,
     larger = bore / machines.small.bore;
   return {
     name,
     bulb,
+    rotary,
     cycle,
     larger,
     full: speeds.full,
@@ -140,29 +145,32 @@ function createBody(name: MachineName, rate: number, bulb = false) {
       };
     }),
     /** Teeth that land in a turn: a chain's, or a slow engine's wheels. */
-    teeth: bulb ? 0 : gear === 'pushrods' ? 36 : 21,
+    teeth: bulb || rotary ? 0 : gear === 'pushrods' ? 36 : 21,
     /** What strikes the block: where on the circle of 4 pi, how hard, and what throws it there: the cams, or the gas that
      * pushes the piston over to the cylinder's other side. */
     // The two-stroke's ports open and shut without a sound of their own. Its piston strikes, its pump as it injects, and its
     // air flaps as they open behind the shut transfer port and shut at the top, when the crankcase has filled.
-    strikes: (bulb
-      ? [
-          [0.12, 1.3, 'gas'],
-          [PI + 0.1, 0.5, 'gas'],
-          [-hotBulb.nozzle.before, rough.pump, 'cam'],
-          [PI + hotBulb.ports.transfer.before, rough.flaps, 'cam'],
-          [0, rough.flaps, 'cam'],
-        ]
-      : [
-          [intake.shuts, 1, 'cam'],
-          [exhaust.shuts, 0.9, 'cam'],
-          [0.12, 1.3, 'gas'],
-          [2 * PI + 0.1, 0.5, 'gas'],
-          [PI + 0.1, 0.4, 'gas'],
-          [3 * PI + 0.1, 0.4, 'gas'],
-          [intake.opens, 0.35, 'cam'],
-          [exhaust.opens, 0.4, 'cam'],
-        ]
+    // In the Wankel only the gas strikes: at each fire it throws the rotor across the play of its bearing.
+    strikes: (rotary
+      ? [[0.12, 1.3, 'gas']]
+      : bulb
+        ? [
+            [0.12, 1.3, 'gas'],
+            [PI + 0.1, 0.5, 'gas'],
+            [-hotBulb.nozzle.before, rough.pump, 'cam'],
+            [PI + hotBulb.ports.transfer.before, rough.flaps, 'cam'],
+            [0, rough.flaps, 'cam'],
+          ]
+        : [
+            [intake.shuts, 1, 'cam'],
+            [exhaust.shuts, 0.9, 'cam'],
+            [0.12, 1.3, 'gas'],
+            [2 * PI + 0.1, 0.5, 'gas'],
+            [PI + 0.1, 0.4, 'gas'],
+            [3 * PI + 0.1, 0.4, 'gas'],
+            [intake.opens, 0.35, 'cam'],
+            [exhaust.opens, 0.4, 'cam'],
+          ]
     ).map(([at, hard, by]) => [(+at! + 2 * cycle) % cycle, +hard!, by] as const),
   };
 }
@@ -291,8 +299,8 @@ export function createPetrolVoice(rate: number) {
   return {
     set(noised: PetrolNoise) {
       now = noised;
-      if (noised.machine !== of.name || !!noised.bulb !== of.bulb) {
-        of = createBody(noised.machine, rate, noised.bulb);
+      if (noised.machine !== of.name || !!noised.bulb !== of.bulb || !!noised.rotary !== of.rotary) {
+        of = createBody(noised.machine, rate, noised.bulb, noised.rotary);
       }
       noised.heard.forEach(takes);
     },

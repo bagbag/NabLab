@@ -3,6 +3,8 @@ import hotBulbWgsl from '../fields/hot-bulb.wgsl?raw';
 import boostWgsl from '../fields/petrol-boost.wgsl?raw';
 import flameWgsl from '../fields/petrol-flame.wgsl?raw';
 import lookWgsl from '../fields/petrol-look.wgsl?raw';
+import chambersWgsl from '../fields/wankel-flame.wgsl?raw';
+import roomWgsl from '../fields/wankel-room.wgsl?raw';
 import type { MachineName } from '../model/engine-machine';
 import { createHotBulbGas } from '../model/hot-bulb-gas';
 import { hotBulbPlaces, hotBulbWords, layHotBulb } from '../model/hot-bulb-parts';
@@ -27,11 +29,14 @@ import {
   engineShapes,
   type EngineShape,
 } from '../model/petrol-parts';
+import { chambersAt } from '../model/petrol-playback';
 import type { PetrolShown } from '../model/petrol-shown';
 import { petrolEye, petrolStand } from '../model/petrol-view';
 import { solidEyeWords } from '../model/solid-camera';
 import type { SurfaceName } from '../model/surfaces';
 import type { ViewTransform } from '../model/view-transform';
+import { createWankelGas, flameIn } from '../model/wankel-gas';
+import { layWankel, wankelPlaces, wankelWords } from '../model/wankel-parts';
 import { createPetrolFlow, petrolFlow } from './petrol-flow';
 import { createSolidScene, solidShader } from './solid-scene';
 import type { WebGpuContext } from './webgpu-context';
@@ -77,14 +82,40 @@ export const petrolShader = (shape: EngineShape) =>
     solidShader(surfaces),
     wayWords(shape),
     hotBulbWords,
+    wankelWords,
+    roomWgsl,
     lookWgsl,
     flameWgsl,
+    chambersWgsl,
     boostWgsl,
     hotBulbWgsl,
   ].join('\n');
 
 /** The petrol engine to draw. */
 export type FieldPetrol = PetrolShown;
+
+/** Angles of its cycle that the Wankel's mean is taken over (fields/wankel-flame.wgsl). */
+const meanAngles = 36;
+/** What fields/wankel-flame.wgsl reads: the shaft's angle and whether single strokes are too fast to be seen; each
+ * chamber's flame, heat, density, pressure and burnt share; and the same of a chamber over its whole cycle. */
+function wankelField({ angle, blur, rotary }: PetrolShown) {
+  const { chambers, kept } = rotary!,
+    of = (one: (typeof chambers)[number]) => [
+      ...flameIn(one),
+      Math.max(one.hot, one.heat),
+      one.pressure / 287 / (one.burnt > 0.5 ? one.hot : one.heat) / 1.18,
+      one.pressure / 1e5,
+      1 - one.fresh,
+    ];
+  return [
+    angle,
+    +(blur > 0.5 && !!kept),
+    ...chambers.flatMap(of),
+    ...Array.from({ length: meanAngles }, (_, k) =>
+      of(chambersAt(kept, (6 * Math.PI * k) / meanAngles)[0]!),
+    ).flat(),
+  ];
+}
 
 export async function createFieldPetrol(
   shared: WebGpuContext,
@@ -95,6 +126,8 @@ export async function createFieldPetrol(
     { half, unit } = shape,
     /** The two-stroke has its own bodies and its own flows of gas. */
     bulbous = kind === 'bulb',
+    /** So has the Wankel. */
+    rotary = kind === 'wankel',
     { gpu } = shared.device,
     storage = { type: 'read-only-storage' } as const,
     own = gpu.createBindGroupLayout({
@@ -106,7 +139,7 @@ export async function createFieldPetrol(
       ],
     }),
     scene = await createSolidScene(shared, petrolShader(shape), own, surfaces),
-    [front, solid, flame, grain, glow, bulb, stream, veil, torch] = await Promise.all([
+    [front, solid, flame, grain, glow, bulb, stream, veil, torch, chambers] = await Promise.all([
       scene.pipeline('solid', 'front', { bodies: true, unpainted: true }),
       scene.pipeline('solid', 'solid', { bodies: true, again: true }),
       scene.finish('flame', 'flame'),
@@ -116,13 +149,14 @@ export async function createFieldPetrol(
       scene.finish('way', 'grain'),
       scene.finish('veil', 'grain'),
       scene.finish('torch', 'torch'),
+      scene.finish('chambers', 'chambers'),
     ]),
-    bodies = scene.bodies(bulbous ? layHotBulb(shape) : layPetrol(shape)),
+    bodies = scene.bodies(bulbous ? layHotBulb(shape) : rotary ? layWankel(shape) : layPetrol(shape)),
     engine = gpu.createBuffer({ size: 208, usage: 0x40 | 0x08 }),
     places = gpu.createBuffer({ size: 16 * petrolGroups.length, usage: 0x80 | 0x08 }),
     field = gpu.createBuffer({ size: 8 * 64 * 32, usage: 0x80 | 0x08 }),
     flow = await createPetrolFlow(shared, shape),
-    gas = bulbous ? createHotBulbGas() : createPetrolGas(shape),
+    gas = bulbous ? createHotBulbGas() : rotary ? createWankelGas() : createPetrolGas(shape),
     group = gpu.createBindGroup({
       layout: own,
       entries: [engine, places, field, flow.dots].map((buffer, binding) => ({
@@ -158,7 +192,7 @@ export async function createFieldPetrol(
       pass.setPipeline(torch);
       pass.draw(4);
     } else {
-      pass.setPipeline(flame);
+      pass.setPipeline(rotary ? chambers : flame);
       pass.draw(4);
     }
     pass.setPipeline(glow);
@@ -228,7 +262,7 @@ export async function createFieldPetrol(
       const wheels = drive.bodies,
         kind = shown.boost?.kind ?? 'none';
       const laid = kind === 'none' ? kind : `${kind} ${shown.gap}`;
-      if (!bulbous && beside?.laid !== laid) {
+      if (!bulbous && !rotary && beside?.laid !== laid) {
         const old = beside;
         shared.deferCleanup(() => old?.bodies.dispose());
         beside = { laid, bodies: scene.bodies(layBoost(shape, kind, shown.gap)) };
@@ -236,7 +270,9 @@ export async function createFieldPetrol(
       const around = beside?.bodies;
       boosted = !!shown.boost;
       blown = shown.boost?.kind === 'belt';
-      if (bulbous) {
+      if (rotary) {
+        gpu.queue.writeBuffer(places, 0, wankelPlaces(shape, shown));
+      } else if (bulbous) {
         gpu.queue.writeBuffer(places, 0, hotBulbPlaces(shape, shown));
       } else {
         gpu.queue.writeBuffer(places, petrolPlaced, boostPlaces(shape, shown.boost, shown.gap));
@@ -265,6 +301,9 @@ export async function createFieldPetrol(
           ...shown.bank.coils, shown.bank.bulb, shown.bank.on,
         ]),
       ); // prettier-ignore
+      if (shown.rotary) {
+        gpu.queue.writeBuffer(field, 0, new Float32Array(wankelField(shown)));
+      }
       if (shown.field) {
         gpu.queue.writeBuffer(field, 0, shown.field as Float32Array<ArrayBuffer>);
       }

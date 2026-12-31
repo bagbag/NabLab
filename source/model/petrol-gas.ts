@@ -69,6 +69,9 @@ export type PetrolFlowAsks = Readonly<{
   /** The diesel's jets: dm that they reach, dm/s of their tips before the eye, how much each widens on its way, and
    * 0 to 1 how strongly they still drive the gas. */
   jet: Readonly<{ reach: number; speed: number; widens: number; drives: number }>;
+  /** The Wankel's three chambers (model/wankel-gas.ts), as `Asked.chambers` in fields/petrol-flow.wgsl takes them;
+   * `crown` is then the shaft's angle. */
+  chambers?: readonly number[];
 }>;
 
 /** What the picture's gas needs of the engine, from one picture to the next: the kept cycle's numbers, flat in the cut. */

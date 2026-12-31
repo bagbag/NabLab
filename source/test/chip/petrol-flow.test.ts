@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from 'vite-plus/test';
 
 import type { PetrolFlowAsks } from '../../model/petrol-gas';
 import { engineShapes } from '../../model/petrol-parts';
+import { rotorAt, wankelWalls } from '../../model/wankel-parts';
 import { createPetrolFlow, petrolFlow, petrolGrid } from '../../runtime/petrol-flow';
 import type { WebGpuContext } from '../../runtime/webgpu-context';
 
@@ -62,7 +63,7 @@ async function open(of = shape) {
         words = new Uint32Array(values);
       return Array.from({ length: petrolFlow.gases + petrolFlow.drops }, (_, k) => {
         const at = (k * petrolFlow.bytes) / 4;
-        return { x: numbers[at]!, y: numbers[at + 1]!, state: words[at + 2]! };
+        return { k, x: numbers[at]!, y: numbers[at + 1]!, state: words[at + 2]! };
       }).filter(({ state }) => state);
     },
     dispose: flow.dispose,
@@ -174,5 +175,67 @@ test('the big engine’s channels and long cylinder pass what it draws in and pu
   // The solver's few rounds leave more over on the big grid's long cylinder.
   expect(Math.abs((await gas.through(0.7)) - 1.2)).toBeLessThan(0.25);
   expect(Math.abs((await gas.through(1.5)) - 1.2)).toBeLessThan(0.25);
+  gas.dispose();
+});
+
+/** The Wankel's gas with its shaft at so many degrees: `leaves` dm²/s by each chamber's ports, and nothing burning. */
+const turned = (degrees: number, leaves: readonly number[] = [0, 0, 0]): PetrolFlowAsks => ({
+  ...still,
+  crown: (degrees * Math.PI) / 180,
+  chambers: [...leaves.flatMap((out) => [out, 0, 0, 0]), ...leaves.flatMap(() => [400, 1, 0, 0])],
+});
+/** Which chamber a dot in the bore is in: between the rotor's apexes k and the next. */
+const chamberOf = ({ x, y }: Readonly<{ x: number; y: number }>, degrees: number) => {
+  const { middle, turn } = rotorAt((degrees * Math.PI) / 180),
+    angle = Math.atan2(y - middle[1], x - middle[0]) - turn;
+  return Math.floor((((angle / (2 * Math.PI)) % 1) + 1) * 3) % 3;
+};
+
+test('the Wankel’s rotor takes the gas of a closed chamber along: none of it gets past an apex', async () => {
+  const gas = await open(engineShapes.small.wankel),
+    // Within the bore, clear of the pipes' ends.
+    bored = async () =>
+      (await gas.dots()).filter(({ x, y }) => x > -0.9 && Math.hypot(x, y) < 1.17 && wankelWalls(x, y) < 0);
+  // The first chamber passes the right side, away from both ports.
+  for (let k = 0; k < 20; k++) {
+    gas.step({ ...turned(-150), anew: !k });
+  }
+  // The dots of the first chamber, each followed from step to step: one that jumps has left, and another taken its place.
+  const followed = new Map(
+    (await bored()).filter((dot) => chamberOf(dot, -150) === 0).map((dot) => [dot.k, dot]),
+  );
+  const at = followed.size;
+  let lost = 0;
+  for (let k = 1; k <= 200; k++) {
+    gas.step(turned(-150 + k));
+    const now = new Map((await gas.dots()).map((dot) => [dot.k, dot]));
+    for (const [key, was] of followed) {
+      const dot = now.get(key);
+      if (!dot || Math.hypot(dot.x - was.x, dot.y - was.y) > 0.05) {
+        followed.delete(key);
+      } else if (chamberOf(dot, k - 150) !== 0 && wankelWalls(dot.x, dot.y) < 0) {
+        followed.delete(key);
+        lost++;
+      } else {
+        followed.set(key, dot);
+      }
+    }
+  }
+  // Enough dots to judge by, most still there at the end, and only those carried over an apex by their own stirring.
+  expect(at).toBeGreaterThan(200);
+  expect(followed.size).toBeGreaterThan(100);
+  expect(lost / at).toBeLessThan(0.03);
+  gas.dispose();
+});
+
+test('what a Wankel chamber draws through its port comes in at the mouth', async () => {
+  const gas = await open(engineShapes.small.wankel);
+  // The first chamber is over the intake's port.
+  for (let k = 0; k < 30; k++) {
+    gas.step({ ...turned(600, [-1, 0, 0]), anew: !k, comes: 1, passes: 1, draws: 1 });
+  }
+  for (const x of [-2.9, -2]) {
+    expect(Math.abs((await gas.through(x)) - 1)).toBeLessThan(0.15);
+  }
   gas.dispose();
 });

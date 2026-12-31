@@ -1,8 +1,10 @@
 import flowWgsl from '../fields/petrol-flow.wgsl?raw';
+import roomWgsl from '../fields/wankel-room.wgsl?raw';
 import { directSpray } from '../model/engine-injector-parts';
 import { hotBulbGrid, hotBulbSpray, hotBulbWalls, hotBulbWords } from '../model/hot-bulb-parts';
 import type { PetrolFlowAsks } from '../model/petrol-gas';
 import { petrolJets, petrolSpray, petrolWalls, petrolWords, type EngineShape } from '../model/petrol-parts';
+import { wankelGrid, wankelWalls, wankelWords } from '../model/wankel-parts';
 import type { WebGpuContext } from './webgpu-context';
 
 /** The dots of the gas in the cut (fields/petrol-flow.wgsl). */
@@ -31,7 +33,9 @@ export const petrolFlow = {
 export function petrolGrid({ gear, kind }: EngineShape) {
   const big = gear === 'pushrods',
     bulbous = kind === 'bulb',
-    size = bulbous ? hotBulbGrid.size : big ? ([384, 240] as const) : ([480, 192] as const),
+    /** A grid of the engine's own parts, where it has one. */
+    own = bulbous ? hotBulbGrid : kind === 'wankel' ? wankelGrid : undefined,
+    size = own?.size ?? (big ? ([384, 240] as const) : ([480, 192] as const)),
     cells = size[0] * size[1],
     levels = [0, 1, 2, 3].map((k) => cells / 4 ** k),
     all = levels.reduce((sum, one) => sum + one),
@@ -46,9 +50,9 @@ export function petrolGrid({ gear, kind }: EngineShape) {
     ) as Record<'push' | 'owes' | 'open_x' | 'open_y' | 'room' | 'sum' | 'way' | 'does' | 'speed' | 'carried' | 'still' | 'walls' | 'trails' | 'petrol' | 'end', number>; // prettier-ignore
   return {
     size,
-    low: bulbous ? hotBulbGrid.low : big ? ([-2.72, -2.5] as const) : ([-2.72, -0.93] as const),
-    cell: bulbous ? hotBulbGrid.cell : big ? 0.0145 : 0.01,
-    dense: bulbous ? hotBulbGrid.dense : big ? 1400 : 2100,
+    low: own?.low ?? (big ? ([-2.72, -2.5] as const) : ([-2.72, -0.93] as const)),
+    cell: own?.cell ?? (big ? 0.0145 : 0.01),
+    dense: own?.dense ?? (big ? 1400 : 2100),
     cells,
     levels,
     crowds: cells / 16,
@@ -59,7 +63,8 @@ type Grid = ReturnType<typeof petrolGrid>;
 
 /** Of the walls: the open part of each cell's left and lower face, of the cell, and dm to them at its middle. */
 function layWalls(shape: EngineShape, { size, cell, low, cells }: Grid) {
-  const walls = shape.kind === 'bulb' ? hotBulbWalls : (x: number, y: number) => petrolWalls(shape, x, y),
+  const walls =
+      shape.kind === 'bulb' ? hotBulbWalls : shape.kind === 'wankel' ? wankelWalls : (x: number, y: number) => petrolWalls(shape, x, y), // prettier-ignore
     values = new Float32Array(4 * cells);
   let entry = 0,
     free = 0;
@@ -73,7 +78,8 @@ function layWalls(shape: EngineShape, { size, cell, low, cells }: Grid) {
     values[cells + k] = k < size[0] ? 0 : open((t) => [x + t, y]);
     values[2 * cells + k] = open((t, n) => [x + t, y + parts[(2 * n + 1) & 3]!]);
     values[3 * cells + k] = walls(x + cell / 2, y + cell / 2);
-    entry += k % size[0] ? 0 : values[k]!;
+    // The Wankel's exhaust ends at the left edge too, above the middle: nothing comes in there.
+    entry += k % size[0] || (shape.kind === 'wankel' && y + cell / 2 > 0) ? 0 : values[k]!;
     free += values[2 * cells + k]!;
   }
   return { values, entry: entry * cell, free: free / cells };
@@ -93,6 +99,8 @@ export async function createPetrolFlow(shared: WebGpuContext, shape: EngineShape
         petrolWords(shape),
         petrolJets,
         hotBulbWords,
+        wankelWords,
+        roomWgsl,
         `const SIZE = vec2u(${size.join('u, ')}u); const LOW = vec2f(${low.map(f).join(', ')}); const CELL = ${f(cell)};`,
         `const CELLS = ${cells}u; const LEVEL = array<u32, 4>(${levels.map((_, k) => `${levels.slice(0, k).reduce((sum, one) => sum + one, 0)}u`).join(', ')});`,
         ...Object.entries(planes).map(([name, at]) => `const ${name.toUpperCase()} = ${at}u;`),
@@ -132,6 +140,7 @@ export async function createPetrolFlow(shared: WebGpuContext, shape: EngineShape
       halve_1: over(2),
       halve_2: over(3),
       swell: [1],
+      ...(shape.kind === 'wankel' && { swell_rotor: [1] }),
       carry: over(0),
       owe: over(0),
       ...Object.fromEntries(smooth.flatMap((names, level) => names.map((name) => [name, over(level, 2)]))),
@@ -161,8 +170,8 @@ export async function createPetrolFlow(shared: WebGpuContext, shape: EngineShape
       ),
     ), // prettier-ignore
     buffer = (bytes: number, usage = 0x80 | 0x04 | 0x08) => gpu.createBuffer({ size: bytes, usage }),
-    asked = buffer(160, 0x40 | 0x08),
-    now = buffer(80 + 8 * size[1]),
+    asked = buffer(256, 0x40 | 0x08),
+    now = buffer(144 + 8 * size[1]),
     grid = buffer(4 * planes.end),
     tallies = buffer(8 * crowds),
     dots = buffer(petrolFlow.bytes * (petrolFlow.gases + petrolFlow.drops)),
@@ -178,7 +187,7 @@ export async function createPetrolFlow(shared: WebGpuContext, shape: EngineShape
       'weigh', 'turn_way', 'head', 'try_way', 'how_far', 'go_way',
     ],
     step = [
-      'move_metal', 'shape', 'halve_0', 'halve_1', 'halve_2', 'swell', 'carry', 'owe', 'begin', ...Array.from({ length: petrolFlow.rounds }, () => round).flat(), 'drive', 'slide', 'count', 'ride',
+      'move_metal', 'shape', 'halve_0', 'halve_1', 'halve_2', shape.kind === 'wankel' ? 'swell_rotor' : 'swell', 'carry', 'owe', 'begin', ...Array.from({ length: petrolFlow.rounds }, () => round).flat(), 'drive', 'slide', 'count', 'ride',
     ]; // prettier-ignore
   let last: PetrolFlowAsks | undefined,
     turn = 0;
@@ -191,10 +200,16 @@ export async function createPetrolFlow(shared: WebGpuContext, shape: EngineShape
     step(encoder: GPUCommandEncoder, asks: PetrolFlowAsks) {
       const anew = asks.anew || !last,
         was = anew ? asks : last!,
-        fast = Math.max(Math.abs(asks.crown - was.crown), 4 * Math.abs(asks.liftIn - was.liftIn), 4 * Math.abs(asks.liftOut - was.liftOut)), // prettier-ignore
+        rotor = shape.kind === 'wankel',
+        /** The Wankel's crown is its shaft's angle, which begins again after 6 pi: the way back to the last is the short
+         * one. Its apexes go half a dm for each radian. */
+        from = rotor
+          ? asks.crown - Math.atan2(Math.sin((asks.crown - was.crown) / 3), Math.cos((asks.crown - was.crown) / 3)) * 3
+          : was.crown,
+        fast = Math.max((rotor ? 0.5 : 1) * Math.abs(asks.crown - from), 4 * Math.abs(asks.liftIn - was.liftIn), 4 * Math.abs(asks.liftOut - was.liftOut)), // prettier-ignore
         steps = anew ? 1 : Math.min(6, Math.max(1, Math.ceil(asks.seconds * 100), Math.ceil(fast / cell / 1.5))),
         words = new Float32Array([
-          asks.seconds, steps, 0, +anew, was.crown, asks.crown, was.liftIn, asks.liftIn, was.liftOut, asks.liftOut,
+          asks.seconds, steps, 0, +anew, from, asks.crown, was.liftIn, asks.liftIn, was.liftOut, asks.liftOut,
           Math.sin(asks.plate), Math.cos(asks.plate), asks.comes, asks.goes - asks.draws, asks.swells, asks.radius,
           +asks.burnt, asks.heat, asks.outHeat, asks.dense, asks.thin, asks.sprays, petrolFlow.exposure, asks.bang,
           asks.jet.reach, asks.jet.speed, asks.jet.widens, asks.jet.drives, asks.soot, asks.idles, asks.pumps, asks.choke,
@@ -204,6 +219,9 @@ export async function createPetrolFlow(shared: WebGpuContext, shape: EngineShape
       new Uint32Array(words.buffer)[2] = turn++;
       last = asks;
       gpu.queue.writeBuffer(asked, 0, words);
+      if (asks.chambers) {
+        gpu.queue.writeBuffer(asked, words.byteLength, new Float32Array(asks.chambers));
+      }
       const pass = encoder.beginComputePass(),
         run = (name: string) => {
           const [wide, high = 1] = kernels[name]!;

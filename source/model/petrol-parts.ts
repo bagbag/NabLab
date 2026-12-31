@@ -19,7 +19,7 @@ import { band, createSolids, oblong, round, type Place, type Point } from './sol
  */
 export const petrolMaterials = [
   'steel', 'forged', 'iron', 'cast', 'bright', 'brass', 'copper', 'rubber', 'bed', 'red', 'china', 'roof', 'hot', 'sawn',
-  'sawn_steel', 'glow', 'wood', 'wall', 'floor', 'pane', 'dial', 'white', 'inside', 'petrol', 'leather', 'concrete', 'gasoil', 'coil', 'shut', 'shut_grip', 'open', 'open_grip', 'turbine', 'hotbulb', 'hotcut', 'rust',
+  'sawn_steel', 'glow', 'wood', 'wall', 'floor', 'pane', 'dial', 'white', 'inside', 'petrol', 'leather', 'concrete', 'gasoil', 'coil', 'shut', 'shut_grip', 'open', 'open_grip', 'turbine', 'hotbulb', 'hotcut', 'rust', 'bare', 'duct', 'backing',
 ] as const; // prettier-ignore
 export const petrolGroups = [
   'fixed', 'head', 'piston', 'rod', 'crank', 'intake', 'exhaust', 'intake_spring', 'exhaust_spring', 'intake_cam',
@@ -48,7 +48,7 @@ const camAt = 1.1,
 /** What a saw's cut through each material shows. */
 export const petrolSawn: Readonly<Record<number, number>> = {
     [of.cast]: of.sawn, [of.iron]: of.sawn, [of.bright]: of.sawn_steel, [of.steel]: of.sawn_steel, [of.forged]: of.sawn_steel,
-    [of.hot]: of.sawn_steel, [of.inside]: of.sawn, [of.roof]: of.sawn, [of.rubber]: of.rubber, [of.bed]: of.sawn, [of.turbine]: of.sawn, [of.hotbulb]: of.hotcut, [of.rust]: of.sawn,
+    [of.hot]: of.sawn_steel, [of.inside]: of.sawn, [of.roof]: of.sawn, [of.rubber]: of.rubber, [of.bed]: of.sawn, [of.turbine]: of.sawn, [of.hotbulb]: of.hotcut, [of.rust]: of.sawn, [of.duct]: of.sawn,
   }; // prettier-ignore
 
 /**
@@ -284,6 +284,7 @@ export const petrolWords = ({
     // The two-stroke's injector sprays into its bulb as a direct one does.
     `const DIRECT = ${kind === 'direct' || kind === 'bulb'};`,
     `const HOT_BULB = ${kind === 'bulb'};`,
+    `const WANKEL = ${kind === 'wankel'};`,
     `const DIESEL = ${kind === 'diesel'}; const MIXER = ${kind === 'carburettor'}; const PLATE_AT = ${plateAt.toFixed(3)};`,
     `const PLATE_LONG = ${(ports.in - 0.008).toFixed(4)}; const BOWL_ACROSS = ${bowlAcross.toFixed(4)};`,
     `const CHOKE_AT = ${mixer.choke}; const THROAT_AT = ${mixer.throat}; const HOLE_AT = ${mixer.hole}; const MOUTH = ${mixer.mouth.toFixed(4)};`,
@@ -306,12 +307,13 @@ export const petrolWords = ({
 /** The two-stroke's stands on the wall over its wheel, where the desk's panels leave it to be seen. */
 export function bankOf({ gear, kind }: Pick<EngineShape, 'gear'> & { kind?: EngineShape['kind'] }) {
   const bank = wallBank(gear);
-  if (kind !== 'bulb') {
+  if (kind !== 'bulb' && kind !== 'wankel') {
     return bank;
   }
-  const across = -10,
-    down = -5.8,
-    moved = ([x, y, z]: Place): Place => [x + across, y + down, z];
+  // The two-stroke's stands far off to the left. The Wankel's hangs before the bench, below the engine, where it is
+  // seen whole and neither a part of the engine nor the desk is before it.
+  const [across, down, forward] = kind === 'bulb' ? [-10, -5.8, 0] : [1.45, -1.52, 0.5],
+    moved = ([x, y, z]: Place): Place => [x + across, y + down, z + forward];
   return {
     ...bank,
     coil: moved(bank.coil),
@@ -389,7 +391,7 @@ const beside = (line: readonly Point[], far: number | ((x: number) => number)) =
   });
 const flat = (line: readonly Point[], z = 0): Place[] => line.map(([x, y]) => [x, y, z]);
 /** A wheel with teeth. */
-const toothed = (r: number, high: number, teeth: number) =>
+export const toothed = (r: number, high: number, teeth: number) =>
   Array.from({ length: teeth * 4 }, (_, k): Point => {
     const a = (2 * PI * (k + 0.5)) / teeth / 4,
       out = k % 4 < 2 ? r : r - high;
@@ -425,7 +427,10 @@ function dieselBowl({ bowl }: Machine, unit: number) {
   return drawn.map(([r, deep]): Point => [r, deep * by_]);
 }
 /** What differs in shape between the engines: the head with its valves and channels, and the piston. All in head units. */
-function shapeOf(name: MachineName, kind: 'petrol' | 'direct' | 'carburettor' | 'diesel' | 'bulb') {
+function shapeOf(
+  name: MachineName,
+  kind: 'petrol' | 'direct' | 'carburettor' | 'diesel' | 'bulb' | 'wankel',
+) {
   const machine = machines[name],
     petrols = kind !== 'diesel',
     unit = machine.bore / machines.small.bore,
@@ -493,6 +498,8 @@ const shapesOf = (name: MachineName) => ({
   diesel: shapeOf(name, 'diesel'),
   // The two-stroke (model/hot-bulb-parts.ts) stands in the big engine's place; its numbers are the world's own.
   bulb: { ...shapeOf(name, 'petrol'), kind: 'bulb' as const, unit: 1 },
+  // The Wankel (model/wankel-parts.ts) stands in the small engine's place, with its bench, wheel and dynamo.
+  wankel: { ...shapeOf(name, 'petrol'), kind: 'wankel' as const },
 });
 export const engineShapes = { small: shapesOf('small'), big: shapesOf('big') };
 /** How wide the exhaust's channel is at x: from behind the valve to the pipe's. */
@@ -851,13 +858,7 @@ export function layPetrol(shape: EngineShape) {
       ); // prettier-ignore
     } else {
       // Plug: whole, before its well.
-      within({ at: [0.005, roof + 0.0, 0.0], x: [0, 1, 0], y: [0, 0, 1] }, () => {
-        turned([[-0.005, 0], [-0.005, 0.045], [0.19, 0.05], [0.19, 0.075], [0.21, 0.075], [0.21, 0]], of.steel, { steps: 20 }); // prettier-ignore
-        turned([[0.21, 0], [0.21, 0.092], [0.31, 0.092], [0.33, 0.06], [0.33, 0]], of.steel, { steps: 6 }); // prettier-ignore
-        turned([[0.33, 0], [0.33, 0.052], [0.56, 0.042], [0.56, 0]], of.china, { steps: 18 }); // prettier-ignore
-        turned([[0.52, 0], [0.52, 0.062], [0.72, 0.07], [0.80, 0.05], [0.80, 0]], of.rubber, { steps: 18 }); // prettier-ignore
-        turned([[-0.028, 0], [-0.028, 0.009], [0, 0.012], [0, 0]], of.steel, { steps: 8 }); // prettier-ignore
-      });
+      within({ at: [0.005, roof + 0.0, 0.0], x: [0, 1, 0], y: [0, 0, 1] }, () => layPlug(solids));
       pipe([[0.052, roof, 0], [0.052, roof - 0.045, 0], [-0.004, roof - 0.049, 0]], 0.010, of.steel, 8); // prettier-ignore
       pipe(lead, 0.032, of.rubber, 10);
     }
@@ -1103,7 +1104,7 @@ export function layPetrol(shape: EngineShape) {
   if (big) {
     layPlinth();
   } else {
-    layBed();
+    layBed(solids);
   }
   layRoom(solids, big);
   layBank(solids, shape);
@@ -1170,36 +1171,46 @@ export function layPetrol(shape: EngineShape) {
       nut([x, under, -0.4], [0, 1, 0], 0.22, of.steel);
     }
   }
+}
 
-  /** The bench under the small engine: a cast table with slots, its blocks, and the boxes that its leads end in. */
-  function layBed() {
-    for (const s of [-1, 1]) {
-      plate(oblong(s * 0.86 - 0.3, s * 0.86 + 0.3, -1.4, -0.74, 0.03), -0.72, 0.05, of.bed, { bevel: 0.03 });
+/** A sparking plug, whole: its thread's end at this frame's origin, its cap along x. */
+export function layPlug({ turned }: ReturnType<typeof createSolids>) {
+  turned([[-0.005, 0], [-0.005, 0.045], [0.19, 0.05], [0.19, 0.075], [0.21, 0.075], [0.21, 0]], of.steel, { steps: 20 }); // prettier-ignore
+  turned([[0.21, 0], [0.21, 0.092], [0.31, 0.092], [0.33, 0.06], [0.33, 0]], of.steel, { steps: 6 }); // prettier-ignore
+  turned([[0.33, 0], [0.33, 0.052], [0.56, 0.042], [0.56, 0]], of.china, { steps: 18 }); // prettier-ignore
+  turned([[0.52, 0], [0.52, 0.062], [0.72, 0.07], [0.80, 0.05], [0.80, 0]], of.rubber, { steps: 18 }); // prettier-ignore
+  turned([[-0.028, 0], [-0.028, 0.009], [0, 0.012], [0, 0]], of.steel, { steps: 8 }); // prettier-ignore
+}
+
+/** The bench under the small engine: a cast table with slots, its blocks, and the boxes that its leads end in.
+ * `blocks`: the two that carry a crankcase's feet. */
+export function layBed({ plate, nut }: ReturnType<typeof createSolids>, blocks = true) {
+  for (const s of blocks ? [-1, 1] : []) {
+    plate(oblong(s * 0.86 - 0.3, s * 0.86 + 0.3, -1.4, -0.74, 0.03), -0.72, 0.05, of.bed, { bevel: 0.03 });
+  }
+  /** A slab across the table, with a slot where the flywheel dips into it, however large. */
+  const slab = (low: number, high: number, from: number, to: number, slot: boolean, bevel: number) => {
+    for (const [a, b] of slot
+      ? [
+          [-6, -3.4],
+          [3.4, 6],
+        ]
+      : [[-6, 6]]) {
+      plate(oblong(a!, b!, low, high), from, to, of.bed, { bevel });
     }
-    /** A slab across the table, with a slot where the flywheel dips into it, however large. */
-    const slab = (low: number, high: number, from: number, to: number, slot: boolean, bevel: number) => {
-      for (const [a, b] of slot
-        ? [
-            [-6, -3.4],
-            [3.4, 6],
-          ]
-        : [[-6, 6]]) {
-        plate(oblong(a!, b!, low, high), from, to, of.bed, { bevel });
-      }
-    };
-    for (const z of [0.95, 0.15, -0.95, -2.05, -3.15, -4.25]) {
-      slab(-1.62, -1.4, z - 0.88, z, z === -0.95, 0.015);
-    }
-    slab(-2.4, -1.66, -5.0, -1.65, false, 0.04);
-    slab(-2.4, -1.66, -1.65, -1.05, true, 0.02);
-    slab(-2.4, -1.66, -1.05, 0.8, false, 0.04);
-    for (const [x, z] of [
-      [-4.3, -1.6],
-      [4.4, -1.95],
-    ] as const) {
-      plate(oblong(x - 0.5, x + 0.5, -1.4, -0.75, 0.04), z - 0.35, z + 0.35, of.bed, { bevel: 0.03 });
-      nut([x + 0.3, -0.75, z + 0.1], [0, 1, 0], 0.06, of.steel);
-    }
+  };
+  for (const z of [0.95, 0.15, -0.95, -2.05, -3.15, -4.25]) {
+    slab(-1.62, -1.4, z - 0.88, z, z === -0.95, 0.015);
+  }
+  slab(-2.4, -1.66, -5.0, -1.65, false, 0.04);
+  slab(-2.4, -1.66, -1.65, -1.05, true, 0.02);
+  slab(-2.4, -1.66, -1.05, 0.8, false, 0.04);
+  for (const [x, z] of [
+    [-4.3, -1.6],
+    [4.4, -1.95],
+  ] as const) {
+    plate(oblong(x - 0.5, x + 0.5, -1.4, -0.75, 0.04), z - 0.35, z + 0.35, of.bed, { bevel: 0.03 });
+    nut([x + 0.3, -0.75, z + 0.1], [0, 1, 0], 0.06, of.steel);
   }
 }
 
@@ -1273,8 +1284,10 @@ export function layBank(solids: ReturnType<typeof createSolids>, shape: Pick<Eng
   // The bulb: a brass screw socket on a porcelain foot, on an arm from the frame or on a post from the bench.
   const [bx, by_, bz] = bulb.at,
     r = bulb.r,
-    seat = by_ - 1.35 * r;
-  within({ at: [bx, seat, bz], x: [0, 1, 0], y: [1, 0, 0] }, () => {
+    // The Wankel's hangs from the bench, its socket above the glass: a rod from below would have to pass through it.
+    way = shape.kind === 'wankel' ? -1 : 1,
+    seat = by_ - way * 1.35 * r;
+  within({ at: [bx, seat, bz], x: [0, way, 0], y: [1, 0, 0] }, () => {
     turned([[-0.6 * r, 0], [-0.5 * r, 0.4 * r], [-0.42 * r, 0.5 * r], [-0.2 * r, 0.42 * r], [-0.12 * r, 0.5 * r], [0.05 * r, 0.48 * r], [0.05 * r, 0]], of.brass, { steps: 18 }); // prettier-ignore
     turned(
       [
@@ -1295,7 +1308,7 @@ export function layBank(solids: ReturnType<typeof createSolids>, shape: Pick<Eng
         ]
       : [
           [bx, -1.4, bz],
-          [bx, seat - r, bz],
+          [bx, seat - way * r, bz],
         ],
     big ? 0.07 : 0.025,
     of.steel,

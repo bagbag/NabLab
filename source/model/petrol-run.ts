@@ -10,13 +10,14 @@ import type { Boost, BoostKind } from './engine-boost';
 import { createAbout, createChance } from './engine-chance';
 import { pistonAt } from './engine-crank';
 import { createEngineEar } from './engine-ear';
-import { hotBulb, machines, sizesOf, type MachineName } from './engine-machine';
+import { hotBulb, machines, sizesOf, wankel, type MachineName } from './engine-machine';
 import { gasLineStart, type GasLine, type GasLineSaved, type GasLineShape } from './gas-line';
 import { createHotBulbCylinder } from './hot-bulb-cylinder';
 import { createPetrolEngine, frictionWork, petrol, petrolStart, type PetrolHands, type PetrolMixes } from './petrol-engine'; // prettier-ignore
 import { createDirectInjection, createPortInjection, type DirectSaved } from './injection';
 import { createPetrolTask, type PetrolTaskState } from './petrol-tasks';
 import { evaporates } from './wall-film';
+import { createWankelCylinder } from './wankel-cylinder';
 
 type BoostShort = 'knock' | ReturnType<Boost['short']>;
 
@@ -61,6 +62,9 @@ export type PetrolSettings = Readonly<{
   /** Set for the two-stroke hot-bulb engine (`model/engine-machine.ts`): `machine`, the fuel systems, boost, spark,
    * mixture and compression then say nothing. Its lever is `throttle`: the share of the most fuel a stroke. */
   bulb?: BulbSettings | undefined;
+  /** Set for the Wankel (`model/engine-machine.ts`): `machine`, the fuel systems, boost and compression then say
+   * nothing; `mixture` is what comes in. */
+  rotary?: true | undefined;
 }>;
 export type BulbSettings = Readonly<{
   /** The blowlamp burns under the bulb. */
@@ -213,6 +217,9 @@ export type PetrolCycle = Readonly<{
   diesel?: DieselCycle;
   /** Of the two-stroke: `bulbChannels` (`model/hot-bulb-cylinder.ts`) at each sample. */
   bulb?: Float32Array<ArrayBuffer>;
+  /** Of the Wankel: `wankelChannels` (`model/wankel-cylinder.ts`) at each sample. `samples` are its first chamber's over
+   * its cycle of 6 pi; the second and third were as those 2 pi and 4 pi on. */
+  rotary?: Float32Array<ArrayBuffer>;
   /** The share of the mixture that ignited by itself, where on the circle of 4 pi it began, the pressure's swing in Pa. */
   knock: Readonly<{ share: number; angle: number; swing: number; from: PetrolSnapshot }> | undefined;
   /** What had left unburnt lit in the hot pipe: where on the circle of 4 pi, and kg of fuel. */
@@ -243,6 +250,8 @@ export type PetrolReading = Readonly<{
   /** Of the diesel only: mg of soot in a m³ of exhaust, air by what the fuel needs (Infinity without fuel) and the
    * steepest rise of the pressure in bar a degree. */
   diesel?: Readonly<{ soot: number; lambda: number; rise: number }> | undefined;
+  /** Of the Wankel only: the gas that got past its apexes, by the gas that came in. */
+  leak?: number | undefined;
 }>;
 export type PetrolState = 'off' | 'cranking' | 'running';
 export type PetrolMoment = Readonly<{
@@ -256,6 +265,8 @@ export type PetrolMoment = Readonly<{
   angle: number;
   /** Of the two-stroke: K of its bulb, whether the lamp burns, and whether it turns, or last turned, backwards. */
   bulb?: Readonly<{ heat: number; lamp: boolean; backwards: boolean }> | undefined;
+  /** Set for the Wankel. */
+  rotary?: true | undefined;
   reading: PetrolReading;
   /** As they are, whoever set them. */
   spark: number;
@@ -417,7 +428,16 @@ export type Cylinder = Readonly<{
     turning: boolean,
   ): Pick<
     PetrolMoment,
-    'spark' | 'mixture' | 'throttle' | 'retard' | 'damage' | 'diesel' | 'carburettor' | 'direct' | 'bulb'
+    | 'spark'
+    | 'mixture'
+    | 'throttle'
+    | 'retard'
+    | 'damage'
+    | 'diesel'
+    | 'carburettor'
+    | 'direct'
+    | 'bulb'
+    | 'rotary'
   >;
 }>;
 /** N m that a belt compressor takes from the crank now. */
@@ -926,7 +946,7 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
     done: PetrolCycle | undefined,
     /** Mean N m that a belt compressor took through the last cycle. */
     belt = 0;
-  const machine = first.bulb ? hotBulb : machines[first.machine],
+  const machine = first.bulb ? hotBulb : first.rotary ? wankel : machines[first.machine],
     rpm = () => (turns * 30) / PI,
     /** It lets go a little under the limit, so that the strokes' own unevenness does not reach that. */
     governed = () => {
@@ -944,16 +964,19 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
     },
     cylinder: Cylinder = first.bulb
       ? createHotBulbCylinder(bench)
-      : first.diesel
-        ? createDieselCylinder(
-            bench,
-            machines[first.machine],
-            first.boost === 'none' ? undefined : first.boost,
-          )
-        : createPetrolCylinder(bench, first),
+      : first.rotary
+        ? createWankelCylinder(bench)
+        : first.diesel
+          ? createDieselCylinder(
+              bench,
+              machines[first.machine],
+              first.boost === 'none' ? undefined : first.boost,
+            )
+          : createPetrolCylinder(bench, first),
     { speeds } = cylinder,
     boost = cylinder.line.boost,
-    ear = createEngineEar(cylinder.cycle),
+    // The Wankel's sound repeats with each turn of its shaft, not with each of its chambers' cycles.
+    ear = createEngineEar(first.rotary ? 2 * PI : cylinder.cycle),
     /** The steps between two samples of a kept cycle: a cycle has as many, however long it is. */
     apart = cylinder.cycle / (by * petrolSamples),
     round = (angle: number) => ((angle % cylinder.cycle) + cylinder.cycle) % cylinder.cycle,

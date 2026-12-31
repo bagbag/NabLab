@@ -77,6 +77,14 @@ const { PI } = Math,
 /** Pockets of unburnt gas from the hottest to the coolest: each ignites by itself when its own time has come. */
 export const pockets = Array.from({ length: 12 }, (_, k) => 1 - (2 * (k + 0.5)) / 12);
 
+/** J a kg of fresh mixture gives; beyond what the air burns, fuel gives none and takes some for itself. */
+export function chargeHeat(mixture: number) {
+  const { fuel } = petrol,
+    share = mixture / (mixture + fuel.air),
+    burns = Math.min(1, 1 / mixture) * (mixture > 1 ? Math.max(0, 1 - 0.12 * (mixture - 1)) : 1);
+  return share * fuel.heat * burns;
+}
+
 /** Of the open throttle's m², the share that is open at this throttle. */
 export const throttleShare = (throttle: number) => gasLine.shut + (1 - gasLine.shut) * throttle ** 2;
 
@@ -227,12 +235,7 @@ export function createPetrolEngine(
       gas.mass = (pressure * gas.volume) / (gasOf(stale) * heat);
       gas.energy = gas.mass * cvOf(stale) * heat;
     },
-    /** J a kg of fresh mixture gives; beyond what the air burns, fuel gives none and takes some for itself. */
-    gives = (mixture = hands.mixture) => {
-      const share = mixture / (mixture + fuel.air),
-        burns = Math.min(1, 1 / mixture) * (mixture > 1 ? Math.max(0, 1 - 0.12 * (mixture - 1)) : 1);
-      return share * fuel.heat * burns;
-    },
+    gives = (mixture = hands.mixture) => chargeHeat(mixture),
     heatNow = () => gas.energy / (gas.mass * cvOf(gas.stale));
   fill(1e5, 340, 0.06);
   if (ideal.sealed) {

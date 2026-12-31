@@ -70,6 +70,13 @@
   padding: 0 0.3em;
 }
 
+.main-explorer .petrol-controls .petrol-engines button {
+  min-height: 1.76em;
+  padding: 0 0.15em;
+  font-size: 0.85em;
+  white-space: nowrap;
+}
+
 .main-explorer .petrol-controls .petrol-slowed button {
   min-height: 1.6em;
   padding: 0 0.4em;
@@ -368,6 +375,12 @@
 .main-explorer .petrol-line[data-before] {
   stroke: rgb(207 230 243 / 35%);
   stroke-width: 1.2;
+}
+
+/* The Wankel's other two chambers. */
+.main-explorer .petrol-line[data-other] {
+  stroke: rgb(207 230 243 / 30%);
+  stroke-width: 1.1;
 }
 
 .main-explorer path.petrol-spark {

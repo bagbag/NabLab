@@ -23,6 +23,7 @@ import {
 } from './petrol-run';
 import type { CarburettorShown, DieselShown, PetrolShown, Spraying } from './petrol-shown';
 import { petrolFieldWords, type PetrolWaves } from './petrol-waves';
+import { wankelChannels, wankelWide } from './wankel-cylinder';
 
 const { PI } = Math,
   cycle = 4 * PI,
@@ -53,8 +54,15 @@ export const petrolWavesKey = ({ hands, knock }: PetrolCycle) =>
 
 /** Between the two samples next to an angle, of the channel `one` of `wide` that are kept of each. `ends`: a value that
  * falls to 0 is held until it is there. */
-function between(samples: Float32Array, wide: number, one: number, angle: number, ends = false) {
-  const at = ((angle % cycle) / cycle) * petrolSamples,
+function between(
+  samples: Float32Array,
+  wide: number,
+  one: number,
+  angle: number,
+  ends = false,
+  long = cycle,
+) {
+  const at = ((angle % long) / long) * petrolSamples,
     low = Math.floor(at),
     share = at - low,
     a = samples[(low % petrolSamples) * wide + one]!,
@@ -62,10 +70,31 @@ function between(samples: Float32Array, wide: number, one: number, angle: number
   return ends && b === 0 ? a : a + share * (b - a);
 }
 const ofFlame: ReadonlySet<PetrolChannel> = new Set(['radius', 'burning', 'burnt', 'fine']);
+/** The cycle of this run's kept samples, radians of the shaft. */
+export const cycleOf = (rotary: unknown) => (rotary ? 6 * PI : cycle);
 /** A value of a kept cycle at an angle of the circle of 4 pi. The flame's numbers end from one sample to the next, as
  * the exhaust opens; halfway down they would be a small new flame. */
-export const petrolSample = ({ samples }: PetrolCycle, channel: PetrolChannel, angle: number) =>
-  between(samples, petrolChannels.length, petrolChannels.indexOf(channel), angle, ofFlame.has(channel));
+export const petrolSample = ({ samples, rotary }: PetrolCycle, channel: PetrolChannel, angle: number) =>
+  between(samples, petrolChannels.length, petrolChannels.indexOf(channel), angle, ofFlame.has(channel), cycleOf(rotary)); // prettier-ignore
+/** The Wankel's chambers at this angle of the first one's cycle. */
+export const chambersAt = (kept: Float32Array | undefined, angle: number) =>
+  [0, 1, 2].map(
+    (k) =>
+      Object.fromEntries(
+        wankelChannels.map((channel, one) => [
+          channel,
+          kept
+            ? between(kept, wankelWide, k * wankelChannels.length + one, angle, channel === 'from' || channel === 'to' || channel === 'burnt', 6 * PI) // prettier-ignore
+            : channel === 'fresh'
+              ? 1
+              : channel === 'pressure'
+                ? 1.013e5
+                : channel === 'heat' || channel === 'hot'
+                  ? 293
+                  : 0,
+        ]),
+      ) as Record<(typeof wankelChannels)[number], number>,
+  );
 /** The same of what is kept of a diesel's cycle beside that. All but the burning's power ends at once, as the exhaust
  * opens: halfway down it would be a spray falling back into the nozzle. */
 export const dieselSample = ({ samples }: DieselCycle, channel: DieselChannel, angle: number) =>
@@ -236,12 +265,13 @@ export function createPetrolPlayback() {
       }
       played += pace * passed;
       turned += pace * passed;
+      const long = cycleOf((shown ?? latest)?.rotary);
       if (shown) {
         // The shown cycle's own time, so that its flows fit its strokes.
         seconds += (pace * passed * 30) / PI / shown.hands.speed;
       }
-      if (played >= cycle) {
-        played %= cycle;
+      if (played >= long) {
+        played %= long;
         if (latest) {
           show(latest);
         }
@@ -364,7 +394,7 @@ export function createPetrolPlayback() {
       };
       const mixes = moment.carburettor && { ...moment.carburettor, choke: flap },
         from = moment.rpm > 0 && !moment.bulb ? shown : undefined,
-        angle = (start + played) % cycle,
+        angle = (start + played) % cycleOf(moment.rotary),
         machine = machines[bench.machine],
         /** Of the crank at this moment of the shown cycle. */
         rpm = from ? petrolSample(from, 'speed', angle) : moment.rpm,
@@ -414,6 +444,7 @@ export function createPetrolPlayback() {
       if (!from) {
         return {
           ...common,
+          ...(moment.rotary && { angle: moment.angle, rotary: { chambers: chambersAt(undefined, 0) } }),
           boost: boosted(),
           ...(moment.diesel && {
             diesel: dieselShown(
@@ -490,6 +521,7 @@ export function createPetrolPlayback() {
         };
       return {
         ...common,
+        ...(from.rotary && { rotary: { chambers: chambersAt(from.rotary, angle), kept: from.rotary } }),
         boost: boosted(),
         ...(moment.diesel &&
           from.diesel && { diesel: dieselShown(moment.diesel, from.diesel, angle, oil()) }),

@@ -315,3 +315,30 @@ test('the two-stroke: the blowlamp heats the bulb, the hand starts it, and the d
   await shot('two-stroke-1440');
   await fits('two-stroke');
 });
+
+// Its picture needs more pipelines than the pistons' and they compile while the desk is already there.
+test('the Wankel: it starts, idles on its rotor, shows three chambers and the desk holds it all', async () => {
+  await page.viewport(1440, 900);
+  document.body.append(host);
+  mounted = mountMainExplorer(host, initialMainRecipe('petrol-engine'));
+  const { controller } = mounted;
+  await controller.ready;
+  await applied(controller);
+  const { gauge, button, shot } = desk(controller),
+    press = async (name: string) => {
+      await userEvent.click(button(name));
+      await applied(controller);
+    };
+  await expect.poll(() => host.querySelector('.petrol-instruments')).not.toBeNull();
+  await press('Wankel 0.5 l');
+  await press('Start');
+  await expect.poll(() => gauge('Speed'), { timeout: 30_000 }).toBeGreaterThan(700);
+  // It has no valves to set and no piston to mend: those controls are gone.
+  expect(host.querySelector('[aria-label="Task"]')).toBeNull();
+  // The other two chambers' pressures stand beside the shown one's.
+  await expect
+    .poll(() => host.querySelectorAll('.petrol-line[data-other]').length, { timeout: 30_000 })
+    .toBe(2);
+  await shot('wankel-1440');
+  await fits('wankel');
+});

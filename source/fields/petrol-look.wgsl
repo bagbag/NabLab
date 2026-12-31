@@ -204,15 +204,27 @@ fn look_of(word: u32, own: vec3f, q: vec3f, n: vec3f) -> Look {
       let c = mix(vec3f(0.33, 0.335, 0.34), vec3f(0.225, 0.215, 0.20), 0.4 * smoothstep(0.35, 0.8, s.broad));
       return Look(c, 0.75, 0.50 + 0.16 * s.small, dented(s, 0.0006 * s.fine + 0.0006 * s.small), vec3f(0.0));
     }
+    // The Wankel's intake pipe: dark cast aluminium, nearly smooth.
+    case OF_DUCT: { return Look(vec3f(0.11, 0.112, 0.115) * (0.9 + 0.2 * s.broad), 0.3, 0.75, n, vec3f(0.0)); }
+    // Behind the Wankel's chambers: takes no light from anywhere, so that the gas stands on an even dark ground.
+    case OF_BACKING: { return Look(vec3f(0.004), 1.0, 1.0, n, vec3f(0.006, 0.0062, 0.0068)); }
     case OF_BRIGHT: { return Look(vec3f(0.80, 0.80, 0.80) * (0.85 + 0.2 * s.broad), 1.0, 0.30 + 0.08 * s.fine, dented(s, 0.0002 * s.small), vec3f(0.0)); }
     case OF_ROOF: {
       let c = mix(vec3f(0.42, 0.40, 0.375), vec3f(0.12, 0.10, 0.088), smoothstep(0.35, 0.75, s.broad * 0.6 + s.small * 0.4));
       return Look(c, 0.6, 0.45 + 0.2 * s.small, n, vec3f(0.0));
     }
+    // Cast iron as the machine left it: what turns in the cut, where the housing's is painted red.
+    case OF_BARE: { return Look(vec3f(0.23, 0.228, 0.224) * (0.9 + 0.2 * s.broad), 0.9, 0.36 + 0.06 * s.fine, n, vec3f(0.0)); }
     case OF_INSIDE: { return Look(vec3f(0.105, 0.100, 0.095) * (0.7 + 0.5 * s.broad), 0.4, 0.55, dented(s, 0.0012 * s.small), vec3f(0.0)); }
     case OF_BRASS: { return brass(s); }
     case OF_COPPER: { return copper(s, 0.35); }
     case OF_HOT: {
+      // The Wankel's exhaust pipe is rusty, and glows from the port on as hot as the gas in it.
+      if (WANKEL) {
+        let near = clamp(1.0 - (-q.x / UNIT - 1.0) / 2.4, 0.0, 1.0);
+        let hot = saturate((engine.out_heat - 750.0) / 450.0) * near;
+        return Look(mix(vec3f(0.19, 0.085, 0.040), vec3f(0.13, 0.10, 0.085), smoothstep(0.35, 0.65, s.broad)), 0.6, 0.62, dented(s, 0.0006 * s.small), vec3f(0.60, 0.085, 0.008) * hot * hot * 0.3);
+      }
       // Steel tempered straw and blue where it gets hot; it glows a dull red by the port and on the valve's neck.
       let valve = ((word >> 8u) & 255u) == BY_EXHAUST;
       let near = select(clamp(1.0 - (q.x / UNIT - 0.8) / 2.6, 0.0, 1.0), smoothstep(0.75, 0.05, own.x / UNIT), valve) + 0.10 * (s.broad - 0.5);

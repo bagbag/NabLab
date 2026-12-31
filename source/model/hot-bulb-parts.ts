@@ -275,7 +275,7 @@ export function layHotBulb(shape: EngineShape) {
         [[front, rim], [front, -0.3], ...nose.slice(1), [front, -rim], [back, -rim], [back, -rim + 0.14], [front + 0.3, -rim + 0.22], [front + 0.3, rim - 0.22], [back, rim - 0.14], [back, rim]], // prettier-ignore
         -0.25,
         0,
-        of.iron,
+        of.bare,
       );
       within({ x: [0, 0, -1], y: [0, 1, 0] }, () => {
         // Behind the cut the piston is round.

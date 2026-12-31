@@ -1,7 +1,7 @@
 import type { Look } from '../looks';
 import { dieselStandIn } from './diesel-cylinder';
 import { dieselTasks } from './diesel-tasks';
-import { hotBulb, machines, type Machine, type MachineName } from './engine-machine';
+import { hotBulb, machines, wankel, type Machine, type MachineName } from './engine-machine';
 import type { GridFieldObject } from './field-document';
 import { defaultGridDefinition } from './grid-field';
 import type { PetrolHands } from './petrol-engine';
@@ -25,7 +25,10 @@ export type PetrolSceneId = (typeof petrolSceneCatalogue)[number]['id'];
 /** Which engine stands on the bench, and how its fuel comes in, as the grid numbers them. `injector` sprays into the
  * intake, `direct` into the cylinder. */
 export const machineOf = (params: Readonly<Record<string, number>>): MachineName =>
-  params.machine ? 'big' : 'small';
+  params.machine === 1 || params.machine === 2 ? 'big' : 'small';
+/** Whether the Wankel stands there, in the small engine's place: its own engine, and the small one's bench, flywheel,
+ * dynamo and load bank. */
+export const wankelOn = (params: Readonly<Record<string, number>>) => params.machine === 3;
 /** Whether the two-stroke with the hot bulb stands there, in the big engine's place: its own engine, and the big one's
  * room, flywheel, dynamo and load bank. */
 export const hotBulbOn = (params: Readonly<Record<string, number>>) => params.machine === 2;
@@ -48,9 +51,22 @@ const twoStroke: Machine = {
     flywheel: [15, 120],
   },
 };
+/** The same of the Wankel: its own speeds, and else the small engine's. `bore` is the housing's width, which the desk
+ * does not show. */
+const rotor: Machine = {
+  ...machines.small,
+  // Dials for its 72 N m and 37 kW.
+  desk: { ...machines.small.desk, gauges: { ...machines.small.desk.gauges, torque: 100, power: 50 } },
+  speeds: {
+    ...machines.small.speeds,
+    idle: wankel.speeds.idle,
+    full: wankel.speeds.full,
+    limit: { petrol: wankel.speeds.limit, diesel: wankel.speeds.limit },
+  },
+};
 /** The sizes and speeds of the engine that stands on the bench, as the desk shows them. */
 export const benchOf = (params: Readonly<Record<string, number>>): Machine =>
-  hotBulbOn(params) ? twoStroke : machines[machineOf(params)];
+  hotBulbOn(params) ? twoStroke : wankelOn(params) ? rotor : machines[machineOf(params)];
 export const feeds = ['injector', 'direct', 'carburettor', 'diesel'] as const;
 export const feedOf = (params: Readonly<Record<string, number>>) => feeds[params.feed ?? 0]!;
 export const boosts = ['none', 'turbo', 'belt'] as const;
@@ -86,6 +102,9 @@ export function petrolSettingsOf(params: Readonly<Record<string, number>>): Petr
       task: 0,
       bulb: { lamp: params.lamp === 1, backwards: params.backwards === 1 },
     };
+  }
+  if (wankelOn(params)) {
+    return { ...settings, boost: 'none', task: 0, rotary: true };
   }
   if (feedOf(params) === 'direct') {
     return { ...settings, direct: { start: params.petrol_start!, pressure: params.petrol_pressure! } };
@@ -153,6 +172,23 @@ export const hotBulbChosen = (): Readonly<Record<string, number>> => ({
   brake: 0,
   lamp: 0,
   backwards: 0,
+});
+/** What going over to the Wankel puts on the desk. */
+export const wankelChosen = (): Readonly<Record<string, number>> => ({
+  machine: 3,
+  feed: 0,
+  boost: 0,
+  task: 0,
+  stand: 1,
+  flywheel: wankel.flywheel,
+  speed: wankel.speeds.full,
+  // N m at full speed: what it can hold at the top of its range.
+  load: 50,
+  throttle: 0,
+  idle_own: 0,
+  spark_own: 0,
+  mixture_own: 0,
+  brake: 0,
 });
 /** What going over to another engine or fuel system puts on the desk: a stopped engine with what it comes with. */
 export function engineChosen(

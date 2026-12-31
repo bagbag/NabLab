@@ -2260,9 +2260,9 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       // `machineOf` and `feeds` (model/petrol-scene.ts).
       {
         key: 'machine',
-        label: 'Engine (small and fast 0, big and slow 1, hot bulb 2)',
+        label: 'Engine (small and fast 0, big and slow 1, hot bulb 2, Wankel 3)',
         min: 0,
-        max: 2,
+        max: 3,
         initial: 0,
         integer: true,
         step: 1,

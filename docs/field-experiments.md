@@ -2494,6 +2494,29 @@ value. There is no registry, plugin or general framework.
       shape, under load too (below 500 Hz 0.97 to 0.99 of one another against 0.4 to 0.97), and at no load
       mostly in loudness; the thumps swell faster than most (8 ms; 15 to 40 in three of the recordings). While
       the hand rocks the flywheel to start it, the intake's pipe hums.
+  - Wankel (`model/wankel-geometry.ts`, `model/wankel-engine.ts`, `model/wankel-cylinder.ts`, sizes `wankel`
+    in `model/engine-machine.ts`; settings `rotary`; the desk's "Engine" row, "Wankel 0.5 l"): one rotor with
+    ports in its housing, the plug where the waist is. Eccentricity, radius, equidistant, width, compression
+    8.5, rated speed and the torque's speed are those of the first one built into a car
+    (en.wikipedia.org/wiki/NSU_Spider); it had a carburettor, here the controller or the hand asks the
+    mixture, as the carburettor gave no usable idle. The three chambers are worked out each for itself from
+    the trochoid's geometry, with two flame fronts from the plug; what they have not reached as the port opens
+    leaves unburnt, gas leaks past the apexes, and one chamber fires at each turn of the shaft.
+    - Set: the flank's arc and recess, the ports' places and widths, the plug's place, the gap at each apex
+      (0.2 mm²; figures read at second hand are 1.5 to 2 mm², with which the model hardly runs at low speed),
+      the pipes and the throttle's place (0.2 m from the port; far from it part load missed half its charges),
+      the burning's stirring (2.6) and the friction's square term (0.012 bar), tuned together. No source for
+      port timing or pipe lengths.
+    - Burnt gas in the charge delays self-ignition as some more octane would, 3 % for each tenth (Hoepke and
+      others, SAE 2012-01-0707; from the paper's abstract). The model knocks lightly at idle after a missed
+      charge; we doubt that. The knock sensor acts from a swing of 0.5 bar.
+    - In the picture the gas moves on the flow grid between the rotor's moving walls, with each chamber's
+      burnt share from the run; the flame lies between the run's two fronts, its wrinkles drawn. Where single
+      strokes are too fast to be seen, each place of the housing shows the mean of the run's cycle there.
+    - Sound: as the other petrol engines, but it repeats with each turn of the shaft and only the gas strikes
+      the block. Not compared with recordings.
+    - The desk reads what gets past the seals, by what comes in.
+    - The desk hides what it has not: fuel systems, boost, pops, compression, piston and tasks.
   - Port injection (`model/injection.ts`, the button "injector"): petrol in proportion to the gas that flows
     into the cylinder, by the mixture set; gas that flows back and comes again gets none twice. A share of
     what is sprayed wets the wall and dries off later, the same wall as the carburettor's

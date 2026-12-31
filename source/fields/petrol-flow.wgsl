@@ -29,11 +29,16 @@ struct Asked {
   gives: vec3f, thin_out: f32,
   /** s before the eye that a drop of a direct injector lasts, and dm that it flies in that time. */
   life: f32, throws: f32,
+  /** The Wankel's three chambers. First three: dm²/s that leave by its ports, 1/s by which what has not burnt swells, and
+   * where it burns, from and to as shares of the way from its trailing end. Next three: K of its gas, its density over
+   * the air's, in the first of these also dm²/s that stream on where the drawn exhaust ends, and last the share of its
+   * gas that has burnt. */
+  chambers: array<vec4f, 6>,
 }
 /** `state`: 0 is no more there, 1 gas, 2 burnt gas, 3 petrol as drops, 4 petrol on metal. `petrol`: how much of it is in the air there, 1 where it just burns up. `trail`: the way it is on, newest first. `from_`: where a drop came from. */
 struct Dot { at: vec2f, state: u32, there: f32, heat: f32, goes: f32, petrol: f32, depth: f32, speed: vec2f, from_: vec2f, trail: array<vec2f, TRAIL> }
 /** `mixed`: the petrol in the cylinder's air, all in all. */
-struct Now { step: u32, crown: f32, lift_in: f32, lift_out: f32, rises: f32, swells: f32, swells_burnt: f32, mixed: f32, falls: f32, share: f32, pipes: vec3f, ends: vec2f, sums: array<vec2f, SIZE.y> }
+struct Now { step: u32, crown: f32, lift_in: f32, lift_out: f32, rises: f32, swells: f32, swells_burnt: f32, mixed: f32, falls: f32, share: f32, pipes: vec3f, ends: vec2f, sums: array<vec2f, SIZE.y>, rooms: array<vec4f, 3> }
 @group(0) @binding(0) var<uniform> asked: Asked;
 @group(0) @binding(1) var<storage, read_write> now: Now;
 @group(0) @binding(2) var<storage, read_write> grid: array<f32>;
@@ -50,7 +55,14 @@ const PLUG = select(vec2f(0.0, ROOF - 0.03), HOT_AT.xy, HOT_BULB);
 /** Where the two-stroke's pipes end: the room that its intake draws from, and where its exhaust leaves. */
 fn hb_intake(p: vec2f) -> bool { return p.x > HB_FROM.x && p.y > HB_FROM.y; }
 fn hb_sink(p: vec2f) -> bool { return p.y > HB_SINK && p.x < -3.0; }
-fn in_exhaust(p: vec2f) -> bool { if (HOT_BULB) { return p.y > HB_HALF && p.x < -3.0; } return p.x > 0.0; }
+fn in_exhaust(p: vec2f) -> bool {
+  if (HOT_BULB) { return p.y > HB_HALF && p.x < -3.0; }
+  // The Wankel's leaves to the upper left, outside its bore.
+  if (WANKEL) { return p.y > 0.0 && !wk_inside(p); }
+  return p.x > 0.0;
+}
+/** Where the Wankel's drawn exhaust ends. */
+fn wk_sink(p: vec2f) -> bool { return p.y > 0.0 && p.x < LOW.x + 0.1; }
 
 // ---- Metal
 /** m into the still metal; below 0 where gas can be. */
@@ -74,6 +86,13 @@ fn throttle_at(p: vec2f) -> f32 {
 }
 /** To what moves, below 0 in it. */
 fn metal_at(p: vec2f) -> f32 {
+  if (WANKEL) {
+    if (p.x < WK_PLATE.x + 0.4) {
+      let q = p - WK_PLATE;
+      return max(abs(dot(q, asked.plate)) - WK_PIPE + 0.008, abs(q.x * asked.plate.y - q.y * asked.plate.x) - 0.012);
+    }
+    return wk_rotor(p, now.crown);
+  }
   if (HOT_BULB) {
     // The piston with the nose on its crown, and the two air flaps while nothing comes through them.
     let along_ = p.x - now.crown;
@@ -96,6 +115,7 @@ fn metal_at(p: vec2f) -> f32 {
   now.rises = (asked.crown.y - asked.crown.x) / max(asked.seconds, 1e-4);
 }
 fn in_piston(p: vec2f) -> bool {
+  if (WANKEL) { return wk_inside(p) && wk_rotor(p, now.crown) < 0.0; }
   if (HOT_BULB) { return abs(p.y) < HB_HALF && p.x > now.crown && p.x < now.crown + HB_LONG; }
   return abs(p.x) < HALF && p.y < now.crown - bowl_at(abs(p.x));
 }
@@ -136,22 +156,45 @@ fn halve(level: u32, c: vec2u) {
 
 // ---- How the cylinder's gas swells
 /** dm/s that the piston takes along through a cell's lower face, by the part of it that it shuts. */
+/** dm/s of the rotor's metal at a place: with the eccentric, and about its own middle at a third of the shaft. */
+fn wk_moves(p: vec2f) -> vec2f {
+  let from_ = p - wk_middle(now.crown);
+  return now.rises * (WK_E * vec2f(-sin(now.crown), cos(now.crown)) + vec2f(-from_.y, from_.x) / 3.0);
+}
 fn swept(c: vec2u) -> f32 {
   if (HOT_BULB) { return 0.0; }
+  if (WANKEL) {
+    let p = place_of(vec2f(c) + vec2f(0.5, 0.0));
+    return select(0.0, grid[STILL + CELLS + spot(c)] * wk_moves(p).y, in_piston(p));
+  }
   let i = spot(c);
   return select(0.0, grid[STILL + CELLS + i] * now.rises, in_piston(place_of(vec2f(c) + vec2f(0.5, 0.0))));
 }
 /** The same through its left face, where the piston lies on its side. */
 fn swept_along(c: vec2u) -> f32 {
-  if (!HOT_BULB || c.x >= SIZE.x) { return 0.0; }
+  if ((!HOT_BULB && !WANKEL) || c.x >= SIZE.x) { return 0.0; }
+  if (WANKEL) {
+    let p = place_of(vec2f(c) + vec2f(0.0, 0.5));
+    return select(0.0, grid[STILL + spot(c)] * wk_moves(p).x, in_piston(p));
+  }
   let i = spot(c);
   return select(0.0, grid[STILL + i] * now.rises, in_piston(place_of(vec2f(c) + vec2f(0.0, 0.5))));
 }
 fn in_chamber(p: vec2f) -> bool {
+  if (WANKEL) { return wk_inside(p); }
   if (HOT_BULB) { return (abs(p.y) <= HB_HALF && p.x < now.crown && p.x > HB_HEAD) || distance(p, HOT_AT.xy) < HOT_R - 0.15 || (abs(p.y) < HB_NECK && p.x > HOT_AT.x && p.x <= HB_HEAD); }
   return abs(p.x) < HALF && distance(p, vec2f(0.0, ROOF - BALL)) < BALL;
 }
-fn in_flame(p: vec2f) -> bool { return asked.burnt > 0.0 || distance(p, PLUG) < asked.radius; }
+/** The Wankel's flame runs both ways from where the plug's place in the chamber is, and never reaches its trailing end. */
+fn in_flame(p: vec2f) -> bool {
+  if (WANKEL) {
+    let at = wk_chamber(p, now.crown);
+    if (at.x < 0.0) { return false; }
+    let span = asked.chambers[u32(at.x)].zw;
+    return span.y > span.x && at.y >= span.x && at.y <= span.y;
+  }
+  return asked.burnt > 0.0 || distance(p, PLUG) < asked.radius;
+}
 var<workgroup> rows: array<vec4f, SIZE.y>;
 var<workgroup> rows_case: array<f32, SIZE.y>;
 var<workgroup> rows_in: array<f32, SIZE.y>;
@@ -161,7 +204,51 @@ var<workgroup> ways: array<vec3f, SIZE.y>;
  * 1 its intake, 2 its exhaust. */
 fn pipe_at(p: vec2f) -> u32 {
   if (HOT_BULB) { return select(select(0u, 1u, p.y > HB_AROUND + 0.1 && p.x > -1.0), 2u, in_exhaust(p)); }
+  if (WANKEL) { return select(select(1u, 0u, p.x < WK_PLATE.x), 2u, p.y > 0.0); }
   return select(select(1u, 0u, p.x < PLATE_AT), 2u, p.x > 0.0);
+}
+/** Of each chamber in a row: room not burnt, room burnt, what the rotor takes. Of the pipes there: their three parts' room,
+ * and the cells where the exhaust ends. */
+var<workgroup> wk_rows: array<vec4f, 3u * SIZE.y>;
+var<workgroup> wk_ways: array<vec4f, SIZE.y>;
+/** As `swell`, for three chambers: each comes out even with what the rotor takes and what passes its ports. */
+@compute @workgroup_size(SIZE.y) fn swell_rotor(@builtin(local_invocation_index) row: u32) {
+  var own = array<vec4f, 3>();
+  var way = vec4f(0.0);
+  for (var x = 0u; x < SIZE.x; x++) {
+    let c = vec2u(x, row);
+    let p = place_of(vec2f(c) + 0.5);
+    let room = grid[ROOM + spot(c)];
+    var takes = 0.0;
+    if (row + 1u < SIZE.y) { takes = swept(c + vec2u(0u, 1u)) - swept(c) + swept_along(c + vec2u(1u, 0u)) - swept_along(c); }
+    let at = wk_chamber(p, now.crown);
+    if (at.x < 0.0) {
+      way[pipe_at(p)] += room;
+      if (wk_sink(p)) { way.w += room; }
+      continue;
+    }
+    // A cell that the rotor covers still counts what it pushes out.
+    let k = u32(at.x);
+    if (in_flame(p)) { own[k].y += room; } else { own[k].x += room; }
+    own[k].z += takes;
+  }
+  for (var k = 0u; k < 3u; k++) { wk_rows[3u * row + k] = own[k]; }
+  wk_ways[row] = way;
+  workgroupBarrier();
+  if (row != 0u) { return; }
+  var ways = vec4f(0.0);
+  for (var y = 0u; y < SIZE.y; y++) { ways += wk_ways[y]; }
+  now.pipes = asked.gives / max(ways.xyz, vec3f(1.0)) / CELL / CELL;
+  now.ends = vec2f(0.0, asked.chambers[3].z) / max(ways.w, 1.0) / CELL / CELL;
+  for (var k = 0u; k < 3u; k++) {
+    var all = vec4f(0.0);
+    for (var y = 0u; y < SIZE.y; y++) { all += wk_rows[3u * y + k]; }
+    let out = asked.chambers[k].x / CELL + all.z;
+    let room = max(1.0, all.x + all.y);
+    var swells = vec2f(out / room / CELL);
+    if (all.x >= 30.0 && all.y >= 30.0) { swells = vec2f(asked.chambers[k].y, (out - asked.chambers[k].y * CELL * all.x) / all.y / CELL); }
+    now.rooms[k] = vec4f(swells, 0.0, 0.0);
+  }
 }
 /** The burnt gas swells by just as much as makes the cylinder come out even with what the piston takes and what leaves. */
 @compute @workgroup_size(SIZE.y) fn swell(@builtin(local_invocation_index) row: u32) {
@@ -293,7 +380,15 @@ fn jet_at(p: vec2f) -> vec3f {
   let was = came_from(vec2f(c) + 0.5, seconds);
   let p = place_of(vec2f(c) + 0.5);
   var petrol = between(PETROL, was - 0.5);
-  if (in_chamber(p) && !HOT_BULB) { petrol = select(mix(now.mixed, petrol, exp(-seconds / MIXES)), select(0.0, asked.soot, DIESEL), in_flame(p)); }
+  // The Wankel's is the share of burnt gas, as the two-stroke's: fire makes it, only fresh gas comes in, and what a chamber
+  // holds of it is the run's. (Its mixture is the controller's and is not told from air.)
+  if (WANKEL) {
+    if (in_chamber(p)) {
+      let k = u32(wk_chamber(p, now.crown).x);
+      petrol = select(mix(asked.chambers[3u + k].w, petrol, exp(-seconds / 0.1)), 1.0, in_flame(p));
+    } else if (p.x < LOW.x + 0.1 && p.y < 0.0) { petrol = 0.0; }
+  }
+  if (in_chamber(p) && !HOT_BULB && !WANKEL) { petrol = select(mix(now.mixed, petrol, exp(-seconds / MIXES)), select(0.0, asked.soot, DIESEL), in_flame(p)); }
   // The two-stroke's is the share of burnt gas: fire makes it, and only air comes in.
   if (HOT_BULB) { petrol = select(select(petrol, 1.0, in_chamber(p) && in_flame(p)), 0.0, hb_intake(p)); }
   // Too fast to see single strokes: what leaves has the burnt share of the run's whole cycle.
@@ -301,7 +396,10 @@ fn jet_at(p: vec2f) -> vec3f {
   grid[PETROL + CELLS + i] = select(petrol, 0.0, grid[ROOM + i] <= 0.0);
 }
 /** What comes in from the room goes in evenly. */
-fn enters(c: vec2u) -> f32 { return select(0.0, asked.comes / ENTRY, !HOT_BULB && grid[STILL + spot(c)] > 0.0); }
+fn enters(c: vec2u) -> f32 {
+  // The Wankel's exhaust ends at the left edge too, above the middle.
+  return select(0.0, asked.comes / ENTRY, !HOT_BULB && grid[STILL + spot(c)] > 0.0 && (!WANKEL || place_of(vec2f(c) + 0.5).y < 0.0));
+}
 @compute @workgroup_size(8, 8) fn owe(@builtin(global_invocation_id) id: vec3u) {
   let c = id.xy;
   let i = spot(c);
@@ -315,11 +413,15 @@ fn enters(c: vec2u) -> f32 { return select(0.0, asked.comes / ENTRY, !HOT_BULB &
   if (c.y + 1u < SIZE.y) { out += grid[OPEN_Y + i + SIZE.x] * grid[CARRIED + CELLS + i + SIZE.x] + swept(c + vec2u(0u, 1u)); }
   out -= grid[OPEN_X + i] * select(grid[CARRIED + i], enters(c), c.x == 0u) + swept(c) + swept_along(c) + grid[OPEN_Y + i] * grid[CARRIED + CELLS + i];
   let p = place_of(vec2f(c) + 0.5);
-  if (in_chamber(p)) { out -= select(now.swells, now.swells_burnt, in_flame(p)) * grid[ROOM + i] * CELL; } else { out -= now.pipes[pipe_at(p)] * grid[ROOM + i] * CELL; }
+  if (WANKEL && in_chamber(p)) {
+    let swells = now.rooms[u32(wk_chamber(p, now.crown).x)].xy;
+    out -= select(swells.x, swells.y, in_flame(p)) * grid[ROOM + i] * CELL;
+  } else if (in_chamber(p)) { out -= select(now.swells, now.swells_burnt, in_flame(p)) * grid[ROOM + i] * CELL; } else { out -= now.pipes[pipe_at(p)] * grid[ROOM + i] * CELL; }
   if (HOT_BULB) {
     if (hb_intake(p)) { out -= now.ends.x * grid[ROOM + i] * CELL; }
     if (hb_sink(p)) { out += now.ends.y * grid[ROOM + i] * CELL; }
   }
+  if (WANKEL && wk_sink(p)) { out += now.ends.y * grid[ROOM + i] * CELL; }
   grid[OWES + i] = select(0.0, out, dot(round_(0u, c).open, vec4f(1.0)) > 1e-4);
 }
 /** The openings round a cell, left, right, below, above, and the pushes behind them. At the right end the pipe is open: no push. */
@@ -520,6 +622,12 @@ fn crowd_at(p: vec2f) -> u32 {
 }
 /** The gas's density over the air's. */
 fn density_at(p: vec2f) -> f32 {
+  if (WANKEL) {
+    let at = wk_chamber(p, now.crown);
+    if (at.x >= 0.0) { return asked.chambers[3u + u32(at.x)].y; }
+    if (p.y > 0.0) { return asked.thin_out; }
+    return mix(1.0, asked.thin, smoothstep(WK_PLATE.x - 0.14, WK_PLATE.x + 0.14, p.x));
+  }
   if (in_chamber(p)) { return asked.dense; }
   if (HOT_BULB) { return select(asked.thin, asked.thin_out, in_exhaust(p)); }
   if (p.x > 0.0) { return 0.4; }
@@ -569,6 +677,10 @@ fn step_on(p: vec2f, seconds: f32, trails: bool) -> vec2f {
   }
   let half_ = p + 0.5 * seconds * shown(speeds_at(SPEED, cells_at(p)));
   return p + seconds * shown(speeds_at(SPEED, cells_at(half_)));
+}
+/** K of the gas in the Wankel's chamber at a place. */
+fn wk_heat(p: vec2f) -> f32 {
+  return asked.chambers[3u + u32(max(0.0, wk_chamber(p, now.crown).x))].x;
 }
 @compute @workgroup_size(64) fn ride(@builtin(global_invocation_id) id: vec3u) {
   let i = id.x;
@@ -640,6 +752,7 @@ fn step_on(p: vec2f, seconds: f32, trails: bool) -> vec2f {
       if (least > 1e8 || hash(n + 14u) >= comes) { dots[i].state = 0u; return; }
       d.state = select(1u, 2u, select(in_exhaust(d.at) && !anew && !HOT_BULB, in_flame(d.at), in_chamber(d.at)));
       d.heat = select(300.0, select(asked.out_heat, asked.heat, in_chamber(d.at)), d.state == 2u);
+      if (WANKEL && d.state == 2u && in_chamber(d.at)) { d.heat = wk_heat(d.at); }
       d.there = f32(anew);
     }
   } else if (drop && (DIRECT || DIESEL)) {
@@ -689,12 +802,13 @@ fn step_on(p: vec2f, seconds: f32, trails: bool) -> vec2f {
     if (in_chamber(d.at)) {
       if (in_flame(d.at)) { d.state = 2u; }
       if (d.state == 2u) { d.heat = asked.heat; }
+      if (WANKEL && d.state == 2u) { d.heat = wk_heat(d.at); }
     } else if (in_exhaust(d.at) && asked.bang > 0.0) {
       // From the valve on, where the hot gas meets it, the flame runs down the pipe.
       if (d.at.x < HALF + 1.6 * (1.0 - asked.bang)) { d.state = 2u; d.heat = 2300.0; }
     } else if (d.state == 2u) {
       // Out of the cylinder it cools on the pipe.
-      d.heat += (min(asked.out_heat, d.heat) - 250.0 * select(d.at.x, 0.0, HOT_BULB) - d.heat) * (1.0 - exp(-seconds / 0.6));
+      d.heat += (min(asked.out_heat, d.heat) - 250.0 * select(d.at.x, 0.0, HOT_BULB || WANKEL) - d.heat) * (1.0 - exp(-seconds / 0.6));
       d.heat = max(d.heat, 500.0);
     }
     d.petrol = between(PETROL, cells_at(d.at) - 0.5);

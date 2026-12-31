@@ -182,6 +182,7 @@ const DIESEL_SPRAY = vec3f(0.8, 0.32, 0.012);
 fn placed(p: vec2f, chance: f32) -> vec3f {
   // The two-stroke's places are the world's own.
   if (HOT_BULB) { return vec3f(p, -0.55 * chance - 0.004); }
+  if (WANKEL) { return vec3f(p, -(WK_HALF - 0.05) * chance - 0.004); }
   let below = ROOF - BALL + sqrt(max(0.0, BALL * BALL - p.x * p.x)) - p.y;
   let round_ = sqrt(max(0.0, HALF * HALF - p.x * p.x)) * step(abs(p.x), HALF);
   return vec3f(p + vec2f(0.0, engine.rim), -0.95 * chance * mix(0.13, round_, smoothstep(0.02, 0.16, below)) - 0.004);
@@ -218,10 +219,10 @@ fn past_turbine(at: vec2f) -> bool { return engine.boost == 1.0 && at.x > TURBIN
   if (DIESEL && d.state == 2u) { color = vec4f(mix(color.rgb, SMOKE, 0.75 * saturate(d.petrol)), color.a); }
   // In the two-stroke what has burnt is told from the air that comes after, hot or cooled: it is what gets swept out,
   // and the blue that leaves with it is air that was lost.
-  if (HOT_BULB && !drop) {
+  if ((HOT_BULB || WANKEL) && !drop) {
     let spent = mix(vec3f(1.0, 0.56, 0.16), glow_at(d.heat), saturate((d.heat - 900.0) / 700.0));
     // As many of the dots at a place are burnt as the gas there is, by the share that the grid carries.
-    let burnt_ = max(d.petrol, f32(d.state == 2u && d.heat > 1200.0)) > hash(vec2f(f32(k), 7.0));
+    let burnt_ = max(d.petrol, f32(HOT_BULB && d.state == 2u && d.heat > 1200.0)) > hash(vec2f(f32(k), 7.0));
     color = vec4f(select(AIR * 0.9, spent, burnt_), 0.7);
   }
   // An injector's drops in the head carry their age in `heat`, and their fading in `there`.
@@ -261,6 +262,7 @@ struct Shine { @builtin(position) at: vec4f, @location(0) p: vec2f, @location(1)
   return vec4f(0.085 * in.color.rgb + vec3f(0.040, 0.034, 0.028) * in.color.a, in.color.a) * near;
 }
 fn in_cylinder(p: vec2f) -> bool {
+  if (WANKEL) { return wk_inside(p); }
   if (HOT_BULB) { return abs(p.y) < HB_HALF && p.x > HB_HEAD && p.x < HB_EX + 0.8; }
   return abs(p.x) < HALF && distance(p, vec2f(0.0, ROOF - BALL)) < BALL;
 }
@@ -288,7 +290,8 @@ fn off_line(p: vec2f, a: vec2f, b: vec2f) -> f32 {
 @fragment fn bulb_fragment(in: Bulb) -> @location(0) vec4f {
   // What stands nearer hides it.
   if (in.far - 1.2 * BULB_R > far_at(vec2i(in_picture(in.at).xy))) { discard; }
-  let p = in.p;
+  // The Wankel's hangs with its socket above.
+  let p = in.p * vec2f(1.0, select(1.0, -1.0, WANKEL));
   let d = length(p);
   // Set: as an eye takes a bare filament, which is far brighter than the room: the faint one is lifted and the full one
   // held back, so that a flicker shows and a full bulb does not outshine the fire.

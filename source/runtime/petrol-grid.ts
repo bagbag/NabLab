@@ -2,9 +2,15 @@ import { signal, type ReadonlySignal } from '@preact/signals';
 
 import type { GridFieldObject } from '../model/field-document';
 import { gridLattice } from '../model/grid-field';
-import { createPetrolPlayback, petrolSample, petrolWavesKey } from '../model/petrol-playback';
+import {
+  createPetrolPlayback,
+  chambersAt,
+  cycleOf,
+  petrolSample,
+  petrolWavesKey,
+} from '../model/petrol-playback';
 import type { PetrolCycle, PetrolMoment, PetrolOrder } from '../model/petrol-run';
-import { hotBulbOn, machineOf, petrolHandsOf, petrolSettingsOf } from '../model/petrol-scene';
+import { hotBulbOn, wankelOn, machineOf, petrolHandsOf, petrolSettingsOf } from '../model/petrol-scene';
 import type { PetrolShown } from '../model/petrol-shown';
 import type { PetrolNoise } from '../model/petrol-sound';
 import type { GridAdapter } from './grid-webgpu';
@@ -16,6 +22,8 @@ export type PetrolCurve = Readonly<{
   pressure: Float32Array;
   volume: Float32Array;
   spark: number | undefined;
+  /** The Wankel's second and third chambers, over the same angles. */
+  others?: readonly Float32Array[];
 }>;
 /** What the desk shows beside the settings. */
 export type PetrolBoard = Readonly<{
@@ -33,12 +41,25 @@ export type PetrolPicture = Readonly<{
 
 const points = 180;
 function curveOf(cycle: PetrolCycle): PetrolCurve {
-  const read = (channel: 'pressure' | 'volume', by: number) =>
-    Float32Array.from(
-      { length: points + 1 },
-      (_, k) => by * petrolSample(cycle, channel, (4 * Math.PI * k) / points),
-    );
-  return { pressure: read('pressure', 1e-5), volume: read('volume', 1e3), spark: cycle.spark };
+  const long = cycleOf(cycle.rotary),
+    read = (channel: 'pressure' | 'volume', by: number) =>
+      Float32Array.from(
+        { length: points + 1 },
+        (_, k) => by * petrolSample(cycle, channel, (long * k) / points),
+      );
+  return {
+    pressure: read('pressure', 1e-5),
+    volume: read('volume', 1e3),
+    spark: cycle.spark,
+    ...(cycle.rotary && {
+      others: [1, 2].map((one) =>
+        Float32Array.from(
+          { length: points + 1 },
+          (_, k) => 1e-5 * chambersAt(cycle.rotary, (long * k) / points)[one]!.pressure,
+        ),
+      ),
+    }),
+  };
 }
 
 export function createPetrolAdapter(context: WebGpuContext, node: GridFieldObject): GridAdapter {
@@ -88,6 +109,7 @@ export function createPetrolAdapter(context: WebGpuContext, node: GridFieldObjec
       noise: {
         machine: machineOf(current.grid.params),
         bulb: hotBulbOn(current.grid.params),
+        rotary: wankelOn(current.grid.params),
         rpm: moment.rpm,
         cranking: moment.state === 'cranking',
         heard: link.heard,
