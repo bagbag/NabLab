@@ -127,7 +127,7 @@ function bent(way: Way, r: number): Spot[] {
     }
     const from = mix(p, a, Math.min(0.48, r / long(a, p))),
       to = mix(p, b, Math.min(0.48, r / long(p, b)));
-    return Array.from({ length: 5 }, (_, n) => mix(mix(from, p, n / 4), mix(p, to, n / 4), n / 4));
+    return Array.from({ length: 9 }, (_, n) => mix(mix(from, p, n / 8), mix(p, to, n / 8), n / 8));
   });
 }
 
@@ -324,8 +324,8 @@ function layScroll(
   lining: number = of.inside,
 ) {
   // prettier-ignore
-  const steps = 16,
-    ring = 20,
+  const steps = 32,
+    ring = 32,
     wall = 0.035,
     place = (k: number, j: number, out: number) => {
       const a = (PI * k) / steps,
@@ -408,7 +408,7 @@ export function layBoost(shape: EngineShape, kind: 'none' | 'turbo' | 'belt', ga
   const places = (way: Way) => way.map(([x, y, z]): Place => [x, y, z]),
     /** A pipe sawn open along its way, dark inside. */
     open = (way: Way, inner: number, material: number, wall = thick) =>
-      halfPipe(places(way), inner, inner + wall, material, 18, of.inside),
+      halfPipe(places(way), inner, inner + wall, material, 28, of.inside),
     /** A ring round a sawn pipe at a place, along x or along y. */
     collar = (
       x: number,
@@ -422,7 +422,7 @@ export function layBoost(shape: EngineShape, kind: 'none' | 'turbo' | 'belt', ga
       within(
         { at: [x, y, 0], ...(along === 'y' && { x: [0, 1, 0], y: [1, 0, 0] }) },
         () =>
-        turned([[-long / 2, inner], [long / 2, inner], [long / 2, inner + out], [-long / 2, inner + out]], material, along === 'y' ? { from: 0, to: PI, steps: 28 } : { from: PI, to: 2 * PI, steps: 28 }), // prettier-ignore
+        turned([[-long / 2, inner], [long / 2, inner], [long / 2, inner + out], [-long / 2, inner + out]], material, along === 'y' ? { from: 0, to: PI, steps: 40 } : { from: PI, to: 2 * PI, steps: 40 }), // prettier-ignore
       ),
     /** An opening drawn over a wall's cut face where a pipe comes through it. */
     through = (left: number, right: number, low: number, high: number) =>
@@ -432,7 +432,7 @@ export function layBoost(shape: EngineShape, kind: 'none' | 'turbo' | 'belt', ga
       within(
         { at: [x, y, 0] },
         () =>
-        turned([[0, radius], [0, radius + thick], [way * 0.14 * unit, radius + 1.6 * thick], [way * 0.3 * unit, radius + 0.45 * radius], [way * 0.3 * unit, radius + 0.3 * radius], [way * 0.16 * unit, radius + 0.1 * radius]].map(([a, rr]): Point => [a!, rr!]), of.cast, { from: PI, to: 2 * PI, steps: 28, ends: of.sawn_steel }), // prettier-ignore
+        turned([[0, radius], [0, radius + thick], [way * 0.14 * unit, radius + 1.6 * thick], [way * 0.3 * unit, radius + 0.45 * radius], [way * 0.3 * unit, radius + 0.3 * radius], [way * 0.16 * unit, radius + 0.1 * radius]].map(([a, rr]): Point => [a!, rr!]), of.cast, { from: PI, to: 2 * PI, steps: 40, ends: of.sawn_steel }), // prettier-ignore
       );
   within({ cut: 0 }, () => {
     layCharge();
@@ -458,7 +458,7 @@ export function layBoost(shape: EngineShape, kind: 'none' | 'turbo' | 'belt', ga
         ? [[outflow, under + 0.3 * unit, 0, bore], [outflow, under, 0, bore], [1.05 * unit, under, 0, bore], [1.05 * unit, under, l.behind, bore], [near, under, l.behind, bore], [near, under, 0, bore], [near - 0.05, under, 0, bore]]
         : [[x, blower[1], 0, bore], [x - 0.08 * unit, blower[1], 0, bore], [x - 0.08 * unit, blower[1], l.hidden, bore], [x - 0.08 * unit, under, l.hidden, bore], [near, under, l.hidden, bore], [near, under, 0, bore], [near - 0.05, under, 0, bore]]; // prettier-ignore
     open(turbo ? [[outflow, shaft - volute, 0, bore], [outflow, under + 0.3 * unit, 0, bore]] : [[blower[0] - lobe, blower[1], 0, bore], [x, blower[1], 0, bore]], bore, of.cast); // prettier-ignore
-    pipe(places(bent(back, 0.24 * unit)), bore + thick, of.cast, 18);
+    pipe(places(bent(back, 0.24 * unit)), bore + thick, of.cast, 28);
     // Its hose, held by two clamps, and its flange.
     const along = turbo ? 'y' : 'x',
       [hx, hy] = turbo ? [x, hose] : [x, blower[1]];
@@ -488,7 +488,7 @@ export function layBoost(shape: EngineShape, kind: 'none' | 'turbo' | 'belt', ga
     within(
       { at: [mouth[0] - 0.35 * unit, mouth[1], 0] },
       () =>
-      turned([[0, bore], [0.22 * unit, wide], [0.36 * unit, wide], [0.36 * unit, wide + thick], [0.22 * unit, wide + thick], [0, bore + thick]], of.cast, { from: PI, to: 2 * PI, steps: 28 }), // prettier-ignore
+      turned([[0, bore], [0.22 * unit, wide], [0.36 * unit, wide], [0.36 * unit, wide + thick], [0.22 * unit, wide + thick], [0, bore + thick]], of.cast, { from: PI, to: 2 * PI, steps: 40 }), // prettier-ignore
     );
   }
 
@@ -504,15 +504,15 @@ export function layBoost(shape: EngineShape, kind: 'none' | 'turbo' | 'belt', ga
         ],
         inner = shell(R - thick),
         lining = shell(R - 1.3 * thick);
-      turned([...inner, ...lining.toReversed()], of.inside, { from: 0, to: PI, steps: 36 });
+      turned([...inner, ...lining.toReversed()], of.inside, { from: 0, to: PI, steps: 40 });
       turned([...shell(R), ...inner.toReversed()], of.steel, {
         from: 0,
         to: PI,
-        steps: 36,
+        steps: 40,
         ends: of.sawn_steel,
       });
       for (const a of [low + 0.9 * R, high - 0.9 * R]) {
-        turned([[a - 0.05 * unit, R], [a + 0.05 * unit, R], [a + 0.05 * unit, R + thick], [a - 0.05 * unit, R + thick]], of.bed, { from: 0, to: PI, steps: 36, ends: of.sawn }); // prettier-ignore
+        turned([[a - 0.05 * unit, R], [a + 0.05 * unit, R], [a + 0.05 * unit, R + thick], [a - 0.05 * unit, R + thick]], of.bed, { from: 0, to: PI, steps: 40, ends: of.sawn }); // prettier-ignore
       }
       for (const side of [-1, 1]) {
         pipe([[low + 0.2 * R, side * 0.7 * R, -0.3 * R], [l.floor, side * 0.9 * R, -0.3 * R]], 0.05 * unit, of.bed, 8); // prettier-ignore
@@ -528,7 +528,7 @@ export function layBoost(shape: EngineShape, kind: 'none' | 'turbo' | 'belt', ga
         within(
           { at: [x, shaft, 0] },
           () =>
-          turned([[0, inner], [long, inner], [long, outer], [0, outer]], material, { from: PI, to: 2 * PI, steps: 28, ends: petrolSawn[material] ?? material }), // prettier-ignore
+          turned([[0, inner], [long, inner], [long, outer], [0, outer]], material, { from: PI, to: 2 * PI, steps: 40, ends: petrolSawn[material] ?? material }), // prettier-ignore
         ),
       /** A wall in the cut, as deep as the pipes. */
       wall = (left: number, right: number, low: number, high: number) =>
@@ -587,7 +587,7 @@ export function layBoost(shape: EngineShape, kind: 'none' | 'turbo' | 'belt', ga
     within(
       { at: [outflow - 0.2 * c, high, 0.09 * unit] },
       () =>
-      turned([[0, 0], [0, 0.75 * e], [0.04 * unit, 1.05 * e], [0.45 * c, 1.05 * e], [0.45 * c + 0.03 * unit, 1.2 * e], [0.45 * c + 0.06 * unit, 1.05 * e], [0.8 * c, 0.6 * e], [0.8 * c, 0]], of.cast, { steps: 24 }), // prettier-ignore
+      turned([[0, 0], [0, 0.75 * e], [0.04 * unit, 1.05 * e], [0.45 * c, 1.05 * e], [0.45 * c + 0.03 * unit, 1.2 * e], [0.45 * c + 0.06 * unit, 1.05 * e], [0.8 * c, 0.6 * e], [0.8 * c, 0]], of.cast, { steps: 32 }), // prettier-ignore
     );
     plate(band([[outflow, shaft + volute + 0.25 * e], [outflow + 0.2 * c, high - 0.6 * e]], 0.3 * e), 0.02 * unit, 0.045 * unit, of.steel); // prettier-ignore
     // ---- Centre housing, sawn: two floating bearings, and the oil's way to them and out.
@@ -598,7 +598,7 @@ export function layBoost(shape: EngineShape, kind: 'none' | 'turbo' | 'belt', ga
     within(
       { at: [a, shaft, 0] },
       () =>
-      turned([[0, inner], [0, 0.95 * d], [0.12 * long, 0.95 * d], [0.2 * long, 0.75 * d], [0.8 * long, 0.75 * d], [0.88 * long, 1.1 * d], [long, 1.1 * d], [long, inner]].map(([x, y]): Point => [x!, y!]), of.cast, { from: PI, to: 2 * PI, steps: 36, ends: of.sawn }), // prettier-ignore
+      turned([[0, inner], [0, 0.95 * d], [0.12 * long, 0.95 * d], [0.2 * long, 0.75 * d], [0.8 * long, 0.75 * d], [0.88 * long, 1.1 * d], [long, 1.1 * d], [long, inner]].map(([x, y]): Point => [x!, y!]), of.cast, { from: PI, to: 2 * PI, steps: 40, ends: of.sawn }), // prettier-ignore
     );
     for (const x of [a + 0.08 * long, b - 0.34 * long]) {
       sleeve(x, 0.26 * long, 1.05 * axle, inner, of.brass);
@@ -612,8 +612,8 @@ export function layBoost(shape: EngineShape, kind: 'none' | 'turbo' | 'belt', ga
       through(x - oil, x + oil, shaft + inner, gallery);
     }
     through(middle - 1.6 * oil, middle + 1.6 * oil, shaft - 0.75 * d, shaft - inner);
-    pipe(places(bent([[middle, shaft + 0.75 * d, -0.05, 0], [middle, shaft + 1.5 * d, -0.05, 0], [middle - d, shaft + 1.9 * d, -0.7 * unit, 0]], 0.1 * unit)), 0.028 * unit, of.copper, 8); // prettier-ignore
-    pipe(places(bent([[middle, shaft - 0.75 * d, -0.05, 0], [middle, shaft - 1.7 * d, -0.05, 0], [middle - 0.2 * unit, shaft - 2.2 * d, -0.7 * unit, 0]], 0.1 * unit)), 0.05 * unit, of.rubber, 10); // prettier-ignore
+    pipe(places(bent([[middle, shaft + 0.75 * d, -0.05, 0], [middle, shaft + 1.5 * d, -0.05, 0], [middle - d, shaft + 1.9 * d, -0.7 * unit, 0]], 0.1 * unit)), 0.028 * unit, of.copper, 24); // prettier-ignore
+    pipe(places(bent([[middle, shaft - 0.75 * d, -0.05, 0], [middle, shaft - 1.7 * d, -0.05, 0], [middle - 0.2 * unit, shaft - 2.2 * d, -0.7 * unit, 0]], 0.1 * unit)), 0.05 * unit, of.rubber, 24); // prettier-ignore
     // ---- Compressor: cast aluminium, air in along the shaft from the left, out at the rim into its scroll.
     layScroll(solids, outflow, shaft, volute, 0.3 * e, bore, of.cast, 'below');
     sleeve(cold + 0.36 * c, 0.09 * c, inner, c + 0.3 * e, of.cast);
@@ -632,7 +632,7 @@ export function layBoost(shape: EngineShape, kind: 'none' | 'turbo' | 'belt', ga
       const R = 2.3 * e,
         deep = 1.3 * unit,
         cone = 0.14 * unit;
-      turned([[0, e + thick], [cone, R], [deep - cone, R], [deep, e + thick], [deep, e], [deep - cone, R - thick], [cone, R - thick], [0, e]].map(([x, y]): Point => [x!, y!]), of.steel, { from: PI, to: 2 * PI, steps: 28, ends: of.sawn_steel }); // prettier-ignore
+      turned([[0, e + thick], [cone, R], [deep - cone, R], [deep, e + thick], [deep, e], [deep - cone, R - thick], [cone, R - thick], [0, e]].map(([x, y]): Point => [x!, y!]), of.steel, { from: PI, to: 2 * PI, steps: 40, ends: of.sawn_steel }); // prettier-ignore
     });
     layWheels(axle);
   }
@@ -686,10 +686,19 @@ export function layBoost(shape: EngineShape, kind: 'none' | 'turbo' | 'belt', ga
       inducer(6, PI / 6, 0.42);
       exducer(10);
     });
-    // Too fast to follow, they blur into many faint ones that stand.
+    // Too fast to follow, a wheel is a smooth body inside what its blades' edges sweep, which the eye sees through
+    // (fields/petrol-boost.wgsl, `veil_vertex`).
     within({ group: by.smear, at: [0, shaft, 0] }, () => {
-      inducer(36, 0, 0);
-      exducer(36);
+      const share = 0.84,
+        swept = (from: number, to: number) =>
+          Array.from({ length: 9 }, (_, n) => from + ((to - from) * n) / 8),
+        eye: Point[] = swept(0, 1).map((t) => [
+          cold - 0.52 * c + 0.64 * c * t ** 3,
+          share * (0.74 + 0.26 * t * t) * c,
+        ]),
+        out: Point[] = swept(1, 0).map((t) => [hot + 0.55 * d - 0.75 * d * t, share * (0.72 + 0.28 * t) * d]);
+      turned([[cold - 0.52 * c, 0], ...eye, [cold + 0.3 * c, share * c], [cold + 0.3 * c, 0]], of.bright, { steps: 40 }); // prettier-ignore
+      turned([[hot - 0.3 * d, 0], [hot - 0.3 * d, share * d], ...out, [hot + 0.55 * d, 0]], of.hot, { steps: 40 }); // prettier-ignore
     });
   }
 

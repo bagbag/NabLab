@@ -166,9 +166,6 @@ function dieselShown(
   };
 }
 
-/** Set: dm/s before the eye that the gas outside a boosted engine is shown at, at most. */
-const wind = 3;
-
 export function createPetrolPlayback() {
   const coils = Array.from({ length: coilCount }, () => coilCold);
   let shown: PetrolCycle | undefined,
@@ -196,9 +193,8 @@ export function createPetrolPlayback() {
     injected: number | undefined,
     opens = false,
     lift = 0,
-    /** A boosted engine's: radians of its turbo's shaft or lower rotor, and dm that the gas outside has gone. */
-    spun = 0,
-    went = [0, 0, 0];
+    /** A boosted engine's: radians of its turbo's shaft or lower rotor. */
+    spun = 0;
   const show = (next: PetrolCycle) => {
     if (next !== shown) {
       let sum = 0;
@@ -304,9 +300,8 @@ export function createPetrolPlayback() {
         coils[k] = coilWarmed(coils[k]!, fed ? Math.max(0, Math.min(1, on - k)) * share : 0, waited);
       }
       lived = waited = 0;
-      /** What the eye sees of what stands beside a boosted engine; `ways`: kg/s and kg/m³ of the gas coming in, going on to
-       * the throttle and leaving. */
-      const boosted = (ways: readonly (readonly [number, number])[]): PetrolShown['boost'] => {
+      /** What the eye sees of what stands beside a boosted engine. */
+      const boosted = (): PetrolShown['boost'] => {
         const now = moment.boost;
         if (!now) {
           return undefined;
@@ -314,23 +309,15 @@ export function createPetrolPlayback() {
         const turbo = now.kind === 'turbo',
           /** True seconds of the engine that the picture went through. */
           ran = moment.rpm > 0 ? passed / slow : 0,
-          step = turbo ? ((now.rpm * PI) / 30) * ran : pace * passed * machine.boost.belt.ratio,
-          exhaust = machine.pipes.exhaust.bore,
-          bores = [machine.pipes.intake.port, machine.pipes.intake.port, exhaust];
+          step = turbo ? ((now.rpm * PI) / 30) * ran : pace * passed * machine.boost.belt.ratio;
         // The belt's joint goes by all the turns, the shaft's wheels by one.
         spun = turbo ? (spun + step) % (2 * PI) : spun + step;
-        ways.forEach(([flow, density], k) => {
-          // dm before the eye, at most so fast that one can still follow.
-          const way = (10 * flow) / (density * (PI / 4) * bores[k]! ** 2);
-          went[k] += Math.max(-wind, Math.min(wind, way / slow)) * passed;
-        });
         return {
           kind: now.kind,
           // Half the pitch of the blades or lobes and more a picture, and the eye would see them stand or run backwards.
           angle: spun,
           smeared: step > (turbo ? 0.2 : 0.6),
           gate: turbo ? now.gate : 0,
-          gone: [went[0]!, went[1]!, went[2]!],
         };
       };
       const common = {
@@ -347,7 +334,7 @@ export function createPetrolPlayback() {
       if (!from) {
         return {
           ...common,
-          boost: boosted([]),
+          boost: boosted(),
           ...(moment.diesel && {
             diesel: dieselShown(
               moment.diesel,
@@ -422,11 +409,7 @@ export function createPetrolPlayback() {
         };
       return {
         ...common,
-        boost: boosted([
-          [at('mouth'), 1.18],
-          [at('throttle'), at('dense in')],
-          [at('onward'), at('dense out')],
-        ]),
+        boost: boosted(),
         ...(moment.diesel &&
           from.diesel && { diesel: dieselShown(moment.diesel, from.diesel, angle, oil()) }),
         ...(mixes && {

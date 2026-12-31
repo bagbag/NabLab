@@ -15,6 +15,8 @@ export const petrolFlow = {
   trail: 12,
   mark: 0.011,
   markLong: 0.03,
+  /** dm/s up to which gas is shown as fast as it is; faster only a little more for each doubling. */
+  calm: 3,
   /** Rounds of the push's solver in a step. */
   rounds: 4,
   /** s that the eye adds up. */
@@ -95,7 +97,7 @@ export async function createPetrolFlow(shared: WebGpuContext, shape: EngineShape
         // How many of four tries find a free place, and how many dots there shall be.
         `const FILL = ${f(Math.min(1, (dense * free * cells * cell ** 2) / petrolFlow.gases / (1 - (1 - free) ** 4)))};`,
         // Set: from what speed on faster gas is shown slower, dm/s; s in which swirls calm down; how they smear.
-        'const CALM = 3.0; const CALMS = 1.6; const MIXES = 0.35; const SMEARS = 0.25; const SWEEPS = 96u; const GIVES = 1e-4;',
+        `const CALM = ${petrolFlow.calm}.0; const CALMS = 1.6; const MIXES = 0.35; const SMEARS = 0.25; const SWEEPS = 96u; const GIVES = 1e-4;`,
         // (A trace of give in each cell, or a sealed pocket that swells would have no answer.)
         // Set: how dots come, last and fade; how much petrol a drop gives to its cells.
         'const LEAST = 0.8; const COMES = 30.0; const LASTS = 8.0; const FADES = 0.12; const DRIES = 40.0;',

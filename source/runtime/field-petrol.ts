@@ -35,7 +35,7 @@ import type { WebGpuContext } from './webgpu-context';
 
 const surfaces: readonly SurfaceName[] = ['brick', 'boards'];
 /** Dots on each way that gas goes outside a boosted engine. */
-const wayDots = 720;
+const wayDots = 1200;
 /** The ways (model/petrol-boost-parts.ts) for the dots' shader: in, on to the throttle and out, of turbo and of belt,
  * each as so many ways round a scroll; and the blower's two rotors. */
 function wayWords(shape: EngineShape) {
@@ -50,6 +50,10 @@ function wayWords(shape: EngineShape) {
     vec = (values: readonly number[]) => `vec4f(${values.map((v) => v.toFixed(4)).join(', ')})`;
   return [
     `const WAY_DOTS = ${wayDots}u; const WAY_TURNS = ${boostTurns}u;`,
+    // The radius of the narrow pipe of the ways in, and of the way out: a wider place holds more gas and lets it go slower.
+    `const WAY_BORE = ${vec([boostLayout(shape).bore, boostLayout(shape).exhaust]).replace('vec4f', 'vec2f')};`,
+    // The wheels: where each is on the shaft and how far out it reaches, and the shaft's height.
+    `const WHEELS = ${vec((({ cold, compressor, hot, driven }) => [cold, compressor, hot, driven])(boostLayout(shape)))}; const SHAFT = ${boostLayout(shape).shaft.toFixed(4)};`,
     `const WAY_RIM = ${(shape.top + (10 * gapOf(shape.machine.begins.compression, shape.machine)) / shape.unit).toFixed(4)};`,
     `const TURBINE_FROM = ${turbineFrom.toFixed(4)};`,
     // How many dots a dm of way has.
@@ -95,7 +99,7 @@ export async function createFieldPetrol(
       ],
     }),
     scene = await createSolidScene(shared, petrolShader(shape), own, surfaces),
-    [front, solid, flame, grain, glow, bulb, stream] = await Promise.all([
+    [front, solid, flame, grain, glow, bulb, stream, veil] = await Promise.all([
       scene.pipeline('solid', 'front', { bodies: true, unpainted: true }),
       scene.pipeline('solid', 'solid', { bodies: true, again: true }),
       scene.finish('flame', 'flame'),
@@ -103,9 +107,10 @@ export async function createFieldPetrol(
       scene.finish('glow', 'glow'),
       scene.finish('bulb', 'bulb'),
       scene.finish('way', 'grain'),
+      scene.finish('veil', 'grain'),
     ]),
     bodies = scene.bodies(layPetrol(shape)),
-    engine = gpu.createBuffer({ size: 192, usage: 0x40 | 0x08 }),
+    engine = gpu.createBuffer({ size: 208, usage: 0x40 | 0x08 }),
     places = gpu.createBuffer({ size: 16 * petrolGroups.length, usage: 0x80 | 0x08 }),
     field = gpu.createBuffer({ size: 8 * 64 * 32, usage: 0x80 | 0x08 }),
     flow = await createPetrolFlow(shared, shape),
@@ -131,7 +136,12 @@ export async function createFieldPetrol(
         }>
       | undefined,
     /** Whether the engine has something that boosts it, whose gas the dots outside show. */
-    boosted = false;
+    boosted = false,
+    /** Whether that is a blower. */
+    blown = false,
+    /** dm that the gas outside has gone on its three ways, and from one place of its trail to the next. */
+    gone = [0, 0, 0],
+    marks = [0, 0, 0];
   /** Bytes of the places before those of a boosted engine's groups. */
   const petrolPlaced = 16 * petrolGroups.indexOf('turbo');
   const all = (pass: GPURenderPassEncoder) => {
@@ -145,7 +155,10 @@ export async function createFieldPetrol(
     if (boosted) {
       pass.setPipeline(stream);
       // Three ways, and what a blower's rotors carry.
-      pass.draw(4, 4 * wayDots);
+      pass.draw(2 * (petrolFlow.trail + 2), (blown ? 4 : 3) * wayDots);
+      // A turbo's two wheels too fast to be seen: eight bands round each.
+      pass.setPipeline(veil);
+      pass.draw(2 * 65, 16);
     }
     pass.setPipeline(bulb);
     pass.draw(4);
@@ -174,6 +187,26 @@ export async function createFieldPetrol(
       if (asks) {
         flow.step(encoder, asks);
       }
+      if (asks && shown.boost) {
+        // Outside the grid the gas goes as fast as in the grid's pipe beside it, and is shown by the same rule. Before
+        // the compressor the air is at 1.18 kg/m³, behind it at the pipe's density.
+        const { pipes } = shown,
+          { intake, exhaust } = shape.machine.pipes,
+          still = shown.blur > 0.5,
+          ways = [
+            [asks.passes * (still ? 1 : pipes.denseIn / 1.18), intake.port],
+            [asks.passes * (still ? 1.18 / pipes.denseIn : 1), intake.port],
+            [asks.onward, exhaust.bore],
+          ] as const;
+        ways.forEach(([flat, bore], k) => {
+          const fast = Math.abs(flat) / (units * bore),
+            { calm, mark, markLong } = petrolFlow,
+            seen = fast <= calm ? fast : calm * (1 + Math.log(fast / calm)),
+            way = Math.sign(flat) * shape.unit;
+          gone[k]! += way * seen * passed;
+          marks[k] = way * Math.min(seen, markLong / mark) * mark;
+        });
+      }
       if (drive?.inertia !== shown.flywheel) {
         const old = drive;
         shared.deferCleanup(() => old?.bodies.dispose());
@@ -189,6 +222,7 @@ export async function createFieldPetrol(
       }
       const around = beside.bodies;
       boosted = !!shown.boost;
+      blown = shown.boost?.kind === 'belt';
       gpu.queue.writeBuffer(places, petrolPlaced, boostPlaces(shape, shown.boost, shown.gap));
       gpu.queue.writeBuffer(places, 0, petrolPlaces(shape, shown));
       gpu.queue.writeBuffer(
@@ -205,8 +239,9 @@ export async function createFieldPetrol(
           units * (mixes?.level ?? 0), +((mixes?.main ?? 0) > 0), +((mixes?.idle ?? 0) > 0), Math.min(1, (mixes?.film ?? 0) / 3e-4),
           // Padded to the next four.
           jets && (jets.injecting || jets.gone > 0) ? units * jets.tips : 0,
-          // Dm that the gas outside a boosted engine has gone on its three ways, and which kind it is.
-          ...(shown.boost?.gone ?? [0, 0, 0]), ['turbo', 'belt'].indexOf(shown.boost?.kind ?? '') + 1,
+          // The gas outside a boosted engine on its three ways, and which kind it is.
+          ...gone, ['turbo', 'belt'].indexOf(shown.boost?.kind ?? '') + 1,
+          ...marks, 0,
           // Whether the turbo's blades, and the rotors, pass too fast to be seen.
           +(shown.boost?.kind === 'turbo' && shown.boost.smeared), +(shown.boost?.kind === 'belt' && shown.boost.smeared), shown.boost?.angle ?? 0,
           // Ten coils, the bulb and the switches, in three vectors of four.

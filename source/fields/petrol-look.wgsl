@@ -22,8 +22,10 @@ struct Engine {
   level: f32, mains: f32, idles: f32, wet: f32,
   // How far the diesel's liquid jets reach, 0 while its nozzle has not sprayed since the last picture.
   tips: f32,
-  // A boosted engine's: dm that the gas has gone on its way in, on to the throttle and out, and 1 turbo, 2 belt.
+  // A boosted engine's: dm that the gas outside has gone on its way in, on to the throttle and out, counted in the way's
+  // narrow pipe; 1 turbo, 2 belt; and the dm from one place of its trail to the next, on each way.
   gone_in: f32, gone_on: f32, gone_out: f32, boost: f32,
+  mark_in: f32, mark_on: f32, mark_out: f32, unused: f32,
   // 1 where the turbo's blades, or the blower's rotors, pass too fast to be seen; radians of the rotors.
   turbo_blurs: f32, rotor_blurs: f32, rotor: f32,
   // The generator's load: K of its ten coils, then the bulb's warmth by its rating and how many coils are switched on.
@@ -293,8 +295,6 @@ fn is_open(in: Seen) -> bool {
   let way = normalize(in.world - eye.at.xyz);
   var n = normalize(in.n);
   if (dot(n, way) > 0.0) { n = -n; }
-  // Blades too fast to follow catch the light as one smooth body does.
-  if (((in.word >> 8u) & 255u) == BY_SMEAR) { n = normalize(mix(n, -way, 0.8)); }
   let q = in.world;
   // The same place in head units, as all of the engine's own numbers are.
   let h = q / UNIT;

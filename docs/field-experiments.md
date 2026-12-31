@@ -2417,10 +2417,12 @@ value. There is no registry, plugin or general framework.
       and their oil, the wastegate's flap, lever, rod and can, or a two-lobed Roots blower with a belt from
       the crank; the charge pipe to a standing tank, and from the tank to the throttle. A third "Look at"
       stands close before turbo or blower. Wheels and rotors turn at the run's speed, slowed as the engine is,
-      and blur into many faint blades where a step is too long to follow; the turbine's housing is tinted by
-      heat and glows by the exhaust's temperature. The wheels', rotors', pulleys' ratio and tank's sizes are
-      the model's. Drawn only: the housings, pipes and layout, the blades' shapes, the dots' ways and their
-      speed (no faster than 3 dm a second), and the dots carried in the blower's pockets.
+      and where a step is too long to follow, a wheel is a smooth body in a faint veil of what its blades
+      sweep; the turbine's housing is tinted by heat and glows by the exhaust's temperature. The dots outside
+      the grid go by the flow of the grid's pipe beside them, shown and streaked by the same rule, and slower
+      in a wider place (at most four times). The wheels', rotors', pulleys' ratio and tank's sizes are the
+      model's. Drawn only: the housings, pipes and layout, the blades' shapes, the dots' ways and where across
+      them each goes, and the dots carried in the blower's pockets.
   - Port injection (`model/injection.ts`, the button "injector"): petrol in proportion to the gas that flows
     into the cylinder, by the mixture set; gas that flows back and comes again gets none twice. A share of
     what is sprayed wets the wall and dries off later, the same wall as the carburettor's

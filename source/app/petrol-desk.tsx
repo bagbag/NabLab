@@ -939,6 +939,8 @@ type Row = Readonly<{
   title?: string;
   value: number | undefined;
   show?: boolean;
+  /** A word beside the value, while it says why the value is as it is. */
+  says?: string | undefined;
 }>;
 
 /** s over which a settled run is read; the means of its two halves must agree. */
@@ -1012,6 +1014,8 @@ function Instruments({ controller, grid, board, kept, keep, set }: Desks & Keeps
         digits: 1,
         title: 'Share of the fuel that leaves unburnt',
         value: 100 * reading.unburnt,
+        // The status line may be taken by the knock or the governor.
+        says: moment.state === 'running' && (moment.liquid ?? 0) > 0.05 ? 'cold' : undefined,
       },
       {
         name: 'Filling %',
@@ -1173,13 +1177,16 @@ function Instruments({ controller, grid, board, kept, keep, set }: Desks & Keeps
         </thead>
         <tbody>
           {rows.map(
-            ({ name, key, digits, title, value, show = true }, k) =>
+            ({ name, key, digits, title, value, show = true, says }, k) =>
               show && (
                 <tr key={name} title={title}>
                   <th>{name}</th>
                   <td>{kept && cell(kept.values[k], digits)}</td>
                   {/* Beside a kept run the settled mean, so that the difference adds up. */}
-                  <td data-petrol={key}>{cell(kept && settled ? settled[k] : value, digits)}</td>
+                  <td data-petrol={key}>
+                    {cell(kept && settled ? settled[k] : value, digits)}
+                    {says && <small> {says}</small>}
+                  </td>
                   <td>{kept && change(settled?.[k], kept.values[k], digits)}</td>
                 </tr>
               ),
