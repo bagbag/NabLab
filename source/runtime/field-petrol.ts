@@ -269,12 +269,13 @@ export async function createFieldPetrol(
         glows = (1 - 0.7 * shown.blur) * Math.min(1, Math.max(0, (shown.burntHeat - 1150) / 1250) ** 2),
         /** All but burnt out, the gas glows as far as the walls, which its ball no longer reaches as the piston sinks. */
         filled = fire.radius ? Math.max(0, Math.min(1, (fire.burnt - 0.9) / 0.08)) : +(glows > 0);
-      // By the clock before the screen, so the gas moves alike at any frame rate.
+      // By the clock before the screen, so the gas moves alike at any frame rate. Since the gas last moved: a hand's crank
+      // is told less often than the screen draws, and what it went in that time took all of it.
       const at = performance.now(),
         passed = Math.max(0.004, Math.min(0.034, (at - drawn) / 1000)),
         asks = gas.next(shown, passed);
-      drawn = at;
       if (asks) {
+        drawn = at;
         flow.step(encoder, asks);
       }
       if (asks && shown.boost) {
