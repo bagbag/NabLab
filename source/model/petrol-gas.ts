@@ -175,7 +175,8 @@ export function createPetrolGas(shape: EngineShape) {
         liftIn: lifts[0]!,
         liftOut: lifts[1]!,
         plate: 0.12 + 1.4 * hands.throttle,
-        comes: flat(pipes.mouth, pipes.denseIn),
+        // Behind a tank, what comes to the throttle comes out of that, not from the mouth.
+        comes: flat(shown.boost ? pipes.throttle : pipes.mouth, pipes.denseIn),
         passes: flat(pipes.throttle, pipes.denseIn),
         draws: lifts[0] ? flat(shown.intake, pipes.denseIn) : 0,
         goes: lifts[1] ? flat(shown.exhaust, pipes.denseOut) : 0,

@@ -22,6 +22,10 @@ struct Engine {
   level: f32, mains: f32, idles: f32, wet: f32,
   // How far the diesel's liquid jets reach, 0 while its nozzle has not sprayed since the last picture.
   tips: f32,
+  // A boosted engine's: dm that the gas has gone on its way in, on to the throttle and out, and 1 turbo, 2 belt.
+  gone_in: f32, gone_on: f32, gone_out: f32, boost: f32,
+  // 1 where the turbo's blades, or the blower's rotors, pass too fast to be seen; radians of the rotors.
+  turbo_blurs: f32, rotor_blurs: f32, rotor: f32,
   // The generator's load: K of its ten coils, then the bulb's warmth by its rating and how many coils are switched on.
   bank: array<vec4f, 3>,
 }
@@ -37,7 +41,14 @@ struct Dot { at: vec2f, state: u32, there: f32, heat: f32, goes: f32, petrol: f3
 struct Corner { @location(0) at: vec3f, @location(1) normal: vec4f, @location(2) word: u32 }
 struct Part { q: vec3f, n: vec3f }
 fn part_of(corner: Corner) -> Part {
-  let place = places[(corner.word >> 8u) & 255u];
+  let group = (corner.word >> 8u) & 255u;
+  let place = places[group];
+  // The turbo's shaft lies in the cut along x: what it turns goes round that.
+  if (group == BY_TURBO || group == BY_BLADES) {
+    let turn = mat2x2f(place.x.x, place.x.y, -place.x.y, place.x.x);
+    let normal = corner.normal.xyz;
+    return Part(vec3f(place.at.x + corner.at.x, vec2f(place.at.y, 0.0) + turn * corner.at.yz), vec3f(normal.x, turn * normal.yz));
+  }
   let along_ = normalize(place.x);
   let up = vec2f(-along_.y, along_.x);
   let n = corner.normal.xyz;
@@ -187,6 +198,12 @@ fn look_of(word: u32, own: vec3f, q: vec3f, n: vec3f) -> Look {
       let c = mix(straw, vec3f(0.255, 0.25, 0.265), smoothstep(0.5, 0.8, near));
       return Look(c, 0.95, 0.30 + 0.08 * s.small, n, vec3f(0.60, 0.13, 0.015) * pow(clamp(near, 0.0, 1.0), 5.0) * 0.07);
     }
+    // A turbine's housing: dark cast iron, tempered by the heat, and glowing dull red as hot as the gas in it is.
+    case OF_TURBINE: {
+      let c = mix(vec3f(0.135, 0.12, 0.11), vec3f(0.17, 0.11, 0.075), smoothstep(0.35, 0.65, s.broad));
+      let hot = saturate((engine.out_heat - 850.0) / 450.0);
+      return Look(c * (0.85 + 0.3 * s.fine), 0.8, 0.5 + 0.1 * s.small, dented(s, 0.0006 * s.small), vec3f(0.55, 0.055, 0.006) * hot * hot * 0.22);
+    }
     // Resistance alloy: dark grey when cold.
     case OF_COIL: { return Look(vec3f(0.11, 0.105, 0.10), 0.85, 0.45, n, incandescence(coil_at(q.x))); }
     case OF_SHUT, OF_OPEN: { return copper(s, 0.35); }
@@ -250,6 +267,10 @@ fn in_seat(own: vec3f, way: vec2f, wide: f32) -> bool {
 }
 /** Where a piece is open: a knife switch as it does not stand, petrol that is not there, the roof at its valves. */
 fn is_open(in: Seen) -> bool {
+  let by = (in.word >> 8u) & 255u;
+  // Of what turns too fast to be seen, only what it sweeps.
+  if ((by == BY_BLADES && engine.turbo_blurs > 0.5) || (by == BY_SMEAR && engine.turbo_blurs < 0.5)) { return true; }
+  if (((by == BY_LOBE || by == BY_OTHER) && (in.word & 255u) == OF_BRIGHT && engine.rotor_blurs > 0.5) || (by == BY_STILL && engine.rotor_blurs < 0.5) || (by == BY_JOINT && engine.rotor_blurs > 0.5)) { return true; }
   let part = in.word & 255u;
   let h = in.world / UNIT;
   // The head's frame: its rim is 0.
@@ -272,6 +293,8 @@ fn is_open(in: Seen) -> bool {
   let way = normalize(in.world - eye.at.xyz);
   var n = normalize(in.n);
   if (dot(n, way) > 0.0) { n = -n; }
+  // Blades too fast to follow catch the light as one smooth body does.
+  if (((in.word >> 8u) & 255u) == BY_SMEAR) { n = normalize(mix(n, -way, 0.8)); }
   let q = in.world;
   // The same place in head units, as all of the engine's own numbers are.
   let h = q / UNIT;

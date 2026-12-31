@@ -2372,11 +2372,11 @@ value. There is no registry, plugin or general framework.
     soaks it up, so that the tailpipe's ringing dies away between the beats by some 600 dB a second (set;
     recordings of five four-stroke singles show 270 to 1440).
   - Boost (`model/engine-boost.ts`, sizes in `model/engine-machine.ts`; settings `boost` none, turbo or belt
-    and `boost_limit`, 0.5 bar to begin with; the desk's "Boost" row, no picture yet). It is part of the one
-    gas line: mouth, compressor, a tank of 7 times the stroke's volume, throttle, and behind a turbo the
-    header, turbine with wastegate and then silencer and tail. Without boost the line is as before. A change
-    of the kind starts over. A carburettor cannot be boosted: its jets sit at the throttle, which would have
-    to move before the compressor.
+    and `boost_limit`, 0.5 bar to begin with; the desk's "Boost" row). It is part of the one gas line: mouth,
+    compressor, a tank of 7 times the stroke's volume, throttle, and behind a turbo the header, turbine with
+    wastegate and then silencer and tail. Without boost the line is as before. A change of the kind starts
+    over. A carburettor cannot be boosted: its jets sit at the throttle, which would have to move before the
+    compressor.
     - Turbo: a compressor after Gravdahl and Egeland with the gas's inertia in its passage, so that the flow
       turns back by itself, a turbine as a nozzle with an efficiency over blade speed by jet speed, and a
       spring that opens the wastegate at the limit. One design, a Garrett GT1241's wheels (29 and 41 mm,
@@ -2412,6 +2412,15 @@ value. There is no registry, plugin or general framework.
       comes back in 10 to 20 s once nothing knocks; while something does, the boost wanders by some 0.1 bar.
       At 200 rpm the big engine's blows are too short for its turbo: 0.1 to 0.3 bar. No blow-off valve: after
       the throttle shuts, the tank empties back through the compressor, from 0.85 bar at most.
+    - Its picture (`model/petrol-boost-parts.ts`, `fields/petrol-boost.wgsl`) is cut open like the engine: the
+      header into the turbine's volute, both wheels on one shaft in a sawn bearing housing with two sleeves
+      and their oil, the wastegate's flap, lever, rod and can, or a two-lobed Roots blower with a belt from
+      the crank; the charge pipe to a standing tank, and from the tank to the throttle. A third "Look at"
+      stands close before turbo or blower. Wheels and rotors turn at the run's speed, slowed as the engine is,
+      and blur into many faint blades where a step is too long to follow; the turbine's housing is tinted by
+      heat and glows by the exhaust's temperature. The wheels', rotors', pulleys' ratio and tank's sizes are
+      the model's. Drawn only: the housings, pipes and layout, the blades' shapes, the dots' ways and their
+      speed (no faster than 3 dm a second), and the dots carried in the blower's pockets.
   - Port injection (`model/injection.ts`, the button "injector"): petrol in proportion to the gas that flows
     into the cylinder, by the mixture set; gas that flows back and comes again gets none twice. A share of
     what is sprayed wets the wall and dries off later, the same wall as the carburettor's

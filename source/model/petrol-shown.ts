@@ -7,7 +7,7 @@ import type { PetrolHands } from './petrol-engine';
  */
 export type PetrolShown = Readonly<{
   /** From where one looks. */
-  stand: 'engine' | 'chamber' | 'carburettor';
+  stand: 'engine' | 'chamber' | 'carburettor' | 'boost';
   /** Which engine stands there, and kg m² of its flywheel as the desk has it. */
   machine: MachineName;
   flywheel: number;
@@ -17,6 +17,16 @@ export type PetrolShown = Readonly<{
   turned: number;
   /** The generator's load: K of each coil, the bulb's warmth by its rating, and how many coils are switched on. */
   bank: Readonly<{ coils: readonly number[]; bulb: number; on: number }>;
+  /** Set for a boosted engine: what it is boosted by, radians that the turbo's shaft or the lower rotor have turned,
+   * whether they pass so fast that the eye sees what they sweep, how far the wastegate stands open (0 to 1), and dm
+   * that the gas outside the engine has gone on its ways: in, on to the throttle, out. */
+  boost?: Readonly<{
+    kind: 'turbo' | 'belt';
+    angle: number;
+    smeared: boolean;
+    gate: number;
+    gone: readonly [number, number, number];
+  }>;
   /** m between the piston's crown at its top and the head's rim. It follows the desk's compression at once, so that one
    * sees the head move. */
   gap: number;

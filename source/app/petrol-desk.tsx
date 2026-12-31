@@ -371,15 +371,17 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
                   ? `It knocked: the spark is held back ${number(moment.retard)}°.`
                   : running && held && moment.rpm < 0.93 * params.speed!
                     ? `Too weak for ${number(params.speed!)} rpm: the generator takes nothing. More ${diesel ? 'fuel' : 'throttle'}.`
-                    : glows
-                      ? 'The fire keeps it warm: the glow plug can go off.'
-                      : idles
-                        ? `The idle control holds about ${speeds.idle} rpm.`
-                        : moment.state === 'cranking'
-                          ? 'The starter turns it.'
-                          : screwless && running
-                            ? `Idle screw: no effect, ${screwless}.`
-                            : '');
+                    : running && (moment.liquid ?? 0) > 0.05
+                      ? 'Cold: some petrol stays liquid.'
+                      : glows
+                        ? 'The fire keeps it warm: the glow plug can go off.'
+                        : idles
+                          ? `The idle control holds about ${speeds.idle} rpm.`
+                          : moment.state === 'cranking'
+                            ? 'The starter turns it.'
+                            : screwless && running
+                              ? `Idle screw: no effect, ${screwless}.`
+                              : '');
   return (
     <section class='petrol-panel petrol-controls' aria-label='Controls'>
       <div class='petrol-row'>
@@ -724,7 +726,11 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
         `${number(params.tailpipe!, 2)} m`,
         'Its length tunes the waves in the exhaust: the sound and how well it empties',
       )}
-      {pair('Look at', params.stand!, 'stand', ['chamber', 'engine', ...(carb ? ['carburettor'] : [])])}
+      {pair('Look at', params.stand!, 'stand', [
+        'chamber',
+        'engine',
+        ...(carb ? ['carburettor'] : params.boost ? [params.boost === 2 ? 'blower' : 'turbo'] : []),
+      ])}
       <div class='petrol-slider petrol-slowed' title='How many times slower than the engine the picture runs'>
         <span>Slowed</span>
         <input

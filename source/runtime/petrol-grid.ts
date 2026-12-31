@@ -74,7 +74,8 @@ export function createPetrolAdapter(context: WebGpuContext, node: GridFieldObjec
       shown: playback.shown(
         moment,
         petrolHandsOf(current.grid.params),
-        (['chamber', 'engine', 'carburettor'] as const)[current.grid.params.stand!]!,
+        // The third is a look at its fuel's part or at what boosts it, which the carburettor's engine cannot have.
+        (['chamber', 'engine', moment.boost ? 'boost' : 'carburettor'] as const)[current.grid.params.stand!]!,
         waves,
         {
           machine: machineOf(current.grid.params),

@@ -1,3 +1,4 @@
+import { boostLayout } from './petrol-boost-parts';
 import type { EngineShape } from './petrol-parts';
 import type { PetrolShown } from './petrol-shown';
 import { solidEye, type SolidEye, type SolidStand } from './solid-camera';
@@ -10,9 +11,29 @@ type Stand = SolidStand & Readonly<{ wide: number }>;
  * The places to look from, in decimetres; late light from tall windows on the left. `wide`: what a window shows across.
  * The head's views go by the engine's size and by where its head is; the whole engine has a stand of its own for each.
  */
-export function petrolStand(which: PetrolShown['stand'], { gear, unit, top }: EngineShape): Stand {
+export function petrolStand(
+  which: PetrolShown['stand'],
+  shape: EngineShape,
+  boost?: 'turbo' | 'belt',
+): Stand {
+  const { gear, unit, top } = shape;
+  if (which === 'boost') {
+    // Close on what boosts it, by its own size.
+    const { hot, cold, shaft, blower, lobe, around, volute } = boostLayout(shape),
+      middle = [
+        (hot + cold) / 2 + (boost === 'belt' ? 0 : 0.12 * unit),
+        boost === 'belt' ? blower[1] : shaft,
+        0,
+      ] as const,
+      // Wide enough that all of it shows between the desk's panels.
+      across = boost === 'belt' ? 14 * lobe : 2.75 * (hot - cold + around + volute);
+    return { middle, away: 2.4 * across, high: middle[1] + 0.5 * across, lift: 0.7 * across, turns: 1.0, wide: across, sun: { way, middle, across, up: across } }; // prettier-ignore
+  }
   if (which === 'engine') {
-    return gear === 'overhead'
+    return gear === 'overhead' && boost
+      ? // Room for what boosts it beside the engine.
+        { middle: [0.72, 0.8, -0.3], away: 19, high: 2.75, lift: 6, turns: 1.25, wide: 9.8, sun: { ...sun, middle: [0.6, 0.9, -1.4], across: 5.2 } } // prettier-ignore
+      : gear === 'overhead'
       ? { middle: [0.15, 0.8, -0.3], away: 17, high: 2.75, lift: 6, turns: 1.25, wide: 8.9, sun }
       : { middle: [1.2, 3.1, -1], away: 62, high: 9, lift: 22, turns: 1.25, wide: 45, sun: { way, middle: [1.5, 0.5, -3], across: 17, up: 15 } }; // prettier-ignore
   }

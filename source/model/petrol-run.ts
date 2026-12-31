@@ -250,6 +250,8 @@ export type PetrolMoment = Readonly<{
   limited: boolean;
   /** 0 to 1. */
   damage: number;
+  /** While the engine is cold: the share of the petrol that is still liquid as the spark comes. */
+  liquid?: number;
   /** N m of a task's load on the shaft, beside the desk's. */
   load: number;
   task: PetrolTaskState;
@@ -272,9 +274,20 @@ export type PetrolMoment = Readonly<{
   /** Of a boosted engine: bar in the tank beyond the air's pressure, rpm of the compressor's shaft, the mean N m
    * that the belt took from the crank through the last cycle (0 for a turbo), bar that the controller has taken off
    * the boost limit because the spark alone did not stop the knocking, the bar of the last seconds, and why the tank is
-   * short of its limit while the engine runs. */
+   * short of its limit while the engine runs. For the picture: which it is, kg/s through it and how far the wastegate
+   * or bypass stand open, 0 to 1. */
   boost?:
-    | Readonly<{ bar: number; rpm: number; takes: number; eased: number; held: number; short: BoostShort }>
+    | Readonly<{
+        bar: number;
+        rpm: number;
+        takes: number;
+        eased: number;
+        held: number;
+        short: BoostShort;
+        kind: BoostKind;
+        flow: number;
+        gate: number;
+      }>
     | undefined;
   /** N m that a holding generator took through the last cycle. */
   takes: number;
@@ -852,6 +865,7 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
         ...(direct && { direct: true as const }),
         retard: bench.settings().sparkOwn ? 0 : retard,
         damage,
+        liquid: warmth < 1 ? engine.liquid() : 0,
         diesel: undefined,
       };
     },
@@ -1123,6 +1137,9 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
             takes: turns > 0 ? belt : 0,
             eased: (cylinder.eases?.() ?? 0) / 1e5,
             held,
+            kind: boost.kind,
+            flow: boost.state.flow,
+            gate: boost.state.opens,
             short: short(),
           },
         }),

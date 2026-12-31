@@ -1,8 +1,17 @@
 import hashWgsl from '../fields/hash.wgsl?raw';
+import boostWgsl from '../fields/petrol-boost.wgsl?raw';
 import flameWgsl from '../fields/petrol-flame.wgsl?raw';
 import lookWgsl from '../fields/petrol-look.wgsl?raw';
 import type { MachineName } from '../model/engine-machine';
-import { petrol } from '../model/petrol-engine';
+import {
+  boostLayout,
+  boostPlaces,
+  boostTurns,
+  boostWays,
+  layBoost,
+  turbineFrom,
+} from '../model/petrol-boost-parts';
+import { gapOf, petrol } from '../model/petrol-engine';
 import { createPetrolGas } from '../model/petrol-gas';
 import {
   layDrive,
@@ -25,6 +34,31 @@ import { createSolidScene, solidShader } from './solid-scene';
 import type { WebGpuContext } from './webgpu-context';
 
 const surfaces: readonly SurfaceName[] = ['brick', 'boards'];
+/** Dots on each way that gas goes outside a boosted engine. */
+const wayDots = 720;
+/** The ways (model/petrol-boost-parts.ts) for the dots' shader: in, on to the throttle and out, of turbo and of belt,
+ * each as so many ways round a scroll; and the blower's two rotors. */
+function wayWords(shape: EngineShape) {
+  const ways = (['turbo', 'belt'] as const).flatMap((kind) =>
+      boostWays(shape, kind).flatMap((turns) =>
+        turns.length ? turns : Array.from({ length: boostTurns }, () => []),
+      ),
+    ),
+    places = ways.flat(),
+    starts = ways.reduce<number[]>((all, way) => [...all, all.at(-1)! + way.length], [0]),
+    { blower, apart, lobe, deep } = boostLayout(shape),
+    vec = (values: readonly number[]) => `vec4f(${values.map((v) => v.toFixed(4)).join(', ')})`;
+  return [
+    `const WAY_DOTS = ${wayDots}u; const WAY_TURNS = ${boostTurns}u;`,
+    `const WAY_RIM = ${(shape.top + (10 * gapOf(shape.machine.begins.compression, shape.machine)) / shape.unit).toFixed(4)};`,
+    `const TURBINE_FROM = ${turbineFrom.toFixed(4)};`,
+    // How many dots a dm of way has.
+    `const WAY_DENSE = ${(90 / shape.unit ** 2).toFixed(2)};`,
+    `const BLOWER = ${vec([...blower, apart, lobe])}; const BLOWER_DEEP = ${deep.toFixed(4)};`,
+    `const WAY_AT = array<u32, ${starts.length}>(${starts.map((n) => `${n}u`).join(', ')});`,
+    `const WAY = array<vec4f, ${places.length}>(${places.map(vec).join(', ')});`,
+  ].join('\n');
+}
 export const petrolShader = (shape: EngineShape) =>
   [
     'diagnostic(off, derivative_uniformity);',
@@ -34,8 +68,10 @@ export const petrolShader = (shape: EngineShape) =>
     'const SUNLIGHT = vec3f(3.9, 3.05, 2.15);',
     hashWgsl,
     solidShader(surfaces),
+    wayWords(shape),
     lookWgsl,
     flameWgsl,
+    boostWgsl,
   ].join('\n');
 
 /** The petrol engine to draw. */
@@ -59,16 +95,17 @@ export async function createFieldPetrol(
       ],
     }),
     scene = await createSolidScene(shared, petrolShader(shape), own, surfaces),
-    [front, solid, flame, grain, glow, bulb] = await Promise.all([
+    [front, solid, flame, grain, glow, bulb, stream] = await Promise.all([
       scene.pipeline('solid', 'front', { bodies: true, unpainted: true }),
       scene.pipeline('solid', 'solid', { bodies: true, again: true }),
       scene.finish('flame', 'flame'),
       scene.finish('grain', 'grain'),
       scene.finish('glow', 'glow'),
       scene.finish('bulb', 'bulb'),
+      scene.finish('way', 'grain'),
     ]),
     bodies = scene.bodies(layPetrol(shape)),
-    engine = gpu.createBuffer({ size: 176, usage: 0x40 | 0x08 }),
+    engine = gpu.createBuffer({ size: 192, usage: 0x40 | 0x08 }),
     places = gpu.createBuffer({ size: 16 * petrolGroups.length, usage: 0x80 | 0x08 }),
     field = gpu.createBuffer({ size: 8 * 64 * 32, usage: 0x80 | 0x08 }),
     flow = await createPetrolFlow(shared, shape),
@@ -84,7 +121,19 @@ export async function createFieldPetrol(
   /** ms at the last picture. */
   let drawn = 0,
     /** The flywheel and belt, laid for so many kg m². */
-    drive: Readonly<{ inertia: number; bodies: ReturnType<typeof scene.bodies> }> | undefined;
+    drive: Readonly<{ inertia: number; bodies: ReturnType<typeof scene.bodies> }> | undefined,
+    /** The exhaust beyond its cut and what boosts the engine, laid for one kind of it. */
+    beside:
+      | Readonly<{
+          /** The kind, and with one the gap that its head stands over the crown. */
+          laid: string;
+          bodies: ReturnType<typeof scene.bodies>;
+        }>
+      | undefined,
+    /** Whether the engine has something that boosts it, whose gas the dots outside show. */
+    boosted = false;
+  /** Bytes of the places before those of a boosted engine's groups. */
+  const petrolPlaced = 16 * petrolGroups.indexOf('turbo');
   const all = (pass: GPURenderPassEncoder) => {
     picture.show(pass, group);
     pass.setPipeline(flame);
@@ -93,6 +142,11 @@ export async function createFieldPetrol(
     pass.draw(4, petrolFlow.gases);
     pass.setPipeline(grain);
     pass.draw(2 * (petrolFlow.trail + 2), petrolFlow.gases + petrolFlow.drops);
+    if (boosted) {
+      pass.setPipeline(stream);
+      // Three ways, and what a blower's rotors carry.
+      pass.draw(4, 4 * wayDots);
+    }
     pass.setPipeline(bulb);
     pass.draw(4);
   };
@@ -107,7 +161,7 @@ export async function createFieldPetrol(
         jets = shown.diesel,
         mixes = shown.carburettor,
         crown = petrolCrown(shape, angle),
-        stand = petrolStand(shown.stand, shape),
+        stand = petrolStand(shown.stand, shape, shown.boost?.kind),
         /** How brightly the burnt gas glows, also once the flame has reached all of it; less where strokes only flash by. */
         glows = (1 - 0.7 * shown.blur) * Math.min(1, Math.max(0, (shown.burntHeat - 1150) / 1250) ** 2),
         /** All but burnt out, the gas glows as far as the walls, which its ball no longer reaches as the piston sinks. */
@@ -125,7 +179,17 @@ export async function createFieldPetrol(
         shared.deferCleanup(() => old?.bodies.dispose());
         drive = { inertia: shown.flywheel, bodies: scene.bodies(layDrive(shape, shown.flywheel)) };
       }
-      const wheels = drive.bodies;
+      const wheels = drive.bodies,
+        kind = shown.boost?.kind ?? 'none';
+      const laid = kind === 'none' ? kind : `${kind} ${shown.gap}`;
+      if (beside?.laid !== laid) {
+        const old = beside;
+        shared.deferCleanup(() => old?.bodies.dispose());
+        beside = { laid, bodies: scene.bodies(layBoost(shape, kind, shown.gap)) };
+      }
+      const around = beside.bodies;
+      boosted = !!shown.boost;
+      gpu.queue.writeBuffer(places, petrolPlaced, boostPlaces(shape, shown.boost, shown.gap));
       gpu.queue.writeBuffer(places, 0, petrolPlaces(shape, shown));
       gpu.queue.writeBuffer(
         engine,
@@ -140,7 +204,11 @@ export async function createFieldPetrol(
           // The bowl's level over its floor, what flows from its jets, and how wet the pipe's wall is.
           units * (mixes?.level ?? 0), +((mixes?.main ?? 0) > 0), +((mixes?.idle ?? 0) > 0), Math.min(1, (mixes?.film ?? 0) / 3e-4),
           // Padded to the next four.
-          jets && (jets.injecting || jets.gone > 0) ? units * jets.tips : 0, 0, 0, 0,
+          jets && (jets.injecting || jets.gone > 0) ? units * jets.tips : 0,
+          // Dm that the gas outside a boosted engine has gone on its three ways, and which kind it is.
+          ...(shown.boost?.gone ?? [0, 0, 0]), ['turbo', 'belt'].indexOf(shown.boost?.kind ?? '') + 1,
+          // Whether the turbo's blades, and the rotors, pass too fast to be seen.
+          +(shown.boost?.kind === 'turbo' && shown.boost.smeared), +(shown.boost?.kind === 'belt' && shown.boost.smeared), shown.boost?.angle ?? 0,
           // Ten coils, the bulb and the switches, in three vectors of four.
           ...shown.bank.coils, shown.bank.bulb, shown.bank.on,
         ]),
@@ -157,11 +225,13 @@ export async function createFieldPetrol(
             pass.setPipeline(what);
             bodies.draw(pass);
             wheels.draw(pass);
+            around.draw(pass);
           }
         },
         (pass) => {
           bodies.draw(pass, 1, false);
           wheels.draw(pass, 1, false);
+          around.draw(pass, 1, false);
         },
       );
     },
@@ -169,7 +239,14 @@ export async function createFieldPetrol(
       all(pass);
     },
     dispose() {
-      [scene, picture, bodies, flow, ...(drive ? [drive.bodies] : [])].forEach((one) => one.dispose());
+      [
+        scene,
+        picture,
+        bodies,
+        flow,
+        ...(drive ? [drive.bodies] : []),
+        ...(beside ? [beside.bodies] : []),
+      ].forEach((one) => one.dispose());
       [engine, places, field].forEach((one) => one.destroy());
     },
   };

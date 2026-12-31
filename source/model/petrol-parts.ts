@@ -19,34 +19,36 @@ import { band, createSolids, oblong, round, type Place, type Point } from './sol
  */
 export const petrolMaterials = [
   'steel', 'forged', 'iron', 'cast', 'bright', 'brass', 'copper', 'rubber', 'bed', 'red', 'china', 'roof', 'hot', 'sawn',
-  'sawn_steel', 'glow', 'wood', 'wall', 'floor', 'pane', 'dial', 'white', 'inside', 'petrol', 'leather', 'concrete', 'gasoil', 'coil', 'shut', 'shut_grip', 'open', 'open_grip',
+  'sawn_steel', 'glow', 'wood', 'wall', 'floor', 'pane', 'dial', 'white', 'inside', 'petrol', 'leather', 'concrete', 'gasoil', 'coil', 'shut', 'shut_grip', 'open', 'open_grip', 'turbine',
 ] as const; // prettier-ignore
 export const petrolGroups = [
   'fixed', 'head', 'piston', 'rod', 'crank', 'intake', 'exhaust', 'intake_spring', 'exhaust_spring', 'intake_cam',
   'exhaust_cam', 'throttle', 'choke', 'float', 'needle', 'pool', 'tap', 'intake_rocker', 'exhaust_rocker', 'intake_push',
   'exhaust_push', 'pintle', 'dynamo', 'lace',
+  // Of a boosted engine (model/petrol-boost-parts.ts), placed by `boostPlaces`.
+  'turbo', 'blades', 'smear', 'flap', 'push', 'lobe', 'other', 'still', 'joint',
 ] as const; // prettier-ignore
-const of = Object.fromEntries(petrolMaterials.map((name, k) => [name, k])) as Record<
+export const of = Object.fromEntries(petrolMaterials.map((name, k) => [name, k])) as Record<
     (typeof petrolMaterials)[number],
     number
   >,
-  by = Object.fromEntries(petrolGroups.map((name, k) => [name, k])) as Record<
-    (typeof petrolGroups)[number],
-    number
-  >,
-  { PI, sin, cos, sqrt } = Math,
-  /** In head units: how far up the valves' stems the overhead cams turn and their base circle's radius. */
-  camAt = 1.1,
+  { PI, sin, cos, sqrt } = Math;
+export const by = Object.fromEntries(petrolGroups.map((name, k) => [name, k])) as Record<
+  (typeof petrolGroups)[number],
+  number
+>;
+/** In head units: how far up the valves' stems the overhead cams turn and their base circle's radius. */
+const camAt = 1.1,
   camRound = 0.16,
   /** Pushrod engines, in head units: where the rockers touch the stems, where their pivots stand from the middle, and how
    * high over the crankshaft the camshafts lie (set). */
   tipAt = 1.05,
   pivotAt = 0.8,
-  camHigh = 1.2,
-  /** What a saw's cut through each material shows. */
-  sawn = {
+  camHigh = 1.2;
+/** What a saw's cut through each material shows. */
+export const petrolSawn: Readonly<Record<number, number>> = {
     [of.cast]: of.sawn, [of.iron]: of.sawn, [of.bright]: of.sawn_steel, [of.steel]: of.sawn_steel, [of.forged]: of.sawn_steel,
-    [of.hot]: of.sawn_steel, [of.inside]: of.sawn, [of.roof]: of.sawn, [of.rubber]: of.rubber, [of.bed]: of.sawn,
+    [of.hot]: of.sawn_steel, [of.inside]: of.sawn, [of.roof]: of.sawn, [of.rubber]: of.rubber, [of.bed]: of.sawn, [of.turbine]: of.sawn,
   }; // prettier-ignore
 
 /**
@@ -334,7 +336,7 @@ export function bankOf({ gear }: Pick<EngineShape, 'gear'>) {
 }
 
 /** Bends through these places, softly. */
-const soft = (through: readonly Point[], steps = 8): Point[] =>
+export const soft = (through: readonly Point[], steps = 8): Point[] =>
   through.flatMap((b, k) => {
     const c = through[k + 1];
     if (!c) {
@@ -382,10 +384,11 @@ const bone = (long: number, one: number, other: number): Point[] => {
 type Stem = Readonly<{ way: Point; at: (t: number) => Point }>;
 /** Middle lines of the channels in the head, from the valves outward, and the exhaust pipe's. */
 const port = (one: Stem, side: -1 | 1, out: number): Point[] => [
-    ...soft([one.at(0), one.at(0.13), [side * 0.52, 0.36], [side * 0.8, out]]),
-    [side * 0.86, out],
-  ],
-  outward = soft([[0.86, 0.44], [0.95, 0.44], [1.2, 0.4], [1.75, 0.17], [2.35, -0.35], [2.9, -0.72], [3.6, -0.8], [5.2, -0.8], [10, -0.8]], 7); // prettier-ignore
+  ...soft([one.at(0), one.at(0.13), [side * 0.52, 0.36], [side * 0.8, out]]),
+  [side * 0.86, out],
+];
+/** The exhaust pipe's middle line, on from the valve's channel. */
+export const outward = soft([[0.86, 0.44], [0.95, 0.44], [1.2, 0.4], [1.75, 0.17], [2.35, -0.35], [2.9, -0.72], [3.6, -0.8], [5.2, -0.8], [10, -0.8]], 7); // prettier-ignore
 /** The diesel's bowl: how deep below the crown at such places from its middle, all of it by as much as gives its volume. */
 function dieselBowl({ bowl }: Machine, unit: number) {
   const wide = (5 * bowl.across) / unit,
@@ -522,7 +525,7 @@ export function layPetrol(shape: EngineShape) {
     big = gear === 'pushrods';
   const burnsByItself = kind === 'diesel',
     mixes = kind === 'carburettor',
-    solids = createSolids(sawn),
+    solids = createSolids(petrolSawn),
     /** What the big engine's body is cast of and painted, and the small one's. */
     body = big ? of.iron : of.cast,
     coat = big ? of.bed : of.cast,
@@ -866,16 +869,6 @@ export function layPetrol(shape: EngineShape) {
       r = ports.pipe;
     halfPipe([[0.86, 0.44, 0], [0.93, 0.44, 0]], r, r + 0.142, of.steel, 18); // prettier-ignore
     halfPipe(place.slice(0, 22), r + 0.004, r + 0.027, of.hot, 18);
-    pipe(place.slice(21), r + 0.027, of.hot, 22, false);
-    halfPipe([place[20]!, place[21]!], r + 0.027, r + 0.062, of.steel, 20);
-    // The probe in the exhaust and its lead, which a bench has.
-    if (!big) {
-      within({ at: [2.45, -0.22, -0.02], x: [0.62, 0.79, 0], y: [0.79, -0.62, 0] }, () => {
-        turned([[-0.17, 0], [-0.17, 0.035], [0.02, 0.035], [0.02, 0.075], [0.12, 0.075], [0.12, 0.05], [0.4, 0.045], [0.4, 0]], of.steel, { steps: 18 }); // prettier-ignore
-        turned([[0.36, 0], [0.36, 0.055], [0.5, 0.05], [0.5, 0]], of.rubber, { steps: 14 }); // prettier-ignore
-      });
-      pipe(soft([[2.76, 0.175], [2.95, 0.38], [3.3, 0.45], [3.9, 0.0], [4.3, -1.2], [4.4, -2.7]]).map(([x, y], k): Place => [x, y, -0.02 - 0.04 * k]), 0.02, of.rubber, 8); // prettier-ignore
-    }
   });
 
   // ---- What moves.
@@ -1357,7 +1350,7 @@ export function layPetrol(shape: EngineShape) {
 /** The flywheel on the crankshaft, the flat belt and the dynamo that it drives: what is laid anew as the flywheel is
  * changed. */
 export function layDrive(shape: EngineShape, inertia: number) {
-  const solids = createSolids(sawn),
+  const solids = createSolids(petrolSawn),
     { plate, turned, within, pipe, nut } = solids,
     drive = driveOf(shape, inertia),
     { radius, wide, pulley, thick, x, y, z } = drive,

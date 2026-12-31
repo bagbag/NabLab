@@ -152,6 +152,7 @@ export function createPetrolEngine(
   /** What fills its pipes beyond the air's pressure, if anything. */
   boost?: BoostKind,
 ) {
+  let liquid = 0;
   const { bore, crank } = machine,
     { area, swept, dome, ball } = sizesOf(machine),
     hands: PetrolHands = { ...petrolStart, ...asked },
@@ -341,8 +342,9 @@ export function createPetrolEngine(
       hands.mixture = (mixed * fuel.air) / Math.max(1e-9, gas.mass * (1 - gas.stale) - vapor);
       sums.paid = dose * fuel.heat;
       sums.waste = dose > 0 ? Math.max(0, 1 - mixed / dose) : 0;
+      liquid = dose > 0 ? Math.max(0, 1 - vapor / dose) : 0;
     } else {
-      sums.waste = mixes?.wasted?.() ?? 0;
+      sums.waste = liquid = mixes?.wasted?.() ?? 0;
       sums.paid = inlet.fuel / (1 - sums.waste);
     }
     sums.potential = gas.mass * (1 - gas.stale) * (hands.mixture / (hands.mixture + fuel.air)) * fuel.heat;
@@ -657,6 +659,8 @@ export function createPetrolEngine(
     takes,
     direct,
     /** kg of petrol that has come for the charge under way, also where nothing lit it. */
+    /** Share of the last cycle's petrol that was still liquid as its spark came. */
+    liquid: () => liquid,
     fed: () => (direct ? direct.state.dose : inlet.fuel / fuel.heat / (1 - (mixes?.wasted?.() ?? 0))),
     run,
     step,

@@ -186,9 +186,11 @@ fn placed(p: vec2f, chance: f32) -> vec3f {
 }
 fn drawn_at(p: vec3f) -> vec2f { let q = shown_at(UNIT * p); return q.xy / q.w * 0.5 * eye.middle.zw; }
 /** A ribbon along the dot's way, round at its head; only one in four has a long one. */
+/** The exhaust beyond here goes into a turbine, not along the grid's pipe: its header's own dots show it. */
+fn past_turbine(at: vec2f) -> bool { return engine.boost == 1.0 && at.x > TURBINE_FROM; }
 @vertex fn grain_vertex(@builtin(vertex_index) corner: u32, @builtin(instance_index) k: u32) -> Grain {
   let d = dots[k];
-  if (d.state == 0u) { return Grain(vec4f(0.0, 0.0, 2.0, 1.0), vec2f(0.0), 0.0, vec4f(0.0)); }
+  if (d.state == 0u || past_turbine(d.at)) { return Grain(vec4f(0.0, 0.0, 2.0, 1.0), vec2f(0.0), 0.0, vec4f(0.0)); }
   let chance = hash(vec2f(f32(k), 2.0));
   let drop = d.state >= 3u;
   let n = corner / 2u;
@@ -232,7 +234,7 @@ struct Shine { @builtin(position) at: vec4f, @location(0) p: vec2f, @location(1)
   let d = dots[k];
   let bright = select(smoothstep(1050.0, 2300.0, d.heat), 0.0, in_cylinder(d.at));
   let smoke = select(0.0, saturate(d.petrol) * (1.0 - engine.burning), DIESEL);
-  if (d.state != 2u || max(bright, smoke) <= 0.01 || engine.blur > 0.0) { return Shine(vec4f(0.0, 0.0, 2.0, 1.0), vec2f(0.0), 0.0, vec4f(0.0)); }
+  if (d.state != 2u || past_turbine(d.at) || max(bright, smoke) <= 0.01 || engine.blur > 0.0) { return Shine(vec4f(0.0, 0.0, 2.0, 1.0), vec2f(0.0), 0.0, vec4f(0.0)); }
   let own = placed(d.at, hash(vec2f(f32(k), 2.0)));
   let there = shown_at(UNIT * own);
   let far = dot(UNIT * own - eye.at.xyz, eye.ahead.xyz);
