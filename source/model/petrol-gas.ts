@@ -72,6 +72,8 @@ export type PetrolFlowAsks = Readonly<{
   /** The Wankel's three chambers (model/wankel-gas.ts), as `Asked.chambers` in fields/petrol-flow.wgsl takes them;
    * `crown` is then the shaft's angle. */
   chambers?: readonly number[];
+  /** Of the Wankel: its shaft turns too fast for its rotor to be followed. */
+  smeared?: boolean;
 }>;
 
 /** What the picture's gas needs of the engine, from one picture to the next: the kept cycle's numbers, flat in the cut. */

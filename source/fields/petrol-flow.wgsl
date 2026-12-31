@@ -123,7 +123,11 @@ fn in_piston(p: vec2f) -> bool {
   let i = spot(id.xy);
   let low = place_of(vec2f(id.xy));
   var open = vec3f(grid[STILL + i], grid[STILL + CELLS + i], grid[STILL + 2u * CELLS + i]);
-  if (any(open > vec3f(0.0))) {
+  // The Wankel's rotor is dear to ask: a cell's width from it, its middle answers for all of the cell.
+  var off = 0.0;
+  if (WANKEL && low.x >= WK_PLATE.x + 0.4 && any(open > vec3f(0.0))) { off = wk_rotor(low + 0.5 * CELL, now.crown); }
+  if (off < -CELL) { open = vec3f(0.0); }
+  if (any(open > vec3f(0.0)) && off <= CELL) {
     var free = vec3f(0.0);
     for (var k = 0; k < 4; k++) {
       let t = (f32(k) + 0.5) * 0.25 * CELL;
@@ -133,8 +137,20 @@ fn in_piston(p: vec2f) -> bool {
     open *= free;
   }
   // A lower face is either in the piston or free, an upright one by its middle, so what it pushes comes out even.
-  if (in_piston(low + vec2f(0.5 * CELL, 0.0))) { open.y = 0.0; }
-  if (in_piston(low + vec2f(0.0, 0.5 * CELL))) { open.x = 0.0; }
+  let below = off <= CELL && in_piston(low + vec2f(0.5 * CELL, 0.0));
+  let left = off <= CELL && in_piston(low + vec2f(0.0, 0.5 * CELL));
+  if (below) { open.y = 0.0; }
+  if (left) { open.x = 0.0; }
+  // What the Wankel's rotor takes along through the two faces, asked for by `swept` and `swept_along` many times a step.
+  if (WANKEL) {
+    grid[MOVED + i] = select(0.0, grid[STILL + i] * wk_moves(low + vec2f(0.0, 0.5 * CELL)).x, left);
+    grid[MOVED + CELLS + i] = select(0.0, grid[STILL + CELLS + i] * wk_moves(low + vec2f(0.5 * CELL, 0.0)).y, below);
+    // And which chamber the cell's middle is in and how far along it, for the same reason.
+    var at = vec2f(-1.0, 0.0);
+    if (grid[STILL + 2u * CELLS + i] > 0.0) { at = wk_chamber(low + 0.5 * CELL, now.crown); }
+    grid[MOVED + 2u * CELLS + i] = at.x;
+    grid[MOVED + 3u * CELLS + i] = at.y;
+  }
   grid[OPEN_X + i] = select(open.x, 0.0, open.x < 0.02);
   grid[OPEN_Y + i] = select(open.y, 0.0, open.y < 0.02);
   grid[ROOM + i] = open.z;
@@ -163,20 +179,14 @@ fn wk_moves(p: vec2f) -> vec2f {
 }
 fn swept(c: vec2u) -> f32 {
   if (HOT_BULB) { return 0.0; }
-  if (WANKEL) {
-    let p = place_of(vec2f(c) + vec2f(0.5, 0.0));
-    return select(0.0, grid[STILL + CELLS + spot(c)] * wk_moves(p).y, in_piston(p));
-  }
+  if (WANKEL) { return grid[MOVED + CELLS + spot(c)]; }
   let i = spot(c);
   return select(0.0, grid[STILL + CELLS + i] * now.rises, in_piston(place_of(vec2f(c) + vec2f(0.5, 0.0))));
 }
 /** The same through its left face, where the piston lies on its side. */
 fn swept_along(c: vec2u) -> f32 {
   if ((!HOT_BULB && !WANKEL) || c.x >= SIZE.x) { return 0.0; }
-  if (WANKEL) {
-    let p = place_of(vec2f(c) + vec2f(0.0, 0.5));
-    return select(0.0, grid[STILL + spot(c)] * wk_moves(p).x, in_piston(p));
-  }
+  if (WANKEL) { return grid[MOVED + spot(c)]; }
   let i = spot(c);
   return select(0.0, grid[STILL + i] * now.rises, in_piston(place_of(vec2f(c) + vec2f(0.0, 0.5))));
 }
@@ -186,13 +196,15 @@ fn in_chamber(p: vec2f) -> bool {
   return abs(p.x) < HALF && distance(p, vec2f(0.0, ROOF - BALL)) < BALL;
 }
 /** The Wankel's flame runs both ways from where the plug's place in the chamber is, and never reaches its trailing end. */
+fn wk_burns(at: vec2f) -> bool {
+  if (at.x < 0.0) { return false; }
+  let span = asked.chambers[u32(at.x)].zw;
+  return span.y > span.x && at.y >= span.x && at.y <= span.y;
+}
+/** `wk_chamber` of a cell's middle, as `shape` left it. */
+fn wk_at(i: u32) -> vec2f { return vec2f(grid[MOVED + 2u * CELLS + i], grid[MOVED + 3u * CELLS + i]); }
 fn in_flame(p: vec2f) -> bool {
-  if (WANKEL) {
-    let at = wk_chamber(p, now.crown);
-    if (at.x < 0.0) { return false; }
-    let span = asked.chambers[u32(at.x)].zw;
-    return span.y > span.x && at.y >= span.x && at.y <= span.y;
-  }
+  if (WANKEL) { return wk_burns(wk_chamber(p, now.crown)); }
   return asked.burnt > 0.0 || distance(p, PLUG) < asked.radius;
 }
 var<workgroup> rows: array<vec4f, SIZE.y>;
@@ -221,7 +233,7 @@ var<workgroup> wk_ways: array<vec4f, SIZE.y>;
     let room = grid[ROOM + spot(c)];
     var takes = 0.0;
     if (row + 1u < SIZE.y) { takes = swept(c + vec2u(0u, 1u)) - swept(c) + swept_along(c + vec2u(1u, 0u)) - swept_along(c); }
-    let at = wk_chamber(p, now.crown);
+    let at = wk_at(spot(c));
     if (at.x < 0.0) {
       way[pipe_at(p)] += room;
       if (wk_sink(p)) { way.w += room; }
@@ -229,7 +241,7 @@ var<workgroup> wk_ways: array<vec4f, SIZE.y>;
     }
     // A cell that the rotor covers still counts what it pushes out.
     let k = u32(at.x);
-    if (in_flame(p)) { own[k].y += room; } else { own[k].x += room; }
+    if (wk_burns(at)) { own[k].y += room; } else { own[k].x += room; }
     own[k].z += takes;
   }
   for (var k = 0u; k < 3u; k++) { wk_rows[3u * row + k] = own[k]; }
@@ -383,9 +395,9 @@ fn jet_at(p: vec2f) -> vec3f {
   // The Wankel's is the share of burnt gas, as the two-stroke's: fire makes it, only fresh gas comes in, and what a chamber
   // holds of it is the run's. (Its mixture is the controller's and is not told from air.)
   if (WANKEL) {
-    if (in_chamber(p)) {
-      let k = u32(wk_chamber(p, now.crown).x);
-      petrol = select(mix(asked.chambers[3u + k].w, petrol, exp(-seconds / 0.1)), 1.0, in_flame(p));
+    let at = wk_at(i);
+    if (at.x >= 0.0) {
+      petrol = select(mix(asked.chambers[3u + u32(at.x)].w, petrol, exp(-seconds / 0.1)), 1.0, wk_burns(at));
     } else if (p.x < LOW.x + 0.1 && p.y < 0.0) { petrol = 0.0; }
   }
   if (in_chamber(p) && !HOT_BULB && !WANKEL) { petrol = select(mix(now.mixed, petrol, exp(-seconds / MIXES)), select(0.0, asked.soot, DIESEL), in_flame(p)); }
@@ -413,9 +425,11 @@ fn enters(c: vec2u) -> f32 {
   if (c.y + 1u < SIZE.y) { out += grid[OPEN_Y + i + SIZE.x] * grid[CARRIED + CELLS + i + SIZE.x] + swept(c + vec2u(0u, 1u)); }
   out -= grid[OPEN_X + i] * select(grid[CARRIED + i], enters(c), c.x == 0u) + swept(c) + swept_along(c) + grid[OPEN_Y + i] * grid[CARRIED + CELLS + i];
   let p = place_of(vec2f(c) + 0.5);
-  if (WANKEL && in_chamber(p)) {
-    let swells = now.rooms[u32(wk_chamber(p, now.crown).x)].xy;
-    out -= select(swells.x, swells.y, in_flame(p)) * grid[ROOM + i] * CELL;
+  var at = vec2f(-1.0, 0.0);
+  if (WANKEL) { at = wk_at(i); }
+  if (at.x >= 0.0) {
+    let swells = now.rooms[u32(at.x)].xy;
+    out -= select(swells.x, swells.y, wk_burns(at)) * grid[ROOM + i] * CELL;
   } else if (in_chamber(p)) { out -= select(now.swells, now.swells_burnt, in_flame(p)) * grid[ROOM + i] * CELL; } else { out -= now.pipes[pipe_at(p)] * grid[ROOM + i] * CELL; }
   if (HOT_BULB) {
     if (hb_intake(p)) { out -= now.ends.x * grid[ROOM + i] * CELL; }

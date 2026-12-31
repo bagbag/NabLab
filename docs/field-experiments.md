@@ -2512,7 +2512,9 @@ value. There is no registry, plugin or general framework.
       charge; we doubt that. The knock sensor acts from a swing of 0.5 bar.
     - In the picture the gas moves on the flow grid between the rotor's moving walls, with each chamber's
       burnt share from the run; the flame lies between the run's two fronts, its wrinkles drawn. Where single
-      strokes are too fast to be seen, each place of the housing shows the mean of the run's cycle there.
+      strokes are too fast to be seen, each place of the housing shows the mean of the run's cycle there. That
+      mean is worked out once per change of the run into a map over the housing. The grid takes at most two
+      steps a picture for a rotor that jumps too far to be followed.
     - Sound: as the other petrol engines, but it repeats with each turn of the shaft and only the gas strikes
       the block. Not compared with recordings.
     - The desk reads what gets past the seals, by what comes in.

@@ -44,10 +44,10 @@ export function petrolGrid({ gear, kind }: EngineShape) {
       (
         [
           ['push', all], ['owes', all], ['open_x', all], ['open_y', all], ['room', all], ['sum', cells], ['way', cells], ['does', cells], ['speed', 2 * cells], ['carried', 2 * cells],
-          ['still', 3 * cells], ['walls', cells], ['trails', 2 * cells], ['petrol', 2 * cells], ['end', 0],
+          ['still', 3 * cells], ['walls', cells], ['trails', 2 * cells], ['petrol', 2 * cells], ['moved', kind === 'wankel' ? 4 * cells : 0], ['end', 0],
         ] as const
       ).map(([name], k, list) => [name, list.slice(0, k).reduce((sum, [, long]) => sum + long, 0)]),
-    ) as Record<'push' | 'owes' | 'open_x' | 'open_y' | 'room' | 'sum' | 'way' | 'does' | 'speed' | 'carried' | 'still' | 'walls' | 'trails' | 'petrol' | 'end', number>; // prettier-ignore
+    ) as Record<'push' | 'owes' | 'open_x' | 'open_y' | 'room' | 'sum' | 'way' | 'does' | 'speed' | 'carried' | 'still' | 'walls' | 'trails' | 'petrol' | 'moved' | 'end', number>; // prettier-ignore
   return {
     size,
     low: own?.low ?? (big ? ([-2.72, -2.5] as const) : ([-2.72, -0.93] as const)),
@@ -207,7 +207,9 @@ export async function createPetrolFlow(shared: WebGpuContext, shape: EngineShape
           ? asks.crown - Math.atan2(Math.sin((asks.crown - was.crown) / 3), Math.cos((asks.crown - was.crown) / 3)) * 3
           : was.crown,
         fast = Math.max((rotor ? 0.5 : 1) * Math.abs(asks.crown - from), 4 * Math.abs(asks.liftIn - was.liftIn), 4 * Math.abs(asks.liftOut - was.liftOut)), // prettier-ignore
-        steps = anew ? 1 : Math.min(6, Math.max(1, Math.ceil(asks.seconds * 100), Math.ceil(fast / cell / 1.5))),
+        // Set: the cells that a wall may cross in a step. The Wankel's rotor, dear to ask, takes its apexes up to four; one
+        // that jumps too far to be followed gets two, whatever it jumped.
+        steps = anew ? 1 : asks.smeared ? 2 : Math.min(6, Math.max(1, Math.ceil(asks.seconds * 100), Math.ceil(fast / cell / (rotor ? 4 : 1.5)))),
         words = new Float32Array([
           asks.seconds, steps, 0, +anew, from, asks.crown, was.liftIn, asks.liftIn, was.liftOut, asks.liftOut,
           Math.sin(asks.plate), Math.cos(asks.plate), asks.comes, asks.goes - asks.draws, asks.swells, asks.radius,

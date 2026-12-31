@@ -4,6 +4,7 @@ import boostWgsl from '../fields/petrol-boost.wgsl?raw';
 import flameWgsl from '../fields/petrol-flame.wgsl?raw';
 import lookWgsl from '../fields/petrol-look.wgsl?raw';
 import chambersWgsl from '../fields/wankel-flame.wgsl?raw';
+import meanWgsl from '../fields/wankel-mean.wgsl?raw';
 import roomWgsl from '../fields/wankel-room.wgsl?raw';
 import type { MachineName } from '../model/engine-machine';
 import { createHotBulbGas } from '../model/hot-bulb-gas';
@@ -94,6 +95,44 @@ export const petrolShader = (shape: EngineShape) =>
 /** The petrol engine to draw. */
 export type FieldPetrol = PetrolShown;
 
+/** Cells a side of the Wankel's mean over a turn, and where in `field` it lies, as fields/wankel-room.wgsl has them. */
+const meanCells = 192,
+  meanAt = 128;
+/** ms at least between two workings out of the mean: a run's cycles differ little, and it takes a moment. */
+const meanEvery = 250;
+/** Works out what the Wankel's chambers show at speed (fields/wankel-mean.wgsl), from the table in `field` into it. */
+async function createWankelMean({ gpu }: WebGpuContext['device'], field: GPUBuffer) {
+  const module = gpu.createShaderModule({
+      label: 'wankel-mean',
+      code: [wankelWords, roomWgsl, meanWgsl].join('\n'),
+    }),
+    pipeline = await gpu.createComputePipelineAsync({
+      layout: 'auto',
+      compute: { module, entryPoint: 'mean_gas' },
+    }),
+    group = gpu.createBindGroup({
+      layout: pipeline.getBindGroupLayout(0),
+      entries: [{ binding: 0, resource: { buffer: field } }],
+    });
+  let last: Float32Array | undefined,
+    /** ms at it. */
+    at = 0;
+  return (encoder: GPUCommandEncoder, { blur, rotary }: PetrolShown) => {
+    const kept = blur > 0.5 ? rotary?.kept : undefined,
+      now = performance.now();
+    if (!kept || (last && (kept === last || now - at < meanEvery))) {
+      last = kept && last;
+      return;
+    }
+    last = kept;
+    at = now;
+    const pass = encoder.beginComputePass();
+    pass.setPipeline(pipeline);
+    pass.setBindGroup(0, group);
+    pass.dispatchWorkgroups(meanCells / 8, meanCells / 8);
+    pass.end();
+  };
+}
 /** Angles of its cycle that the Wankel's mean is taken over (fields/wankel-flame.wgsl). */
 const meanAngles = 36;
 /** What fields/wankel-flame.wgsl reads: the shaft's angle and whether single strokes are too fast to be seen; each
@@ -154,7 +193,11 @@ export async function createFieldPetrol(
     bodies = scene.bodies(bulbous ? layHotBulb(shape) : rotary ? layWankel(shape) : layPetrol(shape)),
     engine = gpu.createBuffer({ size: 208, usage: 0x40 | 0x08 }),
     places = gpu.createBuffer({ size: 16 * petrolGroups.length, usage: 0x80 | 0x08 }),
-    field = gpu.createBuffer({ size: 8 * 64 * 32, usage: 0x80 | 0x08 }),
+    field = gpu.createBuffer({
+      size: rotary ? 8 * (meanAt + 2 * meanCells ** 2) : 8 * 64 * 32,
+      usage: 0x80 | 0x08,
+    }),
+    mean = rotary ? await createWankelMean(shared.device, field) : undefined,
     flow = await createPetrolFlow(shared, shape),
     gas = bulbous ? createHotBulbGas() : rotary ? createWankelGas() : createPetrolGas(shape),
     group = gpu.createBindGroup({
@@ -303,6 +346,7 @@ export async function createFieldPetrol(
       ); // prettier-ignore
       if (shown.rotary) {
         gpu.queue.writeBuffer(field, 0, new Float32Array(wankelField(shown)));
+        mean!(encoder, shown);
       }
       if (shown.field) {
         gpu.queue.writeBuffer(field, 0, shown.field as Float32Array<ArrayBuffer>);

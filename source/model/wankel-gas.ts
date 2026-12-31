@@ -85,6 +85,7 @@ export function createWankelGas() {
         soot: 0,
         jet: calm,
         chambers: words,
+        smeared,
       };
     },
   };
