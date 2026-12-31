@@ -94,3 +94,46 @@ test('knocking rings at the tone that fits across the bore, and lower in the lar
   expect(near('small', tones.small)).toBeGreaterThan(3 * near('small', 4500));
   expect(near('big', tones.big)).toBeGreaterThan(3 * near('big', 7200));
 });
+
+test('a turbo whistles at its shaft’s turning, and its sound leaves without a click', () => {
+  const half = earRate / 2,
+    shaft = (hertz: number) => ({
+      kind: 'turbo' as const,
+      shaft: new Float32Array(half).fill(2 * Math.PI * hertz),
+      flow: new Float32Array(half).fill(0.015),
+      rise: new Float32Array(half).fill(5e4),
+    }),
+    hear = (first?: number, then?: number | 'stops') => {
+      const voice = createPetrolVoice(rate),
+        left = new Float32Array(rate),
+        right = new Float32Array(rate);
+      [first, then].forEach((hertz, k) => {
+        const one = stretch(k * half, half);
+        voice.set({
+          machine: 'small',
+          rpm: hertz === 'stops' ? 0 : 3000,
+          cranking: false,
+          heard: hertz === 'stops' ? [] : [hertz ? { ...one, boost: shaft(hertz) } : one],
+        });
+        voice.render(left.subarray((k * rate) / 2, ((k + 1) * rate) / 2), right.subarray((k * rate) / 2, ((k + 1) * rate) / 2)); // prettier-ignore
+      });
+      return left;
+    },
+    first = (sound: Float32Array) => sound.subarray(rate / 8, rate / 2),
+    without = first(hear());
+  for (const hertz of [2000, 3100]) {
+    expect(toneAt(first(hear(hertz, hertz)), hertz)).toBeGreaterThan(5 * toneAt(without, hertz));
+  }
+  // Boost taken away: the steepest step where it goes is none that the sound does not have with it.
+  const steepest = (sound: Float32Array) => {
+      let most = 0;
+      for (let i = rate / 4; i < sound.length; i++) {
+        most = Math.max(most, Math.abs(sound[i]! - sound[i - 1]!));
+      }
+      return most;
+    },
+    stays = steepest(hear(2000, 2000));
+  expect(steepest(hear(2000))).toBeLessThan(1.2 * stays);
+  // Stopped: nothing more comes.
+  expect(steepest(hear(2000, 'stops'))).toBeLessThan(1.2 * stays);
+});

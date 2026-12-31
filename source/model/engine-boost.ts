@@ -194,21 +194,35 @@ export function createBoost(
         belt.torque = 0;
       } else {
         const turns = (sizes.belt.turn * sizes.belt.ratio) / (2 * PI),
-          moves = turns * set.crank;
-        flow = state.flow;
-        let before = wave.still;
-        for (let k = 0; k < 3; k++) {
-          before = wave.still - wave.each * flow;
+          moves = turns * set.crank,
+          back = side(),
+          area = sizes.belt.bypass * state.opens;
+        /** kg/s out of the pipe's end, to the rotors less back through the bypass, at this pressure there. */
+        const passes = (before: number) => {
           const density = before / gas / inlet.heat,
             falls = there - before;
-          flow = density * moves - Math.sign(falls) * sizes.belt.leak * sqrt(2 * density * abs(falls));
+          state.flow = density * moves - Math.sign(falls) * sizes.belt.leak * sqrt(2 * density * abs(falls));
+          // The bypass opens onto that same end: the pipe's waves are in `before` already.
+          belt.returns = gasThrough(area, back, { pressure: before, heat: inlet.heat, gas, gamma });
+          return state.flow - belt.returns;
+        };
+        // Rotors and bypass send one wave into the pipe, so its pressure and both flows are found together. With the
+        // bypass's flow taken at a pressure without the rotors' wave, tank and pipe rang on without being fed.
+        let low = 0.3 * wave.still,
+          high = 2 * wave.still;
+        for (let k = 0; k < 24; k++) {
+          const middle = 0.5 * (low + high);
+          if (middle > wave.still - wave.each * passes(middle)) {
+            high = middle;
+          } else {
+            low = middle;
+          }
         }
-        state.flow = flow;
+        const before = 0.5 * (low + high);
+        flow = passes(before);
         gives = moves * (there - before);
         belt.torque = set.crank > 0 ? turns * (there - before + boosting.drags) : 0;
         belt.work += belt.torque * set.crank * seconds;
-        belt.returns = gasThrough(sizes.belt.bypass * state.opens, side(), inlet);
-        flow -= belt.returns;
       }
       return flow >= 0 ? { flow, heat: inlet.heat, share: inlet.share } : { flow, heat: heat(), share: tank.marked / tank.mass }; // prettier-ignore
     },

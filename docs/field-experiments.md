@@ -2400,13 +2400,14 @@ value. There is no registry, plugin or general framework.
       or all that the blower gives. With boost a diesel's lever goes up to the most fuel times one plus the
       limit, and says what the air allows.
     - Checked (`source/test/engine-boost.test.ts`, and by scripts): gas is neither made nor lost and the
-      energy balances within 0.2 %. The small diesel held at 3700 rpm with 0.9 bar draws 55 % more air and
-      gives 35 % more power; Buchman et al. measured 45 % and 29 % on a 0.42 l diesel, uncooled and with a
-      smaller turbo. With 0.5 bar, 29 and 19 %. At 3000 rpm with 0.5 bar a turbo gives the small engine 10 to
-      20 % more, the belt 11 to 18 %; on petrol at 95 octane most of what knocking leaves (without it a turbo
-      would give about 23 %). At a fixed speed and 0.5 bar the small turbo reaches 90 % of its boost 0.6 to
-      3.4 s after the throttle opens from 2000 rpm up. At 1 bar the small wheels' rims stayed under 480 m/s at
-      the rev limiter. At 14° ignition and 95 octane, 2000 and 3000 rpm knock only when boosted.
+      energy balances within 0.2 %; with its bypass wide open the belt holds no pressure in the tank and puts
+      no work into the gas. The small diesel held at 3700 rpm with 0.9 bar draws 55 % more air and gives 35 %
+      more power; Buchman et al. measured 45 % and 29 % on a 0.42 l diesel, uncooled and with a smaller turbo.
+      With 0.5 bar, 29 and 19 %. At 3000 rpm with 0.5 bar a turbo gives the small engine 10 to 20 % more, the
+      belt 11 to 18 %; on petrol at 95 octane most of what knocking leaves (without it a turbo would give
+      about 23 %). At a fixed speed and 0.5 bar the small turbo reaches 90 % of its boost 0.6 to 3.4 s after
+      the throttle opens from 2000 rpm up. At 1 bar the small wheels' rims stayed under 480 m/s at the rev
+      limiter. At 14° ignition and 95 octane, 2000 and 3000 rpm knock only when boosted.
     - What it does not get right: the big petrol engine knocks at full load without boost, so that its
       controller takes nearly all boost away at 250 rpm and leaves about 0.2 to 0.4 bar at 370; only with
       one's own spark, or as a diesel at 370 rpm, does it come near the limit. What the controller has taken
@@ -2424,6 +2425,15 @@ value. There is no registry, plugin or general framework.
       in a wider place (at most four times). The wheels', rotors', pulleys' ratio and tank's sizes are the
       model's. Drawn only: the housings, pipes and layout, the blades' shapes, the dots' ways and where across
       them each goes, and the dots carried in the blower's pockets.
+    - Its sound (`model/boost-sound.ts`), beside the exhaust and the mechanics: a turbo's whistle at its
+      shaft's own turning, from what it is out of balance (Novotny et al., extrica.com/article/19917), with
+      the shaft's speed-ups at every blow; a hiss around it; a rush at the mouth by the compressor's flow,
+      louder while it runs backwards (after a snap shut only the big petrol engine's does, two or three
+      times); a Roots blower's four pulses a turn (US patent 4,827,890: lobes that cross the outlet a second)
+      by the pressure it pumps against, and its leak's hiss. The turbine already stands in the model's
+      exhaust, so the tailpipe's flow is quieter behind it. Left out: the turbo's blade tone, above hearing
+      only at full speed. Set: every loudness and the pockets' differences; nobody has measured them against a
+      real one.
   - Port injection (`model/injection.ts`, the button "injector"): petrol in proportion to the gas that flows
     into the cylinder, by the mixture set; gas that flows back and comes again gets none twice. A share of
     what is sprayed wets the wall and dries off later, the same wall as the carburettor's

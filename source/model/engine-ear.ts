@@ -3,6 +3,8 @@
  * gap as the engine runs. True seconds; the crank's steps and the pipes' much shorter ones are averaged over each sample.
  */
 
+import type { BoostHeard } from './boost-sound';
+
 /** Samples a second: the pipes' slices carry nothing above some 6 kHz. */
 export const earRate = 24_000;
 
@@ -22,6 +24,8 @@ export type EngineHeard = Readonly<{
   rings: Float32Array<ArrayBuffer>;
   /** Of the crank on its circle of 4 pi, 0 at the top where it fires. */
   angle: Float32Array<ArrayBuffer>;
+  /** Of a boosted engine. */
+  boost?: BoostHeard;
 }>;
 
 const cycle = 4 * Math.PI,
@@ -36,7 +40,7 @@ const streams = ['tail', 'mouth', 'drawing', 'leaving'] as const,
 export function createEngineEar() {
   const none = () =>
       Object.fromEntries([...streams, ...moments].map((name) => [name, [] as number[]])) as Record<
-        Exclude<keyof EngineHeard, 'from'>,
+        Exclude<keyof EngineHeard, 'from' | 'boost'>,
         number[]
       >,
     /** Of each stream: once and twice through its low-pass, and what has gone into the sample under way. */
@@ -44,6 +48,9 @@ export function createEngineEar() {
     twice = new Float64Array(streams.length),
     sums = new Float64Array(streams.length);
   let kept = none(),
+    /** What a boosted engine gives beside, at each sample. */
+    boosted = { shaft: [] as number[], flow: [] as number[], rise: [] as number[] },
+    kind: BoostHeard['kind'] | undefined,
     before = 0,
     /** Seconds until the sample under way is full. */
     left = every,
@@ -82,8 +89,20 @@ export function createEngineEar() {
       passed += seconds;
     },
     /** The crank's step that just ended, for the samples that were filled during it. */
-    turned(by: number, angle: number, pressure: number, rings: number) {
+    turned(
+      by: number,
+      angle: number,
+      pressure: number,
+      rings: number,
+      boost?: Readonly<{ kind: BoostHeard['kind']; shaft: number; flow: number; rise: number }>,
+    ) {
       for (const end of ends) {
+        if (boost) {
+          kind = boost.kind;
+          boosted.shaft.push(boost.shaft);
+          boosted.flow.push(boost.flow);
+          boosted.rise.push(boost.rise);
+        }
         const share = end / passed;
         kept.angle.push((angle - by * (1 - share) + 2 * cycle) % cycle);
         // Round over three steps, half a step late: straight from one to the next, its rise would come as stairs, a false
@@ -105,16 +124,26 @@ export function createEngineEar() {
     /** All since it was last asked. */
     take(): EngineHeard | undefined {
       const taken = kept,
+        pumped = boosted,
         from = before,
         count = taken.angle.length;
       kept = none();
+      boosted = { shaft: [], flow: [], rise: [] };
       before += count;
       return count
         ? {
             from,
             ...(Object.fromEntries(
               Object.entries(taken).map(([name, values]) => [name, Float32Array.from(values)]),
-            ) as Omit<EngineHeard, 'from'>),
+            ) as Omit<EngineHeard, 'from' | 'boost'>),
+            ...(kind && {
+              boost: {
+                kind,
+                shaft: Float32Array.from(pumped.shaft),
+                flow: Float32Array.from(pumped.flow),
+                rise: Float32Array.from(pumped.rise),
+              },
+            }),
           }
         : undefined;
     },

@@ -996,7 +996,18 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
       left.heat += out * seconds * cylinder.heat();
       left.fuel += out * seconds * cylinder.unburnt();
     }
-    ear.turned(by, cylinder.angle(), cylinder.pressure(), cylinder.rings());
+    ear.turned(
+      by,
+      cylinder.angle(),
+      cylinder.pressure(),
+      cylinder.rings(),
+      boost && {
+        kind: boost.kind,
+        shaft: boost.kind === 'turbo' ? boost.state.speed : boost.set.crank * machine.boost.belt.ratio,
+        flow: boost.state.flow,
+        rise: boost.state.pressure - cylinder.line.air.pressure,
+      },
+    );
     if (++steps % every === 0) {
       const at = Math.round(round(cylinder.angle()) / (by * every)) % petrolSamples,
         { flows, after, behind } = cylinder.line,

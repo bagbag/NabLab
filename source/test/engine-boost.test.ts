@@ -42,6 +42,13 @@ test('boosted, the petrol engine pulls harder; a belt takes its own torque, and 
   expect(shut.short).toBe('shut');
 });
 
+test('with its bypass open at idle, the belt holds no pressure in the tank', () => {
+  const run = createPetrolRun({ ...petrolSettings, load: 0, boost: 'belt' });
+  run.order('crank');
+  // The bypass is wide: what the rotors move falls by some ten Pa through it.
+  expect(Math.abs(on(run, 8).boost!.bar)).toBeLessThan(0.005);
+});
+
 test('the diesel gets more than its most fuel only where boost has brought it the air', () => {
   const none = pulls({ diesel }, 2).moment,
     turbo = pulls({ diesel, boost: 'turbo' }, 2).moment;

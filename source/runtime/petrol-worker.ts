@@ -36,7 +36,11 @@ self.onmessage = ({ data }: MessageEvent<PetrolAsk>) => {
       ...(cycle ? [cycle.samples.buffer] : []),
       ...(cycle?.injector ? [cycle.injector.buffer] : []),
       ...(cycle?.carburettor ? [cycle.carburettor.buffer] : []),
-      ...(heard ? Object.values(heard).flatMap((of) => (typeof of === 'number' ? [] : [of.buffer])) : []),
+      ...(heard
+        ? [heard, heard.boost ?? {}].flatMap((streams) =>
+            Object.values(streams).flatMap((of) => (of instanceof Float32Array ? [of.buffer] : [])),
+          )
+        : []),
     ],
   });
 };
