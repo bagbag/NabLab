@@ -1,7 +1,9 @@
 import { expect, test } from 'vite-plus/test';
 
 import { nozzle } from '../model/engine-gas';
-import { createGasPipe, gasThrough } from '../model/gas-pipe';
+import { hotBulb, machines } from '../model/engine-machine';
+import { createGasLine } from '../model/gas-line';
+import { createGasPipe, gasThrough, gasWave } from '../model/gas-pipe';
 
 const air = { gas: 287, gamma: 1.4, outside: { pressure: 1.013e5, heat: 300 }, walls: 300 },
   sound = Math.sqrt(1.4 * 287 * 300),
@@ -76,5 +78,57 @@ test('a steady flow through a throttle between two pipes is that of a nozzle, an
     expect(flow).toBeLessThanOrEqual(share * round(0.04) * nozzle(3e5 / 287 / 900, 3e5, 1e3, 1.4) + 1e-9);
     expect(flow).toBeGreaterThan(share < 0.1 ? 0.95 * share * round(0.04) * nozzle(3e5 / 287 / 900, 3e5, 1e3, 1.4) : 0.05); // prettier-ignore
     expect(pipe.flows.last / flow).toBeCloseTo(1, 1);
+  }
+});
+
+test('what flows through an opening is solved to the end, however small the difference', () => {
+  const still = { gas: 287, gamma: 1.38, heat: 300, speed: 0 };
+  for (const [area, across] of [
+    [0.0113, 0.12],
+    [7e-4, 0.034],
+    [5e-5, 0.056],
+  ] as const) {
+    const pipe = (Math.PI * across ** 2) / 4;
+    for (const more of [0.1, 1, 10, 100, 1000, 1e4, 1e5]) {
+      const one = { ...still, pressure: 101_300 + more, area: pipe },
+        other = { ...still, pressure: 101_300, area: pipe },
+        from = gasWave(one),
+        to = gasWave(other);
+      // The same balance by halving: what the nozzle lets through while just that much flows.
+      // From nothing to what would flow without waves.
+      let low = 0,
+        high = area * nozzle(from.density, from.still, to.still, 1.38);
+      for (let k = 0; k < 200; k++) {
+        const flow = 0.5 * (low + high),
+          giver = from.still - from.each * flow + 0.5 * from.density * (flow / from.density / pipe) ** 2,
+          taker = to.still + to.each * flow,
+          given = giver > taker ? area * nozzle((from.density * giver) / from.still, giver, taker, 1.38) : 0;
+        if (given > flow) {
+          low = flow;
+        } else {
+          high = flow;
+        }
+      }
+      expect(Math.abs(gasThrough(area, one, other) / low - 1)).toBeLessThan(1e-3);
+    }
+  }
+});
+
+test('a blow into an intake with its valves shut dies away', () => {
+  for (const pipes of [hotBulb.pipes, machines.small.pipes]) {
+    const line = createGasLine(pipes, undefined, { gas: 287, gamma: 1.38 }),
+      room = { side: () => ({ pressure: 1.2e5, heat: 320, gas: 287, gamma: 1.38, share: 0 }), moves() {} },
+      gates = { throttle: pipes.throttle, intake: 0, exhaust: 0 },
+      mouth: number[] = [];
+    line.ear.hears = (_seconds, _tail, flow) => mouth.push(flow);
+    line.step(0.004, { ...gates, intake: 0.001 }, room);
+    mouth.length = 0;
+    line.step(0.1, gates, room);
+    const blow = Math.max(...mouth.map(Math.abs));
+    line.step(1, gates, room);
+    mouth.length = 0;
+    line.step(0.1, gates, room);
+    // Fed by a search that stopped short, it swung on for ever at a tenth of the blow and more.
+    expect(Math.max(...mouth.map(Math.abs))).toBeLessThan(0.01 * blow);
   }
 });

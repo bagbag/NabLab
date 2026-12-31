@@ -455,5 +455,9 @@ test('the piston sweeps on between the crank’s steps: no tone at their rate co
       Math.max(...Array.from({ length: 200 }, (_, k) => at(from + ((to - from) * k) / 199))),
     // Half a degree of the crank takes 1 / (12 rpm) s.
     steps = 12 * run.moment.rpm;
-  expect(most(0.85 * steps, 1.15 * steps)).toBeLessThan(30 * most(0.5 * steps, 0.8 * steps));
+  // The tone's own swing of the flow beside the flow's: were the piston to jump with each step, it would be over 1 %.
+  const tone =
+      (2 * Math.sqrt(most(0.85 * steps, 1.15 * steps))) / mouth.length / ((2 * Math.PI * steps) / earRate),
+    flow = Math.sqrt(mouth.reduce((sum, value) => sum + value * value, 0) / mouth.length);
+  expect(tone).toBeLessThan(0.002 * flow);
 });

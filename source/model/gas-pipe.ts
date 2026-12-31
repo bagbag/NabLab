@@ -36,6 +36,9 @@ export type GasSide = Readonly<{
 /** What crosses a pipe's end: kg/s along the pipe; K and the marked share of what comes in; none where it opens into still air. */
 export type GasEnd = Readonly<{ flow: number; heat: number; share: number }> | undefined;
 
+/** The most rounds of `gasThrough`'s search, far beyond what it takes. */
+const rounds = 100;
+
 /** Darcy's friction factor of a drawn pipe with some bends (set). */
 const rubs = 0.03;
 /** Only what swings faster than this, 1/s, is braked by `damps`: what streams on steadily has `rubs`. */
@@ -72,15 +75,29 @@ export function gasThrough(area: number, one: GasSide, other: GasSide): number {
         low = max(1e3, to.still + to.each * flow);
       return high > low ? area * nozzle((from.density * high) / from.still, high, low, from.gamma) : 0;
     };
-  let low = 0,
-    high = gives(0),
-    [offLow, offHigh] = [high, gives(high) - high];
-  if (high <= 0) {
+  const open = gives(0);
+  if (open <= 0) {
     return 0;
   }
-  let flow = high;
-  // It flows the less the more flows already: one answer, between nothing and what would flow without waves.
-  for (let k = 0; k < 12 && offHigh < 0 && high - low > 1e-4 * high; k++) {
+  // A difference within the pressures' rounding drives nothing: the search would only chase that noise.
+  if (from.still - to.still <= 1e-11 * from.still) {
+    return 0;
+  }
+  // No more flows than what makes the two pressures meet: their waves take the difference up, less what the giver's
+  // dynamic pressure adds again.
+  const push = from.still - to.still,
+    waves = from.each + to.each,
+    adds = from.area ? 0.5 / (from.density * from.area * from.area) : 0,
+    under = waves * waves - 4 * adds * push,
+    meets = waves > 0 && under >= 0 ? (2 * push) / (waves + sqrt(under)) : Infinity;
+  let low = 0,
+    offLow = open,
+    high = min(open, meets),
+    offHigh = gives(high) - high,
+    flow = high;
+  // It flows the less the more flows already: one answer between nothing and that bound. The round limit is only a
+  // guard: a search that stopped at it returned too much flow at small differences, and fed a swing that never died.
+  for (let k = 0; k < rounds && offHigh < 0 && high - low > 1e-4 * high; k++) {
     flow = (low * offHigh - high * offLow) / (offHigh - offLow);
     const off = gives(flow) - flow;
     if (abs(off) < 1e-4 * flow) {

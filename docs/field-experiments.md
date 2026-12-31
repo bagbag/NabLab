@@ -2368,7 +2368,8 @@ value. There is no registry, plugin or general framework.
     order, HLL), with throttle and valves solved together with the waves that their own flow sends into the
     pipes. Power, sound, picture and carburettor all read it, so tailpipe and silencer change all of them.
     Checked in `source/test/gas-pipe.test.ts`: the pitch of a closed pipe, that no gas or energy gets lost,
-    flow through an opening. Set: the walls' heat, the silencer's packing, what leaks past the shut throttle.
+    flow through an opening (solved to the end: cut short, it fed a hum that never died behind a shut intake).
+    Set: the walls' heat, the silencer's packing, what leaks past the shut throttle.
     The exhaust's walls also take from its sound what Kirchhoff gives for 600 Hz, and the silencer's packing
     soaks it up, so that the tailpipe's ringing dies away between the beats by some 600 dB a second (set;
     recordings of five four-stroke singles show 270 to 1440). Within each 0.5° step the valves see the
@@ -2490,10 +2491,11 @@ value. There is no registry, plugin or general framework.
       still nine times faster than real time, the big diesel's 24.
     - Compared with recordings of five other hot-bulb engines and one other two-stroke, speed for speed and in
       no single score: boats under load and engines at 450 to 530 are near in spectrum. What still differs:
-      beside the two closest recordings (385 and 285 rpm) it is far duller; the beats are too much alike in
-      shape, under load too (below 500 Hz 0.97 to 0.99 of one another against 0.4 to 0.97), and at no load
-      mostly in loudness; the thumps swell faster than most (8 ms; 15 to 40 in three of the recordings). While
-      the hand rocks the flywheel to start it, the intake's pipe hums.
+      beside the two closest recordings (385 and 285 rpm) it sounds far duller with our tailpipe in the mix,
+      as the page has it, but much nearer without (spectrum centre 730 and 590 Hz against 1680 and 810): the
+      first was made indoors with the exhaust led outside; the beats are too much alike in shape, under load
+      too (below 500 Hz 0.97 to 0.99 of one another against 0.4 to 0.97), and at no load mostly in loudness;
+      the thumps swell faster than most (8 ms; 15 to 40 in three of the recordings).
   - Wankel (`model/wankel-geometry.ts`, `model/wankel-engine.ts`, `model/wankel-cylinder.ts`, sizes `wankel`
     in `model/engine-machine.ts`; settings `rotary`; the desk's "Engine" row, "Wankel 0.5 l"): one rotor with
     ports in its housing, the plug where the waist is. Eccentricity, radius, equidistant, width, compression
@@ -2644,9 +2646,10 @@ value. There is no registry, plugin or general framework.
     how loud roar, hiss and the rattle of valves, piston and camshaft drive are, how much one fire's blow
     differs from the next, how long a strike rattles, and the small block's tones. The strikes and the block's
     tones are set after recordings of five four-stroke singles that run free at 167 to 1,300 rpm, each beside
-    this engine at the same speed; under load there is none to compare with. The diesel sounds through the
-    same pipes; its harder knock is the steeper rise of its own pressure at the block, with no sound of its
-    own.
+    this engine at the same speed; under load there is none to compare with. Not measured against real ones
+    either: pops, the knock's ringing (only its pitch and height follow published figures), the limiter and the
+    big diesel's idle. The diesel sounds through the same pipes; its harder knock is the steeper rise of its
+    own pressure at the block, with no sound of its own.
   - Picture (`runtime/field-petrol.ts`, parts in `model/petrol-parts.ts`, light and materials in
     `fields/petrol-look.wgsl`): the engine cut open in the light of its workshop, near at the chamber or
     whole. The flame's ball, its fineness, the glow, the knock's waves and the crown's damage are the run's.
