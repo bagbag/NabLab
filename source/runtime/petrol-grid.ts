@@ -127,11 +127,11 @@ export function createPetrolAdapter(context: WebGpuContext, node: GridFieldObjec
     fits: ({ grid }) => grid.solver === 'petrol',
     update(next) {
       alive();
-      const other =
-        next.grid.params.machine !== current.grid.params.machine ||
-        next.grid.params.feed !== current.grid.params.feed;
+      const other = (['machine', 'feed', 'boost'] as const).some(
+        (key) => next.grid.params[key] !== current.grid.params[key],
+      );
       current = next;
-      // The other engine, or its other fuel system: a stopped one, and nothing shown of the last.
+      // The other engine, its other fuel system or boost: a stopped one, and nothing shown of the last.
       if (other) {
         startAnew();
       }
@@ -160,6 +160,7 @@ export function createPetrolAdapter(context: WebGpuContext, node: GridFieldObjec
         settings = petrolSettingsOf(params),
         changed = [
           settings.throttle,
+          settings.boost !== 'none' && settings.boostLimit,
           settings.sparkOwn && settings.spark,
           settings.mixtureOwn && settings.mixture,
           settings.carburettor?.choke,

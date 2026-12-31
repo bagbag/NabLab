@@ -1,8 +1,10 @@
+import { createBoost, type BoostKind, type BoostSaved } from './engine-boost';
 import type { EngineEar } from './engine-ear';
 /**
  * The way of an engine's gas from the air through intake, valves and exhaust back to the air: three pipes
- * (`model/gas-pipe.ts`) with the throttle, the cylinder and an open mouth between them. Everything that needs the gas in
- * the pipes reads it here. SI units; both pipes of the intake count towards the cylinder, the exhaust away from it.
+ * (`model/gas-pipe.ts`) with the throttle, the cylinder and an open mouth between them. A boosted engine
+ * (`model/engine-boost.ts`) has a compressor and its tank between the first pipe and the throttle, and behind a turbo its
+ * exhaust is two pipes with the turbine between them. Everything that needs the gas in the pipes reads it here. SI units; both pipes of the intake count towards the cylinder, the exhaust away from it.
  */
 import type { Machine } from './engine-machine';
 import { createGasPipe, gasThrough, type GasPipe, type GasSide } from './gas-pipe';
@@ -35,6 +37,13 @@ const muffles = 0.75;
 const jet = (flow: number, area: number, density: number) =>
   area > 0 ? abs(flow) * min(600, abs(flow) / density / area) : 0;
 
+/** K that `flow` kg/s of gas has left in the pipe it goes into, `into` at its end, when its speed there has taken its
+ * part of the heat that it brought. */
+function keeps(flow: number, gas: Readonly<{ heat: number; gas: number; gamma: number }>, into: GasSide) {
+  const speed = (flow * gas.gas * gas.heat) / into.pressure / into.area!;
+  return gas.heat - (0.5 * speed * speed) / ((gas.gamma * gas.gas) / (gas.gamma - 1));
+}
+
 /** What can be changed about the exhaust. */
 export type GasLineShape = Readonly<{ tail: number; muffling: number }>;
 export const gasLineStart: GasLineShape = { tail: 0.7, muffling: 0.6 };
@@ -53,6 +62,8 @@ export function createGasLine(
   pipes: Machine['pipes'],
   first: GasLineShape = gasLineStart,
   fresh: Readonly<{ gas: number; gamma: number }> = gasLine.fresh,
+  /** Fixed for as long as the line lives. */
+  boosted?: Readonly<{ kind: BoostKind; sizes: Machine['boost']; swept: number }>,
 ) {
   const { burnt, walls, packing, sticks, soaks } = gasLine,
     { intake, exhaust, slice } = pipes,
@@ -68,12 +79,14 @@ export function createGasLine(
         areas,
         outside: air,
       }),
-    out = ({ tail, muffling }: GasLineShape) => {
+    /** How many of the exhaust's slices are header, before the turbine. */
+    heads = boosted?.kind === 'turbo' ? near(exhaust.header / slice.exhaust) : 0,
+    out = ({ tail, muffling }: GasLineShape, from = 0, to?: number) => {
       const { header, chamber, bore, wide, end } = exhaust,
         room = round(bore) * (1 + ((wide / bore) ** 2 - 1) * muffling),
         areas = fill(header + chamber + tail, slice.exhaust, (x) =>
           x < header ? round(bore) : x < header + chamber ? room : round(end),
-        );
+        ).slice(from, to);
       return createGasPipe({
         ...burnt,
         slice: slice.exhaust,
@@ -90,14 +103,33 @@ export function createGasLine(
     behind = way(
       fill(intake.behind, slice.intake, (x) => round(x < intake.behind / 2 ? intake.bore : intake.port)),
     );
+  const boost = boosted && createBoost(boosted.kind, boosted.sizes, boosted.swept, fresh, air),
+    /** The exhaust from the valve on, up to the turbine where there is one, and behind that. */
+    exhausts = (of: GasLineShape) => ({ after: out(of, 0, heads || undefined), rear: heads ? out(of, heads) : undefined }); // prettier-ignore
   let shape = first,
-    after = out(first),
+    { after, rear } = exhausts(first),
     /** The gates as the last step left them. */
     were: GasGates | undefined;
   /** kg/s in at the mouth, through throttle and valves, and out of the tailpipe: the mean of the last `step`. */
   const flows = { mouth: 0, throttle: 0, intake: 0, exhaust: 0, tail: 0 },
     /** Told of each short step: its seconds and what one hears of it (`model/engine-ear.ts`). */
     ear: { hears?: EngineEar['hears'] } = {};
+
+  /** The exhaust behind a turbo by one short step: the header ends at turbine and wastegate, and what leaves them
+   * goes on with what the turbine has not taken. */
+  function turbine(seconds: number, from: { flow: number; heat: number; share: number }) {
+    const header = after.side(1),
+      beyond = rear!.side(-1),
+      { flow, power } = boost!.drives(seconds, header, beyond),
+      cp = (burnt.gamma * burnt.gas) / (burnt.gamma - 1);
+    after.step(seconds, from, { flow, heat: beyond.heat, share: beyond.share });
+    let heat = header.heat;
+    if (flow > 0) {
+      // All that the header gave, less what turns the shaft; the speed it has beyond takes its own part of it.
+      heat = keeps(flow, { heat: (after.flows.power - power) / flow / cp, gas: burnt.gas, gamma: burnt.gamma }, beyond); // prettier-ignore
+    }
+    rear!.step(seconds, { flow, heat, share: header.share }, undefined);
+  }
 
   /** What a valve lets through into the pipe in so many s, kg/s; the cylinder gets or gives just that. */
   function through(
@@ -125,8 +157,14 @@ export function createGasLine(
     air,
     flows,
     ear,
+    boost,
+    /** The pipe from the exhaust valve on; behind a turbo it ends at the turbine. */
     get after() {
       return after;
+    },
+    /** The pipe that ends in the open: behind a turbo another than `after`. */
+    get tail() {
+      return rear ?? after;
     },
     get shape() {
       return shape;
@@ -136,17 +174,19 @@ export function createGasLine(
       if (next.tail === shape.tail && next.muffling === shape.muffling) {
         return;
       }
-      const old = after;
-      after = out(next);
-      after.take(old);
+      const old = { after, rear };
+      ({ after, rear } = exhausts(next));
+      after.take(old.after);
+      rear?.take(old.rear!);
       shape = next;
     },
     /** Still air everywhere. */
     rest() {
       were = undefined;
-      for (const pipe of [before, behind, after]) {
+      for (const pipe of [before, behind, after, ...(rear ? [rear] : [])]) {
         pipe.fill(air.pressure, air.heat);
       }
+      boost?.rest();
       Object.assign(flows, { mouth: 0, throttle: 0, intake: 0, exhaust: 0, tail: 0 });
     },
     /** On by so many seconds, in which the gates go evenly to `gates` from where the last step left them;
@@ -154,37 +194,44 @@ export function createGasLine(
     step(seconds: number, gates: GasGates, room: GasRoom) {
       Object.assign(flows, { mouth: 0, throttle: 0, intake: 0, exhaust: 0, tail: 0 });
       for (let left = seconds; left > 1e-3 * seconds;) {
-        const longest = min(before.longest(), behind.longest(), after.longest()),
+        const longest = min(before.longest(), behind.longest(), after.longest(), rear?.longest() ?? Infinity),
           by = left / Math.ceil(left / longest),
           part = by / seconds,
           still = (left - 0.5 * by) / seconds,
           open = (which: keyof GasGates) =>
             gates[which] && gates[which] + still * ((were ?? gates)[which] - gates[which]),
-          [near_, far] = [before.side(1), behind.side(-1)],
+          [near_, far] = [boost ? boost.side() : before.side(1), behind.side(-1)],
           came = gasThrough(open('throttle'), near_, far),
           giver = came > 0 ? near_ : far,
           drawn = through(room, open('intake'), behind, 1, by, 'intake'),
           gone = through(room, open('exhaust'), after, -1, by, 'exhaust'),
-          passing = { flow: came, heat: giver.heat, share: giver.share };
-        before.step(by, undefined, passing);
-        behind.step(by, passing, {
+          // Out of the tank at rest, the gas's speed beyond the throttle takes its part of the heat.
+          warm = boost && came > 0 ? keeps(came, giver, far) : giver.heat,
+          passing = { flow: came, heat: giver.heat, share: giver.share },
+          inlet = boost && before.side(1),
+          pulled = boost?.draws(by, inlet!);
+        before.step(by, undefined, pulled ?? passing);
+        boost?.fills(by, before.flows.last, before.flows.power, inlet!.share, came, far);
+        behind.step(by, boost ? { ...passing, heat: warm } : passing, {
           flow: -(drawn?.flow ?? 0),
           heat: drawn?.heat ?? 300,
           share: drawn?.share ?? 0,
         });
-        after.step(
-          by,
-          { flow: gone?.flow ?? 0, heat: gone?.heat ?? 300, share: gone?.share ?? 1 },
-          undefined,
-        );
+        const from = { flow: gone?.flow ?? 0, heat: gone?.heat ?? 300, share: gone?.share ?? 1 };
+        if (rear) {
+          turbine(by, from);
+        } else {
+          after.step(by, from, undefined);
+        }
         flows.mouth += part * before.flows.first;
         flows.throttle += part * came;
         flows.intake -= part * (drawn?.flow ?? 0);
         flows.exhaust += part * (gone?.flow ?? 0);
-        flows.tail += part * after.flows.last;
+        const end = rear ?? after;
+        flows.tail += part * end.flows.last;
         ear.hears?.(
           by,
-          after.flows.last / after.density.at(-1)!,
+          end.flows.last / end.density.at(-1)!,
           before.flows.first / before.density[0]!,
           jet(came, open('throttle'), behind.density[0]!) +
             jet(drawn?.flow ?? 0, open('intake'), behind.density.at(-1)!),
@@ -194,14 +241,24 @@ export function createGasLine(
       }
       were = gates;
     },
-    save: () => ({ shape, before: before.save(), behind: behind.save(), after: after.save() }),
+    save: () => ({
+      shape,
+      before: before.save(),
+      behind: behind.save(),
+      after: after.save(),
+      ...(boost && { boost: { kind: boost.kind, rear: rear?.save(), ...boost.save() } }),
+    }),
     load(saved: GasLineSaved) {
       were = undefined;
       shape = saved.shape;
-      after = out(shape);
+      ({ after, rear } = exhausts(shape));
       before.load(saved.before);
       behind.load(saved.behind);
       after.load(saved.after);
+      if (boost) {
+        boost.load(saved.boost!);
+        rear?.load(saved.boost!.rear!);
+      }
     },
   };
 }
@@ -210,4 +267,6 @@ export type GasLineSaved = Readonly<{
   before: readonly number[];
   behind: readonly number[];
   after: readonly number[];
+  /** Of a boosted engine; `rear`: the pipe behind a turbine. */
+  boost?: Readonly<BoostSaved & { kind: BoostKind; rear: readonly number[] | undefined }> | undefined;
 }>;

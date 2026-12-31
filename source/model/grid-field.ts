@@ -2276,6 +2276,17 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
         integer: true,
         step: 1,
       },
+      // `boosts` (model/petrol-scene.ts); not with a carburettor.
+      {
+        key: 'boost',
+        label: 'Boost (none 0, turbo 1, belt compressor 2)',
+        min: 0,
+        max: 2,
+        initial: 0,
+        integer: true,
+        step: 1,
+      },
+      { key: 'boost_limit', label: 'Boost limit (bar)', min: 0.2, max: 1, initial: 0.5 },
       // Of the petrol's direct injector (`directInjection` in model/injection.ts).
       {
         key: 'petrol_start',
@@ -2286,7 +2297,8 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       },
       { key: 'petrol_pressure', label: 'Direct petrol pressure (bar)', min: 100, max: 200, initial: 150 },
       // The diesel's own: its main lever, the injection and what helps a cold one.
-      { key: 'fuel', label: 'Diesel fuel (mg a stroke)', min: 0, max: 600, initial: 18 },
+      // A boosted diesel may get more than the most without (model/diesel-cylinder.ts).
+      { key: 'fuel', label: 'Diesel fuel (mg a stroke)', min: 0, max: 1200, initial: 18 },
       {
         key: 'injection_start',
         label: 'Injection start (degrees before the top)',

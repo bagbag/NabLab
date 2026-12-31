@@ -1,3 +1,4 @@
+import type { BoostKind } from './engine-boost';
 import { leverOf, pistonAt } from './engine-crank';
 import { valveArea, valveLift, woschni, type Valve } from './engine-gas';
 import { machines, sizesOf, type Machine } from './engine-machine';
@@ -148,6 +149,8 @@ export function createPetrolEngine(
   machine: Machine = machines.small,
   /** The petrol goes straight into the cylinder: the pipes then hold air alone. */
   direct?: DirectInjection,
+  /** What fills its pipes beyond the air's pressure, if anything. */
+  boost?: BoostKind,
 ) {
   const { bore, crank } = machine,
     { area, swept, dome, ball } = sizesOf(machine),
@@ -158,6 +161,7 @@ export function createPetrolEngine(
       machine.pipes,
       gasLineStart,
       direct && { gas: petrol.apart.air, gamma: gasLine.fresh.gamma },
+      boost && { kind: boost, sizes: machine.boost, swept },
     ),
     flame = {
       lit: false,
@@ -308,6 +312,9 @@ export function createPetrolEngine(
     const open = (valve: Valve) => (flame.lit ? 0 : valveArea(valve, angle)),
       gate = machine.pipes.throttle * throttleShare(hands.throttle),
       throttle = mixes?.passes?.(gate) ?? gate;
+    if (line.boost) {
+      line.boost.set.crank = (hands.speed * PI) / 30;
+    }
     line.step(seconds, { throttle, intake: open(machine.intake), exhaust: open(machine.exhaust) }, room);
     flows.intake = line.flows.intake;
     flows.exhaust = line.flows.exhaust;

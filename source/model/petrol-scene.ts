@@ -28,6 +28,7 @@ export const machineOf = (params: Readonly<Record<string, number>>): MachineName
   params.machine === 1 ? 'big' : 'small';
 export const feeds = ['injector', 'direct', 'carburettor', 'diesel'] as const;
 export const feedOf = (params: Readonly<Record<string, number>>) => feeds[params.feed ?? 0]!;
+export const boosts = ['none', 'turbo', 'belt'] as const;
 
 /** The desk's settings from the grid's. */
 export function petrolSettingsOf(params: Readonly<Record<string, number>>): PetrolSettings {
@@ -49,6 +50,9 @@ export function petrolSettingsOf(params: Readonly<Record<string, number>>): Petr
     flywheel: params.flywheel!,
     pipes: { tail: params.tailpipe!, muffling: params.muffling! },
     task: params.task! < petrolTasks.length ? params.task! : 0,
+    // A carburettor cannot be boosted: its jets sit at the throttle, which would have to move before the compressor.
+    boost: feedOf(params) === 'carburettor' ? 'none' : boosts[params.boost ?? 0]!,
+    boostLimit: params.boost_limit ?? petrolSettings.boostLimit,
   };
   if (feedOf(params) === 'direct') {
     return { ...settings, direct: { start: params.petrol_start!, pressure: params.petrol_pressure! } };

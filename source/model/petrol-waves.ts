@@ -32,7 +32,7 @@ export const petrolFieldWords = knockCells * (knockCells / 2) * 2;
 export function petrolWaves(from: PetrolSnapshot): PetrolWaves | undefined {
   const machine = machines[from.machine],
     direct = from.direct && createDirectInjection(machine, () => from.direct!.saved.set),
-    engine = createPetrolEngine(from.hands, {}, undefined, machine, direct),
+    engine = createPetrolEngine(from.hands, {}, undefined, machine, direct, from.line.boost?.kind),
     by = Math.PI / 360;
   if (from.direct) {
     direct!.load(from.direct.saved);

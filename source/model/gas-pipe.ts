@@ -41,6 +41,20 @@ const rubs = 0.03;
 /** Only what swings faster than this, 1/s, is braked by `damps`: what streams on steadily has `rubs`. */
 const calms = 2 * PI * 300;
 
+/** A side as the wave of a flow meets it: kg/m³ and m/s of sound there, Pa while nothing flows, and how many Pa less
+ * for each kg/s that leaves. */
+export function gasWave(side: GasSide) {
+  const density = side.pressure / (side.gas * side.heat),
+    sound = sqrt(side.gamma * side.gas * side.heat);
+  return {
+    density,
+    still: side.pressure + (side.area ? density * sound * (side.speed ?? 0) : 0),
+    each: side.area ? sound / side.area : 0,
+    gamma: side.gamma,
+    area: side.area,
+  };
+}
+
 /**
  * kg/s from `one` to `other` through an opening of so many m²: an ideal nozzle between the pressures that stand there while
  * just that much flows. What flows sends a wave into each pipe, which changes its pressure; so both are found together.
@@ -49,18 +63,7 @@ export function gasThrough(area: number, one: GasSide, other: GasSide): number {
   if (area <= 0) {
     return 0;
   }
-  const sides = [one, other].map((side) => {
-    const density = side.pressure / (side.gas * side.heat),
-      sound = sqrt(side.gamma * side.gas * side.heat);
-    return {
-      density,
-      /** Pa at the opening while nothing flows, and how many Pa less for each kg/s that leaves. */
-      still: side.pressure + (side.area ? density * sound * (side.speed ?? 0) : 0),
-      each: side.area ? sound / side.area : 0,
-      gamma: side.gamma,
-      area: side.area,
-    };
-  });
+  const sides = [gasWave(one), gasWave(other)];
   const back = sides[0]!.still < sides[1]!.still,
     [from, to] = back ? [sides[1]!, sides[0]!] : [sides[0]!, sides[1]!],
     gives = (flow: number) => {
@@ -223,8 +226,8 @@ export function createGasPipe({ slice, areas, gas, gamma, outside, walls, packin
         p = (gamma - 1) * (energy[i]! - 0.5 * momentum[i]! * u);
       return { pressure: p, heat: p / density[i]! / gas, gas, gamma, speed: end * u, area: areas[i]!, share: share[i]! }; // prettier-ignore
     },
-    /** kg/s that crossed each end in the last step, along the pipe. */
-    flows: { first: 0, last: 0 },
+    /** kg/s that crossed each end in the last step, along the pipe, and W of enthalpy with it at the last. */
+    flows: { first: 0, last: 0, power: 0 },
     step(seconds: number, first: GasEnd, end: GasEnd) {
       read();
       const half = (0.5 * seconds) / slice;
@@ -254,6 +257,7 @@ export function createGasPipe({ slice, areas, gas, gamma, outside, walls, packin
       ends(last, 1, end);
       this.flows.first = flux[0]! * faces[0]!;
       this.flows.last = flux[3 * count]! * faces[count]!;
+      this.flows.power = flux[3 * count + 2]! * faces[count]!;
       for (let i = 0; i < count; i++) {
         const k = seconds / slice / areas[i]!,
           a = 3 * i,

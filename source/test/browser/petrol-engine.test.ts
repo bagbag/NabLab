@@ -255,7 +255,18 @@ test('fuelled by a carburettor it starts with the choke and reads the mixture it
   await press('direct');
   expect(host.querySelector('.petrol-panel')!.textContent).toContain('280° early');
   await fits('direct');
+  // The boost's rows are the most that the desk holds; the line under them says what the model knows.
+  await press('turbo');
+  await fits('direct turbo');
+  await press('Start');
+  await expect
+    .poll(() => host.querySelector('[data-petrol="boost"]')?.textContent)
+    .toContain('the lever is shut');
+  expect(value('boost-bar')).not.toBe('');
+  await press('Stop');
   await press('carburettor');
+  expect(button('turbo').hasAttribute('disabled')).toBe(true);
+  expect(host.querySelector('[data-petrol="boost"]')).toBeNull();
   await expect.poll(() => host.querySelector('.petrol-says')?.textContent).toContain('shut the choke');
   const choke = [...host.querySelectorAll('.petrol-slider')].find((one) =>
     one.textContent!.startsWith('Choke'),

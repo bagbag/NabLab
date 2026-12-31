@@ -22,22 +22,32 @@
   top: calc(var(--edge) + 7rem);
   left: var(--edge);
   /* Between the scene's name above it and the playback below. */
-  max-height: calc(100% - 2 * var(--edge) - 13rem);
+  max-height: calc(100% - 2 * var(--edge) - 12rem);
   padding-block: 0.4em;
   /* Shorter levers and closer rows: with a carburettor and a vehicle it has the most to hold. */
-  --lever: 4.4em;
+  --lever: 3.7em;
 }
 
 .main-explorer .petrol-controls :is(button, select) {
-  min-height: 1.75em;
+  min-height: 1.5em;
 }
 
 .main-explorer .petrol-controls .petrol-pair {
-  margin: 0.15em 0;
+  margin: 0.08em 0;
 }
 
 .main-explorer .petrol-controls .petrol-slider {
   margin: 0;
+}
+
+/* Sliders as low as their grip, so that the boost's rows have room without scrolling. */
+.main-explorer .petrol-controls .petrol-slider input {
+  height: 1.3em;
+  margin-block: 0;
+}
+
+.main-explorer .petrol-controls p {
+  margin: 0.1em 0;
 }
 
 .main-explorer .petrol-controls .desk-lever-way {
@@ -379,6 +389,24 @@
   .main-explorer .petrol-panel {
     display: none;
   }
+}
+
+/* The boost row: why it cannot be had, and why the tank holds less than asked; both keep their line. */
+.main-explorer .petrol-unfit {
+  color: var(--soft);
+  font-size: 0.75em;
+  font-style: normal;
+  line-height: 1.1;
+}
+
+.main-explorer .petrol-panel .petrol-short {
+  min-height: 1.2em;
+  margin: 0;
+  color: var(--soft);
+  font-size: 0.8em;
+  line-height: 1.2;
+  text-align: right;
+  white-space: nowrap;
 }
 
 /* Under a lever: who gives the engine another amount than it shows, or what the load lever has switched on. */

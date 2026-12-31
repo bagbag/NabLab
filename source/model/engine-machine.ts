@@ -32,6 +32,10 @@ export type Machine = Readonly<{
     throttle: number;
     slice: Readonly<{ intake: number; exhaust: number }>;
   }>;
+  /** What stands between mouth and throttle and in the exhaust where one boosts it (`model/engine-boost.ts`):
+   * the turbo (`turbo` below) and the belt-driven compressor: m³ a turn, its turns to the crank's one, m² of the
+   * gaps past its rotors and of its bypass. */
+  boost: Turbo & Readonly<{ belt: Readonly<{ turn: number; ratio: number; leak: number; bypass: number }> }>;
   /** The carburettor by the small engine's: how wide throat and holes are, and once more its main jet. Slow strokes draw
    * evenly, where quick ones pull the petrol along between them, so a slow engine needs a larger jet. */
   carburettor: Readonly<{ grown: number; jet: number }>;
@@ -79,6 +83,38 @@ export type Machine = Readonly<{
   }>;
 }>;
 
+export type Turbo = Readonly<{
+  /** m: the compressor wheel across its inlet, its hub and its rim, and its blades' height at the rim. */
+  wheel: Readonly<{ inducer: number; hub: number; exducer: number; tip: number }>;
+  /** The turbine wheel across, m² of its nozzle and of the wastegate. */
+  turbine: Readonly<{ wheel: number; area: number; gate: number }>;
+  /** kg m² of the rotor. */
+  inertia: number;
+  /** N m that the bearings take, and N m s more with the speed. */
+  bearings: Readonly<{ rest: number; by: number }>;
+  /** The gas's inertia in the compressor's passage, its length by its width, 1/m. */
+  duct: number;
+}>;
+/**
+ * One turbo, `times` as large as a Garrett GT1241: lengths by it, areas by its square, the rotor's inertia by its fifth
+ * power, the bearings' drag by its cube (Petroff's law for journals of one shape) and the passage's inertia by its
+ * inverse. The wheels' diameters are its sheet's (turbozentrum.de/mediafiles/pdf/Anleitungen/Garrett_GT1241.pdf); hub,
+ * blades' height, `nozzle` (m² at that size), wastegate and bearings are set. A turbo comes with a wider or narrower
+ * nozzle: the small engine's is wide, since a narrow one's back pressure makes it knock at speed, and the big one's narrow,
+ * so that it boosts at 200 rpm. The rotor is by a forum's 2.4e-6 kg m² for a GT06 (0.78 of
+ * these sizes); another forum's 4.4e-6 for a GT12 does not fit that fifth power and looks light for its turbine wheel.
+ */
+function turbo(times: number, nozzle: number): Turbo {
+  const area = times * times;
+  return {
+    wheel: { inducer: 0.029 * times, hub: 0.01 * times, exducer: 0.041 * times, tip: 0.0025 * times },
+    turbine: { wheel: 0.0355 * times, area: nozzle * area, gate: 3e-4 * area },
+    inertia: 8.3e-6 * times ** 5,
+    bearings: { rest: 2e-4 * times ** 3, by: 1.4e-6 * times ** 3 },
+    duct: 350 / times,
+  };
+}
+
 const { PI } = Math,
   degrees = (value: number) => (value * PI) / 180;
 
@@ -101,6 +137,8 @@ const small: Machine = {
     throttle: 7e-4,
     slice: { intake: 0.02, exhaust: 0.03 },
   },
+  // A GT06's size (the GT0632SZ's compressor wheel is 32 mm).
+  boost: { ...turbo(0.78, 2.9e-4), belt: { turn: 2.5e-4, ratio: 1.6, leak: 8e-6, bypass: 7e-4 } },
   carburettor: { grown: 1, jet: 1 },
   speeds: {
     idle: 900,
@@ -154,6 +192,9 @@ const big: Machine = {
     throttle: 1.9e-3,
     slice: { intake: 0.04, exhaust: 0.06 },
   },
+  // Its turbo by the flow of one blow of its exhaust, not by the mean, which is about the small engine's. The belt's
+  // compressor is large, since the crank turns slowly (set).
+  boost: { ...turbo(1.3, 2.2e-4), belt: { turn: 1.1e-3, ratio: 6.5, leak: 3e-5, bypass: 1.9e-3 } },
   carburettor: { grown: 1.6, jet: 1.25 },
   speeds: {
     idle: 100,

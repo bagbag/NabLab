@@ -73,6 +73,21 @@ function Desk({ controller, grid, board, kept, keep }: Desks & Keeps) {
 
 const percent = (value: number) => `${number(100 * value)} %`;
 
+const boostNames = [
+  ['none', 'The engine draws its air itself'],
+  ['turbo', 'A compressor on the shaft of a turbine that the exhaust drives'],
+  ['belt', 'A Roots blower that the crank drives by a belt: it answers at once and takes some of the torque'],
+] as const;
+const whyShort = {
+  knock: (bar: string) => `held at ${bar} bar: it knocks`,
+  exhaust: (bar: string) => `${bar} bar: too little exhaust`,
+  shut: () => 'the lever is shut: no boost',
+  throttle: (bar: string) => `${bar} bar: the throttle holds back`,
+  blower: (bar: string) => `${bar} bar: all the blower gives here`,
+};
+/** mg at the top of a diesel's lever: with boost the more, by the pressure that the limit asks for. */
+const topDose = (most: number, fitted: number, limit: number) => Math.round(most * (fitted ? 1 + limit : 1));
+
 type Parts = Readonly<{ set: Edit; hold: (key: string, label: string) => () => void; end: () => void }>;
 
 function Slider({
@@ -129,6 +144,17 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
     /** The main lever, 0 to 1. */
     accelerator = diesel ? params.fuel! / dose.most : params.throttle!,
     pedalled = diesel ? 'Fuel' : 'Throttle',
+    /** 0 none, 1 turbo, 2 belt: what stands on the engine, which a carburettor's cannot have. */
+    fitted = carb ? 0 : (params.boost ?? 0),
+    top = topDose(dose.most, fitted, params.boost_limit!),
+    /** Another boost or limit: a diesel's lever that stood at its top stays there. */
+    boosted = (next: Readonly<Record<string, number>>, key: string) => {
+      const after = topDose(dose.most, next.boost ?? fitted, next.boost_limit ?? params.boost_limit!);
+      set(
+        { ...next, ...(diesel && { fuel: params.fuel! >= top ? after : Math.min(params.fuel!, after) }) },
+        key,
+      );
+    },
     limit = speeds.limit[diesel ? 'diesel' : 'petrol'],
     /** The diesel's cycle may be a picture behind the desk. */
     injects = moment.diesel?.start ?? params.injection_start!,
@@ -215,10 +241,15 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
           ? `idle ${amount(moment.throttle)}`
           : running && moment.limited && speeds.governs[diesel ? 'diesel' : 'petrol']
             ? `governor ${amount(moment.throttle)}`
-            : '\u00a0'}
+            : running && allows !== undefined
+              ? `air allows ${number(allows)} mg`
+              : '\u00a0'}
       </span>
     ),
     milligrams = (share: number) => `${number(share * dose.most)} mg`,
+    allows = moment.diesel?.allows,
+    /** Under the boost: why the tank holds less than asked. */
+    short = running && moment.boost?.short ? whyShort[moment.boost.short](number(moment.boost.held, 1)) : ' ',
     /** A lever that the controller moves until one takes it. */
     taken = (
       key: 'spark' | 'mixture',
@@ -375,7 +406,7 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
           <>
             <Lever
               label='Fuel'
-              to={dose.most}
+              to={top}
               step={Math.ceil(dose.most / 50)}
               value={params.fuel!}
               says={milligrams(accelerator)}
@@ -542,6 +573,46 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
           </button>
         ))}
       </div>
+      <div class='petrol-pair petrol-choice' role='group' aria-label='Boost'>
+        <span>Boost</span>
+        {boostNames.map(([name, does], k) => (
+          <button
+            key={name}
+            type='button'
+            title={carb ? 'Not with the carburettor: its jets sit at the throttle' : does}
+            disabled={carb}
+            aria-pressed={!carb && fitted === k}
+            onClick={() => k !== fitted && boosted({ boost: k }, 'boost')}
+          >
+            {name}
+          </button>
+        ))}
+        {carb && <em class='petrol-unfit'>not with the carburettor</em>}
+      </div>
+      {fitted > 0 && (
+        <>
+          <label
+            class='petrol-slider'
+            title='The pressure at which the wastegate, or the belt’s bypass, opens'
+          >
+            <span>Boost limit</span>
+            <input
+              type='range'
+              min={0.2}
+              max={1}
+              step={0.05}
+              value={params.boost_limit}
+              onPointerDown={hold('boost_limit', 'Boost limit')}
+              onPointerUp={end}
+              onInput={(event) => boosted({ boost_limit: event.currentTarget.valueAsNumber }, 'boost_limit')}
+            />
+            <output>{number(params.boost_limit!, 2)} bar</output>
+          </label>
+          <p class='petrol-short' data-petrol='boost'>
+            {short}
+          </p>
+        </>
+      )}
       {carb ? (
         <>
           {slider(
@@ -943,6 +1014,20 @@ function Instruments({ controller, grid, board, kept, keep, set }: Desks & Keeps
         title: 'Air that the cylinder gets, by what its stroke would hold',
         value: 100 * reading.filling,
       },
+      { name: 'Boost bar', key: 'boost-bar', digits: 2, value: moment.boost?.bar, show: !!moment.boost },
+      {
+        name: 'Turbo rpm',
+        digits: 0,
+        value: moment.boost && 100 * Math.round(moment.boost.rpm / 100),
+        show: !!moment.boost && params.boost === 1,
+      },
+      {
+        name: 'Belt takes N m',
+        digits: speeds.full > 1000 ? 1 : 0,
+        title: 'Torque that the belt to the blower takes from the crank',
+        value: moment.boost?.takes,
+        show: !!moment.boost && params.boost === 2,
+      },
       { name: 'Exhaust °C', key: 'exhaust', digits: 0, value: reading.exhaustHeat - 273.15 },
       { name: 'Peak bar', key: 'peak', digits: 0, value: reading.peak },
       {
@@ -989,6 +1074,7 @@ function Instruments({ controller, grid, board, kept, keep, set }: Desks & Keeps
           engineNames(engine),
           feedNames[feed]?.[0] ?? feed,
           held ? `held ${number(params.speed!)} rpm` : `load ${number(params.load!)} N m`,
+          ...(moment.boost ? [`${boostNames[params.boost!]![0]} ${number(params.boost_limit!, 2)} bar`] : []),
           diesel ? `${number(moment.diesel?.fuel ?? 0)} mg` : `throttle ${percent(moment.throttle)}`,
           diesel ? `${number(moment.diesel?.start ?? 0)}° early` : `spark ${number(moment.spark)}°`,
           `${number(params[diesel ? 'diesel_compression' : 'compression']!, 1)}:1`,

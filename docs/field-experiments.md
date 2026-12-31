@@ -2371,6 +2371,47 @@ value. There is no registry, plugin or general framework.
     The exhaust's walls also take from its sound what Kirchhoff gives for 600 Hz, and the silencer's packing
     soaks it up, so that the tailpipe's ringing dies away between the beats by some 600 dB a second (set;
     recordings of five four-stroke singles show 270 to 1440).
+  - Boost (`model/engine-boost.ts`, sizes in `model/engine-machine.ts`; settings `boost` none, turbo or belt
+    and `boost_limit`, 0.5 bar to begin with; the desk's "Boost" row, no picture yet). It is part of the one
+    gas line: mouth, compressor, a tank of 7 times the stroke's volume, throttle, and behind a turbo the
+    header, turbine with wastegate and then silencer and tail. Without boost the line is as before. A change
+    of the kind starts over. A carburettor cannot be boosted: its jets sit at the throttle, which would have
+    to move before the compressor.
+    - Turbo: a compressor after Gravdahl and Egeland with the gas's inertia in its passage, so that the flow
+      turns back by itself, a turbine as a nozzle with an efficiency over blade speed by jet speed, and a
+      spring that opens the wastegate at the limit. One design, a Garrett GT1241's wheels (29 and 41 mm,
+      turbine 35.5 mm), scaled for each engine: lengths by the factor, nozzle and wastegate by its square, the
+      rotor's inertia by its fifth power, bearings by its cube. The small engine has 0.78 of it (about a
+      GT06), the big one 1.3, by the flow of one blow of its exhaust. Belt: a Roots compressor that delivers
+      by the crank's speed less what leaks back, takes its torque from the crank and opens its bypass at the
+      limit, with the lever shut and where the throttle holds back a quarter of the tank's pressure. Both
+      charges are cooled, 70 % of the way back to the mouth's air: without that the port-injected petrol
+      engine pulled less at 4000 rpm than without boost (seen with an earlier turbo). A diesel's most fuel
+      follows the air it draws. Where a boosted petrol engine still knocks with the spark held back all the
+      controller can, it lowers the boost limit until it stops; with one's own spark it does not.
+    - Sourced: the tank's size (Buchman, Ramanujan and Winter, SAE Int. J. Engines 11(4), 2018, doi
+      10.4271/03-11-04-0028) and the wheels' diameters
+      (turbozentrum.de/mediafiles/pdf/Anleitungen/Garrett_GT1241.pdf). From forums: 2.4e-6 kg m² for a GT06's
+      rotor. Set: all else about both compressors, the turbine, the cooler, bearings and springs; the belt's
+      sizes and leak were tuned until the engines gained. The curves are not fitted to a measured map.
+    - The desk's "Boost" row takes none, turbo or belt (none with the carburettor), a limit of 0.2 to 1 bar,
+      and says under it why the tank holds less: it knocks, too little exhaust, the lever shut, the throttle,
+      or all that the blower gives. With boost a diesel's lever goes up to the most fuel times one plus the
+      limit, and says what the air allows.
+    - Checked (`source/test/engine-boost.test.ts`, and by scripts): gas is neither made nor lost and the
+      energy balances within 0.2 %. The small diesel held at 3700 rpm with 0.9 bar draws 55 % more air and
+      gives 35 % more power; Buchman et al. measured 45 % and 29 % on a 0.42 l diesel, uncooled and with a
+      smaller turbo. With 0.5 bar, 29 and 19 %. At 3000 rpm with 0.5 bar a turbo gives the small engine 10 to
+      20 % more, the belt 11 to 18 %; on petrol at 95 octane most of what knocking leaves (without it a turbo
+      would give about 23 %). At a fixed speed and 0.5 bar the small turbo reaches 90 % of its boost 0.6 to
+      3.4 s after the throttle opens from 2000 rpm up. At 1 bar the small wheels' rims stayed under 480 m/s at
+      the rev limiter. At 14° ignition and 95 octane, 2000 and 3000 rpm knock only when boosted.
+    - What it does not get right: the big petrol engine knocks at full load without boost, so that its
+      controller takes nearly all boost away at 250 rpm and leaves about 0.2 to 0.4 bar at 370; only with
+      one's own spark, or as a diesel at 370 rpm, does it come near the limit. What the controller has taken
+      comes back in 10 to 20 s once nothing knocks; while something does, the boost wanders by some 0.1 bar.
+      At 200 rpm the big engine's blows are too short for its turbo: 0.1 to 0.3 bar. No blow-off valve: after
+      the throttle shuts, the tank empties back through the compressor, from 0.85 bar at most.
   - Port injection (`model/injection.ts`, the button "injector"): petrol in proportion to the gas that flows
     into the cylinder, by the mixture set; gas that flows back and comes again gets none twice. A share of
     what is sprayed wets the wall and dries off later, the same wall as the carburettor's

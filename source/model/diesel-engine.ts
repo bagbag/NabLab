@@ -1,3 +1,4 @@
+import type { BoostKind } from './engine-boost';
 import { leverOf, pistonAt } from './engine-crank';
 import { nozzle, valveArea, valveLift, woschni, jetOf } from './engine-gas';
 import { machines, sizesOf, type Machine } from './engine-machine';
@@ -130,6 +131,8 @@ export function createDieselEngine(
   asked: Partial<DieselHands> = {},
   ideal: DieselIdeal = {},
   machine: Machine = machines.small,
+  /** What fills its pipes beyond the air's pressure, if anything. */
+  boost?: BoostKind,
 ) {
   const { bore, crank, nozzle: holes } = machine,
     { area, swept } = sizesOf(machine),
@@ -139,7 +142,7 @@ export function createDieselEngine(
     /** kg/s in and out through both valves now. */
     flows = { intake: 0, exhaust: 0 },
     // Its pipes carry air alone.
-    line = createGasLine(machine.pipes, undefined, { gas: 287, gamma: 1.4 }),
+    line = createGasLine(machine.pipes, undefined, { gas: 287, gamma: 1.4 }, boost && { kind: boost, sizes: machine.boost, swept }), // prettier-ignore
     /** What burns now: W released, and of it from fuel mixed before it lit; K in the flame and the share of free air. */
     flame = { lit: false, rate: 0, premixed: 0, heat: 0, oxygen: 1 },
     /** Joules over a cycle. `gone`: enthalpy out through valves and rings less what came in; `formed`: what the products'
@@ -254,6 +257,9 @@ export function createDieselEngine(
     }
     // Port and valve warm with the fire, and the air on them.
     line.air.heat = 273 + hands.air + (30 * hands.skin) / dieselStart.skin;
+    if (line.boost) {
+      line.boost.set.crank = (hands.speed * PI) / 30;
+    }
     line.step(
       seconds,
       {
