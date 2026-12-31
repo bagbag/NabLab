@@ -19,7 +19,7 @@ import { band, createSolids, oblong, round, type Place, type Point } from './sol
  */
 export const petrolMaterials = [
   'steel', 'forged', 'iron', 'cast', 'bright', 'brass', 'copper', 'rubber', 'bed', 'red', 'china', 'roof', 'hot', 'sawn',
-  'sawn_steel', 'glow', 'wood', 'wall', 'floor', 'pane', 'dial', 'white', 'inside', 'petrol', 'leather', 'concrete', 'gasoil', 'coil', 'shut', 'shut_grip', 'open', 'open_grip', 'turbine',
+  'sawn_steel', 'glow', 'wood', 'wall', 'floor', 'pane', 'dial', 'white', 'inside', 'petrol', 'leather', 'concrete', 'gasoil', 'coil', 'shut', 'shut_grip', 'open', 'open_grip', 'turbine', 'hotbulb', 'hotcut', 'rust',
 ] as const; // prettier-ignore
 export const petrolGroups = [
   'fixed', 'head', 'piston', 'rod', 'crank', 'intake', 'exhaust', 'intake_spring', 'exhaust_spring', 'intake_cam',
@@ -48,7 +48,7 @@ const camAt = 1.1,
 /** What a saw's cut through each material shows. */
 export const petrolSawn: Readonly<Record<number, number>> = {
     [of.cast]: of.sawn, [of.iron]: of.sawn, [of.bright]: of.sawn_steel, [of.steel]: of.sawn_steel, [of.forged]: of.sawn_steel,
-    [of.hot]: of.sawn_steel, [of.inside]: of.sawn, [of.roof]: of.sawn, [of.rubber]: of.rubber, [of.bed]: of.sawn, [of.turbine]: of.sawn,
+    [of.hot]: of.sawn_steel, [of.inside]: of.sawn, [of.roof]: of.sawn, [of.rubber]: of.rubber, [of.bed]: of.sawn, [of.turbine]: of.sawn, [of.hotbulb]: of.hotcut, [of.rust]: of.sawn,
   }; // prettier-ignore
 
 /**
@@ -267,7 +267,7 @@ export const petrolWords = ({
   mixer,
   gear,
 }: EngineShape) => {
-  const bank = bankOf({ gear }),
+  const bank = bankOf({ gear, kind }),
     vec = (at: Place) => `vec3f(${at.map((v) => v.toFixed(3)).join(', ')})`;
   return [
     ...petrolMaterials.map((name, k) => `const OF_${name.toUpperCase()} = ${k}u;`),
@@ -281,7 +281,9 @@ export const petrolWords = ({
       (name) =>
         `const ${name.toUpperCase()}_WAY = vec2f(${stems[name].way.map((v) => v.toFixed(5)).join(', ')}); const ${name.toUpperCase()}_WIDE = ${(name === 'intake' ? intake : exhaust).toFixed(4)};`,
     ),
-    `const DIRECT = ${kind === 'direct'};`,
+    // The two-stroke's injector sprays into its bulb as a direct one does.
+    `const DIRECT = ${kind === 'direct' || kind === 'bulb'};`,
+    `const HOT_BULB = ${kind === 'bulb'};`,
     `const DIESEL = ${kind === 'diesel'}; const MIXER = ${kind === 'carburettor'}; const PLATE_AT = ${plateAt.toFixed(3)};`,
     `const PLATE_LONG = ${(ports.in - 0.008).toFixed(4)}; const BOWL_ACROSS = ${bowlAcross.toFixed(4)};`,
     `const CHOKE_AT = ${mixer.choke}; const THROAT_AT = ${mixer.throat}; const HOLE_AT = ${mixer.hole}; const MOUTH = ${mixer.mouth.toFixed(4)};`,
@@ -301,7 +303,28 @@ export const petrolWords = ({
  * one's at the front of its bench. `coil` is the middle of the first coil, the others follow at `pitch` along x; `half`
  * and `round` are a coil's half length and radius, `wire` its wire's; the knife switches' hinge and jaw are at `hinge`
  * and `jaw`, the frame reaches from `left` to `right` and `bottom` to `top`. */
-export function bankOf({ gear }: Pick<EngineShape, 'gear'>) {
+/** The two-stroke's stands on the wall over its wheel, where the desk's panels leave it to be seen. */
+export function bankOf({ gear, kind }: Pick<EngineShape, 'gear'> & { kind?: EngineShape['kind'] }) {
+  const bank = wallBank(gear);
+  if (kind !== 'bulb') {
+    return bank;
+  }
+  const across = -10,
+    down = -5.8,
+    moved = ([x, y, z]: Place): Place => [x + across, y + down, z];
+  return {
+    ...bank,
+    coil: moved(bank.coil),
+    hinge: bank.hinge + down,
+    jaw: bank.jaw + down,
+    left: bank.left + across,
+    right: bank.right + across,
+    bottom: bank.bottom + down,
+    top: bank.top + down,
+    bulb: { at: moved(bank.bulb.at), r: bank.bulb.r },
+  };
+}
+function wallBank(gear: EngineShape['gear']) {
   return gear === 'pushrods'
     ? {
         coil: [6.2, 13.1, -16.15] as Place,
@@ -402,7 +425,7 @@ function dieselBowl({ bowl }: Machine, unit: number) {
   return drawn.map(([r, deep]): Point => [r, deep * by_]);
 }
 /** What differs in shape between the engines: the head with its valves and channels, and the piston. All in head units. */
-function shapeOf(name: MachineName, kind: 'petrol' | 'direct' | 'carburettor' | 'diesel') {
+function shapeOf(name: MachineName, kind: 'petrol' | 'direct' | 'carburettor' | 'diesel' | 'bulb') {
   const machine = machines[name],
     petrols = kind !== 'diesel',
     unit = machine.bore / machines.small.bore,
@@ -468,6 +491,8 @@ const shapesOf = (name: MachineName) => ({
   direct: shapeOf(name, 'direct'),
   carburettor: shapeOf(name, 'carburettor'),
   diesel: shapeOf(name, 'diesel'),
+  // The two-stroke (model/hot-bulb-parts.ts) stands in the big engine's place; its numbers are the world's own.
+  bulb: { ...shapeOf(name, 'petrol'), kind: 'bulb' as const, unit: 1 },
 });
 export const engineShapes = { small: shapesOf('small'), big: shapesOf('big') };
 /** How wide the exhaust's channel is at x: from behind the valve to the pipe's. */
@@ -531,7 +556,7 @@ export function layPetrol(shape: EngineShape) {
     coat = big ? of.bed : of.cast,
     /** Where the big one's fuel lines end, in the head's frame: inside the tank of `laySupply`. */
     floor = -4 / unit - shape.top - 0.5,
-    { plate, turned, within, pipe, halfPipe, nut, rivet } = solids,
+    { plate, turned, within, pipe, halfPipe, nut } = solids,
     /** Round an axis along z, or one that stands upright with only its half behind the cut. */
     spun = (at: Place, profile: readonly Point[], material: number, steps = 32) =>
       within({ at, x: [0, 0, 1], y: [0, 1, 0] }, () => turned(profile, material, { steps })),
@@ -1080,8 +1105,8 @@ export function layPetrol(shape: EngineShape) {
   } else {
     layBed();
   }
-  layRoom();
-  layBank();
+  layRoom(solids, big);
+  layBank(solids, shape);
   if (big && !mixes && !burnsByItself) {
     laySupply();
   }
@@ -1104,109 +1129,6 @@ export function layPetrol(shape: EngineShape) {
       );
       turned([[-5.3, 0], [-5.3, 0.55], [-5.15, 0.62], [-3.45, 0.62], [-3.2, 0.3], [-3.0, 0.22], [-3.0, 0]], of.brass, { steps: 32 }); // prettier-ignore
     });
-  }
-
-  /** The load bank, an open rack: coils of resistance wire between china insulators in a frame of angle iron, a knife
-   * switch under each and two terminals; beside it the bulb's socket. The switches are laid both shut and open, and the
-   * shader draws the one that each is (fields/petrol-look.wgsl). The bulb's clear glass is drawn over the picture. */
-  function layBank() {
-    const bank = bankOf(shape),
-      [x0, mid, z] = bank.coil,
-      { pitch, half, round: wide, wire, hinge, jaw, left, right, top, iron, bulb } = bank,
-      /** The frame's face, behind the coils. */
-      face = z - 1.3 * wide,
-      low = mid - half - 0.14 * pitch,
-      high = mid + half + 0.14 * pitch,
-      /** An angle iron along x or y: its web on the frame's face, its flange standing back from it. */
-      angle = (x1: number, x2: number, y1: number, y2: number) => {
-        plate(oblong(x1, x2, y1, y2), face - 0.25 * iron, face, of.iron, { bevel: 0.08 * iron });
-        const across = x2 - x1 > y2 - y1;
-        plate(across ? oblong(x1, x2, y2 - 0.25 * iron, y2) : oblong(x2 - 0.25 * iron, x2, y1, y2), face - iron, face - 0.25 * iron, of.iron); // prettier-ignore
-      };
-    for (const x of [left, right - iron]) {
-      angle(x, x + iron, bank.bottom, top);
-    }
-    for (const y of [high + 0.16 * pitch, low - 0.16 * pitch - iron, hinge - 0.5 * iron]) {
-      angle(left, right, y, y + iron);
-    }
-    for (let k = 0; k < coilCount; k++) {
-      const x = x0 + k * pitch;
-      for (const [y, way] of [
-        [high, 1],
-        [low, -1],
-      ] as const) {
-        // A spool of porcelain on its stud.
-        pipe([[x, y + way * 0.2 * pitch, face], [x, y, z]], 0.07 * pitch, of.steel, 8); // prettier-ignore
-        within({ at: [x, y, z], x: [0, 1, 0], y: [1, 0, 0] }, () => {
-          turned([[-0.2 * pitch, 0], [-0.2 * pitch, 0.3 * pitch], [-0.09 * pitch, 0.32 * pitch], [-0.05 * pitch, 0.16 * pitch], [0.05 * pitch, 0.16 * pitch], [0.09 * pitch, 0.32 * pitch], [0.2 * pitch, 0.3 * pitch], [0.2 * pitch, 0]], of.china, { steps: 14 }); // prettier-ignore
-        });
-      }
-      const turns = 14,
-        helix = Array.from({ length: turns * 10 + 1 }, (_, i): Place => {
-          const at = (2 * PI * i) / 10;
-          return [x + wide * cos(at), mid - half + (2 * half * i) / (turns * 10), z + wide * sin(at)];
-        });
-      pipe([[x, low, z], ...helix, [x, high, z]], wire, of.coil, 6);
-      // Down to its switch: a porcelain base, the jaw, and the blade with its grip, shut upward or thrown open downward.
-      const lead = jaw - 0.04 * (jaw - hinge);
-      pipe([[x, low, z], [x, low - 0.2 * pitch, face + 0.1 * pitch], [x, lead, face + 0.2 * pitch]], 0.6 * wire, of.copper, 6); // prettier-ignore
-      plate(oblong(x - 0.3 * pitch, x + 0.3 * pitch, hinge - 0.16 * pitch, jaw + 0.16 * pitch, 0.06 * pitch), face, face + 0.25 * pitch, of.china, { bevel: 0.05 * pitch }); // prettier-ignore
-      const on = face + 0.25 * pitch;
-      for (const y of [hinge, jaw]) {
-        plate(oblong(x - 0.16 * pitch, x + 0.16 * pitch, y - 0.08 * pitch, y + 0.08 * pitch), on, on + 0.28 * pitch, of.brass, { bevel: 0.03 * pitch }); // prettier-ignore
-      }
-      const long = jaw - hinge;
-      for (const [blade, grip, way, out] of [
-        [of.shut, of.shut_grip, 1, 0.3],
-        [of.open, of.open_grip, -0.75, 0.9],
-      ] as const) {
-        const end: Place = [x, hinge + way * long, on + out * pitch];
-        pipe([[x, hinge, on + 0.2 * pitch], end], 0.08 * pitch, blade, 6);
-        pipe(
-          [end, [x, end[1] + way * 0.3 * long, end[2] + (out - 0.2) * 0.5 * pitch]],
-          0.15 * pitch,
-          grip,
-          10,
-        );
-      }
-      pipe([[x, hinge - 0.1 * pitch, on], [x, hinge - 0.45 * pitch, face + 0.1 * pitch]], 0.6 * wire, of.copper, 6); // prettier-ignore
-    }
-    // The bus bar under the switches and the two terminals that the generator's cable ends on.
-    plate(oblong(x0 - 0.3 * pitch, right - iron, hinge - 0.55 * pitch, hinge - 0.4 * pitch), face, face + 0.12 * pitch, of.copper); // prettier-ignore
-    for (const y of [hinge - 0.47 * pitch, high]) {
-      nut([right - 0.5 * iron, y, face], [0, 0, 1], 0.45 * iron, of.brass);
-    }
-    // The bulb: a brass screw socket on a porcelain foot, on an arm from the frame or on a post from the bench.
-    const [bx, by_, bz] = bulb.at,
-      r = bulb.r,
-      seat = by_ - 1.35 * r;
-    within({ at: [bx, seat, bz], x: [0, 1, 0], y: [1, 0, 0] }, () => {
-      turned([[-0.6 * r, 0], [-0.5 * r, 0.4 * r], [-0.42 * r, 0.5 * r], [-0.2 * r, 0.42 * r], [-0.12 * r, 0.5 * r], [0.05 * r, 0.48 * r], [0.05 * r, 0]], of.brass, { steps: 18 }); // prettier-ignore
-      turned(
-        [
-          [-1.1 * r, 0],
-          [-1.1 * r, 0.72 * r],
-          [-0.55 * r, 0.66 * r],
-          [-0.55 * r, 0],
-        ],
-        of.china,
-        { steps: 18 },
-      );
-    });
-    pipe(
-      big
-        ? [
-            [right - 0.5 * iron, seat - 0.85 * r, face],
-            [bx, seat - 0.85 * r, bz],
-          ]
-        : [
-            [bx, -1.4, bz],
-            [bx, seat - r, bz],
-          ],
-      big ? 0.07 : 0.025,
-      of.steel,
-      8,
-    );
   }
 
   /** The big engine's column: it carries the cylinder over the crankcase, open in front, and the pushrods' guides. */
@@ -1279,71 +1201,174 @@ export function layPetrol(shape: EngineShape) {
       nut([x + 0.3, -0.75, z + 0.1], [0, 1, 0], 0.06, of.steel);
     }
   }
+}
 
-  /** The workshop: a wall with a bench along it and a tall window; what hangs and lies there. */
-  function layRoom() {
-    const back = -17;
-    plate([[-34, -11], [34, -11], [34, 24], [-34, 24]], back - 0.5, back, of.wall, { holes: [oblong(-15.5, -5.2, -0.5, 15)] }); // prettier-ignore
-    plate(oblong(-15.5, -5.2, -0.5, 15), back - 1.2, back - 1.1, of.pane);
-    for (let k = 0; k <= 4; k++) {
-      plate(
-        oblong(-15.5 + 2.575 * k - 0.09, -15.5 + 2.575 * k + 0.09, -0.5, 15),
-        back - 1.05,
-        back - 0.75,
-        of.rubber,
-      );
-      plate(oblong(-15.5, -5.2, 3.1 * k - 0.6, 3.1 * k - 0.42), back - 1.05, back - 0.8, of.rubber);
-    }
-    plate(oblong(-15.9, -4.8, -0.9, -0.5), back - 0.5, back + 0.5, of.wall, { bevel: 0.05 });
-    within({ y: [0, 0, -1] }, () => plate([[-34, -30], [34, -30], [34, 30], [-34, 30]], -11.1, -11, of.floor)); // prettier-ignore
-    plate(oblong(-18, 18, -2.5, -1.9), back + 0.05, back + 6.5, of.wood, { bevel: 0.08 });
-    for (const x of [-16, -8, 0, 8, 16]) {
-      plate(oblong(x - 0.4, x + 0.4, -11, -2.5), back + 5, back + 6, of.wood);
-    }
-    // Spanners on their board, from 8 to 32 mm.
-    plate(oblong(4.4, 13.8, -1.5, 2.9), back, back + 0.25, of.wood, { bevel: 0.05 });
-    for (let k = 0; k < 9; k++) {
-      const long = 1.2 + 0.2 * k,
-        jaw = 0.17 + 0.026 * k;
-      within({ at: [5.2 + 0.95 * k, 2.4, back + 0.25], x: [0, -1, 0], y: [1, 0, 0] }, () => {
-        plate(
-          bone(long, jaw * 0.7, jaw * 0.7).map(([x, y]): Point => [x, y * 0.45]),
-          0.05,
-          0.13,
-          of.steel,
-          { bevel: 0.02 },
-        );
-        plate(round(0, 0, jaw * 1.25, 20), 0.03, 0.17, of.steel, {
-          holes: [round(0, 0, jaw * 0.75, 6)],
-          bevel: 0.02,
-        });
-        plate([...round(long, 0, jaw * 1.3, 18, 0.62, 5.66), [long + jaw * 0.1, -jaw * 0.6], [long + jaw * 0.1, jaw * 0.6]], 0.03, 0.17, of.steel, { bevel: 0.02 }); // prettier-ignore
+/** The load bank, an open rack: coils of resistance wire between china insulators in a frame of angle iron, a knife
+ * switch under each and two terminals; beside it the bulb's socket. The switches are laid both shut and open, and the
+ * shader draws the one that each is (fields/petrol-look.wgsl). The bulb's clear glass is drawn over the picture. */
+export function layBank(solids: ReturnType<typeof createSolids>, shape: Pick<EngineShape, 'gear' | 'kind'>) {
+  const { plate, turned, within, pipe, nut } = solids,
+    big = shape.gear === 'pushrods',
+    bank = bankOf(shape),
+    [x0, mid, z] = bank.coil,
+    { pitch, half, round: wide, wire, hinge, jaw, left, right, top, iron, bulb } = bank,
+    /** The frame's face, behind the coils. */
+    face = z - 1.3 * wide,
+    low = mid - half - 0.14 * pitch,
+    high = mid + half + 0.14 * pitch,
+    /** An angle iron along x or y: its web on the frame's face, its flange standing back from it. */
+    angle = (x1: number, x2: number, y1: number, y2: number) => {
+      plate(oblong(x1, x2, y1, y2), face - 0.25 * iron, face, of.iron, { bevel: 0.08 * iron });
+      const across = x2 - x1 > y2 - y1;
+      plate(across ? oblong(x1, x2, y2 - 0.25 * iron, y2) : oblong(x2 - 0.25 * iron, x2, y1, y2), face - iron, face - 0.25 * iron, of.iron); // prettier-ignore
+    };
+  for (const x of [left, right - iron]) {
+    angle(x, x + iron, bank.bottom, top);
+  }
+  for (const y of [high + 0.16 * pitch, low - 0.16 * pitch - iron, hinge - 0.5 * iron]) {
+    angle(left, right, y, y + iron);
+  }
+  for (let k = 0; k < coilCount; k++) {
+    const x = x0 + k * pitch;
+    for (const [y, way] of [
+      [high, 1],
+      [low, -1],
+    ] as const) {
+      // A spool of porcelain on its stud.
+      pipe([[x, y + way * 0.2 * pitch, face], [x, y, z]], 0.07 * pitch, of.steel, 8); // prettier-ignore
+      within({ at: [x, y, z], x: [0, 1, 0], y: [1, 0, 0] }, () => {
+        turned([[-0.2 * pitch, 0], [-0.2 * pitch, 0.3 * pitch], [-0.09 * pitch, 0.32 * pitch], [-0.05 * pitch, 0.16 * pitch], [0.05 * pitch, 0.16 * pitch], [0.09 * pitch, 0.32 * pitch], [0.2 * pitch, 0.3 * pitch], [0.2 * pitch, 0]], of.china, { steps: 14 }); // prettier-ignore
       });
     }
-    // Vice and oil can.
-    within({ at: [7.2, -1.9, back + 5.2] }, () => {
-      plate([[-1.0, 0], [1.0, 0], [0.7, 0.5], [0.7, 1.35], [-0.2, 1.35], [-0.3, 0.7], [-1.0, 0.4]], -0.7, 0.5, of.bed, { bevel: 0.06 }); // prettier-ignore
-      plate(oblong(0.75, 1.15, 0.3, 1.35, 0.05), -0.7, 0.5, of.bed, { bevel: 0.05 });
-      pipe([[-1.6, 0.8, -0.1], [2.1, 0.8, -0.1]], 0.16, of.steel, 16); // prettier-ignore
-      pipe([[2.0, 0.1, -0.1], [2.0, 1.5, -0.1]], 0.06, of.steel); // prettier-ignore
-    });
-    within({ at: [-13.5, -1.9, back + 4.6], x: [0, 1, 0], y: [1, 0, 0] }, () => {
-      turned([[0, 0], [0, 0.6], [0.7, 0.6], [1.15, 0.12], [1.3, 0.1], [1.3, 0]], of.copper, { steps: 30 }); // prettier-ignore
-      pipe([[1.2, 0, 0], [1.9, 0.6, 0], [2.3, 1.2, 0]], 0.05, of.copper, 10); // prettier-ignore
-    });
-    if (!big) {
-      for (let k = 0; k < 60; k++) {
-        rivet([-5.9 + 0.2 * k, -1.52, 0.952], [0, 0, 1], 0.018, of.steel);
-      }
-    } else {
-      // A door of 2 m beside the engine: what a man's size is.
-      plate(oblong(15.2, 24.8, -11, 10), back, back + 0.3, of.bed);
-      plate(oblong(15.8, 24.2, -11, 9.4), back + 0.3, back + 0.55, of.wood, { bevel: 0.08 });
-      for (const y of [-7.5, 0.5]) {
-        plate(oblong(17, 23, y, y + 6.5), back + 0.55, back + 0.7, of.wood, { bevel: 0.14 });
-      }
-      spun([16.6, -0.8, back], [[0.55, 0], [0.55, 0.16], [1.0, 0.16], [1.0, 0.28], [1.25, 0.24], [1.25, 0]], of.brass, 18); // prettier-ignore
+    const turns = 14,
+      helix = Array.from({ length: turns * 10 + 1 }, (_, i): Place => {
+        const at = (2 * PI * i) / 10;
+        return [x + wide * cos(at), mid - half + (2 * half * i) / (turns * 10), z + wide * sin(at)];
+      });
+    pipe([[x, low, z], ...helix, [x, high, z]], wire, of.coil, 6);
+    // Down to its switch: a porcelain base, the jaw, and the blade with its grip, shut upward or thrown open downward.
+    const lead = jaw - 0.04 * (jaw - hinge);
+    pipe([[x, low, z], [x, low - 0.2 * pitch, face + 0.1 * pitch], [x, lead, face + 0.2 * pitch]], 0.6 * wire, of.copper, 6); // prettier-ignore
+    plate(oblong(x - 0.3 * pitch, x + 0.3 * pitch, hinge - 0.16 * pitch, jaw + 0.16 * pitch, 0.06 * pitch), face, face + 0.25 * pitch, of.china, { bevel: 0.05 * pitch }); // prettier-ignore
+    const on = face + 0.25 * pitch;
+    for (const y of [hinge, jaw]) {
+      plate(oblong(x - 0.16 * pitch, x + 0.16 * pitch, y - 0.08 * pitch, y + 0.08 * pitch), on, on + 0.28 * pitch, of.brass, { bevel: 0.03 * pitch }); // prettier-ignore
     }
+    const long = jaw - hinge;
+    for (const [blade, grip, way, out] of [
+      [of.shut, of.shut_grip, 1, 0.3],
+      [of.open, of.open_grip, -0.75, 0.9],
+    ] as const) {
+      const end: Place = [x, hinge + way * long, on + out * pitch];
+      pipe([[x, hinge, on + 0.2 * pitch], end], 0.08 * pitch, blade, 6);
+      pipe([end, [x, end[1] + way * 0.3 * long, end[2] + (out - 0.2) * 0.5 * pitch]], 0.15 * pitch, grip, 10);
+    }
+    pipe([[x, hinge - 0.1 * pitch, on], [x, hinge - 0.45 * pitch, face + 0.1 * pitch]], 0.6 * wire, of.copper, 6); // prettier-ignore
+  }
+  // The bus bar under the switches and the two terminals that the generator's cable ends on.
+  plate(oblong(x0 - 0.3 * pitch, right - iron, hinge - 0.55 * pitch, hinge - 0.4 * pitch), face, face + 0.12 * pitch, of.copper); // prettier-ignore
+  for (const y of [hinge - 0.47 * pitch, high]) {
+    nut([right - 0.5 * iron, y, face], [0, 0, 1], 0.45 * iron, of.brass);
+  }
+  // The bulb: a brass screw socket on a porcelain foot, on an arm from the frame or on a post from the bench.
+  const [bx, by_, bz] = bulb.at,
+    r = bulb.r,
+    seat = by_ - 1.35 * r;
+  within({ at: [bx, seat, bz], x: [0, 1, 0], y: [1, 0, 0] }, () => {
+    turned([[-0.6 * r, 0], [-0.5 * r, 0.4 * r], [-0.42 * r, 0.5 * r], [-0.2 * r, 0.42 * r], [-0.12 * r, 0.5 * r], [0.05 * r, 0.48 * r], [0.05 * r, 0]], of.brass, { steps: 18 }); // prettier-ignore
+    turned(
+      [
+        [-1.1 * r, 0],
+        [-1.1 * r, 0.72 * r],
+        [-0.55 * r, 0.66 * r],
+        [-0.55 * r, 0],
+      ],
+      of.china,
+      { steps: 18 },
+    );
+  });
+  pipe(
+    big
+      ? [
+          [right - 0.5 * iron, seat - 0.85 * r, face],
+          [bx, seat - 0.85 * r, bz],
+        ]
+      : [
+          [bx, -1.4, bz],
+          [bx, seat - r, bz],
+        ],
+    big ? 0.07 : 0.025,
+    of.steel,
+    8,
+  );
+}
+
+/** The workshop: a wall with a bench along it and a tall window; what hangs and lies there. */
+export function layRoom(solids: ReturnType<typeof createSolids>, big: boolean) {
+  const { plate, turned, within, pipe, rivet } = solids,
+    spun = (at: Place, profile: readonly Point[], material: number, steps = 32) =>
+      within({ at, x: [0, 0, 1], y: [0, 1, 0] }, () => turned(profile, material, { steps }));
+  const back = -17;
+  plate([[-34, -11], [34, -11], [34, 24], [-34, 24]], back - 0.5, back, of.wall, { holes: [oblong(-15.5, -5.2, -0.5, 15)] }); // prettier-ignore
+  plate(oblong(-15.5, -5.2, -0.5, 15), back - 1.2, back - 1.1, of.pane);
+  for (let k = 0; k <= 4; k++) {
+    plate(
+      oblong(-15.5 + 2.575 * k - 0.09, -15.5 + 2.575 * k + 0.09, -0.5, 15),
+      back - 1.05,
+      back - 0.75,
+      of.rubber,
+    );
+    plate(oblong(-15.5, -5.2, 3.1 * k - 0.6, 3.1 * k - 0.42), back - 1.05, back - 0.8, of.rubber);
+  }
+  plate(oblong(-15.9, -4.8, -0.9, -0.5), back - 0.5, back + 0.5, of.wall, { bevel: 0.05 });
+  within({ y: [0, 0, -1] }, () => plate([[-34, -30], [34, -30], [34, 30], [-34, 30]], -11.1, -11, of.floor)); // prettier-ignore
+  plate(oblong(-18, 18, -2.5, -1.9), back + 0.05, back + 6.5, of.wood, { bevel: 0.08 });
+  for (const x of [-16, -8, 0, 8, 16]) {
+    plate(oblong(x - 0.4, x + 0.4, -11, -2.5), back + 5, back + 6, of.wood);
+  }
+  // Spanners on their board, from 8 to 32 mm.
+  plate(oblong(4.4, 13.8, -1.5, 2.9), back, back + 0.25, of.wood, { bevel: 0.05 });
+  for (let k = 0; k < 9; k++) {
+    const long = 1.2 + 0.2 * k,
+      jaw = 0.17 + 0.026 * k;
+    within({ at: [5.2 + 0.95 * k, 2.4, back + 0.25], x: [0, -1, 0], y: [1, 0, 0] }, () => {
+      plate(
+        bone(long, jaw * 0.7, jaw * 0.7).map(([x, y]): Point => [x, y * 0.45]),
+        0.05,
+        0.13,
+        of.steel,
+        { bevel: 0.02 },
+      );
+      plate(round(0, 0, jaw * 1.25, 20), 0.03, 0.17, of.steel, {
+        holes: [round(0, 0, jaw * 0.75, 6)],
+        bevel: 0.02,
+      });
+      plate([...round(long, 0, jaw * 1.3, 18, 0.62, 5.66), [long + jaw * 0.1, -jaw * 0.6], [long + jaw * 0.1, jaw * 0.6]], 0.03, 0.17, of.steel, { bevel: 0.02 }); // prettier-ignore
+    });
+  }
+  // Vice and oil can.
+  within({ at: [7.2, -1.9, back + 5.2] }, () => {
+    plate([[-1.0, 0], [1.0, 0], [0.7, 0.5], [0.7, 1.35], [-0.2, 1.35], [-0.3, 0.7], [-1.0, 0.4]], -0.7, 0.5, of.bed, { bevel: 0.06 }); // prettier-ignore
+    plate(oblong(0.75, 1.15, 0.3, 1.35, 0.05), -0.7, 0.5, of.bed, { bevel: 0.05 });
+    pipe([[-1.6, 0.8, -0.1], [2.1, 0.8, -0.1]], 0.16, of.steel, 16); // prettier-ignore
+    pipe([[2.0, 0.1, -0.1], [2.0, 1.5, -0.1]], 0.06, of.steel); // prettier-ignore
+  });
+  within({ at: [-13.5, -1.9, back + 4.6], x: [0, 1, 0], y: [1, 0, 0] }, () => {
+    turned([[0, 0], [0, 0.6], [0.7, 0.6], [1.15, 0.12], [1.3, 0.1], [1.3, 0]], of.copper, { steps: 30 }); // prettier-ignore
+    pipe([[1.2, 0, 0], [1.9, 0.6, 0], [2.3, 1.2, 0]], 0.05, of.copper, 10); // prettier-ignore
+  });
+  if (!big) {
+    for (let k = 0; k < 60; k++) {
+      rivet([-5.9 + 0.2 * k, -1.52, 0.952], [0, 0, 1], 0.018, of.steel);
+    }
+  } else {
+    // A door of 2 m beside the engine: what a man's size is.
+    plate(oblong(15.2, 24.8, -11, 10), back, back + 0.3, of.bed);
+    plate(oblong(15.8, 24.2, -11, 9.4), back + 0.3, back + 0.55, of.wood, { bevel: 0.08 });
+    for (const y of [-7.5, 0.5]) {
+      plate(oblong(17, 23, y, y + 6.5), back + 0.55, back + 0.7, of.wood, { bevel: 0.14 });
+    }
+    spun([16.6, -0.8, back], [[0.55, 0], [0.55, 0.16], [1.0, 0.16], [1.0, 0.28], [1.25, 0.24], [1.25, 0]], of.brass, 18); // prettier-ignore
   }
 }
 
@@ -1484,11 +1509,13 @@ export function layDrive(shape: EngineShape, inertia: number) {
         plate(oblong(-1.25 * r, 1.25 * r, down, rails - 0.06 * r, 0.05), -1.7 * r, -0.2 * r, of.concrete, { bevel: 0.08 }); // prettier-ignore
       }
     });
+    /** Where the cable climbs the wall, beside the big engine's load bank. */
+    const bankEnd = bankOf(shape).right + 0.45;
     // The cable to the load bank, over the bench's front for the big one, along the bench behind the small one.
     const from: Place = [x, y + 1.14 * r, house - 0.85 * r];
     pipe(
       big
-        ? [from, [x + 0.3, -3.4, -6], [11.9, -0.6, -10], [11.9, 5, -16.6], [11.34, 10.75, -16.35]]
+        ? [from, [x + 0.3, -3.4, -6], [bankEnd, -0.6, -10], [bankEnd, 5, -16.6], [bankEnd - 0.56, bankOf(shape).hinge - 0.25, -16.35]]
         : [from, [x - 0.5, -0.2, -2.2], [x - 1.2, -1.36, -2.7], [-3.3, -1.36, -2.7], [-3.3, -1.36, 0.5], [-1.62, -1.25, 0.66]], // prettier-ignore
       big ? 0.09 : 0.03,
       of.rubber,

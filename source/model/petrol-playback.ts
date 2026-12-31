@@ -7,7 +7,8 @@
  */
 import { dieselChannels, type DieselChannel, type DieselCycle } from './diesel-cylinder';
 import { bulbLags, coilCold, coilCount, coilWarmed, loadOn } from './engine-load';
-import { machines } from './engine-machine';
+import { hotBulb, machines } from './engine-machine';
+import { bulbChannels, type BulbChannel } from './hot-bulb-cylinder';
 import { engineGap } from './petrol-parts';
 import {
   carburettorChannels,
@@ -194,7 +195,10 @@ export function createPetrolPlayback() {
     opens = false,
     lift = 0,
     /** A boosted engine's: radians of its turbo's shaft or lower rotor. */
-    spun = 0;
+    spun = 0,
+    /** The two-stroke's drawn crank, and radians that it has turned in all, down as it runs backwards. */
+    crankAt = 0,
+    wound = 0;
   const show = (next: PetrolCycle) => {
     if (next !== shown) {
       let sum = 0;
@@ -262,6 +266,82 @@ export function createPetrolPlayback() {
       flap += (choke - flap) * ease;
       const passed = due;
       due = 0;
+      /** The two-stroke has no cycles to show while its wheel rocks: its crank is the engine's own then, and turns slowed
+       * once it runs. Its angle counts along the turn, so backwards it is drawn the other way round. */
+      const twoStroke = () => {
+        const { heat, lamp, backwards } = moment.bulb!,
+          way = backwards ? -1 : 1,
+          next = moment.state === 'running' ? crankAt + way * pace * passed : way * moment.angle,
+          on = next - crankAt;
+        wound += on - 2 * PI * Math.round(on / (2 * PI));
+        crankAt = ((next % (2 * PI)) + 2 * PI) % (2 * PI);
+        const engine = (((way * crankAt) % (2 * PI)) + 2 * PI) % (2 * PI),
+          from = moment.state === 'running' ? shown : undefined,
+          drawn = {
+            angle: crankAt,
+            turned: wound,
+          },
+          bulb = {
+            heat,
+            lamp,
+            engine,
+            crankcase: 1.013e5,
+            flap: 0,
+            rate: 0,
+            burnt: 0,
+            hottest: 293,
+            fuel: 0,
+            through: 0,
+            spent: 0,
+          };
+        if (!from?.bulb) {
+          return { ...drawn, bulb };
+        }
+        // A cycle's samples are its fraction; `petrolSample` reads a circle of two turns.
+        const at = (channel: PetrolChannel) => petrolSample(from, channel, 2 * engine),
+          of = (channel: BulbChannel) =>
+            between(from.bulb!, bulbChannels.length, bulbChannels.indexOf(channel), 2 * engine);
+        // What leaves over the whole cycle, and how much of it has burnt.
+        const wide = petrolChannels.length,
+          gone = petrolChannels.indexOf('exhaust');
+        let out = 0,
+          spent = 0;
+        for (let k = 0; k < petrolSamples; k++) {
+          const flow = Math.max(0, from.samples[k * wide + gone]!);
+          out += flow;
+          spent += flow * from.bulb[k * bulbChannels.length + bulbChannels.indexOf('share')]!;
+        }
+        return {
+          ...drawn,
+          // As for the four-strokes: from some speed of the shown crank on, no single stroke can be seen.
+          blur: Math.max(0, Math.min(1, (pace - 25) / 50)),
+          bulb: {
+            ...bulb,
+            through: out / petrolSamples,
+            spent: out > 0 ? spent / out : 0,
+            crankcase: of('crankcase'),
+            flap: of('flap'),
+            rate: of('rate'),
+            burnt: of('burnt'),
+            hottest: most(from.samples, petrolChannels.length, petrolChannels.indexOf('heat')),
+            fuel: moment.throttle * hotBulb.dose.most,
+          },
+          intake: at('intake'),
+          exhaust: at('exhaust'),
+          pipes: {
+            mouth: at('mouth'),
+            throttle: at('throttle'),
+            onward: at('onward'),
+            denseIn: at('dense in'),
+            denseOut: at('dense out'),
+            heatOut: at('heat out'),
+          },
+          heat: at('heat'),
+          pressure: at('pressure'),
+          burntHeat: at('heat'),
+          exhaustHeat: from.exhaustHeat,
+        };
+      };
       /** What the eye sees of an injector's spray: by `left(angle)` kg have left its nozzle, `whole` in all. */
       const spraying = (
         left: (at: number) => number,
@@ -283,7 +363,7 @@ export function createPetrolPlayback() {
         return { gone, lift: lift * lift * (3 - 2 * lift), life, reach };
       };
       const mixes = moment.carburettor && { ...moment.carburettor, choke: flap },
-        from = moment.rpm > 0 ? shown : undefined,
+        from = moment.rpm > 0 && !moment.bulb ? shown : undefined,
         angle = (start + played) % cycle,
         machine = machines[bench.machine],
         /** Of the crank at this moment of the shown cycle. */
@@ -374,6 +454,7 @@ export function createPetrolPlayback() {
           fresh: 0,
           bang: 0,
           spark: false,
+          ...(moment.bulb && twoStroke()),
         };
       }
       const blur = Math.max(0, Math.min(1, (pace - 25) / 50)),

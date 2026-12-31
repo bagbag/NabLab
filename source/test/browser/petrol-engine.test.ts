@@ -288,3 +288,30 @@ test('fuelled by a carburettor it starts with the choke and reads the mixture it
       .textContent,
   ).toContain('no effect');
 });
+
+test('the two-stroke: the blowlamp heats the bulb, the hand starts it, and the desk holds it all', async () => {
+  await page.viewport(1440, 900);
+  document.body.append(host);
+  mounted = mountMainExplorer(host, initialMainRecipe('petrol-engine'));
+  const { controller } = mounted;
+  await controller.ready;
+  await applied(controller);
+  const { value, gauge, button, shot } = desk(controller),
+    press = async (name: string) => {
+      await userEvent.click(button(name));
+      await applied(controller);
+    },
+    bulb = () => Number(/\d+/.exec(value('bulb'))?.[0]);
+  await expect.poll(() => host.querySelector('.petrol-instruments')).not.toBeNull();
+  await press('hot bulb 10.3 l');
+  await press('light it');
+  // Into the range that the desk names for a start.
+  await expect.poll(bulb, { timeout: 60_000 }).toBeGreaterThan(385);
+  await press('Start');
+  await expect.poll(() => gauge('Speed'), { timeout: 30_000 }).toBeGreaterThan(100);
+  await expect.poll(() => value('turns')).toBe('fwd');
+  // The lamp goes out once it runs: left burning, it overheats the bulb of an idling engine.
+  await press('burning');
+  await shot('two-stroke-1440');
+  await fits('two-stroke');
+});

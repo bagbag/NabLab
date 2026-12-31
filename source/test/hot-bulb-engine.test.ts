@@ -1,0 +1,139 @@
+import { describe, expect, test } from 'vite-plus/test';
+
+import { hotBulb, sizesOf } from '../model/engine-machine';
+import { createHotBulbEngine } from '../model/hot-bulb-engine';
+import { createPetrolRun, petrolSettings, type PetrolSettings } from '../model/petrol-run';
+
+/** The engine at a speed and dose with its bulb held at this heat, run until it repeats itself. */
+function held(speed: number, fuel: number, bulb: number, cycles = 10) {
+  const engine = createHotBulbEngine({ speed, fuel }, bulb);
+  const turn = () => {
+    engine.bulb.heat = bulb;
+    return engine.run();
+  };
+  for (let k = 0; k < cycles; k++) {
+    turn();
+  }
+  return { engine, turn };
+}
+
+function bench(backwards = false) {
+  let settings: PetrolSettings = {
+    ...petrolSettings,
+    flywheel: hotBulb.flywheel,
+    load: 0,
+    bulb: { lamp: true, backwards },
+  };
+  const run = createPetrolRun(settings);
+  return {
+    run,
+    set(next: Partial<PetrolSettings>) {
+      settings = { ...settings, ...next };
+      run.set(settings);
+    },
+    on(seconds: number) {
+      for (let k = 0; k < Math.round(30 * seconds); k++) {
+        run.advance(1 / 30);
+      }
+      return run.moment;
+    },
+  };
+}
+/** Lamp on for so long, then the flywheel rocked until it runs. */
+function started(lamp = 30, backwards = false) {
+  const one = bench(backwards);
+  one.on(lamp);
+  one.run.order('crank');
+  one.on(25);
+  return one;
+}
+
+describe('the two-stroke with a hot bulb', () => {
+  test('gives its rated torque at its rated speed, and the crankcase fills it', () => {
+    const { turn } = held(630, 300, 950),
+      result = turn();
+    // 28 kW at 630 rpm.
+    expect(result.torque).toBeGreaterThan(400);
+    expect(result.torque).toBeLessThan(470);
+    // Published hot bulb and crankcase figures: 20 to 25 bar above the air's, a delivery ratio of 0.5 to 0.8.
+    expect(result.peak.bar).toBeGreaterThan(20);
+    expect(result.peak.bar).toBeLessThan(27);
+    expect(result.delivery).toBeGreaterThan(0.5);
+    expect(result.delivery).toBeLessThan(0.85);
+    // The crankcase squeezes its air by its two volumes.
+    expect(result.crankcase.most).toBeCloseTo(1.013 * hotBulb.crankcase.ratio ** 1.38, 0);
+  });
+
+  test('scavenges like perfect mixing: the more air comes through, the more of it is lost', () => {
+    const { trapping, ratio } = held(630, 300, 950).turn(),
+      mixed = (1 - Math.exp(-ratio)) / ratio;
+    expect(Math.abs(trapping - mixed)).toBeLessThan(0.05);
+  });
+
+  test('loses neither gas nor energy', () => {
+    const { engine, turn } = held(630, 250, 900, 30),
+      holds = () => engine.gas.mass + engine.crankcase.mass,
+      energy = () => engine.gas.energy + engine.crankcase.energy;
+    let mass = -holds(),
+      stored = -energy(),
+      drawn = 0,
+      out = 0,
+      came = 0,
+      given = 0;
+    for (let k = 0; k < 5; k++) {
+      const r = turn();
+      drawn += r.drawn;
+      out += r.out;
+      given += r.paid;
+      came += r.gained + r.came - r.exhausted - r.walls - r.bulb - r.work;
+    }
+    mass += holds();
+    stored += energy();
+    expect(Math.abs(drawn + given / 4.25e7 - out - mass) / drawn).toBeLessThan(0.002);
+    expect(Math.abs(came - stored) / given).toBeLessThan(0.005);
+  });
+
+  test('lights only on a hot bulb, which its fire keeps hot under load and not at idle', () => {
+    expect(held(630, 250, 300).turn().released).toBe(0);
+    const warmer = (speed: number, fuel: number) => {
+      const { engine, turn } = held(speed, fuel, 850);
+      turn();
+      return engine.bulb.heat - 850;
+    };
+    expect(warmer(630, 300)).toBeGreaterThan(0);
+    expect(warmer(350, 60)).toBeLessThan(0);
+  });
+
+  test('a cold bulb does not start', () => {
+    const one = bench();
+    one.set({ bulb: { lamp: false, backwards: false } });
+    one.run.order('crank');
+    expect(one.on(60)).toMatchObject({ state: 'off', ended: 'no start' });
+  });
+
+  test('starts after the blowlamp, the way that is wished, from a bulb that is hot enough and no more', () => {
+    for (const backwards of [false, true]) {
+      expect(started(21, backwards).run.moment).toMatchObject({ state: 'running', bulb: { backwards } });
+    }
+  });
+
+  test('turns round when fuel comes back as it all but stands, and not when it still runs fast', () => {
+    const thrown = (below: number) => {
+      const one = started(21),
+        before = one.run.moment.bulb!.backwards;
+      one.set({ idleOwn: true, throttle: 0, load: 50, bulb: { lamp: false, backwards: false } });
+      while (one.run.moment.rpm > below) {
+        one.on(1 / 30);
+      }
+      one.set({ throttle: 0.7 });
+      const after = one.on(5);
+      return { state: after.state, turned: after.bulb!.backwards !== before };
+    };
+    expect(thrown(60)).toEqual({ state: 'running', turned: true });
+    expect(thrown(200)).toEqual({ state: 'running', turned: false });
+  });
+
+  test('a stroke sweeps 10.3 litres', () => {
+    expect(sizesOf(hotBulb).swept * 1000).toBeCloseTo(10.338, 2);
+  });
+});

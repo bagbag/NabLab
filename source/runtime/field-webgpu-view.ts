@@ -2032,13 +2032,15 @@ export async function createFieldWebGpuView(
         }
         const engine =
           request.petrol &&
-          (request.petrol.diesel
-            ? 'diesel'
-            : request.petrol.carburettor
-              ? 'carburettor'
-              : request.petrol.direct
-                ? 'direct'
-                : 'petrol');
+          (request.petrol.bulb
+            ? 'bulb'
+            : request.petrol.diesel
+              ? 'diesel'
+              : request.petrol.carburettor
+                ? 'carburettor'
+                : request.petrol.direct
+                  ? 'direct'
+                  : 'petrol');
         const bench = request.petrol?.machine;
         if (engine && (petrolArt?.kind !== engine || petrolArt.machine !== bench)) {
           const next = await createFieldPetrol(shared, bench!, engine);

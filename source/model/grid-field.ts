@@ -2260,9 +2260,9 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       // `machineOf` and `feeds` (model/petrol-scene.ts).
       {
         key: 'machine',
-        label: 'Engine (small and fast 0, big and slow 1)',
+        label: 'Engine (small and fast 0, big and slow 1, hot bulb 2)',
         min: 0,
-        max: 1,
+        max: 2,
         initial: 0,
         integer: true,
         step: 1,
@@ -2272,6 +2272,17 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
         label: 'Fuel by (port injector 0, direct injection 1, carburettor 2, diesel 3)',
         min: 0,
         max: 3,
+        initial: 0,
+        integer: true,
+        step: 1,
+      },
+      // The hot bulb's own.
+      { key: 'lamp', label: 'Blowlamp', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      {
+        key: 'backwards',
+        label: 'Wished to run backwards',
+        min: 0,
+        max: 1,
         initial: 0,
         integer: true,
         step: 1,

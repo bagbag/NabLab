@@ -10,8 +10,9 @@ import type { Boost, BoostKind } from './engine-boost';
 import { createAbout, createChance } from './engine-chance';
 import { pistonAt } from './engine-crank';
 import { createEngineEar } from './engine-ear';
-import { machines, sizesOf, type MachineName } from './engine-machine';
+import { hotBulb, machines, sizesOf, type MachineName } from './engine-machine';
 import { gasLineStart, type GasLine, type GasLineSaved, type GasLineShape } from './gas-line';
+import { createHotBulbCylinder } from './hot-bulb-cylinder';
 import { createPetrolEngine, frictionWork, petrol, petrolStart, type PetrolHands, type PetrolMixes } from './petrol-engine'; // prettier-ignore
 import { createDirectInjection, createPortInjection, type DirectSaved } from './injection';
 import { createPetrolTask, type PetrolTaskState } from './petrol-tasks';
@@ -57,6 +58,15 @@ export type PetrolSettings = Readonly<{
   boost: 'none' | BoostKind;
   /** Bar beyond the air's pressure at which the wastegate, or the belt compressor's bypass, opens. */
   boostLimit: number;
+  /** Set for the two-stroke hot-bulb engine (`model/engine-machine.ts`): `machine`, the fuel systems, boost, spark,
+   * mixture and compression then say nothing. Its lever is `throttle`: the share of the most fuel a stroke. */
+  bulb?: BulbSettings | undefined;
+}>;
+export type BulbSettings = Readonly<{
+  /** The blowlamp burns under the bulb. */
+  lamp: boolean;
+  /** The hand swings the flywheel to run it backwards. */
+  backwards: boolean;
 }>;
 export type CarburettorSettings = Readonly<{
   /** 0 open to 1 shut. */
@@ -138,9 +148,11 @@ export const petrolBench = {
 } as const;
 /** kg/m³ of the air outside, at 1.013 bar and 22 °C: what a cylinder's filling is compared with. */
 export const outside = 101300 / (287 * 295);
-/** The crank's angle a step, and the steps between two samples of a kept cycle. */
+/** The crank's angle a step, and the steps between two samples of a four-stroke's kept cycle. */
 const by = Math.PI / 360,
   every = 4;
+/** Radians a second below which a two-stroke's crank is not followed: there it turns back or stands (set). */
+const slowest = 1;
 /** m of the exhaust, from its valve on, that the picture shows sawn open. */
 const petrolDrawn = 0.2;
 export const petrolSamples = (4 * Math.PI) / (by * every);
@@ -184,7 +196,7 @@ export type PetrolSnapshot = Readonly<{
     | undefined;
 }>;
 /** One whole cycle that the engine has run. `samples`: `petrolChannels` for each of `petrolSamples` angles, from 0 at the
- * top where it fires to 4 pi. */
+ * top where it fires to the cycle's end: 4 pi, of a two-stroke 2 pi. */
 export type PetrolCycle = Readonly<{
   /** Counts up. */
   number: number;
@@ -199,6 +211,8 @@ export type PetrolCycle = Readonly<{
   carburettor?: Float32Array<ArrayBuffer>;
   /** Of a diesel's cycle; `hands` then are stand-ins for the drawing, with the true speed. */
   diesel?: DieselCycle;
+  /** Of the two-stroke: `bulbChannels` (`model/hot-bulb-cylinder.ts`) at each sample. */
+  bulb?: Float32Array<ArrayBuffer>;
   /** The share of the mixture that ignited by itself, where on the circle of 4 pi it began, the pressure's swing in Pa. */
   knock: Readonly<{ share: number; angle: number; swing: number; from: PetrolSnapshot }> | undefined;
   /** What had left unburnt lit in the hot pipe: where on the circle of 4 pi, and kg of fuel. */
@@ -238,8 +252,10 @@ export type PetrolMoment = Readonly<{
   /** What ended the last run. */
   ended: 'stalled' | 'no start' | undefined;
   rpm: number;
-  /** On the crank's circle of 4 pi. */
+  /** On the circle of its cycle: 4 pi, of a two-stroke 2 pi. A two-stroke's counts in the direction it turns. */
   angle: number;
+  /** Of the two-stroke: K of its bulb, whether the lamp burns, and whether it turns, or last turned, backwards. */
+  bulb?: Readonly<{ heat: number; lamp: boolean; backwards: boolean }> | undefined;
   reading: PetrolReading;
   /** As they are, whoever set them. */
   spark: number;
@@ -347,8 +363,18 @@ export type Cylinder = Readonly<{
   eases?(): number;
   /** Of a boosted diesel: how many times the most fuel a stroke it may get for the air it draws. */
   richer?(): number;
-  /** Turns a minute at which it is cut back. */
+  /** Turns a minute at which it is cut back, and over how many below that a governor takes fuel or throttle back;
+   * 0: there is none. */
   limit: number;
+  governs: number;
+  /** Radians of the crank in which all comes round once. */
+  cycle: number;
+  /** Where the generator takes its full load; below `stalls` a running engine stalls, below `stands` it comes to rest. */
+  speeds: Readonly<{ full: number; stalls: number; stands: number }>;
+  /** A crank that nothing holds to one direction: the angle counts the other way from now on. */
+  turnBack?(): void;
+  /** Whether it runs, or is to be turned, backwards. */
+  wanted?(): boolean;
   task(number: number): BenchTask;
   /** The crank's angle, -pi to 3 pi. */
   angle(): number;
@@ -391,7 +417,7 @@ export type Cylinder = Readonly<{
     turning: boolean,
   ): Pick<
     PetrolMoment,
-    'spark' | 'mixture' | 'throttle' | 'retard' | 'damage' | 'diesel' | 'carburettor' | 'direct'
+    'spark' | 'mixture' | 'throttle' | 'retard' | 'damage' | 'diesel' | 'carburettor' | 'direct' | 'bulb'
   >;
 }>;
 /** N m that a belt compressor takes from the crank now. */
@@ -585,6 +611,9 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
   return {
     starter: machine.starter.petrol,
     limit: speeds.limit.petrol,
+    governs: speeds.governs.petrol,
+    cycle,
+    speeds,
     task: createPetrolTask,
     angle: () => engine.angle,
     step(angle, speed) {
@@ -878,6 +907,8 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
     cranked = 0,
     fastest = 0,
     limited = false,
+    /** 1, or -1 where a two-stroke turns backwards. */
+    way = 1,
     /** N m that the holding brake has found to take. */
     takes = 0,
     /** N m s that it has taken in the cycle under way, and N m that it took through the last one. */
@@ -895,12 +926,11 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
     done: PetrolCycle | undefined,
     /** Mean N m that a belt compressor took through the last cycle. */
     belt = 0;
-  const machine = machines[first.machine],
-    { speeds } = machine,
+  const machine = first.bulb ? hotBulb : machines[first.machine],
     rpm = () => (turns * 30) / PI,
     /** It lets go a little under the limit, so that the strokes' own unevenness does not reach that. */
     governed = () => {
-      const band = speeds.governs[first.diesel ? 'diesel' : 'petrol'];
+      const band = cylinder.governs;
       return band ? clamp((0.98 * cylinder.limit - felt) / band, 0, 1) : 1;
     };
   const bench: Bench = {
@@ -912,11 +942,23 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
       samples: petrolSamples,
       width: petrolChannels.length,
     },
-    cylinder = first.diesel
-      ? createDieselCylinder(bench, machine, first.boost === 'none' ? undefined : first.boost)
-      : createPetrolCylinder(bench, first),
+    cylinder: Cylinder = first.bulb
+      ? createHotBulbCylinder(bench)
+      : first.diesel
+        ? createDieselCylinder(
+            bench,
+            machines[first.machine],
+            first.boost === 'none' ? undefined : first.boost,
+          )
+        : createPetrolCylinder(bench, first),
+    { speeds } = cylinder,
     boost = cylinder.line.boost,
-    ear = createEngineEar();
+    ear = createEngineEar(cylinder.cycle),
+    /** The steps between two samples of a kept cycle: a cycle has as many, however long it is. */
+    apart = cylinder.cycle / (by * petrolSamples),
+    round = (angle: number) => ((angle % cylinder.cycle) + cylinder.cycle) % cylinder.cycle,
+    /** A four-stroke turns one way only. */
+    wanted = () => (cylinder.wanted?.() ? -1 : 1);
   cylinder.line.ear.hears = ear.hears;
   let task = cylinder.task(first.task);
 
@@ -925,7 +967,7 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
     if (!whole) {
       return;
     }
-    belt = boost ? boost.belt.work / cycle : 0;
+    belt = boost ? boost.belt.work / cylinder.cycle : 0;
     const turned = cylinder.turn(long, left.mass > 0 ? left.heat / left.mass : undefined, left.fuel, belt);
     if (turned) {
       done = {
@@ -975,6 +1017,28 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
   const short = (): BoostShort =>
     state !== 'running' || !boost ? undefined : (cylinder.eases?.() ?? 0) > 2e3 ? 'knock' : boost.short();
 
+  /** A two-stroke whose way has run out: where the gas pushes back harder than friction holds, it goes the other way,
+   * else it stands. */
+  function thrown() {
+    cylinder.turnBack!();
+    if (cylinder.torque(0) > 0) {
+      way = -way;
+      whole = false;
+      turns = slowest;
+      // Its early fire has thrown the wheel back the way it is wished: the hand lets go, and the pump goes on by itself.
+      if (state === 'cranking' && way === wanted() && cylinder.caught()) {
+        state = 'running';
+        cylinder.runs();
+      }
+      return;
+    }
+    cylinder.turnBack!();
+    turns = 0;
+    if (state === 'running') {
+      off('stalled');
+    }
+  }
+
   /** One step of the crank; the seconds it took. */
   function step() {
     const seconds = by / turns,
@@ -1003,13 +1067,16 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
       cylinder.rings(),
       boost && {
         kind: boost.kind,
-        shaft: boost.kind === 'turbo' ? boost.state.speed : boost.set.crank * machine.boost.belt.ratio,
+        shaft:
+          boost.kind === 'turbo'
+            ? boost.state.speed
+            : boost.set.crank * machines[first.machine].boost.belt.ratio,
         flow: boost.state.flow,
         rise: boost.state.pressure - cylinder.line.air.pressure,
       },
     );
-    if (++steps % every === 0) {
-      const at = Math.round(round(cylinder.angle()) / (by * every)) % petrolSamples,
+    if (++steps % apart === 0) {
+      const at = Math.round(round(cylinder.angle()) / (by * apart)) % petrolSamples,
         { flows, after, behind } = cylinder.line,
         far = Math.round(petrolDrawn / machine.pipes.slice.exhaust);
       cylinder.sample(samples, at);
@@ -1027,12 +1094,18 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
       samples[at * petrolChannels.length + petrolChannels.indexOf('speed')] = rpm();
     }
     const { torque, to } = cylinder.starter,
+      // A two-stroke's swing pushes along with the wheel, whichever way it is going just now.
       starts = state === 'cranking' ? torque * Math.max(0, 1 - speed / to) : 0;
     const taking = state === 'cranking' ? 0 : brakes(speed, seconds);
     taken += taking * seconds;
     const sum = cylinder.torque(speed) + starts - (state === 'cranking' ? 0 : taking + task.load);
-    turns = Math.sqrt(Math.max(0, turns * turns + (2 * sum * by) / settings.flywheel));
-    if (cylinder.angle() < was) {
+    const square = turns * turns + (2 * sum * by) / settings.flywheel;
+    turns = Math.sqrt(Math.max(0, square));
+    const came = cylinder.angle() < was;
+    if (cylinder.turnBack && square < slowest ** 2) {
+      thrown();
+    }
+    if (came) {
       // It takes by fits and starts within a turn: what counts for the load bank is the mean.
       took = taken / long;
       taken = 0;
@@ -1046,7 +1119,9 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
         fastest = rpm();
         cranked = 0;
       }
-      if (rpm() > 1.1 * cylinder.starter.to && cylinder.caught()) {
+      // A two-stroke counts as started once it runs by its own fire, whichever way that throws it.
+      const away = cylinder.turnBack ? speeds.full / 4 : 1.1 * cylinder.starter.to;
+      if (rpm() > away && cylinder.caught()) {
         state = 'running';
         cylinder.runs();
       } else if (cranked > cylinder.starter.gives) {
@@ -1073,6 +1148,13 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
       if (order === 'crank' && state === 'off') {
         if (!turns) {
           cylinder.adopt();
+          if (cylinder.turnBack) {
+            // The hand first takes the wheel back against the compression, away from where it is to go.
+            if (way !== -wanted()) {
+              cylinder.turnBack();
+              way = -way;
+            }
+          }
         }
         state = 'cranking';
         ended = undefined;
@@ -1134,10 +1216,14 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
         angle: round(cylinder.angle()),
         reading: cylinder.reading(),
         ...cylinder.moment(turns > 0),
+        ...(first.bulb && { bulb: { ...cylinder.moment(turns > 0).bulb!, backwards: way < 0 } }),
         ...(boost && {
           boost: {
             bar: (boost.state.pressure - cylinder.line.air.pressure) / 1e5,
-            rpm: boost.kind === 'turbo' ? (boost.state.speed * 30) / PI : rpm() * machine.boost.belt.ratio,
+            rpm:
+              boost.kind === 'turbo'
+                ? (boost.state.speed * 30) / PI
+                : rpm() * machines[first.machine].boost.belt.ratio,
             takes: turns > 0 ? belt : 0,
             eased: (cylinder.eases?.() ?? 0) / 1e5,
             held,

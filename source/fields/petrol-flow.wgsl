@@ -33,7 +33,7 @@ struct Asked {
 /** `state`: 0 is no more there, 1 gas, 2 burnt gas, 3 petrol as drops, 4 petrol on metal. `petrol`: how much of it is in the air there, 1 where it just burns up. `trail`: the way it is on, newest first. `from_`: where a drop came from. */
 struct Dot { at: vec2f, state: u32, there: f32, heat: f32, goes: f32, petrol: f32, depth: f32, speed: vec2f, from_: vec2f, trail: array<vec2f, TRAIL> }
 /** `mixed`: the petrol in the cylinder's air, all in all. */
-struct Now { step: u32, crown: f32, lift_in: f32, lift_out: f32, rises: f32, swells: f32, swells_burnt: f32, mixed: f32, falls: f32, share: f32, pipes: vec3f, sums: array<vec2f, SIZE.y> }
+struct Now { step: u32, crown: f32, lift_in: f32, lift_out: f32, rises: f32, swells: f32, swells_burnt: f32, mixed: f32, falls: f32, share: f32, pipes: vec3f, ends: vec2f, sums: array<vec2f, SIZE.y> }
 @group(0) @binding(0) var<uniform> asked: Asked;
 @group(0) @binding(1) var<storage, read_write> now: Now;
 @group(0) @binding(2) var<storage, read_write> grid: array<f32>;
@@ -44,7 +44,13 @@ fn size_of(level: u32) -> vec2u { return vec2u(SIZE.x >> level, SIZE.y >> level)
 fn spot(c: vec2u) -> u32 { return c.y * SIZE.x + c.x; }
 fn cells_at(p: vec2f) -> vec2f { return (p - LOW) / CELL; }
 fn place_of(cells: vec2f) -> vec2f { return LOW + cells * CELL; }
-const PLUG = vec2f(0.0, ROOF - 0.03);
+// The two-stroke (model/hot-bulb-parts.ts) lies on its side: its piston goes along x, and where the four-strokes' fire
+// begins at the plug, its own begins in the bulb.
+const PLUG = select(vec2f(0.0, ROOF - 0.03), HOT_AT.xy, HOT_BULB);
+/** Where the two-stroke's pipes end: the room that its intake draws from, and where its exhaust leaves. */
+fn hb_intake(p: vec2f) -> bool { return p.x > HB_FROM.x && p.y > HB_FROM.y; }
+fn hb_sink(p: vec2f) -> bool { return p.y > HB_SINK && p.x < -3.0; }
+fn in_exhaust(p: vec2f) -> bool { if (HOT_BULB) { return p.y > HB_HALF && p.x < -3.0; } return p.x > 0.0; }
 
 // ---- Metal
 /** m into the still metal; below 0 where gas can be. */
@@ -68,6 +74,14 @@ fn throttle_at(p: vec2f) -> f32 {
 }
 /** To what moves, below 0 in it. */
 fn metal_at(p: vec2f) -> f32 {
+  if (HOT_BULB) {
+    // The piston with the nose on its crown, and the two air flaps while nothing comes through them.
+    let along_ = p.x - now.crown;
+    let piston = max(max(-along_, along_ - HB_LONG), abs(p.y) - HB_HALF - 0.002);
+    let nose = max(max(along_ + 0.0, -along_ - 0.3), max(p.y + 0.3 + 0.6 * max(0.0, -along_), -0.82 - p.y));
+    let flaps = max(abs(p.x) - 0.52, abs(p.y - HB_AROUND - 0.12) - 0.05);
+    return min(min(piston, nose), select(flaps, 1.0, now.lift_in > 0.5));
+  }
   if (MIXER && p.x < THROAT_AT) { return plate_at(p - vec2f(CHOKE_AT, 0.5), vec2f(sin(asked.choke), cos(asked.choke))); }
   if (p.x < -1.2) { return select(throttle_at(p), 1.0, DIESEL); }
   let valves = min(valve_at(p, INTAKE_WAY, INTAKE_WIDE, now.lift_in), valve_at(p, EXHAUST_WAY, EXHAUST_WIDE, now.lift_out));
@@ -81,7 +95,10 @@ fn metal_at(p: vec2f) -> f32 {
   now.lift_out = mix(asked.lifts_out.x, asked.lifts_out.y, share);
   now.rises = (asked.crown.y - asked.crown.x) / max(asked.seconds, 1e-4);
 }
-fn in_piston(p: vec2f) -> bool { return abs(p.x) < HALF && p.y < now.crown - bowl_at(abs(p.x)); }
+fn in_piston(p: vec2f) -> bool {
+  if (HOT_BULB) { return abs(p.y) < HB_HALF && p.x > now.crown && p.x < now.crown + HB_LONG; }
+  return abs(p.x) < HALF && p.y < now.crown - bowl_at(abs(p.x));
+}
 @compute @workgroup_size(8, 8) fn shape(@builtin(global_invocation_id) id: vec3u) {
   let i = spot(id.xy);
   let low = place_of(vec2f(id.xy));
@@ -120,27 +137,56 @@ fn halve(level: u32, c: vec2u) {
 // ---- How the cylinder's gas swells
 /** dm/s that the piston takes along through a cell's lower face, by the part of it that it shuts. */
 fn swept(c: vec2u) -> f32 {
+  if (HOT_BULB) { return 0.0; }
   let i = spot(c);
   return select(0.0, grid[STILL + CELLS + i] * now.rises, in_piston(place_of(vec2f(c) + vec2f(0.5, 0.0))));
 }
-fn in_chamber(p: vec2f) -> bool { return abs(p.x) < HALF && distance(p, vec2f(0.0, ROOF - BALL)) < BALL; }
+/** The same through its left face, where the piston lies on its side. */
+fn swept_along(c: vec2u) -> f32 {
+  if (!HOT_BULB || c.x >= SIZE.x) { return 0.0; }
+  let i = spot(c);
+  return select(0.0, grid[STILL + i] * now.rises, in_piston(place_of(vec2f(c) + vec2f(0.0, 0.5))));
+}
+fn in_chamber(p: vec2f) -> bool {
+  if (HOT_BULB) { return (abs(p.y) <= HB_HALF && p.x < now.crown && p.x > HB_HEAD) || distance(p, HOT_AT.xy) < HOT_R - 0.15 || (abs(p.y) < HB_NECK && p.x > HOT_AT.x && p.x <= HB_HEAD); }
+  return abs(p.x) < HALF && distance(p, vec2f(0.0, ROOF - BALL)) < BALL;
+}
 fn in_flame(p: vec2f) -> bool { return asked.burnt > 0.0 || distance(p, PLUG) < asked.radius; }
 var<workgroup> rows: array<vec4f, SIZE.y>;
+var<workgroup> rows_case: array<f32, SIZE.y>;
+var<workgroup> rows_in: array<f32, SIZE.y>;
+var<workgroup> rows_out: array<f32, SIZE.y>;
 var<workgroup> ways: array<vec3f, SIZE.y>;
-/** Of the pipes: 0 before the throttle, 1 behind it, 2 the exhaust. */
-fn pipe_at(p: vec2f) -> u32 { return select(select(1u, 0u, p.x < PLATE_AT), 2u, p.x > 0.0); }
+/** Of the pipes: 0 before the throttle, 1 behind it, 2 the exhaust. The two-stroke's: 0 its crankcase with the passage,
+ * 1 its intake, 2 its exhaust. */
+fn pipe_at(p: vec2f) -> u32 {
+  if (HOT_BULB) { return select(select(0u, 1u, p.y > HB_AROUND + 0.1 && p.x > -1.0), 2u, in_exhaust(p)); }
+  return select(select(1u, 0u, p.x < PLATE_AT), 2u, p.x > 0.0);
+}
 /** The burnt gas swells by just as much as makes the cylinder come out even with what the piston takes and what leaves. */
 @compute @workgroup_size(SIZE.y) fn swell(@builtin(local_invocation_index) row: u32) {
   var own = vec4f(0.0);
   var way = vec3f(0.0);
+  rows_case[row] = 0.0;
+  rows_in[row] = 0.0;
+  rows_out[row] = 0.0;
   for (var x = 0u; x < SIZE.x; x++) {
     let c = vec2u(x, row);
     let p = place_of(vec2f(c) + 0.5);
     let room = grid[ROOM + spot(c)];
-    if (!in_chamber(p)) { way[pipe_at(p)] += room; continue; }
+    if (!in_chamber(p)) {
+      way[pipe_at(p)] += room;
+      // What the piston takes from its crankcase, and the cells that its pipes end in.
+      if (HOT_BULB) {
+        if (pipe_at(p) == 0u) { rows_case[row] += swept_along(c + vec2u(1u, 0u)) - swept_along(c); }
+        if (hb_intake(p)) { rows_in[row] += room; }
+        if (hb_sink(p)) { rows_out[row] += room; }
+      }
+      continue;
+    }
     own.w += room * grid[PETROL + spot(c)];
     if (in_flame(p)) { own.y += room; } else { own.x += room; }
-    if (row + 1u < SIZE.y) { own.z += swept(c + vec2u(0u, 1u)) - swept(c); }
+    if (row + 1u < SIZE.y) { own.z += swept(c + vec2u(0u, 1u)) - swept(c) + swept_along(c + vec2u(1u, 0u)) - swept_along(c); }
   }
   rows[row] = own;
   ways[row] = way;
@@ -150,6 +196,14 @@ fn pipe_at(p: vec2f) -> u32 { return select(select(1u, 0u, p.x < PLATE_AT), 2u, 
   var pipes = vec3f(0.0);
   for (var k = 0u; k < SIZE.y; k++) { all += rows[k]; pipes += ways[k]; }
   now.pipes = asked.gives / max(pipes, vec3f(1.0)) / CELL / CELL;
+  if (HOT_BULB) {
+    var case_ = 0.0;
+    var ends = vec2f(0.0);
+    for (var k = 0u; k < SIZE.y; k++) { case_ += rows_case[k]; ends += vec2f(rows_in[k], rows_out[k]); }
+    // The pipes keep their room; the crankcase gives what goes up the passage less what comes through the flaps, and takes what the piston does.
+    now.pipes = vec3f((asked.gives.x / CELL + case_) / max(pipes.x, 1.0) / CELL, 0.0, 0.0);
+    now.ends = vec2f(asked.comes, asked.jet.x) / max(ends, vec2f(1.0)) / CELL / CELL;
+  }
   now.mixed = all.w / max(1.0, all.x + all.y);
   let out = asked.leaves / CELL + all.z;
   // With a flame of a few cells only, or none, all swells alike.
@@ -239,11 +293,15 @@ fn jet_at(p: vec2f) -> vec3f {
   let was = came_from(vec2f(c) + 0.5, seconds);
   let p = place_of(vec2f(c) + 0.5);
   var petrol = between(PETROL, was - 0.5);
-  if (in_chamber(p)) { petrol = select(mix(now.mixed, petrol, exp(-seconds / MIXES)), select(0.0, asked.soot, DIESEL), in_flame(p)); }
+  if (in_chamber(p) && !HOT_BULB) { petrol = select(mix(now.mixed, petrol, exp(-seconds / MIXES)), select(0.0, asked.soot, DIESEL), in_flame(p)); }
+  // The two-stroke's is the share of burnt gas: fire makes it, and only air comes in.
+  if (HOT_BULB) { petrol = select(select(petrol, 1.0, in_chamber(p) && in_flame(p)), 0.0, hb_intake(p)); }
+  // Too fast to see single strokes: what leaves has the burnt share of the run's whole cycle.
+  if (HOT_BULB && asked.soot > 0.0 && (in_chamber(p) || in_exhaust(p))) { petrol = asked.soot; }
   grid[PETROL + CELLS + i] = select(petrol, 0.0, grid[ROOM + i] <= 0.0);
 }
 /** What comes in from the room goes in evenly. */
-fn enters(c: vec2u) -> f32 { return select(0.0, asked.comes / ENTRY, grid[STILL + spot(c)] > 0.0); }
+fn enters(c: vec2u) -> f32 { return select(0.0, asked.comes / ENTRY, !HOT_BULB && grid[STILL + spot(c)] > 0.0); }
 @compute @workgroup_size(8, 8) fn owe(@builtin(global_invocation_id) id: vec3u) {
   let c = id.xy;
   let i = spot(c);
@@ -253,11 +311,15 @@ fn enters(c: vec2u) -> f32 { return select(0.0, asked.comes / ENTRY, grid[STILL 
   grid[WAY + i] = 0.0;
   if (c.x == 0u) { grid[CARRIED + i] = enters(c); }
   var out = 0.0;
-  if (c.x + 1u < SIZE.x) { out += grid[OPEN_X + i + 1u] * grid[CARRIED + i + 1u]; } else { out += grid[ROOM + i] * grid[CARRIED + i]; }
+  if (c.x + 1u < SIZE.x) { out += grid[OPEN_X + i + 1u] * grid[CARRIED + i + 1u] + swept_along(c + vec2u(1u, 0u)); } else { out += grid[ROOM + i] * grid[CARRIED + i]; }
   if (c.y + 1u < SIZE.y) { out += grid[OPEN_Y + i + SIZE.x] * grid[CARRIED + CELLS + i + SIZE.x] + swept(c + vec2u(0u, 1u)); }
-  out -= grid[OPEN_X + i] * select(grid[CARRIED + i], enters(c), c.x == 0u) + swept(c) + grid[OPEN_Y + i] * grid[CARRIED + CELLS + i];
+  out -= grid[OPEN_X + i] * select(grid[CARRIED + i], enters(c), c.x == 0u) + swept(c) + swept_along(c) + grid[OPEN_Y + i] * grid[CARRIED + CELLS + i];
   let p = place_of(vec2f(c) + 0.5);
   if (in_chamber(p)) { out -= select(now.swells, now.swells_burnt, in_flame(p)) * grid[ROOM + i] * CELL; } else { out -= now.pipes[pipe_at(p)] * grid[ROOM + i] * CELL; }
+  if (HOT_BULB) {
+    if (hb_intake(p)) { out -= now.ends.x * grid[ROOM + i] * CELL; }
+    if (hb_sink(p)) { out += now.ends.y * grid[ROOM + i] * CELL; }
+  }
   grid[OWES + i] = select(0.0, out, dot(round_(0u, c).open, vec4f(1.0)) > 1e-4);
 }
 /** The openings round a cell, left, right, below, above, and the pushes behind them. At the right end the pipe is open: no push. */
@@ -414,7 +476,7 @@ fn does(i: u32, c: vec2u) -> f32 {
   let i = spot(c);
   let r = round_(0u, c);
   let own = grid[SUM + i];
-  grid[SPEED + i] = select(select(0.0, clamp(grid[CARRIED + i] - (own - grid[SUM + i - 1u]), -400.0, 400.0), r.open.x > 0.0), enters(c), c.x == 0u);
+  grid[SPEED + i] = select(select(swept_along(c), clamp(grid[CARRIED + i] - (own - grid[SUM + i - 1u]), -400.0, 400.0), r.open.x > 0.0), enters(c), c.x == 0u);
   grid[SPEED + CELLS + i] = select(swept(c), clamp(grid[CARRIED + CELLS + i] - (own - grid[SUM + i - SIZE.x]), -400.0, 400.0), r.open.z > 0.0);
 }
 /** Along a wall the gas slides: the faces in it take the speed beside them. */
@@ -459,6 +521,7 @@ fn crowd_at(p: vec2f) -> u32 {
 /** The gas's density over the air's. */
 fn density_at(p: vec2f) -> f32 {
   if (in_chamber(p)) { return asked.dense; }
+  if (HOT_BULB) { return select(asked.thin, asked.thin_out, in_exhaust(p)); }
   if (p.x > 0.0) { return 0.4; }
   if (p.x > 0.0) { return asked.thin_out; }
   return mix(1.0, asked.thin, smoothstep(PLATE_AT - 0.14, PLATE_AT + 0.14, p.x));
@@ -575,7 +638,7 @@ fn step_on(p: vec2f, seconds: f32, trails: bool) -> vec2f {
       }
       let comes = select((LEAST - least) * COMES * seconds, FILL, anew);
       if (least > 1e8 || hash(n + 14u) >= comes) { dots[i].state = 0u; return; }
-      d.state = select(1u, 2u, select(d.at.x > 0.0 && !anew, in_flame(d.at), in_chamber(d.at)));
+      d.state = select(1u, 2u, select(in_exhaust(d.at) && !anew && !HOT_BULB, in_flame(d.at), in_chamber(d.at)));
       d.heat = select(300.0, select(asked.out_heat, asked.heat, in_chamber(d.at)), d.state == 2u);
       d.there = f32(anew);
     }
@@ -619,24 +682,24 @@ fn step_on(p: vec2f, seconds: f32, trails: bool) -> vec2f {
       d.at = put_out(step_on(d.at, dt, false), d.at);
     }
     let much = crowded(d.at);
-    let most = select(1.45, 8.0, d.at.x > 0.0 && !in_chamber(d.at));
+    let most = select(1.45, 8.0, in_exhaust(d.at) && !in_chamber(d.at));
     if (hash(n) < seconds * (1.0 / LASTS + 5.0 * max(0.0, much - most))) { d.goes = 1.0; }
     if (into(d.at) > 0.003) { d.goes = 1.0; }
     d.there = saturate(d.there + seconds / FADES * select(1.0, -1.0, d.goes > 0.0));
     if (in_chamber(d.at)) {
       if (in_flame(d.at)) { d.state = 2u; }
       if (d.state == 2u) { d.heat = asked.heat; }
-    } else if (d.at.x > 0.0 && asked.bang > 0.0) {
+    } else if (in_exhaust(d.at) && asked.bang > 0.0) {
       // From the valve on, where the hot gas meets it, the flame runs down the pipe.
       if (d.at.x < HALF + 1.6 * (1.0 - asked.bang)) { d.state = 2u; d.heat = 2300.0; }
     } else if (d.state == 2u) {
       // Out of the cylinder it cools on the pipe.
-      d.heat += (min(asked.out_heat, d.heat) - 250.0 * d.at.x - d.heat) * (1.0 - exp(-seconds / 0.6));
+      d.heat += (min(asked.out_heat, d.heat) - 250.0 * select(d.at.x, 0.0, HOT_BULB) - d.heat) * (1.0 - exp(-seconds / 0.6));
       d.heat = max(d.heat, 500.0);
     }
     d.petrol = between(PETROL, cells_at(d.at) - 0.5);
     let ends = cells_at(d.at);
-    if (d.there <= 0.0 || ends.x < 1.0 || ends.x > f32(SIZE.x) - 2.0) { dots[i].state = 0u; return; }
+    if (d.there <= 0.0 || ends.x < 1.0 || ends.x > f32(SIZE.x) - 2.0 || (HOT_BULB && hb_sink(d.at) && d.at.y > HB_SINK + 0.25)) { dots[i].state = 0u; return; }
   }
   if (!drop) { atomicAdd(&crowds[crowd_at(d.at)], 1u); }
   dots[i] = d;

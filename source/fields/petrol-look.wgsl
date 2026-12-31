@@ -25,7 +25,8 @@ struct Engine {
   // A boosted engine's: dm that the gas outside has gone on its way in, on to the throttle and out, counted in the way's
   // narrow pipe; 1 turbo, 2 belt; and the dm from one place of its trail to the next, on each way.
   gone_in: f32, gone_on: f32, gone_out: f32, boost: f32,
-  mark_in: f32, mark_on: f32, mark_out: f32, unused: f32,
+  mark_in: f32, mark_on: f32, mark_out: f32,
+  lamp: f32, // 1 while the hot bulb's blowlamp burns; `glow` is then the bulb's K
   // 1 where the turbo's blades, or the blower's rotors, pass too fast to be seen; radians of the rotors.
   turbo_blurs: f32, rotor_blurs: f32, rotor: f32,
   // The generator's load: K of its ten coils, then the bulb's warmth by its rating and how many coils are switched on.
@@ -105,6 +106,25 @@ fn flamelight(q: vec3f, n: vec3f) -> vec3f {
   let inside_ = step(abs(q.x), HALF + 0.006) * step(q.y, top + 0.02) * step(engine.crown - 0.02, q.y) * smoothstep(-0.004, -0.03, q.z);
   let off = max(abs(q.x) - HALF, max(engine.crown - q.y, q.y - top));
   return light * engine.burning * mix(0.010 * smoothstep(0.34, 0.0, off), 0.014, inside_);
+}
+/** The light of the hot bulb's iron by its heat: nothing below 750 K (480 °C), dark red at 823, cherry at 973, orange
+ * from some 1123 K. It is hottest where the blowlamp strikes it from below and darker towards the neck. */
+fn hot_glow(p: vec3f) -> vec3f {
+  let from_lamp = saturate(distance(p, HOT_AT + vec3f(-0.3, -HOT_R, 0.0)) / (2.0 * HOT_R));
+  let neck = smoothstep(0.2, HOT_R, p.x - HOT_AT.x);
+  let kelvin = engine.glow + mix(35.0, -45.0, from_lamp) * (0.4 + 0.6 * engine.lamp) - 70.0 * neck;
+  var c = mix(vec3f(0.0), vec3f(0.055, 0.002, 0.0), smoothstep(750.0, 830.0, kelvin));
+  c = mix(c, vec3f(0.34, 0.016, 0.001), smoothstep(830.0, 975.0, kelvin));
+  c = mix(c, vec3f(1.35, 0.20, 0.006), smoothstep(1010.0, 1160.0, kelvin));
+  return mix(c, vec3f(2.0, 0.55, 0.03), smoothstep(1160.0, 1300.0, kelvin));
+}
+/** What the bulb and the blowlamp throw on what is near them. */
+fn hot_light(q: vec3f, n: vec3f) -> vec3f {
+  if (!HOT_BULB) { return vec3f(0.0); }
+  let to = HOT_AT + vec3f(0.0, -0.3, 0.5) - q;
+  let d2 = dot(to, to);
+  let lamp = engine.lamp * vec3f(0.55, 0.30, 0.16) * (0.85 + 0.15 * sin(engine.time * 23.0));
+  return (0.9 * hot_glow(HOT_AT) + lamp) * (0.25 + 0.75 * max(0.0, dot(n, to) / sqrt(d2))) * 1.1 / (d2 + 0.6);
 }
 /** Which coil, and switch, of the load bank is at x. */
 fn coil_at(x: f32) -> u32 {
@@ -217,6 +237,27 @@ fn look_of(word: u32, own: vec3f, q: vec3f, n: vec3f) -> Look {
     case OF_WHITE: { return Look(vec3f(0.80, 0.78, 0.70), 0.0, 0.5, n, vec3f(0.0)); }
     // Its tip: dark steel that shines as hot as it is.
     case OF_GLOW: { let hot = max(0.0, engine.glow - 750.0) / 400.0; return Look(vec3f(0.20, 0.19, 0.185), 0.9, 0.4, n, vec3f(2.6, 0.62, 0.10) * hot * hot); }
+    // Unmachined cast iron, scaled by the fire, that shines as hot as it is. Its sawn face is left dark, not red as the
+    // other cuts are, so that what glows is not taken for one. What faces into the bulb shines less: the fire shows there.
+    case OF_HOTBULB, OF_HOTCUT: {
+      let scale_ = 0.55 * s.broad + 0.45 * s.fine;
+      let sawn_ = f32(stuff == OF_HOTCUT);
+      var c = mix(vec3f(0.024, 0.021, 0.020), vec3f(0.098, 0.062, 0.046), smoothstep(0.3, 0.72, scale_));
+      c = mix(c, vec3f(0.052, 0.050, 0.050) * (0.75 + 0.5 * s.small), sawn_);
+      // (By the world's place: what is turned has a frame of its own.)
+      let inside_ = smoothstep(-0.05, -0.2, q.z) * (1.0 - sawn_);
+      let glows = hot_glow(q) * (0.35 + 1.3 * smoothstep(0.25, 0.75, scale_)) * (1.0 - 0.85 * inside_);
+      return Look(c, mix(0.45, 0.7, sawn_), mix(0.62, 0.45, sawn_) + 0.2 * s.small, dented(s, 0.006 * s.small * (1.0 - sawn_)), glows);
+    }
+    // Steel that has rusted brown in the weather, tempered blue and straw above the flange where the gas is hottest.
+    case OF_RUST: {
+      let patchy = 0.65 * s.broad + 0.35 * s.small;
+      var c = mix(vec3f(0.040, 0.028, 0.024), vec3f(0.135, 0.058, 0.028), smoothstep(0.35, 0.68, patchy));
+      let near = saturate(1.0 - (own.y - 2.0) / 2.2 + 0.25 * (s.broad - 0.5));
+      c = mix(c, vec3f(0.050, 0.056, 0.085), smoothstep(0.55, 0.9, near));
+      c = mix(c, vec3f(0.095, 0.066, 0.036), smoothstep(0.2, 0.45, near) * smoothstep(0.7, 0.45, near));
+      return Look(c, 0.45, 0.66 + 0.15 * s.fine, dented(s, 0.003 * s.fine), vec3f(0.0));
+    }
     case OF_SAWN: { return sawn(s, vec3f(0.120, 0.019, 0.016)); }
     case OF_SAWN_STEEL: { return Look(vec3f(0.34, 0.34, 0.34), 0.9, 0.42 + 0.06 * s.fine, n, vec3f(0.0)); }
     case OF_WOOD: {
@@ -304,5 +345,5 @@ fn is_open(in: Seen) -> bool {
   let housed = step(abs(h.x), 0.86) * step(h.y, engine.rim + 1.5) * step(-0.8, h.y);
   let chamber = step(abs(h.x), HALF + 0.004) * step(engine.crown - 0.01, h.y) * step(h.y, engine.rim + ROOF) * step(h.z, -0.01);
   let open = mix(1.0, 0.60 + 0.40 * smoothstep(-0.55, 0.0, h.z), housed) * (1.0 - 0.6 * chamber);
-  return vec4f(exposed(lit(look, q, way, flamelight(h, n) + bank_light(q, n), open)), 1.0);
+  return vec4f(exposed(lit(look, q, way, flamelight(h, n) + bank_light(q, n) + hot_light(q, n), open)), 1.0);
 }

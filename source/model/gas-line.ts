@@ -48,11 +48,13 @@ function keeps(flow: number, gas: Readonly<{ heat: number; gas: number; gamma: n
 export type GasLineShape = Readonly<{ tail: number; muffling: number }>;
 export const gasLineStart: GasLineShape = { tail: 0.7, muffling: 0.6 };
 
-/** The cylinder as the pipes meet it, `left` of the piston's step under way still to go. `moves` takes in kg (gives out
+/** A room as the pipes meet it, `left` of the piston's step under way still to go. `moves` takes in kg (gives out
  * below 0) of such heat and burnt share. */
 export type GasRoom = Readonly<{
   side: (left: number) => GasSide & { share: number };
   moves: (kg: number, heat: number, share: number, by: 'intake' | 'exhaust') => void;
+  /** Behind a flap: the pipe gives into it and takes nothing back. */
+  flap?: true;
 }>;
 /** The cylinder's gas `side` as it was where its volume was `wider` times smaller than at the step's end: the piston sweeps on
  * evenly through the pipes' short steps. Taken at once, each step of the crank knocked on the open valve, and one heard
@@ -154,7 +156,9 @@ export function createGasLine(
     }
     const inside = room.side(left),
       beyond = pipe.side(end),
-      flow = gasThrough(area, inside, beyond),
+      met = gasThrough(area, inside, beyond),
+      // Out of the room is a flow above 0.
+      flow = room.flap ? min(0, met) : met,
       giver = flow > 0 ? inside : beyond;
     room.moves(-flow * seconds, giver.heat, giver.share, by);
     return { flow, heat: inside.heat, share: inside.share };
@@ -199,8 +203,8 @@ export function createGasLine(
       Object.assign(flows, { mouth: 0, throttle: 0, intake: 0, exhaust: 0, tail: 0 });
     },
     /** On by so many seconds, in which the gates go evenly to `gates` from where the last step left them;
-     * one that has shut is shut. */
-    step(seconds: number, gates: GasGates, room: GasRoom) {
+     * one that has shut is shut. The intake's end gives into `inlet`: the cylinder, or a two-stroke's crankcase. */
+    step(seconds: number, gates: GasGates, room: GasRoom, crankcase: GasRoom = room) {
       Object.assign(flows, { mouth: 0, throttle: 0, intake: 0, exhaust: 0, tail: 0 });
       for (let left = seconds; left > 1e-3 * seconds;) {
         const longest = min(before.longest(), behind.longest(), after.longest(), rear?.longest() ?? Infinity),
@@ -212,7 +216,7 @@ export function createGasLine(
           [near_, far] = [boost ? boost.side() : before.side(1), behind.side(-1)],
           came = gasThrough(open('throttle'), near_, far),
           giver = came > 0 ? near_ : far,
-          drawn = through(room, open('intake'), behind, 1, by, 'intake', still),
+          drawn = through(crankcase, open('intake'), behind, 1, by, 'intake', still),
           gone = through(room, open('exhaust'), after, -1, by, 'exhaust', still),
           // Out of the tank at rest, the gas's speed beyond the throttle takes its part of the heat.
           warm = boost && came > 0 ? keeps(came, giver, far) : giver.heat,

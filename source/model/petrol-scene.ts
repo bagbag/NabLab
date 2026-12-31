@@ -1,7 +1,7 @@
 import type { Look } from '../looks';
 import { dieselStandIn } from './diesel-cylinder';
 import { dieselTasks } from './diesel-tasks';
-import { machines, type MachineName } from './engine-machine';
+import { hotBulb, machines, type Machine, type MachineName } from './engine-machine';
 import type { GridFieldObject } from './field-document';
 import { defaultGridDefinition } from './grid-field';
 import type { PetrolHands } from './petrol-engine';
@@ -15,7 +15,7 @@ export const petrolSceneCatalogue = [
     name: 'Combustion engine',
     group: 'Machines',
     description:
-      'A four-stroke single-cylinder engine on a test bench, petrol or diesel, computed cycle by cycle: flame or fuel spray, knocking or smoke, crank, flywheel and a dynamo on a load bank. It runs at true speed for sound and readings; the picture is slowed like under a stroboscope.',
+      'A single-cylinder engine on a test bench, computed cycle by cycle, a four-stroke on petrol or diesel or a two-stroke with a hot bulb: flame or fuel spray, knocking or smoke, crank, flywheel and a dynamo on a load bank. It runs at true speed for sound and readings; the picture is slowed like under a stroboscope.',
     tryThis:
       'Start, open the throttle, turn compression up and octane down, then set the ignition too early and listen.',
   },
@@ -25,7 +25,32 @@ export type PetrolSceneId = (typeof petrolSceneCatalogue)[number]['id'];
 /** Which engine stands on the bench, and how its fuel comes in, as the grid numbers them. `injector` sprays into the
  * intake, `direct` into the cylinder. */
 export const machineOf = (params: Readonly<Record<string, number>>): MachineName =>
-  params.machine === 1 ? 'big' : 'small';
+  params.machine ? 'big' : 'small';
+/** Whether the two-stroke with the hot bulb stands there, in the big engine's place: its own engine, and the big one's
+ * room, flywheel, dynamo and load bank. */
+export const hotBulbOn = (params: Readonly<Record<string, number>>) => params.machine === 2;
+/** What the desk reads of the two-stroke: its own speeds, dose and gauges, and else the big engine's. */
+const twoStroke: Machine = {
+  ...machines.big,
+  bore: hotBulb.bore,
+  crank: hotBulb.crank,
+  speeds: {
+    ...machines.big.speeds,
+    idle: hotBulb.speeds.idle,
+    full: hotBulb.speeds.full,
+    limit: { petrol: hotBulb.speeds.limit, diesel: hotBulb.speeds.limit },
+    governs: { petrol: hotBulb.speeds.governs, diesel: hotBulb.speeds.governs },
+  },
+  dose: hotBulb.dose,
+  desk: {
+    ...machines.big.desk,
+    gauges: { speed: { petrol: 800, diesel: 800 }, torque: 700, power: 40 },
+    flywheel: [15, 120],
+  },
+};
+/** The sizes and speeds of the engine that stands on the bench, as the desk shows them. */
+export const benchOf = (params: Readonly<Record<string, number>>): Machine =>
+  hotBulbOn(params) ? twoStroke : machines[machineOf(params)];
 export const feeds = ['injector', 'direct', 'carburettor', 'diesel'] as const;
 export const feedOf = (params: Readonly<Record<string, number>>) => feeds[params.feed ?? 0]!;
 export const boosts = ['none', 'turbo', 'belt'] as const;
@@ -54,6 +79,14 @@ export function petrolSettingsOf(params: Readonly<Record<string, number>>): Petr
     boost: feedOf(params) === 'carburettor' ? 'none' : boosts[params.boost ?? 0]!,
     boostLimit: params.boost_limit ?? petrolSettings.boostLimit,
   };
+  if (hotBulbOn(params)) {
+    return {
+      ...settings,
+      boost: 'none',
+      task: 0,
+      bulb: { lamp: params.lamp === 1, backwards: params.backwards === 1 },
+    };
+  }
   if (feedOf(params) === 'direct') {
     return { ...settings, direct: { start: params.petrol_start!, pressure: params.petrol_pressure! } };
   }
@@ -105,6 +138,22 @@ export function dieselChosen(task: number): Readonly<Record<string, number>> {
     task,
   } as Readonly<Record<string, number>>;
 }
+/** What going over to the two-stroke puts on the desk: a cold one, the blowlamp out. */
+export const hotBulbChosen = (): Readonly<Record<string, number>> => ({
+  machine: 2,
+  feed: 0,
+  boost: 0,
+  task: 0,
+  stand: 1,
+  flywheel: hotBulb.flywheel,
+  speed: hotBulb.speeds.full,
+  load: 0,
+  throttle: 0,
+  idle_own: 0,
+  brake: 0,
+  lamp: 0,
+  backwards: 0,
+});
 /** What going over to another engine or fuel system puts on the desk: a stopped engine with what it comes with. */
 export function engineChosen(
   now: Readonly<Record<string, number>>,

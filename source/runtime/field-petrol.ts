@@ -1,8 +1,11 @@
 import hashWgsl from '../fields/hash.wgsl?raw';
+import hotBulbWgsl from '../fields/hot-bulb.wgsl?raw';
 import boostWgsl from '../fields/petrol-boost.wgsl?raw';
 import flameWgsl from '../fields/petrol-flame.wgsl?raw';
 import lookWgsl from '../fields/petrol-look.wgsl?raw';
 import type { MachineName } from '../model/engine-machine';
+import { createHotBulbGas } from '../model/hot-bulb-gas';
+import { hotBulbPlaces, hotBulbWords, layHotBulb } from '../model/hot-bulb-parts';
 import {
   boostLayout,
   boostPlaces,
@@ -73,9 +76,11 @@ export const petrolShader = (shape: EngineShape) =>
     hashWgsl,
     solidShader(surfaces),
     wayWords(shape),
+    hotBulbWords,
     lookWgsl,
     flameWgsl,
     boostWgsl,
+    hotBulbWgsl,
   ].join('\n');
 
 /** The petrol engine to draw. */
@@ -88,6 +93,8 @@ export async function createFieldPetrol(
 ) {
   const shape = engineShapes[machine][kind],
     { half, unit } = shape,
+    /** The two-stroke has its own bodies and its own flows of gas. */
+    bulbous = kind === 'bulb',
     { gpu } = shared.device,
     storage = { type: 'read-only-storage' } as const,
     own = gpu.createBindGroupLayout({
@@ -99,7 +106,7 @@ export async function createFieldPetrol(
       ],
     }),
     scene = await createSolidScene(shared, petrolShader(shape), own, surfaces),
-    [front, solid, flame, grain, glow, bulb, stream, veil] = await Promise.all([
+    [front, solid, flame, grain, glow, bulb, stream, veil, torch] = await Promise.all([
       scene.pipeline('solid', 'front', { bodies: true, unpainted: true }),
       scene.pipeline('solid', 'solid', { bodies: true, again: true }),
       scene.finish('flame', 'flame'),
@@ -108,13 +115,14 @@ export async function createFieldPetrol(
       scene.finish('bulb', 'bulb'),
       scene.finish('way', 'grain'),
       scene.finish('veil', 'grain'),
+      scene.finish('torch', 'torch'),
     ]),
-    bodies = scene.bodies(layPetrol(shape)),
+    bodies = scene.bodies(bulbous ? layHotBulb(shape) : layPetrol(shape)),
     engine = gpu.createBuffer({ size: 208, usage: 0x40 | 0x08 }),
     places = gpu.createBuffer({ size: 16 * petrolGroups.length, usage: 0x80 | 0x08 }),
     field = gpu.createBuffer({ size: 8 * 64 * 32, usage: 0x80 | 0x08 }),
     flow = await createPetrolFlow(shared, shape),
-    gas = createPetrolGas(shape),
+    gas = bulbous ? createHotBulbGas() : createPetrolGas(shape),
     group = gpu.createBindGroup({
       layout: own,
       entries: [engine, places, field, flow.dots].map((buffer, binding) => ({
@@ -146,8 +154,13 @@ export async function createFieldPetrol(
   const petrolPlaced = 16 * petrolGroups.indexOf('turbo');
   const all = (pass: GPURenderPassEncoder) => {
     picture.show(pass, group);
-    pass.setPipeline(flame);
-    pass.draw(4);
+    if (bulbous) {
+      pass.setPipeline(torch);
+      pass.draw(4);
+    } else {
+      pass.setPipeline(flame);
+      pass.draw(4);
+    }
     pass.setPipeline(glow);
     pass.draw(4, petrolFlow.gases);
     pass.setPipeline(grain);
@@ -215,16 +228,20 @@ export async function createFieldPetrol(
       const wheels = drive.bodies,
         kind = shown.boost?.kind ?? 'none';
       const laid = kind === 'none' ? kind : `${kind} ${shown.gap}`;
-      if (beside?.laid !== laid) {
+      if (!bulbous && beside?.laid !== laid) {
         const old = beside;
         shared.deferCleanup(() => old?.bodies.dispose());
         beside = { laid, bodies: scene.bodies(layBoost(shape, kind, shown.gap)) };
       }
-      const around = beside.bodies;
+      const around = beside?.bodies;
       boosted = !!shown.boost;
       blown = shown.boost?.kind === 'belt';
-      gpu.queue.writeBuffer(places, petrolPlaced, boostPlaces(shape, shown.boost, shown.gap));
-      gpu.queue.writeBuffer(places, 0, petrolPlaces(shape, shown));
+      if (bulbous) {
+        gpu.queue.writeBuffer(places, 0, hotBulbPlaces(shape, shown));
+      } else {
+        gpu.queue.writeBuffer(places, petrolPlaced, boostPlaces(shape, shown.boost, shown.gap));
+        gpu.queue.writeBuffer(places, 0, petrolPlaces(shape, shown));
+      }
       gpu.queue.writeBuffer(
         engine,
         0,
@@ -234,14 +251,14 @@ export async function createFieldPetrol(
           shown.fresh, shown.pressure / petrol.air.pressure * 300 / shown.heat, shown.heat, shown.exhaustHeat,
           shown.damage, +shown.spark, shown.blur, +fire.burning,
           units * (jets?.reach ?? 0), jets ? Math.tan(jets.cone / 2) : 0, jets ? (jets.injecting ? 1 : jets.injected && Math.max(0, 1 - jets.evaporated / jets.injected)) : 0, (jets?.rate ?? 0) / 1e5,
-          jets?.burnt ?? 0, jets?.soot ?? 0, jets?.glow ?? 293, jets?.injected ?? 0,
+          jets?.burnt ?? 0, jets?.soot ?? 0, jets?.glow ?? shown.bulb?.heat ?? 293, jets?.injected ?? 0,
           // The bowl's level over its floor, what flows from its jets, and how wet the pipe's wall is.
           units * (mixes?.level ?? 0), +((mixes?.main ?? 0) > 0), +((mixes?.idle ?? 0) > 0), Math.min(1, (mixes?.film ?? 0) / 3e-4),
           // Padded to the next four.
           jets && (jets.injecting || jets.gone > 0) ? units * jets.tips : 0,
           // The gas outside a boosted engine on its three ways, and which kind it is.
           ...gone, ['turbo', 'belt'].indexOf(shown.boost?.kind ?? '') + 1,
-          ...marks, 0,
+          ...marks, +(shown.bulb?.lamp ?? false),
           // Whether the turbo's blades, and the rotors, pass too fast to be seen.
           +(shown.boost?.kind === 'turbo' && shown.boost.smeared), +(shown.boost?.kind === 'belt' && shown.boost.smeared), shown.boost?.angle ?? 0,
           // Ten coils, the bulb and the switches, in three vectors of four.
@@ -260,13 +277,13 @@ export async function createFieldPetrol(
             pass.setPipeline(what);
             bodies.draw(pass);
             wheels.draw(pass);
-            around.draw(pass);
+            around?.draw(pass);
           }
         },
         (pass) => {
           bodies.draw(pass, 1, false);
           wheels.draw(pass, 1, false);
-          around.draw(pass, 1, false);
+          around?.draw(pass, 1, false);
         },
       );
     },

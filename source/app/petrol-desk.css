@@ -418,3 +418,36 @@
   opacity: 0.6;
   white-space: nowrap;
 }
+
+/* The hot bulb's heat, read at a glance. */
+.main-explorer .petrol-panel .petrol-bulb {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  gap: 0.5rem;
+  align-items: baseline;
+  margin: 0;
+}
+.main-explorer .petrol-panel .petrol-bulb strong {
+  font-size: 1.3em;
+  font-variant-numeric: tabular-nums;
+}
+.main-explorer .petrol-panel .petrol-bulb em {
+  opacity: 0.75;
+  font-size: 0.9em;
+}
+.main-explorer .petrol-panel .petrol-bulb[data-hot] {
+  color: #ff9d6c;
+}
+/* What the two-stroke really does, in room of its own, so that nothing moves as it changes. */
+.main-explorer .petrol-panel .petrol-direction em {
+  flex: none;
+  width: 2.6rem;
+  opacity: 0.75;
+  font-size: 0.85em;
+  white-space: nowrap;
+}
+.main-explorer .petrol-panel .petrol-try {
+  margin: 0;
+  opacity: 0.75;
+  font-size: 0.85em;
+}

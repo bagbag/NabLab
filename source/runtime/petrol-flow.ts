@@ -1,5 +1,6 @@
 import flowWgsl from '../fields/petrol-flow.wgsl?raw';
 import { directSpray } from '../model/engine-injector-parts';
+import { hotBulbGrid, hotBulbSpray, hotBulbWalls, hotBulbWords } from '../model/hot-bulb-parts';
 import type { PetrolFlowAsks } from '../model/petrol-gas';
 import { petrolJets, petrolSpray, petrolWalls, petrolWords, type EngineShape } from '../model/petrol-parts';
 import type { WebGpuContext } from './webgpu-context';
@@ -27,9 +28,10 @@ export const petrolFlow = {
  * how wide a cell is, and dots to a square head unit of air as in the room. A long stroke needs room far below the head,
  * in coarser cells.
  */
-export function petrolGrid({ gear }: EngineShape) {
+export function petrolGrid({ gear, kind }: EngineShape) {
   const big = gear === 'pushrods',
-    size = big ? ([384, 240] as const) : ([480, 192] as const),
+    bulbous = kind === 'bulb',
+    size = bulbous ? hotBulbGrid.size : big ? ([384, 240] as const) : ([480, 192] as const),
     cells = size[0] * size[1],
     levels = [0, 1, 2, 3].map((k) => cells / 4 ** k),
     all = levels.reduce((sum, one) => sum + one),
@@ -44,9 +46,9 @@ export function petrolGrid({ gear }: EngineShape) {
     ) as Record<'push' | 'owes' | 'open_x' | 'open_y' | 'room' | 'sum' | 'way' | 'does' | 'speed' | 'carried' | 'still' | 'walls' | 'trails' | 'petrol' | 'end', number>; // prettier-ignore
   return {
     size,
-    low: big ? ([-2.72, -2.5] as const) : ([-2.72, -0.93] as const),
-    cell: big ? 0.0145 : 0.01,
-    dense: big ? 1400 : 2100,
+    low: bulbous ? hotBulbGrid.low : big ? ([-2.72, -2.5] as const) : ([-2.72, -0.93] as const),
+    cell: bulbous ? hotBulbGrid.cell : big ? 0.0145 : 0.01,
+    dense: bulbous ? hotBulbGrid.dense : big ? 1400 : 2100,
     cells,
     levels,
     crowds: cells / 16,
@@ -57,7 +59,8 @@ type Grid = ReturnType<typeof petrolGrid>;
 
 /** Of the walls: the open part of each cell's left and lower face, of the cell, and dm to them at its middle. */
 function layWalls(shape: EngineShape, { size, cell, low, cells }: Grid) {
-  const values = new Float32Array(4 * cells);
+  const walls = shape.kind === 'bulb' ? hotBulbWalls : (x: number, y: number) => petrolWalls(shape, x, y),
+    values = new Float32Array(4 * cells);
   let entry = 0,
     free = 0;
   for (let k = 0; k < cells; k++) {
@@ -65,11 +68,11 @@ function layWalls(shape: EngineShape, { size, cell, low, cells }: Grid) {
       y = low[1] + cell * Math.floor(k / size[0]),
       parts = [0, 1, 2, 3].map((n) => (n + 0.5) * 0.25 * cell),
       open = (at: (t: number, n: number) => readonly [number, number]) =>
-        parts.filter((t, n) => petrolWalls(shape, ...at(t, n)) < 0).length / 4;
+        parts.filter((t, n) => walls(...at(t, n)) < 0).length / 4;
     values[k] = open((t) => [x, y + t]);
     values[cells + k] = k < size[0] ? 0 : open((t) => [x + t, y]);
     values[2 * cells + k] = open((t, n) => [x + t, y + parts[(2 * n + 1) & 3]!]);
-    values[3 * cells + k] = petrolWalls(shape, x + cell / 2, y + cell / 2);
+    values[3 * cells + k] = walls(x + cell / 2, y + cell / 2);
     entry += k % size[0] ? 0 : values[k]!;
     free += values[2 * cells + k]!;
   }
@@ -81,13 +84,15 @@ export async function createPetrolFlow(shared: WebGpuContext, shape: EngineShape
     grid_ = petrolGrid(shape),
     { size, cell, low, dense, cells, levels, crowds, planes } = grid_,
     { values, entry, free } = layWalls(shape, grid_),
-    spray = shape.kind === 'direct' ? directSpray : petrolSpray,
+    spray =
+      shape.kind === 'bulb' ? hotBulbSpray : shape.kind === 'direct' ? directSpray : petrolSpray,
     f = (value: number) => value.toFixed(5),
     module = gpu.createShaderModule({
       label: 'petrol-flow',
       code: [
         petrolWords(shape),
         petrolJets,
+        hotBulbWords,
         `const SIZE = vec2u(${size.join('u, ')}u); const LOW = vec2f(${low.map(f).join(', ')}); const CELL = ${f(cell)};`,
         `const CELLS = ${cells}u; const LEVEL = array<u32, 4>(${levels.map((_, k) => `${levels.slice(0, k).reduce((sum, one) => sum + one, 0)}u`).join(', ')});`,
         ...Object.entries(planes).map(([name, at]) => `const ${name.toUpperCase()} = ${at}u;`),
@@ -157,7 +162,7 @@ export async function createPetrolFlow(shared: WebGpuContext, shape: EngineShape
     ), // prettier-ignore
     buffer = (bytes: number, usage = 0x80 | 0x04 | 0x08) => gpu.createBuffer({ size: bytes, usage }),
     asked = buffer(160, 0x40 | 0x08),
-    now = buffer(64 + 8 * size[1]),
+    now = buffer(80 + 8 * size[1]),
     grid = buffer(4 * planes.end),
     tallies = buffer(8 * crowds),
     dots = buffer(petrolFlow.bytes * (petrolFlow.gases + petrolFlow.drops)),

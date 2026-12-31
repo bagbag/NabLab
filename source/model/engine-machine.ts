@@ -228,7 +228,7 @@ export const machines = { small, big };
 export type MachineName = keyof typeof machines;
 
 /** m² of its bore, m³ that a stroke sweeps, m³ under the roof, and the radius of the ball that the roof is cut from. */
-export function sizesOf({ bore, crank, roof }: Machine) {
+export function sizesOf({ bore, crank, roof = 0 }: Pick<Machine, 'bore' | 'crank'> & { roof?: number }) {
   const area = (PI * bore * bore) / 4;
   return {
     area,
@@ -237,3 +237,39 @@ export function sizesOf({ bore, crank, roof }: Machine) {
     ball: (bore * bore) / 8 / roof + roof / 2,
   };
 }
+
+/**
+ * The two-stroke: a horizontal single with a hot bulb and no valves, whose piston opens the ports and whose crankcase is
+ * the pump that fills it. Bore, stroke, rod, port timing, compression, injection, nozzle, rated speed and idle are as of
+ * a big farm engine of this kind; port widths, crankcase, bulb, pipes, flywheel and all else are set.
+ */
+export const hotBulb = {
+  bore: 0.225,
+  crank: { radius: 0.13, rod: 0.52 },
+  /** By the room left as the exhaust port shuts. */
+  compression: 5,
+  /** Each port opens so long before the bottom and shuts as long after; `wide` m along the liner (set). */
+  ports: {
+    exhaust: { before: degrees(70), wide: 0.2 },
+    transfer: { before: degrees(58), wide: 0.18 },
+    flows: 0.7,
+  },
+  /** The crankcase's volume with the piston at the top, by the same with it at the bottom; m² of its air flaps (set). */
+  crankcase: { ratio: 1.35, flap: 0.008 },
+  /** One hole, m across; the pump starts so long before the top, and its pressure in bar. */
+  nozzle: { holes: 1, across: 8e-4, before: degrees(135), pressure: 80 },
+  pipes: {
+    intake: { before: 0.2, behind: 0.15, bore: 0.12, port: 0.12 },
+    exhaust: { header: 0.6, chamber: 0.7, bore: 0.11, wide: 0.32, end: 0.11 },
+    /** No throttle: the pipe's own width. */
+    throttle: 0.0113,
+    slice: { intake: 0.05, exhaust: 0.06 },
+  },
+  speeds: { idle: 350, full: 630, limit: 700, governs: 60, stalls: 0, stands: 20 },
+  /** A practised hand that rocks the flywheel to and fro, always along the way it swings: N m, the rpm at which it
+   * can no longer push, s that it goes on without gaining. */
+  swing: { torque: 130, to: 200, gives: 8 },
+  flywheel: 30,
+  /** mg of fuel a stroke: the most, and what it gets to start. */
+  dose: { most: 330, starting: 150 },
+} as const;

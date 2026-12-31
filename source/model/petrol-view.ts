@@ -17,6 +17,10 @@ export function petrolStand(
   boost?: 'turbo' | 'belt',
 ): Stand {
   const { gear, unit, top } = shape;
+  if (shape.kind === 'bulb' && which !== 'engine') {
+    // Close on bulb, cylinder and ports; the crankcase shows as far as there is room.
+    return { middle: [-6.6, -0.35, -0.5], away: 36, high: 3, lift: 10, turns: 1.1, wide: 17, sun: { way, middle: [-5, 0, -2], across: 10, up: 9 } }; // prettier-ignore
+  }
   if (which === 'boost') {
     // Close on what boosts it, by its own size.
     const { hot, cold, shaft, blower, lobe, around, volute } = boostLayout(shape),
@@ -30,6 +34,9 @@ export function petrolStand(
     return { middle, away: 2.4 * across, high: middle[1] + 0.5 * across, lift: 0.7 * across, turns: 1.0, wide: across, sun: { way, middle, across, up: across } }; // prettier-ignore
   }
   if (which === 'engine') {
+    if (shape.kind === 'bulb') {
+      return { middle: [-2.2, -0.2, -1], away: 68, high: 6, lift: 19, turns: 1.25, wide: 34, sun: { way, middle: [-2, 0, -3], across: 17, up: 15 } }; // prettier-ignore
+    }
     return gear === 'overhead' && boost
       ? // Room for what boosts it beside the engine.
         { middle: [0.72, 0.8, -0.3], away: 19, high: 2.75, lift: 6, turns: 1.25, wide: 9.8, sun: { ...sun, middle: [0.6, 0.9, -1.4], across: 5.2 } } // prettier-ignore

@@ -2436,6 +2436,46 @@ value. There is no registry, plugin or general framework.
       exhaust, so the tailpipe's flow is quieter behind it. Left out: the turbo's blade tone, above hearing
       only at full speed. Set: every loudness and the pockets' differences; nobody has measured them against a
       real one.
+  - Two-stroke (`model/hot-bulb-engine.ts`, `model/hot-bulb-cylinder.ts`, sizes `hotBulb` in
+    `model/engine-machine.ts`; settings `bulb`; the desk's "Engine" row, "hot bulb 10.3 l"): a 10.3 l
+    horizontal single with no valves, fired by a hot bulb, rated 28 kW at 630 rpm. The piston opens the ports,
+    its back and the crankcase are the pump, behind air flaps that the intake's pipe gives into. What comes
+    through the transfer port mixes at once with what is in the cylinder (the perfect-mixing model of
+    scavenging). Fuel sprayed 135° before the top lies on the bulb, boils off it, mixes, and lights by
+    `dieselDelay` at a temperature between the gas's and the bulb's. The bulb gets heat from blowlamp, gas and
+    flame and gives it to the fuel, the air and its glow; the lamp takes some 20 s, as the bulb warms and
+    cools six times faster than its iron would. A crank that the gas throws back turns the other way: ports
+    and piston are even about the top. Start rocks the flywheel as a hand does, and the hand pumps only on the
+    swing against the wished way and lets go as the early fire throws the wheel back. From a bulb of about 600
+    to 720 K it then runs as wished. Hotter, in the model, the hot bulb lights the next dose while the wheel
+    is still slow and may throw it back again (what the model does, not proven of the real engine). Cycles
+    differ by the four-strokes' scatter. From that come: no sure start below a bulb of about 600 K,
+    pre-ignition as the bulb overheats, the fire dying after some minutes' idle, reversing by taking the fuel
+    away until it all but stands. Checked in `source/test/hot-bulb-engine.test.ts`.
+    - Consumption is a range: published figures are 326 g/kWh, and about 360 inferred from a 1959 trade book;
+      the model burns some 390 freshly started and 450 with the bulb hot, a miss of up to a quarter and more.
+      The reason is in the engine: at a compression of 5 even an ideal cycle turns only about 41 % of the heat
+      into work.
+    - It does not reach the 33 kW that such an engine gave for an hour (about 27 kW), and rated load settles
+      just under 28 kW.
+    - Settled at rated load (420 N m, lamp out), some 5 minutes after a start: 27 kW, 455 g/kWh, the bulb at
+      790 °C; at half load it settles near 485 °C. Freshly started it burns some 390 g/kWh with the bulb near
+      560 °C.
+    - Set: port widths, crankcase, pipes, bulb and lamp, the flame's and gas's heat to the bulb, the lighting
+      temperature's share, mixing and burning times, low friction, the swing, the governor and the most its
+      idle control gives, the pump's 135° in both directions.
+    - Picture (`model/hot-bulb-parts.ts`, `fields/hot-bulb.wgsl`): the engine lies on the bench, cut along.
+      Its gas is the four-strokes' flow on the chip with walls and piston of its own
+      (`model/hot-bulb-gas.ts`), driven by the run's flows: flap, crankcase, transfer passage, over the
+      piston's nose, out of the exhaust. The grid lets the fresh charge push the old gas ahead of it, so at
+      rated load some 0.73 of what goes up its exhaust is burnt, where the run's perfect mixing gives 0.52.
+      Too fast to see single strokes, the picture shows a steady stream with the run's share. Only drawn: the
+      size of the fire's ball (from the burnt share), the colours, the blowlamp's flame, the bulb's glow (by
+      its temperature) and the depth of the dots.
+    - The desk: blowlamp, the bulb's temperature with the range where a start goes as wished (357 to 447 °C),
+      the wished direction and the real one, a line that says what to do next, and "Try this". Its sound is
+      the four-strokes' voice with a beat a turn and no valves, teeth or starter, its level set near the big
+      one's; no sound of the blowlamp.
   - Port injection (`model/injection.ts`, the button "injector"): petrol in proportion to the gas that flows
     into the cylinder, by the mixture set; gas that flows back and comes again gets none twice. A share of
     what is sprayed wets the wall and dries off later, the same wall as the carburettor's

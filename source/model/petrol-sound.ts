@@ -7,10 +7,12 @@
  */
 import { createBoostSound, type BoostHeard } from './boost-sound';
 import { earRate, type EngineHeard } from './engine-ear';
-import { machines, type MachineName } from './engine-machine';
+import { hotBulb, machines, type MachineName } from './engine-machine';
 
 export type PetrolNoise = Readonly<{
   machine: MachineName;
+  /** The two-stroke with the hot bulb stands on the bench: ports for valves, and it fires at every turn. */
+  bulb?: boolean;
   /** Turns a minute now; 0 is silence. */
   rpm: number;
   cranking: boolean;
@@ -19,7 +21,6 @@ export type PetrolNoise = Readonly<{
 }>;
 
 const { PI, abs, max, min } = Math,
-  cycle = 4 * PI,
   /** kg/m³ of the air outside. */
   air = 1.2;
 
@@ -101,18 +102,24 @@ const read = (of: Float32Array, at: number) => {
 };
 
 /** What of an engine's size and build one hears. */
-function createBody(name: MachineName, rate: number) {
-  const { bore, crank, gear, intake, exhaust, pipes, speeds } = machines[name],
+function createBody(name: MachineName, rate: number, bulb = false) {
+  const { intake, exhaust, gear } = machines[name],
+    { bore, crank, pipes, speeds } = bulb ? hotBulb : machines[name],
+    /** Radians of the crank that a cycle takes. */
+    cycle = bulb ? 2 * PI : 4 * PI,
     { header, chamber, end } = pipes.exhaust,
     larger = bore / machines.small.bore;
   return {
     name,
+    bulb,
+    cycle,
     larger,
     full: speeds.full,
     /** kg/s that it draws at its full speed with boost. */
     draws: (((1.6 * 1.2 * PI * bore ** 2) / 4) * 2 * crank.radius * speeds.full) / 120,
-    /** Set: a larger one is heard louder, though it turns slowly. */
-    loud: larger,
+    /** Set: a larger one is heard louder, though it turns slowly. The two-stroke, which fires twice as often, is brought
+     * down to the big four-stroke's level. */
+    loud: bulb ? 0.55 * larger : larger,
     /** m² of the tailpipe, and the pitch above which it sends all alike. */
     end: (PI * end ** 2) / 4,
     beams: 140 / end,
@@ -130,19 +137,26 @@ function createBody(name: MachineName, rate: number) {
       };
     }),
     /** Teeth that land in a turn: a chain's, or a slow engine's wheels. */
-    teeth: gear === 'pushrods' ? 36 : 21,
+    teeth: bulb ? 0 : gear === 'pushrods' ? 36 : 21,
     /** What strikes the block: where on the circle of 4 pi, how hard, and what throws it there: the cams, or the gas that
      * pushes the piston over to the cylinder's other side. */
-    strikes: [
-      [intake.shuts, 1, 'cam'],
-      [exhaust.shuts, 0.9, 'cam'],
-      [0.12, 1.3, 'gas'],
-      [2 * PI + 0.1, 0.5, 'gas'],
-      [PI + 0.1, 0.4, 'gas'],
-      [3 * PI + 0.1, 0.4, 'gas'],
-      [intake.opens, 0.35, 'cam'],
-      [exhaust.opens, 0.4, 'cam'],
-    ].map(([at, hard, by]) => [(+at! + 2 * cycle) % cycle, +hard!, by] as const),
+    // The two-stroke's ports open and shut without a sound of their own: only its piston strikes.
+    strikes: (bulb
+      ? [
+          [0.12, 1.3, 'gas'],
+          [PI + 0.1, 0.5, 'gas'],
+        ]
+      : [
+          [intake.shuts, 1, 'cam'],
+          [exhaust.shuts, 0.9, 'cam'],
+          [0.12, 1.3, 'gas'],
+          [2 * PI + 0.1, 0.5, 'gas'],
+          [PI + 0.1, 0.4, 'gas'],
+          [3 * PI + 0.1, 0.4, 'gas'],
+          [intake.opens, 0.35, 'cam'],
+          [exhaust.opens, 0.4, 'cam'],
+        ]
+    ).map(([at, hard, by]) => [(+at! + 2 * cycle) % cycle, +hard!, by] as const),
   };
 }
 
@@ -270,7 +284,9 @@ export function createPetrolVoice(rate: number) {
   return {
     set(noised: PetrolNoise) {
       now = noised;
-      of = noised.machine === of.name ? of : createBody(noised.machine, rate);
+      if (noised.machine !== of.name || !!noised.bulb !== of.bulb) {
+        of = createBody(noised.machine, rate, noised.bulb);
+      }
       noised.heard.forEach(takes);
     },
     /** Fills both sides. `pace`: seconds of the engine in a second of sound. */
@@ -378,12 +394,13 @@ export function createPetrolVoice(rate: number) {
           if (boost) {
             pumps = boosting.next(boost, read(shafts, at), read(flows, at), read(rises, at), of.draws, pace);
           }
-          const step = (angles[two]! - angles[one]! + cycle) % cycle,
+          const { cycle } = of,
+            step = (angles[two]! - angles[one]! + cycle) % cycle,
             before = angle;
           angle = (angles[one]! + t * step) % cycle;
           turning = (step * earRate * pace * 30) / PI;
           // Drawn anew at the top between exhaust and intake, where the pressure stands still.
-          if (before < 2 * PI && angle >= 2 * PI) {
+          if (before < cycle / 2 && angle >= cycle / 2) {
             blow = 1 + rough.differs * noise() * 1.7;
           }
           for (const [mark, hard, by] of of.strikes) {
@@ -434,7 +451,8 @@ export function createPetrolVoice(rate: number) {
         }
 
         // It comes and goes within some hundredths of a second, so that it does not click.
-        cranks += (Number(now.cranking) - cranks) * ease;
+        // The two-stroke is rocked by hand: it has no starter to whine.
+        cranks += (Number(now.cranking && !of.bulb) - cranks) * ease;
         whine = (whine + (speed / 60) * (23 / rate)) % 1;
         const starter = 0.02 * cranks * (Math.sin(2 * PI * whine) + 0.4 * Math.sin(6 * PI * whine));
 

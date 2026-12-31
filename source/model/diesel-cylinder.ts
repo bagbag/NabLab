@@ -123,6 +123,9 @@ export function createDieselCylinder(bench: Bench, machine: Machine, boost?: Boo
   return {
     starter: machine.starter.diesel,
     limit: speeds.limit.diesel,
+    governs: speeds.governs.diesel,
+    cycle,
+    speeds,
     task: createDieselTask,
     richer,
     angle: () => engine.angle,

@@ -180,6 +180,8 @@ const PETROL_SPRAY = vec3f(0.95, 0.66, 0.06);
 const DIESEL_SPRAY = vec3f(0.8, 0.32, 0.012);
 /** A dot's place in head units. */
 fn placed(p: vec2f, chance: f32) -> vec3f {
+  // The two-stroke's places are the world's own.
+  if (HOT_BULB) { return vec3f(p, -0.55 * chance - 0.004); }
   let below = ROOF - BALL + sqrt(max(0.0, BALL * BALL - p.x * p.x)) - p.y;
   let round_ = sqrt(max(0.0, HALF * HALF - p.x * p.x)) * step(abs(p.x), HALF);
   return vec3f(p + vec2f(0.0, engine.rim), -0.95 * chance * mix(0.13, round_, smoothstep(0.02, 0.16, below)) - 0.004);
@@ -202,7 +204,7 @@ fn past_turbine(at: vec2f) -> bool { return engine.boost == 1.0 && at.x > TURBIN
   let next = placed(select(d.trail[min(i, TRAIL - 1u)], d.trail[max(i, 2u) - 2u], i == last), deep);
   let there = shown_at(UNIT * own);
   let far = dot(UNIT * own - eye.at.xyz, eye.ahead.xyz);
-  let size = max(select(0.0062, 0.0075, drop) * UNIT * eye.right.w / far, 0.8 * eye.ahead.w);
+  let size = max(select(0.0062, 0.0075, drop) * select(UNIT, 2.6, HOT_BULB) * eye.right.w / far, 0.8 * eye.ahead.w);
   var along_ = drawn_at(own) - drawn_at(next);
   if (i == last) { along_ = -along_; }
   let long = length(along_);
@@ -214,14 +216,25 @@ fn past_turbine(at: vec2f) -> bool { return engine.boost == 1.0 && at.x > TURBIN
   if (in_cylinder(d.at)) { color.a /= 1.0 + 0.12 * engine.dense; }
   if (d.state == 2u) { color = vec4f(glow_at(d.heat), select(0.62, mix(0.7, 0.12, sqrt(engine.burning)), in_cylinder(d.at))); }
   if (DIESEL && d.state == 2u) { color = vec4f(mix(color.rgb, SMOKE, 0.75 * saturate(d.petrol)), color.a); }
+  // In the two-stroke what has burnt is told from the air that comes after, hot or cooled: it is what gets swept out,
+  // and the blue that leaves with it is air that was lost.
+  if (HOT_BULB && !drop) {
+    let spent = mix(vec3f(1.0, 0.56, 0.16), glow_at(d.heat), saturate((d.heat - 900.0) / 700.0));
+    // As many of the dots at a place are burnt as the gas there is, by the share that the grid carries.
+    let burnt_ = max(d.petrol, f32(d.state == 2u && d.heat > 1200.0)) > hash(vec2f(f32(k), 7.0));
+    color = vec4f(select(AIR * 0.9, spent, burnt_), 0.7);
+  }
   // An injector's drops in the head carry their age in `heat`, and their fading in `there`.
   let sprayed = drop && (DIRECT || DIESEL);
   if (drop) { color = vec4f(PETROL_DROP, 0.95 * smoothstep(0.0, 0.4, d.heat)); }
   if (sprayed) { color = vec4f(select(PETROL_SPRAY, DIESEL_SPRAY, DIESEL), 0.95); }
-  if (in_cylinder(d.at) && !sprayed) { color.a *= 1.0 - saturate(2.0 * engine.blur); }
+  // (The two-stroke's steady stream goes through its cylinder too; the drawn piston hides what is behind it.)
+  if (!HOT_BULB && in_cylinder(d.at) && !sprayed) { color.a *= 1.0 - saturate(2.0 * engine.blur); }
   // Of a spray the drop itself shows, and faintly the way that it flew while the eye adds up.
   // Of the diesel's jets, drawn whole above, only single drops fly off the tips.
   color.a *= d.there * select(1.0 - f32(i) / f32(last), select(select(0.14, 0.0, DIESEL), 1.0, i == 0u), sprayed);
+  // The two-stroke's exhaust goes on out of the picture: it fades before the grid ends.
+  if (HOT_BULB && d.at.y > HB_HALF) { color.a *= 1.0 - smoothstep(2.0, HB_SINK, d.at.y) * f32(d.at.x < -3.0); }
   // What moves leaves its light along its way.
   let moved = distance(drawn_at(placed(d.at, deep)), drawn_at(placed(d.trail[last - 1u], deep)));
   color.a *= mix(1.0, 0.62, smoothstep(0.0, 12.0 * size, moved));
@@ -247,7 +260,10 @@ struct Shine { @builtin(position) at: vec4f, @location(0) p: vec2f, @location(1)
   let near = pow(max(0.0, 1.0 - dot(in.p, in.p)), 2.0);
   return vec4f(0.085 * in.color.rgb + vec3f(0.040, 0.034, 0.028) * in.color.a, in.color.a) * near;
 }
-fn in_cylinder(p: vec2f) -> bool { return abs(p.x) < HALF && distance(p, vec2f(0.0, ROOF - BALL)) < BALL; }
+fn in_cylinder(p: vec2f) -> bool {
+  if (HOT_BULB) { return abs(p.y) < HB_HALF && p.x > HB_HEAD && p.x < HB_EX + 0.8; }
+  return abs(p.x) < HALF && distance(p, vec2f(0.0, ROOF - BALL)) < BALL;
+}
 @fragment fn grain_fragment(in: Grain) -> @location(0) vec4f {
   if (in.far > far_at(vec2i(in_picture(in.at).xy)) + 0.004) { discard; }
   let a = in.color.a * smoothstep(1.0, 0.3, length(in.p));

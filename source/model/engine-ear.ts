@@ -22,14 +22,13 @@ export type EngineHeard = Readonly<{
   /** Pa in the cylinder without the jumps of knocking, and how far it swings by those. */
   pressure: Float32Array<ArrayBuffer>;
   rings: Float32Array<ArrayBuffer>;
-  /** Of the crank on its circle of 4 pi, 0 at the top where it fires. */
+  /** Of the crank on its cycle's circle, 0 at the top where it fires. */
   angle: Float32Array<ArrayBuffer>;
   /** Of a boosted engine. */
   boost?: BoostHeard;
 }>;
 
-const cycle = 4 * Math.PI,
-  every = 1 / earRate,
+const every = 1 / earRate,
   /** 1/s: what swings faster than 6 kHz is of the pipes' slices and not of the gas. */
   passes = 2 * Math.PI * 6000;
 
@@ -37,7 +36,8 @@ const cycle = 4 * Math.PI,
 const streams = ['tail', 'mouth', 'drawing', 'leaving'] as const,
   moments = ['pressure', 'rings', 'angle'] as const;
 
-export function createEngineEar() {
+/** `cycle`: radians of the crank that a cycle takes. */
+export function createEngineEar(cycle = 4 * Math.PI) {
   const none = () =>
       Object.fromEntries([...streams, ...moments].map((name) => [name, [] as number[]])) as Record<
         Exclude<keyof EngineHeard, 'from' | 'boost'>,

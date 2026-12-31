@@ -17,6 +17,25 @@ export type PetrolShown = Readonly<{
   turned: number;
   /** The generator's load: K of each coil, the bulb's warmth by its rating, and how many coils are switched on. */
   bank: Readonly<{ coils: readonly number[]; bulb: number; on: number }>;
+  /** Set for the two-stroke (model/hot-bulb-parts.ts): K of its bulb, and whether the blowlamp burns under it. `angle`
+   * is then the drawn crank's, which goes down as the engine runs backwards; its gas is not drawn as yet. */
+  bulb?: Readonly<{
+    heat: number;
+    lamp: boolean;
+    /** Of the shown cycle at this moment: the engine's own crank angle, 0 to 2 pi along its turn; Pa in the crankcase,
+     * kg/s through the air flaps, W of the burning, the share of the stroke's fuel that has burnt, the hottest K of the
+     * gas so far in it and mg of fuel a stroke. Standing and while the wheel is rocked, all 0 and the air outside. */
+    engine: number;
+    crankcase: number;
+    flap: number;
+    rate: number;
+    burnt: number;
+    hottest: number;
+    fuel: number;
+    /** Over the whole cycle: the mean kg/s through the engine and the burnt share of what leaves it. */
+    through: number;
+    spent: number;
+  }>;
   /** Set for a boosted engine: what it is boosted by, radians that the turbo's shaft or the lower rotor have turned,
    * whether they pass so fast that the eye sees what they sweep, and how far the wastegate stands open (0 to 1). */
   boost?: Readonly<{
