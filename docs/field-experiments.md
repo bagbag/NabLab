@@ -2352,10 +2352,16 @@ value. There is no registry, plugin or general framework.
     throttle back before their limit. Where one leaves them to it, a controller lets half of the mixture burn
     a little after the top, lights later at once as a throttle that opens fills the cylinder (set), takes the
     spark back when it knocks, runs rich at full throttle and holds an idle of 900 rpm (the big one 100). The
-    idle control never closes the plate further than it has learnt that idling takes. As the hand
-    closes it, the plate follows down to 1.75 times that opening and closes the rest over some 8 cycles, as a
-    dashpot does (set; a governor is not slowed): shut at once, the petrol on the port's wall dries into hardly
-    any air and cycle after cycle misses. By hand the ignition goes from 50° before to 30° after the top.
+    idle control never closes the plate further than it has learnt that idling takes. As the hand closes it,
+    the plate follows down to 1.75 times that opening and closes the rest over some 8 cycles, as a dashpot
+    does (set; a governor is not slowed): shut at once, the petrol on the port's wall dries into hardly any
+    air and cycle after cycle misses. On the overrun, with the lever shut above 1.6 times the idle speed, an
+    injector gives nothing until the engine is down to 1.3 times it (set, after the usual speeds of a car);
+    what lies on the wall dries on. A carburettor cannot do that. The desk's "Letting go" can have it pop
+    instead: for the first 4 s (big: 8 s) of the overrun the injector goes on, each stroke takes an idle's
+    charge and the spark fires every other cycle only, 30° (big: 15°) after the top, so that the exhaust turns
+    hot and what leaves unburnt bangs in it, 6 ms each, a flame of 50 m/s along 0.3 m of header (all set). By
+    hand the ignition goes from 50° before to 30° after the top.
   - Gas line (`model/gas-line.ts`, `model/gas-pipe.ts`): the gas from the air through intake, valves and
     exhaust back to the air is one calculation: three pipes in slices of 2 and 3 cm (Euler's equations, second
     order, HLL), with throttle and valves solved together with the waves that their own flow sends into the
@@ -2377,9 +2383,10 @@ value. There is no registry, plugin or general framework.
     heat from the charge, so more air fits in and the end gas is colder. The spray's tip flies after Hiroyasu
     and Arai; what reaches piston or liner wets it and dries slowly. What has evaporated mixes within 40° of
     crank; only that burns. The controller doses by the pipe's density and by what it learnt of the last
-    cycles, so a throttle opened after the metering leaves one or two lean cycles. Set: the drops' size, how
-    many of them stick, the drying times, the mixing angle, the nozzle's place and tilt, the cold enrichment.
-    No stratified charge: injected after about 100° before the top it misfires.
+    cycles; where the air is more than 5 % over that once the intake has shut, as after a throttle opened in
+    between, a second pulse makes it up. Set: the drops' size, how many of them stick, the drying times, the
+    mixing angle, the nozzle's place and tilt, the cold enrichment. No stratified charge: injected after about
+    100° before the top it misfires.
   - Readings of what injection does: `filling`, the air drawn as the intake shuts by what the stroke holds of
     the outside air, and `unburnt`, the share of the fuel's heat that leaves unburnt. Gas caught in crevices
     and quenched at walls is not modelled, so a warm engine at the right mixture shows nearly none.

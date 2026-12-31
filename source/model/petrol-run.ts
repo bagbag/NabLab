@@ -31,6 +31,8 @@ export type PetrolSettings = Readonly<{
    * speed, and that and the engine's decide the speed. */
   hold: boolean;
   speed: number;
+  /** On the overrun an injector goes on and the spark comes late, so that the exhaust pops; else the petrol is cut. */
+  pops?: boolean | undefined;
   /** N m that the free generator takes at 3000 turns a minute. */
   load: number;
   /** kg m² of the crank and its flywheel. */
@@ -99,11 +101,20 @@ export const petrolBench = {
   /** The idle control's dashpot (set): below `catches` times the learnt idle opening the plate closes over `cycles`
    * cycles. Shut at once, the petrol on the wall dries off into hardly any air and cycle after cycle misses. */
   dashpot: { catches: 1.75, cycles: 8 },
+  /** An injector's petrol is cut on the overrun: with the lever shut (`lever`, its share), from `from` times the idle
+   * speed on until the speed is down to `to` times it. Set, after the usual 1500 and 1200 to 1600 and 1000 rpm of a car
+   * that idles at 800. */
+  overrun: { lever: 0.01, from: 1.6, to: 1.3 },
+  /** Where one wants it to pop instead (all set): for the first `lasts` s of an overrun the injector goes on, the plate
+   * holds the charge of an idle and the spark fires every other cycle only, `late` degrees after the top: what it
+   * lights leaves burning hot, and the next charge goes into that pipe as it came. Then the petrol is cut. The big engine's charge does not light as late, and it turns slowly. */
+  pops: { small: { late: 30, lasts: 4 }, big: { late: 15, lasts: 8 } },
   /** Seconds in which the throttle's plate follows the hand by its cable. */
   follows: 0.04,
   damageDrag: 10,
-  /** Unburnt fuel that lights in the pipe: s it burns, m of header it fills, and the share that finds air there. */
-  bang: { lasts: 1.2e-3, along: 0.3, share: 0.15 },
+  /** Unburnt fuel that lights in the pipe: s it burns (set: a flame of 50 m/s along the header that it fills), m of
+   * that header, and the share that finds air there. */
+  bang: { lasts: 6e-3, along: 0.3, share: 0.15 },
   holds: 2,
   /** How far from the mean a cycle's eddies and its mixture at the plug are about. */
   differs: { stirs: 0.15, mixture: 0.02 },
@@ -148,7 +159,14 @@ export type PetrolSnapshot = Readonly<{
   inlet: Readonly<{ density: number; fuel: number }>;
   varies: Readonly<{ stirs: number; mixture: number }>;
   /** Of a direct injector, and what it goes by. */
-  direct?: Readonly<{ saved: DirectSaved; meter: Readonly<{ per: number }> }> | undefined;
+  direct?:
+    | Readonly<{
+        saved: DirectSaved;
+        meter: Readonly<{ per: number }>;
+        /** Of the pipe's gas that has come in since the intake opened, by which a second pulse is measured. */
+        drew: Readonly<{ mass: number; fuel: number; net: number }>;
+      }>
+    | undefined;
 }>;
 /** One whole cycle that the engine has run. `samples`: `petrolChannels` for each of `petrolSamples` angles, from 0 at the
  * top where it fires to 4 pi. */
@@ -400,6 +418,14 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
     wanted = drawn,
     /** An injector's petrol is cut. */
     shut = false,
+    /** On the overrun the engine is to pop instead. */
+    pops = false,
+    /** While popping: this cycle's spark is left out, so that its charge leaves as it came. */
+    skips = false,
+    /** s that the engine has been on the overrun. */
+    coasts = 0,
+    /** Fast enough for that on the overrun, by the last cycle's speed: within one, a single cylinder's speed swings. */
+    fast = false,
     /** Whether the last whole cycle burnt. */
     lit = false,
     /** Whether spark or petrol was held back at some time in this cycle: what it then left unburnt is no misfire. */
@@ -443,7 +469,9 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
     line: engine.line.save(),
     inlet: { ...engine.inlet },
     varies: { ...engine.varies },
-    ...(direct && { direct: { saved: direct.save(), meter: { ...engine.meter } } }),
+    ...(direct && {
+      direct: { saved: direct.save(), meter: { ...engine.meter }, drew: { ...engine.drew } },
+    }),
   });
 
   /** The controller's map of the ignition over the charge, which it reads as the pressure in the intake pipe while that
@@ -463,7 +491,12 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
     const opens = carb
       ? Math.max(settings.throttle, rests(set()))
       : !settings.idleOwn && bench.state() !== 'off'
-        ? Math.max(settings.throttle, bench.state() === 'cranking' ? petrolBench.starts : opening)
+        ? Math.max(
+            settings.throttle,
+            bench.state() === 'cranking' ? petrolBench.starts : opening,
+            // As much air for each stroke as an idle takes.
+            pops ? Math.min(1, (idles * rpm()) / speeds.idle) : 0,
+          )
         : settings.throttle;
     return Math.min(opens, bench.governed());
   }
@@ -494,7 +527,9 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
       octane: settings.octane,
       spark: settings.sparkOwn
         ? settings.spark
-        : clamp((slow ? (state === 'running' ? 2 : -8) : advance + mapped()) - retard, -10, 50),
+        : pops
+          ? -petrolBench.pops[first.machine].late
+          : clamp((slow ? (state === 'running' ? 2 : -8) : advance + mapped()) - retard, -10, 50),
       // What burns is what the fuel system brings.
       mixture: engine.hands.mixture,
       speed: Math.max(speeds.stands, rpm()),
@@ -513,13 +548,22 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
     step(angle, speed) {
       // At the limiter an injector stops its petrol and the spark goes on, which burns what still dries off the wall;
       // a carburettor cannot, there the spark is cut.
-      const off = bench.state() === 'off';
-      shut = !carb && (off || bench.limited());
-      engine.ignition.cut = off || (!!carb && bench.limited());
-      cut ||= off || bench.limited();
+      const off = bench.state() === 'off',
+        overruns = fast && bench.settings().throttle < petrolBench.overrun.lever;
+      pops =
+        !carb &&
+        overruns &&
+        !off &&
+        !bench.limited() &&
+        !!bench.settings().pops &&
+        coasts < petrolBench.pops[first.machine].lasts;
+      shut = !carb && (off || bench.limited() || (overruns && !pops));
+      engine.ignition.cut = off || (!!carb && bench.limited()) || (pops && skips);
+      cut ||= off || bench.limited() || (!carb && overruns);
       engine.hands.speed = Math.max(speeds.stands, speed);
       const was = engine.angle,
         seconds = angle / ((speed * PI) / 30);
+      coasts = overruns ? coasts + seconds : 0;
       engine.hands.throttle +=
         (closes(angle) - engine.hands.throttle) * (1 - Math.exp(-seconds / petrolBench.follows));
       engine.step(angle);
@@ -689,6 +733,7 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
         retard = Math.max(0, retard - 0.1);
       }
       const running = bench.state() === 'running';
+      fast = running && speed > speeds.idle * (fast ? petrolBench.overrun.to : petrolBench.overrun.from);
       if (
         fired &&
         !cut &&
@@ -711,6 +756,7 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
         // It learns only near idle and while it is what feeds the engine: else it would come down to nothing meanwhile.
         // And not downwards while the dashpot still holds the plate open: the speed then says nothing about the opening.
         if (
+          !cut &&
           (Math.abs(short) < 300 || fell < 60) &&
           (short > 0 || closing <= 1.05 * opening) &&
           opening > settings.throttle
@@ -723,6 +769,7 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
       }
       lit = fired && whole;
       cut = false;
+      skips = !skips;
       return { cycle: done, now: { rpm: speed, torque, power, fuel, share, soot: 0 } };
     },
     // A mixture that the carburettor has not yet brought to burn must not count as started when the starter swings it up.

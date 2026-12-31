@@ -342,3 +342,57 @@ test('letting go under the idle control neither shuts the plate on petrol still 
   const small = lets({ load: 0 }, 45);
   expect(small.longest).toBeLessThan(0.5);
 });
+
+test('on the overrun the injectors give no petrol, and give it again in time for the engine to idle', () => {
+  for (const direct of [undefined, { start: 280, pressure: 150 }]) {
+    const run = started({ load: 0, throttle: 1, direct }, 6),
+      { idle } = machines.small.speeds,
+      full = run.moment.reading.fuel;
+    run.set({ ...petrolSettings, load: 0, direct });
+    on(run, 2);
+    expect(run.moment.rpm).toBeGreaterThan(2 * idle);
+    // Only what still dries off the port's wall goes on.
+    expect(run.moment.reading.fuel).toBeLessThan(direct ? 0.01 : 0.25 * full);
+    // It comes back above the idle speed, and catches without missing.
+    expect(on(run, 20)).toBeGreaterThan(0.8 * idle);
+    expect(run.moment.state).toBe('running');
+    expect(run.moment.reading.fuel).toBeGreaterThan(0.05);
+    expect(run.moment.reading.misfires).toBeLessThan(0.05);
+  }
+});
+
+test('set to pop, the overrun burns petrol into the exhaust, which bangs, and the engine still comes down', () => {
+  const let_go = (pops: boolean) => {
+    const run = started({ load: 0, throttle: 1, pops }, 6);
+    run.set({ ...petrolSettings, load: 0, pops });
+    let fuel = 0,
+      bangs = 0;
+    for (let k = 0; k < 30 * 4; k++) {
+      run.advance(1 / 30);
+      fuel += run.moment.reading.fuel / 30;
+      bangs += run.take()?.bang ? 1 : 0;
+    }
+    const heat = run.moment.reading.exhaustHeat;
+    on(run, 16);
+    return { fuel, bangs, heat, rpm: run.moment.rpm };
+  };
+  const cut = let_go(false),
+    popping = let_go(true);
+  expect(popping.fuel).toBeGreaterThan(3 * cut.fuel);
+  expect(popping.heat).toBeGreaterThan(cut.heat + 100);
+  // Cut, only what still dries off the port's wall can bang.
+  expect(popping.bangs).toBeGreaterThan(2 * cut.bangs);
+  expect(popping.rpm).toBeLessThan(1.2 * machines.small.speeds.idle);
+});
+
+test('a throttle opened after the direct injector has metered gets a second pulse, and no cycle misses', () => {
+  const settings = { load: 25, direct: { start: 280, pressure: 150 } },
+    run = started({ ...settings, throttle: 0.08 }, 45);
+  run.set({ ...petrolSettings, ...settings, throttle: 1 });
+  let worst = 0;
+  for (let k = 0; k < 30; k++) {
+    run.advance(1 / 30);
+    worst = Math.max(worst, run.moment.reading.misfires);
+  }
+  expect(worst).toBeLessThan(0.05);
+});

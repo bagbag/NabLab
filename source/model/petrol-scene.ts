@@ -40,6 +40,7 @@ export function petrolSettingsOf(params: Readonly<Record<string, number>>): Petr
     mixture: params.mixture!,
     mixtureOwn: params.mixture_own === 1,
     idleOwn: params.idle_own === 1,
+    pops: params.pops === 1,
     compression: params.compression!,
     octane: params.octane!,
     hold: params.brake === 1,

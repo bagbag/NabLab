@@ -74,6 +74,8 @@ export const directInjection = {
   mixes: 40,
   /** Set: how much more the controller gives a wholly cold engine. */
   cold: 0.2,
+  /** Set: the share by which the dose must fall short of the air for a second pulse. */
+  short: 0.05,
   /** Parcels that one injection is cut into. */
   cuts: 12,
 } as const;
@@ -143,6 +145,11 @@ export function createDirectInjection(machine: Machine, set: () => DirectSetting
   const { holes, across } = machine.direct,
     { liquid, tilt } = directInjection,
     state: DirectState = { parcels: [], dose: 0, left: 0, flow: 0, film: 0, sprayed: 0, vapor: 0, unmixed: 0, back: 0, life: 0, reach: 0 }; // prettier-ignore
+  /** The kg of petrol for so much air. */
+  const doses = (takes: number) => {
+    const { asked, warmth } = set();
+    return ((asked * takes) / burns) * (1 + directInjection.cold * (1 - warmth));
+  };
   return {
     state,
     set,
@@ -150,9 +157,16 @@ export function createDirectInjection(machine: Machine, set: () => DirectSetting
     at: () => ((set().start < 180 ? -set().start : 720 - set().start) * PI) / 180,
     /** `takes`: the kg of air that the cylinder is about to hold. */
     begin(takes: number) {
-      const { asked, warmth } = set();
-      state.dose = state.left = ((asked * takes) / burns) * (1 + directInjection.cold * (1 - warmth));
+      state.dose = state.left = doses(takes);
       state.sprayed = 0;
+    },
+    /** The intake has shut on `holds` kg of air: where the dose is short of it, a second pulse makes it up. */
+    tops(holds: number) {
+      const more = doses(holds) - state.dose;
+      if (more > directInjection.short * state.dose) {
+        state.dose += more;
+        state.left += more;
+      }
     },
     /**
      * On by some s. `gas`: the cylinder's K, Pa and kg/m³; `depth`: m of the crown below the nozzle; `speed`: rpm.

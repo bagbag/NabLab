@@ -37,6 +37,7 @@ export function petrolWaves(from: PetrolSnapshot): PetrolWaves | undefined {
   if (from.direct) {
     direct!.load(from.direct.saved);
     Object.assign(engine.meter, from.direct.meter);
+    Object.assign(engine.drew, from.direct.drew);
   }
   Object.assign(engine.gas, from.gas);
   engine.line.load(from.line);

@@ -565,6 +565,11 @@ export function createPetrolEngine(
       // Set: half of what it has learnt anew, or a cycle's error would come back turned round in the next. A throttle
       // that opened after the metering reads as more air for each kg/m³ than any cylinder takes: not learnt beyond that.
       meter.per += 0.5 * (Math.min(1.3 * swept, meter.air / meter.dense) - meter.per);
+      // The charge is known now; what it gets after this still has the whole compression to evaporate in. Where the
+      // injection for this charge has yet to begin, there is nothing to make up.
+      if (direct && (direct.at() > PI || direct.at() < angle)) {
+        direct.tops(meter.air);
+      }
     }
     if (angle >= 3 * PI) {
       angle -= cycle;
@@ -637,6 +642,7 @@ export function createPetrolEngine(
     rest,
     flows,
     inlet,
+    drew,
     sums,
     ignition,
     varies,

@@ -129,3 +129,34 @@ test('once it knocks the pressure rings at the domed bore’s first sideways ton
   expect(best[1]! / ((low * speed) / 2 / Math.PI)).toBeGreaterThan(0.88);
   expect(best[1]! / ((low * speed) / 2 / Math.PI)).toBeLessThan(1.12);
 });
+
+test('in the shape of the octane rating’s engine, fuel of 90 begins to knock where that engine does', () => {
+  const degrees = (angle: number) => (angle * Math.PI) / 180,
+    { small } = machines,
+    // CFR F1: 82.55 by 114.3 mm, a flat head, intake shut 34° after the bottom; run at 600 rpm, spark 13° before the top.
+    rating = {
+      ...small,
+      bore: 0.08255,
+      crank: { radius: 0.05715, rod: 0.254 },
+      roof: 0.002,
+      plug: 0.001,
+      intake: { ...small.intake, opens: degrees(370), shuts: degrees(574) },
+      exhaust: { ...small.exhaust, opens: degrees(140), shuts: degrees(375) },
+    },
+    knocks = (compression: number) => {
+      const engine = createPetrolEngine(
+        { speed: 600, spark: 13, compression, octane: 90, mixture: 1.07, throttle: 1 },
+        {},
+        undefined,
+        rating,
+      );
+      for (let k = 0; k < 5; k++) {
+        engine.run();
+      }
+      return engine.run().knock?.share ?? 0;
+    };
+  // Its knock at this compression is what rates a fuel as 90; a little below it there is all but none.
+  expect(knocks(6.7)).toBeGreaterThan(0.03);
+  expect(knocks(6.7)).toBeLessThan(0.15);
+  expect(knocks(5.75)).toBeLessThan(0.02);
+});

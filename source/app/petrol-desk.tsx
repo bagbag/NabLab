@@ -574,7 +574,10 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
           </div>
         </>
       ) : (
-        pair('Idle control', params.idle_own!, 'idle_own', ['on', 'off'])
+        <>
+          {pair('Idle control', params.idle_own!, 'idle_own', ['on', 'off'])}
+          {!diesel && pair('Letting go', params.pops!, 'pops', ['fuel off', 'pops'])}
+        </>
       )}
       {feed === 'direct' && (
         <>
