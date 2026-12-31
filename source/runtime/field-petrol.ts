@@ -59,8 +59,9 @@ export async function createFieldPetrol(
       ],
     }),
     scene = await createSolidScene(shared, petrolShader(shape), own, surfaces),
-    [solid, flame, grain, glow, bulb] = await Promise.all([
-      scene.pipeline('solid', 'solid', { bodies: true }),
+    [front, solid, flame, grain, glow, bulb] = await Promise.all([
+      scene.pipeline('solid', 'front', { bodies: true, unpainted: true }),
+      scene.pipeline('solid', 'solid', { bodies: true, again: true }),
       scene.finish('flame', 'flame'),
       scene.finish('grain', 'grain'),
       scene.finish('glow', 'glow'),
@@ -152,9 +153,11 @@ export async function createFieldPetrol(
         group,
         solidEyeWords(petrolEye(stand, view), view.raster, stand, shown.seconds),
         (pass) => {
-          pass.setPipeline(solid);
-          bodies.draw(pass);
-          wheels.draw(pass);
+          for (const what of [front, solid]) {
+            pass.setPipeline(what);
+            bodies.draw(pass);
+            wheels.draw(pass);
+          }
         },
         (pass) => {
           bodies.draw(pass, 1, false);

@@ -43,7 +43,7 @@ fn part_of(corner: Corner) -> Part {
   let n = corner.normal.xyz;
   return Part(vec3f(place.at + corner.at.x * place.x + corner.at.y * up, corner.at.z), vec3f(n.x * along_ + n.y * up, n.z));
 }
-struct Seen { @builtin(position) at: vec4f, @location(0) world: vec3f, @location(1) own: vec3f, @location(2) n: vec3f, @location(3) @interpolate(flat) word: u32 }
+struct Seen { @invariant @builtin(position) at: vec4f, @location(0) world: vec3f, @location(1) own: vec3f, @location(2) n: vec3f, @location(3) @interpolate(flat) word: u32 }
 @vertex fn solid_vertex(corner: Corner) -> Seen {
   let part = part_of(corner);
   return Seen(shown_at(part.q), part.q, corner.at, part.n, corner.word);
@@ -248,6 +248,26 @@ fn in_seat(own: vec3f, way: vec2f, wide: f32) -> bool {
   let along_ = dot(p.xy, way);
   return length(p - vec3f(way * along_, 0.0)) < wide - 0.012;
 }
+/** Where a piece is open: a knife switch as it does not stand, petrol that is not there, the roof at its valves. */
+fn is_open(in: Seen) -> bool {
+  let part = in.word & 255u;
+  let h = in.world / UNIT;
+  // The head's frame: its rim is 0.
+  let own = vec3f(h.x, h.y - engine.rim, h.z);
+  // Of each knife switch only the blade as it stands, shut or open.
+  if (part >= OF_SHUT && part <= OF_OPEN_GRIP) {
+    return (engine.bank[2].w > f32(coil_at(in.world.x)) + 0.05) != (part <= OF_SHUT_GRIP);
+  }
+  if (MIXER && part == OF_PETROL && ((in.word >> 8u) & 255u) != BY_POOL) {
+    // The jets' tubes are full as high as the bowl, or as far as their mouths while they are drawn.
+    let main = h.x < TANK.y - 0.1;
+    return engine.level < 0.004 || (own.y > TANK.z + engine.level && select(engine.idles, engine.mains, main) == 0.0);
+  }
+  return part == OF_ROOF && (in_seat(own, INTAKE_WAY, INTAKE_WIDE) || in_seat(own, EXHAUST_WAY, EXHAUST_WIDE));
+}
+/** Finds what stands in front, before `solid_fragment` paints only that: a shader that can leave pixels out keeps the
+ * chip from skipping what is hidden, and painting all of it took three times as long. */
+@fragment fn front_fragment(in: Seen) { if (is_open(in)) { discard; } }
 @fragment fn solid_fragment(in: Seen) -> @location(0) vec4f {
   let way = normalize(in.world - eye.at.xyz);
   var n = normalize(in.n);
@@ -255,24 +275,8 @@ fn in_seat(own: vec3f, way: vec2f, wide: f32) -> bool {
   let q = in.world;
   // The same place in head units, as all of the engine's own numbers are.
   let h = q / UNIT;
-  // Of each knife switch only the blade as it stands, shut or open.
-  let part = in.word & 255u;
-  if (part >= OF_SHUT && part <= OF_OPEN_GRIP) {
-    if ((engine.bank[2].w > f32(coil_at(q.x)) + 0.05) != (part <= OF_SHUT_GRIP)) { discard; }
-  }
   var look = look_of(in.word, in.own, q, n);
   if (MIXER && h.x < -0.6 && h.z > -0.3) { look = wetted(look, in.word, vec3f(h.x, h.y - engine.rim, h.z), n); }
-  if (MIXER && (in.word & 255u) == OF_PETROL && ((in.word >> 8u) & 255u) != BY_POOL) {
-    // The jets' tubes are full as high as the bowl, or as far as their mouths while they are drawn.
-    let main = h.x < TANK.y - 0.1;
-    if (h.y - engine.rim > TANK.z + engine.level && select(engine.idles, engine.mains, main) == 0.0) { discard; }
-    if (engine.level < 0.004) { discard; }
-  }
-  if ((in.word & 255u) == OF_ROOF) {
-    // The head's frame: its rim is 0.
-    let own = vec3f(h.x, h.y - engine.rim, h.z);
-    if (in_seat(own, INTAKE_WAY, INTAKE_WIDE) || in_seat(own, EXHAUST_WAY, EXHAUST_WIDE)) { discard; }
-  }
   // Within the housings little of the room is left.
   let housed = step(abs(h.x), 0.86) * step(h.y, engine.rim + 1.5) * step(-0.8, h.y);
   let chamber = step(abs(h.x), HALF + 0.004) * step(engine.crown - 0.01, h.y) * step(h.y, engine.rim + ROOF) * step(h.z, -0.01);

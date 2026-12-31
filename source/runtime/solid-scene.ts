@@ -93,6 +93,7 @@ export async function createSolidScene(
         constants,
         behind = false,
         again = false,
+        unpainted = false,
       }: Readonly<{
         bodies?: boolean;
         /** Lies on what is there: its color comes over it by its cover. */
@@ -103,6 +104,8 @@ export async function createSolidScene(
         behind?: boolean;
         /** The same bodies over again, for something else about them. */
         again?: boolean;
+        /** Only their depths. */
+        unpainted?: boolean;
       }> = {},
     ) =>
       gpu.createRenderPipelineAsync({
@@ -116,7 +119,13 @@ export async function createSolidScene(
         fragment: {
           module,
           entryPoint: `${fragment}_fragment`,
-          targets: [{ format: paint, ...(darkens && { blend: { color: over, alpha: over } }) }],
+          targets: [
+            {
+              format: paint,
+              ...(darkens && { blend: { color: over, alpha: over } }),
+              ...(unpainted && { writeMask: 0 }),
+            },
+          ],
         },
         primitive: { topology },
         depthStencil: {
