@@ -3,7 +3,14 @@ import { expect, test } from 'vite-plus/test';
 import { coilKilowatts, coilRated, coilWarmed, loadOn } from '../model/engine-load';
 import { machines } from '../model/engine-machine';
 import { createPetrolPlayback } from '../model/petrol-playback';
-import { createPetrolRun, petrolSettings, type PetrolRun, type PetrolSettings } from '../model/petrol-run';
+import {
+  createPetrolRun,
+  petrolChannels,
+  petrolSamples,
+  petrolSettings,
+  type PetrolRun,
+  type PetrolSettings,
+} from '../model/petrol-run';
 import type { PetrolShown } from '../model/petrol-shown';
 import { petrolFieldWords, petrolWaves } from '../model/petrol-waves';
 
@@ -56,6 +63,19 @@ test('unloaded and wide open the rev limiter holds it', () => {
   const run = started({ throttle: 1, load: 0 }, 7);
   expect(run.moment.rpm).toBeLessThan(machines.small.speeds.limit.petrol + 300);
   expect(run.moment.rpm).toBeGreaterThan(machines.small.speeds.limit.petrol - 500);
+});
+
+test('pulling hard at low speed on petrol that cannot knock, half burns just after the top', () => {
+  const run = started({ hold: true, throttle: 1, speed: 2000, octane: 130 }, 6),
+    { samples } = run.take()!,
+    burnt = petrolChannels.indexOf('burnt'),
+    half = Array.from(
+      { length: petrolSamples / 4 },
+      (_, k) => samples[k * petrolChannels.length + burnt]!,
+    ).findIndex((share) => share >= 0.5),
+    degrees = (720 * half) / petrolSamples;
+  expect(degrees).toBeGreaterThan(6);
+  expect(degrees).toBeLessThan(12);
 });
 
 test('the automatic ignition comes near the best torque that setting it by hand finds, without knocking', () => {

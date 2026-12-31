@@ -2351,7 +2351,8 @@ value. There is no registry, plugin or general framework.
     stalling, rev limiter at 6500 rpm; the diesels and the big engine have a governor that takes fuel or
     throttle back before their limit. Where one leaves them to it, a controller lets half of the mixture burn
     a little after the top, lights later at once as a throttle that opens fills the cylinder (set), takes the
-    spark back when it knocks, runs rich at full throttle and holds an idle of 900 rpm (the big one 100). The
+    spark back when it knocks (at low speed only that holds it back, so a throttle snapped open knocks for a
+    few cycles on poor petrol), runs rich at full throttle and holds an idle of 900 rpm (the big one 100). The
     idle control never closes the plate further than it has learnt that idling takes. As the hand closes it,
     the plate follows down to 1.75 times that opening and closes the rest over some 8 cycles, as a dashpot
     does (set; a governor is not slowed): shut at once, the petrol on the port's wall dries into hardly any

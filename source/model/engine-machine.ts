@@ -50,8 +50,6 @@ export type Machine = Readonly<{
     stalls: number;
     stands: number;
     slow: number;
-    /** From here down a pulling engine is lit later, all of that this much further down. */
-    lugs: Readonly<{ from: number; over: number }>;
   }>;
   /** N m at rest, and the speed at which it no longer pushes; s that it goes on at most. */
   starter: Readonly<Record<'petrol' | 'diesel', Readonly<{ torque: number; to: number; gives: number }>>>;
@@ -148,7 +146,6 @@ const small: Machine = {
     stalls: 250,
     stands: 150,
     slow: 700,
-    lugs: { from: 2800, over: 1600 },
   },
   starter: {
     petrol: { torque: 130, to: 500, gives: 5 },
@@ -204,7 +201,6 @@ const big: Machine = {
     stalls: 25,
     stands: 12,
     slow: 65,
-    lugs: { from: 330, over: 200 },
   },
   starter: {
     petrol: { torque: 1800, to: 80, gives: 12 },

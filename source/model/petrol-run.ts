@@ -480,8 +480,6 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
     advance = 14,
     /** Whether this cycle was lit late because the crank barely turns: that says nothing about `advance`. */
     slow = false,
-    /** Degrees that this cycle was lit later by its charge. */
-    late = 0,
     retard = 0,
     /** Pa that the controller takes off the boost limit, once the spark is fully held back. */
     relief = 0,
@@ -523,14 +521,10 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
   });
 
   /** The controller's map of the ignition over the charge, which it reads as the pressure in the intake pipe while that
-   * comes in, so that a throttle that moves finds it right at once (set). A thin charge burns slowly: degrees earlier. One
-   * that is pulled hard at low speed would knock: degrees later. */
+   * comes in, so that a throttle that moves finds it right at once (set). A thin charge burns slowly: degrees earlier. */
   function mapped() {
-    const { behind, air } = engine.line,
-      charge = behind.side(1).pressure / air.pressure;
-    late =
-      16 * clamp((charge - 0.3) / 0.3, 0, 1) * clamp((speeds.lugs.from - rpm()) / speeds.lugs.over, 0, 1);
-    return 18 * Math.max(0, 1 - charge) - late;
+    const { behind, air } = engine.line;
+    return 18 * Math.max(0, 1 - behind.side(1).pressure / air.pressure);
   }
 
   /** Where the throttle's plate is to go. */
@@ -800,7 +794,6 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
         !cut &&
         !slow &&
         !retard &&
-        !late &&
         running &&
         !settings.sparkOwn &&
         Number.isFinite(result.burns.half)
