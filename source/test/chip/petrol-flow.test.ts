@@ -17,7 +17,7 @@ const shape = engineShapes.small.petrol,
   { cells, planes } = grid_,
   { half } = shape,
   still: PetrolFlowAsks = {
-    seconds: 1 / 60, anew: false, crown: -0.4, liftIn: 0, liftOut: 0, plate: 1.52, comes: 0, passes: 0, draws: 0, goes: 0, onward: 0, swells: 0,
+    seconds: 1 / 60, pace: 0, anew: false, crown: -0.4, liftIn: 0, liftOut: 0, plate: 1.52, comes: 0, passes: 0, draws: 0, goes: 0, onward: 0, swells: 0,
     radius: 0, burnt: false, heat: 400, outHeat: 1200, dense: 1, thin: 1, thinOut: 1, sprays: 0, idles: 0, pumps: 0, choke: 1.5,
     bang: 0, jet: { reach: 0, speed: 0, widens: 0, drives: 0 }, soot: 0,
   }; // prettier-ignore

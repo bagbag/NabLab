@@ -29,6 +29,8 @@ struct Asked {
   gives: vec3f, thin_out: f32,
   /** s before the eye that a drop of a direct injector lasts, and dm that it flies in that time. */
   life: f32, throws: f32,
+  /** dm/s up to which gas is shown as fast as it is. */
+  calm: f32,
   /** The Wankel's three chambers. First three: dm²/s that leave by its ports, 1/s by which what has not burnt swells, and
    * where it burns, from and to as shares of the way from its trailing end. Next three: K of its gas, its density over
    * the air's, in the first of these also dm²/s that stream on where the drawn exhaust ends, and last the share of its
@@ -107,7 +109,7 @@ fn metal_at(p: vec2f) -> f32 {
   return min(valves, select(1.0, p.y - now.crown + bowl_at(abs(p.x)), abs(p.x) < HALF + 0.02));
 }
 @compute @workgroup_size(1) fn move_metal() {
-  now.step = select(now.step + 1u, 1u, f32(now.step) >= asked.steps);
+  now.step += 1u;
   let share = f32(now.step) / asked.steps;
   now.crown = mix(asked.crown.x, asked.crown.y, share);
   now.lift_in = mix(asked.lifts_in.x, asked.lifts_in.y, share);
@@ -323,10 +325,11 @@ fn between(plane: u32, at: vec2f) -> f32 {
 }
 /** dm/s at a place, in cells from the grid's corner. */
 fn speeds_at(plane: u32, at: vec2f) -> vec2f { return vec2f(between(plane, at - vec2f(0.0, 0.5)), between(plane + CELLS, at - vec2f(0.5, 0.0))); }
-/** Faster gas is shown slower: as it is up to `CALM`, then only a little faster for each doubling. */
+/** Faster gas is shown slower: as it is up to `calm`, then only a little faster for each doubling. */
 fn shown(v: vec2f) -> vec2f {
   let fast = length(v);
-  return select(v * (CALM * (1.0 + log(max(fast, CALM) / CALM)) / max(fast, 1e-6)), v, fast <= CALM);
+  let calm = asked.calm;
+  return select(v * (calm * (1.0 + log(max(fast, calm) / calm)) / max(fast, 1e-6)), v, fast <= calm);
 }
 fn is_free(at: vec2f) -> bool {
   let c = vec2u(max(at, vec2f(0.0)));

@@ -2518,7 +2518,9 @@ value. There is no registry, plugin or general framework.
       mean is worked out once per change of the run into a map over the housing. The grid takes at most two
       steps a picture for a rotor that jumps too far to be followed.
     - Sound: as the other petrol engines, but it repeats with each turn of the shaft and only the gas strikes
-      the block. Not compared with recordings.
+      the block. The one fair recording of a single rotor found (Hercules W2000, no load) idles far less
+      evenly: its turns differ by 4.2 dB in loudness, ours by 0.5, since ours fires and misses three by three.
+      Spreading the burnt gas at the plug hardly changed that and cost power. Nothing found under load.
     - The desk reads what gets past the seals, by what comes in.
     - The desk hides what it has not: fuel systems, boost, pops, compression, piston and tasks.
   - Port injection (`model/injection.ts`, the button "injector"): petrol in proportion to the gas that flows
@@ -2580,7 +2582,9 @@ value. There is no registry, plugin or general framework.
   - Two clocks (`model/petrol-playback.ts`): readings and sound go at true speed. The picture's crank turns 1
     to 3000 times slower than the engine does now (40 to begin with), so a faster engine looks faster. It
     shows the last whole cycle that ran and at its end takes the newest, so a change in the fire is seen in
-    the next shown cycle; throttle, choke and the head move at once. What it gets of a frame is `PetrolShown`
+    the next shown cycle; throttle, choke and the head move at once. That cycle is kept while the engine runs
+    down after Stop. Where there is none (starting, or a two-stroke thrown back) crank and gas show the run's
+    present moment, at its own speed and with its real flows. What it gets of a frame is `PetrolShown`
     (`model/petrol-shown.ts`), for the diesel with a part of its own (`DieselShown`: spray, evaporated and
     burnt fuel, soot and glow plug). Each engine has its shape in `engineShapes` (`model/petrol-parts.ts`):
     roof, piston crown, valves and channels, from which its bodies are laid and the gas flow gets its walls.
@@ -2662,9 +2666,11 @@ value. There is no registry, plugin or general framework.
     where the flame has been. The injector sprays as many drops as the cycle takes petrol; the air tears them
     along, they dry, and air with petrol in it turns from blue to green. The flow runs at the picture's pace,
     and speeds over 3 dm/s before the eye are shown slower, so gas takes longer through the pipes than it
-    does. The flow gives nothing back to the run. Set: how fast swirls calm down, how fast whirls too small
-    for the grid mix the petrol through, how drops dry. Drawn: how deep behind the cut a dot is. Left out:
-    stems, which would part the flat channel. Streaks are what the eye adds up over 1/15 s.
+    does. Gas is never drawn slower than its walls: where the piston or the rotor moves faster than that in a
+    turn before the eye, the limit is that speed, one number for grid and dots. The flow gives nothing back to
+    the run. Set: how fast swirls calm down, how fast whirls too small for the grid mix the petrol through,
+    how drops dry. Drawn: how deep behind the cut a dot is. Left out: stems, which would part the flat
+    channel. Streaks are what the eye adds up over 1/15 s.
   - Real speed: the picture shows single moments, as a camera does, so an engine in step with the screen seems
     to stand. Where strokes only flash by, the fire glows less and the pipes show the mean of what goes
     through them.

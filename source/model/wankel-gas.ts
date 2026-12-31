@@ -59,6 +59,7 @@ export function createWankelGas() {
       last = { seconds, angle, pressures: chambers.map((one) => one.pressure) };
       return {
         seconds: passed,
+        pace: smeared ? 0 : shown.pace,
         anew,
         crown: angle,
         liftIn: 0,

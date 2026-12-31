@@ -65,8 +65,10 @@ function between(
   const at = ((angle % long) / long) * petrolSamples,
     low = Math.floor(at),
     share = at - low,
-    a = samples[(low % petrolSamples) * wide + one]!,
-    b = samples[((low + 1) % petrolSamples) * wide + one]!;
+    // A whole cycle's samples, or the present moment's one row, which every angle reads.
+    count = samples.length / wide,
+    a = samples[(low % count) * wide + one]!,
+    b = samples[((low + 1) % count) * wide + one]!;
   return ends && b === 0 ? a : a + share * (b - a);
 }
 const ofFlame: ReadonlySet<PetrolChannel> = new Set(['radius', 'burning', 'burnt', 'fine']);
@@ -225,6 +227,10 @@ export function createPetrolPlayback() {
     lift = 0,
     /** A boosted engine's: radians of its turbo's shaft or lower rotor. */
     spun = 0,
+    /** As the engine was at the last picture: whether a hand or a starter turned it, a two-stroke's way, and its time. */
+    was: Readonly<{ cranking: boolean; backwards: boolean | undefined; time: number }> | undefined,
+    /** The crank as it was last drawn turning: a standing engine's stays there. */
+    left: number | undefined,
     /** The two-stroke's drawn crank, and radians that it has turned in all, down as it runs backwards. */
     crankAt = 0,
     wound = 0;
@@ -296,17 +302,66 @@ export function createPetrolPlayback() {
       flap += (choke - flap) * ease;
       const passed = due;
       due = 0;
-      /** The two-stroke has no cycles to show while its wheel rocks: its crank is the engine's own then, and turns slowed
-       * once it runs. Its angle counts along the turn, so backwards it is drawn the other way round. */
+      const cranking = moment.state === 'cranking',
+        backwards = moment.bulb?.backwards;
+      // A new start and a turn back leave nothing of the cycles before.
+      if (was && ((cranking && !was.cranking) || backwards !== was.backwards)) {
+        shown = latest = undefined;
+      }
+      /** The kept cycle that is shown; without one, a crank that turns and its gas are the run's present moment. */
+      const kept = moment.rpm > 0 ? shown : undefined,
+        now = !kept && moment.rpm > 0 ? moment.now : undefined,
+        present = !kept && moment.rpm > 0;
+      if (present) {
+        // The kept cycle's playing takes over where the crank then is.
+        const long = cycleOf(moment.rotary);
+        played = (((moment.angle - start) % long) + long) % long;
+        seconds += Math.max(0, moment.time - (was?.time ?? moment.time));
+      }
+      was = { cranking, backwards, time: moment.time };
+      /** Radians a second that the drawn crank turns. */
+      const turns = present ? (moment.rpm * PI) / 30 : pace;
+      /** The gas at this angle of a cycle, or of the present moment's row. */
+      const gasOf = (of_: Readonly<{ samples: Float32Array; rotary?: unknown }>, angle: number) => {
+        const at = (channel: PetrolChannel) => petrolSample(of_ as PetrolCycle, channel, angle);
+        return {
+          flame: {
+            radius: at('radius'),
+            burning: at('burning') > 0.5,
+            burnt: at('burnt'),
+            fine: at('fine'),
+          },
+          intake: at('intake'),
+          exhaust: at('exhaust'),
+          pipes: {
+            mouth: at('mouth'),
+            throttle: at('throttle'),
+            onward: at('onward'),
+            denseIn: at('dense in'),
+            denseOut: at('dense out'),
+            heatOut: at('heat out'),
+          },
+          heat: at('heat'),
+          pressure: at('pressure'),
+          burntHeat: at('burntHeat'),
+          fresh: at('fresh'),
+          spark: at('spark') > 0.5,
+        };
+      };
+      /** The two-stroke's angle counts along the turn, so backwards it is drawn the other way round. */
       const twoStroke = () => {
         const { heat, lamp, backwards } = moment.bulb!,
           way = backwards ? -1 : 1,
-          next = moment.state === 'running' ? crankAt + way * pace * passed : way * moment.angle,
+          next = kept
+            ? crankAt + way * pace * passed
+            : present || left === undefined
+              ? way * moment.angle
+              : crankAt,
           on = next - crankAt;
         wound += on - 2 * PI * Math.round(on / (2 * PI));
         crankAt = ((next % (2 * PI)) + 2 * PI) % (2 * PI);
         const engine = (((way * crankAt) % (2 * PI)) + 2 * PI) % (2 * PI),
-          from = moment.state === 'running' ? shown : undefined,
+          from = kept ?? now,
           drawn = {
             angle: crankAt,
             turned: wound,
@@ -328,23 +383,23 @@ export function createPetrolPlayback() {
           return { ...drawn, bulb };
         }
         // A cycle's samples are its fraction; `petrolSample` reads a circle of two turns.
-        const at = (channel: PetrolChannel) => petrolSample(from, channel, 2 * engine),
-          of = (channel: BulbChannel) =>
-            between(from.bulb!, bulbChannels.length, bulbChannels.indexOf(channel), 2 * engine);
+        const of = (channel: BulbChannel) =>
+          between(from.bulb!, bulbChannels.length, bulbChannels.indexOf(channel), 2 * engine);
         // What leaves over the whole cycle, and how much of it has burnt.
         const wide = petrolChannels.length,
           gone = petrolChannels.indexOf('exhaust');
         let out = 0,
           spent = 0;
-        for (let k = 0; k < petrolSamples; k++) {
-          const flow = Math.max(0, from.samples[k * wide + gone]!);
+        for (let k = 0; kept && k < petrolSamples; k++) {
+          const flow = Math.max(0, kept.samples[k * wide + gone]!);
           out += flow;
-          spent += flow * from.bulb[k * bulbChannels.length + bulbChannels.indexOf('share')]!;
+          spent += flow * kept.bulb![k * bulbChannels.length + bulbChannels.indexOf('share')]!;
         }
+        const gas = gasOf(from, 2 * engine);
         return {
           ...drawn,
           // As for the four-strokes: from some speed of the shown crank on, no single stroke can be seen.
-          blur: Math.max(0, Math.min(1, (pace - 25) / 50)),
+          blur: kept ? Math.max(0, Math.min(1, (pace - 25) / 50)) : 0,
           bulb: {
             ...bulb,
             through: out / petrolSamples,
@@ -356,20 +411,13 @@ export function createPetrolPlayback() {
             hottest: most(from.samples, petrolChannels.length, petrolChannels.indexOf('heat')),
             fuel: moment.throttle * hotBulb.dose.most,
           },
-          intake: at('intake'),
-          exhaust: at('exhaust'),
-          pipes: {
-            mouth: at('mouth'),
-            throttle: at('throttle'),
-            onward: at('onward'),
-            denseIn: at('dense in'),
-            denseOut: at('dense out'),
-            heatOut: at('heat out'),
-          },
-          heat: at('heat'),
-          pressure: at('pressure'),
-          burntHeat: at('heat'),
-          exhaustHeat: from.exhaustHeat,
+          intake: gas.intake,
+          exhaust: gas.exhaust,
+          pipes: gas.pipes,
+          heat: gas.heat,
+          pressure: gas.pressure,
+          burntHeat: gas.heat,
+          exhaustHeat: kept?.exhaustHeat ?? moment.reading.exhaustHeat,
         };
       };
       /** What the eye sees of an injector's spray: by `left(angle)` kg have left its nozzle, `whole` in all. */
@@ -393,8 +441,12 @@ export function createPetrolPlayback() {
         return { gone, lift: lift * lift * (3 - 2 * lift), life, reach };
       };
       const mixes = moment.carburettor && { ...moment.carburettor, choke: flap },
-        from = moment.rpm > 0 && !moment.bulb ? shown : undefined,
-        angle = (start + played) % cycleOf(moment.rotary),
+        from = moment.bulb ? undefined : kept,
+        angle = present
+          ? moment.angle
+          : kept
+            ? (start + played) % cycleOf(moment.rotary)
+            : (left ?? (moment.rotary ? moment.angle : (start + played) % cycleOf(moment.rotary))),
         machine = machines[bench.machine],
         /** Of the crank at this moment of the shown cycle. */
         rpm = from ? petrolSample(from, 'speed', angle) : moment.rpm,
@@ -410,6 +462,9 @@ export function createPetrolPlayback() {
         coils[k] = coilWarmed(coils[k]!, fed ? Math.max(0, Math.min(1, on - k)) * share : 0, waited);
       }
       lived = waited = 0;
+      if (moment.rpm > 0) {
+        left = angle;
+      }
       /** What the eye sees of what stands beside a boosted engine. */
       const boosted = (): PetrolShown['boost'] => {
         const now = moment.boost;
@@ -440,11 +495,12 @@ export function createPetrolPlayback() {
         turned,
         gap: head,
         bank: { coils: [...coils], bulb, on },
+        pace: turns,
       };
       if (!from) {
         return {
           ...common,
-          ...(moment.rotary && { angle: moment.angle, rotary: { chambers: chambersAt(undefined, 0) } }),
+          ...(moment.rotary && { rotary: { chambers: chambersAt(now?.rotary, 0) } }),
           boost: boosted(),
           ...(moment.diesel && {
             diesel: dieselShown(
@@ -485,6 +541,12 @@ export function createPetrolPlayback() {
           fresh: 0,
           bang: 0,
           spark: false,
+          // The diesel's burnt gas is as hot as its flame only while it burns, which a kept cycle tells.
+          ...(now &&
+            !moment.bulb && {
+              ...gasOf(now, angle),
+              ...(moment.diesel && { burntHeat: gasOf(now, angle).heat }),
+            }),
           ...(moment.bulb && twoStroke()),
         };
       }
@@ -532,32 +594,13 @@ export function createPetrolPlayback() {
         hands: { ...from.hands, throttle: plate },
         blur,
         through,
-        flame: {
-          radius: at('radius'),
-          burning: at('burning') > 0.5,
-          burnt: at('burnt'),
-          fine: at('fine'),
-        },
+        ...gasOf(from, angle),
         ...(field && { field }),
         rings: !!field && rings,
-        intake: at('intake'),
-        exhaust: at('exhaust'),
-        pipes: {
-          mouth: at('mouth'),
-          throttle: at('throttle'),
-          onward: at('onward'),
-          denseIn: at('dense in'),
-          denseOut: at('dense out'),
-          heatOut: at('heat out'),
-        },
-        heat: at('heat'),
-        pressure: at('pressure'),
         burntHeat: burns * at('burntHeat') + (1 - burns) * at('heat'),
         exhaustHeat: from.exhaustHeat,
-        fresh: at('fresh'),
         // It runs through the pipe within some 50 degrees of the crank.
         bang: from.bang && !blur ? Math.max(0, 1 - ((angle - from.bang.angle + cycle) % cycle) / 0.9) : 0,
-        spark: at('spark') > 0.5,
       };
     },
   };

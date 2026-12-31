@@ -121,8 +121,8 @@ test('the picture plays a kept cycle slowly, stands with the engine, and shows t
   const run = started({ hold: true, throttle: 1, sparkOwn: true, spark: 32 }, 2),
     cycle = run.take()!,
     playback = createPetrolPlayback(),
-    shown = () =>
-      playback.shown(run.moment, cycle.hands, 'chamber', waves, {
+    shown = (moment = run.moment) =>
+      playback.shown(moment, cycle.hands, 'chamber', waves, {
         machine: 'small',
         flywheel: 0.2,
         hold: false,
@@ -143,7 +143,7 @@ test('the picture plays a kept cycle slowly, stands with the engine, and shows t
   expect(turned(2 * rpm) / turned(rpm)).toBeCloseTo(2, 5);
   const stood = shown();
   playback.advance(1, 0, 100);
-  expect(shown()).toMatchObject({ seconds: stood.seconds, angle: stood.angle });
+  expect(shown({ ...run.moment, rpm: 0 })).toMatchObject({ seconds: stood.seconds, angle: stood.angle });
 
   waves = petrolWaves(cycle.knock!.from)!;
   const at = (slow: number) => {
@@ -167,6 +167,33 @@ test('the picture plays a kept cycle slowly, stands with the engine, and shows t
   expect(momentary.field).toHaveLength(petrolFieldWords);
   expect(Math.min(...momentary.field!.filter((_, k) => !(k % 2)))).toBeLessThan(-0.5);
   expect(Math.min(...envelope.field!)).toBeGreaterThanOrEqual(0);
+});
+
+test('without a kept cycle crank and gas are the run’s present moment; its playing takes over where the crank is', () => {
+  const run = started({ hold: true, speed: 2000, throttle: 1 }),
+    cycle = run.take()!,
+    playback = createPetrolPlayback(),
+    shown = (moment = run.moment) =>
+      playback.shown(moment, cycle.hands, 'chamber', undefined, { machine: 'small', flywheel: 0.2, hold: false, load: 25 }); // prettier-ignore
+  playback.advance(0.01, run.moment.rpm, 40);
+  const first = shown();
+  expect(first.angle).toBe(run.moment.angle);
+  expect(first.pace).toBeCloseTo((run.moment.rpm * Math.PI) / 30, 6);
+  run.advance(0.001);
+  playback.advance(0.001, run.moment.rpm, 40);
+  const next = shown();
+  expect(next.seconds - first.seconds).toBeCloseTo(0.001, 4);
+  expect(next.pipes.mouth).toBe(run.moment.now!.samples[petrolChannels.indexOf('mouth')]);
+  playback.take(cycle);
+  playback.advance(0, run.moment.rpm, 40);
+  expect(shown().angle).toBeCloseTo(run.moment.angle, 6);
+  // A new start leaves nothing of it.
+  run.order('stop');
+  run.order('crank');
+  run.advance(0.01);
+  playback.advance(0.01, run.moment.rpm, 40);
+  expect(shown().angle).toBe(run.moment.angle);
+  expect(playback.cycle).toBeUndefined();
 });
 
 test('a shown cycle lights once: its flame grows until it has burnt all, and then is gone at once', () => {

@@ -123,6 +123,7 @@ export function createWankelCylinder(bench: Bench): Cylinder {
     // Only the sound asks: all three chambers shake the same housing, and their sum goes on without a step.
     pressure: () => engine.chambers.reduce((sum, chamber) => sum + chamber.pressure, -2 * 1.013e5),
     rings: () => fires().rings,
+    row: (at) => ({ rotary: kept.slice(at * wankelWide, (at + 1) * wankelWide) }),
     sample(samples, at) {
       const one = engine.chambers[0]!,
         burning = one.lit && !one.dead && one.share < 1,

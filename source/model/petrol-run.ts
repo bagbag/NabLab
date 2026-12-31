@@ -316,6 +316,8 @@ export type PetrolMoment = Readonly<{
         gate: number;
       }>
     | undefined;
+  /** The present moment: one row of each of what a kept cycle has; none while the crank stands. */
+  now?: Readonly<{ samples: Float32Array; bulb?: Float32Array; rotary?: Float32Array }> | undefined;
   /** N m that a holding generator took through the last cycle. */
   takes: number;
   /** Of the diesel: mg a stroke and degrees of injection start as they are, whoever set them, K of the glow plug's tip
@@ -418,6 +420,8 @@ export type Cylinder = Readonly<{
   runs(): void;
   /** Stopped, by hand or by itself: the controller lets go. */
   stops(): void;
+  /** What it keeps beside `petrolChannels` of the sample `at`. */
+  row?(at: number): Readonly<{ bulb?: Float32Array; rotary?: Float32Array }>;
   /** Nothing is read any more. */
   still(): void;
   /** Seconds that the engine stands: a carburettor's bowl fills all the same. */
@@ -941,6 +945,8 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
     whole = false,
     left = { mass: 0, heat: 0, fuel: 0 },
     steps = 0,
+    /** The last sample that was taken. */
+    sampled: number | undefined,
     number = 0,
     samples = new Float32Array(petrolSamples * petrolChannels.length),
     done: PetrolCycle | undefined,
@@ -1103,6 +1109,7 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
         { flows, after, behind } = cylinder.line,
         far = Math.round(petrolDrawn / machine.pipes.slice.exhaust);
       cylinder.sample(samples, at);
+      sampled = at;
       samples.set(
         [
           flows.mouth,
@@ -1257,6 +1264,13 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
           },
         }),
         limited: limited || (governed() < 1 && governed() * (cylinder.richer?.() ?? 1) < settings.throttle),
+        ...(turns > 0 &&
+          sampled !== undefined && {
+            now: {
+              samples: samples.slice(sampled * petrolChannels.length, (sampled + 1) * petrolChannels.length),
+              ...cylinder.row?.(sampled),
+            },
+          }),
         takes: settings.hold && state === 'running' ? took : 0,
         load: task.load,
         task: task.state,

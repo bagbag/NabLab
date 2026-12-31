@@ -13,6 +13,8 @@ export type PetrolShown = Readonly<{
   flywheel: number;
   /** Of the crank, 0 to 4 pi, 0 at the top where it fires. */
   angle: number;
+  /** Radians a second that the shown crank turns before the eye. */
+  pace: number;
   /** Radians that the shown crank has turned in all: it never wraps, for what is geared to it by a belt. */
   turned: number;
   /** The generator's load: K of each coil, the bulb's warmth by its rating, and how many coils are switched on. */

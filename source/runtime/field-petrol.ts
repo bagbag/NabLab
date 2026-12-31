@@ -38,7 +38,7 @@ import type { SurfaceName } from '../model/surfaces';
 import type { ViewTransform } from '../model/view-transform';
 import { createWankelGas, flameIn } from '../model/wankel-gas';
 import { layWankel, wankelPlaces, wankelWords } from '../model/wankel-parts';
-import { createPetrolFlow, petrolFlow } from './petrol-flow';
+import { createPetrolFlow, petrolFlow, seenSpeed } from './petrol-flow';
 import { createSolidScene, solidShader } from './solid-scene';
 import type { WebGpuContext } from './webgpu-context';
 
@@ -274,9 +274,10 @@ export async function createFieldPetrol(
       const at = performance.now(),
         passed = Math.max(0.004, Math.min(0.034, (at - drawn) / 1000)),
         asks = gas.next(shown, passed);
+      let calm: number = petrolFlow.calm;
       if (asks) {
         drawn = at;
-        flow.step(encoder, asks);
+        calm = flow.step(encoder, asks);
       }
       if (asks && shown.boost) {
         // Outside the grid the gas goes as fast as in the grid's pipe beside it, and is shown by the same rule. Before
@@ -291,8 +292,8 @@ export async function createFieldPetrol(
           ] as const;
         ways.forEach(([flat, bore], k) => {
           const fast = Math.abs(flat) / (units * bore),
-            { calm, mark, markLong } = petrolFlow,
-            seen = fast <= calm ? fast : calm * (1 + Math.log(fast / calm)),
+            { mark, markLong } = petrolFlow,
+            seen = seenSpeed(fast, calm),
             way = Math.sign(flat) * shape.unit;
           gone[k]! += way * seen * passed;
           marks[k] = way * Math.min(seen, markLong / mark) * mark;

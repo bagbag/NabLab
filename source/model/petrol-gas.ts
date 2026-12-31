@@ -27,6 +27,8 @@ function roomOf({ half, roof, ball, bowl }: EngineShape) {
 export type PetrolFlowAsks = Readonly<{
   /** s before the eye since the last time. */
   seconds: number;
+  /** Radians a second of the crank that moves the walls in the grid; 0 where they stand. */
+  pace: number;
   /** Begins afresh: nothing of the last picture goes on. */
   anew: boolean;
   /** Of the crown over the bore's rim, and of the valves' lifts. */
@@ -130,7 +132,7 @@ export function createPetrolGas(shape: EngineShape) {
         last = { seconds, angle, pressure, reach: 0 };
         mean = true;
         return {
-          seconds: passed, anew: first, crown, liftIn: 0.05, liftOut: 0.05, plate: 0.12 + 1.4 * hands.throttle, comes: flow, passes: flow, draws: flow, goes: flow, onward: flow,
+          seconds: passed, pace: 0, anew: first, crown, liftIn: 0.05, liftOut: 0.05, plate: 0.12 + 1.4 * hands.throttle, comes: flow, passes: flow, draws: flow, goes: flow, onward: flow,
           swells: 0, radius: 0, burnt: true, heat, outHeat: shown.exhaustHeat, dense: 1, thin, thinOut, sprays: injects ? poured : mixes && !(mixes.main > 0) ? 0 : 1500 * hands.mixture, idles: mixes && !(mixes.main > 0) && mixes.idle > 0 ? 700 : 0, pumps: 0, choke, bang: 0, jet: calm, soot: 0, life: flies(injects, passed, went), throws: throwsOf(injects),
         }; // prettier-ignore
       }
@@ -175,6 +177,7 @@ export function createPetrolGas(shape: EngineShape) {
       last = { seconds, angle, pressure, reach };
       return {
         seconds: passed,
+        pace: shown.pace,
         anew,
         crown,
         liftIn: lifts[0]!,

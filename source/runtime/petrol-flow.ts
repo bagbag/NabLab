@@ -1,9 +1,16 @@
 import flowWgsl from '../fields/petrol-flow.wgsl?raw';
 import roomWgsl from '../fields/wankel-room.wgsl?raw';
 import { directSpray } from '../model/engine-injector-parts';
-import { hotBulbGrid, hotBulbSpray, hotBulbWalls, hotBulbWords } from '../model/hot-bulb-parts';
+import { hotBulbCrown, hotBulbGrid, hotBulbSpray, hotBulbWalls, hotBulbWords } from '../model/hot-bulb-parts';
 import type { PetrolFlowAsks } from '../model/petrol-gas';
-import { petrolJets, petrolSpray, petrolWalls, petrolWords, type EngineShape } from '../model/petrol-parts';
+import {
+  petrolCrown,
+  petrolJets,
+  petrolSpray,
+  petrolWalls,
+  petrolWords,
+  type EngineShape,
+} from '../model/petrol-parts';
 import { wankelGrid, wankelWalls, wankelWords } from '../model/wankel-parts';
 import type { WebGpuContext } from './webgpu-context';
 
@@ -18,13 +25,30 @@ export const petrolFlow = {
   trail: 12,
   mark: 0.011,
   markLong: 0.03,
-  /** dm/s up to which gas is shown as fast as it is; faster only a little more for each doubling. */
+  /** dm/s up to which gas is shown as fast as it is, or up to its walls' speed where that is more; faster only a little
+   * more for each doubling (set). */
   calm: 3,
   /** Rounds of the push's solver in a step. */
   rounds: 4,
   /** s that the eye adds up. */
   exposure: 1 / 15,
 } as const;
+/** dm/s that gas is shown to go at, where `calm` is as fast as it is shown as it is. The shader's `shown`. */
+export const seenSpeed = (fast: number, calm: number) =>
+  fast <= calm ? fast : calm * (1 + Math.log(fast / calm));
+/** dm that the wall gets at most for a radian of the crank. */
+function reachOf(shape: EngineShape) {
+  // The Wankel's apexes go half a dm for each radian of its shaft.
+  if (shape.kind === 'wankel') {
+    return 0.5;
+  }
+  const crown = shape.kind === 'bulb' ? hotBulbCrown : (angle: number) => petrolCrown(shape, angle),
+    steps = 360,
+    by = (2 * Math.PI) / steps;
+  return Math.max(
+    ...Array.from({ length: steps }, (_, k) => Math.abs(crown((k + 1) * by) - crown(k * by)) / by),
+  );
+}
 /**
  * The grid of the gas in an engine's head, in head units (model/petrol-parts.ts): how many cells, where its corner is and
  * how wide a cell is, and dots to a square head unit of air as in the room. A long stroke needs room far below the head,
@@ -90,6 +114,7 @@ export async function createPetrolFlow(shared: WebGpuContext, shape: EngineShape
     grid_ = petrolGrid(shape),
     { size, cell, low, dense, cells, levels, crowds, planes } = grid_,
     { values, entry, free } = layWalls(shape, grid_),
+    reach = reachOf(shape),
     spray =
       shape.kind === 'bulb' ? hotBulbSpray : shape.kind === 'direct' ? directSpray : petrolSpray,
     f = (value: number) => value.toFixed(5),
@@ -109,8 +134,8 @@ export async function createPetrolFlow(shared: WebGpuContext, shape: EngineShape
         `const ENTRY = ${f(entry)}; const SPRAY = vec4f(${[...spray.at, ...spray.way].map(f).join(', ')});`,
         // How many of four tries find a free place, and how many dots there shall be.
         `const FILL = ${f(Math.min(1, (dense * free * cells * cell ** 2) / petrolFlow.gases / (1 - (1 - free) ** 4)))};`,
-        // Set: from what speed on faster gas is shown slower, dm/s; s in which swirls calm down; how they smear.
-        `const CALM = ${petrolFlow.calm}.0; const CALMS = 1.6; const MIXES = 0.35; const SMEARS = 0.25; const SWEEPS = 96u; const GIVES = 1e-4;`,
+        // Set: s in which swirls calm down; how they smear.
+        `const CALMS = 1.6; const MIXES = 0.35; const SMEARS = 0.25; const SWEEPS = 96u; const GIVES = 1e-4;`,
         // (A trace of give in each cell, or a sealed pocket that swells would have no answer.)
         // Set: how dots come, last and fade; how much petrol a drop gives to its cells.
         'const LEAST = 0.8; const COMES = 30.0; const LASTS = 8.0; const FADES = 0.12; const DRIES = 40.0;',
@@ -196,9 +221,11 @@ export async function createPetrolFlow(shared: WebGpuContext, shape: EngineShape
     dots,
     grid,
     now,
-    /** On to this picture. */
+    /** On to this picture. Gives back the dm/s up to which its gas is shown as fast as it is. */
     step(encoder: GPUCommandEncoder, asks: PetrolFlowAsks) {
-      const anew = asks.anew || !last,
+      // Never slower than its walls: the fastest that one gets in a turn at this pace, so that nothing pulses with it.
+      const calm = Math.max(petrolFlow.calm, asks.pace * reach),
+        anew = asks.anew || !last,
         was = anew ? asks : last!,
         rotor = shape.kind === 'wankel',
         /** The Wankel's crown is its shaft's angle, which begins again after 6 pi: the way back to the last is the short
@@ -216,7 +243,7 @@ export async function createPetrolFlow(shared: WebGpuContext, shape: EngineShape
           +asks.burnt, asks.heat, asks.outHeat, asks.dense, asks.thin, asks.sprays, petrolFlow.exposure, asks.bang,
           asks.jet.reach, asks.jet.speed, asks.jet.widens, asks.jet.drives, asks.soot, asks.idles, asks.pumps, asks.choke,
           asks.passes - asks.comes, asks.draws - asks.passes, asks.onward - asks.goes, asks.thinOut,
-          asks.life ?? 0, asks.throws ?? 0, 0, 0,
+          asks.life ?? 0, asks.throws ?? 0, calm, 0,
         ]); // prettier-ignore
       new Uint32Array(words.buffer)[2] = turn++;
       last = asks;
@@ -224,6 +251,8 @@ export async function createPetrolFlow(shared: WebGpuContext, shape: EngineShape
       if (asks.chambers) {
         gpu.queue.writeBuffer(asked, words.byteLength, new Float32Array(asks.chambers));
       }
+      // Each picture counts its steps from the start: how many there are changes, and the walls must end where they are.
+      encoder.clearBuffer(now, 0, 4);
       const pass = encoder.beginComputePass(),
         run = (name: string) => {
           const [wide, high = 1] = kernels[name]!;
@@ -237,6 +266,7 @@ export async function createPetrolFlow(shared: WebGpuContext, shape: EngineShape
       run('linger');
       run('trace');
       pass.end();
+      return calm;
     },
     dispose() {
       [asked, now, grid, tallies, dots].forEach((one) => one.destroy());

@@ -99,6 +99,7 @@ export function createHotBulbCylinder(bench: Bench): Cylinder {
     heat: () => engine.gas.heat,
     pressure: () => engine.gas.pressure,
     rings: () => 0,
+    row: (at) => ({ bulb: kept.slice(at * bulbChannels.length, (at + 1) * bulbChannels.length) }),
     sample(samples, at) {
       const { gas, flows, shot, bulb, crankcase } = engine;
       const burnt = shot.paid > 0 ? min(1, shot.released / shot.paid) : 0;
