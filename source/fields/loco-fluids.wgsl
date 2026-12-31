@@ -427,10 +427,14 @@ fn stands_for(soft: vec2i) -> vec2f { return floor(coarse() * (vec2f(soft) + 0.5
  * steam, it looks for itself. */
 @fragment fn air3_fragment(in: Air) -> @location(0) vec4f {
   let at = in_picture(in.at).xy;
-  let near_ = 1.0 / far_at(vec2i(at));
-  let last = vec2i(textureDimensions(steamed)) - 1;
+  let size = textureDimensions(steamed);
+  let last = vec2i(size) - 1;
   let q = (at - stands_for(vec2i(0))) / coarse();
   let first = vec2i(floor(q));
+  // Most of the picture is clear air: where all four are empty, so is what comes of them.
+  let corner = (vec2f(first) + 1.0) / vec2f(size);
+  if (all(textureGather(3, steamed, evenly, corner) + textureGather(3, tufted, evenly, corner) == vec4f(0.0))) { return vec4f(0.0); }
+  let near_ = 1.0 / far_at(vec2i(at));
   let f = fract(q);
   var steam = vec4f(0.0);
   var puffs_ = vec4f(0.0);

@@ -27,6 +27,7 @@ struct Work { each: u32, blocks: atomic<u32>, deep: u32, low: array<atomic<i32>,
 
 @group(0) @binding(22) var stack_wind: texture_3d<f32>; // of the chimney's cells, as the engine sees it
 @group(0) @binding(23) var stack_smoke: texture_3d<f32>;
+@group(0) @binding(26) var<storage, read_write> tiles: array<u32>; // of each 4 by 4 by 4 of the smoke's cells: the most a metre stops there, by 1000, after the last step and the one before
 
 const SIZE_F = AIR_CELLS;
 const N = vec3i(SIZE_F);
@@ -299,6 +300,9 @@ fn busy_at(group: vec3u, member: vec3u) -> vec3u {
   let block = busy[group.y];
   return 8u * vec3u(block & 255u, (block >> 8u) & 255u, block >> 16u) + 4u * vec3u(group.x & 1u, (group.x >> 1u) & 1u, group.x >> 2u) + member;
 }
+const TILES = vec3i(SIZE_F) / 2;
+fn tile_at(t: vec3i) -> i32 { return (t.z * TILES.y + t.y) * TILES.x + t.x; }
+var<workgroup> thickest: atomic<u32>;
 /** In clear air there is nothing to do: most of the box. */
 fn clear(id: vec3u) -> bool { return textureLoad(near, id / 8u, 0).x < 1e-4; }
 @compute @workgroup_size(4, 4, 4) fn crowd(@builtin(global_invocation_id) id: vec3u) {
@@ -396,13 +400,23 @@ fn borne(rides: texture_3d<f32>, here: vec3f, held: bool) -> vec4f {
 }
 @compute @workgroup_size(4, 4, 4) fn smoke_mend(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) member: vec3u) {
   let id = busy_at(group, member);
+  atomicMax(&thickest, u32(1000.0 * dot(mended(id), vec4f(0.0, 0.0, 70.0, 2700.0))));
+  workgroupBarrier();
+  if (all(member == vec3u(0u))) {
+    let t = 2 * tile_at(vec3i(id / 4u));
+    tiles[t + 1] = tiles[t];
+    tiles[t] = atomicLoad(&thickest);
+  }
+}
+/** Writes a cell's load and gives it. */
+fn mended(id: vec3u) -> vec4f {
   let c = 0.5 * (vec3f(id) + 0.5);
   let p = air_place(c);
   // The outermost cells are the air outside: clean, so that air that comes in there brings no smoke back.
   let edge_ = any(c > SIZE_F - 1.0) || c.x < 1.0 || c.z < 1.0;
   if (clear(id) || edge_ || aboard(p) || (p.y < MOUTH.y && length(p.xz - MOUTH.xz) < 1.2 * OPENING) || p.y < ground_at(p.z) - 0.3) {
     textureStore(out, id, vec4f(0.0));
-    return;
+    return vec4f(0.0);
   }
   var load = vec4f(0.0);
   if (asked.fresh == 0.0) { load = borne(smoke_rode, c, true); }
@@ -410,12 +424,20 @@ fn borne(rides: texture_3d<f32>, here: vec3f, held: bool) -> vec4f {
   load += vec4f(more, more, 0.0, 0.0);
   load.w = settling(load, machine.smoke, AIR_STEP);
   textureStore(out, id, load);
+  return load;
 }
 
 // ---- What the picture reads: between the last two steps, each carried to the moment shown
-@compute @workgroup_size(4, 4, 4) fn show(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) member: vec3u) {
+@compute @workgroup_size(4, 4, 4) fn show(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) member: vec3u, @builtin(local_invocation_index) own_: u32) {
   let id = busy_at(group, member);
-  if (textureLoad(near, id / 8u, 0).y < 1e-4) {
+  // Whether there is smoke within 8 of its cells, about as far as the folds, the ride and the look toward the sun reach.
+  for (var k = i32(own_); k < 125; k += 64) {
+    let t = vec3i(id / 4u) + vec3i(k % 5, (k / 5) % 5, k / 25) - 2;
+    if (all(t >= vec3i(0)) && all(t < TILES)) { atomicMax(&thickest, max(tiles[2 * tile_at(t)], tiles[2 * tile_at(t) + 1])); }
+  }
+  workgroupBarrier();
+  // Less than 0.003 a metre shows nothing. Only the blast goes farther than that in a step: round the chimney all is worked out.
+  if ((atomicLoad(&thickest) < 3u && distance(air_place(0.5 * (vec3f(id) + 0.5)), MOUTH) > 4.0) || textureLoad(near, id / 8u, 0).y < 1e-4) {
     textureStore(out, id, vec4f(0.0));
     return;
   }

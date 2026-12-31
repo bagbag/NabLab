@@ -884,8 +884,16 @@ fn drawn(a: Spot) -> vec3f {
 /** `flags`: it goes; it is in, or was last in, new steam, which passes behind the valve's body. */
 const GOES = 1u;
 const FRESH = 2u;
+/** The dot that a thread carries: first all that show a whole trail, which take far longer, then the rest. Threads beside each
+ * other wait for the longest of them. */
+fn dot_of(n: u32) -> u32 {
+  let leading = arrayLength(&dots) / LEADS;
+  if (n < leading) { return n * LEADS; }
+  let rest = n - leading;
+  return rest + rest / (LEADS - 1u) + 1u;
+}
 @compute @workgroup_size(64) fn ride(@builtin(global_invocation_id) id: vec3u) {
-  let i = id.x;
+  let i = dot_of(id.x);
   let n = 16u * i + 1000003u * asked.turn;
   let anew = asked.anew > 0.0;
   // Seconds before the eye for one of the engine's.

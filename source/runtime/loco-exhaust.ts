@@ -135,8 +135,8 @@ const entries = {
   crowd_near: [0, 15, 18, 19, 20, 21],
   smoke_ride: [0, 1, 9, 10, 12, 15, 18, 20, 23],
   smoke_back: [0, 1, 9, 10, 12, 13, 15, 18, 20],
-  smoke_mend: [0, 1, 4, 9, 10, 12, 13, 15, 18, 20, 23],
-  show: [0, 1, 9, 10, 12, 14, 15, 16, 17, 18, 20],
+  smoke_mend: [0, 1, 4, 9, 10, 12, 13, 15, 18, 20, 23, 26],
+  show: [0, 1, 9, 10, 12, 14, 15, 16, 17, 18, 20, 26],
   light: [9, 12, 15, 18],
 } as const;
 type Entry = keyof typeof entries;
@@ -215,6 +215,8 @@ export async function createLocoExhaust(shared: WebGpuContext, sun: readonly num
     // INDIRECT besides.
     work = buffer(36, 0x80 | 0x04 | 0x100),
     [busy, rests] = [0, 1].map(() => buffer(4 * blocks[0] * blocks[1] * blocks[2])),
+    /** Two numbers for each 4 by 4 by 4 of the smoke's cells. */
+    tiles = buffer((8 * sizes[0] * sizes[1] * sizes[2]) / 8),
     groups = new Map<string, GPUBindGroup>();
   gpu.queue.writeTexture(
     { texture: eddies },
@@ -266,6 +268,7 @@ export async function createLocoExhaust(shared: WebGpuContext, sun: readonly num
           19: { buffer: work },
           20: { buffer: busy },
           21: { buffer: rests },
+          26: { buffer: tiles },
           22: chimneys.wind.createView(),
           23: chimneys.smoke.createView(),
           18: (name === 'crowd_near' ? crowded : near).createView(),
