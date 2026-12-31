@@ -2450,8 +2450,10 @@ value. There is no registry, plugin or general framework.
     to 720 K it then runs as wished. Hotter, in the model, the hot bulb lights the next dose while the wheel
     is still slow and may throw it back again (what the model does, not proven of the real engine). Cycles
     differ by the four-strokes' scatter. From that come: no sure start below a bulb of about 600 K,
-    pre-ignition as the bulb overheats, the fire dying after some minutes' idle, reversing by taking the fuel
-    away until it all but stands. Checked in `source/test/hot-bulb-engine.test.ts`.
+    pre-ignition as the bulb overheats, the idle fading with the lamp out (about 350 rpm for about a minute,
+    then slower and uneven with misfires, and the fire dies some 3 to 5 minutes after the lamp; with the lamp
+    left under the bulb it holds), reversing by taking the fuel away until it all but stands. Checked in
+    `source/test/hot-bulb-engine.test.ts`.
     - Consumption is a range: published figures are 326 g/kWh, and about 360 inferred from a 1959 trade book;
       the model burns some 390 freshly started and 450 with the bulb hot, a miss of up to a quarter and more.
       The reason is in the engine: at a compression of 5 even an ideal cycle turns only about 41 % of the heat
@@ -2462,8 +2464,12 @@ value. There is no registry, plugin or general framework.
       790 °C; at half load it settles near 485 °C. Freshly started it burns some 390 g/kWh with the bulb near
       560 °C.
     - Set: port widths, crankcase, pipes, bulb and lamp, the flame's and gas's heat to the bulb, the lighting
-      temperature's share, mixing and burning times, low friction, the swing, the governor and the most its
-      idle control gives, the pump's 135° in both directions.
+      temperature's share, mixing and burning times, low friction, the swing, the governor, what its idle
+      control gives (the quantity it learns, and more below the idle speed), the pump's 135° in both
+      directions.
+    - At idle a hot bulb lights early in a slow engine; with the learned quantity alone it would sink to some
+      40 rpm with the lamp on. The larger dose below the idle speed pulls it up. Some real engines also turned
+      the spray to a strong jet into the bulb for idling; that is not worked out here.
     - Picture (`model/hot-bulb-parts.ts`, `fields/hot-bulb.wgsl`): the engine lies on the bench, cut along.
       Its gas is the four-strokes' flow on the chip with walls and piston of its own
       (`model/hot-bulb-gas.ts`), driven by the run's flows: flap, crankcase, transfer passage, over the

@@ -308,9 +308,9 @@ test('the two-stroke: the blowlamp heats the bulb, the hand starts it, and the d
   // Into the range that the desk names for a start.
   await expect.poll(bulb, { timeout: 60_000 }).toBeGreaterThan(385);
   await press('Start');
-  await expect.poll(() => gauge('Speed'), { timeout: 30_000 }).toBeGreaterThan(100);
+  await expect.poll(() => gauge('Speed'), { timeout: 30_000 }).toBeGreaterThan(300);
   await expect.poll(() => value('turns')).toBe('fwd');
-  // The lamp goes out once it runs: left burning, it overheats the bulb of an idling engine.
+  // The lamp goes out once it runs, as the desk says.
   await press('burning');
   await shot('two-stroke-1440');
   await fits('two-stroke');

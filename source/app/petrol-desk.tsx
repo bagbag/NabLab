@@ -171,7 +171,7 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
                 : params.lamp
                   ? 'It runs. Under load its fire keeps the bulb hot: put the blowlamp out.'
                   : heat < coldAt
-                    ? 'The bulb is going cold: more load.'
+                    ? 'The bulb is going cold: load and fuel, or the lamp.'
                     : moment.bulb?.backwards
                       ? 'It runs backwards, as wished.'
                       : ''
@@ -432,7 +432,7 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
                         ? 'The fire keeps it warm: the glow plug can go off.'
                         : idles
                           ? bulbous && moment.rpm < 0.9 * speeds.idle
-                            ? `It idles slower than ${speeds.idle} rpm: load it or give fuel.`
+                            ? `Below ${speeds.idle} rpm: the bulb is cooling. Put the lamp under it, or load it and give fuel.`
                             : `The idle control holds about ${speeds.idle} rpm.`
                           : moment.state === 'cranking'
                             ? 'The starter turns it.'
@@ -609,7 +609,7 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
             <em>
               {moment.state === 'running'
                 ? cooling.current.falls
-                  ? 'cooling: more load'
+                  ? 'cooling'
                   : params.lamp
                     ? 'the lamp heats it'
                     : 'its own fire keeps it hot'

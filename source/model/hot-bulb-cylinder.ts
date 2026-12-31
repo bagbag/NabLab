@@ -16,9 +16,11 @@ import { createPetrolTask } from './petrol-tasks';
 export const bulbChannels = ['crankcase', 'film', 'vapor', 'rate', 'flap', 'burnt', 'share'] as const;
 export type BulbChannel = (typeof bulbChannels)[number];
 
-/** The most that the idle control gives, as a share of the most fuel: the pump's short stroke at idle (set). With more,
- * a bulb that goes cold misses, piles up vapour and bangs, and the speed hunts. */
-const idleMost = 0.14;
+/** The idle control's shares of the most fuel (set). The quantity it learns is the pump's short
+ * stroke at idle. Below the idle speed it gives more for the moment: a hot bulb lights early in a slow engine, and only
+ * a larger dose pulls it up to speed. A bulb that goes cold misses with either, and the speed hunts. */
+const idleMost = 0.14,
+  liftMost = 0.22;
 
 const { PI, min, max } = Math,
   cycle = 2 * PI,
@@ -193,7 +195,7 @@ export function createHotBulbCylinder(bench: Bench): Cylinder {
         if (short > -100 || opening > bench.settings().throttle) {
           idles = clamp(idles + 4e-4 * short * long, 0, idleMost);
         }
-        opening = clamp(idles + 2e-3 * short, 0, idleMost);
+        opening = clamp(idles + 2e-3 * short, 0, liftMost);
       }
       return { cycle: done, now: { rpm: speed, torque, power, fuel, share: 0, soot: 0 } };
     },
