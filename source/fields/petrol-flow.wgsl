@@ -4,6 +4,21 @@
 // The flow is flat, in the cut, in head units of the head's frame (model/petrol-parts.ts) and seconds before the eye: faces hold the speeds, cells the
 // push that keeps the gas's volume. How much comes and leaves, and how the cylinder's gas swells and is pressed together, are
 // the engine's (model/petrol-run.ts); ways, jets, tumbling and mixing are worked out here. runtime/petrol-flow.ts puts sizes in front.
+/** A room of the gas as the run tells it: 0 the pipe before the throttle (the two-stroke's crankcase with its passage),
+ * 1 the pipe behind it (its intake), 2 the exhaust, 3 the cylinder; the Wankel has a chamber each at 3, 4 and 5. */
+struct Room {
+  /** dm²/s by which more leaves it than comes, through its ports and where it is drawn no further. */
+  gives: f32,
+  /** 1/s by which what has not burnt in it swells. */
+  swells: f32,
+  /** Where it burns: in the Wankel from and to as shares of the way from the chamber's trailing end; else `x` is the radius
+   * of the flame's ball. Nowhere: 0. */
+  fire: vec2f,
+  /** The share of its gas that has burnt, by mass; and that share of what the fire has not yet reached. */
+  burnt: f32, outside: f32,
+  /** Its gas's density over the air's, and K of what of it has burnt. */
+  dense: f32, heat: f32,
+}
 struct Asked {
   /** s since the last picture; grid steps in it; counts pictures; begins afresh. */
   seconds: f32, steps: f32, turn: u32, anew: f32,
@@ -11,36 +26,30 @@ struct Asked {
   crown: vec2f, lifts_in: vec2f, lifts_out: vec2f,
   /** Along the throttle's plate. */
   plate: vec2f,
-  /** dm²/s that come in, and that leave the cylinder in all; 1/s by which what has not burnt swells; the flame's ball. */
-  comes: f32, leaves: f32, swells: f32, radius: f32,
-  /** 1: all in the cylinder has burnt. K of the burnt gas there, and as it leaves. Its density over the air's. */
-  burnt: f32, heat: f32, out_heat: f32, dense: f32,
-  /** The density behind the throttle; drops of petrol that the injector sprays in a second; s the eye adds up. */
-  thin: f32, sprays: f32, shutter: f32,
+  /** dm²/s that come in at the mouth, and that go on where the drawn exhaust ends. */
+  comes: f32, onward: f32,
+  /** Drops of petrol that the injector sprays in a second; s the eye adds up. */
+  sprays: f32, shutter: f32,
   /** 0 to 1 while what is unburnt in the exhaust burns there. */
   bang: f32,
-  /** The diesel's jets: how far they reach, how fast their tips fly, how much they widen, how strongly they drive. */
-  jet: vec4f,
-  /** 0 to 1: how black the diesel's fire leaves the gas. */
-  soot: f32,
   /** Drops a second out of a carburettor's idle hole and its pump's spout (`sprays` then leave its main jet); its choke's plate, radians from upright. */
   idles: f32, pumps: f32, choke: f32,
-  /** dm²/s by which more leaves than comes: in the intake before the throttle, behind it, and in the exhaust; and the exhaust's density over the room's. */
-  gives: vec3f, thin_out: f32,
+  /** 0 to 1: how black the diesel's fire leaves the gas. */
+  soot: f32,
   /** s before the eye that a drop of a direct injector lasts, and dm that it flies in that time. */
   life: f32, throws: f32,
   /** dm/s up to which gas is shown as fast as it is. */
   calm: f32,
-  /** The Wankel's three chambers. First three: dm²/s that leave by its ports, 1/s by which what has not burnt swells, and
-   * where it burns, from and to as shares of the way from its trailing end. Next three: K of its gas, its density over
-   * the air's, in the first of these also dm²/s that stream on where the drawn exhaust ends, and last the share of its
-   * gas that has burnt. */
-  chambers: array<vec4f, 6>,
+  /** The diesel's jets: how far they reach, how fast their tips fly, how much they widen, how strongly they drive. */
+  jet: vec4f,
+  rooms: array<Room, 6>,
 }
 /** `state`: 0 is no more there, 1 gas, 2 burnt gas, 3 petrol as drops, 4 petrol on metal. `petrol`: how much of it is in the air there, 1 where it just burns up. `trail`: the way it is on, newest first. `from_`: where a drop came from. */
 struct Dot { at: vec2f, state: u32, there: f32, heat: f32, goes: f32, petrol: f32, depth: f32, speed: vec2f, from_: vec2f, trail: array<vec2f, TRAIL> }
-/** `mixed`: the petrol in the cylinder's air, all in all. */
-struct Now { step: u32, crown: f32, lift_in: f32, lift_out: f32, rises: f32, swells: f32, swells_burnt: f32, mixed: f32, falls: f32, share: f32, pipes: vec3f, ends: vec2f, sums: array<vec2f, SIZE.y>, rooms: array<vec4f, 3> }
+/** `mixed`: the petrol in the cylinder's air, all in all. `rooms`: of each, the 1/s by which what has not burnt and what
+ * burns swell, the mean burnt share of its cells outside the fire, and the one they are to have. `thinner`: how many times
+ * as much room a mass of burnt gas takes there as one of the rest, as the eye has it. */
+struct Now { step: u32, crown: f32, lift_in: f32, lift_out: f32, rises: f32, mixed: f32, falls: f32, share: f32, ends: vec2f, sums: array<vec2f, SIZE.y>, rooms: array<vec4f, 6>, thinner: array<f32, 6> }
 @group(0) @binding(0) var<uniform> asked: Asked;
 @group(0) @binding(1) var<storage, read_write> now: Now;
 @group(0) @binding(2) var<storage, read_write> grid: array<f32>;
@@ -200,20 +209,15 @@ fn in_chamber(p: vec2f) -> bool {
 /** The Wankel's flame runs both ways from where the plug's place in the chamber is, and never reaches its trailing end. */
 fn wk_burns(at: vec2f) -> bool {
   if (at.x < 0.0) { return false; }
-  let span = asked.chambers[u32(at.x)].zw;
+  let span = asked.rooms[3u + u32(at.x)].fire;
   return span.y > span.x && at.y >= span.x && at.y <= span.y;
 }
 /** `wk_chamber` of a cell's middle, as `shape` left it. */
 fn wk_at(i: u32) -> vec2f { return vec2f(grid[MOVED + 2u * CELLS + i], grid[MOVED + 3u * CELLS + i]); }
 fn in_flame(p: vec2f) -> bool {
   if (WANKEL) { return wk_burns(wk_chamber(p, now.crown)); }
-  return asked.burnt > 0.0 || distance(p, PLUG) < asked.radius;
+  return distance(p, PLUG) < asked.rooms[3].fire.x;
 }
-var<workgroup> rows: array<vec4f, SIZE.y>;
-var<workgroup> rows_case: array<f32, SIZE.y>;
-var<workgroup> rows_in: array<f32, SIZE.y>;
-var<workgroup> rows_out: array<f32, SIZE.y>;
-var<workgroup> ways: array<vec3f, SIZE.y>;
 /** Of the pipes: 0 before the throttle, 1 behind it, 2 the exhaust. The two-stroke's: 0 its crankcase with the passage,
  * 1 its intake, 2 its exhaust. */
 fn pipe_at(p: vec2f) -> u32 {
@@ -221,96 +225,99 @@ fn pipe_at(p: vec2f) -> u32 {
   if (WANKEL) { return select(select(1u, 0u, p.x < WK_PLATE.x), 2u, p.y > 0.0); }
   return select(select(1u, 0u, p.x < PLATE_AT), 2u, p.x > 0.0);
 }
-/** Of each chamber in a row: room not burnt, room burnt, what the rotor takes. Of the pipes there: their three parts' room,
- * and the cells where the exhaust ends. */
-var<workgroup> wk_rows: array<vec4f, 3u * SIZE.y>;
-var<workgroup> wk_ways: array<vec4f, SIZE.y>;
-/** As `swell`, for three chambers: each comes out even with what the rotor takes and what passes its ports. */
-@compute @workgroup_size(SIZE.y) fn swell_rotor(@builtin(local_invocation_index) row: u32) {
-  var own = array<vec4f, 3>();
-  var way = vec4f(0.0);
+/** The room at a place, and the one of a cell. */
+fn room_at(p: vec2f) -> u32 {
+  if (WANKEL) {
+    let at = wk_chamber(p, now.crown);
+    if (at.x >= 0.0) { return 3u + u32(at.x); }
+  } else if (in_chamber(p)) { return 3u; }
+  return pipe_at(p);
+}
+fn room_of(i: u32, p: vec2f) -> u32 {
+  if (WANKEL) {
+    let at = wk_at(i);
+    return select(pipe_at(p), 3u + u32(max(0.0, at.x)), at.x >= 0.0);
+  }
+  return select(pipe_at(p), 3u, in_chamber(p));
+}
+/** Whether the fire has a cell. */
+fn burns(i: u32, p: vec2f) -> bool {
+  if (WANKEL) { return wk_burns(wk_at(i)); }
+  return in_chamber(p) && in_flame(p);
+}
+
+// ---- The rooms: how each swells, and its burnt gas
+/** A row's sums: of each room the cells' room outside the fire and in it, what the metal takes, and the burnt share outside
+ * the fire; then the petrol in the cylinder's air and the cells that the drawn pipes end in. */
+const SUMS = 7u;
+@compute @workgroup_size(SIZE.y) fn tally(@builtin(local_invocation_index) row: u32) {
+  var own = array<vec4f, SUMS>();
   for (var x = 0u; x < SIZE.x; x++) {
     let c = vec2u(x, row);
+    let i = spot(c);
     let p = place_of(vec2f(c) + 0.5);
-    let room = grid[ROOM + spot(c)];
-    var takes = 0.0;
-    if (row + 1u < SIZE.y) { takes = swept(c + vec2u(0u, 1u)) - swept(c) + swept_along(c + vec2u(1u, 0u)) - swept_along(c); }
-    let at = wk_at(spot(c));
-    if (at.x < 0.0) {
-      way[pipe_at(p)] += room;
-      if (wk_sink(p)) { way.w += room; }
-      continue;
+    let room = grid[ROOM + i];
+    let k = room_of(i, p);
+    // A cell that the metal covers still counts what it pushes out.
+    if (row + 1u < SIZE.y) { own[k].z += swept(c + vec2u(0u, 1u)) - swept(c) + swept_along(c + vec2u(1u, 0u)) - swept_along(c); }
+    if (burns(i, p)) { own[k].y += room; } else {
+      own[k].x += room;
+      own[k].w += room * grid[BURNT + CELLS + i];
     }
-    // A cell that the rotor covers still counts what it pushes out.
-    let k = u32(at.x);
-    if (wk_burns(at)) { own[k].y += room; } else { own[k].x += room; }
-    own[k].z += takes;
+    if (k == 3u) { own[6].x += room * grid[PETROL + i]; }
+    if (HOT_BULB && hb_intake(p)) { own[6].y += room; }
+    if ((HOT_BULB && hb_sink(p)) || (WANKEL && wk_sink(p))) { own[6].z += room; }
   }
-  for (var k = 0u; k < 3u; k++) { wk_rows[3u * row + k] = own[k]; }
-  wk_ways[row] = way;
-  workgroupBarrier();
-  if (row != 0u) { return; }
-  var ways = vec4f(0.0);
-  for (var y = 0u; y < SIZE.y; y++) { ways += wk_ways[y]; }
-  now.pipes = asked.gives / max(ways.xyz, vec3f(1.0)) / CELL / CELL;
-  now.ends = vec2f(0.0, asked.chambers[3].z) / max(ways.w, 1.0) / CELL / CELL;
-  for (var k = 0u; k < 3u; k++) {
-    var all = vec4f(0.0);
-    for (var y = 0u; y < SIZE.y; y++) { all += wk_rows[3u * y + k]; }
-    let out = asked.chambers[k].x / CELL + all.z;
-    let room = max(1.0, all.x + all.y);
-    var swells = vec2f(out / room / CELL);
-    if (all.x >= 30.0 && all.y >= 30.0) { swells = vec2f(asked.chambers[k].y, (out - asked.chambers[k].y * CELL * all.x) / all.y / CELL); }
-    now.rooms[k] = vec4f(swells, 0.0, 0.0);
+  for (var k = 0u; k < SUMS; k++) {
+    let at = ROWS + 4u * (SUMS * row + k);
+    for (var j = 0u; j < 4u; j++) { grid[at + j] = own[k][j]; }
   }
 }
-/** The burnt gas swells by just as much as makes the cylinder come out even with what the piston takes and what leaves. */
-@compute @workgroup_size(SIZE.y) fn swell(@builtin(local_invocation_index) row: u32) {
-  var own = vec4f(0.0);
-  var way = vec3f(0.0);
-  rows_case[row] = 0.0;
-  rows_in[row] = 0.0;
-  rows_out[row] = 0.0;
-  for (var x = 0u; x < SIZE.x; x++) {
-    let c = vec2u(x, row);
-    let p = place_of(vec2f(c) + 0.5);
-    let room = grid[ROOM + spot(c)];
-    if (!in_chamber(p)) {
-      way[pipe_at(p)] += room;
-      // What the piston takes from its crankcase, and the cells that its pipes end in.
-      if (HOT_BULB) {
-        if (pipe_at(p) == 0u) { rows_case[row] += swept_along(c + vec2u(1u, 0u)) - swept_along(c); }
-        if (hb_intake(p)) { rows_in[row] += room; }
-        if (hb_sink(p)) { rows_out[row] += room; }
-      }
-      continue;
+/** The burnt gas swells by just as much as makes each room come out even with what the metal takes and what leaves. And
+ * what the share of burnt gas in its cells is to be: in the fire all, else so that the room has the run's by mass. */
+@compute @workgroup_size(1) fn settle() {
+  var all = array<vec4f, SUMS>();
+  for (var row = 0u; row < SIZE.y; row++) {
+    for (var k = 0u; k < SUMS; k++) {
+      let at = ROWS + 4u * (SUMS * row + k);
+      all[k] += vec4f(grid[at], grid[at + 1u], grid[at + 2u], grid[at + 3u]);
     }
-    own.w += room * grid[PETROL + spot(c)];
-    if (in_flame(p)) { own.y += room; } else { own.x += room; }
-    if (row + 1u < SIZE.y) { own.z += swept(c + vec2u(0u, 1u)) - swept(c) + swept_along(c + vec2u(1u, 0u)) - swept_along(c); }
   }
-  rows[row] = own;
-  ways[row] = way;
-  workgroupBarrier();
-  if (row != 0u) { return; }
-  var all = vec4f(0.0);
-  var pipes = vec3f(0.0);
-  for (var k = 0u; k < SIZE.y; k++) { all += rows[k]; pipes += ways[k]; }
-  now.pipes = asked.gives / max(pipes, vec3f(1.0)) / CELL / CELL;
-  if (HOT_BULB) {
-    var case_ = 0.0;
-    var ends = vec2f(0.0);
-    for (var k = 0u; k < SIZE.y; k++) { case_ += rows_case[k]; ends += vec2f(rows_in[k], rows_out[k]); }
-    // The pipes keep their room; the crankcase gives what goes up the passage less what comes through the flaps, and takes what the piston does.
-    now.pipes = vec3f((asked.gives.x / CELL + case_) / max(pipes.x, 1.0) / CELL, 0.0, 0.0);
-    now.ends = vec2f(asked.comes, asked.jet.x) / max(ends, vec2f(1.0)) / CELL / CELL;
+  now.ends = vec2f(asked.comes, asked.onward) / max(all[6].yz, vec2f(1.0)) / CELL / CELL;
+  now.mixed = all[6].x / max(1.0, all[3].x + all[3].y);
+  let seconds = asked.seconds / asked.steps;
+  for (var k = 0u; k < 6u; k++) {
+    let told = asked.rooms[k];
+    let cold = all[k].x;
+    let fire = all[k].y;
+    let out = told.gives / CELL + all[k].z;
+    // With a flame of a few cells only, or none, all swells alike.
+    var swells = vec2f(out / max(1.0, cold + fire) / CELL);
+    if (cold >= 30.0 && fire >= 30.0) { swells = vec2f(told.swells, (out - told.swells * CELL * cold) / fire / CELL); }
+    var thinner = now.thinner[k];
+    if (asked.anew > 0.0 || thinner <= 0.0) { thinner = 1.0; }
+    var want = told.outside;
+    if (fire > 0.0) {
+      // The fire's part of the room is by the flat cut, its part of the mass the run's: what makes them one is how thin
+      // the burnt gas is.
+      let part = (fire + told.outside * cold) / (fire + cold);
+      thinner = clamp(told.burnt * (1.0 - part) / max(part * (1.0 - told.burnt), 1e-4), 0.02, 50.0);
+    } else {
+      // The fire out, the run's gas is one. The eye sees it mix, and only so fast.
+      thinner = pow(thinner, exp(-seconds / MIXES));
+      want = told.burnt / max(told.burnt + thinner * (1.0 - told.burnt), 1e-4);
+    }
+    now.thinner[k] = thinner;
+    let mean = all[k].w / max(cold, 1e-3);
+    // The picture changes to another of the run's cycles at once. A pipe's gas is seen to change no faster than it mixes.
+    if (k < 3u && asked.anew <= 0.0) { want = clamp(want, mean - seconds / MIXES, mean + seconds / MIXES); }
+    now.rooms[k] = vec4f(swells, mean, want);
   }
-  now.mixed = all.w / max(1.0, all.x + all.y);
-  let out = asked.leaves / CELL + all.z;
-  // With a flame of a few cells only, or none, all swells alike.
-  if (all.y < 30.0 || all.x < 30.0) { now.swells = out / max(1.0, all.x + all.y) / CELL; now.swells_burnt = now.swells; return; }
-  now.swells = asked.swells;
-  now.swells_burnt = (out - asked.swells * CELL * all.x) / all.y / CELL;
+}
+/** The share of burnt gas in a cell, moved on so that its room's mean comes to what it is to be. */
+fn met(c: f32, mean: f32, want: f32) -> f32 {
+  if (want < mean) { return c * want / max(mean, 1e-4); }
+  return 1.0 - (1.0 - c) * (1.0 - want) / max(1.0 - mean, 1e-4);
 }
 
 // ---- The flow
@@ -378,6 +385,8 @@ fn jet_at(p: vec2f) -> vec3f {
     grid[CARRIED + i] = 0.0;
     grid[CARRIED + CELLS + i] = 0.0;
     grid[PETROL + CELLS + i] = 0.0;
+    let there = place_of(vec2f(c) + 0.5);
+    grid[BURNT + CELLS + i] = asked.rooms[room_of(i, there)].burnt;
     return;
   }
   let keeps = exp(-seconds / CALMS);
@@ -395,20 +404,11 @@ fn jet_at(p: vec2f) -> vec3f {
   let was = came_from(vec2f(c) + 0.5, seconds);
   let p = place_of(vec2f(c) + 0.5);
   var petrol = between(PETROL, was - 0.5);
-  // The Wankel's is the share of burnt gas, as the two-stroke's: fire makes it, only fresh gas comes in, and what a chamber
-  // holds of it is the run's. (Its mixture is the controller's and is not told from air.)
-  if (WANKEL) {
-    let at = wk_at(i);
-    if (at.x >= 0.0) {
-      petrol = select(mix(asked.chambers[3u + u32(at.x)].w, petrol, exp(-seconds / 0.1)), 1.0, wk_burns(at));
-    } else if (p.x < LOW.x + 0.1 && p.y < 0.0) { petrol = 0.0; }
-  }
   if (in_chamber(p) && !HOT_BULB && !WANKEL) { petrol = select(mix(now.mixed, petrol, exp(-seconds / MIXES)), select(0.0, asked.soot, DIESEL), in_flame(p)); }
-  // The two-stroke's is the share of burnt gas: fire makes it, and only air comes in.
-  if (HOT_BULB) { petrol = select(select(petrol, 1.0, in_chamber(p) && in_flame(p)), 0.0, hb_intake(p)); }
-  // Too fast to see single strokes: what leaves has the burnt share of the run's whole cycle.
-  if (HOT_BULB && asked.soot > 0.0 && (in_chamber(p) || in_exhaust(p))) { petrol = asked.soot; }
   grid[PETROL + CELLS + i] = select(petrol, 0.0, grid[ROOM + i] <= 0.0);
+  // The burnt gas goes along. A cell that the metal covers holds its room's mean, for when it is free again.
+  let room = room_of(i, p);
+  grid[BURNT + CELLS + i] = select(between(BURNT, was - 0.5), now.rooms[room].w, grid[ROOM + i] <= 0.0);
 }
 /** What comes in from the room goes in evenly. */
 fn enters(c: vec2u) -> f32 {
@@ -419,6 +419,18 @@ fn enters(c: vec2u) -> f32 {
   let c = id.xy;
   let i = spot(c);
   grid[PETROL + i] = grid[PETROL + CELLS + i];
+  let p = place_of(vec2f(c) + 0.5);
+  let room = room_of(i, p);
+  let here = now.rooms[room];
+  let fired = burns(i, p);
+  var burnt = 1.0;
+  if (!fired) {
+    burnt = grid[BURNT + CELLS + i];
+    // A four-stroke's cylinder and the Wankel's chambers mix through, as with the petrol.
+    if (room >= 3u && !HOT_BULB) { burnt = mix(here.z, burnt, exp(-asked.seconds / asked.steps / MIXES)); }
+    burnt = saturate(met(burnt, here.z, here.w));
+  }
+  grid[BURNT + i] = burnt;
   grid[PUSH + i] = 0.0;
   grid[SUM + i] = 0.0;
   grid[WAY + i] = 0.0;
@@ -427,13 +439,7 @@ fn enters(c: vec2u) -> f32 {
   if (c.x + 1u < SIZE.x) { out += grid[OPEN_X + i + 1u] * grid[CARRIED + i + 1u] + swept_along(c + vec2u(1u, 0u)); } else { out += grid[ROOM + i] * grid[CARRIED + i]; }
   if (c.y + 1u < SIZE.y) { out += grid[OPEN_Y + i + SIZE.x] * grid[CARRIED + CELLS + i + SIZE.x] + swept(c + vec2u(0u, 1u)); }
   out -= grid[OPEN_X + i] * select(grid[CARRIED + i], enters(c), c.x == 0u) + swept(c) + swept_along(c) + grid[OPEN_Y + i] * grid[CARRIED + CELLS + i];
-  let p = place_of(vec2f(c) + 0.5);
-  var at = vec2f(-1.0, 0.0);
-  if (WANKEL) { at = wk_at(i); }
-  if (at.x >= 0.0) {
-    let swells = now.rooms[u32(at.x)].xy;
-    out -= select(swells.x, swells.y, wk_burns(at)) * grid[ROOM + i] * CELL;
-  } else if (in_chamber(p)) { out -= select(now.swells, now.swells_burnt, in_flame(p)) * grid[ROOM + i] * CELL; } else { out -= now.pipes[pipe_at(p)] * grid[ROOM + i] * CELL; }
+  out -= select(here.x, here.y, fired) * grid[ROOM + i] * CELL;
   if (HOT_BULB) {
     if (hb_intake(p)) { out -= now.ends.x * grid[ROOM + i] * CELL; }
     if (hb_sink(p)) { out += now.ends.y * grid[ROOM + i] * CELL; }
@@ -639,17 +645,11 @@ fn crowd_at(p: vec2f) -> u32 {
 }
 /** The gas's density over the air's. */
 fn density_at(p: vec2f) -> f32 {
-  if (WANKEL) {
-    let at = wk_chamber(p, now.crown);
-    if (at.x >= 0.0) { return asked.chambers[3u + u32(at.x)].y; }
-    if (p.y > 0.0) { return asked.thin_out; }
-    return mix(1.0, asked.thin, smoothstep(WK_PLATE.x - 0.14, WK_PLATE.x + 0.14, p.x));
-  }
-  if (in_chamber(p)) { return asked.dense; }
-  if (HOT_BULB) { return select(asked.thin, asked.thin_out, in_exhaust(p)); }
-  if (p.x > 0.0) { return 0.4; }
-  if (p.x > 0.0) { return asked.thin_out; }
-  return mix(1.0, asked.thin, smoothstep(PLATE_AT - 0.14, PLATE_AT + 0.14, p.x));
+  let room = room_at(p);
+  // The two pipes of a four-stroke and of the Wankel join at the throttle.
+  if (HOT_BULB || room >= 2u) { return asked.rooms[room].dense; }
+  let plate = select(PLATE_AT, WK_PLATE.x, WANKEL);
+  return mix(asked.rooms[0].dense, asked.rooms[1].dense, smoothstep(plate - 0.14, plate + 0.14, p.x));
 }
 /** Dots at the last step over how many there should be, round about. */
 fn crowded(p: vec2f) -> f32 {
@@ -695,9 +695,9 @@ fn step_on(p: vec2f, seconds: f32, trails: bool) -> vec2f {
   let half_ = p + 0.5 * seconds * shown(speeds_at(SPEED, cells_at(p)));
   return p + seconds * shown(speeds_at(SPEED, cells_at(half_)));
 }
-/** K of the gas in the Wankel's chamber at a place. */
-fn wk_heat(p: vec2f) -> f32 {
-  return asked.chambers[3u + u32(max(0.0, wk_chamber(p, now.crown).x))].x;
+/** Whether a dot there is one of the burnt gas: as many are as the gas there is, each by a chance of its own. */
+fn burnt_at(p: vec2f, i: u32) -> bool {
+  return (in_chamber(p) && in_flame(p)) || hash(i + 7919u) < between(BURNT, cells_at(p) - 0.5);
 }
 @compute @workgroup_size(64) fn ride(@builtin(global_invocation_id) id: vec3u) {
   let i = id.x;
@@ -767,9 +767,8 @@ fn wk_heat(p: vec2f) -> f32 {
       }
       let comes = select((LEAST - least) * COMES * seconds, FILL, anew);
       if (least > 1e8 || hash(n + 14u) >= comes) { dots[i].state = 0u; return; }
-      d.state = select(1u, 2u, select(in_exhaust(d.at) && !anew && !HOT_BULB, in_flame(d.at), in_chamber(d.at)));
-      d.heat = select(300.0, select(asked.out_heat, asked.heat, in_chamber(d.at)), d.state == 2u);
-      if (WANKEL && d.state == 2u && in_chamber(d.at)) { d.heat = wk_heat(d.at); }
+      d.state = select(1u, 2u, burnt_at(d.at, i));
+      d.heat = select(300.0, asked.rooms[room_at(d.at)].heat, d.state == 2u);
       d.there = f32(anew);
     }
   } else if (drop && (DIRECT || DIESEL)) {
@@ -816,17 +815,20 @@ fn wk_heat(p: vec2f) -> f32 {
     if (hash(n) < seconds * (1.0 / LASTS + 5.0 * max(0.0, much - most))) { d.goes = 1.0; }
     if (into(d.at) > 0.003) { d.goes = 1.0; }
     d.there = saturate(d.there + seconds / FADES * select(1.0, -1.0, d.goes > 0.0));
-    if (in_chamber(d.at)) {
-      if (in_flame(d.at)) { d.state = 2u; }
-      if (d.state == 2u) { d.heat = asked.heat; }
-      if (WANKEL && d.state == 2u) { d.heat = wk_heat(d.at); }
-    } else if (in_exhaust(d.at) && asked.bang > 0.0) {
+    if (in_exhaust(d.at) && !in_chamber(d.at) && asked.bang > 0.0 && d.at.x < HALF + 1.6 * (1.0 - asked.bang)) {
       // From the valve on, where the hot gas meets it, the flame runs down the pipe.
-      if (d.at.x < HALF + 1.6 * (1.0 - asked.bang)) { d.state = 2u; d.heat = 2300.0; }
-    } else if (d.state == 2u) {
-      // Out of the cylinder it cools on the pipe.
-      d.heat += (min(asked.out_heat, d.heat) - 250.0 * select(d.at.x, 0.0, HOT_BULB || WANKEL) - d.heat) * (1.0 - exp(-seconds / 0.6));
-      d.heat = max(d.heat, 500.0);
+      d.state = 2u;
+      d.heat = 2300.0;
+    } else if (burnt_at(d.at, i)) {
+      // In the cylinder it is as hot as the gas there; out of it it cools on the pipe.
+      if (in_chamber(d.at) || d.state != 2u) { d.heat = asked.rooms[room_at(d.at)].heat; }
+      if (!in_chamber(d.at)) {
+        d.heat += (min(asked.rooms[2].heat, d.heat) - 250.0 * select(d.at.x, 0.0, HOT_BULB || WANKEL) - d.heat) * (1.0 - exp(-seconds / 0.6));
+        d.heat = max(d.heat, 500.0);
+      }
+      d.state = 2u;
+    } else {
+      d.state = 1u;
     }
     d.petrol = between(PETROL, cells_at(d.at) - 0.5);
     let ends = cells_at(d.at);

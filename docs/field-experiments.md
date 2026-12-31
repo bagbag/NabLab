@@ -2479,13 +2479,12 @@ value. There is no registry, plugin or general framework.
       Some real engines also turned the spray to a strong jet into the bulb for idling; that is not worked out
       here.
     - Picture (`model/hot-bulb-parts.ts`, `fields/hot-bulb.wgsl`): the engine lies on the bench, cut along.
-      Its gas is the four-strokes' flow on the chip with walls and piston of its own
-      (`model/hot-bulb-gas.ts`), driven by the run's flows: flap, crankcase, transfer passage, over the
-      piston's nose, out of the exhaust. The grid lets the fresh charge push the old gas ahead of it, so at
-      rated load more of what goes up its exhaust is burnt than the 0.38 that the run's perfect mixing gives.
-      Too fast to see single strokes, the picture shows a steady stream with the run's share. Only drawn: the
-      size of the fire's ball (from the burnt share), the colours, the blowlamp's flame, the bulb's glow (by
-      its temperature) and the depth of the dots.
+      Its gas is the four-strokes' flow on the chip with walls and piston of its own (`model/hot-bulb-gas.ts`
+      says what it tells), driven by the run's flows: flap, crankcase, transfer passage, over the piston's
+      nose, out of the exhaust. Too fast to see single strokes, the picture shows a steady stream with the
+      run's share. The fire takes of the cylinder and the bulb, from the bulb outwards, what of their gas has
+      burnt since it lit. Only drawn: that the fire is a ball, the colours, the blowlamp's flame, the bulb's
+      glow (by its temperature) and the depth of the dots.
     - The desk: blowlamp, the bulb's temperature with the range where a start goes as wished (357 to 447 °C),
       the wished direction and the real one, a line that says what to do next, and "Try this". Its sound is
       the four-strokes' voice with a beat a turn and no valves, teeth or starter, its level set near the big
@@ -2663,19 +2662,26 @@ value. There is no registry, plugin or general framework.
     `fields/petrol-look.wgsl`): the engine cut open in the light of its workshop, near at the chamber or
     whole. The flame's ball, its fineness, the glow, the knock's waves and the crown's damage are the run's.
     The flame's ragged edge is drawn (`fields/petrol-flame.wgsl`).
-  - Gas (`fields/petrol-flow.wgsl`, `runtime/petrol-flow.ts`; `model/petrol-gas.ts` says what the shown cycle
-    asks of it): one flow on a flat grid in the cut (1 mm cells in the small engine, 2.8 mm in the big one),
-    from before the trumpet past throttle and valves through the cylinder to the sawn end of the exhaust, on
-    the graphics chip. How much comes, leaves, swells and is pressed together is the run's; jets, swirls and
-    mixing follow from walls, valves, throttle and piston. One set of dots goes through all of it and is burnt
-    where the flame has been. The injector sprays as many drops as the cycle takes petrol; the air tears them
-    along, they dry, and air with petrol in it turns from blue to green. The flow runs at the picture's pace,
-    and speeds over 3 dm/s before the eye are shown slower, so gas takes longer through the pipes than it
-    does. Gas is never drawn slower than its walls: where the piston or the rotor moves faster than that in a
-    turn before the eye, the limit is that speed, one number for grid and dots. The flow gives nothing back to
-    the run. Set: how fast swirls calm down, how fast whirls too small for the grid mix the petrol through,
-    how drops dry. Drawn: how deep behind the cut a dot is. Left out: stems, which would part the flat
-    channel. Streaks are what the eye adds up over 1/15 s.
+  - Gas (`fields/petrol-flow.wgsl`, `runtime/petrol-flow.ts`; `model/gas-asks.ts` makes of what each engine
+    tells of the shown moment what the grid takes): one flow on a flat grid in the cut (1 mm cells in the
+    small engine, 2.8 mm in the big one), from before the trumpet past throttle and valves through the
+    cylinder to the sawn end of the exhaust, on the graphics chip. How much comes, leaves, swells and is
+    pressed together is the run's; jets, swirls and mixing follow from walls, valves, throttle and piston. The
+    grid carries the share of burnt gas, and after each step brings every room (the pipes, the cylinder or
+    chambers, the two-stroke's crankcase) to the run's share of it by mass; one set of dots goes through all
+    of it, and as many of those at a place are burnt as that share says. The fire's cells are burnt; its size
+    in the flat cut is the flame's or the burning's from the run, and how much thinner the burnt gas is
+    follows from the two. Once the fire is out, that difference fades as fast as the grid mixes, so no gas
+    changes all at once; a pipe is also seen to change no faster than that where the picture passes from one
+    cycle of the run to another. The injector sprays as many drops as the cycle takes petrol; the air tears
+    them along, they dry, and air with petrol in it turns from blue to green. The flow runs at the picture's
+    pace, and speeds over 3 dm/s before the eye are shown slower, so gas takes longer through the pipes than
+    it does. Gas is never drawn slower than its walls: where the piston or the rotor moves faster than that in
+    a turn before the eye, the limit is that speed, one number for grid and dots. The flow gives nothing back
+    to the run. Set: how fast swirls calm down, how fast whirls too small for the grid mix the petrol through,
+    how drops dry. Drawn: how deep behind the cut a dot is, and that the diesel's burning gas is a ball round
+    its nozzle. Left out: stems, which would part the flat channel. Streaks are what the eye adds up over 1/15
+    s.
   - Real speed: the picture shows single moments, as a camera does, so an engine in step with the screen seems
     to stand. Where strokes only flash by, the fire glows less and the pipes show the mean of what goes
     through them.

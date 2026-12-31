@@ -13,6 +13,9 @@ import { createEngineEar } from './engine-ear';
 import { hotBulb, machines, sizesOf, wankel, type MachineName } from './engine-machine';
 import { gasLineStart, type GasLine, type GasLineSaved, type GasLineShape } from './gas-line';
 import { createHotBulbCylinder } from './hot-bulb-cylinder';
+import { hotBulbDrawn } from './hot-bulb-parts';
+import { drawnExhaust, engineShapes } from './petrol-parts';
+import { wankelDrawn } from './wankel-parts';
 import { createPetrolEngine, frictionWork, petrol, petrolStart, type PetrolHands, type PetrolMixes } from './petrol-engine'; // prettier-ignore
 import { createDirectInjection, createPortInjection, type DirectSaved } from './injection';
 import { createPetrolTask, type PetrolTaskState } from './petrol-tasks';
@@ -157,12 +160,23 @@ const by = Math.PI / 360,
   every = 4;
 /** Radians a second below which a two-stroke's crank is not followed: there it turns back or stands (set). */
 const slowest = 1;
-/** m of the exhaust, from its valve on, that the picture shows sawn open. */
-const petrolDrawn = 0.2;
+/** The mean share of burnt gas in a pipe's first `count` slices. */
+function shareOf({ share }: { share: ArrayLike<number> }, count = share.length) {
+  const long = Math.min(count, share.length);
+  let sum = 0;
+  for (let k = 0; k < long; k++) {
+    sum += share[k]!;
+  }
+  return sum / long;
+}
 export const petrolSamples = (4 * Math.PI) / (by * every);
 /** The gas in the pipes at such an angle: kg/s in at the intake's mouth, past the throttle, and on through the exhaust
  * where its drawing ends; kg/m³ behind the throttle and behind the exhaust valve, and K there. */
-export const pipeChannels = ['mouth', 'throttle', 'onward', 'dense in', 'dense out', 'heat out'] as const;
+// prettier-ignore
+export const pipeChannels = ['mouth', 'throttle', 'onward', 'dense in', 'dense out', 'heat out',
+  // The share of burnt gas in the rooms round the cylinder, by mass: before the throttle (of a two-stroke its
+  // crankcase), behind it, and in as much of the exhaust as is drawn.
+  'share 0', 'share 1', 'share 2'] as const;
 /** What is kept of every sample of a cycle, in this order. */
 export const petrolChannels = [
   'pressure', 'volume', 'intake', 'exhaust', 'heat', 'burntHeat', 'radius', 'burning', 'burnt', 'fine', 'fresh', 'spark',
@@ -405,6 +419,8 @@ export type Cylinder = Readonly<{
   /** Pa in the cylinder now, and how far it swings there by knocking. */
   pressure(): number;
   rings(): number;
+  /** Of a two-stroke: the share of burnt gas in its crankcase. */
+  below?(): number;
   /** `petrolChannels` of this moment into `samples`, and what it keeps of its own at this sample. */
   sample(samples: Float32Array, at: number): void;
   /** Takes what one has set, standing. */
@@ -953,6 +969,10 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
     /** Mean N m that a belt compressor took through the last cycle. */
     belt = 0;
   const machine = first.bulb ? hotBulb : first.rotary ? wankel : machines[first.machine],
+    /** Slices of the exhaust pipe that the cut shows (the metres of each engine's parts). */
+    drawn = Math.round(
+      (first.bulb ? hotBulbDrawn : first.rotary ? wankelDrawn : drawnExhaust(engineShapes[first.machine].petrol)) / machine.pipes.slice.exhaust, // prettier-ignore
+    ),
     rpm = () => (turns * 30) / PI,
     /** It lets go a little under the limit, so that the strokes' own unevenness does not reach that. */
     governed = () => {
@@ -1106,18 +1126,20 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
     );
     if (++steps % apart === 0) {
       const at = Math.round(round(cylinder.angle()) / (by * apart)) % petrolSamples,
-        { flows, after, behind } = cylinder.line,
-        far = Math.round(petrolDrawn / machine.pipes.slice.exhaust);
+        { flows, after, behind } = cylinder.line;
       cylinder.sample(samples, at);
       sampled = at;
       samples.set(
         [
           flows.mouth,
           flows.throttle,
-          after.momentum[far]! * after.areas[far]!,
+          after.momentum[drawn]! * after.areas[drawn]!,
           behind.density.at(-1)!,
           after.density[0]!,
           after.side(-1).heat,
+          cylinder.below?.() ?? shareOf(cylinder.line.before),
+          shareOf(behind),
+          shareOf(after, drawn),
         ],
         (at + 1) * petrolChannels.length - pipeChannels.length,
       );

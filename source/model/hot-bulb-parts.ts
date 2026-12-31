@@ -363,6 +363,10 @@ export const hotBulbCrown = (angle: number) => -(pins(angle).high + crownAhead);
 /** The grid of its gas (runtime/petrol-flow.ts): from the bulb to the crankcase, up into the exhaust and the intake. */
 export const hotBulbGrid = { size: [480, 256], low: [-10.2, -2.75], cell: 0.031, dense: 240 } as const;
 const gridTop = hotBulbGrid.low[1] + hotBulbGrid.size[1] * hotBulbGrid.cell;
+/** Where the gas of the drawn exhaust leaves the grid: head units (dm) up. */
+const sinks = gridTop - 0.45;
+/** m of exhaust that the cut shows: up from the bore to there. */
+export const hotBulbDrawn = (sinks - half) / 10;
 
 /** How far from a line. */
 function offLine(line: readonly Point[], x: number, y: number) {
@@ -412,5 +416,5 @@ export const hotBulbWords = [
   // For the gas: the bore, the head, the ports' left edges, the piston's skirt, the crankcase and the pipes' ends.
   `const HB_HALF = ${half.toFixed(3)}; const HB_HEAD = ${hotBulbAt.head.toFixed(3)}; const HB_LOW = ${hotBulbAt.crownLow.toFixed(3)};`,
   `const HB_EX = ${hotBulbAt.exhaust.toFixed(3)}; const HB_LONG = ${(crownAhead + skirt).toFixed(3)}; const HB_AROUND = ${hotBulbAt.around.toFixed(3)};`,
-  `const HB_SINK = ${(gridTop - 0.45).toFixed(3)}; const HB_FROM = vec2f(1.0, ${(hotBulbAt.around + 1.55).toFixed(3)}); const HB_NECK = ${neckWide.toFixed(3)};`,
+  `const HB_SINK = ${sinks.toFixed(3)}; const HB_FROM = vec2f(1.0, ${(hotBulbAt.around + 1.55).toFixed(3)}); const HB_NECK = ${neckWide.toFixed(3)};`,
 ].join('\n');

@@ -221,9 +221,7 @@ fn past_turbine(at: vec2f) -> bool { return engine.boost == 1.0 && at.x > TURBIN
   // and the blue that leaves with it is air that was lost.
   if ((HOT_BULB || WANKEL) && !drop) {
     let spent = mix(vec3f(1.0, 0.56, 0.16), glow_at(d.heat), saturate((d.heat - 900.0) / 700.0));
-    // As many of the dots at a place are burnt as the gas there is, by the share that the grid carries.
-    let burnt_ = max(d.petrol, f32(HOT_BULB && d.state == 2u && d.heat > 1200.0)) > hash(vec2f(f32(k), 7.0));
-    color = vec4f(select(AIR * 0.9, spent, burnt_), 0.7);
+    color = vec4f(select(AIR * 0.9, spent, d.state == 2u), 0.7);
   }
   // An injector's drops in the head carry their age in `heat`, and their fading in `there`.
   let sprayed = drop && (DIRECT || DIESEL);

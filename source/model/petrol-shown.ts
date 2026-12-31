@@ -37,6 +37,8 @@ export type PetrolShown = Readonly<{
     /** Over the whole cycle: the mean kg/s through the engine and the burnt share of what leaves it. */
     through: number;
     spent: number;
+    /** The share of burnt gas in the cylinder and bulb, by mass. */
+    share: number;
   }>;
   /** Set for the Wankel (model/wankel-parts.ts). `angle` is then of its shaft, 0 to 6 pi, 0 where the first chamber is
    * smallest at the plug's side; the second and third chambers are 2 pi and 4 pi further in their cycles. `flame`,
@@ -87,6 +89,9 @@ export type PetrolShown = Readonly<{
     denseIn: number;
     denseOut: number;
     heatOut: number;
+    /** The share of burnt gas, by mass: before the throttle (of a two-stroke its crankcase), behind it, and in as much
+     * of the exhaust as is drawn. */
+    shares: readonly [number, number, number];
   }>;
   /** Mean K of the gas and its Pa; K of the burnt gas in the flame (the mean where there is none), and of what leaves
    * through the exhaust, over the cycle. */

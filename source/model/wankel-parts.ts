@@ -353,6 +353,12 @@ export function wankelWalls(x: number, y: number) {
 
 /** The grid of its gas (runtime/petrol-flow.ts): cells of a millimetre over the bore and both pipes. */
 export const wankelGrid = { size: [480, 256], low: [-3.2, -1.28], cell: 0.01, dense: 1300 } as const;
+/** m of exhaust that the cut shows: along its way, as far as the grid has it. */
+export const wankelDrawn = exhaustWay.slice(1).reduce((long, [x, y], k) => {
+  const [a, b] = exhaustWay[k]!,
+    inside = x >= wankelGrid.low[0] ? 1 : max(0, min(1, (a - wankelGrid.low[0]) / (a - x)));
+  return long + inside * hypot(x - a, y - b);
+}, 0) / 10; // prettier-ignore
 
 /** What the shaders need of its shape (fields/wankel-room.wgsl). */
 export const wankelWords = (() => {

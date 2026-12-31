@@ -491,6 +491,18 @@ function shapeOf(
   };
 }
 export type EngineShape = ReturnType<typeof shapeOf>;
+/** The cells that the gas in a head's cut is worked out on (runtime/petrol-flow.ts): how many, where the corner is in
+ * head units and how wide one is, and dots to a square head unit of air as in the room. A long stroke needs room far
+ * below the head, in coarser cells. */
+export const headGrids = {
+  pushrods: { size: [384, 240], low: [-2.72, -2.5], cell: 0.0145, dense: 1400 },
+  overhead: { size: [480, 192], low: [-2.72, -0.93], cell: 0.01, dense: 2100 },
+} as const;
+/** m of exhaust that the cut shows: from the port on the ball of the roof to the grid's right end. */
+export function drawnExhaust({ gear, unit, ball, stems }: EngineShape) {
+  const { size, low, cell } = headGrids[gear === 'pushrods' ? 'pushrods' : 'overhead'];
+  return ((low[0] + size[0] * cell - stems.exhaust.way[0] * ball) * unit) / 10;
+}
 const shapesOf = (name: MachineName) => ({
   petrol: shapeOf(name, 'petrol'),
   direct: shapeOf(name, 'direct'),

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from 'vite-plus/test';
 
-import type { PetrolFlowAsks } from '../../model/petrol-gas';
+import { noRoom, type PetrolFlowAsks } from '../../model/gas-asks';
 import { engineShapes } from '../../model/petrol-parts';
 import { rotorAt, wankelWalls } from '../../model/wankel-parts';
 import { createPetrolFlow, petrolFlow, petrolGrid } from '../../runtime/petrol-flow';
@@ -16,11 +16,28 @@ const shape = engineShapes.small.petrol,
   grid_ = petrolGrid(shape),
   { cells, planes } = grid_,
   { half } = shape,
-  still: PetrolFlowAsks = {
-    seconds: 1 / 60, pace: 0, anew: false, crown: -0.4, liftIn: 0, liftOut: 0, plate: 1.52, comes: 0, passes: 0, draws: 0, goes: 0, onward: 0, swells: 0,
-    radius: 0, burnt: false, heat: 400, outHeat: 1200, dense: 1, thin: 1, thinOut: 1, sprays: 0, idles: 0, pumps: 0, choke: 1.5,
-    bang: 0, jet: { reach: 0, speed: 0, widens: 0, drives: 0 }, soot: 0,
+  still = {
+    seconds: 1 / 60, pace: 0, anew: false, crown: -0.4, liftIn: 0, liftOut: 0, plate: 1.52, comes: 0, passes: 0, draws: 0, goes: 0, onward: 0,
+    sprays: 0, idles: 0, pumps: 0, choke: 1.5, bang: 0, jet: { reach: 0, speed: 0, widens: 0, drives: 0 }, soot: 0,
+    /** Of the cylinder: the flame's ball, its gas's density and its share of burnt gas. */
+    radius: 0, dense: 1, burnt: 0,
   }; // prettier-ignore
+/** What the flows and the cylinder's numbers make of the rooms. */
+function asked({ radius, dense, burnt, ...flows }: typeof still): PetrolFlowAsks {
+  const { comes, passes, draws, goes, onward } = flows,
+    room = { swells: 0, fire: [0, 0] as const, burnt, outside: burnt, dense: 1, heat: 400 };
+  return {
+    ...flows,
+    rooms: [
+      { ...room, gives: passes - comes, burnt: 0, outside: 0 },
+      { ...room, gives: draws - passes, burnt: 0, outside: 0 },
+      { ...room, gives: onward - goes, burnt: 1, outside: 1, heat: 1200 },
+      { ...room, gives: goes - draws, fire: [radius, 0], dense },
+      noRoom,
+      noRoom,
+    ],
+  };
+}
 
 async function open(of = shape) {
   const { cell, low, planes: at, size } = petrolGrid(of),
@@ -37,8 +54,9 @@ async function open(of = shape) {
       return values;
     };
   return {
-    step(asks: PetrolFlowAsks) {
-      const encoder = gpu.createCommandEncoder();
+    step(of_: typeof still | PetrolFlowAsks) {
+      const asks = 'rooms' in of_ ? of_ : asked(of_),
+        encoder = gpu.createCommandEncoder();
       flow.step(encoder, asks);
       gpu.queue.submit([encoder.finish()]);
     },
@@ -88,7 +106,15 @@ test('what the engine draws in passes the whole intake into the cylinder, and wh
   }
   expect(await gas.through(1)).toBeCloseTo(0, 1);
   for (let k = 0; k < 20; k++) {
-    gas.step({ ...still, crown: -0.49 + 0.01 * k, liftOut: 0.09, goes: 1.2, onward: 1.2, burnt: true });
+    gas.step({
+      ...still,
+      crown: -0.49 + 0.01 * k,
+      liftOut: 0.09,
+      goes: 1.2,
+      onward: 1.2,
+      radius: 9,
+      burnt: 1,
+    });
   }
   expect(Math.abs((await gas.through(0.7)) - 1.2)).toBeLessThan(0.1);
   expect(Math.abs((await gas.through(1.5)) - 1.2)).toBeLessThan(0.1);
@@ -122,7 +148,7 @@ test('with both valves shut the cylinder keeps its gas and the pipes stand still
   expect(Math.abs(await gas.through(1))).toBeLessThan(0.05);
   expect((await inside()) / before).toBeGreaterThan(0.8);
   // The flame turns all of it into burnt gas.
-  gas.step({ ...still, crown: -0.3, dense: 2, radius: 1.2 });
+  gas.step({ ...still, crown: -0.3, dense: 2, radius: 1.2, burnt: 1 });
   const burnt = (await gas.dots()).filter(({ x, y }) => Math.abs(x) < half && y < 0);
   expect(burnt.length).toBeGreaterThan(0);
   expect(burnt.every(({ state }) => state === 2)).toBe(true);
@@ -170,7 +196,15 @@ test('the big engine’s channels and long cylinder pass what it draws in and pu
   }
   expect((await gas.dots()).filter(({ y }) => y < -1.6).length).toBeGreaterThan(50);
   for (let k = 0; k < 90; k++) {
-    gas.step({ ...still, crown: -1.95 + 0.016 * k, liftOut: 0.07, goes: 1.2, onward: 1.2, burnt: true });
+    gas.step({
+      ...still,
+      crown: -1.95 + 0.016 * k,
+      liftOut: 0.07,
+      goes: 1.2,
+      onward: 1.2,
+      radius: 9,
+      burnt: 1,
+    });
   }
   // The solver's few rounds leave more over on the big grid's long cylinder.
   expect(Math.abs((await gas.through(0.7)) - 1.2)).toBeLessThan(0.25);
@@ -179,11 +213,13 @@ test('the big engine’s channels and long cylinder pass what it draws in and pu
 });
 
 /** The Wankel's gas with its shaft at so many degrees: `leaves` dm²/s by each chamber's ports, and nothing burning. */
-const turned = (degrees: number, leaves: readonly number[] = [0, 0, 0]): PetrolFlowAsks => ({
-  ...still,
-  crown: (degrees * Math.PI) / 180,
-  chambers: [...leaves.flatMap((out) => [out, 0, 0, 0]), ...leaves.flatMap(() => [400, 1, 0, 0])],
-});
+const turned = (degrees: number, leaves: readonly number[] = [0, 0, 0], flows = {}): PetrolFlowAsks => {
+  const of = asked({ ...still, ...flows, crown: (degrees * Math.PI) / 180 });
+  return {
+    ...of,
+    rooms: [...of.rooms.slice(0, 3), ...leaves.map((gives) => ({ ...noRoom, gives, heat: 400 }))],
+  };
+};
 /** Which chamber a dot in the bore is in: between the rotor's apexes k and the next. */
 const chamberOf = ({ x, y }: Readonly<{ x: number; y: number }>, degrees: number) => {
   const { middle, turn } = rotorAt((degrees * Math.PI) / 180),
@@ -235,7 +271,7 @@ test('what a Wankel chamber draws through its port comes in at the mouth', async
   const gas = await open(engineShapes.small.wankel);
   // The first chamber is over the intake's port.
   for (let k = 0; k < 30; k++) {
-    gas.step({ ...turned(600, [-1, 0, 0]), anew: !k, comes: 1, passes: 1, draws: 1 });
+    gas.step({ ...turned(600, [-1, 0, 0], { comes: 1, passes: 1, draws: 1 }), anew: !k });
   }
   for (const x of [-2.9, -2]) {
     expect(Math.abs((await gas.through(x)) - 1)).toBeLessThan(0.15);

@@ -71,6 +71,23 @@ function between(
     b = samples[((low + 1) % count) * wide + one]!;
   return ends && b === 0 ? a : a + share * (b - a);
 }
+/** The mean over a kept cycle of the number at `one` of each sample. */
+function meanOf(samples: Float32Array, wide: number, one: number) {
+  let sum = 0;
+  for (let k = one; k < samples.length; k += wide) {
+    sum += samples[k]!;
+  }
+  return (sum * wide) / samples.length;
+}
+/** Where no single stroke shows, the gas's share of burnt gas is the mean of the whole cycle. */
+function onTheMean({ samples }: Readonly<{ samples: Float32Array }>, pipes: PetrolShown['pipes']) {
+  const of = (channel: PetrolChannel) =>
+    meanOf(samples, petrolChannels.length, petrolChannels.indexOf(channel));
+  return {
+    fresh: of('fresh'),
+    pipes: { ...pipes, shares: [of('share 0'), of('share 1'), of('share 2')] as const },
+  };
+}
 const ofFlame: ReadonlySet<PetrolChannel> = new Set(['radius', 'burning', 'burnt', 'fine']);
 /** The cycle of this run's kept samples, radians of the shaft. */
 export const cycleOf = (rotary: unknown) => (rotary ? 6 * PI : cycle);
@@ -340,6 +357,7 @@ export function createPetrolPlayback() {
             denseIn: at('dense in'),
             denseOut: at('dense out'),
             heatOut: at('heat out'),
+            shares: [at('share 0'), at('share 1'), at('share 2')] as const,
           },
           heat: at('heat'),
           pressure: at('pressure'),
@@ -378,6 +396,7 @@ export function createPetrolPlayback() {
             fuel: 0,
             through: 0,
             spent: 0,
+            share: 0,
           };
         if (!from?.bulb) {
           return { ...drawn, bulb };
@@ -408,12 +427,13 @@ export function createPetrolPlayback() {
             flap: of('flap'),
             rate: of('rate'),
             burnt: of('burnt'),
+            share: of('share'),
             hottest: most(from.samples, petrolChannels.length, petrolChannels.indexOf('heat')),
             fuel: moment.throttle * hotBulb.dose.most,
           },
           intake: gas.intake,
           exhaust: gas.exhaust,
-          pipes: gas.pipes,
+          pipes: kept && pace > 50 ? onTheMean(kept, gas.pipes).pipes : gas.pipes,
           heat: gas.heat,
           pressure: gas.pressure,
           burntHeat: gas.heat,
@@ -533,6 +553,7 @@ export function createPetrolPlayback() {
             denseIn: 1.18,
             denseOut: 1.18,
             heatOut: moment.reading.exhaustHeat,
+            shares: [0, 0, 0],
           },
           heat: 293,
           pressure: 1.013e5,
@@ -595,6 +616,17 @@ export function createPetrolPlayback() {
         blur,
         through,
         ...gasOf(from, angle),
+        ...(blur > 0.5 && onTheMean(from, gasOf(from, angle).pipes)),
+        ...(from.rotary &&
+          blur > 0.5 && {
+            rotary: {
+              chambers: chambersAt(from.rotary, angle).map((one, k) => ({
+                ...one,
+                fresh: meanOf(from.rotary!, wankelWide, k * wankelChannels.length + wankelChannels.indexOf('fresh')), // prettier-ignore
+              })),
+              kept: from.rotary,
+            },
+          }),
         ...(field && { field }),
         rings: !!field && rings,
         burntHeat: burns * at('burntHeat') + (1 - burns) * at('heat'),

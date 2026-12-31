@@ -1,0 +1,249 @@
+/**
+ * What the picture's gas in the cut needs of an engine from one picture to the next (runtime/petrol-flow.ts): every engine
+ * tells the same of the moment it shows, and from that come the flows flat in the cut and the rooms with their burnt gas.
+ */
+import { petrol } from './petrol-engine';
+import type { PetrolShown } from './petrol-shown';
+
+const { PI, min, max, log, atan2, sin, cos } = Math;
+
+/** kg/m³ of the air outside. */
+export const outside = petrol.air.pressure / 287 / 300;
+
+/** A room of the gas (`Room` in fields/petrol-flow.wgsl). */
+export type PetrolRoom = Readonly<{
+  /** dm²/s before the eye by which more leaves it than comes. */
+  gives: number;
+  /** 1/s by which what has not burnt in it swells. */
+  swells: number;
+  /** Where it burns: a ball's radius, or in the Wankel from and to along the chamber. */
+  fire: readonly [number, number];
+  /** The share of its gas that has burnt, by mass, and that of what the fire has not reached. */
+  burnt: number;
+  outside: number;
+  /** Over the outside air's, and K of what of it has burnt. */
+  dense: number;
+  heat: number;
+}>;
+export const noRoom: PetrolRoom = {
+  gives: 0,
+  swells: 0,
+  fire: [0, 0],
+  burnt: 0,
+  outside: 0,
+  dense: 1,
+  heat: 300,
+};
+
+/** What the engine tells: lengths in head units (model/petrol-parts.ts), areas flat in the cut, times before the eye. */
+export type PetrolFlowAsks = Readonly<{
+  /** s before the eye since the last time. */
+  seconds: number;
+  /** Radians a second of the crank that moves the walls in the grid; 0 where they stand. */
+  pace: number;
+  /** Begins afresh: nothing of the last picture goes on. */
+  anew: boolean;
+  /** Of the crown over the bore's rim, and of the valves' lifts; of the Wankel `crown` is its shaft's angle. */
+  crown: number;
+  liftIn: number;
+  liftOut: number;
+  /** Radians of the throttle's plate from upright. */
+  plate: number;
+  /** dm²/s that come in at the mouth, pass the throttle and stream on where the drawn exhaust ends. */
+  comes: number;
+  passes: number;
+  onward: number;
+  /** The rooms of the gas, in the order of `Room` in fields/petrol-flow.wgsl. */
+  rooms: readonly PetrolRoom[];
+  /** Drops of petrol a second out of the injector or a carburettor's main jet, out of its idle hole and its pump; and its
+   * choke's plate in radians from upright. */
+  sprays: number;
+  idles: number;
+  pumps: number;
+  choke: number;
+  /** 0 to 1 while what is unburnt in the exhaust burns there. */
+  bang: number;
+  /** s before the eye that a direct injector's drop lasts, and dm that it flies in that time. */
+  life?: number;
+  throws?: number;
+  /** 0 to 1: how black the diesel's fire leaves the gas. */
+  soot: number;
+  /** The diesel's jets: dm that they reach, dm/s of their tips before the eye, how much each widens on its way, and
+   * 0 to 1 how strongly they still drive the gas. */
+  jet: Readonly<{ reach: number; speed: number; widens: number; drives: number }>;
+  /** The Wankel's shaft turns too fast for its rotor to be followed. */
+  smeared?: boolean;
+}>;
+
+/** A cylinder, or one of the Wankel's chambers, at the shown moment. */
+export type ToldChamber = Readonly<{
+  /** Pa, and the ratio of its gas's two heats. */
+  pressure: number;
+  gamma: number;
+  /** kg/s in and out through its valves or ports. */
+  intake: number;
+  exhaust: number;
+  /** The share of its gas that has burnt, by mass. */
+  burnt: number;
+  /** Whether a fire burns in it, and where it is when it has taken this share of the room. */
+  burns: boolean;
+  fire: (share: number) => readonly [number, number];
+  /** The share of its mass that the fire has had, where the run tells it; else the fire has had what has burnt since
+   * it lit. */
+  had?: number;
+  dense: number;
+  heat: number;
+}>;
+/** What an engine tells of the moment it shows. */
+export type Told = Readonly<{
+  /** Its own angle and how much of it one turn of what it counts is; farther than `jump` from one picture to the next
+   * is a jump, and begins anew. */
+  angle: number;
+  turn: number;
+  jump: number;
+  /** Too fast to see single strokes: gas streams through, as much as `through` kg/s, and nothing burns. */
+  smeared: boolean;
+  through: number;
+  /** Head units of depth behind the cut at which the flows are made flat. */
+  deep: number;
+  /** The densities at which gas passes the intake and the exhaust, over the outside air's; and those of the three pipes'
+   * rooms (of a two-stroke the first its crankcase). */
+  thin: number;
+  thinOut: number;
+  /** The same at the mouth. */
+  mouth: number;
+  dense: readonly [number, number, number];
+  chambers: readonly ToldChamber[];
+  /** kg/s at the mouth, the throttle and where the drawn exhaust ends. */
+  comes: number;
+  passes: number;
+  onward: number;
+}> &
+  Pick<PetrolFlowAsks, 'crown' | 'liftIn' | 'liftOut' | 'plate' | 'sprays' | 'idles' | 'pumps' | 'choke' | 'bang' | 'soot' | 'jet' | 'life' | 'throws'>; // prettier-ignore
+/** An engine's own teller. `went` and `passed`: s of the engine and before the eye since the last picture; `anew`:
+ * nothing of that picture goes on. */
+export type Teller = (
+  shown: PetrolShown,
+  since: Readonly<{ went: number; passed: number; anew: boolean; still: boolean }>,
+) => Told;
+
+/** Of the gas that the fire has not reached, the share that has burnt before: what is left of `burnt` without the fire's `had`. */
+export const unreached = (burnt: number, had: number) => max(0, min(1, (burnt - had) / max(1e-3, 1 - had)));
+
+/** How far a fire has to reach from `from` to take a share of a chamber in the flat cut: of its places, those that the
+ * piston leaves (`open`), the nearest first. */
+export function createReach(
+  from: readonly [number, number],
+  [left, right, low, high]: readonly [number, number, number, number],
+  inside: (x: number, y: number) => boolean,
+) {
+  const places: (readonly [number, number, number])[] = [],
+    by = Math.sqrt(((right - left) * (high - low)) / 4000);
+  for (let x = left + by / 2; x < right; x += by) {
+    for (let y = low + by / 2; y < high; y += by) {
+      if (inside(x, y)) {
+        places.push([Math.hypot(x - from[0], y - from[1]), x, y]);
+      }
+    }
+  }
+  places.sort((a, b) => a[0] - b[0]);
+  return (share: number, open: (x: number, y: number) => boolean) => {
+    const free = places.filter(([, x, y]) => open(x, y)),
+      at = min(free.length, Math.round(share * free.length));
+    return at > 0 ? free[at - 1]![0] : 0;
+  };
+}
+
+export function createGasAsks(tell: Teller) {
+  let last: Readonly<{ seconds: number; angle: number; pressures: readonly number[] }> | undefined,
+    /** The last picture showed the mean. */
+    mean = false;
+  /** Of each chamber: the share of burnt gas as its fire lit. */
+  const lit: number[] = [];
+  return {
+    /** `passed`: s before the eye since the last picture. Nothing while the engine's time stands. */
+    next(shown: PetrolShown, passed: number): PetrolFlowAsks | undefined {
+      const { seconds, pipes } = shown,
+        went = last ? seconds - last.seconds : 0,
+        far = (angle: number, turn: number) =>
+          last ? atan2(sin(((angle - last.angle) * 2 * PI) / turn), cos(((angle - last.angle) * 2 * PI) / turn)) * (turn / (2 * PI)) : 0; // prettier-ignore
+      // What the teller counts from one picture to the next needs to know first whether this one goes on from the last.
+      const anewish = !last || went < 0,
+        told = tell(shown, {
+          went,
+          passed,
+          anew: anewish,
+          still: anewish || !(went > 0),
+        }),
+        turned = far(told.angle, told.turn),
+        /** Beginning or ending to show the mean begins anew; so does a jump, which in the mean means nothing. */
+        anew = anewish || mean !== told.smeared || (!told.smeared && Math.abs(turned) > told.jump),
+        still = anew || !(went > 0),
+        /** dm²/s of the cut for kg/s of gas so dense over the outside air's, before the eye. */
+        flat = (flow: number, density: number) =>
+          still ? 0 : ((2000 * flow) / (told.deep * outside * max(0.05, density))) * (went / passed);
+      if (!anew && went === 0 && turned === 0) {
+        return undefined;
+      }
+      const { smeared, thin, thinOut, chambers, dense } = told,
+        stream = smeared ? flat(told.through, 1) : 0,
+        comes = smeared ? stream : flat(told.comes, told.mouth),
+        passes = smeared ? stream : flat(told.passes, thin),
+        onward = smeared ? stream : flat(told.onward, thinOut),
+        flows = chambers.map((one) => ({
+          in: smeared ? stream / chambers.length : flat(one.intake, thin),
+          out: smeared ? stream / chambers.length : flat(one.exhaust, thinOut),
+        })),
+        draws = flows.reduce((sum, one) => sum + one.in, 0),
+        goes = flows.reduce((sum, one) => sum + one.out, 0),
+        rooms: PetrolRoom[] = [passes - comes, draws - passes, onward - goes].map((gives, k) => ({
+          gives, swells: 0, fire: [0, 0], burnt: pipes.shares[k]!, outside: pipes.shares[k]!, dense: dense[k]!, heat: pipes.heatOut,
+        })); // prettier-ignore
+      chambers.forEach((one, k) => {
+        const burns = one.burns && !smeared;
+        if (!burns) {
+          lit[k] = one.burnt;
+        }
+        const outsideOf = !burns ? one.burnt : one.had === undefined ? min(one.burnt, lit[k] ?? one.burnt) : unreached(one.burnt, one.had); // prettier-ignore
+        rooms.push({
+          gives: flows[k]!.out - flows[k]!.in,
+          swells: still || smeared ? 0 : -log(one.pressure / last!.pressures[k]!) / one.gamma / passed,
+          fire: burns ? one.fire(unreached(one.burnt, outsideOf)) : [0, 0],
+          burnt: one.burnt,
+          outside: outsideOf,
+          dense: one.dense,
+          heat: one.heat,
+        });
+      });
+      while (rooms.length < 6) {
+        rooms.push(noRoom);
+      }
+      last = { seconds, angle: told.angle, pressures: chambers.map((one) => one.pressure) };
+      mean = smeared;
+      const { crown, liftIn, liftOut, plate, sprays, idles, pumps, choke, bang, soot, jet, life, throws } = told; // prettier-ignore
+      return {
+        seconds: passed,
+        pace: smeared ? 0 : shown.pace,
+        anew,
+        crown,
+        liftIn,
+        liftOut,
+        plate,
+        comes,
+        passes,
+        onward,
+        rooms,
+        sprays,
+        idles,
+        pumps,
+        choke,
+        bang,
+        soot,
+        jet,
+        life,
+        throws,
+        smeared,
+      };
+    },
+  };
+}
