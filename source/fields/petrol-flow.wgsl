@@ -399,8 +399,8 @@ fn jet_at(p: vec2f) -> vec3f {
 }
 /** Of the two-stroke: what crank and rod take along, dm/s, where they are: their speed by the share of the crankcase's depth
  * that they fill (set), and that share. As much gas has to make room before them and fills it behind; the rest passes
- * beside them. */
-const CRANK_FILLS = 0.55;
+ * beside them, and they drag it along. */
+const CRANK_FILLS = 0.7;
 const ROD_FILLS = 0.25;
 fn cranked(p: vec2f) -> vec3f {
   if (!HOT_BULB || asked.crank.w <= 0.0 || p.x < now.crown) { return vec3f(0.0); }
@@ -422,6 +422,17 @@ fn cranked(p: vec2f) -> vec3f {
   let swings = (rod.x * differs.y - rod.y * differs.x) / dot(rod, rod);
   return ROD_FILLS * vec3f(goes + swings * vec2f(-from_.y, from_.x), 1.0);
 }
+/** The gas beside crank and rod, dm/s as flow, after they dragged at it: a blunt body's drag, 1.2 by its speed through the
+ * gas squared, on what its share of the depth leaves, over a length as of the counterweight (1.5 dm, set). */
+fn dragged(flow: vec2f, p: vec2f, seconds: f32) -> vec2f {
+  let metal = cranked(p);
+  if (metal.z <= 0.0) { return flow; }
+  let free = 1.0 - metal.z;
+  let own = metal.xy / metal.z;
+  let gas = flow / free;
+  let goes = length(own - gas) * seconds * 0.5 * 1.2 * metal.z / free / 1.5;
+  return free * mix(own, gas, 1.0 / (1.0 + goes));
+}
 @compute @workgroup_size(8, 8) fn carry(@builtin(global_invocation_id) id: vec3u) {
   let c = id.xy;
   let i = spot(c);
@@ -439,6 +450,12 @@ fn cranked(p: vec2f) -> vec3f {
   let below = came_from(vec2f(c) + vec2f(0.5, 0.0), seconds);
   grid[CARRIED + i] = keeps * eased_swing(smeared(SPEED, left - vec2f(0.0, 0.5), moved(left, seconds)), left);
   grid[CARRIED + CELLS + i] = keeps * eased_swing(smeared(SPEED + CELLS, below - vec2f(0.5, 0.0), moved(below, seconds)), below);
+  if (HOT_BULB) {
+    let a = vec2f(c) + vec2f(0.0, 0.5);
+    let b = vec2f(c) + vec2f(0.5, 0.0);
+    grid[CARRIED + i] = dragged(vec2f(grid[CARRIED + i], between(SPEED + CELLS, a - vec2f(0.5, 0.0))), place_of(a), seconds).x;
+    grid[CARRIED + CELLS + i] = dragged(vec2f(between(SPEED, b - vec2f(0.0, 0.5)), grid[CARRIED + CELLS + i]), place_of(b), seconds).y;
+  }
   if (DIESEL && asked.jet.w > 0.0) {
     let a = jet_at(place_of(vec2f(c) + vec2f(0.0, 0.5)));
     let b = jet_at(place_of(vec2f(c) + vec2f(0.5, 0.0)));

@@ -2504,7 +2504,8 @@ value. There is no registry, plugin or general framework.
       says what it tells), driven by the run's flows: flap, crankcase, transfer passage, over the piston's
       nose, out of the exhaust. The piston is hollow with gas in it. The crank's web, its counterweight and
       the rod push the gas out of their way and draw it in behind, by the share of the crankcase's depth that
-      they fill (set: crank 0.55, rod 0.25); the rest passes before and behind them. The two air flaps turn by
+      they fill (set: crank 0.7, rod 0.25); the rest passes before and behind them and is dragged along (a blunt
+      body's drag). The two air flaps turn by
       what flows through them, in the picture as in the flow. Too fast to see single strokes, the picture
       shows a steady stream with the run's share. The fire takes of the cylinder and the bulb, from the bulb
       outwards, what of their gas has burnt since it lit. Only drawn: that the fire is a ball, the colours,

@@ -30,6 +30,9 @@ export type PetrolShown = Readonly<{
     engine: number;
     crankcase: number;
     flap: number;
+    /** mg of fuel that lies on the bulb, and of its vapour in the gas. */
+    film: number;
+    vapor: number;
     rate: number;
     burnt: number;
     hottest: number;

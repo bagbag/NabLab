@@ -62,6 +62,15 @@ fn gas_here(g: GasGrid, p: vec2f) -> vec2f {
   }
   return sum / max(all_, 1e-3);
 }
+const VAPOR_HAZE = vec3f(0.34, 0.25, 0.07);
+/** The hot bulb's fire: what has burnt shines by how strongly the run's fire burns just now and by how hot the gas is, so it
+ * goes where the flow takes it, out through the neck. Its colors, its clouds and how bright it is are drawn. */
+fn fire_at(p: vec3f, burnt: f32) -> vec3f {
+  let clouds = soft3(p * 3.2 + vec3f(-engine.time * 2.0, 0.0, engine.time)) * 0.65 + soft3(p * 8.0 + vec3f(-engine.time * 4.0, 3.0, 0.0)) * 0.35;
+  let burns = 1.0 - exp(-engine.rate / 4.0);
+  let glows = 0.12 * smoothstep(900.0, 1700.0, engine.heat) * f32(engine.done > 0.02);
+  return burnt * burnt * (burns * mix(vec3f(0.75, 0.16, 0.015), vec3f(5.5, 2.9, 0.85), smoothstep(0.3, 0.68, clouds)) + glows * vec3f(1.6, 0.55, 0.12));
+}
 /** Where the haze of the pipe that goes on from a grid begins. */
 fn elsewhere(which: u32, p: vec2f) -> bool {
   return select(past_turbine(p), p.y > TANK_TOP || p.x > TANK_ROUND.x + 1.05 * TANK_ROUND.y, which == 1u);
@@ -83,8 +92,19 @@ fn elsewhere(which: u32, p: vec2f) -> bool {
     let p = start + way * mix(near, far, (f32(k) + 0.5) / 3.0);
     if (elsewhere(in.which, p.xy - hung())) { continue; }
     let here = gas_here(g, p.xy - hung());
-    let hides = 1.0 - exp(-GAS_HIDES * here.x * long / 3.0);
-    tint += clear * hides * mix(AIR_HAZE, BURNT_HAZE, here.y);
+    var hides = 1.0 - exp(-GAS_HIDES * here.x * long / 3.0);
+    var color = mix(AIR_HAZE, BURNT_HAZE, here.y);
+    if (HOT_BULB && p.x < engine.crown && abs(p.y) < HB_HALF) {
+      if (distance(p.xy, HOT_AT.xy) < HOT_R) {
+        let steam = 1.0 - exp(-engine.vapor / 90.0 * long / 3.0);
+        color = mix(color, VAPOR_HAZE, steam);
+        hides = max(hides, 0.8 * steam);
+      }
+      let light = fire_at(p, here.y) * long / 3.0;
+      tint += clear * pow(exposed(light), vec3f(2.2));
+      hides = max(hides, min(0.9, light.x));
+    }
+    tint += clear * hides * color;
     clear *= 1.0 - hides;
   }
   // So fast that single strokes do not show, neither does what one of them holds.

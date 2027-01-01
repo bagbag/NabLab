@@ -377,8 +377,8 @@ export async function createFieldPetrol(
           glows, Math.max(fire.burnt, filled), Math.max(0.03, units * fire.fine), shown.field ? (shown.rings ? 1 : 2) : 0,
           +(shown.boost?.kind === 'turbo' && shown.boost.smeared), shown.pressure / petrol.air.pressure * 300 / shown.heat, shown.heat, shown.exhaustHeat,
           shown.damage, +shown.spark, shown.blur, +fire.burning,
-          units * (jets?.reach ?? 0), jets ? Math.tan(jets.cone / 2) : 0, jets ? (jets.injecting ? 1 : jets.injected && Math.max(0, 1 - jets.evaporated / jets.injected)) : 0, (jets?.rate ?? 0) / 1e5,
-          jets?.burnt ?? 0, jets?.soot ?? 0, jets?.glow ?? shown.bulb?.heat ?? 293, jets?.injected ?? 0,
+          units * (jets?.reach ?? 0), jets ? Math.tan(jets.cone / 2) : 0, jets ? (jets.injecting ? 1 : jets.injected && Math.max(0, 1 - jets.evaporated / jets.injected)) : 0, (jets?.rate ?? shown.bulb?.rate ?? 0) / 1e5,
+          jets?.burnt ?? shown.bulb?.burnt ?? 0, jets?.soot ?? 0, jets?.glow ?? shown.bulb?.heat ?? 293, jets?.injected ?? 0,
           // The bowl's level over its floor, what flows from its jets, and how wet the pipe's wall is.
           units * (mixes?.level ?? 0), +((mixes?.main ?? 0) > 0), +((mixes?.idle ?? 0) > 0), Math.min(1, (mixes?.film ?? 0) / 3e-4),
           jets && (jets.injecting || jets.gone > 0) ? units * jets.tips : 0,
@@ -386,7 +386,7 @@ export async function createFieldPetrol(
           // The gas outside a boosted engine on its ways.
           ...gone, ...marks, ...dense,
           // Padded to the next four.
-          +(shown.boost?.kind === 'belt' && shown.boost.smeared), 0, 0, 0,
+          +(shown.boost?.kind === 'belt' && shown.boost.smeared), shown.bulb?.film ?? 0, shown.bulb?.vapor ?? 0, 0,
           // Ten coils, the bulb and the switches, in three vectors of four.
           ...shown.bank.coils, shown.bank.bulb, shown.bank.on,
         ]),

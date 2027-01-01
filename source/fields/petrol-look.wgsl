@@ -14,7 +14,7 @@ struct Engine {
   damage: f32, spark: f32,
   blur: f32, // 1: so fast that the eye sees all strokes at once
   runs: f32, // 1 while the flame's front does
-  // The diesel's: how far its jets reach, how much they widen, how much of them is still liquid, 0.1 MW of burning.
+  // The diesel's: how far its jets reach, how much they widen, how much of them is still liquid, 0.1 MW of burning (also the hot bulb's).
   reach: f32, widens: f32, liquid: f32, rate: f32,
   // Share of the fuel burnt, mg of soot, K of the glow plug's tip, mg of fuel injected.
   done: f32, soot: f32, glow: f32, fuel: f32,
@@ -29,6 +29,7 @@ struct Engine {
   // pipe; the dm from one place of its trail to the next; and its density over the outside air's.
   gone: vec4f, mark: vec4f, dense_on: vec4f,
   rotor_blurs: f32, // 1 where the blower's rotors do
+  film: f32, vapor: f32, // the hot bulb's: mg of fuel on its iron, and of its vapour
   // The generator's load: K of its ten coils, then the bulb's warmth by its rating and how many coils are switched on.
   bank: array<vec4f, 3>,
 }
@@ -259,7 +260,12 @@ fn look_of(word: u32, own: vec3f, q: vec3f, n: vec3f) -> Look {
       // (By the world's place: what is turned has a frame of its own.)
       let inside_ = smoothstep(-0.05, -0.2, q.z) * (1.0 - sawn_);
       let glows = hot_glow(q) * (0.35 + 1.3 * smoothstep(0.25, 0.75, scale_)) * (1.0 - 0.85 * inside_);
-      return Look(c, mix(0.45, 0.7, sawn_), mix(0.62, 0.45, sawn_) + 0.2 * s.small, dented(s, 0.006 * s.small * (1.0 - sawn_)), glows);
+      // The fuel lies as a film where the spray strikes, opposite the nozzle, and boils off it.
+      let below = dot(normalize(q - HOT_AT), vec3f(0.0, -1.0, 0.0));
+      let wet = inside_ * (1.0 - engine.blur) * smoothstep(0.15, 0.6, below + 0.25 * (s.broad - 0.5)) * saturate(engine.film / 60.0);
+      c = mix(c, vec3f(0.42, 0.17, 0.010), 0.85 * wet);
+      let boils = wet * smoothstep(0.55, 0.8, soft3(vec3f(q.xy * 16.0, engine.time * 6.0)));
+      return Look(c, mix(mix(0.45, 0.7, sawn_), 0.0, wet), mix(mix(0.62, 0.45, sawn_) + 0.2 * s.small, 0.07, wet), dented(s, 0.006 * s.small * (1.0 - sawn_) + 0.004 * boils), glows + vec3f(0.10, 0.040, 0.003) * wet);
     }
     // Steel that has rusted brown in the weather, tempered blue and straw above the flange where the gas is hottest.
     case OF_RUST: {
