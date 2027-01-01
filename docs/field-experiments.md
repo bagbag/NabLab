@@ -2691,7 +2691,8 @@ value. There is no registry, plugin or general framework.
     (`model/petrol-waves.ts`, `model/petrol-knock.ts`): some seconds, so they show a little after the knocking
     begins. Below 800 times slower the ringing would flicker, and the picture gets how strongly it rings; for
     that limit the pitch is 6.4 kHz in the small bore and lower in proportion in the big one (the sound does
-    not follow the bore yet).
+    not follow the bore yet). Where gas lights by itself there is a flash, and the stronger it rings the more
+    it shines. Where and when are worked out; color, strength and how long it shines (0.6 ms) are picked.
   - Sound (`model/petrol-sound.ts`, `app/petrol-worklet.ts`), stereo: what the gas line gives at the
     tailpipe's end and at the intake's mouth is what one hears. The run writes it down without a gap, 24,000
     times a second (`model/engine-ear.ts`), and the sound's thread plays it some 0.1 s later, so every stroke

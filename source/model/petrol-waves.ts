@@ -12,12 +12,15 @@ import type { PetrolSnapshot } from './petrol-run';
 const span = 2e-3,
   apart = 2e-5,
   /** Seconds over which the ringing's strength is taken: a swing and a half. */
-  swings = 2.5e-4;
+  swings = 2.5e-4,
+  /** Seconds that gas shines after it has lit by itself: picked, so that the flash is seen. */
+  shines = 6e-4;
 
 /**
  * Pictures of the waves from where they begin on the circle of 4 pi, `apart` seconds each. Every picture has two numbers
  * for each of the 64 by 32 cells, row by row from the cut, columns from the inlet's side: `momentary`, the pressure off the
- * mean in bar and the burnt share; `envelope`, how strongly it rings there, never negative, and the burnt share.
+ * mean in bar and the flash, 1 where all of it has just burnt; `envelope`, how strongly it rings there, never negative, and
+ * the flash.
  */
 export type PetrolWaves = Readonly<{
   onset: number;
@@ -57,6 +60,9 @@ export function petrolWaves(from: PetrolSnapshot): PetrolWaves | undefined {
     envelope = new Float32Array(count * petrolFieldWords),
     rings = new Float64Array(petrolFieldWords / 2),
     keeps = Math.exp(-apart / swings),
+    had = new Float64Array(petrolFieldWords / 2).fill(1),
+    flash = new Float64Array(petrolFieldWords / 2),
+    fades = Math.exp(-apart / shines),
     onset = (engine.angle + 4 * Math.PI) % (4 * Math.PI);
   for (let k = 0; k < count; k++) {
     while (waves.time < k * apart) {
@@ -77,7 +83,9 @@ export function petrolWaves(from: PetrolSnapshot): PetrolWaves | undefined {
         rings[cell] = Math.max(Math.abs(off), rings[cell]! * keeps);
         momentary[at] = off;
         envelope[at] = rings[cell]!;
-        momentary[at + 1] = envelope[at + 1] = burnt[c]!;
+        flash[cell] = Math.min(1, flash[cell]! * fades + Math.max(0, burnt[c]! - had[cell]!));
+        had[cell] = burnt[c]!;
+        momentary[at + 1] = envelope[at + 1] = flash[cell]!;
       }
     }
   }

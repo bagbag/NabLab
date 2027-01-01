@@ -159,10 +159,9 @@ fn fire_at(p: vec3f, here: Here) -> vec3f {
     }
     var shines = fire_at(p, fire);
     if (engine.knocks > 0.0 && in_cylinder(p.xy - hung())) {
-      // The rest lights by itself: a flash where the run has it burn, and the waves that it sends round the bore.
+      // The rest lights by itself: a flash where it does, and the waves that it sends round the bore: squeezed gas shines more.
       let f = field_at(p);
-      shines = mix(shines, vec3f(0.50, 0.60, 1.0) * max(1.6, 10.0 + 0.26 * f.x), smoothstep(0.1, 0.7, f.y - fire.burnt));
-      shines *= clamp(1.0 + 0.025 * f.x, 0.25, 3.0);
+      shines = (shines + 4.5 * f.y * vec3f(0.30, 0.50, 1.0)) * clamp(1.0 + 0.06 * f.x, 0.15, 3.0);
     }
     light += clear * shines * thick;
     hides = max(hides, 1.0 - exp(-select(1.5, 4.0, SOOTY) * max(fire.shines, fire.burns) * thick));
