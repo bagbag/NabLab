@@ -2421,19 +2421,19 @@ value. There is no registry, plugin or general framework.
       header into the turbine's volute, both wheels on one shaft in a sawn bearing housing with two sleeves
       and their oil, the wastegate's flap, lever, rod and can, or a two-lobed Roots blower with a belt from
       the crank; the charge pipe to a standing tank, and from the tank a closed pipe to the throttle, in the
-      place of the intake's trumpet (`boosted` of the engine's shape, for drawing and flow alike). A third "Look at"
-      stands close before turbo or blower. Wheels and rotors turn at the run's speed, slowed as the engine is,
-      and where a step is too long to follow, a wheel is a smooth body in a faint veil of what its blades
-      sweep; the turbine's housing is tinted by heat and glows by the exhaust's temperature. The gas
+      place of the intake's trumpet (`boosted` of the engine's shape, for drawing and flow alike). A third
+      "Look at" stands close before turbo or blower. Wheels and rotors turn at the run's speed, slowed as the
+      engine is, and where a step is too long to follow, a wheel is a smooth body in a faint veil of what its
+      blades sweep; the turbine's housing is tinted by heat and glows by the exhaust's temperature. The gas
       outside the head's grid goes by the run's own flow and density of the section it is in: the compressor's
       from the mouth to the tank, the throttle's from the tank on, the turbine's out of the header. In the
       closed pipes it can only go along them, so the dots follow the pipe, slower in a wider place (at most
       four times) and as many as the gas is dense. Through the tank, an open room, the same solver as in the
       head works out a flow of its own in a second grid (128 by 240 cells, `boostTank`), which the compressor
       fills and the throttle empties. So a turbo's compressor pumps all the time, by .7 to 1.5 of its mean at
-      2700 rpm, a belt's evenly, while the throttle takes its air in gulps. The wheels', rotors', pulleys' ratio and tank's sizes are the
-      model's. Drawn only: the housings, pipes and layout, the blades' shapes, the dots' ways and where across
-      them each goes, and the dots carried in the blower's pockets.
+      2700 rpm, a belt's evenly, while the throttle takes its air in gulps. The wheels', rotors', pulleys'
+      ratio and tank's sizes are the model's. Drawn only: the housings, pipes and layout, the blades' shapes,
+      the dots' ways and where across them each goes, and the dots carried in the blower's pockets.
     - Its sound (`model/boost-sound.ts`), beside the exhaust and the mechanics: a turbo's whistle at its
       shaft's own turning, from what it is out of balance (Novotny et al., extrica.com/article/19917), with
       the shaft's speed-ups at every blow; a hiss around it; a rush at the mouth by the compressor's flow,
@@ -2488,12 +2488,12 @@ value. There is no registry, plugin or general framework.
       Its gas is the four-strokes' flow on the chip with walls and piston of its own (`model/hot-bulb-gas.ts`
       says what it tells), driven by the run's flows: flap, crankcase, transfer passage, over the piston's
       nose, out of the exhaust. The piston is hollow with gas in it. The crank's web, its counterweight and
-      the rod push the gas out of their way and draw it in behind: in their place it has to go as they do
-      before the pressure is worked out. They do not seal: in the real engine gas also passes before and
-      behind them. Too fast to see single strokes, the picture shows a steady stream with the run's share. The
-      fire takes of the cylinder and the bulb, from the bulb outwards, what of their gas has burnt since it
-      lit. Only drawn: that the fire is a ball, the colours, the blowlamp's flame, the bulb's glow (by its
-      temperature) and the depth of the dots.
+      the rod push the gas out of their way and draw it in behind, by the share of the crankcase's depth that
+      they fill (set: crank 0.55, rod 0.25); the rest passes before and behind them. The two air flaps turn by
+      what flows through them, in the picture as in the flow. Too fast to see single strokes, the picture
+      shows a steady stream with the run's share. The fire takes of the cylinder and the bulb, from the bulb
+      outwards, what of their gas has burnt since it lit. Only drawn: that the fire is a ball, the colours,
+      the blowlamp's flame, the bulb's glow (by its temperature) and the depth of the dots.
     - The desk: blowlamp, the bulb's temperature with the range where a start goes as wished (357 to 447 °C),
       the wished direction and the real one, a line that says what to do next, and "Try this". Its sound is
       the four-strokes' voice with a beat a turn and no valves, teeth or starter, its level set near the big
@@ -2697,11 +2697,11 @@ value. There is no registry, plugin or general framework.
     how drops dry. Drawn: how deep behind the cut a dot is, and that the diesel's burning gas is a ball round
     its nozzle. How dense the gas is, a haze shows in every room, the tank and the pipes that are cut open
     (`fields/petrol-haze.wgsl`): it hides by the run's density and by how deep the drawn metal is open there,
-    blue for air and brown for burnt gas where the grid has carried each; only the two colors and its
-    strength are set. The dots alone do not show density, as a place may have .8 to 1.45 times its number.
+    blue for air and brown for burnt gas where the grid has carried each; only the two colors and its strength
+    are set. The dots alone do not show density, as a place may have .5 to 6 times its number; within that a
+    dot lasts as long as its gas is in the picture, and gas pressed together brings its dots together.
     `test/engine-walls.test.ts` checks for every engine that the gas has no room where the cut shows metal.
-    Left out: stems, which would part the flat channel. Streaks are what the eye adds up over 1/15
-    s.
+    Left out: stems, which would part the flat channel. Streaks are what the eye adds up over 1/15 s.
   - Real speed: the picture shows single moments, as a camera does, so an engine in step with the screen seems
     to stand. Where strokes only flash by, the fire glows less and the pipes show the mean of what goes
     through them.

@@ -88,12 +88,35 @@ function pins(angle: number) {
   return { pin, high };
 }
 
+/** The air flaps, in dm: the underside of their seat, the seat's blocks with a slit between each two, and under each slit
+ * a spring leaf: where its hinge is, how long and thick it is, and how far it turns at most. */
+const flaps = {
+  seat: hotBulbAt.around + 0.12,
+  tall: 0.1,
+  blocks: [[-0.62, -0.42], [-0.1, 0.1], [0.42, 0.62]],
+  hinges: [-0.48, 0.04],
+  long: 0.44,
+  thick: 0.05,
+  turns: 0.36,
+} as const; // prettier-ignore
+/**
+ * How far the flaps stand open, 0 to 1, by the kg/s through them. A leaf lifts as the pressure on it, and what passes goes
+ * as the gap and the root of that pressure, so its lift goes as the flow to the power of 2/3. The flow that lifts it
+ * fully is set, and so is how far it stands off as soon as anything passes: two cells of the gas's grid.
+ */
+export const flapsOpen = ({ blur, bulb }: Pick<PetrolShown, 'blur' | 'bulb'>) => {
+  const through = bulb?.flap ?? 0;
+  return blur > 0.5 ? 1 : through > 1e-3 ? 0.4 + 0.6 * Math.min(1, through / 0.2) ** (2 / 3) : 0;
+};
+
 /** `Placed` for each of the petrol's groups (model/petrol-parts.ts) as this engine uses them. */
 export function hotBulbPlaces(
   shape: EngineShape,
-  { angle, turned, flywheel }: Pick<PetrolShown, 'angle' | 'turned' | 'flywheel'>,
+  shown: Pick<PetrolShown, 'angle' | 'turned' | 'flywheel' | 'blur' | 'bulb'>,
 ) {
-  const { pin, high } = pins(angle),
+  const { angle, turned, flywheel } = shown,
+    { pin, high } = pins(angle),
+    leaf = -flaps.turns * flapsOpen(shown),
     drive = driveOf(shape, flywheel),
     spun = (turned * drive.radius) / drive.pulley,
     { p: lace, out } = drive.at(-turned * drive.radius, drive.thick),
@@ -105,6 +128,7 @@ export function hotBulbPlaces(
   put(by.crank, 0, 0, pin[0] / r, pin[1] / r);
   put(by.dynamo, drive.x, drive.y, sin(spun), cos(spun));
   put(by.lace, lace[0], lace[1], -out[1], out[0]);
+  [by.flap, by.push].forEach((group, k) => put(group, flaps.hinges[k]!, flaps.seat, cos(leaf), sin(leaf)));
   return places;
 }
 
@@ -236,7 +260,6 @@ export function layHotBulb(shape: EngineShape) {
     const tx = (transfer + crownLow) / 2,
       through = (crownLow - transfer) / 2,
       under = -(body + 0.45);
-    halfPipe(flat([[-1.75, -1.7], [-2.6, under + 0.1], [-3.4, under], [tx + 0.7, under], [tx + 0.12, under + 0.2], [tx, -body - 0.02]]), through + 0.03, through + 0.19, paint, 22); // prettier-ignore
 
     // ---- The crankcase: round about the crank, shut to the air but for the flaps on top.
     const lean = Math.asin(half / around),
@@ -276,18 +299,20 @@ export function layHotBulb(shape: EngineShape) {
     ] as Point[][]) {
       plate(piece, -1.0, 0, paint, { bevel: 0.03 });
     }
+    // Through the casting, too, the passage is round.
+    halfPipe(flat([side(0)[0], [-2.6, under + 0.1], [-3.4, under], [tx + 0.7, under], [tx + 0.12, under + 0.2], [tx, -half - 0.01]]), through + 0.03, through + 0.19, paint, 22); // prettier-ignore
     plate(hollow, -1.1, -1.0, of.inside);
     plate(wall, -1.24, -1.12, paint, { bevel: 0.05 });
     for (const a of [0.2, 1.25, -0.5, -1.25, -2]) {
       nut([(around + 0.21) * cos(a), (around + 0.21) * sin(a), 0], [0, 0, 1], 0.12, steel);
     }
-    // The air flaps: a seat with two slits and a spring leaf over each.
-    const seat = around + 0.12;
-    for (const [a, b] of [[-0.62, -0.42], [-0.1, 0.1], [0.42, 0.62]] as const) {
-      plate(oblong(a, b, seat, seat + 0.1), -0.9, -0.01, of.iron);
-    } // prettier-ignore
-    for (const x of [-0.26, 0.26]) {
-      plate([[x - 0.22, seat - 0.02], [x + 0.2, seat - 0.16], [x + 0.21, seat - 0.13], [x - 0.22, seat]], -0.85, -0.02, of.bright); // prettier-ignore
+    // The air flaps.
+    const { seat } = flaps;
+    for (const [a, b] of flaps.blocks) {
+      plate(oblong(a, b, seat, seat + flaps.tall), -0.9, -0.01, of.iron);
+    }
+    for (const group of [by.flap, by.push]) {
+      within({ group }, () => plate(oblong(0, flaps.long, -flaps.thick, 0), -0.85, -0.02, of.bright));
     }
     // Over them the box, the pipe and the filter's pot.
     for (const side of [-1, 1]) {
@@ -441,8 +466,11 @@ export function hotBulbWalls(x: number, y: number) {
     // The transfer passage and its port.
     box(x, y, transfer, crownLow, -body, 0),
     offLine([...passage, [tx + 0.7, under], [tx + 0.12, under + 0.2], [tx, -body + 0.1]], x, y) - (through + 0.04), // prettier-ignore
-    // The intake: the box over the flaps and the pipe to the filter.
-    box(x, y, -0.5, 0.5, around - 0.15, around + 0.95),
+    // The intake: the box over the flaps, without their seat's blocks, and the pipe to the filter.
+    Math.max(
+      box(x, y, -0.5, 0.5, around - 0.15, around + 0.95),
+      ...flaps.blocks.map(([from, to]) => -box(x, y, from, to, flaps.seat, flaps.seat + flaps.tall)),
+    ),
     offLine([[0, around + 0.9], [0.1, around + 1.5], [0.7, around + 1.9], [1.9, around + 2.1]], x, y) - 0.44, // prettier-ignore
   );
 }
@@ -457,6 +485,7 @@ export const hotBulbWords = [
   `const HB_HALF = ${half.toFixed(3)}; const HB_HEAD = ${hotBulbAt.head.toFixed(3)}; const HB_LOW = ${hotBulbAt.crownLow.toFixed(3)};`,
   `const HB_EX = ${hotBulbAt.exhaust.toFixed(3)}; const HB_LONG = ${(crownAhead + skirt).toFixed(3)}; const HB_AROUND = ${hotBulbAt.around.toFixed(3)};`,
   `const HB_SINK = ${sinks.toFixed(3)}; const HB_FROM = vec2f(1.0, ${(hotBulbAt.around + 1.55).toFixed(3)}); const HB_NECK = ${neckWide.toFixed(3)};`,
+  `const HB_SEAT = ${flaps.seat.toFixed(3)}; const HB_HINGES = vec2f(${flaps.hinges.join(', ')}); const HB_LEAF = vec2f(${flaps.long}, ${flaps.thick}); const HB_TURNS = ${flaps.turns};`,
   `const HB_CROWN = ${crownThick}; const HB_SKIRT = ${skirtThick};`,
   `const HB_CRANK = ${r.toFixed(3)}; const HB_WEIGHT = ${weight.toFixed(3)}; const HB_WEB = ${web.toFixed(3)}; const HB_EYE = ${eye.toFixed(3)}; const HB_ROD = ${rodHalf};`,
 ].join('\n');

@@ -138,7 +138,8 @@ test('behind the shut valve the pipe goes on filling: what passes the throttle i
 
 test('with both valves shut the cylinder keeps its gas and the pipes stand still, while the piston presses it together', async () => {
   const gas = await open(),
-    inside = async () => (await gas.dots()).filter(({ x, y }) => Math.abs(x) < half && y < 0.02).length;
+    inside = async () =>
+      (await gas.dots()).filter(({ x, y }) => Math.abs(x) < half && y < 0.02).map(({ k }) => k);
   for (let k = 0; k < 30; k++) {
     gas.step({ ...still, anew: !k, crown: -0.7 });
   }
@@ -148,7 +149,9 @@ test('with both valves shut the cylinder keeps its gas and the pipes stand still
   }
   expect(Math.abs(await gas.through(-1.2))).toBeLessThan(0.05);
   expect(Math.abs(await gas.through(1))).toBeLessThan(0.05);
-  expect((await inside()) / before).toBeGreaterThan(0.8);
+  // The same dots, closer together.
+  const after = new Set(await inside());
+  expect(before.filter((k) => after.has(k)).length / before.length).toBeGreaterThan(0.9);
   // The flame turns all of it into burnt gas.
   gas.step({ ...still, crown: -0.3, dense: 2, radius: 1.2, burnt: 1 });
   const burnt = (await gas.dots()).filter(({ x, y }) => Math.abs(x) < half && y < 0);

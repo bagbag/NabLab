@@ -113,13 +113,20 @@ fn metal_at(p: vec2f) -> f32 {
     return wk_rotor(p, now.crown);
   }
   if (HOT_BULB) {
-    // The piston with the nose on its crown, and the two air flaps while nothing comes through them.
+    // The piston with the nose on its crown, and the two air flaps, each turned about its hinge.
     let along_ = p.x - now.crown;
     let hollow = min(along_ - HB_CROWN, HB_HALF - HB_SKIRT - abs(p.y));
     let piston = max(max(max(-along_, along_ - HB_LONG), abs(p.y) - HB_HALF - 0.002), hollow);
     let nose = max(max(along_ + 0.0, -along_ - 0.3), max(p.y + 0.3 + 0.6 * max(0.0, -along_), -0.82 - p.y));
-    let flaps = max(abs(p.x) - 0.52, abs(p.y - HB_AROUND - 0.12) - 0.05);
-    return min(min(piston, nose), select(flaps, 1.0, now.lift_in > 0.5));
+    let turn = vec2f(cos(HB_TURNS * now.lift_in), -sin(HB_TURNS * now.lift_in));
+    var flaps = 1.0;
+    for (var k = 0u; k < 2u; k++) {
+      let q = p - vec2f(HB_HINGES[k], HB_SEAT);
+      let along_leaf = dot(q, turn);
+      // (A little thicker than drawn, for the grid's cells to close.)
+      flaps = min(flaps, max(max(-along_leaf, along_leaf - HB_LEAF.x), abs(q.y * turn.x - q.x * turn.y + 0.5 * HB_LEAF.y) - 0.5 * HB_LEAF.y - 0.012));
+    }
+    return min(min(piston, nose), flaps);
   }
   if (MIXER && p.x < THROAT_AT) { return plate_at(p - vec2f(CHOKE_AT, 0.5), vec2f(sin(asked.choke), cos(asked.choke))); }
   if (p.x < -1.2) { return select(throttle_at(p), 1.0, DIESEL); }
@@ -390,16 +397,19 @@ fn jet_at(p: vec2f) -> vec3f {
   let firm = asked.jet.w * step(0.0, s) * step(s, asked.jet.x) * smoothstep(1.2 * wide, 0.4 * wide, off);
   return vec3f(vec2f(select(-1.0, 1.0, p.x > 0.0) * JET.x, JET.y) * asked.jet.y / (1.0 + s / 0.1), firm);
 }
-/** Of the two-stroke: the speed of crank and rod where they are, and 1 there; else 0. What is in their place has to go as
- * they do, so the push drives the gas out of their way before them and in again behind. As they fill only part of the
- * depth, the push may still send some through. */
+/** Of the two-stroke: what crank and rod take along, dm/s, where they are: their speed by the share of the crankcase's depth
+ * that they fill (set), and that share. As much gas has to make room before them and fills it behind; the rest passes
+ * beside them. */
+const CRANK_FILLS = 0.55;
+const ROD_FILLS = 0.25;
 fn cranked(p: vec2f) -> vec3f {
+  if (!HOT_BULB || asked.crank.w <= 0.0 || p.x < now.crown) { return vec3f(0.0); }
   let turn = mix(asked.crank.x, asked.crank.y, f32(now.step) / asked.steps);
   let u = vec2f(cos(turn), sin(turn));
   let q = vec2f(dot(p, u), abs(dot(p, vec2f(-u.y, u.x))));
   let arm = q.x >= 0.0 && ((q.x < HB_CRANK && q.y < mix(HB_WEB, HB_EYE, q.x / HB_CRANK)) || distance(q, vec2f(HB_CRANK, 0.0)) < HB_EYE);
   let weight = q.x < 0.0 && q.y < HB_WEB - 0.7 * q.x && length(q) < HB_WEIGHT;
-  if (arm || weight) { return vec3f(asked.crank.z * vec2f(-p.y, p.x), 1.0); }
+  if (arm || weight) { return CRANK_FILLS * vec3f(asked.crank.z * vec2f(-p.y, p.x), 1.0); }
   // The rod, from the gudgeon pin, which goes with the piston, to the crank's.
   let pin = HB_CRANK * u;
   let small = vec2f(now.crown + HB_CRANK, 0.0);
@@ -407,10 +417,10 @@ fn cranked(p: vec2f) -> vec3f {
   let from_ = p - small;
   let along_ = saturate(dot(from_, rod) / dot(rod, rod));
   if (distance(from_, along_ * rod) > HB_ROD) { return vec3f(0.0); }
-  let goes = vec2f(now.rises * f32(asked.crank.w > 0.0), 0.0);
+  let goes = vec2f(now.rises, 0.0);
   let differs = asked.crank.z * vec2f(-pin.y, pin.x) - goes;
   let swings = (rod.x * differs.y - rod.y * differs.x) / dot(rod, rod);
-  return vec3f(goes + swings * vec2f(-from_.y, from_.x), 1.0);
+  return ROD_FILLS * vec3f(goes + swings * vec2f(-from_.y, from_.x), 1.0);
 }
 @compute @workgroup_size(8, 8) fn carry(@builtin(global_invocation_id) id: vec3u) {
   let c = id.xy;
@@ -432,12 +442,6 @@ fn cranked(p: vec2f) -> vec3f {
   if (DIESEL && asked.jet.w > 0.0) {
     let a = jet_at(place_of(vec2f(c) + vec2f(0.0, 0.5)));
     let b = jet_at(place_of(vec2f(c) + vec2f(0.5, 0.0)));
-    grid[CARRIED + i] = mix(grid[CARRIED + i], a.x, a.z);
-    grid[CARRIED + CELLS + i] = mix(grid[CARRIED + CELLS + i], b.y, b.z);
-  }
-  if (HOT_BULB && asked.crank.w > 0.0) {
-    let a = cranked(place_of(vec2f(c) + vec2f(0.0, 0.5)));
-    let b = cranked(place_of(vec2f(c) + vec2f(0.5, 0.0)));
     grid[CARRIED + i] = mix(grid[CARRIED + i], a.x, a.z);
     grid[CARRIED + CELLS + i] = mix(grid[CARRIED + CELLS + i], b.y, b.z);
   }
@@ -480,6 +484,11 @@ fn enters(c: vec2u) -> f32 {
   if (c.x + 1u < SIZE.x) { out += grid[OPEN_X + i + 1u] * grid[CARRIED + i + 1u] + swept_along(c + vec2u(1u, 0u)); } else { out += grid[ROOM + i] * grid[CARRIED + i]; }
   if (c.y + 1u < SIZE.y) { out += grid[OPEN_Y + i + SIZE.x] * grid[CARRIED + CELLS + i + SIZE.x] + swept(c + vec2u(0u, 1u)); }
   out -= grid[OPEN_X + i] * select(grid[CARRIED + i], enters(c), c.x == 0u) + swept(c) + swept_along(c) + grid[OPEN_Y + i] * grid[CARRIED + CELLS + i];
+  if (HOT_BULB && all(c + 1u < SIZE)) {
+    let at = vec2f(c);
+    out += grid[OPEN_X + i + 1u] * cranked(place_of(at + vec2f(1.0, 0.5))).x - grid[OPEN_X + i] * cranked(place_of(at + vec2f(0.0, 0.5))).x;
+    out += grid[OPEN_Y + i + SIZE.x] * cranked(place_of(at + vec2f(0.5, 1.0))).y - grid[OPEN_Y + i] * cranked(place_of(at + vec2f(0.5, 0.0))).y;
+  }
   out -= select(here.x, here.y, fired) * grid[ROOM + i] * CELL;
   if (comes_at(p)) { out -= now.ends.x * grid[ROOM + i] * CELL; }
   if (leaves_at(p)) { out += now.ends.y * grid[ROOM + i] * CELL; }
@@ -732,8 +741,9 @@ fn step_on(p: vec2f, seconds: f32, trails: bool) -> vec2f {
     let half_ = p + 0.5 * seconds * speeds_at(TRAILS, cells_at(p));
     return p + seconds * speeds_at(TRAILS, cells_at(half_));
   }
-  let half_ = p + 0.5 * seconds * shown(speeds_at(SPEED, cells_at(p)));
-  return p + seconds * shown(speeds_at(SPEED, cells_at(half_)));
+  // Beside crank and rod there is less room for the same flow.
+  let half_ = p + 0.5 * seconds * shown(speeds_at(SPEED, cells_at(p)) / (1.0 - cranked(p).z));
+  return p + seconds * shown(speeds_at(SPEED, cells_at(half_)) / (1.0 - cranked(half_).z));
 }
 /** Whether a dot there is one of the burnt gas: as many are as the gas there is, each by a chance of its own. */
 fn burnt_at(p: vec2f, i: u32) -> bool {
@@ -867,8 +877,8 @@ fn flies(d: Dot, p: vec2f, from_: f32, to: f32) -> vec2f {
       d.at = put_out(step_on(d.at, dt, false), d.at);
     }
     let much = crowded(d.at);
-    let most = select(1.45, 8.0, in_exhaust(d.at) && !in_chamber(d.at));
-    if (hash(n) < seconds * (1.0 / LASTS + 5.0 * max(0.0, much - most))) { d.goes = 1.0; }
+    let most = select(6.0, 8.0, in_exhaust(d.at) && !in_chamber(d.at));
+    if (hash(n) < 5.0 * seconds * max(0.0, much - most)) { d.goes = 1.0; }
     if (into(d.at) > 0.003) { d.goes = 1.0; }
     d.there = saturate(d.there + seconds / FADES * select(1.0, -1.0, d.goes > 0.0));
     if (in_exhaust(d.at) && !in_chamber(d.at) && asked.bang > 0.0 && d.at.x < HALF + 1.6 * (1.0 - asked.bang)) {

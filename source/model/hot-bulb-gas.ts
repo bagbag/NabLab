@@ -3,7 +3,7 @@
  */
 import { hotBulb } from './engine-machine';
 import { createGasAsks, createReach, outside, type Teller } from './gas-asks';
-import { hotBulbAt, hotBulbCrown } from './hot-bulb-parts';
+import { flapsOpen, hotBulbAt, hotBulbCrown } from './hot-bulb-parts';
 
 const { PI, min, max } = Math,
   calm = { reach: 0, speed: 0, widens: 0, drives: 0 },
@@ -60,8 +60,8 @@ function twoStroke(): Teller {
       onward: shown.exhaust,
       crown,
       crank: PI - angle,
-      // Whether the air flaps stand open.
-      liftIn: smeared || bulb.flap > 1e-3 ? 1 : 0,
+      // How far the air flaps stand open.
+      liftIn: flapsOpen(shown),
       liftOut: 0,
       plate: 0,
       jet: calm,

@@ -19,7 +19,7 @@ import type { WebGpuContext } from './webgpu-context';
 /** The dots of the gas in the cut (fields/petrol-flow.wgsl). */
 export const petrolFlow = {
   /** How many dots there can be, of gas and of petrol as drops. */
-  gases: 7168,
+  gases: 9216,
   drops: 1024,
   /** Bytes of one `Dot`. */
   bytes: 144,
@@ -160,7 +160,7 @@ export async function createPetrolFlow(shared: WebGpuContext, shape: EngineShape
         `const CALMS = 1.6; const MIXES = 0.35; const SMEARS = 0.25; const SWEEPS = 96u; const GIVES = 1e-4;`,
         // (A trace of give in each cell, or a sealed pocket that swells would have no answer.)
         // Set: how dots come, last and fade; how much petrol a drop gives to its cells.
-        'const LEAST = 0.8; const COMES = 30.0; const LASTS = 8.0; const FADES = 0.12; const DRIES = 40.0;',
+        'const LEAST = 0.5; const COMES = 30.0; const FADES = 0.12; const DRIES = 40.0;',
         `fn hash(seed: u32) -> f32 {
   var x = seed * 747796405u + 2891336453u;
   x = ((x >> ((x >> 28u) + 4u)) ^ x) * 277803737u;
@@ -257,7 +257,7 @@ export async function createPetrolFlow(shared: WebGpuContext, shape: EngineShape
           ? asks.crown -
             Math.atan2(Math.sin((asks.crown - was.crown) / 3), Math.cos((asks.crown - was.crown) / 3)) * 3
           : was.crown,
-        fast = Math.max((rotor ? 0.5 : 1) * Math.abs(asks.crown - from), 4 * Math.abs(asks.liftIn - was.liftIn), 4 * Math.abs(asks.liftOut - was.liftOut)), // prettier-ignore
+        fast = Math.max((rotor ? 0.5 : 1) * Math.abs(asks.crown - from), (shape.kind === 'bulb' ? 0.15 : 4) * Math.abs(asks.liftIn - was.liftIn), 4 * Math.abs(asks.liftOut - was.liftOut)), // prettier-ignore
         // Set: the cells that a wall may cross in a step. The Wankel's rotor, dear to ask, takes its apexes up to four; one
         // that jumps too far to be followed gets two, whatever it jumped.
         steps = anew
