@@ -853,7 +853,7 @@ fn trailed(v: vec2f) -> vec2f {
   let seen = select(vec4f(0.0), vec4f(shines, own.yzw), free || flashes);
   let eyes = select(1.0 - exp(-asked.seconds / asked.eye.x), 1.0, asked.anew > 0.0);
   let eased = select(vec4f(eyes, eyes, 1.0, 1.0), vec4f(eyes), flashes);
-  for (var k = 0u; k < 4u; k++) { grid[SEEN + k * CELLS + i] = mix(grid[SEEN + k * CELLS + i], seen[k], eased[k]); }
+  for (var k = 0u; k < 4u; k++) { grid[SEEN + 4u * i + k] = mix(grid[SEEN + 4u * i + k], seen[k], eased[k]); }
 }
 
 // ---- The dots: the same gas all the way. They come where there are too few for its density, and leave with the exhaust.

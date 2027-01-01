@@ -2,7 +2,8 @@
 // as deep as the drawn metal leaves room for it, blue for air or brown for what has burnt. Fire: what the fire has had shines
 // by the run's heat, and where it burns just now there is its front; both where the flow has carried them
 // (fields/petrol-flow.wgsl). Drawn are the colors, how much a density hides, and the clouds and wrinkles of the fire.
-@group(0) @binding(4) var<storage, read> gas: array<f32>;
+@group(0) @binding(4) var<storage, read> gas: array<vec4f>;
+fn gas_at(i: u32) -> f32 { return gas[i / 4u][i % 4u]; }
 struct Haze { @builtin(position) at: vec4f }
 /** What is added to a place of the head's frame for its place in the picture, in head units. */
 fn hung() -> vec2f { return vec2f(0.0, select(engine.rim, 0.0, HOT_BULB || WANKEL)); }
@@ -65,7 +66,7 @@ fn liquid_at(from_: vec3f, way: vec3f, far: f32) -> vec4f {
   return vec4f(color, 1.0 - clear);
 }
 
-/** What the cells round a place that have any gas say of it: its density, its burnt share and its petrol (a diesel's soot),
+/** What the cells round a place that have any gas say of it: its density, its burnt share and a diesel's soot,
  * and how it shines and burns. */
 struct Here { dense: f32, burnt: f32, petrol: f32, shines: f32, burns: f32 }
 fn gas_here(g: GasGrid, p: vec2f) -> Here {
@@ -74,19 +75,19 @@ fn gas_here(g: GasGrid, p: vec2f) -> Here {
   let at = clamp(cells - 0.5, vec2f(0.0), vec2f(g.size) - 1.001);
   let low = vec2u(at);
   let f = fract(at);
-  let plane = g.size.x * g.size.y;
   var seen = vec4f(0.0);
   var petrol = 0.0;
   var all_ = 0.0;
   for (var k = 0u; k < 4u; k++) {
     let c = low + vec2u(k & 1u, k >> 1u);
     let i = c.y * g.size.x + c.x;
-    let at_ = g.seen + i;
+    let own = gas[g.seen / 4u + i];
     // (One sees through the Wankel's rotor where it has holes, and there is no gas behind them.)
-    let free = gas[at_ + 3u * plane] > 0.0 && (!WANKEL || gas[g.room + i] > 0.0);
+    var free = own.w > 0.0;
+    if (WANKEL && free) { free = gas_at(g.room + i) > 0.0; }
     let w = select(1.0 - f.x, f.x, (k & 1u) == 1u) * select(1.0 - f.y, f.y, k > 1u) * f32(free);
-    seen += w * vec4f(gas[at_], gas[at_ + plane], gas[at_ + 2u * plane], gas[at_ + 3u * plane]);
-    petrol += w * gas[g.petrol + i];
+    seen += w * own;
+    if (DIESEL) { petrol += w * gas_at(g.petrol + i); }
     all_ += w;
   }
   seen /= max(all_, 1e-3);
@@ -98,6 +99,7 @@ const VAPOR_HAZE = vec3f(0.42, 0.27, 0.045);
 const SOOTY = DIESEL || HOT_BULB;
 /** Light that as much fire as the engine is deep sends out. */
 fn fire_at(p: vec3f, here: Here) -> vec3f {
+  if (here.shines + here.burns <= 0.0) { return vec3f(0.0); }
   let q = p * 8.0 / GAS_DEEP;
   let t = engine.time;
   if (SOOTY) {

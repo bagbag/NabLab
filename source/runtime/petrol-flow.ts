@@ -80,7 +80,8 @@ export function petrolGrid(shape: EngineShape) {
     cells = size[0] * size[1],
     levels = [0, 1, 2, 3].map((k) => cells / 4 ** k),
     all = levels.reduce((sum, one) => sum + one),
-    /** Planes of numbers, one after the other: the first five with their coarser levels. */
+    /** Planes of numbers, one after the other: the first five with their coarser levels; `seen` has a cell's four together,
+     * as the picture reads them. */
     planes = Object.fromEntries(
       (
         [
