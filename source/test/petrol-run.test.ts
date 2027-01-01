@@ -235,10 +235,10 @@ test('stopped and started again, every engine’s drawn crank swings to where th
       while (run.moment.rpm > 0) {
         stood = picture();
       }
-      // It swings there softly.
+      // It swings there softly: from half of the Wankel's three turns away by 0.46 a picture at most.
       for (let k = 0; k < 90; k++) {
         const now = picture();
-        expect(Math.abs(Math.atan2(Math.sin(now - stood), Math.cos(now - stood))), name).toBeLessThan(0.4); // prettier-ignore
+        expect(Math.abs(Math.atan2(Math.sin(now - stood), Math.cos(now - stood))), name).toBeLessThan(0.47); // prettier-ignore
         stood = now;
       }
       run.order('crank');

@@ -126,7 +126,7 @@ export function createWankelCylinder(bench: Bench): Cylinder {
     row: (at) => ({ rotary: kept.slice(at * wankelWide, (at + 1) * wankelWide) }),
     sample(samples, at) {
       const one = engine.chambers[0]!,
-        burning = one.lit && !one.dead && one.share < 1,
+        burning = one.lit && one.share < 1,
         fired = (engine.angle + (engine.hands.spark * PI) / 180 + cycle) % (2 * PI);
       engine.chambers.forEach((chamber, k) => {
         const burns = chamber.lit,

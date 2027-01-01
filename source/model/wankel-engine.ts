@@ -94,7 +94,6 @@ function createChamber() {
     /** While it burns: of the gas's mass, up to where the trailing front and the leading one have come, seen from the
      * trailing end, and how much of it has burnt. */
     lit: false,
-    dead: false,
     trailing: 0,
     leading: 0,
     share: 0,
@@ -229,7 +228,7 @@ export function createWankelEngine(
       settle(gas);
     };
     chambers.forEach((one, k) => {
-      one.lit = one.dead = false;
+      one.lit = false;
       one.share = one.rings = 0;
       fill(one, wankelVolume(round(angle + k * turn)), 325);
     });
@@ -334,11 +333,8 @@ export function createWankelEngine(
         intake = portArea(at, wankel.ports.intake),
         exhaust = portArea(at, wankel.ports.exhaust);
       if (exhaust > 0 && one.lit) {
-        // One gas again; what has not burnt by now goes out with it.
-        sums.whole += one.share >= 0.5 ? 1 : 0;
-        one.burnt += one.share * (one.mass - one.burnt);
-        one.lit = false;
-        settle(one);
+        // What has not burnt by now goes out with it.
+        ends(one);
       }
       const in_ = intake > 0 ? between(inlet, one, intake * wankel.ports.flows, seconds) : 0,
         out = exhaust > 0 ? between(one, outlet, exhaust * wankel.ports.flows, seconds) : 0;
@@ -384,7 +380,6 @@ export function createWankelEngine(
       part = share(one),
       charge = one.mass - one.burnt - one.fuel;
     one.lit = true;
-    one.dead = false;
     one.stale = part;
     one.mixture = (one.fuel * fuel.air) / max(1e-9, charge) || 1e-9;
     one.stirs = differs.stirs;
@@ -397,6 +392,13 @@ export function createWankelEngine(
     one.burst.fill(false);
     sums.lit++;
     marks = [];
+  }
+  /** No flame any more: the chamber's gas is one again. */
+  function ends(one: WankelChamber) {
+    sums.whole += one.share >= 0.5 ? 1 : 0;
+    one.burnt += one.share * (one.mass - one.burnt);
+    one.lit = false;
+    settle(one);
   }
   /** Of the unburnt charge, kg of it burns: its petrol's heat is set free, as far as its air lasts. */
   function releases(one: WankelChamber, kg: number) {
@@ -411,9 +413,6 @@ export function createWankelEngine(
 
   function burns(one: WankelChamber, at: number, seconds: number) {
     one.rings *= exp(-seconds / 1e-3);
-    if (one.dead) {
-      return;
-    }
     const shape = shapeOf(at),
       density = one.pressure / (gasOf(one.stale) * one.cold),
       /** Of the room, what the unburnt gas behind each front takes up. */
@@ -433,9 +432,9 @@ export function createWankelEngine(
       /** Of each front, half of all of it. */
       front = (area: number) => min(area, 2 * PI * radius * radius, PI * radius * (area / wankel.width)),
       stretched = (0.157 * ((fast * grown) / max(1e-3, slow)) ** 2) / sqrt(max(1, stirred));
-    // The flame goes out where eddies stretch it too hard.
+    // The flame goes out where eddies stretch it too hard: right after the spark, or with next to nothing left to burn.
     if (stretched > wankelBurn.quench) {
-      one.dead = true;
+      ends(one);
       return;
     }
     const runs = (area: number) => (density * front(area) * (fast * grown + slow) * seconds) / one.mass,
@@ -490,7 +489,9 @@ export function createWankelEngine(
     }
     const cm = wankelBurn.moves * (hands.speed / 60),
       motored = air * ((least + swept) / one.volume) ** 1.32,
-      squeeze = one.lit ? (3.24e-3 * swept * 340) / (air * (least + swept)) * max(0, one.pressure - motored) : 0, // prettier-ignore
+      /** From the spark until the exhaust opens, the flame out or not. */
+      fired = at > (-hands.spark * PI) / 180 && at < PI && portShare(at, wankel.ports.exhaust) === 0,
+      squeeze = fired ? (3.24e-3 * swept * 340) / (air * (least + swept)) * max(0, one.pressure - motored) : 0, // prettier-ignore
       { walls } = shapeOf(at),
       /** It takes its charge in and begins to squeeze it on the cool side. */
       wall = at > 2.5 * PI && at < 4.8 * PI ? wankelBurn.walls.filling : wankelBurn.walls.fired,

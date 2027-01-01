@@ -42,7 +42,7 @@ export type PetrolShown = Readonly<{
   }>;
   /** Set for the Wankel (model/wankel-parts.ts). `angle` is then of its shaft, 0 to 6 pi, 0 where the first chamber is
    * smallest at the plug's side; the second and third chambers are 2 pi and 4 pi further in their cycles. `flame`,
-   * `fresh`, `spark`, `intake` and `exhaust` say nothing. */
+   * `fresh`, `intake` and `exhaust` say nothing. */
   rotary?: Readonly<{
     chambers: readonly ShownChamber[];
     /** The run's kept cycle (`chambersAt`, model/petrol-playback.ts), where there is one. */
