@@ -1,3 +1,4 @@
+import type { ComponentProps } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { carburettor, rests } from '../model/carburettor';
@@ -109,6 +110,14 @@ const topDose = (most: number, fitted: number, limit: number) => Math.round(most
 
 type Parts = Readonly<{ set: Edit; hold: (key: string, label: string) => () => void; end: () => void }>;
 
+/** A slider whose way is filled up to its knob, in every browser. */
+function Range(
+  props: Omit<ComponentProps<'input'>, 'role' | 'type' | 'style'> & Record<'min' | 'max' | 'value', number>,
+) {
+  const { min, max, value } = props;
+  return <input {...props} type='range' style={{ '--at': (value - min) / (max - min) }} />;
+}
+
 function Slider({
   params,
   name,
@@ -134,8 +143,7 @@ function Slider({
   return (
     <label class='petrol-slider' title={title}>
       <span>{label}</span>
-      <input
-        type='range'
+      <Range
         min={from}
         max={to}
         step={step}
@@ -164,8 +172,10 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
     /** What to do next with the two-stroke. */
     next = !bulbous
       ? ''
-      : moment.state === 'running' && moment.rpm < 0.7 * speeds.idle && params.load! > 0
-        ? 'Too much load for idling: give fuel or take load away.'
+      : moment.state === 'running' && !params.brake && moment.evenRpm < 0.7 * speeds.idle && params.load! > 0
+        ? params.throttle! > 0.95
+          ? 'More load than full fuel can pull: take some away.'
+          : 'Too much load for so little fuel: give fuel or take load away.'
         : moment.ended === 'stalled' && heat >= startsAt[0]
           ? 'It stalled. Less load, or more fuel.'
           : moment.state === 'cranking'
@@ -222,7 +232,7 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
       machine,
       held && moment.state === 'running',
       (held && moment.state === 'running' ? moment.takes : params.load!) + moment.load,
-      moment.rpm,
+      moment.evenRpm,
     ),
     coils = Math.ceil(bank.on - 0.05),
     bankSays = (
@@ -287,7 +297,7 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
       moment.state === 'running' &&
       !params.idle_own &&
       !carb &&
-      moment.rpm < 1.3 * speeds.idle &&
+      moment.evenRpm < 1.3 * speeds.idle &&
       moment.throttle > accelerator + 0.01,
     /** Under the lever, which itself always shows where the hand has put it: who gives the engine another amount. */
     gives = (amount: (share: number) => string) => (
@@ -436,14 +446,14 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
                     : `Misfires: too ${mixture < 1 ? 'lean' : 'rich'}, the flame goes out.`
                 : moment.retard >= 1
                   ? `It knocked: the spark is held back ${number(moment.retard)}°.`
-                  : running && held && moment.rpm < 0.93 * params.speed!
+                  : running && held && moment.evenRpm < 0.93 * params.speed!
                     ? `Too weak for ${number(params.speed!)} rpm: the generator takes nothing. More ${diesel ? 'fuel' : 'throttle'}.`
                     : running && (moment.liquid ?? 0) > 0.05
                       ? 'Cold: some petrol stays liquid.'
                       : glows
                         ? 'The fire keeps it warm: the glow plug can go off.'
                         : idles
-                          ? bulbous && moment.rpm < 0.9 * speeds.idle
+                          ? bulbous && moment.evenRpm < 0.9 * speeds.idle
                             ? `Below ${speeds.idle} rpm: the bulb is cooling. Put the lamp under it, or load it and give fuel.`
                             : `The idle control holds about ${speeds.idle} rpm.`
                           : moment.state === 'cranking'
@@ -536,7 +546,11 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
               <button
                 key={option}
                 type='button'
-                title={k ? 'It takes whatever keeps the speed' : 'It takes the same torque at any speed'}
+                title={
+                  k
+                    ? 'It takes whatever keeps the speed'
+                    : 'What it takes grows with the speed: the load is at full speed'
+                }
                 aria-pressed={params.brake === k}
                 onClick={() => set({ brake: k }, 'brake')}
               >
@@ -620,8 +634,7 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
               title='The pressure at which the wastegate, or the belt’s bypass, opens'
             >
               <span>Boost limit</span>
-              <input
-                type='range'
+              <Range
                 min={0.2}
                 max={1}
                 step={0.05}
@@ -644,8 +657,7 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
           title='Stores the turning: a heavy wheel idles evener and slower and rides out a load, a light one revs quicker'
         >
           <span>Flywheel</span>
-          <input
-            type='range'
+          <Range
             aria-label='Flywheel'
             min={Math.log(desk.flywheel[0])}
             max={Math.log(desk.flywheel[1])}
@@ -927,8 +939,7 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
           title='How many times slower than the engine the picture runs'
         >
           <span>Slowed</span>
-          <input
-            type='range'
+          <Range
             aria-label='Picture slowed'
             min={Math.log(least)}
             max={Math.log(most)}

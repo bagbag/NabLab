@@ -274,7 +274,10 @@ export type PetrolMoment = Readonly<{
   state: PetrolState;
   /** What ended the last run. */
   ended: 'stalled' | 'no start' | undefined;
+  /** As it is at this angle of the crank, and the mean of the last whole cycle: a single cylinder's own unevenness would
+   * dance on a gauge. */
   rpm: number;
+  evenRpm: number;
   /** On the circle of its cycle: 4 pi, of a two-stroke 2 pi. A two-stroke's counts in the direction it turns. */
   angle: number;
   /** Of the two-stroke: K of its bulb, whether the lamp burns, and whether it turns, or last turned, backwards. */
@@ -1012,10 +1015,13 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
   let task = cylinder.task(first.task);
 
   /** The crank has come round: what the cycle gave, and what the next one is given. */
+  /** rpm over the last whole cycle that it ran by itself. */
+  let even = 0;
   function turn() {
     if (!whole) {
       return;
     }
+    even = state === 'running' ? (cylinder.cycle / long) * (30 / PI) : 0;
     belt = boost ? boost.belt.work / cylinder.cycle : 0;
     const turned = cylinder.turn(long, left.mass > 0 ? left.heat / left.mass : undefined, left.fuel, belt);
     if (turned) {
@@ -1265,6 +1271,7 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
         state,
         ended,
         rpm: rpm(),
+        evenRpm: (state === 'running' && even) || rpm(),
         angle: round(cylinder.angle()),
         reading: cylinder.reading(),
         ...cylinder.moment(turns > 0),

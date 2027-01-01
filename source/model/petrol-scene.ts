@@ -49,6 +49,7 @@ const twoStroke: Machine = {
     ...machines.big.desk,
     gauges: { speed: { petrol: 800, diesel: 800 }, torque: 700, power: 40 },
     flywheel: [15, 120],
+    held: { petrol: [300, 630], diesel: [300, 630] },
   },
 };
 /** The same of the Wankel: its own speeds, and else the small engine's. `bore` is the housing's width, which the desk
