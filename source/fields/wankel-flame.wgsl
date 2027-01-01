@@ -28,7 +28,6 @@ fn in_fire(span: vec2f, along_: f32, high: f32, gap: f32) -> f32 {
 fn chamber_gas(p: vec3f, k: u32, along_: f32, high: f32, gap: f32) -> vec4f {
   let span = field[1u + 3u * k];
   let hot = field[2u + 3u * k].x;
-  let dense = field[2u + 3u * k].y;
   let burning = span.y > span.x;
   var inside = 0.0;
   var front_ = 0.0;
@@ -43,9 +42,7 @@ fn chamber_gas(p: vec3f, k: u32, along_: f32, high: f32, gap: f32) -> vec4f {
   let warm = select(field[3u + 3u * k].y, inside, burning) * shines;
   var light = FRONT_BLUE * 9.0 * front_;
   if (warm > 0.0) { light += BURNT_WARM * 1.5 * warm * (0.6 + 0.8 * soft3(p * 9.0 + vec3f(0.0, engine.time, 0.0))); }
-  // What has not burnt is a haze, the denser the more it is pressed together.
-  let haze = vec3f(0.016, 0.050, 0.056) * min(dense, 12.0) * (1.0 - inside);
-  return vec4f(light * 2.6 + haze, 1.2 * warm + 0.05 * min(dense, 12.0) * (1.0 - inside));
+  return vec4f(light * 2.6, 1.2 * warm);
 }
 /** One cell of the mean over a turn (fields/wankel-mean.wgsl). */
 fn mean_cell(at: vec2u) -> vec4f {

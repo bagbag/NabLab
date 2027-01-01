@@ -2695,7 +2695,12 @@ value. There is no registry, plugin or general framework.
     a turn before the eye, the limit is that speed, one number for grid and dots. The flow gives nothing back
     to the run. Set: how fast swirls calm down, how fast whirls too small for the grid mix the petrol through,
     how drops dry. Drawn: how deep behind the cut a dot is, and that the diesel's burning gas is a ball round
-    its nozzle. Left out: stems, which would part the flat channel. Streaks are what the eye adds up over 1/15
+    its nozzle. How dense the gas is, a haze shows in every room, the tank and the pipes of the cut
+    (`fields/petrol-haze.wgsl`): it hides by the run's density and by how deep the drawn metal is open there,
+    blue for air and brown for burnt gas where the grid has carried each; only the two colors and its
+    strength are set. The dots alone do not show density, as a place may have .8 to 1.45 times its number.
+    `test/engine-walls.test.ts` checks for every engine that the gas has no room where the cut shows metal.
+    Left out: stems, which would part the flat channel. Streaks are what the eye adds up over 1/15
     s.
   - Real speed: the picture shows single moments, as a camera does, so an engine in step with the screen seems
     to stand. Where strokes only flash by, the fire glows less and the pipes show the mean of what goes

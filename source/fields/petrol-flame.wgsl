@@ -123,9 +123,7 @@ fn gas_at(p: vec3f, way: vec3f) -> vec4f {
     light = mix(light, vec3f(0.50, 0.60, 1.0) * max(0.6, 4.0 + 0.10 * f.x), smoothstep(0.1, 0.7, own));
     light *= clamp(1.0 + 0.025 * f.x, 0.25, 3.0);
   }
-  // What has not burnt is a haze, the denser the more it is pressed together.
-  let haze = vec3f(0.016, 0.050, 0.056) * engine.dense * engine.fresh * (1.0 - behind);
-  return vec4f(light * engine.burning * 2.6 + haze, (0.35 + 1.1 * behind) * engine.burning + 0.05 * engine.dense * engine.fresh);
+  return vec4f(light * engine.burning * 2.6, (0.35 + 1.1 * behind) * engine.burning);
 }
 @fragment fn flame_fragment(in: Glass) -> @location(0) vec4f {
   let at = in_picture(in.at).xy;

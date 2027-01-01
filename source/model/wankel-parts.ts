@@ -192,7 +192,7 @@ export function layWankel(shape: EngineShape) {
       ] as const) {
         plate(ring(a, b, 0, casting + 0.08, 2), -half, 0, of.cast);
       }
-      halfPipe(flat(path), wide, wide + 0.05, material, 20);
+      halfPipe(flat([beyond(radians(port.at), casting), ...path.slice(1)]), wide, wide + 0.05, material, 20);
       const flange = beyond(radians(port.at), casting + 0.04),
         { out } = wall(radians(port.at));
       within({ at: [flange[0], flange[1], 0], x: [out[0], out[1], 0], y: [-out[1], out[0], 0] }, () => {
@@ -331,6 +331,17 @@ const bore = Array.from({ length: 360 }, (_, k) => wall((2 * PI * k) / 360).at),
     return reach;
   });
 
+/** The ports' ducts through the housing's wall: a line along each side, with the gas on its left. */
+const ducts = [ports.exhaust, ports.intake].map((port) => {
+  const [from, to] = opening(port),
+    line = (a: number, way: 1 | -1) => {
+      const [p, q] = [beyond(a, 0), beyond(a, casting)],
+        long = hypot(q[0] - p[0], q[1] - p[1]);
+      return { p, out: [(way * (q[1] - p[1])) / long, (-way * (q[0] - p[0])) / long] as const };
+    };
+  return [line(from, 1), line(to, -1)];
+});
+
 /** The still walls round the gas in the cut: to them, below 0 where gas can be. */
 export function wankelWalls(x: number, y: number) {
   let near = Infinity,
@@ -344,10 +355,20 @@ export function wankelWalls(x: number, y: number) {
       inside = !inside;
     }
   }
+  const off = inside ? -near : near;
   return min(
-    inside ? -near : near,
-    offLine(exhaustWay, x, y) - exhaustWide,
-    offLine(intakeWay, x, y) - intakeWide,
+    off,
+    // Through the wall a duct as wide as its port, and from the casting on the pipe.
+    ...ducts.map((sides) =>
+      max(
+        off - casting - 0.05,
+        -off - 0.05,
+        x,
+        ...sides.map(({ p, out }) => (x - p[0]) * out[0] + (y - p[1]) * out[1]),
+      ),
+    ),
+    max(offLine(exhaustWay, x, y) - exhaustWide, casting - off),
+    max(offLine(intakeWay, x, y) - intakeWide, casting - off),
   );
 }
 

@@ -8,7 +8,7 @@ struct Engine {
   burnt: f32, // share of the gas
   fine: f32, // how small the flame's wrinkles are, dm
   knocks: f32, // 1 where `field` has the pressures of the moment, 2 where it has how strongly they ring
-  fresh: f32, // share of the cylinder's gas that has not burnt
+  turbo_blurs: f32, // 1 where the turbo's blades pass too fast to be seen
   dense: f32, // against air outside
   heat: f32, out_heat: f32, // K, in the cylinder and in the exhaust
   damage: f32, spark: f32,
@@ -28,8 +28,7 @@ struct Engine {
   // A boosted engine's gas on its ways outside the grid (boostWays): dm that it has gone, counted in the way's narrow
   // pipe; the dm from one place of its trail to the next; and its density over the outside air's.
   gone: vec4f, mark: vec4f, dense_on: vec4f,
-  // 1 where the turbo's blades, or the blower's rotors, pass too fast to be seen.
-  turbo_blurs: f32, rotor_blurs: f32,
+  rotor_blurs: f32, // 1 where the blower's rotors do
   // The generator's load: K of its ten coils, then the bulb's warmth by its rating and how many coils are switched on.
   bank: array<vec4f, 3>,
 }

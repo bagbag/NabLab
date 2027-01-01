@@ -2,6 +2,7 @@ import hashWgsl from '../fields/hash.wgsl?raw';
 import hotBulbWgsl from '../fields/hot-bulb.wgsl?raw';
 import boostWgsl from '../fields/petrol-boost.wgsl?raw';
 import flameWgsl from '../fields/petrol-flame.wgsl?raw';
+import hazeWgsl from '../fields/petrol-haze.wgsl?raw';
 import lookWgsl from '../fields/petrol-look.wgsl?raw';
 import chambersWgsl from '../fields/wankel-flame.wgsl?raw';
 import meanWgsl from '../fields/wankel-mean.wgsl?raw';
@@ -9,7 +10,7 @@ import roomWgsl from '../fields/wankel-room.wgsl?raw';
 import type { MachineName } from '../model/engine-machine';
 import { tankAsks } from '../model/gas-asks';
 import { createHotBulbGas } from '../model/hot-bulb-gas';
-import { hotBulbPlaces, hotBulbWords, layHotBulb } from '../model/hot-bulb-parts';
+import { hotBulbAt, hotBulbPlaces, hotBulbWords, layHotBulb } from '../model/hot-bulb-parts';
 import {
   acrossWay,
   boostLayout,
@@ -41,7 +42,7 @@ import type { SurfaceName } from '../model/surfaces';
 import type { ViewTransform } from '../model/view-transform';
 import { createWankelGas, flameIn } from '../model/wankel-gas';
 import { layWankel, wankelPlaces, wankelWords } from '../model/wankel-parts';
-import { createPetrolFlow, petrolFlow, seenSpeed } from './petrol-flow';
+import { createPetrolFlow, petrolFlow, petrolGrid, seenSpeed, type PetrolFlow } from './petrol-flow';
 import { createSolidScene, solidShader } from './solid-scene';
 import type { WebGpuContext } from './webgpu-context';
 
@@ -81,6 +82,17 @@ function wayWords(shape: EngineShape) {
       .join(', ')});`,
   ].join('\n');
 }
+/** The grids that the haze reads (fields/petrol-haze.wgsl), the head's and the tank's; how deep behind the cut it goes, and
+ * how much of what is behind it a head unit of air as in the room hides: of half a bore the same in every engine. */
+function gasWords(shape: EngineShape) {
+  const deep = shape.kind === 'bulb' ? hotBulbAt.half : shape.half,
+    grids = [petrolGrid(shape), petrolGrid(shape, boostTank(shape))];
+  return [
+    'struct GasGrid { low: vec2f, size: vec2u, cell: f32, thick: u32, burnt: u32 }',
+    `const GAS = array<GasGrid, 2>(${grids.map(({ low, size, cell, planes }) => `GasGrid(vec2f(${low.map((v) => v.toFixed(4)).join(', ')}), vec2u(${size.join('u, ')}u), ${cell.toFixed(6)}, ${planes.thick}u, ${planes.burnt}u)`).join(', ')});`,
+    `const GAS_DEEP = ${(2 * deep).toFixed(4)}; const GAS_HIDES = ${(0.3 / deep).toFixed(4)};`,
+  ].join('\n');
+}
 export const petrolShader = (shape: EngineShape) =>
   [
     'diagnostic(off, derivative_uniformity);',
@@ -98,6 +110,8 @@ export const petrolShader = (shape: EngineShape) =>
     flameWgsl,
     chambersWgsl,
     boostWgsl,
+    gasWords(shape),
+    hazeWgsl,
     hotBulbWgsl,
   ].join('\n');
 
@@ -185,22 +199,26 @@ export async function createFieldPetrol(
         { binding: 1, visibility: 1, buffer: storage },
         { binding: 2, visibility: 2, buffer: storage },
         { binding: 3, visibility: 1, buffer: storage },
+        { binding: 4, visibility: 2, buffer: storage },
       ],
     }),
     scene = await createSolidScene(shared, petrolShader(shape), own, surfaces),
-    [front, solid, flame, grain, glow, bulb, stream, stored, veil, torch, chambers] = await Promise.all([
-      scene.pipeline('solid', 'front', { bodies: true, unpainted: true }),
-      scene.pipeline('solid', 'solid', { bodies: true, again: true }),
-      scene.finish('flame', 'flame'),
-      scene.finish('grain', 'grain'),
-      scene.finish('glow', 'glow'),
-      scene.finish('bulb', 'bulb'),
-      scene.finish('way', 'grain'),
-      scene.finish('tank', 'grain'),
-      scene.finish('veil', 'grain'),
-      scene.finish('torch', 'torch'),
-      scene.finish('chambers', 'chambers'),
-    ]),
+    [front, solid, haze, flame, grain, glow, bulb, stream, stored, veil, torch, chambers] = await Promise.all(
+      [
+        scene.pipeline('solid', 'front', { bodies: true, unpainted: true }),
+        scene.pipeline('solid', 'solid', { bodies: true, again: true }),
+        scene.finish('haze', 'haze'),
+        scene.finish('flame', 'flame'),
+        scene.finish('grain', 'grain'),
+        scene.finish('glow', 'glow'),
+        scene.finish('bulb', 'bulb'),
+        scene.finish('way', 'grain'),
+        scene.finish('tank', 'grain'),
+        scene.finish('veil', 'grain'),
+        scene.finish('torch', 'torch'),
+        scene.finish('chambers', 'chambers'),
+      ],
+    ),
     bodies = scene.bodies(bulbous ? layHotBulb(shape) : rotary ? layWankel(shape) : layPetrol(shape)),
     engine = gpu.createBuffer({ size: 240, usage: 0x40 | 0x08 }),
     places = gpu.createBuffer({ size: 16 * petrolGroups.length, usage: 0x80 | 0x08 }),
@@ -211,15 +229,19 @@ export async function createFieldPetrol(
     mean = rotary ? await createWankelMean(shared.device, field) : undefined,
     flow = await createPetrolFlow(shared, shape),
     gas = bulbous ? createHotBulbGas() : rotary ? createWankelGas() : createPetrolGas(shape),
-    bound = (dots: GPUBuffer) =>
+    /** With the dots and the grid of one of the flows. */
+    bound = ({ dots, grid }: PetrolFlow) =>
       gpu.createBindGroup({
         layout: own,
-        entries: [engine, places, field, dots].map((buffer, binding) => ({ binding, resource: { buffer } })),
+        entries: [engine, places, field, dots, grid].map((buffer, binding) => ({
+          binding,
+          resource: { buffer },
+        })),
       }),
-    group = bound(flow.dots),
+    group = bound(flow),
     /** The gas in a boosted engine's tank. */
     stock = boosted ? await createPetrolFlow(shared, shape, boostTank(shape)) : undefined,
-    tank = stock && { flow: stock, group: bound(stock.dots) },
+    tank = stock && { flow: stock, group: bound(stock) },
     picture = scene.picture();
   /** ms at the last picture. */
   let drawn = 0,
@@ -243,6 +265,13 @@ export async function createFieldPetrol(
   const petrolPlaced = 16 * petrolGroups.indexOf('turbo');
   const all = (pass: GPURenderPassEncoder) => {
     picture.show(pass, group);
+    pass.setPipeline(haze);
+    pass.draw(4);
+    if (tank) {
+      pass.setBindGroup(0, tank.group);
+      pass.draw(4, 1, 0, 1);
+      pass.setBindGroup(0, group);
+    }
     if (bulbous) {
       pass.setPipeline(torch);
       pass.draw(4);
@@ -341,7 +370,7 @@ export async function createFieldPetrol(
         new Float32Array([
           shown.seconds, crown, rim, units * fire.radius + 4 * half * filled,
           glows, Math.max(fire.burnt, filled), Math.max(0.03, units * fire.fine), shown.field ? (shown.rings ? 1 : 2) : 0,
-          shown.fresh, shown.pressure / petrol.air.pressure * 300 / shown.heat, shown.heat, shown.exhaustHeat,
+          +(shown.boost?.kind === 'turbo' && shown.boost.smeared), shown.pressure / petrol.air.pressure * 300 / shown.heat, shown.heat, shown.exhaustHeat,
           shown.damage, +shown.spark, shown.blur, +fire.burning,
           units * (jets?.reach ?? 0), jets ? Math.tan(jets.cone / 2) : 0, jets ? (jets.injecting ? 1 : jets.injected && Math.max(0, 1 - jets.evaporated / jets.injected)) : 0, (jets?.rate ?? 0) / 1e5,
           jets?.burnt ?? 0, jets?.soot ?? 0, jets?.glow ?? shown.bulb?.heat ?? 293, jets?.injected ?? 0,
@@ -351,8 +380,8 @@ export async function createFieldPetrol(
           ['turbo', 'belt'].indexOf(shown.boost?.kind ?? '') + 1, +(shown.bulb?.lamp ?? false), shown.boost?.angle ?? 0,
           // The gas outside a boosted engine on its ways.
           ...gone, ...marks, ...dense,
-          // Whether the turbo's blades, and the rotors, pass too fast to be seen, padded to the next four.
-          +(shown.boost?.kind === 'turbo' && shown.boost.smeared), +(shown.boost?.kind === 'belt' && shown.boost.smeared), 0, 0,
+          // Padded to the next four.
+          +(shown.boost?.kind === 'belt' && shown.boost.smeared), 0, 0, 0,
           // Ten coils, the bulb and the switches, in three vectors of four.
           ...shown.bank.coils, shown.bank.bulb, shown.bank.on,
         ]),

@@ -74,10 +74,10 @@ export function petrolGrid({ gear, kind }: EngineShape, store?: GasStore) {
       (
         [
           ['push', all], ['owes', all], ['open_x', all], ['open_y', all], ['room', all], ['sum', cells], ['way', cells], ['does', cells], ['speed', 2 * cells], ['carried', 2 * cells],
-          ['still', 3 * cells], ['walls', cells], ['trails', 2 * cells], ['petrol', 2 * cells], ['burnt', 2 * cells], ['rows', 28 * size[1]], ['moved', kind === 'wankel' ? 4 * cells : 0], ['end', 0],
+          ['still', 3 * cells], ['walls', cells], ['trails', 2 * cells], ['petrol', 2 * cells], ['burnt', 2 * cells], ['thick', cells], ['rows', 28 * size[1]], ['moved', kind === 'wankel' ? 4 * cells : 0], ['end', 0],
         ] as const
       ).map(([name], k, list) => [name, list.slice(0, k).reduce((sum, [, long]) => sum + long, 0)]),
-    ) as Record<'push' | 'owes' | 'open_x' | 'open_y' | 'room' | 'sum' | 'way' | 'does' | 'speed' | 'carried' | 'still' | 'walls' | 'trails' | 'petrol' | 'burnt' | 'rows' | 'moved' | 'end', number>; // prettier-ignore
+    ) as Record<'push' | 'owes' | 'open_x' | 'open_y' | 'room' | 'sum' | 'way' | 'does' | 'speed' | 'carried' | 'still' | 'walls' | 'trails' | 'petrol' | 'burnt' | 'thick' | 'rows' | 'moved' | 'end', number>; // prettier-ignore
   return {
     size,
     low: own?.low ?? head.low,

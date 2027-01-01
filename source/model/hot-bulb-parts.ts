@@ -145,7 +145,7 @@ export function layHotBulb(shape: EngineShape) {
       }
       // The walls of the port's duct, through jacket and casting.
       for (const x of [port[0]! - 0.09, port[1]!]) {
-        plate(oblong(x, x + 0.09, side * half, side * (body + 0.25)), -0.75, 0, of.iron);
+        plate(oblong(x, x + 0.09, side * half, side * (body + 0.02)), -0.75, 0, of.iron);
       }
       for (const x of [head + 0.25, mouth - 0.3]) {
         nut([x, side * body, -0.35], [0, side, 0], 0.11, steel);
@@ -227,9 +227,10 @@ export function layHotBulb(shape: EngineShape) {
     const ex = (exhaust + crownLow) / 2,
       wide = (crownLow - exhaust) / 2;
     halfPipe(flat([[ex, body + 0.1], [ex, body + 0.7], [ex + 0.05, 4.2], [ex - 0.3, 5.1], [ex - 0.5, 6.4], [ex - 0.5, 15]]), wide + 0.25, wide + 0.4, of.rust, 26); // prettier-ignore
-    plate(oblong(ex - wide - 0.55, ex + wide + 0.55, body, body + 0.2, 0.04), -0.9, -0.02, of.iron, {
-      holes: [oblong(ex - wide - 0.02, ex + wide + 0.02, body - 0.1, body + 0.3)],
-    });
+    for (const side of [-1, 1]) {
+      const [a, b] = [ex + side * (wide + 0.25), ex + side * (wide + 0.55)];
+      plate(oblong(Math.min(a, b), Math.max(a, b), body, body + 0.2), -0.9, -0.02, of.iron);
+    }
 
     // ---- The transfer passage: from the crankcase under the cylinder to the port in its floor.
     const tx = (transfer + crownLow) / 2,
@@ -282,17 +283,17 @@ export function layHotBulb(shape: EngineShape) {
     }
     // The air flaps: a seat with two slits and a spring leaf over each.
     const seat = around + 0.12;
-    plate(oblong(-0.62, 0.62, seat, seat + 0.1), -0.9, -0.01, of.iron, {
-      holes: [oblong(-0.42, -0.1, seat - 0.1, seat + 0.2), oblong(0.1, 0.42, seat - 0.1, seat + 0.2)],
-    });
+    for (const [a, b] of [[-0.62, -0.42], [-0.1, 0.1], [0.42, 0.62]] as const) {
+      plate(oblong(a, b, seat, seat + 0.1), -0.9, -0.01, of.iron);
+    } // prettier-ignore
     for (const x of [-0.26, 0.26]) {
       plate([[x - 0.22, seat - 0.02], [x + 0.2, seat - 0.16], [x + 0.21, seat - 0.13], [x - 0.22, seat]], -0.85, -0.02, of.bright); // prettier-ignore
     }
     // Over them the box, the pipe and the filter's pot.
-    plate(oblong(-0.75, 0.75, seat + 0.1, around + 1.1, 0.12), -0.95, 0, paint, {
-      holes: [oblong(-0.52, 0.52, seat + 0.1, around + 0.95, 0.06)],
-      bevel: 0.04,
-    });
+    for (const side of [-1, 1]) {
+      const wall_: Point[] = [[0.52, seat + 0.1], [0.75, seat + 0.1], [0.75, around + 1.1], [0.46, around + 1.1], [0.46, around + 0.95], [0.52, around + 0.95]]; // prettier-ignore
+      plate(side > 0 ? wall_ : wall_.map(([x, y]): Point => [-x, y]).toReversed(), -0.95, 0, paint, { bevel: 0.04 }); // prettier-ignore
+    }
     plate(oblong(-0.55, 0.55, seat + 0.1, around + 0.97), -0.95, -0.85, of.inside);
     halfPipe(flat([[0, around + 0.95], [0.1, around + 1.5], [0.7, around + 1.9], [1.35, around + 2.1]]), 0.46, 0.56, paint, 24); // prettier-ignore
     upright([1.75, around + 1.6, -0.3], [[0, 0], [0, 0.75], [0.15, 0.85], [1.6, 0.85], [1.75, 0.95], [1.9, 0.9], [2.1, 0.3], [2.25, 0.1], [2.25, 0]], of.iron, 40); // prettier-ignore
@@ -436,7 +437,7 @@ export function hotBulbWalls(x: number, y: number) {
     box(x, y, bulb[0], head + 0.05, -neckWide, neckWide),
     // The exhaust's port and pipe.
     box(x, y, exhaust, crownLow, 0, body + 0.1),
-    offLine([[ex, body], [ex, body + 0.7], [ex + 0.05, 5.6]], x, y) - (wide + 0.22), // prettier-ignore
+    Math.max(offLine([[ex, body], [ex, body + 0.7], [ex + 0.05, 5.6]], x, y) - (wide + 0.22), body - y), // prettier-ignore
     // The transfer passage and its port.
     box(x, y, transfer, crownLow, -body, 0),
     offLine([...passage, [tx + 0.7, under], [tx + 0.12, under + 0.2], [tx, -body + 0.1]], x, y) - (through + 0.04), // prettier-ignore

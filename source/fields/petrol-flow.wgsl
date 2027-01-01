@@ -672,6 +672,8 @@ fn trailed(v: vec2f) -> vec2f {
   let follows = select(1.0 - exp(-asked.seconds / asked.shutter), 1.0, asked.anew > 0.0);
   grid[TRAILS + i] = mix(grid[TRAILS + i], v.x, follows);
   grid[TRAILS + CELLS + i] = mix(grid[TRAILS + CELLS + i], v.y, follows);
+  // For its haze (fields/petrol-haze.wgsl): how dense the gas is here, and 0 where there is none.
+  grid[THICK + i] = select(0.0, density_at(place_of(at + 0.5)), grid[ROOM + i] > 0.0);
 }
 
 // ---- The dots: the same gas all the way. They come where there are too few for its density, and leave with the exhaust.
