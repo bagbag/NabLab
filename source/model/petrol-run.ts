@@ -176,7 +176,10 @@ export const petrolSamples = (4 * Math.PI) / (by * every);
 export const pipeChannels = ['mouth', 'throttle', 'onward', 'dense in', 'dense out', 'heat out',
   // The share of burnt gas in the rooms round the cylinder, by mass: before the throttle (of a two-stroke its
   // crankcase), behind it, and in as much of the exhaust as is drawn.
-  'share 0', 'share 1', 'share 2'] as const;
+  'share 0', 'share 1', 'share 2',
+  // Of a boosted engine: kg/s through its compressor into the tank and out of the header through a turbine, and kg/m³
+  // in the tank and at the header's end.
+  'charge', 'turbine', 'dense charge', 'dense spent'] as const;
 /** What is kept of every sample of a cycle, in this order. */
 export const petrolChannels = [
   'pressure', 'volume', 'intake', 'exhaust', 'heat', 'burntHeat', 'radius', 'burning', 'burnt', 'fine', 'fresh', 'spark',
@@ -1146,6 +1149,10 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
           cylinder.below?.() ?? shareOf(cylinder.line.before),
           shareOf(behind),
           shareOf(after, drawn),
+          boost ? boost.state.flow - boost.belt.returns : 0,
+          boost ? after.flows.last : 0,
+          boost ? boost.holds() / boost.volume : 0,
+          boost ? after.density.at(-1)! : 0,
         ],
         (at + 1) * petrolChannels.length - pipeChannels.length,
       );

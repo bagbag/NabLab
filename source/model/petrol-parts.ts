@@ -458,6 +458,8 @@ function shapeOf(
     machine,
     name,
     kind,
+    /** Fed from a tank that a turbo or a blower fills: a closed pipe leads to its throttle, and no trumpet. */
+    boosted: false as boolean,
     gear: machine.gear,
     unit,
     half,
@@ -540,22 +542,22 @@ const offLine = (line: readonly Point[], x: number, y: number) => {
 };
 /** The still walls round the gas in the cut, in the head's frame: to them, below 0 where gas can be. */
 export function petrolWalls(shape: EngineShape, x: number, y: number) {
-  const { kind, roof, ball, wayIn, wayOut, half, ports } = shape,
-    trumpet =
+  const { kind, boosted, roof, ball, wayIn, wayOut, half, ports } = shape,
+    wide =
       kind === 'carburettor' && x > -2.05 && x < -1.6
         ? throatAt(shape, x)
         : x > -1.3
           ? ports.in
-          : x > -2.1
+          : x > -2.1 || boosted
             ? ports.in + 0.012
             : ports.in + 0.022 + 0.155 * Math.max(0, Math.min(1, (-2.38 - x) / 0.18)) ** 1.5;
   return Math.min(
     // Cylinder and roof.
     Math.max(Math.abs(x) - half, Math.hypot(x, y - roof + ball) - ball),
-    offLine([...wayIn, [-2.58, 0.5]], x, y) - trumpet,
+    offLine([...wayIn, [boosted ? -3 : -2.58, 0.5]], x, y) - wide,
     offLine([...wayOut, ...outward.slice(1)], x, y) - outWide(shape, x),
     // The room before the trumpet.
-    Math.max(x + 2.57, Math.abs(y - 0.5) - 0.44),
+    boosted ? Infinity : Math.max(x + 2.57, Math.abs(y - 0.5) - 0.44),
   );
 }
 /** Where the injector's tip is, and which way it sprays: at the back of the intake's valve. */
@@ -890,9 +892,11 @@ export function layPetrol(shape: EngineShape) {
         spun([plateAt, 0, 0], [[-0.36, 0], [-0.36, 0.022], [0.02, 0.022], [0.02, 0]], of.brass, 12); // prettier-ignore
         spun([plateAt, 0, 0], [[-0.40, 0], [-0.40, 0.11], [-0.27, 0.11], [-0.27, 0]], of.brass, 20); // prettier-ignore
       }
-      within({ at: [-2.1, 0, 0], x: [-1, 0, 0], y: [0, 1, 0] }, () => {
-        turned([[0, 0.17], [0.3, 0.18], [0.42, 0.25], [0.46, 0.33], [0.45, 0.345], [0.40, 0.265], [0.28, 0.2], [0, 0.19]].map(([a, r]): Point => [a!, r! + ports.in - 0.158]), mixes || big ? body : of.bright, mixes ? { from: 0, to: PI, steps: 40 } : { steps: 40 }); // prettier-ignore
-      });
+      if (!shape.boosted) {
+        within({ at: [-2.1, 0, 0], x: [-1, 0, 0], y: [0, 1, 0] }, () => {
+          turned([[0, 0.17], [0.3, 0.18], [0.42, 0.25], [0.46, 0.33], [0.45, 0.345], [0.40, 0.265], [0.28, 0.2], [0, 0.19]].map(([a, r]): Point => [a!, r! + ports.in - 0.158]), mixes || big ? body : of.bright, mixes ? { from: 0, to: PI, steps: 40 } : { steps: 40 }); // prettier-ignore
+        });
+      }
     });
     if (mixes) {
       layMixer();

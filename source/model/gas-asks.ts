@@ -55,6 +55,9 @@ export type PetrolFlowAsks = Readonly<{
   comes: number;
   passes: number;
   onward: number;
+  /** The same of a boosted engine's ways outside the grid, with the gas's density there: from the mouth to the
+   * compressor, on into the tank, out of it to the throttle, and out of the header through the turbine. */
+  beside: readonly Readonly<{ flat: number; dense: number }>[];
   /** The rooms of the gas, in the order of `Room` in fields/petrol-flow.wgsl. */
   rooms: readonly PetrolRoom[];
   /** Drops of petrol a second out of the injector or a carburettor's main jet, out of its idle hole and its pump; and its
@@ -120,6 +123,8 @@ export type Told = Readonly<{
   comes: number;
   passes: number;
   onward: number;
+  /** kg/s along each of `PetrolFlowAsks`' ways beside the grid, and the gas's density there over the outside air's. */
+  beside?: readonly (readonly [flow: number, dense: number])[];
 }> &
   Pick<PetrolFlowAsks, 'crown' | 'crank' | 'liftIn' | 'liftOut' | 'plate' | 'sprays' | 'idles' | 'pumps' | 'choke' | 'bang' | 'soot' | 'jet' | 'life' | 'throws'>; // prettier-ignore
 /** An engine's own teller. `went` and `passed`: s of the engine and before the eye since the last picture; `anew`:
@@ -155,6 +160,22 @@ export function createReach(
     return at > 0 ? free[at - 1]![0] : 0;
   };
 }
+
+/** What the gas in a boosted engine's tank needs of the same moment: the compressor fills it, the throttle empties it. */
+export const tankAsks = (asks: PetrolFlowAsks): PetrolFlowAsks => {
+  const [, charge, feed] = asks.beside,
+    { flat: comes, dense } = charge!,
+    onward = feed!.flat;
+  return {
+    ...asks,
+    comes,
+    onward,
+    rooms: [{ ...noRoom, gives: onward - comes, dense }, ...Array.from({ length: 5 }, () => noRoom)],
+    sprays: 0,
+    idles: 0,
+    pumps: 0,
+  };
+};
 
 export function createGasAsks(tell: Teller) {
   let last: Readonly<{ seconds: number; angle: number; pressures: readonly number[] }> | undefined,
@@ -192,6 +213,10 @@ export function createGasAsks(tell: Teller) {
         comes = smeared ? stream : flat(told.comes, told.mouth),
         passes = smeared ? stream : flat(told.passes, thin),
         onward = smeared ? stream : flat(told.onward, thinOut),
+        beside = (told.beside ?? []).map(([flow, density]) => ({
+          flat: flat(smeared ? told.through : flow, density),
+          dense: density,
+        })),
         flows = chambers.map((one) => ({
           in: smeared ? stream / chambers.length : flat(one.intake, thin),
           out: smeared ? stream / chambers.length : flat(one.exhaust, thinOut),
@@ -235,6 +260,7 @@ export function createGasAsks(tell: Teller) {
         comes,
         passes,
         onward,
+        beside,
         rooms,
         sprays,
         idles,

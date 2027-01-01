@@ -45,8 +45,8 @@ export function petrolStand(
       return { middle: [-2.2, -0.2, -1], away: 68, high: 6, lift: 19, turns: 1.25, wide: 34, sun: { way, middle: [-2, 0, -3], across: 17, up: 15 } }; // prettier-ignore
     }
     return gear === 'overhead' && boost
-      ? // Room for what boosts it beside the engine.
-        { middle: [0.72, 0.8, -0.3], away: 19, high: 2.75, lift: 6, turns: 1.25, wide: 9.8, sun: { ...sun, middle: [0.6, 0.9, -1.4], across: 5.2 } } // prettier-ignore
+      ? // Room for the tank and what boosts it, one on either side of the engine, between the desk's panels.
+        { middle: [-0.4, 0.8, -0.3], away: 23, high: 2.75, lift: 6, turns: 1.25, wide: 12, sun: { ...sun, middle: [0.6, 0.9, -1.4], across: 5.2 } } // prettier-ignore
       : gear === 'overhead'
       ? { middle: [0.15, 0.8, -0.3], away: 17, high: 2.75, lift: 6, turns: 1.25, wide: 8.9, sun }
       : { middle: [1.2, 3.1, -1], away: 62, high: 9, lift: 22, turns: 1.25, wide: 45, sun: { way, middle: [1.5, 0.5, -3], across: 17, up: 15 } }; // prettier-ignore

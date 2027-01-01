@@ -137,6 +137,14 @@ function fourStroke(shape: EngineShape): Teller {
       comes: shown.boost ? pipes.throttle : pipes.mouth,
       passes: pipes.throttle,
       onward: pipes.onward,
+      ...(shown.boost && {
+        beside: [
+          [pipes.charge, 1],
+          [pipes.charge, pipes.denseCharge / outside],
+          [pipes.throttle, pipes.denseCharge / outside],
+          [pipes.turbine, pipes.denseSpent / outside],
+        ] as const,
+      }),
       crown,
       liftIn: lifts[0]!,
       liftOut: lifts[1]!,

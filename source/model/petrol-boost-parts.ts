@@ -55,8 +55,8 @@ export function boostLayout(
     radius = cbrt((1000 * boosting.tank * sizesOf(machine).swept) / (5.5 * PI)),
     /** What the engine stands on. */
     floor = unit > 1 ? -11 : -1.4,
-    // The small one's tank stands close beside it; the big one's clear of its plinth, on long legs.
-    tankX = unit > 1 ? -(2.6 * unit + radius) : -(0.9 * unit + radius + 0.3),
+    // So far out that a bend leads from its top straight into the intake.
+    tankX = -3.15 * unit,
     low = unit > 1 ? unit : floor + 0.05,
     high = Math.min(low + 5.5 * radius, unit * (top - 0.4)),
     under = shaft - volute - 0.75 * unit;
@@ -81,8 +81,10 @@ export function boostLayout(
     floor,
     /** Radius of the belt's pulley on the crank. */
     crank: pulley * belt.ratio,
-    mouth: at(-2.57, 0.5),
-    mouthWide: unit * (ports.in + 0.19),
+    /** The flange of the throttle's body, which the charge's pipe is bolted to. */
+    flange: at(-2.1, 0.5),
+    /** Where the head's grid (`headGrids`) begins in that pipe. */
+    mouth: at(-2.72, 0.5),
     tank: { x: tankX, radius, low, high },
     /** The wastegate's hinge, its lever's length, and where its outlet housing begins and ends. */
     gate: {
@@ -126,7 +128,13 @@ function bent(way: Way, r: number): Spot[] {
       return [p];
     }
     const from = mix(p, a, Math.min(0.48, r / long(a, p))),
-      to = mix(p, b, Math.min(0.48, r / long(p, b)));
+      to = mix(p, b, Math.min(0.48, r / long(p, b))),
+      turns =
+        [0, 1, 2].reduce((sum, n) => sum + (p[n]! - a[n]!) * (b[n]! - p[n]!), 0) / long(a, p) / long(p, b);
+    // What turns less than some 30 degrees is round enough.
+    if (!(turns < 0.86)) {
+      return [p];
+    }
     return Array.from({ length: 9 }, (_, n) => mix(mix(from, p, n / 8), mix(p, to, n / 8), n / 8));
   });
 }
@@ -134,28 +142,27 @@ function bent(way: Way, r: number): Spot[] {
 /** How many ways there are round a scroll: a gas enters or leaves a wheel all round it. */
 export const boostTurns = 4;
 /**
- * The gas's ways outside the engine: from the mouth in, on through compressor or blower, tank and throttle, and from
- * the header out, each as `boostTurns` ways.
+ * The gas's ways outside the engine, as `beside` of model/gas-asks.ts has their flows: from the mouth in, on through
+ * compressor or blower into the tank, out of it to the throttle, and from the header out; each as `boostTurns` ways.
  */
-export function boostWays(shape: EngineShape, kind: 'turbo' | 'belt'): [Way[], Way[], Way[]] {
+export function boostWays(shape: EngineShape, kind: 'turbo' | 'belt'): [Way[], Way[], Way[], Way[]] {
   const l = boostLayout(shape),
     { bore, under, behind, tank, mouth, shaft, cold, hot, exhaust, blower, compressor: c, driven: d } = l, // prettier-ignore
     { unit } = shape,
     turbo = kind === 'turbo',
     /** Where the charge comes down behind the engine to go into the tank. */
     near = tank.x + tank.radius + 0.25 * unit,
-    /** From where the compressor or blower gives the charge up to the tank's outlet at the throttle. */
+    /** From the pipe behind the engine to the tank's wall. Through the tank itself the gas is worked out (`boostTank`). */
     after: Way = [
       [near, under, behind, bore],
       [near, under, 0, bore],
-      [tank.x + 0.5 * tank.radius, under, 0, bore],
-      [tank.x, under + 0.2, -0.4 * tank.radius, 0.8 * tank.radius],
-      [tank.x, tank.high - 0.7 * tank.radius, -0.4 * tank.radius, 0.8 * tank.radius],
-      [tank.x, tank.high - 0.1, 0, bore],
+      [tank.x + tank.radius, under, 0, bore],
+    ],
+    /** Out of the tank's top to where the head's grid goes on with it. */
+    feed: Way = [
+      [tank.x, tank.high, 0, bore],
       [tank.x, mouth[1], 0, bore],
-      [mouth[0] - 0.35 * unit, mouth[1], 0, bore],
-      [mouth[0] - 0.15 * unit, mouth[1], 0, l.mouthWide],
-      [mouth[0], mouth[1], 0, l.mouthWide],
+      [mouth[0], mouth[1], 0, bore],
     ],
     each = (way: (angle: number) => Way) =>
       Array.from({ length: boostTurns }, (_, k) => way((PI * (k + 0.5)) / boostTurns)),
@@ -193,6 +200,7 @@ export function boostWays(shape: EngineShape, kind: 'turbo' | 'belt'): [Way[], W
           0.2 * unit,
         ),
       ),
+      each(() => bent(feed, 0.3 * unit)),
       [],
     ];
   }
@@ -201,18 +209,25 @@ export function boostWays(shape: EngineShape, kind: 'turbo' | 'belt'): [Way[], W
     [hot + 3 * unit, shaft, 0, exhaust],
   ];
   return [
-    each((a) => [
-      [cold - 0.7 * c - 0.5 * unit, shaft, 0, 1.3 * c],
-      [cold - 0.7 * c, shaft, 0, c],
-      wheel(cold - 0.45 * c, 0.45 * c, a, 0.25 * c),
-    ]),
-    each((a) => [
-      wheel(cold - 0.45 * c, 0.45 * c, a, 0.25 * c),
-      wheel(cold + 0.1 * c, 0.85 * c, a, 0.15 * c),
-      ...scroll(l.outflow, l.volute, a, PI, 0.45 * exhaust),
-      ...bent(
+    each((a) =>
+      bent(
         [
-          [l.outflow, shaft - l.volute, 0, bore],
+          [cold - 0.7 * c - 0.5 * unit, shaft, 0, 1.3 * c],
+          [cold - 0.7 * c, shaft, 0, c],
+          wheel(cold - 0.45 * c, 0.45 * c, a, 0.25 * c),
+        ],
+        0.3 * c,
+      ),
+    ),
+    each((a) =>
+      bent(
+        [
+          wheel(cold - 0.45 * c, 0.45 * c, a, 0.25 * c),
+          wheel(cold + 0.1 * c, 0.85 * c, a, 0.15 * c),
+          // Round the scroll, which widens to its outlet, and out of that down the pipe.
+          ...scroll(l.outflow, l.volute, a, 0.8 * PI, 0.45 * exhaust),
+          [l.outflow, shaft - l.volute, -0.1 * l.volute, 0.7 * bore],
+          [l.outflow, shaft - l.volute - 0.25 * unit, 0, bore],
           [l.outflow, under, 0, bore],
           [1.05 * unit, under, 0, bore],
           [1.05 * unit, under, behind, bore],
@@ -220,17 +235,73 @@ export function boostWays(shape: EngineShape, kind: 'turbo' | 'belt'): [Way[], W
         ],
         0.3 * unit,
       ),
-    ]),
-    each((a) => [
-      ...header(shape, l, dotsEnd),
-      ...scroll(l.inflow, l.around, 0, a, 0.5 * exhaust),
-      wheel(hot, 0.8 * d, a, 0.15 * d),
-      wheel(hot + 0.55 * d, 0.4 * d, a, 0.3 * d),
-      [hot + 1.1 * d, shaft, 0, d],
-      ...tail,
-    ]),
+    ),
+    each(() => bent(feed, 0.3 * unit)),
+    each((a) =>
+      bent(
+        [
+          ...header(shape, l, dotsEnd),
+          ...scroll(l.inflow, l.around, 0, a, 0.5 * exhaust).slice(1),
+          wheel(hot, 0.8 * d, a, 0.15 * d),
+          wheel(hot + 0.55 * d, 0.4 * d, a, 0.3 * d),
+          [hot + 1.1 * d, shaft, 0, d],
+          ...tail,
+        ],
+        0.3 * unit,
+      ),
+    ),
   ];
 }
+/** Of each place of a way a direction across it, that turns no more than the way itself does: for the dots beside its
+ * middle. Where a way begins in the cut it is in the cut. */
+export function acrossWay(way: Way): Place[] {
+  let side: Place | undefined;
+  return way.map((_, k) => {
+    const a = way[Math.max(0, k - 1)]!,
+      b = way[Math.min(way.length - 1, k + 1)]!,
+      long = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) || 1,
+      on = [0, 1, 2].map((n) => (b[n]! - a[n]!) / long) as unknown as Place,
+      was: Place = side ?? [-on[1], on[0], 0],
+      along = was[0] * on[0] + was[1] * on[1] + was[2] * on[2],
+      left = was.map((v, n) => v - along * on[n]!),
+      size = Math.hypot(...left) || 1;
+    side = left.map((v) => v / size) as unknown as Place;
+    return side;
+  });
+}
+
+/** The gas in the tank and its two stubs, as runtime/petrol-flow.ts works it out: in head units of the head's frame, with
+ * the head where it began. The charge comes in beyond `from` along x, and leaves above `to`. */
+export function boostTank(shape: EngineShape) {
+  const { tank, bore, under } = boostLayout(shape),
+    { unit } = shape,
+    rim = shape.top + (10 * gapOf(shape.machine.begins.compression, shape.machine)) / unit,
+    [x, r, wide] = [tank.x, tank.radius, bore].map((v) => v / unit) as [number, number, number],
+    [low, high, inlet] = [tank.low, tank.high, under].map((v) => v / unit - rim) as [number, number, number],
+    stub = 0.16,
+    /** What its ends are lower than a cylinder's, as it is drawn. */
+    dome = 0.45 * r,
+    thick = (0.03 * sqrt(unit)) / unit,
+    size = [128, 240] as const,
+    cell = Math.max((high - low + stub + 0.04) / size[1], (2 * r + stub + 0.04) / size[0]),
+    inner = r - 1.3 * thick;
+  return {
+    grid: { size, low: [x - r - 0.02, low - 0.02], cell, dense: 420 },
+    x,
+    r: inner,
+    from: x + r + 0.5 * stub,
+    to: high + 0.5 * stub,
+    walls: (px: number, py: number) => {
+      const end = Math.max(0, low + dome - py, py - high + dome);
+      return Math.min(
+        Math.max((Math.hypot((px - x) / inner, end / (dome - 1.3 * thick)) - 1) * inner, low - py, py - high),
+        Math.max(Math.abs(py - inlet) - wide, x - px, px - x - r - stub),
+        Math.max(Math.abs(px - x) - wide, high - r - py, py - high - stub),
+      );
+    },
+  };
+}
+export type GasStore = ReturnType<typeof boostTank>;
 
 /** The exhaust's way from its `from`th place on to the top of the turbine's scroll, which it enters from above. */
 function header(shape: EngineShape, l: Layout, from: number): Spot[] {
@@ -447,7 +518,7 @@ export function layBoost(shape: EngineShape, kind: 'none' | 'turbo' | 'belt', ga
 
   /** The charge's pipe from compressor or blower to the tank and from there into the throttle. */
   function layCharge() {
-    const { under, shaft, outflow, volute, blower, lobe, mouth } = l,
+    const { under, shaft, outflow, volute, blower, lobe, flange } = l,
       turbo = kind === 'turbo',
       /** Where it leaves the compressor or blower, and where its first leg goes down. */
       x = turbo ? outflow : blower[0] - lobe - 0.14 * unit,
@@ -480,16 +551,11 @@ export function layBoost(shape: EngineShape, kind: 'none' | 'turbo' | 'belt', ga
     );
     collar(tank.x + tank.radius + 0.03 * unit, under, 'x', bore + thick, 0.06 * unit, of.steel);
     through(tank.x + tank.radius - 2 * thick, tank.x + tank.radius + 0.001, under - bore, under + bore);
-    // Out of its top and into the throttle's mouth.
-    open(bent([[tank.x, tank.high - 0.02, 0, bore], [tank.x, mouth[1], 0, bore], [mouth[0] - 0.33 * unit, mouth[1], 0, bore]], 0.3 * unit), bore, of.cast); // prettier-ignore
+    // Out of its top and to the throttle.
+    open(bent([[tank.x, tank.high - 0.02, 0, bore], [tank.x, flange[1], 0, bore], [flange[0], flange[1], 0, bore]], 0.3 * unit), bore, of.cast); // prettier-ignore
     collar(tank.x, tank.high + 0.03 * unit, 'y', bore + thick, 0.06 * unit, of.steel);
     through(tank.x - bore, tank.x + bore, tank.high - 2.2 * thick, tank.high + 0.001);
-    const wide = l.mouthWide;
-    within(
-      { at: [mouth[0] - 0.35 * unit, mouth[1], 0] },
-      () =>
-      turned([[0, bore], [0.22 * unit, wide], [0.36 * unit, wide], [0.36 * unit, wide + thick], [0.22 * unit, wide + thick], [0, bore + thick]], of.cast, { from: PI, to: 2 * PI, steps: 40 }), // prettier-ignore
-    );
+    collar(flange[0] - 0.035 * unit, flange[1], 'x', bore + thick, 0.07 * unit, of.steel);
   }
 
   /** The tank: steel, sawn open, dark inside, with two straps and its legs. */

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from 'vite-plus/test';
 
-import { noRoom, type PetrolFlowAsks } from '../../model/gas-asks';
+import { noRoom, tankAsks, type PetrolFlowAsks } from '../../model/gas-asks';
+import { boostTank, type GasStore } from '../../model/petrol-boost-parts';
 import { engineShapes } from '../../model/petrol-parts';
 import { rotorAt, wankelWalls } from '../../model/wankel-parts';
 import { createPetrolFlow, petrolFlow, petrolGrid } from '../../runtime/petrol-flow';
@@ -28,6 +29,7 @@ function asked({ radius, dense, burnt, ...flows }: typeof still): PetrolFlowAsks
     room = { swells: 0, fire: [0, 0] as const, burnt, outside: burnt, dense: 1, heat: 400 };
   return {
     ...flows,
+    beside: [],
     rooms: [
       { ...room, gives: passes - comes, burnt: 0, outside: 0 },
       { ...room, gives: draws - passes, burnt: 0, outside: 0 },
@@ -39,10 +41,10 @@ function asked({ radius, dense, burnt, ...flows }: typeof still): PetrolFlowAsks
   };
 }
 
-async function open(of = shape) {
-  const { cell, low, planes: at, size } = petrolGrid(of),
+async function open(of = shape, store?: GasStore) {
+  const { cell, low, planes: at, size } = petrolGrid(of, store),
     [wide, high] = size,
-    flow = await createPetrolFlow({ device: { gpu } } as unknown as WebGpuContext, of),
+    flow = await createPetrolFlow({ device: { gpu } } as unknown as WebGpuContext, of, store),
     read = async (buffer: GPUBuffer) => {
       const to = gpu.createBuffer({ size: buffer.size, usage: 9 }),
         encoder = gpu.createCommandEncoder();
@@ -79,7 +81,7 @@ async function open(of = shape) {
       const values = await read(flow.dots),
         numbers = new Float32Array(values),
         words = new Uint32Array(values);
-      return Array.from({ length: petrolFlow.gases + petrolFlow.drops }, (_, k) => {
+      return Array.from({ length: values.byteLength / petrolFlow.bytes }, (_, k) => {
         const at = (k * petrolFlow.bytes) / 4;
         return { k, x: numbers[at]!, y: numbers[at + 1]!, state: words[at + 2]! };
       }).filter(({ state }) => state);
@@ -276,5 +278,28 @@ test('what a Wankel chamber draws through its port comes in at the mouth', async
   for (const x of [-2.9, -2]) {
     expect(Math.abs((await gas.through(x)) - 1)).toBeLessThan(0.15);
   }
+  gas.dispose();
+});
+
+test('a boosted engine’s tank takes in what the compressor gives, also while the throttle takes nothing', async () => {
+  const tank = boostTank(shape),
+    gas = await open(shape, tank),
+    step = (feed: number, anew = false) =>
+      gas.step(
+        tankAsks({
+          ...asked({ ...still, anew }),
+          beside: [1, 1, feed, 0].map((flat) => ({ flat, dense: 1.5 })),
+        }),
+      );
+  for (const feed of [0, 1, 3]) {
+    for (let k = 0; k < 20; k++) {
+      step(feed, !feed && !k);
+    }
+    // Leftward through the stub that the charge comes in by.
+    expect(Math.abs((await gas.through((tank.x + tank.r + tank.from) / 2)) + 1)).toBeLessThan(0.1);
+  }
+  const dots = await gas.dots();
+  expect(dots.length).toBeGreaterThan(300);
+  expect(dots.filter(({ x, y }) => tank.walls(x, y) > 0.03)).toEqual([]);
   gas.dispose();
 });

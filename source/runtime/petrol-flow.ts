@@ -3,6 +3,7 @@ import roomWgsl from '../fields/wankel-room.wgsl?raw';
 import { directSpray } from '../model/engine-injector-parts';
 import type { PetrolFlowAsks } from '../model/gas-asks';
 import { hotBulbCrown, hotBulbGrid, hotBulbSpray, hotBulbWalls, hotBulbWords } from '../model/hot-bulb-parts';
+import type { GasStore } from '../model/petrol-boost-parts';
 import {
   headGrids,
   petrolCrown,
@@ -59,11 +60,11 @@ function reachOf(shape: EngineShape) {
  * how wide a cell is, and dots to a square head unit of air as in the room. A long stroke needs room far below the head,
  * in coarser cells.
  */
-export function petrolGrid({ gear, kind }: EngineShape) {
+export function petrolGrid({ gear, kind }: EngineShape, store?: GasStore) {
   const head = headGrids[gear === 'pushrods' ? 'pushrods' : 'overhead'],
     bulbous = kind === 'bulb',
     /** A grid of the engine's own parts, where it has one. */
-    own = bulbous ? hotBulbGrid : kind === 'wankel' ? wankelGrid : undefined,
+    own = store?.grid ?? (bulbous ? hotBulbGrid : kind === 'wankel' ? wankelGrid : undefined),
     size = own?.size ?? head.size,
     cells = size[0] * size[1],
     levels = [0, 1, 2, 3].map((k) => cells / 4 ** k),
@@ -91,9 +92,9 @@ export function petrolGrid({ gear, kind }: EngineShape) {
 type Grid = ReturnType<typeof petrolGrid>;
 
 /** Of the walls: the open part of each cell's left and lower face, of the cell, and dm to them at its middle. */
-function layWalls(shape: EngineShape, { size, cell, low, cells }: Grid) {
+function layWalls(shape: EngineShape, { size, cell, low, cells }: Grid, store?: GasStore) {
   const walls =
-      shape.kind === 'bulb' ? hotBulbWalls : shape.kind === 'wankel' ? wankelWalls : (x: number, y: number) => petrolWalls(shape, x, y), // prettier-ignore
+      store ? store.walls : shape.kind === 'bulb' ? hotBulbWalls : shape.kind === 'wankel' ? wankelWalls : (x: number, y: number) => petrolWalls(shape, x, y), // prettier-ignore
     values = new Float32Array(4 * cells);
   let entry = 0,
     free = 0;
@@ -114,11 +115,14 @@ function layWalls(shape: EngineShape, { size, cell, low, cells }: Grid) {
   return { values, entry: entry * cell, free: free / cells };
 }
 
-export async function createPetrolFlow(shared: WebGpuContext, shape: EngineShape) {
+/** The gas in the engine's cut; with `store`, instead that in the tank of what boosts it. */
+export async function createPetrolFlow(shared: WebGpuContext, shape: EngineShape, store?: GasStore) {
   const { gpu } = shared.device,
-    grid_ = petrolGrid(shape),
+    gases = store ? 3072 : petrolFlow.gases,
+    drops = store ? 64 : petrolFlow.drops,
+    grid_ = petrolGrid(shape, store),
     { size, cell, low, dense, cells, levels, crowds, planes } = grid_,
-    { values, entry, free } = layWalls(shape, grid_),
+    { values, entry, free } = layWalls(shape, grid_, store),
     reach = reachOf(shape),
     spray =
       shape.kind === 'bulb' ? hotBulbSpray : shape.kind === 'direct' ? directSpray : petrolSpray,
@@ -134,11 +138,12 @@ export async function createPetrolFlow(shared: WebGpuContext, shape: EngineShape
         `const SIZE = vec2u(${size.join('u, ')}u); const LOW = vec2f(${low.map(f).join(', ')}); const CELL = ${f(cell)};`,
         `const CELLS = ${cells}u; const LEVEL = array<u32, 4>(${levels.map((_, k) => `${levels.slice(0, k).reduce((sum, one) => sum + one, 0)}u`).join(', ')});`,
         ...Object.entries(planes).map(([name, at]) => `const ${name.toUpperCase()} = ${at}u;`),
-        `const CROWDS = ${crowds}u; const GASES = ${petrolFlow.gases}u; const DROPS = ${petrolFlow.drops}u; const DENSE = ${f(dense)};`,
+        `const CROWDS = ${crowds}u; const GASES = ${gases}u; const DROPS = ${drops}u; const DENSE = ${f(dense)};`,
         `const TRAIL = ${petrolFlow.trail}u; const MARK = ${petrolFlow.mark}; const MARK_LONG = ${petrolFlow.markLong};`,
         `const ENTRY = ${f(entry)}; const SPRAY = vec4f(${[...spray.at, ...spray.way].map(f).join(', ')});`,
         // How many of four tries find a free place, and how many dots there shall be.
-        `const FILL = ${f(Math.min(1, (dense * free * cells * cell ** 2) / petrolFlow.gases / (1 - (1 - free) ** 4)))};`,
+        `const FILL = ${f(Math.min(1, (dense * free * cells * cell ** 2) / gases / (1 - (1 - free) ** 4)))};`,
+        `const STORE = ${!!store}; const STORE_FROM = ${f(store?.from ?? 0)}; const STORE_TO = ${f(store?.to ?? 0)};`,
         // Set: s in which swirls calm down; how they smear.
         `const CALMS = 1.6; const MIXES = 0.35; const SMEARS = 0.25; const SWEEPS = 96u; const GIVES = 1e-4;`,
         // (A trace of give in each cell, or a sealed pocket that swells would have no answer.)
@@ -188,8 +193,8 @@ export async function createPetrolFlow(shared: WebGpuContext, shape: EngineShape
       slide: over(0),
       linger: over(0),
       count: [Math.ceil(crowds / 64)],
-      ride: [(petrolFlow.gases + petrolFlow.drops) / 64],
-      trace: [(petrolFlow.gases + petrolFlow.drops) / 64],
+      ride: [(gases + drops) / 64],
+      trace: [(gases + drops) / 64],
     },
     pipelines = Object.fromEntries(
       await Promise.all(
@@ -204,7 +209,7 @@ export async function createPetrolFlow(shared: WebGpuContext, shape: EngineShape
     now = buffer(176 + 8 * size[1]),
     grid = buffer(4 * planes.end),
     tallies = buffer(8 * crowds),
-    dots = buffer(petrolFlow.bytes * (petrolFlow.gases + petrolFlow.drops)),
+    dots = buffer(petrolFlow.bytes * (gases + drops)),
     group = gpu.createBindGroup({
       layout,
       entries: [asked, now, grid, tallies, dots].map((one, binding) => ({ binding, resource: { buffer: one } })),
@@ -224,6 +229,7 @@ export async function createPetrolFlow(shared: WebGpuContext, shape: EngineShape
   gpu.queue.writeBuffer(grid, 4 * planes.still, values);
   return {
     dots,
+    gases,
     grid,
     now,
     /** On to this picture. Gives back the dm/s up to which its gas is shown as fast as it is. */

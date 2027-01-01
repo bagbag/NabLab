@@ -22,13 +22,14 @@ struct Engine {
   level: f32, mains: f32, idles: f32, wet: f32,
   // How far the diesel's liquid jets reach, 0 while its nozzle has not sprayed since the last picture.
   tips: f32,
-  // A boosted engine's: dm that the gas outside has gone on its way in, on to the throttle and out, counted in the way's
-  // narrow pipe; 1 turbo, 2 belt; and the dm from one place of its trail to the next, on each way.
-  gone_in: f32, gone_on: f32, gone_out: f32, boost: f32,
-  mark_in: f32, mark_on: f32, mark_out: f32,
+  boost: f32, // 1 turbo, 2 belt
   lamp: f32, // 1 while the hot bulb's blowlamp burns; `glow` is then the bulb's K
-  // 1 where the turbo's blades, or the blower's rotors, pass too fast to be seen; radians of the rotors.
-  turbo_blurs: f32, rotor_blurs: f32, rotor: f32,
+  rotor: f32, // radians of a blower's rotors
+  // A boosted engine's gas on its ways outside the grid (boostWays): dm that it has gone, counted in the way's narrow
+  // pipe; the dm from one place of its trail to the next; and its density over the outside air's.
+  gone: vec4f, mark: vec4f, dense_on: vec4f,
+  // 1 where the turbo's blades, or the blower's rotors, pass too fast to be seen.
+  turbo_blurs: f32, rotor_blurs: f32,
   // The generator's load: K of its ten coils, then the bulb's warmth by its rating and how many coils are switched on.
   bank: array<vec4f, 3>,
 }

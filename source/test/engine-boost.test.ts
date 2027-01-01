@@ -1,7 +1,13 @@
 import { expect, test } from 'vite-plus/test';
 
 import { machines } from '../model/engine-machine';
-import { createPetrolRun, petrolSettings, type PetrolRun, type PetrolSettings } from '../model/petrol-run';
+import {
+  createPetrolRun,
+  petrolChannels,
+  petrolSettings,
+  type PetrolRun,
+  type PetrolSettings,
+} from '../model/petrol-run';
 import { petrolSettingsOf } from '../model/petrol-scene';
 import { petrolWaves } from '../model/petrol-waves';
 
@@ -100,4 +106,21 @@ test('where the spark held back does not stop the knock, the controller takes bo
   expect(minded.short).toBe('knock');
   expect(by.eased).toBe(0);
   expect(by.bar).toBeGreaterThan(minded.bar + 0.3);
+});
+
+test('a turbo’s compressor pumps all the time while the throttle takes gulps, and both move the same air', () => {
+  const { run } = pulls({ boost: 'turbo' }, 1),
+    { samples } = run.take()!,
+    flows = (name: 'charge' | 'throttle') => {
+      const all = Array.from(
+        { length: samples.length / petrolChannels.length },
+        (_, k) => samples[k * petrolChannels.length + petrolChannels.indexOf(name)]!,
+      );
+      return { least: Math.min(...all), mean: all.reduce((sum, one) => sum + one, 0) / all.length };
+    },
+    charge = flows('charge'),
+    throttle = flows('throttle');
+  expect(charge.least).toBeGreaterThan(0.5 * charge.mean);
+  expect(throttle.least).toBeLessThan(0);
+  expect(Math.abs(charge.mean / throttle.mean - 1)).toBeLessThan(0.05);
 });

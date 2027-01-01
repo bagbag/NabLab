@@ -2420,12 +2420,18 @@ value. There is no registry, plugin or general framework.
     - Its picture (`model/petrol-boost-parts.ts`, `fields/petrol-boost.wgsl`) is cut open like the engine: the
       header into the turbine's volute, both wheels on one shaft in a sawn bearing housing with two sleeves
       and their oil, the wastegate's flap, lever, rod and can, or a two-lobed Roots blower with a belt from
-      the crank; the charge pipe to a standing tank, and from the tank to the throttle. A third "Look at"
+      the crank; the charge pipe to a standing tank, and from the tank a closed pipe to the throttle, in the
+      place of the intake's trumpet (`boosted` of the engine's shape, for drawing and flow alike). A third "Look at"
       stands close before turbo or blower. Wheels and rotors turn at the run's speed, slowed as the engine is,
       and where a step is too long to follow, a wheel is a smooth body in a faint veil of what its blades
-      sweep; the turbine's housing is tinted by heat and glows by the exhaust's temperature. The dots outside
-      the grid go by the flow of the grid's pipe beside them, shown and streaked by the same rule, and slower
-      in a wider place (at most four times). The wheels', rotors', pulleys' ratio and tank's sizes are the
+      sweep; the turbine's housing is tinted by heat and glows by the exhaust's temperature. The gas
+      outside the head's grid goes by the run's own flow and density of the section it is in: the compressor's
+      from the mouth to the tank, the throttle's from the tank on, the turbine's out of the header. In the
+      closed pipes it can only go along them, so the dots follow the pipe, slower in a wider place (at most
+      four times) and as many as the gas is dense. Through the tank, an open room, the same solver as in the
+      head works out a flow of its own in a second grid (128 by 240 cells, `boostTank`), which the compressor
+      fills and the throttle empties. So a turbo's compressor pumps all the time, by .7 to 1.5 of its mean at
+      2700 rpm, a belt's evenly, while the throttle takes its air in gulps. The wheels', rotors', pulleys' ratio and tank's sizes are the
       model's. Drawn only: the housings, pipes and layout, the blades' shapes, the dots' ways and where across
       them each goes, and the dots carried in the blower's pockets.
     - Its sound (`model/boost-sound.ts`), beside the exhaust and the mechanics: a turbo's whistle at its

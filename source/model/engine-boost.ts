@@ -157,8 +157,9 @@ export function createBoost(
     belt,
     side,
     rest,
-    /** kg in the tank. */
+    /** kg in the tank, and its m³. */
     holds: () => tank.mass,
+    volume,
     /** Why the tank is short of the set limit, as far as this can tell: nothing where it is there, or where wastegate or
      * bypass stand open for it. */
     short(): 'shut' | 'throttle' | 'blower' | 'exhaust' | undefined {

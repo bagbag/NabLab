@@ -92,6 +92,11 @@ export type PetrolShown = Readonly<{
     /** The share of burnt gas, by mass: before the throttle (of a two-stroke its crankcase), behind it, and in as much
      * of the exhaust as is drawn. */
     shares: readonly [number, number, number];
+    /** Of a boosted engine: kg/s through its compressor and its turbine, kg/m³ in its tank and where the header ends. */
+    charge: number;
+    turbine: number;
+    denseCharge: number;
+    denseSpent: number;
   }>;
   /** Mean K of the gas and its Pa; K of the burnt gas in the flame (the mean where there is none), and of what leaves
    * through the exhaust, over the cycle. */

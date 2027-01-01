@@ -7,11 +7,14 @@ import chambersWgsl from '../fields/wankel-flame.wgsl?raw';
 import meanWgsl from '../fields/wankel-mean.wgsl?raw';
 import roomWgsl from '../fields/wankel-room.wgsl?raw';
 import type { MachineName } from '../model/engine-machine';
+import { tankAsks } from '../model/gas-asks';
 import { createHotBulbGas } from '../model/hot-bulb-gas';
 import { hotBulbPlaces, hotBulbWords, layHotBulb } from '../model/hot-bulb-parts';
 import {
+  acrossWay,
   boostLayout,
   boostPlaces,
+  boostTank,
   boostTurns,
   boostWays,
   layBoost,
@@ -45,8 +48,8 @@ import type { WebGpuContext } from './webgpu-context';
 const surfaces: readonly SurfaceName[] = ['brick', 'boards'];
 /** Dots on each way that gas goes outside a boosted engine. */
 const wayDots = 1200;
-/** The ways (model/petrol-boost-parts.ts) for the dots' shader: in, on to the throttle and out, of turbo and of belt,
- * each as so many ways round a scroll; and the blower's two rotors. */
+/** The ways (model/petrol-boost-parts.ts) for the dots' shader: in, on to the tank, to the throttle and out, of turbo and
+ * of belt, each as so many ways round a scroll; the tank; and the blower's two rotors. */
 function wayWords(shape: EngineShape) {
   const ways = (['turbo', 'belt'] as const).flatMap((kind) =>
       boostWays(shape, kind).flatMap((turns) =>
@@ -56,6 +59,7 @@ function wayWords(shape: EngineShape) {
     places = ways.flat(),
     starts = ways.reduce<number[]>((all, way) => [...all, all.at(-1)! + way.length], [0]),
     { blower, apart, lobe, deep } = boostLayout(shape),
+    tank = boostTank(shape),
     vec = (values: readonly number[]) => `vec4f(${values.map((v) => v.toFixed(4)).join(', ')})`;
   return [
     `const WAY_DOTS = ${wayDots}u; const WAY_TURNS = ${boostTurns}u;`,
@@ -64,12 +68,17 @@ function wayWords(shape: EngineShape) {
     // The wheels: where each is on the shaft and how far out it reaches, and the shaft's height.
     `const WHEELS = ${vec((({ cold, compressor, hot, driven }) => [cold, compressor, hot, driven])(boostLayout(shape)))}; const SHAFT = ${boostLayout(shape).shaft.toFixed(4)};`,
     `const WAY_RIM = ${(shape.top + (10 * gapOf(shape.machine.begins.compression, shape.machine)) / shape.unit).toFixed(4)};`,
+    `const TANK_ROUND = vec2f(${tank.x.toFixed(4)}, ${tank.r.toFixed(4)});`,
     `const TURBINE_FROM = ${turbineFrom.toFixed(4)};`,
     // How many dots a dm of way has.
     `const WAY_DENSE = ${(90 / shape.unit ** 2).toFixed(2)};`,
     `const BLOWER = ${vec([...blower, apart, lobe])}; const BLOWER_DEEP = ${deep.toFixed(4)};`,
     `const WAY_AT = array<u32, ${starts.length}>(${starts.map((n) => `${n}u`).join(', ')});`,
     `const WAY = array<vec4f, ${places.length}>(${places.map(vec).join(', ')});`,
+    `const WAY_ACROSS = array<vec3f, ${places.length}>(${ways
+      .flatMap(acrossWay)
+      .map((at) => `vec3f(${at.map((v) => v.toFixed(4)).join(', ')})`)
+      .join(', ')});`,
   ].join('\n');
 }
 export const petrolShader = (shape: EngineShape) =>
@@ -160,8 +169,9 @@ export async function createFieldPetrol(
   shared: WebGpuContext,
   machine: MachineName,
   kind: EngineShape['kind'],
+  boosted: boolean,
 ) {
-  const shape = engineShapes[machine][kind],
+  const shape: EngineShape = { ...engineShapes[machine][kind], boosted },
     { half, unit } = shape,
     /** The two-stroke has its own bodies and its own flows of gas. */
     bulbous = kind === 'bulb',
@@ -178,7 +188,7 @@ export async function createFieldPetrol(
       ],
     }),
     scene = await createSolidScene(shared, petrolShader(shape), own, surfaces),
-    [front, solid, flame, grain, glow, bulb, stream, veil, torch, chambers] = await Promise.all([
+    [front, solid, flame, grain, glow, bulb, stream, stored, veil, torch, chambers] = await Promise.all([
       scene.pipeline('solid', 'front', { bodies: true, unpainted: true }),
       scene.pipeline('solid', 'solid', { bodies: true, again: true }),
       scene.finish('flame', 'flame'),
@@ -186,12 +196,13 @@ export async function createFieldPetrol(
       scene.finish('glow', 'glow'),
       scene.finish('bulb', 'bulb'),
       scene.finish('way', 'grain'),
+      scene.finish('tank', 'grain'),
       scene.finish('veil', 'grain'),
       scene.finish('torch', 'torch'),
       scene.finish('chambers', 'chambers'),
     ]),
     bodies = scene.bodies(bulbous ? layHotBulb(shape) : rotary ? layWankel(shape) : layPetrol(shape)),
-    engine = gpu.createBuffer({ size: 208, usage: 0x40 | 0x08 }),
+    engine = gpu.createBuffer({ size: 240, usage: 0x40 | 0x08 }),
     places = gpu.createBuffer({ size: 16 * petrolGroups.length, usage: 0x80 | 0x08 }),
     field = gpu.createBuffer({
       size: rotary ? 8 * (meanAt + 2 * meanCells ** 2) : 8 * 64 * 32,
@@ -200,13 +211,15 @@ export async function createFieldPetrol(
     mean = rotary ? await createWankelMean(shared.device, field) : undefined,
     flow = await createPetrolFlow(shared, shape),
     gas = bulbous ? createHotBulbGas() : rotary ? createWankelGas() : createPetrolGas(shape),
-    group = gpu.createBindGroup({
-      layout: own,
-      entries: [engine, places, field, flow.dots].map((buffer, binding) => ({
-        binding,
-        resource: { buffer },
-      })),
-    }),
+    bound = (dots: GPUBuffer) =>
+      gpu.createBindGroup({
+        layout: own,
+        entries: [engine, places, field, dots].map((buffer, binding) => ({ binding, resource: { buffer } })),
+      }),
+    group = bound(flow.dots),
+    /** The gas in a boosted engine's tank. */
+    stock = boosted ? await createPetrolFlow(shared, shape, boostTank(shape)) : undefined,
+    tank = stock && { flow: stock, group: bound(stock.dots) },
     picture = scene.picture();
   /** ms at the last picture. */
   let drawn = 0,
@@ -220,13 +233,12 @@ export async function createFieldPetrol(
           bodies: ReturnType<typeof scene.bodies>;
         }>
       | undefined,
-    /** Whether the engine has something that boosts it, whose gas the dots outside show. */
-    boosted = false,
-    /** Whether that is a blower. */
-    blown = false,
-    /** dm that the gas outside has gone on its three ways, and from one place of its trail to the next. */
-    gone = [0, 0, 0],
-    marks = [0, 0, 0];
+    /** Whether a blower boosts it. */
+    blown = false;
+  /** dm that the gas outside has gone on its ways, and from one place of its trail to the next. */
+  const gone = [0, 0, 0, 0],
+    marks = [0, 0, 0, 0],
+    dense = [1, 1, 1, 1];
   /** Bytes of the places before those of a boosted engine's groups. */
   const petrolPlaced = 16 * petrolGroups.indexOf('turbo');
   const all = (pass: GPURenderPassEncoder) => {
@@ -244,11 +256,17 @@ export async function createFieldPetrol(
     pass.draw(2 * (petrolFlow.trail + 2), petrolFlow.gases + petrolFlow.drops);
     if (boosted) {
       pass.setPipeline(stream);
-      // Three ways, and what a blower's rotors carry.
-      pass.draw(2 * (petrolFlow.trail + 2), (blown ? 4 : 3) * wayDots);
+      // Four ways, and what a blower's rotors carry.
+      pass.draw(2 * (petrolFlow.trail + 2), (blown ? 5 : 4) * wayDots);
       // A turbo's two wheels too fast to be seen: eight bands round each.
       pass.setPipeline(veil);
       pass.draw(2 * 65, 16);
+      if (tank) {
+        pass.setBindGroup(0, tank.group);
+        pass.setPipeline(stored);
+        pass.draw(2 * (petrolFlow.trail + 2), tank.flow.gases);
+        pass.setBindGroup(0, group);
+      }
     }
     pass.setPipeline(bulb);
     pass.draw(4);
@@ -257,6 +275,7 @@ export async function createFieldPetrol(
   return {
     machine,
     kind,
+    boosted,
     prepare(encoder: GPUCommandEncoder, shown: PetrolShown, view: ViewTransform) {
       const { angle, flame: fire } = shown,
         rim = shape.top + (10 * shown.gap) / unit,
@@ -280,24 +299,18 @@ export async function createFieldPetrol(
         calm = flow.step(encoder, asks);
       }
       if (asks && shown.boost) {
-        // Outside the grid the gas goes as fast as in the grid's pipe beside it, and is shown by the same rule. Before
-        // the compressor the air is at 1.18 kg/m³, behind it at the pipe's density.
-        const { pipes } = shown,
-          { intake, exhaust } = shape.machine.pipes,
-          still = shown.blur > 0.5,
-          ways = [
-            [asks.passes * (still ? 1 : pipes.denseIn / 1.18), intake.port],
-            [asks.passes * (still ? 1.18 / pipes.denseIn : 1), intake.port],
-            [asks.onward, exhaust.bore],
-          ] as const;
-        ways.forEach(([flat, bore], k) => {
-          const fast = Math.abs(flat) / (units * bore),
+        const { intake, exhaust } = shape.machine.pipes;
+        asks.beside.forEach((on, k) => {
+          // Shown as fast as the gas in the grid's pipe would be that is as wide, and by the same rule.
+          const fast = Math.abs(on.flat) / (units * (k === 3 ? exhaust.bore : intake.port)),
             { mark, markLong } = petrolFlow,
             seen = seenSpeed(fast, calm),
-            way = Math.sign(flat) * shape.unit;
+            way = Math.sign(on.flat) * shape.unit;
           gone[k]! += way * seen * passed;
+          dense[k] = on.dense;
           marks[k] = way * Math.min(seen, markLong / mark) * mark;
         });
+        tank?.flow.step(encoder, tankAsks(asks));
       }
       if (drive?.inertia !== shown.flywheel) {
         const old = drive;
@@ -313,7 +326,6 @@ export async function createFieldPetrol(
         beside = { laid, bodies: scene.bodies(layBoost(shape, kind, shown.gap)) };
       }
       const around = beside?.bodies;
-      boosted = !!shown.boost;
       blown = shown.boost?.kind === 'belt';
       if (rotary) {
         gpu.queue.writeBuffer(places, 0, wankelPlaces(shape, shown));
@@ -335,13 +347,12 @@ export async function createFieldPetrol(
           jets?.burnt ?? 0, jets?.soot ?? 0, jets?.glow ?? shown.bulb?.heat ?? 293, jets?.injected ?? 0,
           // The bowl's level over its floor, what flows from its jets, and how wet the pipe's wall is.
           units * (mixes?.level ?? 0), +((mixes?.main ?? 0) > 0), +((mixes?.idle ?? 0) > 0), Math.min(1, (mixes?.film ?? 0) / 3e-4),
-          // Padded to the next four.
           jets && (jets.injecting || jets.gone > 0) ? units * jets.tips : 0,
-          // The gas outside a boosted engine on its three ways, and which kind it is.
-          ...gone, ['turbo', 'belt'].indexOf(shown.boost?.kind ?? '') + 1,
-          ...marks, +(shown.bulb?.lamp ?? false),
-          // Whether the turbo's blades, and the rotors, pass too fast to be seen.
-          +(shown.boost?.kind === 'turbo' && shown.boost.smeared), +(shown.boost?.kind === 'belt' && shown.boost.smeared), shown.boost?.angle ?? 0,
+          ['turbo', 'belt'].indexOf(shown.boost?.kind ?? '') + 1, +(shown.bulb?.lamp ?? false), shown.boost?.angle ?? 0,
+          // The gas outside a boosted engine on its ways.
+          ...gone, ...marks, ...dense,
+          // Whether the turbo's blades, and the rotors, pass too fast to be seen, padded to the next four.
+          +(shown.boost?.kind === 'turbo' && shown.boost.smeared), +(shown.boost?.kind === 'belt' && shown.boost.smeared), 0, 0,
           // Ten coils, the bulb and the switches, in three vectors of four.
           ...shown.bank.coils, shown.bank.bulb, shown.bank.on,
         ]),
@@ -376,6 +387,7 @@ export async function createFieldPetrol(
       all(pass);
     },
     dispose() {
+      tank?.flow.dispose();
       [
         scene,
         picture,
