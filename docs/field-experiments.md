@@ -2481,12 +2481,13 @@ value. There is no registry, plugin or general framework.
     - Picture (`model/hot-bulb-parts.ts`, `fields/hot-bulb.wgsl`): the engine lies on the bench, cut along.
       Its gas is the four-strokes' flow on the chip with walls and piston of its own (`model/hot-bulb-gas.ts`
       says what it tells), driven by the run's flows: flap, crankcase, transfer passage, over the piston's
-      nose, out of the exhaust. The piston is hollow with gas in it. The crank's web and counterweight drag the
-      crankcase's gas along (by a body's drag, over the third of the depth that they take); the room that they
-      take is left out, and so is the rod. Too fast to see single strokes, the picture shows a steady stream with the
-      run's share. The fire takes of the cylinder and the bulb, from the bulb outwards, what of their gas has
-      burnt since it lit. Only drawn: that the fire is a ball, the colours, the blowlamp's flame, the bulb's
-      glow (by its temperature) and the depth of the dots.
+      nose, out of the exhaust. The piston is hollow with gas in it. The crank's web, its counterweight and
+      the rod push the gas out of their way and draw it in behind: in their place it has to go as they do
+      before the pressure is worked out. They do not seal: in the real engine gas also passes before and
+      behind them. Too fast to see single strokes, the picture shows a steady stream with the run's share. The
+      fire takes of the cylinder and the bulb, from the bulb outwards, what of their gas has burnt since it
+      lit. Only drawn: that the fire is a ball, the colours, the blowlamp's flame, the bulb's glow (by its
+      temperature) and the depth of the dots.
     - The desk: blowlamp, the bulb's temperature with the range where a start goes as wished (357 to 447 °C),
       the wished direction and the real one, a line that says what to do next, and "Try this". Its sound is
       the four-strokes' voice with a beat a turn and no valves, teeth or starter, its level set near the big
@@ -2519,13 +2520,12 @@ value. There is no registry, plugin or general framework.
       others, SAE 2012-01-0707; from the paper's abstract). The model knocks lightly at idle after a missed
       charge; we doubt that. The knock sensor acts from a swing of 0.5 bar.
     - In the picture the gas moves on the flow grid between the rotor's moving walls, with each chamber's
-      burnt share from the run; the flame lies between the run's two fronts, its wrinkles drawn. A small one is
-      half a ball at the housing with as much of the cut as the run gives it, until it fills the gap. One that
-      goes out is mixed into the chamber's gas at once: it does so right after the spark or with next to nothing
-      left to burn. Where single
-      strokes are too fast to be seen, each place of the housing shows the mean of the run's cycle there. That
-      mean is worked out once per change of the run into a map over the housing. The grid takes at most two
-      steps a picture for a rotor that jumps too far to be followed.
+      burnt share from the run; the flame lies between the run's two fronts, its wrinkles drawn. A small one
+      is half a ball at the housing with as much of the cut as the run gives it, until it fills the gap. One
+      that goes out is mixed into the chamber's gas at once: it does so right after the spark or with next to
+      nothing left to burn. Where single strokes are too fast to be seen, each place of the housing shows the
+      mean of the run's cycle there. That mean is worked out once per change of the run into a map over the
+      housing. The grid takes at most two steps a picture for a rotor that jumps too far to be followed.
     - Sound: as the other petrol engines, but it repeats with each turn of the shaft and only the gas strikes
       the block. The one fair recording of a single rotor found (Hercules W2000, no load) idles far less
       evenly: its turns differ by 4.2 dB in loudness, ours by 0.5, since ours fires and misses three by three.

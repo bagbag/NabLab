@@ -259,7 +259,7 @@ export async function createPetrolFlow(shared: WebGpuContext, shape: EngineShape
         Math.sin(asks.plate), Math.cos(asks.plate), asks.comes, asks.onward, asks.sprays, petrolFlow.exposure,
         asks.bang, asks.idles, asks.pumps, asks.choke, asks.soot, asks.life ?? 0, asks.throws ?? 0, calm,
         asks.jet.reach, asks.jet.speed, asks.jet.widens, asks.jet.drives,
-        crankTo - turns, crankTo, anew || asks.smeared ? 0 : turns / Math.max(asks.seconds, 1e-4), 0,
+        crankTo - turns, crankTo, anew || asks.smeared ? 0 : turns / Math.max(asks.seconds, 1e-4), +(shape.kind === 'bulb' && !anew && !asks.smeared),
       ]); // prettier-ignore
       asks.rooms.forEach((room, k) => {
         words.set([room.gives, room.swells, ...room.fire, room.burnt, room.outside, room.dense, room.heat], head_ + k * roomWords); // prettier-ignore

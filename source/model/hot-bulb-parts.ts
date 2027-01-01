@@ -57,7 +57,9 @@ const crownThick = 0.3,
   /** The counterweight's radius, half the web's width at the shaft, and the round about the crank pin. */
   weight = 1.5,
   web = 0.8,
-  eye = 0.5;
+  eye = 0.5,
+  /** Half the rod's width. */
+  rodHalf = 0.36;
 
 /** Where things are, for the bodies and for what the shader draws about them. x grows to the right, the head is left. */
 export const hotBulbAt = {
@@ -455,5 +457,5 @@ export const hotBulbWords = [
   `const HB_EX = ${hotBulbAt.exhaust.toFixed(3)}; const HB_LONG = ${(crownAhead + skirt).toFixed(3)}; const HB_AROUND = ${hotBulbAt.around.toFixed(3)};`,
   `const HB_SINK = ${sinks.toFixed(3)}; const HB_FROM = vec2f(1.0, ${(hotBulbAt.around + 1.55).toFixed(3)}); const HB_NECK = ${neckWide.toFixed(3)};`,
   `const HB_CROWN = ${crownThick}; const HB_SKIRT = ${skirtThick};`,
-  `const HB_CRANK = ${r.toFixed(3)}; const HB_WEIGHT = ${weight.toFixed(3)}; const HB_WEB = ${web.toFixed(3)}; const HB_EYE = ${eye.toFixed(3)};`,
+  `const HB_CRANK = ${r.toFixed(3)}; const HB_WEIGHT = ${weight.toFixed(3)}; const HB_WEB = ${web.toFixed(3)}; const HB_EYE = ${eye.toFixed(3)}; const HB_ROD = ${rodHalf};`,
 ].join('\n');

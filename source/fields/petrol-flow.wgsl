@@ -42,7 +42,8 @@ struct Asked {
   calm: f32,
   /** The diesel's jets: how far they reach, how fast their tips fly, how much they widen, how strongly they drive. */
   jet: vec4f,
-  /** The two-stroke's crank: radians from x to its pin, at the last picture and now, and radians a second. */
+  /** The two-stroke's crank: radians from x to its pin, at the last picture and now, and radians a second; 1 where it can be
+   * followed. */
   crank: vec4f,
   rooms: array<Room, 6>,
 }
@@ -381,18 +382,27 @@ fn jet_at(p: vec2f) -> vec3f {
   let firm = asked.jet.w * step(0.0, s) * step(s, asked.jet.x) * smoothstep(1.2 * wide, 0.4 * wide, off);
   return vec3f(vec2f(select(-1.0, 1.0, p.x > 0.0) * JET.x, JET.y) * asked.jet.y / (1.0 + s / 0.1), firm);
 }
-/** The gas's speed beside the two-stroke's crank. Its web and counterweight take a third of the crankcase's depth, and the
- * gas goes by before and behind them: they drag it along as a body in a stream does, by the square of how much faster
- * they are (half of a drag of 1.2 on a third of the way's width, over their length of 1.5 dm: 0.2 a dm). */
-fn cranked(v: vec2f, p: vec2f, seconds: f32) -> vec2f {
+/** Of the two-stroke: the speed of crank and rod where they are, and 1 there; else 0. What is in their place has to go as
+ * they do, so the push drives the gas out of their way before them and in again behind. As they fill only part of the
+ * depth, the push may still send some through. */
+fn cranked(p: vec2f) -> vec3f {
   let turn = mix(asked.crank.x, asked.crank.y, f32(now.step) / asked.steps);
   let u = vec2f(cos(turn), sin(turn));
   let q = vec2f(dot(p, u), abs(dot(p, vec2f(-u.y, u.x))));
-  let arm = q.x >= 0.0 && (q.y < mix(HB_WEB, HB_EYE, q.x / HB_CRANK) || distance(q, vec2f(HB_CRANK, 0.0)) < HB_EYE);
+  let arm = q.x >= 0.0 && ((q.x < HB_CRANK && q.y < mix(HB_WEB, HB_EYE, q.x / HB_CRANK)) || distance(q, vec2f(HB_CRANK, 0.0)) < HB_EYE);
   let weight = q.x < 0.0 && q.y < HB_WEB - 0.7 * q.x && length(q) < HB_WEIGHT;
-  if (!arm && !weight) { return v; }
-  let metal = asked.crank.z * vec2f(-p.y, p.x);
-  return mix(metal, v, exp(-0.2 * seconds * distance(metal, v)));
+  if (arm || weight) { return vec3f(asked.crank.z * vec2f(-p.y, p.x), 1.0); }
+  // The rod, from the gudgeon pin, which goes with the piston, to the crank's.
+  let pin = HB_CRANK * u;
+  let small = vec2f(now.crown + HB_CRANK, 0.0);
+  let rod = pin - small;
+  let from_ = p - small;
+  let along_ = saturate(dot(from_, rod) / dot(rod, rod));
+  if (distance(from_, along_ * rod) > HB_ROD) { return vec3f(0.0); }
+  let goes = vec2f(now.rises * f32(asked.crank.w > 0.0), 0.0);
+  let differs = asked.crank.z * vec2f(-pin.y, pin.x) - goes;
+  let swings = (rod.x * differs.y - rod.y * differs.x) / dot(rod, rod);
+  return vec3f(goes + swings * vec2f(-from_.y, from_.x), 1.0);
 }
 @compute @workgroup_size(8, 8) fn carry(@builtin(global_invocation_id) id: vec3u) {
   let c = id.xy;
@@ -417,13 +427,11 @@ fn cranked(v: vec2f, p: vec2f, seconds: f32) -> vec2f {
     grid[CARRIED + i] = mix(grid[CARRIED + i], a.x, a.z);
     grid[CARRIED + CELLS + i] = mix(grid[CARRIED + CELLS + i], b.y, b.z);
   }
-  if (HOT_BULB) {
-    let a = place_of(vec2f(c) + vec2f(0.0, 0.5));
-    let b = place_of(vec2f(c) + vec2f(0.5, 0.0));
-    if (dot(b, b) < 4.5) {
-      grid[CARRIED + i] = cranked(vec2f(grid[CARRIED + i], speeds_at(SPEED, vec2f(c) + vec2f(0.0, 0.5)).y), a, seconds).x;
-      grid[CARRIED + CELLS + i] = cranked(vec2f(speeds_at(SPEED, vec2f(c) + vec2f(0.5, 0.0)).x, grid[CARRIED + CELLS + i]), b, seconds).y;
-    }
+  if (HOT_BULB && asked.crank.w > 0.0) {
+    let a = cranked(place_of(vec2f(c) + vec2f(0.0, 0.5)));
+    let b = cranked(place_of(vec2f(c) + vec2f(0.5, 0.0)));
+    grid[CARRIED + i] = mix(grid[CARRIED + i], a.x, a.z);
+    grid[CARRIED + CELLS + i] = mix(grid[CARRIED + CELLS + i], b.y, b.z);
   }
   // The air's petrol goes along and burns; in a diesel it is soot that goes along, and comes from the fire. In the cylinder whirls too small for the flat cut mix it through.
   let was = came_from(vec2f(c) + 0.5, seconds);
