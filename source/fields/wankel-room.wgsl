@@ -50,8 +50,3 @@ fn wk_along(q: vec2f, k: f32) -> f32 {
   let turn = 2.0943951 * k + 1.0471976;
   return saturate((q.y * cos(turn) - q.x * sin(turn)) / (1.7320508 * WK_R) + 0.5);
 }
-// The mean over a turn is kept in the picture's `field`, after its table (runtime/field-petrol.ts): so many cells a side
-// over a square this wide about the eccentric, two vec2f each.
-const WK_MAP = 192u;
-const WK_MAP_AT = 128u;
-const WK_MAP_WIDE = 2.5;

@@ -25,8 +25,8 @@ export type PetrolShown = Readonly<{
     heat: number;
     lamp: boolean;
     /** Of the shown cycle at this moment: the engine's own crank angle, 0 to 2 pi along its turn; Pa in the crankcase,
-     * kg/s through the air flaps, W of the burning, the share of the stroke's fuel that has burnt, the hottest K of the
-     * gas so far in it and mg of fuel a stroke. Standing and while the wheel is rocked, all 0 and the air outside. */
+     * kg/s through the air flaps, W of the burning, the share of the stroke's fuel that has burnt, and mg
+     * of fuel a stroke. Standing and while the wheel is rocked, all 0 and the air outside. */
     engine: number;
     crankcase: number;
     flap: number;
@@ -35,21 +35,20 @@ export type PetrolShown = Readonly<{
     vapor: number;
     rate: number;
     burnt: number;
-    hottest: number;
     fuel: number;
     /** Over the whole cycle: the mean kg/s through the engine and the burnt share of what leaves it. */
     through: number;
     spent: number;
-    /** The share of burnt gas in the cylinder and bulb, by mass. */
+    /** The share of burnt gas, by mass, in the cylinder and in the bulb behind its neck; and kg in the bulb. */
     share: number;
+    within: number;
+    inside: number;
   }>;
   /** Set for the Wankel (model/wankel-parts.ts). `angle` is then of its shaft, 0 to 6 pi, 0 where the first chamber is
    * smallest at the plug's side; the second and third chambers are 2 pi and 4 pi further in their cycles. `flame`,
    * `fresh`, `intake` and `exhaust` say nothing. */
   rotary?: Readonly<{
     chambers: readonly ShownChamber[];
-    /** The run's kept cycle (`chambersAt`, model/petrol-playback.ts), where there is one. */
-    kept?: Float32Array | undefined;
   }>;
   /** Set for a boosted engine: what it is boosted by, radians that the turbo's shaft or the lower rotor have turned,
    * whether they pass so fast that the eye sees what they sweep, and how far the wastegate stands open (0 to 1). */

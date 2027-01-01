@@ -1,11 +1,9 @@
 import hashWgsl from '../fields/hash.wgsl?raw';
 import hotBulbWgsl from '../fields/hot-bulb.wgsl?raw';
 import boostWgsl from '../fields/petrol-boost.wgsl?raw';
-import flameWgsl from '../fields/petrol-flame.wgsl?raw';
+import dotsWgsl from '../fields/petrol-dots.wgsl?raw';
 import hazeWgsl from '../fields/petrol-haze.wgsl?raw';
 import lookWgsl from '../fields/petrol-look.wgsl?raw';
-import chambersWgsl from '../fields/wankel-flame.wgsl?raw';
-import meanWgsl from '../fields/wankel-mean.wgsl?raw';
 import roomWgsl from '../fields/wankel-room.wgsl?raw';
 import type { MachineName } from '../model/engine-machine';
 import { createHotBulbGas } from '../model/hot-bulb-gas';
@@ -24,15 +22,14 @@ import {
   engineShapes,
   type EngineShape,
 } from '../model/petrol-parts';
-import { chambersAt } from '../model/petrol-playback';
 import type { PetrolShown } from '../model/petrol-shown';
 import { petrolEye, petrolStand } from '../model/petrol-view';
 import { solidEyeWords } from '../model/solid-camera';
 import type { SurfaceName } from '../model/surfaces';
 import type { ViewTransform } from '../model/view-transform';
-import { createWankelGas, flameIn } from '../model/wankel-gas';
+import { createWankelGas } from '../model/wankel-gas';
 import { layWankel, wankelPlaces, wankelWords } from '../model/wankel-parts';
-import { createPetrolFlow, petrolFlow, petrolGrid } from './petrol-flow';
+import { createPetrolFlow, kindlesOf, petrolFlow, petrolGrid } from './petrol-flow';
 import { createSolidScene, solidShader } from './solid-scene';
 import type { WebGpuContext } from './webgpu-context';
 
@@ -53,8 +50,11 @@ function gasWords(shape: EngineShape) {
   const deep = shape.kind === 'bulb' ? hotBulbAt.half : shape.half,
     { low, size, cell, planes } = petrolGrid(shape);
   return [
-    'struct GasGrid { low: vec2f, size: vec2u, cell: f32, thick: u32, burnt: u32 }',
-    `const GAS = GasGrid(vec2f(${low.map((v) => v.toFixed(4)).join(', ')}), vec2u(${size.join('u, ')}u), ${cell.toFixed(6)}, ${planes.thick}u, ${planes.burnt}u);`,
+    'struct GasGrid { low: vec2f, size: vec2u, cell: f32, room: u32, petrol: u32, seen: u32 }',
+    `const GAS = GasGrid(vec2f(${low.map((v) => v.toFixed(4)).join(', ')}), vec2u(${size.join('u, ')}u), ${cell.toFixed(6)}, ${planes.room}u, ${planes.petrol}u, ${planes.seen}u);`,
+    `const KINDLES = vec2f(${kindlesOf(shape)
+      .map((v) => v.toFixed(4))
+      .join(', ')});`,
     `const GAS_DEEP = ${(2 * deep).toFixed(4)}; const GAS_HIDES = ${(0.3 / deep).toFixed(4)};`,
   ].join('\n');
 }
@@ -72,8 +72,7 @@ export const petrolShader = (shape: EngineShape) =>
     wankelWords,
     roomWgsl,
     lookWgsl,
-    flameWgsl,
-    chambersWgsl,
+    dotsWgsl,
     boostWgsl,
     gasWords(shape),
     hazeWgsl,
@@ -82,67 +81,6 @@ export const petrolShader = (shape: EngineShape) =>
 
 /** The petrol engine to draw. */
 export type FieldPetrol = PetrolShown;
-
-/** Cells a side of the Wankel's mean over a turn, and where in `field` it lies, as fields/wankel-room.wgsl has them. */
-const meanCells = 192,
-  meanAt = 128;
-/** ms at least between two workings out of the mean: a run's cycles differ little, and it takes a moment. */
-const meanEvery = 250;
-/** Works out what the Wankel's chambers show at speed (fields/wankel-mean.wgsl), from the table in `field` into it. */
-async function createWankelMean({ gpu }: WebGpuContext['device'], field: GPUBuffer) {
-  const module = gpu.createShaderModule({
-      label: 'wankel-mean',
-      code: [wankelWords, roomWgsl, meanWgsl].join('\n'),
-    }),
-    pipeline = await gpu.createComputePipelineAsync({
-      layout: 'auto',
-      compute: { module, entryPoint: 'mean_gas' },
-    }),
-    group = gpu.createBindGroup({
-      layout: pipeline.getBindGroupLayout(0),
-      entries: [{ binding: 0, resource: { buffer: field } }],
-    });
-  let last: Float32Array | undefined,
-    /** ms at it. */
-    at = 0;
-  return (encoder: GPUCommandEncoder, { blur, rotary }: PetrolShown) => {
-    const kept = blur > 0.5 ? rotary?.kept : undefined,
-      now = performance.now();
-    if (!kept || (last && (kept === last || now - at < meanEvery))) {
-      last = kept && last;
-      return;
-    }
-    last = kept;
-    at = now;
-    const pass = encoder.beginComputePass();
-    pass.setPipeline(pipeline);
-    pass.setBindGroup(0, group);
-    pass.dispatchWorkgroups(meanCells / 8, meanCells / 8);
-    pass.end();
-  };
-}
-/** Angles of its cycle that the Wankel's mean is taken over (fields/wankel-flame.wgsl). */
-const meanAngles = 36;
-/** What fields/wankel-flame.wgsl reads: the shaft's angle and whether single strokes are too fast to be seen; each
- * chamber's flame, heat, density, pressure and burnt share; and the same of a chamber over its whole cycle. */
-function wankelField({ angle, blur, rotary }: PetrolShown) {
-  const { chambers, kept } = rotary!,
-    of = (one: (typeof chambers)[number]) => [
-      ...flameIn(one),
-      Math.max(one.hot, one.heat),
-      one.pressure / 287 / (one.burnt > 0.5 ? one.hot : one.heat) / 1.18,
-      one.pressure / 1e5,
-      1 - one.fresh,
-    ];
-  return [
-    angle,
-    +(blur > 0.5 && !!kept),
-    ...chambers.flatMap(of),
-    ...Array.from({ length: meanAngles }, (_, k) =>
-      of(chambersAt(kept, (6 * Math.PI * k) / meanAngles)[0]!),
-    ).flat(),
-  ];
-}
 
 export async function createFieldPetrol(
   shared: WebGpuContext,
@@ -168,26 +106,19 @@ export async function createFieldPetrol(
       ],
     }),
     scene = await createSolidScene(shared, petrolShader(shape), own, surfaces),
-    [front, solid, haze, flame, grain, glow, bulb, veil, torch, chambers] = await Promise.all([
+    [front, solid, haze, grain, bulb, veil, torch] = await Promise.all([
       scene.pipeline('solid', 'front', { bodies: true, unpainted: true }),
       scene.pipeline('solid', 'solid', { bodies: true, again: true }),
       scene.finish('haze', 'haze'),
-      scene.finish('flame', 'flame'),
       scene.finish('grain', 'grain'),
-      scene.finish('glow', 'glow'),
       scene.finish('bulb', 'bulb'),
       scene.finish('veil', 'grain'),
       scene.finish('torch', 'torch'),
-      scene.finish('chambers', 'chambers'),
     ]),
     bodies = scene.bodies(bulbous ? layHotBulb(shape) : rotary ? layWankel(shape) : layPetrol(shape)),
-    engine = gpu.createBuffer({ size: 192, usage: 0x40 | 0x08 }),
+    engine = gpu.createBuffer({ size: 4 * 40, usage: 0x40 | 0x08 }),
     places = gpu.createBuffer({ size: 16 * petrolGroups.length, usage: 0x80 | 0x08 }),
-    field = gpu.createBuffer({
-      size: rotary ? 8 * (meanAt + 2 * meanCells ** 2) : 8 * 64 * 32,
-      usage: 0x80 | 0x08,
-    }),
-    mean = rotary ? await createWankelMean(shared.device, field) : undefined,
+    field = gpu.createBuffer({ size: 8 * 64 * 32, usage: 0x80 | 0x08 }),
     flow = await createPetrolFlow(shared, shape),
     gas = bulbous ? createHotBulbGas() : rotary ? createWankelGas() : createPetrolGas(shape),
     group = gpu.createBindGroup({
@@ -219,12 +150,7 @@ export async function createFieldPetrol(
     if (bulbous) {
       pass.setPipeline(torch);
       pass.draw(4);
-    } else {
-      pass.setPipeline(rotary ? chambers : flame);
-      pass.draw(4);
     }
-    pass.setPipeline(glow);
-    pass.draw(4, flow.gases);
     pass.setPipeline(grain);
     pass.draw(2 * (petrolFlow.trail + 2), flow.gases + petrolFlow.drops);
     if (boost === 'turbo') {
@@ -288,25 +214,20 @@ export async function createFieldPetrol(
         0,
         new Float32Array([
           shown.seconds, crown, rim, units * fire.radius + 4 * half * filled,
-          glows, Math.max(fire.burnt, filled), Math.max(0.03, units * fire.fine), shown.field ? (shown.rings ? 1 : 2) : 0,
-          +(shown.boost?.kind === 'turbo' && shown.boost.smeared), shown.pressure / petrol.air.pressure * 300 / shown.heat, shown.heat, shown.exhaustHeat,
-          shown.damage, +shown.spark, shown.blur, +fire.burning,
-          units * (jets?.reach ?? 0), jets ? Math.tan(jets.cone / 2) : 0, jets ? (jets.injecting ? 1 : jets.injected && Math.max(0, 1 - jets.evaporated / jets.injected)) : 0, (jets?.rate ?? shown.bulb?.rate ?? 0) / 1e5,
-          jets?.burnt ?? shown.bulb?.burnt ?? 0, jets?.soot ?? 0, jets?.glow ?? shown.bulb?.heat ?? 293, jets?.injected ?? 0,
+          glows, Math.max(0.03, units * fire.fine), shown.field ? (shown.rings ? 1 : 2) : 0,
+          +(shown.boost?.kind === 'turbo' && shown.boost.smeared), shown.pressure / petrol.air.pressure * 300 / shown.heat, shown.exhaustHeat,
+          shown.damage, +shown.spark, shown.blur,
+          jets ? Math.tan(jets.cone / 2) : 0, jets?.glow ?? shown.bulb?.heat ?? 293,
           // The bowl's level over its floor, what flows from its jets, and how wet the pipe's wall is.
           units * (mixes?.level ?? 0), +((mixes?.main ?? 0) > 0), +((mixes?.idle ?? 0) > 0), Math.min(1, (mixes?.film ?? 0) / 3e-4),
           jets && (jets.injecting || jets.gone > 0) ? units * jets.tips : 0,
           ['turbo', 'belt'].indexOf(shown.boost?.kind ?? '') + 1, +(shown.bulb?.lamp ?? false), shown.boost?.angle ?? 0,
           // Padded to the next four.
-          +(shown.boost?.kind === 'belt' && shown.boost.smeared), shown.bulb?.film ?? 0, shown.bulb?.vapor ?? 0, 0,
+          +(shown.boost?.kind === 'belt' && shown.boost.smeared), shown.bulb?.film ?? 0, shown.bulb?.vapor ?? 0, 0, 0,
           // Ten coils, the bulb and the switches, in three vectors of four.
           ...shown.bank.coils, shown.bank.bulb, shown.bank.on,
         ]),
       ); // prettier-ignore
-      if (shown.rotary) {
-        gpu.queue.writeBuffer(field, 0, new Float32Array(wankelField(shown)));
-        mean!(encoder, shown);
-      }
       if (shown.field) {
         gpu.queue.writeBuffer(field, 0, shown.field as Float32Array<ArrayBuffer>);
       }

@@ -414,11 +414,12 @@ export function createPetrolPlayback() {
             vapor: 0,
             rate: 0,
             burnt: 0,
-            hottest: 293,
             fuel: 0,
             through: 0,
             spent: 0,
             share: 0,
+            within: 0,
+            inside: 0,
           };
         if (!from?.bulb) {
           return { ...drawn, bulb };
@@ -452,7 +453,8 @@ export function createPetrolPlayback() {
             rate: of('rate'),
             burnt: of('burnt'),
             share: of('share'),
-            hottest: most(from.samples, petrolChannels.length, petrolChannels.indexOf('heat')),
+            within: of('within'),
+            inside: of('inside'),
             fuel: moment.throttle * hotBulb.dose.most,
           },
           intake: gas.intake,
@@ -637,7 +639,7 @@ export function createPetrolPlayback() {
         };
       return {
         ...common,
-        ...(from.rotary && { rotary: { chambers: chambersAt(from.rotary, angle), kept: from.rotary } }),
+        ...(from.rotary && { rotary: { chambers: chambersAt(from.rotary, angle) } }),
         boost: boosted(),
         ...(moment.diesel &&
           from.diesel && { diesel: dieselShown(moment.diesel, from.diesel, angle, oil()) }),
@@ -650,16 +652,6 @@ export function createPetrolPlayback() {
         through,
         ...gasOf(from, angle),
         ...(blur > 0.5 && onTheMean(from, gasOf(from, angle).pipes)),
-        ...(from.rotary &&
-          blur > 0.5 && {
-            rotary: {
-              chambers: chambersAt(from.rotary, angle).map((one, k) => ({
-                ...one,
-                fresh: meanOf(from.rotary!, wankelWide, k * wankelChannels.length + wankelChannels.indexOf('fresh')), // prettier-ignore
-              })),
-              kept: from.rotary,
-            },
-          }),
         ...(field && { field }),
         rings: !!field && rings,
         burntHeat: burns * at('burntHeat') + (1 - burns) * at('heat'),

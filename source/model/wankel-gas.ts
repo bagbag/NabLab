@@ -5,14 +5,9 @@
 import { wankel } from './engine-machine';
 import { createGasAsks, outside, type Teller } from './gas-asks';
 import { petrol } from './petrol-engine';
-import type { ShownChamber } from './petrol-shown';
 
 const { PI, min, max } = Math,
   calm = { reach: 0, speed: 0, widens: 0, drives: 0 };
-
-/** All but burnt out, it burns from end to end. */
-export const flameIn = ({ burnt, from, to }: ShownChamber) =>
-  burnt > 0.93 ? ([0, 1] as const) : ([from, to] as const);
 
 const rotary: Teller = (shown) => {
   const { angle, hands, pipes } = shown,
@@ -31,21 +26,17 @@ const rotary: Teller = (shown) => {
     thinOut,
     mouth: thin,
     dense: [1, thin, thinOut],
-    chambers: shown.rotary!.chambers.map((one) => {
-      const fire = flameIn(one);
-      return {
-        pressure: one.pressure,
-        gamma: petrol.fresh.gamma,
-        intake: one.intake,
-        exhaust: one.exhaust,
-        burnt: 1 - one.fresh,
-        burns: fire[1] > fire[0],
-        had: one.burnt,
-        fire: () => fire,
-        dense: one.pressure / 287 / one.heat / outside,
-        heat: max(one.hot, one.heat),
-      };
-    }),
+    chambers: shown.rotary!.chambers.map((one) => ({
+      pressure: one.pressure,
+      gamma: petrol.fresh.gamma,
+      intake: one.intake,
+      exhaust: one.exhaust,
+      burnt: 1 - one.fresh,
+      burns: one.to > one.from,
+      had: one.burnt,
+      dense: one.pressure / 287 / one.heat / outside,
+      heat: max(one.hot, one.heat),
+    })),
     comes: pipes.mouth,
     passes: pipes.throttle,
     onward: pipes.onward,

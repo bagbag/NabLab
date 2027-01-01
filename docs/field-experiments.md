@@ -2531,10 +2531,12 @@ value. There is no registry, plugin or general framework.
       the rod push the gas out of their way and draw it in behind, by the share of the crankcase's depth that
       they fill (set: crank 0.7, rod 0.25); the rest passes before and behind them and is dragged along (a
       blunt body's drag). The two air flaps turn by what flows through them, in the picture as in the flow.
-      Too fast to see single strokes, the picture shows a steady stream with the run's share. The fire takes
-      of the cylinder and the bulb, from the bulb outwards, what of their gas has burnt since it lit. Only
-      drawn: that the fire is a ball, the colours, the blowlamp's flame, the bulb's glow (by its temperature)
-      and the depth of the dots.
+      Too fast to see single strokes, the picture shows a steady stream with the run's share. The
+      bulb up to the end of its neck is a room of the grid by itself, with the run's own mass and share of
+      burnt gas for it. Its fire starts low on its wall, where the spray lands, and what it makes of the gas
+      no longer fits in the bulb and shoots through the neck into the cylinder. The run also burns what fuel's
+      vapour is in the cylinder from the first moment, so that glows a little before the jet is there. Only
+      drawn: the colours, the blowlamp's flame, the bulb's glow (by its temperature) and the depth of the dots.
     - The desk: blowlamp, the bulb's temperature with the range where a start goes as wished (430 to 580 °C),
       the wished direction and the real one, a line that says what to do next, and "Try this". Its sound is
       the four-strokes' voice with a beat a turn and no valves, teeth or starter, its level set near the big
@@ -2567,12 +2569,8 @@ value. There is no registry, plugin or general framework.
       others, SAE 2012-01-0707; from the paper's abstract). The model knocks lightly at idle after a missed
       charge; we doubt that. The knock sensor acts from a swing of 0.5 bar.
     - In the picture the gas moves on the flow grid between the rotor's moving walls, with each chamber's
-      burnt share from the run; the flame lies between the run's two fronts, its wrinkles drawn. A small one
-      is half a ball at the housing with as much of the cut as the run gives it, until it fills the gap. One
-      that goes out is mixed into the chamber's gas at once: it does so right after the spark or with next to
-      nothing left to burn. Where single strokes are too fast to be seen, each place of the housing shows the
-      mean of the run's cycle there. That mean is worked out once per change of the run into a map over the
-      housing. The grid takes at most two steps a picture for a rotor that jumps too far to be followed.
+      burnt share from the run. Its fire starts at the plug and has as much of the chamber as the run's two
+      fronts have taken. The grid takes at most two steps a picture for a rotor that jumps too far to be followed.
     - Sound: as the other petrol engines, but it repeats with each turn of the shaft and only the gas strikes
       the block. The one fair recording of a single rotor found (Hercules W2000, no load) idles far less
       evenly: its turns differ by 4.2 dB in loudness, ours by 0.5, since ours fires and misses three by three.
@@ -2648,8 +2646,8 @@ value. There is no registry, plugin or general framework.
     roof, piston crown, valves and channels, from which its bodies are laid and the gas flow gets its walls.
     The diesel has an all but flat head with upright valves, a bowl in the piston that holds the computed
     volume, an injector with six jets and a glow plug. How far the jets fly, how much is still liquid, burns
-    or has turned to soot is computed; drawn are their curls, how they fill the bowl and rise from it, and the
-    share of light that the soot takes. While the nozzle sprays, the liquid fuel is drawn as six jets, thin at
+    or has turned to soot is computed; drawn is the share of light that the soot takes.
+    While the nozzle sprays, the liquid fuel is drawn as six jets, thin at
     the holes and widening to the tips, darker than the fire, with single drops flying off their ends. The
     direct petrol injector sits in the head's flank under the intake. Both injectors are sawn open
     (`model/engine-injector-parts.ts`): the fuel's line, the bore full of fuel in the fuel's colour and the
@@ -2716,8 +2714,8 @@ value. There is no registry, plugin or general framework.
     its own pressure at the block, with no sound of its own.
   - Picture (`runtime/field-petrol.ts`, parts in `model/petrol-parts.ts`, light and materials in
     `fields/petrol-look.wgsl`): the engine cut open in the light of its workshop, near at the chamber or
-    whole. The flame's ball, its fineness, the glow, the knock's waves and the crown's damage are the run's.
-    The flame's ragged edge is drawn (`fields/petrol-flame.wgsl`).
+    whole. The fineness of the fire's wrinkles, its heat, the knock's waves and the crown's damage are the
+    run's. Dots, sprayed fuel and lamps: `fields/petrol-dots.wgsl`.
   - Gas (`fields/petrol-flow.wgsl`, `runtime/petrol-flow.ts`; `model/gas-asks.ts` makes of what each engine
     tells of the shown moment what the grid takes): one flow on a flat grid in the cut (1 mm cells in the
     small engine, 2.8 mm in the big one, 2.5 with a boost), from before the trumpet past throttle and valves
@@ -2726,27 +2724,45 @@ value. There is no registry, plugin or general framework.
     follow from walls, valves, throttle and piston. The grid carries the share of burnt gas, and after each
     step brings every room (the pipes, the cylinder or chambers, the two-stroke's crankcase) to the run's
     share of it by mass; one set of dots goes through all of it, and as many of those at a place are burnt as
-    that share says. The fire's cells are burnt; its size in the flat cut is the flame's or the burning's from
-    the run, and how much thinner the burnt gas is follows from the two. Once the fire is out, that difference
-    fades as fast as the grid mixes, so no gas changes all at once; a pipe is also seen to change no faster
-    than that where the picture passes from one cycle of the run to another. The injector sprays as many drops
-    as the cycle takes petrol; the air tears them along, they dry, and air with petrol in it turns from blue
-    to green. The flow runs at the picture's pace, and speeds over 3 dm/s before the eye are shown slower, so
-    gas takes longer through the pipes than it does. Gas is never drawn slower than its walls: where the
-    piston or the rotor moves faster than that in a turn before the eye, the limit is that speed, one number
-    for grid and dots. The flow gives nothing back to the run. Set: how fast swirls calm down, how fast whirls
-    too small for the grid mix the petrol through, how drops dry. Drawn: how deep behind the cut a dot is, and
-    that the diesel's burning gas is a ball round its nozzle. How dense the gas is, a haze shows in every
-    room, the tank and the pipes that are cut open (`fields/petrol-haze.wgsl`): it hides by the run's density
-    and by how deep the drawn metal is open there, blue for air and brown for burnt gas where the grid has
-    carried each; only the two colors and its strength are set. The dots alone do not show density, as a place
-    may have .5 to 6 times its number; within that a dot lasts as long as its gas is in the picture, and gas
-    pressed together brings its dots together. `test/engine-walls.test.ts` checks for every engine that the
-    gas has no room where the cut shows metal. Left out: stems, which would part the flat channel. Streaks are
-    what the eye adds up over 1/15 s.
+    that share says.
+    - Fire is part of that flow, by one law in every engine. Beside the burnt share the grid carries the share
+      that this fire has had (residual gas of the last one must not light anything). The fire starts where it
+      does in the engine: at the plug, along the diesel's jets, on the hot bulb's wall. From then on it eats
+      into what lies at its edge (burning in proportion to the fire's surface, as flame surface density models
+      have it), by as much as makes its share of the room the run's, and the flow carries it on. Were the run
+      to burn faster than that edge can go in a step, up to 16 cells, the rest would burn all over the room;
+      that happens in a knock, in the last corners, and at the start of the diesel's fire.
+    - All of a room swells or is pressed together by its change of pressure (`-dp/dt / (gamma p)`). What its
+      balance of mass then still lacks is the fire's heat, and the burning cells get it, in proportion to what
+      burns in each: so the fire pushes the rest away. Set: never more room than the fire gains by.
+    - How much thinner the burnt gas is than the rest follows from the run's heat of it and from the rest
+      being only pressed together since the fire lit. Dots stand thinner there and the haze is fainter.
+    - The picture (`fields/petrol-haze.wgsl`) has one glow for all engines: what the fire has had shines by
+      the run's heat of it, and where it burns in this moment there is its front. Drawn are the colours (blue
+      fronts where fuel and air were mixed before, yellow soot in diesel and hot bulb), the clouds in it and
+      the wrinkles, which fold it otherwise at each depth.
+
+    Once the fire is out, that difference in density fades as fast as the grid mixes, so no gas changes all at
+    once; a pipe is also seen to change no faster than that where the picture passes from one cycle of the run
+    to another. The injector sprays as many drops as the cycle takes petrol; the air tears them along, they
+    dry, and air with petrol in it turns from blue to green. The flow runs at the picture's pace, and speeds
+    over 3 dm/s before the eye are shown slower, so gas takes longer through the pipes than it does. Gas is
+    never drawn slower than its walls: where the piston or the rotor moves faster than that in a turn before
+    the eye, the limit is that speed, one number for grid and dots. The flow gives nothing back to the run.
+    Set: how fast swirls calm down, how fast whirls too small for the grid mix the petrol through, how drops
+    dry. Drawn: how deep behind the cut a dot is. How dense the gas is, a haze shows in every room, the tank
+    and the pipes that are cut open (`fields/petrol-haze.wgsl`): it hides by the run's density and by how deep
+    the drawn metal is open there, blue for air and brown for burnt gas where the grid has carried each; only
+    the two colors and its strength are set. The dots alone do not show density, as a place may have .5 to 6
+    times its number; within that a dot lasts as long as its gas is in the picture, and gas pressed together
+    brings its dots together. `test/engine-walls.test.ts` checks for every engine that the gas has no room
+    where the cut shows metal. Left out: stems, which would part the flat channel. Streaks are what the eye
+    adds up over 1/15 s.
   - Real speed: the picture shows single moments, as a camera does, so an engine in step with the screen seems
-    to stand. Where strokes only flash by, the fire glows less and the pipes show the mean of what goes
-    through them.
+    to stand. Where strokes only flash by, no fire can spread from picture to picture, and the eye sees their
+    mean: each place of the grid in a cylinder or chamber adds up over some 0.4 s (set) what the run has
+    there: its density, its burnt share, and how brightly that shines by its heat. The pipes show the mean of
+    what goes through them.
   - Stopping: the engine runs down at its true speed and the picture slowly, so the two stop at different
     angles. The drawn crank then swings to where the engine's stands, and the next start goes on from there.
     That swing is drawn.
@@ -2775,7 +2791,8 @@ value. There is no registry, plugin or general framework.
     `source/test/petrol-run.test.ts`, `source/test/petrol-sound.test.ts`, `source/test/gas-pipe.test.ts`,
     `source/test/diesel-engine.test.ts`, `source/test/diesel-run.test.ts`, `source/test/carburettor.test.ts`,
     `source/test/petrol-tasks.test.ts`, `source/test/petrol-injection.test.ts`,
-    `source/test/chip/petrol-flow.test.ts` and `source/test/browser/petrol-engine.test.ts`.
+    `source/test/chip/petrol-flow.test.ts`, `source/test/chip/petrol-fire.test.ts` and
+    `source/test/browser/petrol-engine.test.ts`.
 - <a id="fridge-cycle"></a>**How a heat pump works.** The row `heat-pump` (`runtime/heat-pump-grid.ts`,
   picture in `runtime/field-heat-pump.ts` and `fields/field-heat-pump.wgsl`) runs a heat pump cut open:
   propane boils in the outside air's heat, a compressor squeezes it, it turns liquid as it heats water or a

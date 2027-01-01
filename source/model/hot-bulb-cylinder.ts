@@ -12,8 +12,18 @@ import { createPetrolTask } from './petrol-tasks';
 
 /** What is kept of this engine beside the bench's `samples`, for each of its angles: Pa in the crankcase, mg of fuel on
  * the bulb and of its vapour, W of the burning, kg/s through the air flaps and the share of the stroke's fuel that has
- * burnt, and the share of burnt gas in cylinder and bulb. The bench's `intake` is the flow through the transfer port. */
-export const bulbChannels = ['crankcase', 'film', 'vapor', 'rate', 'flap', 'burnt', 'share'] as const;
+ * burnt, and of the cylinder and of the bulb behind its neck the share of burnt gas, and kg in the bulb. The bench's `intake` is the flow through the transfer port. */
+export const bulbChannels = [
+  'crankcase',
+  'film',
+  'vapor',
+  'rate',
+  'flap',
+  'burnt',
+  'share',
+  'within',
+  'inside',
+] as const;
 export type BulbChannel = (typeof bulbChannels)[number];
 
 /** The idle control's shares of the most fuel (set). The quantity it learns is the pump's short stroke at idle. Below
@@ -114,7 +124,9 @@ export function createHotBulbCylinder(bench: Bench): Cylinder {
           shot.rate,
           flows.flap,
           burnt,
-          both('burnt') / both('mass'),
+          gas.burnt / gas.mass,
+          bulb.gas.burnt / bulb.gas.mass,
+          bulb.gas.mass,
         ],
         at * bulbChannels.length,
       );

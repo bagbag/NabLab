@@ -20,13 +20,13 @@ const shape = engineShapes.small.petrol,
   still = {
     seconds: 1 / 60, pace: 0, anew: false, crown: -0.4, liftIn: 0, liftOut: 0, plate: 1.52, comes: 0, passes: 0, draws: 0, goes: 0, onward: 0,
     sprays: 0, idles: 0, pumps: 0, choke: 1.5, bang: 0, jet: { reach: 0, speed: 0, widens: 0, drives: 0 }, soot: 0,
-    /** Of the cylinder: the flame's ball, its gas's density and its share of burnt gas. */
-    radius: 0, dense: 1, burnt: 0,
+    /** Of the cylinder: the share that the fire has had, its gas's density and its share of burnt gas. */
+    fire: 0, dense: 1, burnt: 0,
   }; // prettier-ignore
 /** What the flows and the cylinder's numbers make of the rooms. */
-function asked({ radius, dense, burnt, ...flows }: typeof still): PetrolFlowAsks {
+function asked({ fire, dense, burnt, ...flows }: typeof still): PetrolFlowAsks {
   const { comes, passes, draws, goes, onward } = flows,
-    room = { swells: 0, fire: [0, 0] as const, burnt, outside: burnt, dense: 1, heat: 400 };
+    room = { swells: 0, fire: 0, thin: 1, burnt, outside: burnt, dense: 1, heat: 400 };
   return {
     ...flows,
     doors: [comes, 0, 0, 0, 0, 0, 0, -onward],
@@ -34,7 +34,7 @@ function asked({ radius, dense, burnt, ...flows }: typeof still): PetrolFlowAsks
       { ...room, gives: passes - comes, burnt: 0, outside: 0 },
       { ...room, gives: draws - passes, burnt: 0, outside: 0 },
       { ...room, gives: onward - goes, burnt: 1, outside: 1, heat: 1200 },
-      { ...room, gives: goes - draws, fire: [radius, 0], dense },
+      { ...room, gives: goes - draws, fire, dense },
       ...Array.from({ length: 4 }, () => noRoom),
     ],
   };
@@ -116,7 +116,7 @@ test('what the engine draws in passes the whole intake into the cylinder, and wh
       liftOut: 0.09,
       goes: 1.2,
       onward: 1.2,
-      radius: 9,
+      fire: 1,
       burnt: 1,
     });
   }
@@ -155,7 +155,7 @@ test('with both valves shut the cylinder keeps its gas and the pipes stand still
   const after = new Set(await inside());
   expect(before.filter((k) => after.has(k)).length / before.length).toBeGreaterThan(0.9);
   // The flame turns all of it into burnt gas.
-  gas.step({ ...still, crown: -0.3, dense: 2, radius: 1.2, burnt: 1 });
+  gas.step({ ...still, crown: -0.3, dense: 2, fire: 1, burnt: 1 });
   const burnt = (await gas.dots()).filter(({ x, y }) => Math.abs(x) < half && y < 0);
   expect(burnt.length).toBeGreaterThan(0);
   expect(burnt.every(({ state }) => state === 2)).toBe(true);
@@ -178,8 +178,8 @@ test('the injector’s drops dry into the air, and the flame leaves none of thei
   }
   const drawn = await gas.petrol();
   expect(drawn).toBeGreaterThan(100);
-  gas.step({ ...still, crown: -0.7, radius: 1.2 });
-  gas.step({ ...still, crown: -0.7, radius: 1.2 });
+  gas.step({ ...still, crown: -0.7, fire: 1 });
+  gas.step({ ...still, crown: -0.7, fire: 1 });
   expect(await gas.petrol()).toBeLessThan(0.6 * drawn);
   gas.dispose();
 });
@@ -209,7 +209,7 @@ test('the big engine’s channels and long cylinder pass what it draws in and pu
       liftOut: 0.07,
       goes: 1.2,
       onward: 1.2,
-      radius: 9,
+      fire: 1,
       burnt: 1,
     });
   }

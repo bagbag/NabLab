@@ -14,10 +14,12 @@ export const outside = petrol.air.pressure / 287 / 300;
 export type PetrolRoom = Readonly<{
   /** dm²/s before the eye by which more leaves it than comes. */
   gives: number;
-  /** 1/s by which what has not burnt in it swells. */
+  /** 1/s by which all of it swells as its pressure falls. */
   swells: number;
-  /** Where it burns: a ball's radius, or in the Wankel from and to along the chamber. */
-  fire: readonly [number, number];
+  /** The share of it, by room, that the fire now burning in it has had (0 without one), and how many times as dense as the
+   * rest what has burnt in it then is. */
+  fire: number;
+  thin: number;
   /** The share of its gas that has burnt, by mass, and that of what the fire has not reached. */
   burnt: number;
   outside: number;
@@ -28,7 +30,8 @@ export type PetrolRoom = Readonly<{
 export const noRoom: PetrolRoom = {
   gives: 0,
   swells: 0,
-  fire: [0, 0],
+  fire: 0,
+  thin: 1,
   burnt: 0,
   outside: 0,
   dense: 1,
@@ -97,14 +100,17 @@ export type ToldChamber = Readonly<{
   exhaust: number;
   /** The share of its gas that has burnt, by mass. */
   burnt: number;
-  /** Whether a fire burns in it, and where it is when it has taken this share of the room. */
+  /** Whether a fire burns in it. */
   burns: boolean;
-  fire: (share: number) => readonly [number, number];
   /** The share of its mass that the fire has had, where the run tells it; else the fire has had what has burnt since
    * it lit. */
   had?: number;
   dense: number;
-  heat: number;
+  /** K of what has burnt in it, where the run tells it; else it follows from the mean, as what has not burnt is only pressed
+   * together. */
+  heat?: number;
+  /** dm² in the cut of one that is open to the first chamber alone: what its gas grows denser by comes from there. */
+  aside?: number;
 }>;
 /** What an engine tells of the moment it shows. */
 export type Told = Readonly<{
@@ -145,36 +151,14 @@ export type Teller = (
 /** Of the gas that the fire has not reached, the share that has burnt before: what is left of `burnt` without the fire's `had`. */
 export const unreached = (burnt: number, had: number) => max(0, min(1, (burnt - had) / max(1e-3, 1 - had)));
 
-/** How far a fire has to reach from `from` to take a share of a chamber in the flat cut: of its places, those that the
- * piston leaves (`open`), the nearest first. */
-export function createReach(
-  from: readonly [number, number],
-  [left, right, low, high]: readonly [number, number, number, number],
-  inside: (x: number, y: number) => boolean,
-) {
-  const places: (readonly [number, number, number])[] = [],
-    by = Math.sqrt(((right - left) * (high - low)) / 4000);
-  for (let x = left + by / 2; x < right; x += by) {
-    for (let y = low + by / 2; y < high; y += by) {
-      if (inside(x, y)) {
-        places.push([Math.hypot(x - from[0], y - from[1]), x, y]);
-      }
-    }
-  }
-  places.sort((a, b) => a[0] - b[0]);
-  return (share: number, open: (x: number, y: number) => boolean) => {
-    const free = places.filter(([, x, y]) => open(x, y)),
-      at = min(free.length, Math.round(share * free.length));
-    return at > 0 ? free[at - 1]![0] : 0;
-  };
-}
-
 export function createGasAsks(tell: Teller) {
-  let last: Readonly<{ seconds: number; angle: number; pressures: readonly number[] }> | undefined,
+  let last: Readonly<{ seconds: number; angle: number; chambers: readonly ToldChamber[] }> | undefined,
     /** The last picture showed the mean. */
     mean = false;
-  /** Of each chamber: the share of burnt gas as its fire lit. */
-  const lit: number[] = [];
+  /** Of each chamber as its fire lit: the share of burnt gas, its Pa and K. */
+  const lit: Readonly<{ burnt: number; pressure: number; heat: number }>[] = [],
+    /** K of its burnt gas at the last picture. */
+    hot: number[] = [];
   return {
     /** `passed`: s before the eye since the last picture. Nothing while the engine's time stands. */
     next(shown: PetrolShown, passed: number): PetrolFlowAsks | undefined {
@@ -224,23 +208,42 @@ export function createGasAsks(tell: Teller) {
           ? [boost.taken - boost.filled, draws - boost.taken, (boost.turbo ? boost.header : onward) - goes]
           : [passes - comes, draws - passes, onward - goes]
         ).map((gives, k) => ({
-          gives, swells: 0, fire: [0, 0], burnt: pipes.shares[k]!, outside: pipes.shares[k]!, dense: dense[k]!, heat: pipes.heatOut,
+          gives, swells: 0, fire: 0, thin: 1, burnt: pipes.shares[k]!, outside: pipes.shares[k]!, dense: dense[k]!, heat: pipes.heatOut,
         })); // prettier-ignore
       chambers.forEach((one, k) => {
-        const burns = one.burns && !smeared;
-        if (!burns) {
-          lit[k] = one.burnt;
+        const mean = one.pressure / 287 / (one.dense * outside),
+          { burnt } = one;
+        if (!one.burns || !lit[k]) {
+          lit[k] = { burnt, pressure: one.pressure, heat: mean };
         }
-        const outsideOf = !burns ? one.burnt : one.had === undefined ? min(one.burnt, lit[k] ?? one.burnt) : unreached(one.burnt, one.had); // prettier-ignore
+        const begun = lit[k],
+          had = !one.burns ? 0 : (one.had ?? unreached(burnt, min(burnt, begun.burnt))),
+          before = had > 0 ? unreached(burnt, had) : burnt,
+          rest = begun.heat * (one.pressure / begun.pressure) ** (1 - 1 / one.gamma),
+          told = one.heat ?? (had > 0.02 ? max(mean, min(2600, (mean - (1 - had) * rest) / had)) : mean),
+          // The fire out, what it left is seen to cool no faster than it mixes (fields/petrol-flow.wgsl).
+          heat = had > 0 || anew || smeared ? told : max(told, told + ((hot[k] ?? told) - told) * Math.exp(-passed / 0.35)),
+          times = max(0.1, min(1, rest / heat)),
+          fire = had / (had + times * (1 - had)),
+          share = fire + (1 - fire) * before,
+          // Into or out of a room beside the first chamber.
+          aside = one.aside && !still && !smeared ? (-one.aside * log(one.dense / last!.chambers[k]!.dense)) / passed : 0; // prettier-ignore
+        hot[k] = heat;
         rooms.push({
-          gives: flows[k]!.out - flows[k]!.in,
-          swells: still || smeared ? 0 : -log(one.pressure / last!.pressures[k]!) / one.gamma / passed,
-          fire: burns ? one.fire(unreached(one.burnt, outsideOf)) : [0, 0],
-          burnt: one.burnt,
-          outside: outsideOf,
+          gives: flows[k]!.out - flows[k]!.in + aside,
+          swells:
+            still || smeared ? 0 : -log(one.pressure / last!.chambers[k]!.pressure) / one.gamma / passed,
+          fire,
+          // Of all burnt gas, also what had burnt before: so that its share by room is its share by mass.
+          thin: max(0.02, min(50, (burnt * (1 - share)) / max(1e-4, share * (1 - burnt)))),
+          burnt,
+          outside: before,
           dense: one.dense,
-          heat: one.heat,
+          heat,
         });
+        if (aside) {
+          rooms[3] = { ...rooms[3]!, gives: rooms[3]!.gives - aside };
+        }
       });
       if (boost) {
         // The air before the wheel or the rotors, what leaves them pressed together, and the gas behind the turbine.
@@ -258,7 +261,7 @@ export function createGasAsks(tell: Teller) {
         doors = boost
           ? [boost.filled, boost.mouth, -boost.filled, ...(boost.turbo ? [...half(boost.filled), ...half(boost.header), -boost.rear] : [0, 0, 0, 0, -onward])] // prettier-ignore
           : [comes, 0, 0, 0, 0, 0, 0, -onward];
-      last = { seconds, angle: told.angle, pressures: chambers.map((one) => one.pressure) };
+      last = { seconds, angle: told.angle, chambers };
       mean = smeared;
       const { crown, crank, liftIn, liftOut, plate, sprays, idles, pumps, choke, bang, soot, jet, life, throws, rotor } = told; // prettier-ignore
       return {

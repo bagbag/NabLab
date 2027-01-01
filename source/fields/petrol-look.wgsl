@@ -5,19 +5,15 @@ struct Engine {
   time: f32, crown: f32, rim: f32, // seconds; heights of the piston's crown and of the roof's rim
   radius: f32, // the flame's
   burning: f32, // 1 while a flame runs, then sinks as the gas cools
-  burnt: f32, // share of the gas
-  fine: f32, // how small the flame's wrinkles are, dm
+  fine: f32, // how small the flame's wrinkles are
   knocks: f32, // 1 where `field` has the pressures of the moment, 2 where it has how strongly they ring
   turbo_blurs: f32, // 1 where the turbo's blades pass too fast to be seen
   dense: f32, // against air outside
-  heat: f32, out_heat: f32, // K, in the cylinder and in the exhaust
+  out_heat: f32, // K, in the exhaust
   damage: f32, spark: f32,
   blur: f32, // 1: so fast that the eye sees all strokes at once
-  runs: f32, // 1 while the flame's front does
-  // The diesel's: how far its jets reach, how much they widen, how much of them is still liquid, 0.1 MW of burning (also the hot bulb's).
-  reach: f32, widens: f32, liquid: f32, rate: f32,
-  // Share of the fuel burnt, mg of soot, K of the glow plug's tip, mg of fuel injected.
-  done: f32, soot: f32, glow: f32, fuel: f32,
+  widens: f32, // how much the diesel's jets do
+  glow: f32, // K of the glow plug's tip
   // A carburettor's: dm of petrol in its bowl, 1 while its main and its idle jet flow, 0 to 1 how wet the pipe's wall is.
   level: f32, mains: f32, idles: f32, wet: f32,
   // How far the diesel's liquid jets reach, 0 while its nozzle has not sprayed since the last picture.

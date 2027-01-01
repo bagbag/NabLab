@@ -1,5 +1,5 @@
 import { valveLift } from './engine-gas';
-import { createGasAsks, createReach, outside, type Teller } from './gas-asks';
+import { createGasAsks, outside, type Teller } from './gas-asks';
 import { petrol } from './petrol-engine';
 import { petrolCrown, type EngineShape } from './petrol-parts';
 import type { Spraying } from './petrol-shown';
@@ -31,21 +31,6 @@ function fourStroke(shape: EngineShape): Teller {
     units = 10 / unit,
     { whole: cap } = roomOf(shape),
     calm = { reach: 0, speed: 0, widens: 0, drives: 0 },
-    deep = (r: number) => {
-      const k = shape.bowl.findIndex(([at]) => at >= r);
-      if (k <= 0) {
-        return k === 0 ? shape.bowl[0]![1] : 0;
-      }
-      const [from, was] = shape.bowl[k - 1]!,
-        [to, is] = shape.bowl[k]!;
-      return was + ((r - from) / (to - from)) * (is - was);
-    },
-    /** The diesel's fire, from its nozzle. */
-    reaching = createReach(
-      [0, shape.roof - 0.03],
-      [-half, half, petrolCrown(shape, PI) - top - units * 0.05, shape.roof],
-      (x, y) => Math.hypot(x, y - shape.roof + shape.ball) < shape.ball,
-    ),
     /** s before the eye that an injector's drop flies: the true time, slowed as the picture is. Set for the diesel, whose
      * drops the model does not follow one by one: 0.4 ms. */
     flies = (injects: Spraying | undefined, passed: number, went: number) =>
@@ -121,16 +106,11 @@ function fourStroke(shape: EngineShape): Teller {
           intake: lifts[0] ? shown.intake : 0,
           exhaust: lifts[1] ? shown.exhaust : 0,
           burnt: 1 - shown.fresh,
-          // The diesel's fire is all the burning gas; a flame's ball is what the run gives.
           burns: shown.diesel ? shown.diesel.burnt > 0.002 : flame.burning,
           had: shown.diesel ? undefined : flame.burnt,
-          fire: (share) => [
-            shown.diesel ? reaching(share, (x, y) => y > crown - deep(Math.abs(x))) : units * flame.radius,
-            0,
-          ],
           // The mean has no stroke that presses its gas.
           dense: smeared ? 1 : mass / ((PI * half * half * -crown + cap) * large * 1e-3) / outside,
-          heat: smeared ? heat : max(shown.burntHeat, heat),
+          heat: max(shown.burntHeat, heat),
         },
       ],
       comes: pipes.mouth,

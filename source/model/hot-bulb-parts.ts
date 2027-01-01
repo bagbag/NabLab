@@ -422,6 +422,9 @@ export function layHotBulb(shape: EngineShape) {
 /** Where the injector's tip is, and which way it sprays. */
 export const hotBulbSpray = { at: [hotBulbAt.bulb[0], bulbAcross - 0.05], way: [0, -1] } as const;
 
+/** Where its fire starts: low on the bulb's wall, where the spray lands and its fuel lies. */
+export const hotBulbKindles = [hotBulbAt.bulb[0], 0.1 - bulbAcross] as const;
+
 /** The piston's crown at this angle of the crank, and how far the nose on it stands out. */
 export const hotBulbCrown = (angle: number) => -(pins(angle).high + crownAhead);
 

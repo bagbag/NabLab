@@ -381,6 +381,9 @@ export const wankelDrawn = exhaustWay.slice(1).reduce((long, [x, y], k) => {
   return long + inside * hypot(x - a, y - b);
 }, 0) / 10; // prettier-ignore
 
+/** Where its fire starts: at the plug, on the right of the bore. */
+export const wankelPlug = [reaches[0]! - 0.02, 0] as const;
+
 /** What the shaders need of its shape (fields/wankel-room.wgsl). */
 export const wankelWords = (() => {
   const f = (value: number) => value.toFixed(5);

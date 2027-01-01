@@ -2,7 +2,7 @@
  * What the two-stroke tells of the moment it shows (model/gas-asks.ts): the shown cycle's flows, its piston and its fire.
  */
 import { hotBulb } from './engine-machine';
-import { createGasAsks, createReach, outside, type Teller } from './gas-asks';
+import { createGasAsks, outside, type Teller } from './gas-asks';
 import { flapsOpen, hotBulbAt, hotBulbCrown } from './hot-bulb-parts';
 
 const { PI, min, max } = Math,
@@ -11,13 +11,10 @@ const { PI, min, max } = Math,
   sprays = { from: (hotBulb.nozzle.before * 180) / PI, long: 25, drops: 900 };
 
 function twoStroke(): Teller {
-  const { head, bulb: at, bulbAcross, half } = hotBulbAt,
-    /** The fire, from the middle of the bulb. */
-    reaching = createReach(
-      [at[0], at[1]],
-      [at[0] - bulbAcross, hotBulbCrown(PI), Math.min(-half, at[1] - bulbAcross), Math.max(half, at[1] + bulbAcross)],
-      (x, y) => (x > head && Math.abs(y) < half) || Math.hypot(x - at[0], y - at[1]) < bulbAcross,
-    ); // prettier-ignore
+  /** dm² of the bulb in the cut, and its m³. */
+  const { bulbAcross } = hotBulbAt,
+    flat = PI * bulbAcross ** 2,
+    round = (4 / 3) * PI * hotBulb.bulb.radius ** 3;
   return (shown, { went }) => {
     const { angle, heat, pressure, pipes } = shown,
       bulb = shown.bulb!,
@@ -27,6 +24,7 @@ function twoStroke(): Teller {
       crankcase = bulb.crankcase / 1.013e5,
       /** Degrees since the top where the pump began, the way the engine counts. */
       since = ((bulb.engine * 180) / PI + sprays.from + 360) % 360,
+      burns = bulb.rate > 0 || (bulb.burnt > 0.3 && crown < hotBulbAt.exhaust),
       denseOut = pipes.denseOut / outside;
     return {
       angle,
@@ -48,10 +46,20 @@ function twoStroke(): Teller {
           intake: shown.intake,
           exhaust: shown.exhaust,
           burnt: smeared ? bulb.spent : bulb.share,
-          burns: bulb.rate > 0 || (bulb.burnt > 0.3 && crown < hotBulbAt.exhaust),
-          fire: (share) => [reaching(share, (x) => x < crown), 0],
-          dense: smeared ? 1 : min(6, max(0.3, ((pressure / 1.013e5) * 300) / heat)),
-          heat: bulb.hottest,
+          burns,
+          dense: smeared ? 1 : pressure / 287 / heat / outside,
+          ...(smeared && { heat }),
+        },
+        {
+          // The bulb, behind its neck.
+          pressure,
+          gamma: 1.33,
+          intake: 0,
+          exhaust: 0,
+          burnt: bulb.inside > 0 ? bulb.within : 0,
+          burns,
+          dense: bulb.inside > 0 ? bulb.inside / round / outside : pressure / 287 / bulb.heat / outside,
+          aside: flat,
         },
       ],
       // Through the air flaps into the crankcase, and from there up the passage.
