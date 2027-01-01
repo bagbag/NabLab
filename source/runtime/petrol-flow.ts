@@ -118,6 +118,15 @@ function layWalls(shape: EngineShape, { size, cell, low, cells }: Grid, store?: 
   return { values, entry: entry * cell, free: free / cells };
 }
 
+/** They never change, so each engine's are worked out once. */
+const laid = new Map<string, ReturnType<typeof layWalls>>();
+function wallsOf(shape: EngineShape, grid: Grid, store?: GasStore) {
+  const key = `${shape.name} ${shape.kind} ${shape.boosted} ${!!store}`,
+    walls = laid.get(key) ?? layWalls(shape, grid, store);
+  laid.set(key, walls);
+  return walls;
+}
+
 /** The gas in the engine's cut; with `store`, instead that in the tank of what boosts it. */
 export async function createPetrolFlow(shared: WebGpuContext, shape: EngineShape, store?: GasStore) {
   const { gpu } = shared.device,
@@ -125,7 +134,7 @@ export async function createPetrolFlow(shared: WebGpuContext, shape: EngineShape
     drops = store ? 64 : petrolFlow.drops,
     grid_ = petrolGrid(shape, store),
     { size, cell, low, dense, cells, levels, crowds, planes } = grid_,
-    { values, entry, free } = layWalls(shape, grid_, store),
+    { values, entry, free } = wallsOf(shape, grid_, store),
     reach = reachOf(shape),
     spray =
       shape.kind === 'bulb' ? hotBulbSpray : shape.kind === 'direct' ? directSpray : petrolSpray,
