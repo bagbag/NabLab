@@ -71,6 +71,18 @@ export const benchOf = (params: Readonly<Record<string, number>>): Machine =>
 export const feeds = ['injector', 'direct', 'carburettor', 'diesel'] as const;
 export const feedOf = (params: Readonly<Record<string, number>>) => feeds[params.feed ?? 0]!;
 export const boosts = ['none', 'turbo', 'belt'] as const;
+/** bar of gauge that the desk's boost limit begins at. */
+export const leastBoost = 0.2;
+/** The most and the beginning of the limit, of this engine on this fuel with this boost (without any: a turbo's). */
+export function boostLimitsOf(params: Readonly<Record<string, number>>) {
+  const { limits } = machines[machineOf(params)].boost;
+  return limits[feedOf(params) === 'diesel' ? 'diesel' : 'petrol'][params.boost === 2 ? 'belt' : 'turbo'];
+}
+/** The limit in bar, inside what the engine takes: another engine's or a link's may lie outside. */
+export function boostLimitOf(params: Readonly<Record<string, number>>) {
+  const [most, begins] = boostLimitsOf(params);
+  return Math.min(most, Math.max(leastBoost, params.boost_limit ?? begins));
+}
 
 /** The desk's settings from the grid's. */
 export function petrolSettingsOf(params: Readonly<Record<string, number>>): PetrolSettings {
@@ -94,7 +106,7 @@ export function petrolSettingsOf(params: Readonly<Record<string, number>>): Petr
     task: params.task! < petrolTasks.length ? params.task! : 0,
     // A carburettor cannot be boosted: its jets sit at the throttle, which would have to move before the compressor.
     boost: feedOf(params) === 'carburettor' ? 'none' : boosts[params.boost ?? 0]!,
-    boostLimit: params.boost_limit ?? petrolSettings.boostLimit,
+    boostLimit: boostLimitOf(params),
   };
   if (hotBulbOn(params)) {
     return {
@@ -200,9 +212,12 @@ export function engineChosen(
     feed = next.feed ?? feedOf(now),
     { begins, speeds, flywheel, dose } = machines[name],
     { load, ...rest } = begins,
-    diesel = feed === 'diesel';
+    diesel = feed === 'diesel',
+    machine = +(name === 'big'),
+    // Another engine, or petrol for diesel: the limit begins anew.
+    other = name !== machineOf(now) || diesel !== (feedOf(now) === 'diesel');
   return {
-    machine: +(name === 'big'),
+    machine,
     feed: feeds.indexOf(feed),
     task: 0,
     // A newly chosen engine is seen whole.
@@ -213,6 +228,7 @@ export function engineChosen(
     // A carburettor has no idle control: the generator is switched off, so that the screw can hold the idle.
     load: feed === 'carburettor' ? 0 : load,
     ...(name !== machineOf(now) && rest),
+    ...(other && { boost_limit: boostLimitsOf({ ...now, machine, feed: feeds.indexOf(feed) })[1] }),
   };
 }
 /** What the engine stands with while it does not run. */

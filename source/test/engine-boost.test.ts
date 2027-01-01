@@ -8,7 +8,7 @@ import {
   type PetrolRun,
   type PetrolSettings,
 } from '../model/petrol-run';
-import { petrolSettingsOf } from '../model/petrol-scene';
+import { engineChosen, petrolSettingsOf } from '../model/petrol-scene';
 import { petrolWaves } from '../model/petrol-waves';
 
 function on(run: PetrolRun, seconds: number) {
@@ -29,7 +29,7 @@ function pulls(own: Partial<PetrolSettings>, throttle: number) {
 const diesel = { start: 10, startOwn: false, injection: 800, compression: 17, glow: false, cold: false };
 
 test('boosted, the petrol engine pulls harder; a belt takes its own torque, and little with the lever shut', () => {
-  const direct = { direct: { start: 280, pressure: 150 } },
+  const direct = { direct: { start: 280, pressure: 150 }, boostLimit: 0.5 },
     none = pulls(direct, 1).moment,
     turbo = pulls({ ...direct, boost: 'turbo' }, 1).moment,
     belt = pulls({ ...direct, boost: 'belt' }, 1);
@@ -123,4 +123,15 @@ test('a turbo’s compressor pumps all the time while the throttle takes gulps, 
   expect(charge.least).toBeGreaterThan(0.5 * charge.mean);
   expect(throttle.least).toBeLessThan(0);
   expect(Math.abs(charge.mean / throttle.mean - 1)).toBeLessThan(0.05);
+});
+
+test('each engine, fuel and boost has its own limit, and its turbo diesel comes near the one it begins with', () => {
+  const params = { machine: 0, feed: 0, boost: 1, brake: 0, task: 0, fuel: 0 },
+    asDiesel = engineChosen(params, { feed: 'diesel' });
+  expect(asDiesel.boost_limit).toBe(1);
+  expect(engineChosen({ ...params, ...asDiesel }, { machine: 'big' }).boost_limit).toBe(0.8);
+  // A link's limit outside what the engine takes is held inside it.
+  expect(petrolSettingsOf({ ...params, machine: 1, boost_limit: 1.2 }).boostLimit).toBe(0.6);
+  // The small diesel at 3000 rpm.
+  expect(pulls({ diesel, boost: 'turbo', boostLimit: 1 }, 2).moment.boost!.bar).toBeGreaterThan(0.8);
 });

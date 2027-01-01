@@ -113,7 +113,7 @@ export const petrolSettings: PetrolSettings = {
   load: 25,
   task: 0,
   boost: 'none',
-  boostLimit: 0.5,
+  boostLimit: 0.8,
 };
 export type PetrolOrder = 'crank' | 'stop' | 'repair';
 

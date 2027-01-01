@@ -2297,7 +2297,8 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
         integer: true,
         step: 1,
       },
-      { key: 'boost_limit', label: 'Boost limit (bar)', min: 0.2, max: 1, initial: 0.5 },
+      // Each engine, fuel and boost takes less of it (`boostLimitsOf` in model/petrol-scene.ts).
+      { key: 'boost_limit', label: 'Boost limit (bar)', min: 0.2, max: 1.2, initial: 0.8 },
       // Of the petrol's direct injector (`directInjection` in model/injection.ts).
       {
         key: 'petrol_start',

@@ -43,7 +43,17 @@ export type Machine = Readonly<{
   /** What stands between mouth and throttle and in the exhaust where one boosts it (`model/engine-boost.ts`):
    * the turbo (`turbo` below) and the belt-driven compressor: m³ a turn, its turns to the crank's one, m² of the
    * gaps past its rotors and of its bypass. */
-  boost: Turbo & Readonly<{ belt: Readonly<{ turn: number; ratio: number; leak: number; bypass: number }> }>;
+  boost: Turbo &
+    Readonly<{
+      belt: Readonly<{ turn: number; ratio: number; leak: number; bypass: number }>;
+      /** bar of gauge that the desk's limit goes to at most, and what it begins with, as one chooses it. */
+      limits: Readonly<
+        Record<
+          'petrol' | 'diesel',
+          Readonly<Record<'turbo' | 'belt', readonly [most: number, begins: number]>>
+        >
+      >;
+    }>;
   /** The carburettor by the small engine's: how wide throat and holes are, and once more its main jet, its idle jet and the
    * idle way's transfer holes; and how far open the throttle has passed those. Slow strokes draw evenly, where quick ones
    * pull the petrol along between them, so a slow engine needs a larger main jet, and then less from the idle way. */
@@ -93,8 +103,8 @@ export type Machine = Readonly<{
 export type Turbo = Readonly<{
   /** m: the compressor wheel across its inlet, its hub and its rim, and its blades' height at the rim. */
   wheel: Readonly<{ inducer: number; hub: number; exducer: number; tip: number }>;
-  /** The turbine wheel across, m² of its nozzle and of the wastegate. */
-  turbine: Readonly<{ wheel: number; area: number; gate: number }>;
+  /** The turbine wheel across, m² of its nozzle (`diesel`: of the diesel's) and of the wastegate. */
+  turbine: Readonly<{ wheel: number; area: number; diesel: number; gate: number }>;
   /** kg m² of the rotor. */
   inertia: number;
   /** N m that the bearings take, and N m s more with the speed. */
@@ -106,16 +116,17 @@ export type Turbo = Readonly<{
  * One turbo, `times` as large as a Garrett GT1241: lengths by it, areas by its square, the rotor's inertia by its fifth
  * power, the bearings' drag by its cube (Petroff's law for journals of one shape) and the passage's inertia by its
  * inverse. The wheels' diameters are its sheet's (turbozentrum.de/mediafiles/pdf/Anleitungen/Garrett_GT1241.pdf); hub,
- * blades' height, `nozzle` (m² at that size), wastegate and bearings are set. A turbo comes with a wider or narrower
- * nozzle: the small engine's is wide, since a narrow one's back pressure makes it knock at speed, and the big one's narrow,
- * so that it boosts at 200 rpm. The rotor is by a forum's 2.4e-6 kg m² for a GT06 (0.78 of
+ * blades' height, both nozzles (m² at that size), wastegate and bearings are set. A turbo comes with a wider or narrower
+ * nozzle: the small petrol's is wide, since a narrow one's back pressure makes it knock at speed, and the big one's narrow,
+ * so that it boosts at 200 rpm. A diesel cannot knock and takes more boost: its nozzle is narrower still, without which
+ * the small one stopped at 0.8 bar and the big one at 0.4 bar at 250 rpm; narrower still, the big one would boost more there and pull less at 370. The rotor is by a forum's 2.4e-6 kg m² for a GT06 (0.78 of
  * these sizes); another forum's 4.4e-6 for a GT12 does not fit that fifth power and looks light for its turbine wheel.
  */
-function turbo(times: number, nozzle: number): Turbo {
+function turbo(times: number, nozzle: number, diesel: number): Turbo {
   const area = times * times;
   return {
     wheel: { inducer: 0.029 * times, hub: 0.01 * times, exducer: 0.041 * times, tip: 0.0025 * times },
-    turbine: { wheel: 0.0355 * times, area: nozzle * area, gate: 3e-4 * area },
+    turbine: { wheel: 0.0355 * times, area: nozzle * area, diesel: diesel * area, gate: 3e-4 * area },
     inertia: 8.3e-6 * times ** 5,
     bearings: { rest: 2e-4 * times ** 3, by: 1.4e-6 * times ** 3 },
     duct: 350 / times,
@@ -145,7 +156,14 @@ const small: Machine = {
     slice: { intake: 0.02, exhaust: 0.03 },
   },
   // A GT06's size (the GT0632SZ's compressor wheel is 32 mm).
-  boost: { ...turbo(0.78, 2.9e-4), belt: { turn: 2.5e-4, ratio: 1.6, leak: 8e-6, bypass: 7e-4 } },
+  boost: {
+    ...turbo(0.78, 2.9e-4, 1.8e-4),
+    belt: { turn: 2.5e-4, ratio: 1.6, leak: 8e-6, bypass: 7e-4 },
+    limits: {
+      petrol: { turbo: [1.2, 0.8], belt: [0.7, 0.5] },
+      diesel: { turbo: [1.2, 1], belt: [0.7, 0.5] },
+    },
+  },
   carburettor: { grown: 1, main: 1, idle: 1, holes: 1, passed: 0.235 },
   speeds: {
     idle: 900,
@@ -165,7 +183,7 @@ const small: Machine = {
   dose: { most: 36, starting: 18 },
   begins: { load: 25, compression: 9.5, diesel_compression: 17, screw: 0.035, slow: 40 },
   desk: {
-    gauges: { speed: { petrol: 7000, diesel: 5000 }, torque: 40, power: 20 },
+    gauges: { speed: { petrol: 7000, diesel: 5000 }, torque: 60, power: 20 },
     held: { petrol: [1000, 6000], diesel: [1000, 4100] },
     load: 40,
     flywheel: [0.05, 5],
@@ -199,8 +217,15 @@ const big: Machine = {
     slice: { intake: 0.04, exhaust: 0.06 },
   },
   // Its turbo by the flow of one blow of its exhaust, not by the mean, which is about the small engine's. The belt's
-  // compressor is large, since the crank turns slowly (set).
-  boost: { ...turbo(1.3, 2.2e-4), belt: { turn: 1.1e-3, ratio: 6.5, leak: 3e-5, bypass: 1.9e-3 } },
+  // compressor is large, since the crank turns slowly (set). The petrol's limits are low: a slow bore of 184 mm knocks soon.
+  boost: {
+    ...turbo(1.3, 2.2e-4, 1.8e-4),
+    belt: { turn: 1.1e-3, ratio: 6.5, leak: 3e-5, bypass: 1.9e-3 },
+    limits: {
+      petrol: { turbo: [0.6, 0.3], belt: [0.6, 0.4] },
+      diesel: { turbo: [1, 0.8], belt: [0.6, 0.5] },
+    },
+  },
   carburettor: { grown: 1.6, main: 1.5, idle: 0.75, holes: 0.85, passed: 0.15 },
   speeds: {
     idle: 100,
@@ -219,9 +244,9 @@ const big: Machine = {
   flywheel: { petrol: 250, diesel: 250 },
   dose: { most: 560, starting: 330 },
   begins: { load: 200, compression: 5.5, diesel_compression: 15, screw: 0.12, slow: 1 },
-  // Held at 450 rpm and full throttle it gives up to 610 N m and 27 kW (the diesel).
+  // Boosted, the diesel gives up to some 810 N m and 31 kW.
   desk: {
-    gauges: { speed: { petrol: 600, diesel: 600 }, torque: 700, power: 30 },
+    gauges: { speed: { petrol: 600, diesel: 600 }, torque: 900, power: 35 },
     held: { petrol: [150, 400], diesel: [150, 400] },
     load: 700,
     // Up to a rim of 1.9 m.

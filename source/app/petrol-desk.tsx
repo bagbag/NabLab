@@ -11,12 +11,15 @@ import {
   benchOf,
   dieselChosen,
   engineChosen,
+  boostLimitOf,
+  boostLimitsOf,
   feedOf,
   feeds,
   hotBulbChosen,
   wankelChosen,
   wankelOn,
   hotBulbOn,
+  leastBoost,
   machineOf,
   petrolChosen,
 } from '../model/petrol-scene';
@@ -223,10 +226,13 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
     pedalled = diesel ? 'Fuel' : 'Throttle',
     /** 0 none, 1 turbo, 2 belt: what stands on the engine, which a carburettor's cannot have. */
     fitted = carb ? 0 : (params.boost ?? 0),
-    top = topDose(dose.most, fitted, params.boost_limit!),
+    boostLimit = boostLimitOf(params),
+    top = topDose(dose.most, fitted, boostLimit),
     /** Another boost or limit: a diesel's lever that stood at its top stays there. */
-    boosted = (next: Readonly<Record<string, number>>, key: string) => {
-      const after = topDose(dose.most, next.boost ?? fitted, next.boost_limit ?? params.boost_limit!);
+    boosted = (asks: Readonly<Record<string, number>>, key: string) => {
+      // A turbo or blower newly put on begins with its own limit.
+      const next = asks.boost ? { ...asks, boost_limit: boostLimitsOf({ ...params, ...asks })[1] } : asks,
+        after = topDose(dose.most, next.boost ?? fitted, next.boost_limit ?? boostLimit);
       set(
         { ...next, ...(diesel && { fuel: params.fuel! >= top ? after : Math.min(params.fuel!, after) }) },
         key,
@@ -645,17 +651,17 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
             >
               <span>Boost limit</span>
               <Range
-                min={0.2}
-                max={1}
+                min={leastBoost}
+                max={boostLimitsOf(params)[0]}
                 step={0.05}
-                value={params.boost_limit}
+                value={boostLimit}
                 onPointerDown={hold('boost_limit', 'Boost limit')}
                 onPointerUp={end}
                 onInput={(event) =>
                   boosted({ boost_limit: event.currentTarget.valueAsNumber }, 'boost_limit')
                 }
               />
-              <output>{number(params.boost_limit!, 2)} bar</output>
+              <output>{number(boostLimit, 2)} bar</output>
             </label>
             <p class='petrol-short' data-petrol='boost'>
               {short}
@@ -1353,7 +1359,9 @@ function Instruments({ controller, grid, board, kept, keep, set }: Desks & Keeps
           bulbous ? hotBulbName : rotary ? wankelName : engineNames(engine),
           ...(bulbous || rotary ? [] : [feedNames[feed]?.[0] ?? feed]),
           held ? `held ${number(params.speed!)} rpm` : `load ${number(params.load!)} N m`,
-          ...(moment.boost ? [`${boostNames[params.boost!]![0]} ${number(params.boost_limit!, 2)} bar`] : []),
+          ...(moment.boost
+            ? [`${boostNames[params.boost!]![0]} ${number(boostLimitOf(params), 2)} bar`]
+            : []),
           ...(bulbous
             ? [`${number(moment.throttle * hotBulb.dose.most)} mg`]
             : [
