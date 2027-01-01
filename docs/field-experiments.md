@@ -2421,19 +2421,19 @@ value. There is no registry, plugin or general framework.
       header into the turbine's volute, both wheels on one shaft in a sawn bearing housing with two sleeves
       and their oil, the wastegate's flap, lever, rod and can, or a two-lobed Roots blower with a belt from
       the crank; the charge pipe to a standing tank, and from the tank a closed pipe to the throttle, in the
-      place of the intake's trumpet (`boosted` of the engine's shape, for drawing and flow alike). A third
-      "Look at" stands close before turbo or blower. Wheels and rotors turn at the run's speed, slowed as the
-      engine is, and where a step is too long to follow, a wheel is a smooth body in a faint veil of what its
-      blades sweep; the turbine's housing is tinted by heat and glows by the exhaust's temperature. The gas
-      outside the head's grid goes by the run's own flow and density of the section it is in: the compressor's
-      from the mouth to the tank, the throttle's from the tank on, the turbine's out of the header. In the
-      closed pipes it can only go along them, so the dots follow the pipe, slower in a wider place (at most
-      four times) and as many as the gas is dense. Through the tank, an open room, the same solver as in the
-      head works out a flow of its own in a second grid (128 by 240 cells, `boostTank`), which the compressor
-      fills and the throttle empties. So a turbo's compressor pumps all the time, by .7 to 1.5 of its mean at
-      2700 rpm, a belt's evenly, while the throttle takes its air in gulps. The wheels', rotors', pulleys'
-      ratio and tank's sizes are the model's. Drawn only: the housings, pipes and layout, the blades' shapes,
-      the dots' ways and where across them each goes, and the dots carried in the blower's pockets.
+      place of the intake's trumpet (`boost` of the engine's shape, for drawing and flow alike). A third "Look
+      at" stands close before turbo or blower. Wheels and rotors turn at the run's speed, slowed as the engine
+      is, and where a step is too long to follow, a wheel is a smooth body in a faint veil of what its blades
+      sweep; the turbine's housing is tinted by heat and glows by the exhaust's temperature. The gas is that
+      of the engine's own grid (Gas, below), which then reaches from the tank to the silencer (`boostGas`):
+      wherever metal is sawn open, from the mouth through compressor or blower, tank, bend and throttle to the
+      cylinder, and on through header and turbine, one flow works it out between the drawn walls, and the
+      blower's rotors push it. Closed pipes show none: what goes into one, or round a scroll behind the cut,
+      leaves the grid by a door there and comes back at the next one, as much as the run passes at that
+      moment. So a turbo's compressor pumps all the time, by .7 to 1.5 of its mean at 2700 rpm, a belt's
+      evenly, while the throttle takes its air in gulps. The wheels', rotors', pulleys' ratio and tank's sizes
+      are the model's. Drawn only: the housings, pipes and layout, and the blades' shapes. The wheels do not
+      turn the seen gas.
     - Its sound (`model/boost-sound.ts`), beside the exhaust and the mechanics: a turbo's whistle at its
       shaft's own turning, from what it is out of balance (Novotny et al., extrica.com/article/19917), with
       the shaft's speed-ups at every blow; a hiss around it; a rush at the mouth by the compressor's flow,
@@ -2459,14 +2459,14 @@ value. There is no registry, plugin or general framework.
     20 s, as the bulb warms and cools six times faster than its iron would. A crank that the gas throws back
     turns the other way: ports and piston are even about the top. Start rocks the flywheel as a hand does, and
     the hand pumps only on the swing against the wished way and lets go as the early fire throws the wheel
-    back. From a bulb of 430 to 580 °C it then ran as wished in every run tried with the lamp burning. Colder than some 360 °C it starts only with the lamp burning; hotter, the bulb lights the
-    next dose while the wheel is still slow and may throw it back again (what the model does, not proven of
-    the real engine). Cycles differ by the four-strokes'
-    scatter. From that come: no start from a cold bulb, pre-ignition as the bulb overheats, the idle fading
-    with the lamp out (350 rpm for some four minutes, then misfires and a stall within about two more; with
-    the lamp left under the bulb it holds), reversing by taking the fuel away and giving it back as the engine
-    nearly stands (from 110 rpm down in every run tried, from 150 in none). Checked in
-    `source/test/hot-bulb-engine.test.ts`.
+    back. From a bulb of 430 to 580 °C it then ran as wished in every run tried with the lamp burning. Colder
+    than some 360 °C it starts only with the lamp burning; hotter, the bulb lights the next dose while the
+    wheel is still slow and may throw it back again (what the model does, not proven of the real engine).
+    Cycles differ by the four-strokes' scatter. From that come: no start from a cold bulb, pre-ignition as the
+    bulb overheats, the idle fading with the lamp out (350 rpm for some four minutes, then misfires and a
+    stall within about two more; with the lamp left under the bulb it holds), reversing by taking the fuel
+    away and giving it back as the engine nearly stands (from 110 rpm down in every run tried, from 150 in
+    none). Checked in `source/test/hot-bulb-engine.test.ts`.
     - Why the bulb has a gas of its own: with one gas for cylinder and bulb, an open exhaust (silencer 0) put
       the fire out at 350 N m. In the model its pull draws air straight through the crankcase, 1.4 strokes'
       worth a turn against 0.8, so that 5 % of the charge was burnt gas instead of 16 and the gas 150 K
@@ -2504,12 +2504,12 @@ value. There is no registry, plugin or general framework.
       says what it tells), driven by the run's flows: flap, crankcase, transfer passage, over the piston's
       nose, out of the exhaust. The piston is hollow with gas in it. The crank's web, its counterweight and
       the rod push the gas out of their way and draw it in behind, by the share of the crankcase's depth that
-      they fill (set: crank 0.7, rod 0.25); the rest passes before and behind them and is dragged along (a blunt
-      body's drag). The two air flaps turn by
-      what flows through them, in the picture as in the flow. Too fast to see single strokes, the picture
-      shows a steady stream with the run's share. The fire takes of the cylinder and the bulb, from the bulb
-      outwards, what of their gas has burnt since it lit. Only drawn: that the fire is a ball, the colours,
-      the blowlamp's flame, the bulb's glow (by its temperature) and the depth of the dots.
+      they fill (set: crank 0.7, rod 0.25); the rest passes before and behind them and is dragged along (a
+      blunt body's drag). The two air flaps turn by what flows through them, in the picture as in the flow.
+      Too fast to see single strokes, the picture shows a steady stream with the run's share. The fire takes
+      of the cylinder and the bulb, from the bulb outwards, what of their gas has burnt since it lit. Only
+      drawn: that the fire is a ball, the colours, the blowlamp's flame, the bulb's glow (by its temperature)
+      and the depth of the dots.
     - The desk: blowlamp, the bulb's temperature with the range where a start goes as wished (430 to 580 °C),
       the wished direction and the real one, a line that says what to do next, and "Try this". Its sound is
       the four-strokes' voice with a beat a turn and no valves, teeth or starter, its level set near the big
@@ -2695,29 +2695,30 @@ value. There is no registry, plugin or general framework.
     The flame's ragged edge is drawn (`fields/petrol-flame.wgsl`).
   - Gas (`fields/petrol-flow.wgsl`, `runtime/petrol-flow.ts`; `model/gas-asks.ts` makes of what each engine
     tells of the shown moment what the grid takes): one flow on a flat grid in the cut (1 mm cells in the
-    small engine, 2.8 mm in the big one), from before the trumpet past throttle and valves through the
-    cylinder to the sawn end of the exhaust, on the graphics chip. How much comes, leaves, swells and is
-    pressed together is the run's; jets, swirls and mixing follow from walls, valves, throttle and piston. The
-    grid carries the share of burnt gas, and after each step brings every room (the pipes, the cylinder or
-    chambers, the two-stroke's crankcase) to the run's share of it by mass; one set of dots goes through all
-    of it, and as many of those at a place are burnt as that share says. The fire's cells are burnt; its size
-    in the flat cut is the flame's or the burning's from the run, and how much thinner the burnt gas is
-    follows from the two. Once the fire is out, that difference fades as fast as the grid mixes, so no gas
-    changes all at once; a pipe is also seen to change no faster than that where the picture passes from one
-    cycle of the run to another. The injector sprays as many drops as the cycle takes petrol; the air tears
-    them along, they dry, and air with petrol in it turns from blue to green. The flow runs at the picture's
-    pace, and speeds over 3 dm/s before the eye are shown slower, so gas takes longer through the pipes than
-    it does. Gas is never drawn slower than its walls: where the piston or the rotor moves faster than that in
-    a turn before the eye, the limit is that speed, one number for grid and dots. The flow gives nothing back
-    to the run. Set: how fast swirls calm down, how fast whirls too small for the grid mix the petrol through,
-    how drops dry. Drawn: how deep behind the cut a dot is, and that the diesel's burning gas is a ball round
-    its nozzle. How dense the gas is, a haze shows in every room, the tank and the pipes that are cut open
-    (`fields/petrol-haze.wgsl`): it hides by the run's density and by how deep the drawn metal is open there,
-    blue for air and brown for burnt gas where the grid has carried each; only the two colors and its strength
-    are set. The dots alone do not show density, as a place may have .5 to 6 times its number; within that a
-    dot lasts as long as its gas is in the picture, and gas pressed together brings its dots together.
-    `test/engine-walls.test.ts` checks for every engine that the gas has no room where the cut shows metal.
-    Left out: stems, which would part the flat channel. Streaks are what the eye adds up over 1/15 s.
+    small engine, 2.8 mm in the big one, 2.5 with a boost), from before the trumpet past throttle and valves
+    through the cylinder to the sawn end of the exhaust, on the graphics chip; with a boost from its mouth to
+    the silencer. How much comes, leaves, swells and is pressed together is the run's; jets, swirls and mixing
+    follow from walls, valves, throttle and piston. The grid carries the share of burnt gas, and after each
+    step brings every room (the pipes, the cylinder or chambers, the two-stroke's crankcase) to the run's
+    share of it by mass; one set of dots goes through all of it, and as many of those at a place are burnt as
+    that share says. The fire's cells are burnt; its size in the flat cut is the flame's or the burning's from
+    the run, and how much thinner the burnt gas is follows from the two. Once the fire is out, that difference
+    fades as fast as the grid mixes, so no gas changes all at once; a pipe is also seen to change no faster
+    than that where the picture passes from one cycle of the run to another. The injector sprays as many drops
+    as the cycle takes petrol; the air tears them along, they dry, and air with petrol in it turns from blue
+    to green. The flow runs at the picture's pace, and speeds over 3 dm/s before the eye are shown slower, so
+    gas takes longer through the pipes than it does. Gas is never drawn slower than its walls: where the
+    piston or the rotor moves faster than that in a turn before the eye, the limit is that speed, one number
+    for grid and dots. The flow gives nothing back to the run. Set: how fast swirls calm down, how fast whirls
+    too small for the grid mix the petrol through, how drops dry. Drawn: how deep behind the cut a dot is, and
+    that the diesel's burning gas is a ball round its nozzle. How dense the gas is, a haze shows in every
+    room, the tank and the pipes that are cut open (`fields/petrol-haze.wgsl`): it hides by the run's density
+    and by how deep the drawn metal is open there, blue for air and brown for burnt gas where the grid has
+    carried each; only the two colors and its strength are set. The dots alone do not show density, as a place
+    may have .5 to 6 times its number; within that a dot lasts as long as its gas is in the picture, and gas
+    pressed together brings its dots together. `test/engine-walls.test.ts` checks for every engine that the
+    gas has no room where the cut shows metal. Left out: stems, which would part the flat channel. Streaks are
+    what the eye adds up over 1/15 s.
   - Real speed: the picture shows single moments, as a camera does, so an engine in step with the screen seems
     to stand. Where strokes only flash by, the fire glows less and the pipes show the mean of what goes
     through them.

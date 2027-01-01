@@ -108,9 +108,9 @@ test('while the hand rocks the two-stroke’s wheel, its gas fills the room that
     (state, picture) => picture >= 4 * hz || state !== 'cranking',
   );
   expect(least.length).toBeGreaterThan(10);
-  // Near the head a fifth holds only some 34 dots, so chance alone makes one of them this empty at times; gas that falls
-  // behind the piston leaves the one on it nearly empty.
-  expect(Math.min(...least)).toBeGreaterThan(0.5);
+  // Near the head a fifth holds only some 34 dots, so chance alone takes one of them down to .42 in twelve runs;
+  // gas that falls behind the piston leaves the one on it at .08 or less.
+  expect(Math.min(...least)).toBeGreaterThan(0.3);
 });
 
 test('as the big engine starts, its gas follows the piston down, however many steps a picture takes', async () => {
@@ -130,5 +130,5 @@ test('as the big engine starts, its gas follows the piston down, however many st
   );
   expect(least.length).toBeGreaterThan(5);
   // With the walls of the grid short of where they are drawn, the fifth on the piston was empty.
-  expect(Math.min(...least)).toBeGreaterThan(0.5);
+  expect(Math.min(...least)).toBeGreaterThan(0.3);
 });

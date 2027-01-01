@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from 'vite-plus/test';
 
-import { noRoom, tankAsks, type PetrolFlowAsks } from '../../model/gas-asks';
-import { boostTank, type GasStore } from '../../model/petrol-boost-parts';
+import { noRoom, type PetrolFlowAsks } from '../../model/gas-asks';
+import { boostGas } from '../../model/petrol-boost-parts';
 import { engineShapes } from '../../model/petrol-parts';
 import { rotorAt, wankelWalls } from '../../model/wankel-parts';
 import { createPetrolFlow, petrolFlow, petrolGrid } from '../../runtime/petrol-flow';
@@ -29,22 +29,21 @@ function asked({ radius, dense, burnt, ...flows }: typeof still): PetrolFlowAsks
     room = { swells: 0, fire: [0, 0] as const, burnt, outside: burnt, dense: 1, heat: 400 };
   return {
     ...flows,
-    beside: [],
+    doors: [comes, 0, 0, 0, 0, 0, 0, -onward],
     rooms: [
       { ...room, gives: passes - comes, burnt: 0, outside: 0 },
       { ...room, gives: draws - passes, burnt: 0, outside: 0 },
       { ...room, gives: onward - goes, burnt: 1, outside: 1, heat: 1200 },
       { ...room, gives: goes - draws, fire: [radius, 0], dense },
-      noRoom,
-      noRoom,
+      ...Array.from({ length: 4 }, () => noRoom),
     ],
   };
 }
 
-async function open(of = shape, store?: GasStore) {
-  const { cell, low, planes: at, size } = petrolGrid(of, store),
+async function open(of = shape) {
+  const { cell, low, planes: at, size } = petrolGrid(of),
     [wide, high] = size,
-    flow = await createPetrolFlow({ device: { gpu } } as unknown as WebGpuContext, of, store),
+    flow = await createPetrolFlow({ device: { gpu } } as unknown as WebGpuContext, of),
     read = async (buffer: GPUBuffer) => {
       const to = gpu.createBuffer({ size: buffer.size, usage: 9 }),
         encoder = gpu.createCommandEncoder();
@@ -63,11 +62,14 @@ async function open(of = shape, store?: GasStore) {
       gpu.queue.submit([encoder.finish()]);
     },
     /** dm²/s to the right through the upright line at x, in the pipes above the cylinder's rim. */
-    async through(x: number) {
+    async through(x: number, from = -Infinity, to = Infinity) {
       const grid = new Float32Array(await read(flow.grid)),
         column = Math.round((x - low[0]) / cell);
       let sum = 0;
       for (let y = 0; y < high; y++) {
+        if (low[1] + y * cell < from || low[1] + y * cell > to) {
+          continue;
+        }
         const i = y * wide + column;
         sum += grid[at.open_x + i]! * grid[at.speed + i]! * cell;
       }
@@ -222,7 +224,12 @@ const turned = (degrees: number, leaves: readonly number[] = [0, 0, 0], flows = 
   const of = asked({ ...still, ...flows, crown: (degrees * Math.PI) / 180 });
   return {
     ...of,
-    rooms: [...of.rooms.slice(0, 3), ...leaves.map((gives) => ({ ...noRoom, gives, heat: 400 }))],
+    rooms: [
+      ...of.rooms.slice(0, 3),
+      ...leaves.map((gives) => ({ ...noRoom, gives, heat: 400 })),
+      noRoom,
+      noRoom,
+    ],
   };
 };
 /** Which chamber a dot in the bore is in: between the rotor's apexes k and the next. */
@@ -284,25 +291,55 @@ test('what a Wankel chamber draws through its port comes in at the mouth', async
   gas.dispose();
 });
 
-test('a boosted engine’s tank takes in what the compressor gives, also while the throttle takes nothing', async () => {
-  const tank = boostTank(shape),
-    gas = await open(shape, tank),
-    step = (feed: number, anew = false) =>
-      gas.step(
-        tankAsks({
-          ...asked({ ...still, anew }),
-          beside: [1, 1, feed, 0].map((flat) => ({ flat, dense: 1.5 })),
-        }),
-      );
-  for (const feed of [0, 1, 3]) {
-    for (let k = 0; k < 20; k++) {
-      step(feed, !feed && !k);
+test('a boosted engine’s gas is one from its compressor through tank and bend to the cylinder, and on through its turbine', async () => {
+  const turbo = { ...shape, boost: 'turbo' as const },
+    { doors, walls, grid } = boostGas(turbo),
+    gas = await open(turbo),
+    charge = 1.5,
+    step = (feed: number, k: number) => {
+      const of = asked({ ...still, anew: !k, crown: -0.3 - 0.005 * (k % 100), liftIn: 0.09, draws: 1.2 });
+      gas.step({
+        ...of,
+        // The tank takes in `feed`, gives 1.2 to the cylinder and keeps the rest; the turbine passes 1.
+        doors: [feed, charge * feed, -feed, -feed / 2, feed / 2, -0.5, 0.5, -1],
+        rooms: [
+          { ...noRoom, gives: 1.2 - feed, dense: charge },
+          { ...noRoom, dense: charge },
+          { ...noRoom, gives: 1, burnt: 1, outside: 1 },
+          { ...noRoom, gives: -1.2, dense: charge },
+          noRoom,
+          { ...noRoom, gives: (1 - charge) * feed, dense: charge },
+          { ...noRoom, burnt: 1, outside: 1 },
+          noRoom,
+        ],
+      });
+    };
+  let k = 0;
+  for (const feed of [0.6, 1.2, 2.4]) {
+    for (let n = 0; n < 20; n++) {
+      step(feed, k++);
     }
-    // Leftward through the stub that the charge comes in by.
-    expect(Math.abs((await gas.through((tank.x + tank.r + tank.from) / 2)) + 1)).toBeLessThan(0.1);
+    // In through the stub, leftward; out of the tank through its bend, past the throttle and to the valve.
+    const [left, low, right, high] = doors[0]!;
+    expect(Math.abs((await gas.through(left - 0.02, low, high)) + feed)).toBeLessThan(0.12);
+    for (const x of [-2.75, -2.2, -1.72, -1.2]) {
+      expect(Math.abs((await gas.through(x, 0)) - 1.2)).toBeLessThan(0.12);
+    }
+    expect(right).toBeGreaterThan(left);
+    // Behind the turbine.
+    expect(Math.abs((await gas.through(doors[7]![0] - 0.5, -1, 0)) - 1)).toBeLessThan(0.12);
   }
-  const dots = await gas.dots();
-  expect(dots.length).toBeGreaterThan(300);
-  expect(dots.filter(({ x, y }) => tank.walls(x, y) > 0.03)).toEqual([]);
+  // Where the tank's own grid once ended, in the bend, dots pass and stay what they are.
+  const before = new Map(
+    (await gas.dots()).filter(({ x, y }) => x < -2.72 && y > 0).map((dot) => [dot.k, dot]),
+  );
+  for (let n = 0; n < 6; n++) {
+    step(2.4, k++);
+  }
+  const after = await gas.dots();
+  expect(
+    after.filter((dot) => dot.x > -2.72 && dot.x < -2 && dot.y > 0 && before.has(dot.k)).length,
+  ).toBeGreaterThan(5);
+  expect(after.filter(({ x, y }) => walls(x, y) > 3 * grid.cell)).toEqual([]);
   gas.dispose();
 });

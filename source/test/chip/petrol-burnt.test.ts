@@ -53,7 +53,7 @@ test('every room of every engine has the burnt share that the run tells, by mass
       flow = flows[shapes.indexOf(shape)]!,
       { planes } = petrolGrid(shape),
       // `Now.thinner` in fields/petrol-flow.wgsl.
-      thinner = 144;
+      thinner = 192;
     // A two-stroke's blowlamp heats its bulb first.
     for (let k = 0; settings.bulb && k < 640; k++) {
       run.advance(1 / 30);
@@ -109,8 +109,8 @@ test('every room of every engine has the burnt share that the run tells, by mass
       }
       // A step of no time moves nothing: it sums up the cells as the picture has them.
       step(flow, { ...asks, seconds: 0, pace: 0 });
-      const rows = await read(flow.grid, 4 * planes.rows, 4 * 28 * flow.tiles),
-        thin = await read(flow.now, thinner, 24);
+      const rows = await read(flow.grid, 4 * planes.rows, 4 * 44 * flow.tiles),
+        thin = await read(flow.now, thinner, 32);
       // As the engine draws in again, the last fire's gas has mixed: burnt gas takes no more room than the rest.
       if (!settings.bulb && !settings.rotary && shown.angle > 2.5 * Math.PI && shown.angle < 3 * Math.PI) {
         expect(Math.abs(thin[3]! - 1), `${name}: ${thin[3]!.toFixed(2)} times as thin`).toBeLessThan(0.15);
@@ -120,9 +120,9 @@ test('every room of every engine has the burnt share that the run tells, by mass
           fire = 0,
           burnt = 0;
         for (let y = 0; y < flow.tiles; y++) {
-          cold += rows[4 * (7 * y + k)]!;
-          fire += rows[4 * (7 * y + k) + 1]!;
-          burnt += rows[4 * (7 * y + k) + 3]!;
+          cold += rows[4 * (11 * y + k)]!;
+          fire += rows[4 * (11 * y + k) + 1]!;
+          burnt += rows[4 * (11 * y + k) + 3]!;
         }
         // Where the fire has all of the cut, the little that has not burnt is off it.
         const burning = fire >= 1;

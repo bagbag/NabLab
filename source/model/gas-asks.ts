@@ -35,6 +35,11 @@ export const noRoom: PetrolRoom = {
   heat: 300,
 };
 
+/** The doors of a boosted engine's gas (`boostGas`, model/petrol-boost-parts.ts): into the tank from the closed pipe; from the
+ * room into the mouth; into the closed pipe; round the compressor's scroll and round the turbine's, each where it goes
+ * behind the cut and where it comes back; and where the exhaust ends. Another engine whose gas comes and goes inside its
+ * grid has the first and the last. */
+export const gasDoors = 8;
 /** What the engine tells: lengths in head units (model/petrol-parts.ts), areas flat in the cut, times before the eye. */
 export type PetrolFlowAsks = Readonly<{
   /** s before the eye since the last time. */
@@ -49,19 +54,21 @@ export type PetrolFlowAsks = Readonly<{
   liftOut: number;
   /** Radians from x to the crank pin of an engine whose crankcase is seen. */
   crank?: number;
+  /** Radians that a blower's rotors have turned, while the eye can follow them. */
+  rotor?: number | undefined;
   /** Radians of the throttle's plate from upright. */
   plate: number;
   /** dm²/s that come in at the mouth, pass the throttle and stream on where the drawn exhaust ends. */
   comes: number;
   passes: number;
   onward: number;
-  /** The same of a boosted engine's ways outside the grid, with the gas's density there: from the mouth to the
-   * compressor, on into the tank, out of it to the throttle, and out of the header through the turbine. */
-  beside: readonly Readonly<{ flat: number; dense: number }>[];
+  /** dm²/s that come into the grid, or leave it below 0, at its doors (`gasDoors`): where gas comes from the room or goes
+   * there, or to where the cut does not show it. */
+  doors: readonly number[];
   /** The rooms of the gas, in the order of `Room` in fields/petrol-flow.wgsl. */
   rooms: readonly PetrolRoom[];
   /** Drops of petrol a second out of the injector or a carburettor's main jet, out of its idle hole and its pump; and its
-   * choke's plate in radians from upright. */
+   * choke's plate in radians from upright, or of a turbo how far its wastegate is open. */
   sprays: number;
   idles: number;
   pumps: number;
@@ -123,10 +130,11 @@ export type Told = Readonly<{
   comes: number;
   passes: number;
   onward: number;
-  /** kg/s along each of `PetrolFlowAsks`' ways beside the grid, and the gas's density there over the outside air's. */
-  beside?: readonly (readonly [flow: number, dense: number])[];
+  /** Of a boosted engine: kg/s through its compressor and out of its header, and the densities in its tank, at the
+   * header's end and behind a turbine, over the outside air's. */
+  boost?: Readonly<{ turbo: boolean; charge: number; spent: number; tank: number; header: number; rear: number }>;
 }> &
-  Pick<PetrolFlowAsks, 'crown' | 'crank' | 'liftIn' | 'liftOut' | 'plate' | 'sprays' | 'idles' | 'pumps' | 'choke' | 'bang' | 'soot' | 'jet' | 'life' | 'throws'>; // prettier-ignore
+  Pick<PetrolFlowAsks, 'crown' | 'crank' | 'liftIn' | 'liftOut' | 'plate' | 'sprays' | 'idles' | 'pumps' | 'choke' | 'bang' | 'soot' | 'jet' | 'life' | 'throws' | 'rotor'>; // prettier-ignore
 /** An engine's own teller. `went` and `passed`: s of the engine and before the eye since the last picture; `anew`:
  * nothing of that picture goes on. */
 export type Teller = (
@@ -160,26 +168,6 @@ export function createReach(
     return at > 0 ? free[at - 1]![0] : 0;
   };
 }
-
-/** What the gas in a boosted engine's tank needs of the same moment: the compressor fills it, the throttle empties it. */
-export const tankAsks = (asks: PetrolFlowAsks): PetrolFlowAsks => {
-  const [, charge, feed] = asks.beside,
-    { flat: comes, dense } = charge!,
-    onward = feed!.flat;
-  return {
-    ...asks,
-    // No metal moves in it, for which the grid would take more steps.
-    crown: 0,
-    liftIn: 0,
-    liftOut: 0,
-    comes,
-    onward,
-    rooms: [{ ...noRoom, gives: onward - comes, dense }, ...Array.from({ length: 5 }, () => noRoom)],
-    sprays: 0,
-    idles: 0,
-    pumps: 0,
-  };
-};
 
 export function createGasAsks(tell: Teller) {
   let last: Readonly<{ seconds: number; angle: number; pressures: readonly number[] }> | undefined,
@@ -217,17 +205,25 @@ export function createGasAsks(tell: Teller) {
         comes = smeared ? stream : flat(told.comes, told.mouth),
         passes = smeared ? stream : flat(told.passes, thin),
         onward = smeared ? stream : flat(told.onward, thinOut),
-        beside = (told.beside ?? []).map(([flow, density]) => ({
-          flat: flat(smeared ? told.through : flow, density),
-          dense: density,
-        })),
+        /** What a boosted engine's gas takes of the cut on its way, by how dense it is at each place. */
+        boost = told.boost && {
+          ...told.boost,
+          mouth: smeared ? stream : flat(told.boost.charge, 1),
+          filled: flat(smeared ? told.through : told.boost.charge, told.boost.tank),
+          taken: flat(smeared ? told.through : told.passes, told.boost.tank),
+          header: flat(smeared ? told.through : told.boost.spent, told.boost.header),
+          rear: flat(smeared ? told.through : told.boost.spent, told.boost.rear),
+        },
         flows = chambers.map((one) => ({
           in: smeared ? stream / chambers.length : flat(one.intake, thin),
           out: smeared ? stream / chambers.length : flat(one.exhaust, thinOut),
         })),
         draws = flows.reduce((sum, one) => sum + one.in, 0),
         goes = flows.reduce((sum, one) => sum + one.out, 0),
-        rooms: PetrolRoom[] = [passes - comes, draws - passes, onward - goes].map((gives, k) => ({
+        rooms: PetrolRoom[] = (boost
+          ? [boost.taken - boost.filled, draws - boost.taken, (boost.turbo ? boost.header : onward) - goes]
+          : [passes - comes, draws - passes, onward - goes]
+        ).map((gives, k) => ({
           gives, swells: 0, fire: [0, 0], burnt: pipes.shares[k]!, outside: pipes.shares[k]!, dense: dense[k]!, heat: pipes.heatOut,
         })); // prettier-ignore
       chambers.forEach((one, k) => {
@@ -246,12 +242,25 @@ export function createGasAsks(tell: Teller) {
           heat: one.heat,
         });
       });
-      while (rooms.length < 6) {
+      if (boost) {
+        // The air before the wheel or the rotors, what leaves them pressed together, and the gas behind the turbine.
+        const hot = { ...noRoom, burnt: pipes.shares[2], outside: pipes.shares[2], heat: pipes.heatOut };
+        rooms.push(
+          noRoom,
+          { ...noRoom, gives: boost.filled - boost.mouth, dense: boost.tank },
+          { ...hot, gives: boost.rear - boost.header, dense: told.boost!.rear },
+        );
+      }
+      while (rooms.length < 8) {
         rooms.push(noRoom);
       }
+      const half = (flow: number) => [-flow / 2, flow / 2],
+        doors = boost
+          ? [boost.filled, boost.mouth, -boost.filled, ...(boost.turbo ? [...half(boost.filled), ...half(boost.header), -boost.rear] : [0, 0, 0, 0, -onward])] // prettier-ignore
+          : [comes, 0, 0, 0, 0, 0, 0, -onward];
       last = { seconds, angle: told.angle, pressures: chambers.map((one) => one.pressure) };
       mean = smeared;
-      const { crown, crank, liftIn, liftOut, plate, sprays, idles, pumps, choke, bang, soot, jet, life, throws } = told; // prettier-ignore
+      const { crown, crank, liftIn, liftOut, plate, sprays, idles, pumps, choke, bang, soot, jet, life, throws, rotor } = told; // prettier-ignore
       return {
         seconds: passed,
         pace: smeared ? 0 : shown.pace,
@@ -264,7 +273,7 @@ export function createGasAsks(tell: Teller) {
         comes,
         passes,
         onward,
-        beside,
+        doors,
         rooms,
         sprays,
         idles,
@@ -275,6 +284,7 @@ export function createGasAsks(tell: Teller) {
         jet,
         life,
         throws,
+        rotor,
         smeared,
       };
     },

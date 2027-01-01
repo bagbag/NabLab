@@ -414,6 +414,8 @@ const port = (one: Stem, side: -1 | 1, out: number): Point[] => [
 ];
 /** The exhaust pipe's middle line, on from the valve's channel. */
 export const outward = soft([[0.86, 0.44], [0.95, 0.44], [1.2, 0.4], [1.75, 0.17], [2.35, -0.35], [2.9, -0.72], [3.6, -0.8], [5.2, -0.8], [10, -0.8]], 7); // prettier-ignore
+/** Of its places: where the exhaust is no longer sawn open, unless a turbine takes it before. */
+export const sawnTo = 21;
 /** The diesel's bowl: how deep below the crown at such places from its middle, all of it by as much as gives its volume. */
 function dieselBowl({ bowl }: Machine, unit: number) {
   const wide = (5 * bowl.across) / unit,
@@ -459,7 +461,7 @@ function shapeOf(
     name,
     kind,
     /** Fed from a tank that a turbo or a blower fills: a closed pipe leads to its throttle, and no trumpet. */
-    boosted: false as boolean,
+    boost: 'none' as 'none' | 'turbo' | 'belt',
     gear: machine.gear,
     unit,
     half,
@@ -530,7 +532,7 @@ export const engineGap = (kind: EngineShape['kind'], compression: number, name: 
   kind === 'diesel' ? dieselGap(compression, machines[name]) : gapOf(compression, machines[name]);
 
 /** How far from a line. */
-const offLine = (line: readonly Point[], x: number, y: number) => {
+export const offLine = (line: readonly Point[], x: number, y: number) => {
   let near = Infinity;
   for (let k = 1; k < line.length; k++) {
     const [a, b] = [line[k - 1], line[k]],
@@ -542,7 +544,8 @@ const offLine = (line: readonly Point[], x: number, y: number) => {
 };
 /** The still walls round the gas in the cut, in the head's frame: to them, below 0 where gas can be. */
 export function petrolWalls(shape: EngineShape, x: number, y: number) {
-  const { kind, boosted, roof, ball, wayIn, wayOut, half, ports } = shape,
+  const { kind, boost, roof, ball, wayIn, wayOut, half, ports } = shape,
+    boosted = boost !== 'none',
     wide =
       kind === 'carburettor' && x > -2.05 && x < -1.6
         ? throatAt(shape, x)
@@ -553,10 +556,10 @@ export function petrolWalls(shape: EngineShape, x: number, y: number) {
             : ports.in + 0.022 + 0.155 * Math.max(0, Math.min(1, (-2.38 - x) / 0.18)) ** 1.5;
   return Math.min(
     // Cylinder and roof.
-    Math.max(Math.abs(x) - half, Math.hypot(x, y - roof + ball) - ball),
-    offLine([...wayIn, [boosted ? -3 : -2.58, 0.5]], x, y) - wide,
-    offLine([...wayOut, ...outward.slice(1)], x, y) - outWide(shape, x),
-    // The room before the trumpet.
+    Math.max(Math.abs(x) - half, y < 0 ? y : Math.hypot(x, y - roof + ball) - ball),
+    offLine([...wayIn, [boosted ? -2.1 : -2.58, 0.5]], x, y) - wide,
+    offLine([...wayOut, ...outward.slice(1, boosted ? sawnTo + 1 : undefined)], x, y) - outWide(shape, x),
+    // The room before the trumpet. What a boosted engine has instead: `boostGas`.
     boosted ? Infinity : Math.max(x + 2.57, Math.abs(y - 0.5) - 0.44),
   );
 }
@@ -892,7 +895,7 @@ export function layPetrol(shape: EngineShape) {
         spun([plateAt, 0, 0], [[-0.36, 0], [-0.36, 0.022], [0.02, 0.022], [0.02, 0]], of.brass, 12); // prettier-ignore
         spun([plateAt, 0, 0], [[-0.40, 0], [-0.40, 0.11], [-0.27, 0.11], [-0.27, 0]], of.brass, 20); // prettier-ignore
       }
-      if (!shape.boosted) {
+      if (shape.boost === 'none') {
         within({ at: [-2.1, 0, 0], x: [-1, 0, 0], y: [0, 1, 0] }, () => {
           turned([[0, 0.17], [0.3, 0.18], [0.42, 0.25], [0.46, 0.33], [0.45, 0.345], [0.40, 0.265], [0.28, 0.2], [0, 0.19]].map(([a, r]): Point => [a!, r! + ports.in - 0.158]), mixes || big ? body : of.bright, mixes ? { from: 0, to: PI, steps: 40 } : { steps: 40 }); // prettier-ignore
         });

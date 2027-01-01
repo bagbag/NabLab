@@ -25,9 +25,6 @@ struct Engine {
   boost: f32, // 1 turbo, 2 belt
   lamp: f32, // 1 while the hot bulb's blowlamp burns; `glow` is then the bulb's K
   rotor: f32, // radians of a blower's rotors
-  // A boosted engine's gas on its ways outside the grid (boostWays): dm that it has gone, counted in the way's narrow
-  // pipe; the dm from one place of its trail to the next; and its density over the outside air's.
-  gone: vec4f, mark: vec4f, dense_on: vec4f,
   rotor_blurs: f32, // 1 where the blower's rotors do
   film: f32, vapor: f32, // the hot bulb's: mg of fuel on its iron, and of its vapour
   // The generator's load: K of its ten coils, then the bulb's warmth by its rating and how many coils are switched on.

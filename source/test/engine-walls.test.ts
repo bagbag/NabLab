@@ -1,7 +1,7 @@
 import { expect, test } from 'vite-plus/test';
 
 import { hotBulbGrid, hotBulbWalls, layHotBulb } from '../model/hot-bulb-parts';
-import { boostTank, layBoost } from '../model/petrol-boost-parts';
+import { boostGas, layBoost } from '../model/petrol-boost-parts';
 import { gapOf } from '../model/petrol-engine';
 import { by, engineShapes, headGrids, layPetrol, of, petrolWalls } from '../model/petrol-parts';
 import { cornerBytes, type createSolids } from '../model/solid-shapes';
@@ -40,32 +40,43 @@ function sawn({ corners, indices }: SolidBodies, own: number) {
 }
 
 const { small, big } = engineShapes,
-  boosted = { ...small.petrol, boosted: true },
-  tank = boostTank(boosted),
-  gap = gapOf(boosted.machine.begins.compression, boosted.machine),
-  head = (shape: typeof boosted) => ({
-    bodies: layPetrol(shape),
-    group: by.head,
+  head = (shape: typeof small.petrol) => ({
+    bodies: [{ laid: layPetrol(shape), group: by.head, unit: shape.unit, rim: 0 }],
     grid: headGrids[shape.gear === 'overhead' ? 'overhead' : 'pushrods'],
     walls: (x: number, y: number) => petrolWalls(shape, x, y),
-    unit: shape.unit,
-    rim: 0,
   }),
+  /** A boosted engine: its head, and beside it what boosts it, which has the world's own measures. */
+  boosted = (of_: typeof small.petrol, boost: 'turbo' | 'belt') => {
+    const shape = { ...of_, boost },
+      { unit, machine } = shape,
+      gap = gapOf(machine.begins.compression, machine),
+      laid = layBoost(shape, boost, gap);
+    return {
+      ...boostGas(shape),
+      bodies: [...head(shape).bodies, { laid, group: by.fixed, unit, rim: shape.top + (10 * gap) / unit }],
+    };
+  },
+  alone = (laid: SolidBodies) => [{ laid, group: by.fixed, unit: 1, rim: 0 }],
   engines = {
     'the small engine': head(small.petrol),
     'the one with a carburettor': head(small.carburettor),
     'the diesel': head(small.diesel),
     'the big engine': head(big.petrol),
-    'a boosted engine': head(boosted),
-    'the two-stroke': { bodies: layHotBulb(big.bulb), group: by.fixed, grid: hotBulbGrid, walls: hotBulbWalls, unit: 1, rim: 0 }, // prettier-ignore
+    'the small engine with its turbo': boosted(small.petrol, 'turbo'),
+    'the small engine with its blower': boosted(small.petrol, 'belt'),
+    'the big engine with its turbo': boosted(big.petrol, 'turbo'),
+    'the big engine with its blower': boosted(big.petrol, 'belt'),
+    'the two-stroke': { bodies: alone(layHotBulb(big.bulb)), grid: hotBulbGrid, walls: hotBulbWalls },
     // (Its rotor covers the still gear in the middle.)
-    'the Wankel': { bodies: layWankel(small.wankel), group: by.fixed, grid: wankelGrid, walls: (x: number, y: number) => (Math.hypot(x, y) < 0.45 ? 1 : wankelWalls(x, y)), unit: 1, rim: 0 }, // prettier-ignore
-    'the boost’s tank': { bodies: layBoost(boosted, 'turbo', gap), group: by.fixed, grid: tank.grid, walls: tank.walls, unit: boosted.unit, rim: boosted.top + (10 * gap) / boosted.unit }, // prettier-ignore
+    'the Wankel': { bodies: alone(layWankel(small.wankel)), grid: wankelGrid, walls: (x: number, y: number) => (Math.hypot(x, y) < 0.45 ? 1 : wankelWalls(x, y)) }, // prettier-ignore
   };
 
 test.each(Object.entries(engines))('in %s the gas has no room where metal is drawn in the cut', (_, one) => {
-  const { bodies, group, grid, walls, unit, rim } = one,
-    metal = sawn(bodies, group),
+  const { bodies, grid, walls } = one,
+    metals = bodies.map(({ laid, group, unit, rim }) => {
+      const at = sawn(laid, group);
+      return (x: number, y: number) => at(unit * x, unit * (y + rim));
+    }),
     met: string[] = [];
   let all = 0;
   for (let j = 2; j < grid.size[1]; j += 4) {
@@ -74,7 +85,7 @@ test.each(Object.entries(engines))('in %s the gas has no room where metal is dra
         y = grid.low[1] + j * grid.cell;
       if (walls(x, y) < -1.5 * grid.cell) {
         all++;
-        if (metal(unit * x, unit * (y + rim))) {
+        if (metals.some((metal) => metal(x, y))) {
           met.push(`${x.toFixed(2)} ${y.toFixed(2)}`);
         }
       }

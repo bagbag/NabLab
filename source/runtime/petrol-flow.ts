@@ -1,9 +1,9 @@
 import flowWgsl from '../fields/petrol-flow.wgsl?raw';
 import roomWgsl from '../fields/wankel-room.wgsl?raw';
 import { directSpray } from '../model/engine-injector-parts';
-import type { PetrolFlowAsks } from '../model/gas-asks';
+import { gasDoors, type PetrolFlowAsks } from '../model/gas-asks';
 import { hotBulbCrown, hotBulbGrid, hotBulbSpray, hotBulbWalls, hotBulbWords } from '../model/hot-bulb-parts';
-import type { GasStore } from '../model/petrol-boost-parts';
+import { boostGas, unboosted } from '../model/petrol-boost-parts';
 import {
   headGrids,
   petrolCrown,
@@ -38,10 +38,10 @@ export const petrolFlow = {
 /** Numbers of `Asked` before its rooms, and of one of those; the rooms. The shader's `Asked` and `Room`. */
 const head_ = 32,
   roomWords = 8,
-  words_ = head_ + 6 * roomWords;
-/** dm/s that gas is shown to go at, where `calm` is as fast as it is shown as it is. The shader's `shown`. */
-export const seenSpeed = (fast: number, calm: number) =>
-  fast <= calm ? fast : calm * (1 + Math.log(fast / calm));
+  roomsAt = head_ + gasDoors,
+  words_ = roomsAt + 8 * roomWords;
+/** How many dots of gas there can be: a boosted engine shows far more of it. */
+export const gasesOf = ({ boost }: EngineShape) => (boost === 'none' ? 1 : 2) * petrolFlow.gases;
 /** dm that the wall gets at most for a radian of the crank. */
 function reachOf(shape: EngineShape) {
   // The Wankel's apexes go half a dm for each radian of its shaft.
@@ -60,11 +60,12 @@ function reachOf(shape: EngineShape) {
  * how wide a cell is, and dots to a square head unit of air as in the room. A long stroke needs room far below the head,
  * in coarser cells.
  */
-export function petrolGrid({ gear, kind }: EngineShape, store?: GasStore) {
-  const head = headGrids[gear === 'pushrods' ? 'pushrods' : 'overhead'],
+export function petrolGrid(shape: EngineShape) {
+  const { gear, kind, boost } = shape,
+    head = headGrids[gear === 'pushrods' ? 'pushrods' : 'overhead'],
     bulbous = kind === 'bulb',
     /** A grid of the engine's own parts, where it has one. */
-    own = store?.grid ?? (bulbous ? hotBulbGrid : kind === 'wankel' ? wankelGrid : undefined),
+    own = boost !== 'none' ? boostGas(shape).grid : bulbous ? hotBulbGrid : kind === 'wankel' ? wankelGrid : undefined,
     size = own?.size ?? head.size,
     cells = size[0] * size[1],
     levels = [0, 1, 2, 3].map((k) => cells / 4 ** k),
@@ -74,7 +75,7 @@ export function petrolGrid({ gear, kind }: EngineShape, store?: GasStore) {
       (
         [
           ['push', all], ['owes', all], ['open_x', all], ['open_y', all], ['room', all], ['sum', cells], ['way', cells], ['does', cells], ['speed', 2 * cells], ['carried', 2 * cells],
-          ['still', 3 * cells], ['walls', cells], ['trails', 2 * cells], ['petrol', 2 * cells], ['burnt', 2 * cells], ['thick', cells], ['moved', kind === 'wankel' ? 4 * cells : 0], ['rows', 0],
+          ['still', 3 * cells], ['walls', cells], ['trails', 2 * cells], ['petrol', 2 * cells], ['burnt', 2 * cells], ['thick', cells], ['moved', kind === 'wankel' ? 4 * cells : boost === 'belt' ? 2 * cells : 0], ['rows', 0],
         ] as const
       ).map(([name], k, list) => [name, list.slice(0, k).reduce((sum, [, long]) => sum + long, 0)]),
     ) as Record<'push' | 'owes' | 'open_x' | 'open_y' | 'room' | 'sum' | 'way' | 'does' | 'speed' | 'carried' | 'still' | 'walls' | 'trails' | 'petrol' | 'burnt' | 'thick' | 'moved' | 'rows', number>; // prettier-ignore
@@ -92,9 +93,9 @@ export function petrolGrid({ gear, kind }: EngineShape, store?: GasStore) {
 type Grid = ReturnType<typeof petrolGrid>;
 
 /** Of the walls: the open part of each cell's left and lower face, of the cell, and dm to them at its middle. */
-function layWalls(shape: EngineShape, { size, cell, low, cells }: Grid, store?: GasStore) {
+function layWalls(shape: EngineShape, { size, cell, low, cells }: Grid) {
   const walls =
-      store ? store.walls : shape.kind === 'bulb' ? hotBulbWalls : shape.kind === 'wankel' ? wankelWalls : (x: number, y: number) => petrolWalls(shape, x, y), // prettier-ignore
+      shape.boost !== 'none' ? boostGas(shape).walls : shape.kind === 'bulb' ? hotBulbWalls : shape.kind === 'wankel' ? wankelWalls : (x: number, y: number) => petrolWalls(shape, x, y), // prettier-ignore
     values = new Float32Array(4 * cells),
     parts = [0, 1, 2, 3].map((n) => (n + 0.5) * 0.25 * cell);
   let entry = 0,
@@ -112,7 +113,8 @@ function layWalls(shape: EngineShape, { size, cell, low, cells }: Grid, store?: 
     values[2 * cells + k] = open((t, n) => [x + t, y + parts[(2 * n + 1) & 3]!]);
     values[3 * cells + k] = middle;
     // The Wankel's exhaust ends at the left edge too, above the middle: nothing comes in there.
-    entry += k % size[0] || (shape.kind === 'wankel' && y + cell / 2 > 0) ? 0 : values[k]!;
+    entry +=
+      k % size[0] || shape.boost !== 'none' || (shape.kind === 'wankel' && y + cell / 2 > 0) ? 0 : values[k]!;
     free += values[2 * cells + k]!;
   }
   return { values, entry: entry * cell, free: free / cells };
@@ -167,7 +169,7 @@ function layCoarsest(free: Uint8Array, wide: number) {
     colours = [0, 1].map((n) => all.filter((k) => ((k % wide) + Math.floor(k / wide)) % 2 === n)),
     half = threads * Math.ceil(Math.max(...colours.map((one) => one.length)) / threads),
     at = new Map(colours.flatMap((one, n) => one.map((k, m) => [k, n * half + m] as const))),
-    list = new Array<number>(10 * half).fill(0xffffffff);
+    list = Array.from({ length: 10 * half }, () => 0xffffffff);
   at.forEach((slot, k) => {
     const x = k % wide,
       near = [x > 0 ? k - 1 : -1, k - wide, x + 1 < wide ? k + 1 : -1, k + wide];
@@ -178,23 +180,24 @@ function layCoarsest(free: Uint8Array, wide: number) {
 
 /** They never change, so each engine's are worked out once. */
 const laid = new Map<string, ReturnType<typeof layWalls> & ReturnType<typeof layTiles>>();
-function wallsOf(shape: EngineShape, grid: Grid, store?: GasStore) {
-  const key = `${shape.name} ${shape.kind} ${shape.boosted} ${!!store}`,
+function wallsOf(shape: EngineShape, grid: Grid) {
+  const key = `${shape.name} ${shape.kind} ${shape.boost}`,
     was = laid.get(key),
-    walls = was ?? layWalls(shape, grid, store),
+    walls = was ?? layWalls(shape, grid),
     all = was ?? { ...walls, ...layTiles(walls, grid) };
   laid.set(key, all);
   return all;
 }
 
-/** The gas in the engine's cut; with `store`, instead that in the tank of what boosts it. */
-export async function createPetrolFlow(shared: WebGpuContext, shape: EngineShape, store?: GasStore) {
+/** The gas in the engine's cut, with all that stands beside a boosted one. */
+export async function createPetrolFlow(shared: WebGpuContext, shape: EngineShape) {
   const { gpu } = shared.device,
-    gases = store ? 3072 : petrolFlow.gases,
-    drops = store ? 64 : petrolFlow.drops,
-    grid_ = petrolGrid(shape, store),
+    gases = gasesOf(shape),
+    { drops } = petrolFlow,
+    grid_ = petrolGrid(shape),
     { size, cell, low, dense, cells, levels, crowds, planes } = grid_,
-    { values, entry, free, tiles, coarse } = wallsOf(shape, grid_, store),
+    { values, entry, free, tiles, coarse } = wallsOf(shape, grid_),
+    boost = shape.boost === 'none' ? undefined : boostGas(shape),
     reach = reachOf(shape),
     spray =
       shape.kind === 'bulb' ? hotBulbSpray : shape.kind === 'direct' ? directSpray : petrolSpray,
@@ -217,9 +220,9 @@ export async function createPetrolFlow(shared: WebGpuContext, shape: EngineShape
         `const ENTRY = ${f(entry)}; const SPRAY = vec4f(${[...spray.at, ...spray.way].map(f).join(', ')});`,
         // How many of four tries find a free place, and how many dots there shall be.
         `const FILL = ${f(Math.min(1, (dense * free * cells * cell ** 2) / gases / (1 - (1 - (free * cells) / 64 / tiles[0]!.length) ** 4)))};`,
-        `const STORE = ${!!store}; const STORE_FROM = ${f(store?.from ?? 0)}; const STORE_TO = ${f(store?.to ?? 0)};`,
+        boost ? boost.words : unboosted,
         // Set: s in which swirls calm down; how they smear.
-        `const CALMS = 1.6; const MIXES = 0.35; const SMEARS = 0.25; const SWEEPS = 96u; const GIVES = 1e-4;`,
+        `const CALMS = 1.6; const MIXES = 0.35; const SMEARS = 0.25; const SWEEPS = 96u; const GIVES = 1e-6;`,
         // (A trace of give in each cell, or a sealed pocket that swells would have no answer.)
         // Set: how dots come, last and fade; how much petrol a drop gives to its cells.
         'const LEAST = 0.5; const COMES = 30.0; const FADES = 0.12; const DRIES = 40.0;',
@@ -278,8 +281,8 @@ export async function createPetrolFlow(shared: WebGpuContext, shape: EngineShape
     ), // prettier-ignore
     buffer = (bytes: number, usage = 0x80 | 0x04 | 0x08) => gpu.createBuffer({ size: bytes, usage }),
     asked = buffer(4 * words_, 0x40 | 0x08),
-    now = buffer(176 + 8 * tiles[0]!.length),
-    grid = buffer(4 * (planes.rows + 28 * tiles[0]!.length)),
+    now = buffer(224 + 16 * Math.ceil(tiles[0]!.length / 2)),
+    grid = buffer(4 * (planes.rows + 44 * tiles[0]!.length)),
     list = new Uint32Array([...tiles.flat(), ...coarse]),
     listed = buffer(list.byteLength),
     tallies = buffer(8 * crowds),
@@ -312,9 +315,15 @@ export async function createPetrolFlow(shared: WebGpuContext, shape: EngineShape
     /** On to this picture. Gives back the dm/s up to which its gas is shown as fast as it is. */
     step(encoder: GPUCommandEncoder, asks: PetrolFlowAsks) {
       // Never slower than its walls: the fastest that one gets in a turn at this pace, so that nothing pulses with it.
-      const calm = Math.max(petrolFlow.calm, asks.pace * reach),
-        anew = asks.anew || !last,
+      const anew = asks.anew || !last,
         was = anew ? asks : last!,
+        /** The way of the crank, or of a blower's rotors, from the last picture, the short way round. */
+        crankTo = asks.crank ?? asks.rotor ?? 0,
+        crankWas = was.crank ?? was.rotor,
+        turns = crankWas === undefined ? 0 : Math.atan2(Math.sin(crankTo - crankWas), Math.cos(crankTo - crankWas)), // prettier-ignore
+        follows = !anew && !asks.smeared && crankWas !== undefined && (asks.crank ?? asks.rotor) !== undefined, // prettier-ignore
+        lobes = asks.rotor === undefined ? 0 : boost!.lobe * Math.abs(turns),
+        calm = Math.max(petrolFlow.calm, asks.pace * reach, lobes / asks.seconds),
         rotor = shape.kind === 'wankel',
         /** The Wankel's crown is its shaft's angle, which begins again after 6 pi: the way back to the last is the short
          * one. Its apexes go half a dm for each radian. */
@@ -322,7 +331,7 @@ export async function createPetrolFlow(shared: WebGpuContext, shape: EngineShape
           ? asks.crown -
             Math.atan2(Math.sin((asks.crown - was.crown) / 3), Math.cos((asks.crown - was.crown) / 3)) * 3
           : was.crown,
-        fast = Math.max((rotor ? 0.5 : 1) * Math.abs(asks.crown - from), (shape.kind === 'bulb' ? 0.15 : 4) * Math.abs(asks.liftIn - was.liftIn), 4 * Math.abs(asks.liftOut - was.liftOut)), // prettier-ignore
+        fast = Math.max((rotor ? 0.5 : 1) * Math.abs(asks.crown - from), (shape.kind === 'bulb' ? 0.15 : 4) * Math.abs(asks.liftIn - was.liftIn), 4 * Math.abs(asks.liftOut - was.liftOut), 0.5 * lobes), // prettier-ignore
         // Set: the cells that a wall may cross in a step. The Wankel's rotor, dear to ask, takes its apexes up to four; one
         // that jumps too far to be followed gets two, whatever it jumped.
         steps = anew
@@ -333,19 +342,17 @@ export async function createPetrolFlow(shared: WebGpuContext, shape: EngineShape
                 6,
                 Math.max(1, Math.ceil(asks.seconds * 100), Math.ceil(fast / cell / (rotor ? 4 : 1.5))),
               ),
-        /** The crank's way from the last picture, the short way round. */
-        crankTo = asks.crank ?? 0,
-        turns = Math.atan2(Math.sin(crankTo - (was.crank ?? 0)), Math.cos(crankTo - (was.crank ?? 0))),
         words = new Float32Array(words_);
       words.set([
         asks.seconds, steps, 0, +anew, from, asks.crown, was.liftIn, asks.liftIn, was.liftOut, asks.liftOut,
         Math.sin(asks.plate), Math.cos(asks.plate), asks.comes, asks.onward, asks.sprays, petrolFlow.exposure,
         asks.bang, asks.idles, asks.pumps, asks.choke, asks.soot, asks.life ?? 0, asks.throws ?? 0, calm,
         asks.jet.reach, asks.jet.speed, asks.jet.widens, asks.jet.drives,
-        crankTo - turns, crankTo, anew || asks.smeared ? 0 : turns / Math.max(asks.seconds, 1e-4), +(shape.kind === 'bulb' && !anew && !asks.smeared),
+        crankTo - turns, crankTo, follows ? turns / Math.max(asks.seconds, 1e-4) : 0, +follows,
+        ...asks.doors,
       ]); // prettier-ignore
       asks.rooms.forEach((room, k) => {
-        words.set([room.gives, room.swells, ...room.fire, room.burnt, room.outside, room.dense, room.heat], head_ + k * roomWords); // prettier-ignore
+        words.set([room.gives, room.swells, ...room.fire, room.burnt, room.outside, room.dense, room.heat], roomsAt + k * roomWords); // prettier-ignore
       });
       new Uint32Array(words.buffer)[2] = turn++;
       last = asks;

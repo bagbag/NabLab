@@ -178,8 +178,8 @@ export const pipeChannels = ['mouth', 'throttle', 'onward', 'dense in', 'dense o
   // crankcase), behind it, and in as much of the exhaust as is drawn.
   'share 0', 'share 1', 'share 2',
   // Of a boosted engine: kg/s through its compressor into the tank and out of the header through a turbine, and kg/m³
-  // in the tank and at the header's end.
-  'charge', 'turbine', 'dense charge', 'dense spent'] as const;
+  // in the tank, at the header's end and behind the turbine.
+  'charge', 'turbine', 'dense charge', 'dense spent', 'dense rear'] as const;
 /** What is kept of every sample of a cycle, in this order. */
 export const petrolChannels = [
   'pressure', 'volume', 'intake', 'exhaust', 'heat', 'burntHeat', 'radius', 'burning', 'burnt', 'fine', 'fresh', 'spark',
@@ -1153,6 +1153,7 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
           boost ? after.flows.last : 0,
           boost ? boost.holds() / boost.volume : 0,
           boost ? after.density.at(-1)! : 0,
+          boost ? cylinder.line.tail.density[0]! : 0,
         ],
         (at + 1) * petrolChannels.length - pipeChannels.length,
       );

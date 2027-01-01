@@ -63,8 +63,8 @@ function fourStroke(shape: EngineShape): Teller {
       /** Radians the crank has gone on since the last picture. */
       turned = max(0, 2 * atan2(sin((angle - (was ?? angle)) / 2), cos((angle - (was ?? angle)) / 2))),
       smeared = shown.blur > 0.5,
-      thin = min(1.5, pipes.denseIn / outside),
-      thinOut = min(1.5, pipes.denseOut / outside),
+      thin = pipes.denseIn / outside,
+      thinOut = pipes.denseOut / outside,
       crown = petrolCrown(shape, smeared ? PI / 2 : angle) - top - units * shown.gap,
       mass = (pressure * (PI * half * half * -crown + cap) * large * 1e-3) / 287 / heat,
       lifts = (['intake', 'exhaust'] as const).map((name) => {
@@ -85,7 +85,7 @@ function fourStroke(shape: EngineShape): Teller {
           }
         : shown.direct,
       poured = injects && passed > 0 ? (injects.gone * dropsFor) / passed / large : 0,
-      on = angle > sprays.from && angle < sprays.from + sprays.long * thin && went > 0,
+      on = angle > sprays.from && angle < sprays.from + sprays.long * min(1.5, thin) && went > 0,
       jets = smeared ? undefined : shown.diesel,
       reach = units * (jets?.reach ?? 0),
       jet = jets
@@ -113,7 +113,7 @@ function fourStroke(shape: EngineShape): Teller {
       thin: pipes.denseIn / outside,
       thinOut: pipes.denseOut / outside,
       mouth: pipes.denseIn / outside,
-      dense: [1, thin, thinOut],
+      dense: [shown.boost ? pipes.denseCharge / outside : 1, thin, thinOut],
       chambers: [
         {
           pressure,
@@ -133,17 +133,19 @@ function fourStroke(shape: EngineShape): Teller {
           heat: smeared ? heat : max(shown.burntHeat, heat),
         },
       ],
-      // Behind a tank, what comes to the throttle comes out of that, not from the mouth.
-      comes: shown.boost ? pipes.throttle : pipes.mouth,
+      comes: pipes.mouth,
       passes: pipes.throttle,
       onward: pipes.onward,
       ...(shown.boost && {
-        beside: [
-          [pipes.charge, 1],
-          [pipes.charge, pipes.denseCharge / outside],
-          [pipes.throttle, pipes.denseCharge / outside],
-          [pipes.turbine, pipes.denseSpent / outside],
-        ] as const,
+        boost: {
+          turbo: shown.boost.kind === 'turbo',
+          charge: pipes.charge,
+          spent: pipes.turbine,
+          tank: pipes.denseCharge / outside,
+          header: pipes.denseSpent / outside,
+          rear: pipes.denseRear / outside,
+        },
+        rotor: shown.boost.kind === 'belt' && !shown.boost.smeared ? shown.boost.angle : undefined,
       }),
       crown,
       liftIn: lifts[0]!,
@@ -156,7 +158,7 @@ function fourStroke(shape: EngineShape): Teller {
         ? mixes && !(mixes.main > 0) && mixes.idle > 0 ? 700 : 0
         : mixes ? drops(mixes.idle) : 0, // prettier-ignore
       pumps: smeared || !mixes ? 0 : drops(mixes.pump),
-      choke: 1.5 - 1.4 * (mixes?.choke ?? 0),
+      choke: shown.boost ? 0.9 * shown.boost.gate : 1.5 - 1.4 * (mixes?.choke ?? 0),
       life: flies(injects, passed, went),
       throws: throwsOf(injects),
       sprays: injects
