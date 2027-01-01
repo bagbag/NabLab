@@ -48,7 +48,9 @@ import type { WebGpuContext } from './webgpu-context';
 
 const surfaces: readonly SurfaceName[] = ['brick', 'boards'];
 /** Dots on each way that gas goes outside a boosted engine. */
-const wayDots = 1200;
+const wayDots = 2400;
+/** Places that a way has at most. */
+const wayMost = 128;
 /** The ways (model/petrol-boost-parts.ts) for the dots' shader: in, on to the tank, to the throttle and out, of turbo and
  * of belt, each as so many ways round a scroll; the tank; and the blower's two rotors. */
 function wayWords(shape: EngineShape) {
@@ -63,16 +65,17 @@ function wayWords(shape: EngineShape) {
     tank = boostTank(shape),
     vec = (values: readonly number[]) => `vec4f(${values.map((v) => v.toFixed(4)).join(', ')})`;
   return [
-    `const WAY_DOTS = ${wayDots}u; const WAY_TURNS = ${boostTurns}u;`,
+    `const WAY_DOTS = ${wayDots}u; const WAY_TURNS = ${boostTurns}u; const WAY_MOST = ${wayMost}u;`,
     // The radius of the narrow pipe of the ways in, and of the way out: a wider place holds more gas and lets it go slower.
     `const WAY_BORE = ${vec([boostLayout(shape).bore, boostLayout(shape).exhaust]).replace('vec4f', 'vec2f')};`,
     // The wheels: where each is on the shaft and how far out it reaches, and the shaft's height.
     `const WHEELS = ${vec((({ cold, compressor, hot, driven }) => [cold, compressor, hot, driven])(boostLayout(shape)))}; const SHAFT = ${boostLayout(shape).shaft.toFixed(4)};`,
     `const WAY_RIM = ${(shape.top + (10 * gapOf(shape.machine.begins.compression, shape.machine)) / shape.unit).toFixed(4)};`,
     `const TANK_ROUND = vec2f(${tank.x.toFixed(4)}, ${tank.r.toFixed(4)});`,
+    `const TANK_TOP = ${tank.high.toFixed(4)};`,
     `const TURBINE_FROM = ${turbineFrom.toFixed(4)};`,
-    // How many dots a dm of way has.
-    `const WAY_DENSE = ${(90 / shape.unit ** 2).toFixed(2)};`,
+    // How many dots a dm of way has: as the head's grid has them in its pipes.
+    `const WAY_DENSE = ${(300 / shape.unit ** 2).toFixed(2)};`,
     `const BLOWER = ${vec([...blower, apart, lobe])}; const BLOWER_DEEP = ${deep.toFixed(4)};`,
     `const WAY_AT = array<u32, ${starts.length}>(${starts.map((n) => `${n}u`).join(', ')});`,
     `const WAY = array<vec4f, ${places.length}>(${places.map(vec).join(', ')});`,
@@ -203,11 +206,12 @@ export async function createFieldPetrol(
       ],
     }),
     scene = await createSolidScene(shared, petrolShader(shape), own, surfaces),
-    [front, solid, haze, flame, grain, glow, bulb, stream, stored, veil, torch, chambers] = await Promise.all(
-      [
+    [front, solid, haze, pipes, flame, grain, glow, bulb, stream, stored, veil, torch, chambers] =
+      await Promise.all([
         scene.pipeline('solid', 'front', { bodies: true, unpainted: true }),
         scene.pipeline('solid', 'solid', { bodies: true, again: true }),
         scene.finish('haze', 'haze'),
+        scene.finish('pipes', 'pipes'),
         scene.finish('flame', 'flame'),
         scene.finish('grain', 'grain'),
         scene.finish('glow', 'glow'),
@@ -217,8 +221,7 @@ export async function createFieldPetrol(
         scene.finish('veil', 'grain'),
         scene.finish('torch', 'torch'),
         scene.finish('chambers', 'chambers'),
-      ],
-    ),
+      ]),
     bodies = scene.bodies(bulbous ? layHotBulb(shape) : rotary ? layWankel(shape) : layPetrol(shape)),
     engine = gpu.createBuffer({ size: 240, usage: 0x40 | 0x08 }),
     places = gpu.createBuffer({ size: 16 * petrolGroups.length, usage: 0x80 | 0x08 }),
@@ -271,6 +274,8 @@ export async function createFieldPetrol(
       pass.setBindGroup(0, tank.group);
       pass.draw(4, 1, 0, 1);
       pass.setBindGroup(0, group);
+      pass.setPipeline(pipes);
+      pass.draw(4, 4 * wayMost);
     }
     if (bulbous) {
       pass.setPipeline(torch);

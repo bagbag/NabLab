@@ -95,19 +95,22 @@ type Grid = ReturnType<typeof petrolGrid>;
 function layWalls(shape: EngineShape, { size, cell, low, cells }: Grid, store?: GasStore) {
   const walls =
       store ? store.walls : shape.kind === 'bulb' ? hotBulbWalls : shape.kind === 'wankel' ? wankelWalls : (x: number, y: number) => petrolWalls(shape, x, y), // prettier-ignore
-    values = new Float32Array(4 * cells);
+    values = new Float32Array(4 * cells),
+    parts = [0, 1, 2, 3].map((n) => (n + 0.5) * 0.25 * cell);
   let entry = 0,
     free = 0;
   for (let k = 0; k < cells; k++) {
     const x = low[0] + cell * (k % size[0]),
       y = low[1] + cell * Math.floor(k / size[0]),
-      parts = [0, 1, 2, 3].map((n) => (n + 0.5) * 0.25 * cell),
+      middle = walls(x + cell / 2, y + cell / 2),
+      // Only a cell near a wall needs a closer look.
+      whole = Math.abs(middle) > 2.5 * cell ? +(middle < 0) : undefined,
       open = (at: (t: number, n: number) => readonly [number, number]) =>
-        parts.filter((t, n) => walls(...at(t, n)) < 0).length / 4;
+        whole ?? parts.filter((t, n) => walls(...at(t, n)) < 0).length / 4;
     values[k] = open((t) => [x, y + t]);
     values[cells + k] = k < size[0] ? 0 : open((t) => [x + t, y]);
     values[2 * cells + k] = open((t, n) => [x + t, y + parts[(2 * n + 1) & 3]!]);
-    values[3 * cells + k] = walls(x + cell / 2, y + cell / 2);
+    values[3 * cells + k] = middle;
     // The Wankel's exhaust ends at the left edge too, above the middle: nothing comes in there.
     entry += k % size[0] || (shape.kind === 'wankel' && y + cell / 2 > 0) ? 0 : values[k]!;
     free += values[2 * cells + k]!;

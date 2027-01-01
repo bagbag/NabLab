@@ -2695,7 +2695,7 @@ value. There is no registry, plugin or general framework.
     a turn before the eye, the limit is that speed, one number for grid and dots. The flow gives nothing back
     to the run. Set: how fast swirls calm down, how fast whirls too small for the grid mix the petrol through,
     how drops dry. Drawn: how deep behind the cut a dot is, and that the diesel's burning gas is a ball round
-    its nozzle. How dense the gas is, a haze shows in every room, the tank and the pipes of the cut
+    its nozzle. How dense the gas is, a haze shows in every room, the tank and the pipes that are cut open
     (`fields/petrol-haze.wgsl`): it hides by the run's density and by how deep the drawn metal is open there,
     blue for air and brown for burnt gas where the grid has carried each; only the two colors and its
     strength are set. The dots alone do not show density, as a place may have .8 to 1.45 times its number.

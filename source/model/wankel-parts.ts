@@ -350,12 +350,12 @@ export function wankelWalls(x: number, y: number) {
     const [a, b] = [bore[k]!, bore[(k + 1) % bore.length]!],
       [u, v] = [b[0] - a[0], b[1] - a[1]],
       t = max(0, min(1, ((x - a[0]) * u + (y - a[1]) * v) / (u * u + v * v || 1)));
-    near = min(near, hypot(x - a[0] - t * u, y - a[1] - t * v));
+    near = min(near, (x - a[0] - t * u) ** 2 + (y - a[1] - t * v) ** 2);
     if (a[1] > y !== b[1] > y && x < a[0] + (u * (y - a[1])) / v) {
       inside = !inside;
     }
   }
-  const off = inside ? -near : near;
+  const off = (inside ? -1 : 1) * sqrt(near);
   return min(
     off,
     // Through the wall a duct as wide as its port, and from the casting on the pipe.

@@ -168,6 +168,10 @@ export const tankAsks = (asks: PetrolFlowAsks): PetrolFlowAsks => {
     onward = feed!.flat;
   return {
     ...asks,
+    // No metal moves in it, for which the grid would take more steps.
+    crown: 0,
+    liftIn: 0,
+    liftOut: 0,
     comes,
     onward,
     rooms: [{ ...noRoom, gives: onward - comes, dense }, ...Array.from({ length: 5 }, () => noRoom)],

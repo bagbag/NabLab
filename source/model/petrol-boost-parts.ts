@@ -288,6 +288,7 @@ export function boostTank(shape: EngineShape) {
   return {
     grid: { size, low: [x - r - 0.02, low - 0.02], cell, dense: 420 },
     x,
+    high,
     r: inner,
     from: x + r + 0.5 * stub,
     to: high + 0.5 * stub,
