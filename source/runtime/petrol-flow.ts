@@ -35,7 +35,7 @@ export const petrolFlow = {
   exposure: 1 / 15,
 } as const;
 /** Numbers of `Asked` before its rooms, and of one of those; the rooms. The shader's `Asked` and `Room`. */
-const head_ = 28,
+const head_ = 32,
   roomWords = 8,
   words_ = head_ + 6 * roomWords;
 /** dm/s that gas is shown to go at, where `calm` is as fast as it is shown as it is. The shader's `shown`. */
@@ -250,12 +250,16 @@ export async function createPetrolFlow(shared: WebGpuContext, shape: EngineShape
                 6,
                 Math.max(1, Math.ceil(asks.seconds * 100), Math.ceil(fast / cell / (rotor ? 4 : 1.5))),
               ),
+        /** The crank's way from the last picture, the short way round. */
+        crankTo = asks.crank ?? 0,
+        turns = Math.atan2(Math.sin(crankTo - (was.crank ?? 0)), Math.cos(crankTo - (was.crank ?? 0))),
         words = new Float32Array(words_);
       words.set([
         asks.seconds, steps, 0, +anew, from, asks.crown, was.liftIn, asks.liftIn, was.liftOut, asks.liftOut,
         Math.sin(asks.plate), Math.cos(asks.plate), asks.comes, asks.onward, asks.sprays, petrolFlow.exposure,
         asks.bang, asks.idles, asks.pumps, asks.choke, asks.soot, asks.life ?? 0, asks.throws ?? 0, calm,
         asks.jet.reach, asks.jet.speed, asks.jet.widens, asks.jet.drives,
+        crankTo - turns, crankTo, anew || asks.smeared ? 0 : turns / Math.max(asks.seconds, 1e-4), 0,
       ]); // prettier-ignore
       asks.rooms.forEach((room, k) => {
         words.set([room.gives, room.swells, ...room.fire, room.burnt, room.outside, room.dense, room.heat], head_ + k * roomWords); // prettier-ignore

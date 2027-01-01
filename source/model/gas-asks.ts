@@ -47,6 +47,8 @@ export type PetrolFlowAsks = Readonly<{
   crown: number;
   liftIn: number;
   liftOut: number;
+  /** Radians from x to the crank pin of an engine whose crankcase is seen. */
+  crank?: number;
   /** Radians of the throttle's plate from upright. */
   plate: number;
   /** dm²/s that come in at the mouth, pass the throttle and stream on where the drawn exhaust ends. */
@@ -119,7 +121,7 @@ export type Told = Readonly<{
   passes: number;
   onward: number;
 }> &
-  Pick<PetrolFlowAsks, 'crown' | 'liftIn' | 'liftOut' | 'plate' | 'sprays' | 'idles' | 'pumps' | 'choke' | 'bang' | 'soot' | 'jet' | 'life' | 'throws'>; // prettier-ignore
+  Pick<PetrolFlowAsks, 'crown' | 'crank' | 'liftIn' | 'liftOut' | 'plate' | 'sprays' | 'idles' | 'pumps' | 'choke' | 'bang' | 'soot' | 'jet' | 'life' | 'throws'>; // prettier-ignore
 /** An engine's own teller. `went` and `passed`: s of the engine and before the eye since the last picture; `anew`:
  * nothing of that picture goes on. */
 export type Teller = (
@@ -220,12 +222,13 @@ export function createGasAsks(tell: Teller) {
       }
       last = { seconds, angle: told.angle, pressures: chambers.map((one) => one.pressure) };
       mean = smeared;
-      const { crown, liftIn, liftOut, plate, sprays, idles, pumps, choke, bang, soot, jet, life, throws } = told; // prettier-ignore
+      const { crown, crank, liftIn, liftOut, plate, sprays, idles, pumps, choke, bang, soot, jet, life, throws } = told; // prettier-ignore
       return {
         seconds: passed,
         pace: smeared ? 0 : shown.pace,
         anew,
         crown,
+        crank,
         liftIn,
         liftOut,
         plate,

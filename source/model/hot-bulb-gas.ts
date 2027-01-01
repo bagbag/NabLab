@@ -59,6 +59,7 @@ function twoStroke(): Teller {
       passes: shown.intake,
       onward: shown.exhaust,
       crown,
+      crank: PI - angle,
       // Whether the air flaps stand open.
       liftIn: smeared || bulb.flap > 1e-3 ? 1 : 0,
       liftOut: 0,

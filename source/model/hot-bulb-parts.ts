@@ -51,6 +51,14 @@ const { PI, sin, cos, sqrt } = Math,
     (room - (4 / 3) * PI * bulbAcross ** 3 - PI * neckWide ** 2 * neckLong) / (PI * half * half),
   );
 
+/** dm: the walls of the hollow piston, its crown and its skirt. */
+const crownThick = 0.3,
+  skirtThick = 0.2,
+  /** The counterweight's radius, half the web's width at the shaft, and the round about the crank pin. */
+  weight = 1.5,
+  web = 0.8,
+  eye = 0.5;
+
 /** Where things are, for the bodies and for what the shader draws about them. x grows to the right, the head is left. */
 export const hotBulbAt = {
   half,
@@ -67,6 +75,9 @@ export const hotBulbAt = {
   /** The crankcase's inner radius. */
   around: r + 0.75,
 } as const;
+
+/** The transfer passage, from the crankcase to where it lies level under the cylinder. */
+const passage: readonly Point[] = [[-1.3, -1.25], [-2.6, -(half + 1.07)], [-3.4, -(half + 1.17)]]; // prettier-ignore
 
 /** The crank pin and the gudgeon pin at this drawn angle. */
 function pins(angle: number) {
@@ -225,11 +236,27 @@ export function layHotBulb(shape: EngineShape) {
     halfPipe(flat([[-1.75, -1.7], [-2.6, under + 0.1], [-3.4, under], [tx + 0.7, under], [tx + 0.12, under + 0.2], [tx, -body - 0.02]]), through + 0.03, through + 0.19, paint, 22); // prettier-ignore
 
     // ---- The crankcase: round about the crank, shut to the air but for the flaps on top.
-    const lean = Math.asin(liner / around),
-      hollow: Point[] = [
-        [mouth, liner - 0.16],
-        ...round(0, 0, around, 56, PI - lean, -PI + lean),
-        [mouth, -liner + 0.16],
+    const lean = Math.asin(half / around),
+      hollow: Point[] = [[mouth, half], ...round(0, 0, around, 56, PI - lean, -PI + lean), [mouth, -half]],
+      far = around + 0.42,
+      /** From straight up to the sides of the opening for the flaps, at a radius. */
+      slit = (radius: number) => Math.asin(0.55 / radius),
+      /** The transfer passage goes through the casting: its two sides, from the crankcase out. */
+      [from, to] = [passage[0]!, passage[1]!],
+      way = Math.hypot(to[0] - from[0], to[1] - from[1]),
+      side = (off: number) => {
+        const [u, v] = [(to[0] - from[0]) / way, (to[1] - from[1]) / way],
+          [x, y] = [from[0] - v * off, from[1] + u * off],
+          along = x * u + y * v,
+          reach = sqrt(around * around - (x * v - y * u) ** 2) - along;
+        return [
+          [x + u * reach, y + v * reach],
+          [x + u * way, y + v * way],
+        ] as [Point, Point];
+      },
+      [low, high] = [side(through + 0.04), side(-through - 0.04)].toSorted(([a], [b]) => a[1] - b[1]) as [
+        [Point, Point],
+        [Point, Point],
       ],
       wall: Point[] = [
         [mouth, body],
@@ -238,13 +265,17 @@ export function layHotBulb(shape: EngineShape) {
         [-1.9, -body - 0.45],
         [mouth, -body],
       ];
-    plate(wall, -1.0, 0, paint, {
-      holes: [hollow, oblong(-0.55, 0.55, around - 0.1, around + 0.6)],
-      bevel: 0.08,
-    });
+    // Sawn, it is three pieces: between them are the bore, the opening for the flaps and the passage.
+    for (const piece of [
+      [[mouth, body], [-1.9, body + 0.45], ...round(0, 0, far, 12, (2 * PI) / 3, PI / 2 + slit(far)), ...round(0, 0, around, 16, PI / 2 + slit(around), PI - lean), [mouth, half]], // prettier-ignore
+      [...round(0, 0, far, 40, PI / 2 - slit(far), -(2 * PI) / 3), [-1.9, -body - 0.45], low[1], ...round(0, 0, around, 48, Math.atan2(low[0][1], low[0][0]), PI / 2 - slit(around))], // prettier-ignore
+      [[mouth, -half], [-sqrt(around * around - half * half), -half], high[0], high[1], [mouth, -body]],
+    ] as Point[][]) {
+      plate(piece, -1.0, 0, paint, { bevel: 0.03 });
+    }
     plate(hollow, -1.1, -1.0, of.inside);
     plate(wall, -1.24, -1.12, paint, { bevel: 0.05 });
-    for (const a of [0.2, 1.25, -0.7, -1.6, -2.4]) {
+    for (const a of [0.2, 1.25, -0.5, -1.25, -2]) {
       nut([(around + 0.21) * cos(a), (around + 0.21) * sin(a), 0], [0, 0, 1], 0.12, steel);
     }
     // The air flaps: a seat with two slits and a spring leaf over each.
@@ -272,7 +303,7 @@ export function layHotBulb(shape: EngineShape) {
       // The nose on the crown, below: it throws what comes through the transfer port up toward the head.
       nose: Point[] = [[front, -0.3], [front - 0.3, -0.48], [front - 0.3, -0.68], [front, -0.82]]; // prettier-ignore
       plate(
-        [[front, rim], [front, -0.3], ...nose.slice(1), [front, -rim], [back, -rim], [back, -rim + 0.14], [front + 0.3, -rim + 0.22], [front + 0.3, rim - 0.22], [back, rim - 0.14], [back, rim]], // prettier-ignore
+        [[front, rim], [front, -0.3], ...nose.slice(1), [front, -rim], [back, -rim], [back, -rim + skirtThick], [front + crownThick, -rim + skirtThick], [front + crownThick, rim - skirtThick], [back, rim - skirtThick], [back, rim]], // prettier-ignore
         -0.25,
         0,
         of.bare,
@@ -285,7 +316,12 @@ export function layHotBulb(shape: EngineShape) {
           plate(oblong(x, x + 0.08, side * (rim - 0.1), side * (half - 0.001)), -0.25, 0.003, of.bright);
         }
       }
-      plate(oblong(front + 0.3, back - 0.05, -rim + 0.22, rim - 0.22), -0.9, -0.62, of.inside);
+      plate(
+        oblong(front + crownThick, back - 0.05, -rim + skirtThick, rim - skirtThick),
+        -0.9,
+        -0.62,
+        of.inside,
+      );
       spun(
         [0, 0, 0],
         [
@@ -312,9 +348,10 @@ export function layHotBulb(shape: EngineShape) {
     within({ group: by.crank }, () => {
       // Web and counterweight, behind the rod; the shaft goes back to the flywheel.
       plate(
-        [...round(r, 0, 0.5, 20, -PI / 2, PI / 2), [0, 0.8], ...round(0, 0, 1.5, 28, (2 * PI) / 3, (4 * PI) / 3), [0, -0.8]], // prettier-ignore
-        -0.4,
-        -0.08,
+        [...round(r, 0, eye, 20, -PI / 2, PI / 2), [0, web], ...round(0, 0, weight, 28, (2 * PI) / 3, (4 * PI) / 3), [0, -web]], // prettier-ignore
+        -0.34,
+        // No gas shows before it.
+        0.02,
         of.forged,
         { bevel: 0.06 },
       );
@@ -400,7 +437,7 @@ export function hotBulbWalls(x: number, y: number) {
     offLine([[ex, body], [ex, body + 0.7], [ex + 0.05, 5.6]], x, y) - (wide + 0.22), // prettier-ignore
     // The transfer passage and its port.
     box(x, y, transfer, crownLow, -body, 0),
-    offLine([[-1.3, -1.25], [-2.6, under + 0.1], [-3.4, under], [tx + 0.7, under], [tx + 0.12, under + 0.2], [tx, -body + 0.1]], x, y) - (through + 0.04), // prettier-ignore
+    offLine([...passage, [tx + 0.7, under], [tx + 0.12, under + 0.2], [tx, -body + 0.1]], x, y) - (through + 0.04), // prettier-ignore
     // The intake: the box over the flaps and the pipe to the filter.
     box(x, y, -0.5, 0.5, around - 0.15, around + 0.95),
     offLine([[0, around + 0.9], [0.1, around + 1.5], [0.7, around + 1.9], [1.9, around + 2.1]], x, y) - 0.44, // prettier-ignore
@@ -417,4 +454,6 @@ export const hotBulbWords = [
   `const HB_HALF = ${half.toFixed(3)}; const HB_HEAD = ${hotBulbAt.head.toFixed(3)}; const HB_LOW = ${hotBulbAt.crownLow.toFixed(3)};`,
   `const HB_EX = ${hotBulbAt.exhaust.toFixed(3)}; const HB_LONG = ${(crownAhead + skirt).toFixed(3)}; const HB_AROUND = ${hotBulbAt.around.toFixed(3)};`,
   `const HB_SINK = ${sinks.toFixed(3)}; const HB_FROM = vec2f(1.0, ${(hotBulbAt.around + 1.55).toFixed(3)}); const HB_NECK = ${neckWide.toFixed(3)};`,
+  `const HB_CROWN = ${crownThick}; const HB_SKIRT = ${skirtThick};`,
+  `const HB_CRANK = ${r.toFixed(3)}; const HB_WEIGHT = ${weight.toFixed(3)}; const HB_WEB = ${web.toFixed(3)}; const HB_EYE = ${eye.toFixed(3)};`,
 ].join('\n');

@@ -42,6 +42,8 @@ struct Asked {
   calm: f32,
   /** The diesel's jets: how far they reach, how fast their tips fly, how much they widen, how strongly they drive. */
   jet: vec4f,
+  /** The two-stroke's crank: radians from x to its pin, at the last picture and now, and radians a second. */
+  crank: vec4f,
   rooms: array<Room, 6>,
 }
 /** `state`: 0 is no more there, 1 gas, 2 burnt gas, 3 petrol as drops, 4 petrol on metal. `petrol`: how much of it is in the air there, 1 where it just burns up. `trail`: the way it is on, newest first. `from_`: where a drop came from. */
@@ -107,7 +109,8 @@ fn metal_at(p: vec2f) -> f32 {
   if (HOT_BULB) {
     // The piston with the nose on its crown, and the two air flaps while nothing comes through them.
     let along_ = p.x - now.crown;
-    let piston = max(max(-along_, along_ - HB_LONG), abs(p.y) - HB_HALF - 0.002);
+    let hollow = min(along_ - HB_CROWN, HB_HALF - HB_SKIRT - abs(p.y));
+    let piston = max(max(max(-along_, along_ - HB_LONG), abs(p.y) - HB_HALF - 0.002), hollow);
     let nose = max(max(along_ + 0.0, -along_ - 0.3), max(p.y + 0.3 + 0.6 * max(0.0, -along_), -0.82 - p.y));
     let flaps = max(abs(p.x) - 0.52, abs(p.y - HB_AROUND - 0.12) - 0.05);
     return min(min(piston, nose), select(flaps, 1.0, now.lift_in > 0.5));
@@ -127,7 +130,8 @@ fn metal_at(p: vec2f) -> f32 {
 }
 fn in_piston(p: vec2f) -> bool {
   if (WANKEL) { return wk_inside(p) && wk_rotor(p, now.crown) < 0.0; }
-  if (HOT_BULB) { return abs(p.y) < HB_HALF && p.x > now.crown && p.x < now.crown + HB_LONG; }
+  // Hollow behind its crown, open toward the crankcase.
+  if (HOT_BULB) { return abs(p.y) < HB_HALF && p.x > now.crown && p.x < now.crown + HB_LONG && (p.x < now.crown + HB_CROWN || abs(p.y) > HB_HALF - HB_SKIRT); }
   return abs(p.x) < HALF && p.y < now.crown - bowl_at(abs(p.x));
 }
 @compute @workgroup_size(8, 8) fn shape(@builtin(global_invocation_id) id: vec3u) {
@@ -377,6 +381,19 @@ fn jet_at(p: vec2f) -> vec3f {
   let firm = asked.jet.w * step(0.0, s) * step(s, asked.jet.x) * smoothstep(1.2 * wide, 0.4 * wide, off);
   return vec3f(vec2f(select(-1.0, 1.0, p.x > 0.0) * JET.x, JET.y) * asked.jet.y / (1.0 + s / 0.1), firm);
 }
+/** The gas's speed beside the two-stroke's crank. Its web and counterweight take a third of the crankcase's depth, and the
+ * gas goes by before and behind them: they drag it along as a body in a stream does, by the square of how much faster
+ * they are (half of a drag of 1.2 on a third of the way's width, over their length of 1.5 dm: 0.2 a dm). */
+fn cranked(v: vec2f, p: vec2f, seconds: f32) -> vec2f {
+  let turn = mix(asked.crank.x, asked.crank.y, f32(now.step) / asked.steps);
+  let u = vec2f(cos(turn), sin(turn));
+  let q = vec2f(dot(p, u), abs(dot(p, vec2f(-u.y, u.x))));
+  let arm = q.x >= 0.0 && (q.y < mix(HB_WEB, HB_EYE, q.x / HB_CRANK) || distance(q, vec2f(HB_CRANK, 0.0)) < HB_EYE);
+  let weight = q.x < 0.0 && q.y < HB_WEB - 0.7 * q.x && length(q) < HB_WEIGHT;
+  if (!arm && !weight) { return v; }
+  let metal = asked.crank.z * vec2f(-p.y, p.x);
+  return mix(metal, v, exp(-0.2 * seconds * distance(metal, v)));
+}
 @compute @workgroup_size(8, 8) fn carry(@builtin(global_invocation_id) id: vec3u) {
   let c = id.xy;
   let i = spot(c);
@@ -399,6 +416,14 @@ fn jet_at(p: vec2f) -> vec3f {
     let b = jet_at(place_of(vec2f(c) + vec2f(0.5, 0.0)));
     grid[CARRIED + i] = mix(grid[CARRIED + i], a.x, a.z);
     grid[CARRIED + CELLS + i] = mix(grid[CARRIED + CELLS + i], b.y, b.z);
+  }
+  if (HOT_BULB) {
+    let a = place_of(vec2f(c) + vec2f(0.0, 0.5));
+    let b = place_of(vec2f(c) + vec2f(0.5, 0.0));
+    if (dot(b, b) < 4.5) {
+      grid[CARRIED + i] = cranked(vec2f(grid[CARRIED + i], speeds_at(SPEED, vec2f(c) + vec2f(0.0, 0.5)).y), a, seconds).x;
+      grid[CARRIED + CELLS + i] = cranked(vec2f(speeds_at(SPEED, vec2f(c) + vec2f(0.5, 0.0)).x, grid[CARRIED + CELLS + i]), b, seconds).y;
+    }
   }
   // The air's petrol goes along and burns; in a diesel it is soot that goes along, and comes from the fire. In the cylinder whirls too small for the flat cut mix it through.
   let was = came_from(vec2f(c) + 0.5, seconds);
