@@ -40,7 +40,7 @@ function desk(controller: ReturnType<typeof mountMainExplorer>['controller']) {
     shot = (name: string) => page.screenshot({ path: browserScreenshotPath(`petrol/${name}.png`) });
   return { value, gauge, button, lever, push, shot };
 }
-/** Both panels hold all of their controls and instruments at every size, and do not cover each other. */
+/** Both panels hold all that is theirs at every size, and cover neither each other nor the page's own. */
 async function fits(what: string) {
   for (const [wide, high] of [
     [1280, 720],
@@ -49,8 +49,9 @@ async function fits(what: string) {
   ] as const) {
     await page.viewport(wide, high);
     await new Promise((resolve) => setTimeout(resolve, 300));
-    const [left, right] = [...host.querySelectorAll('.petrol-panel')] as HTMLElement[];
-    for (const panel of [left!, right!]) {
+    const panels = [...host.querySelectorAll<HTMLElement>('.petrol-panel')];
+    expect(panels.length).toBe(2);
+    for (const panel of panels) {
       const box = panel.getBoundingClientRect(),
         at = `${what} ${wide}×${high}`;
       expect(panel.scrollHeight - panel.clientHeight, at).toBeLessThanOrEqual(1);
@@ -65,16 +66,22 @@ async function fits(what: string) {
         expect(left, `${at}: ${part.textContent}`).toBeGreaterThanOrEqual(box.left - 1);
         expect(right, `${at}: ${part.textContent}`).toBeLessThanOrEqual(box.right + 1);
       }
-      // The playback below stays free.
-      for (const bar of host.querySelectorAll('.explorer-transport, .explorer-playback')) {
+      for (const bar of [
+        ...panels.filter((one) => one !== panel),
+        ...host.querySelectorAll(
+          '.explorer-transport, .explorer-playback, .explorer-rail, .explorer-toolbar',
+        ),
+      ]) {
         const other = bar.getBoundingClientRect();
         expect(
-          other.left >= box.right || other.right <= box.left || other.top >= box.bottom,
-          `${at}: under the playback`,
+          other.left >= box.right ||
+            other.right <= box.left ||
+            other.top >= box.bottom ||
+            other.bottom <= box.top,
+          `${at}: ${panel.className} under ${bar.className}`,
         ).toBe(true);
       }
     }
-    expect(left!.getBoundingClientRect().right).toBeLessThan(right!.getBoundingClientRect().left);
     if (wide === 1280) {
       await page.screenshot({
         path: browserScreenshotPath(`petrol/fits-${what.replaceAll(' ', '-')}-1280.png`),
@@ -253,7 +260,7 @@ test('fuelled by a carburettor it starts with the choke and reads the mixture it
   await expect.poll(() => host.querySelector('.petrol-instruments')).not.toBeNull();
   // Direct injection brings two sliders of its own.
   await press('direct');
-  expect(host.querySelector('.petrol-panel')!.textContent).toContain('280° early');
+  expect(host.querySelector('.petrol-controls')!.textContent).toContain('280° early');
   await fits('direct');
   // The boost's rows are the most that the desk holds; the line under them says what the model knows.
   await press('turbo');

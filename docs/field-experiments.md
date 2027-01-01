@@ -2691,16 +2691,18 @@ value. There is no registry, plugin or general framework.
     angles. The drawn crank then swings to where the engine's stands, and the next start goes on from there.
     That swing is drawn.
   - Desk (`app/petrol-desk.tsx`; levers and gauges shared with the locomotive in `app/desk-parts.tsx`): this
-    scene has no card. Controls stand left of the picture in groups (levers and generator; engine; fuel;
-    exhaust; picture), instruments right of it (gauges, readings, pressure curves, tasks). Where gauges, levers
-    and sliders end is the engine's data (`desk` in `model/engine-machine.ts`). "Keep as before" keeps a
-    settled run (speed and torque the same over the two halves of 4 s; each reading its mean over them): its
-    readings and its pressure curve then stand beside what runs now, through another engine or fuel system,
-    with the difference once that has settled too. Changing the fuel system keeps a held speed. Direct
-    injection has two sliders of its own, injection start and rail pressure. A control that does nothing now
-    says so (the idle screw with the throttle past it), and titles say what idle screw, pump, choke, octane,
-    silencer, flywheel and glow plug do. "Slowed" stays as set, also through another engine; "real" and the
-    engine's usual factor are one press away.
+    scene has no card. All that one sets stands left of the picture in one panel (start, throttle, load and
+    generator; engine; hot bulb; fuel and ignition; exhaust; picture), every row on one grid of name, way and
+    number, since most of it is moved while the engine runs. All that one reads stands right of it (gauges,
+    readings, pressure curves, tasks). "Replay" gives a cold, unharmed engine again. Where gauges, levers and
+    sliders end is the engine's data (`desk` in `model/engine-machine.ts`). "Keep as before" keeps a settled
+    run (speed and torque the same over the two halves of 4 s; each reading its mean over them): its readings
+    and its pressure curve then stand beside what runs now, through another engine or fuel system, with the
+    difference once that has settled too. Changing the fuel system keeps a held speed. Direct injection has
+    two sliders of its own, injection start and rail pressure. A control that does nothing now says so (the
+    idle screw with the throttle past it), and titles say what idle screw, pump, choke, octane, silencer,
+    flywheel and glow plug do. "Slowed" stays as set, also through another engine; "real" and the engine's
+    usual factor are one press away.
   - Tasks (`model/petrol-tasks.ts`), offered for the engine whose numbers they are set for. Small: most power
     without knocking and least fuel for 5 kW, both at 3000 rpm and measured over 5 s with ignition and mixture
     by hand; and an idle set by hand, as low as still carries 9 N m that switch on for 8 s. Big, with petrol:

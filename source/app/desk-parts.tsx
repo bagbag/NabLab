@@ -56,7 +56,7 @@ export function Whose({
   );
 }
 
-/** An upright lever: up is more. */
+/** An upright lever, up is more; or a flat one, to the right is more. */
 export function Lever({
   label,
   from = 0,
@@ -65,6 +65,7 @@ export function Lever({
   says,
   mine = true,
   fixed,
+  flat = false,
   step: key = 0.05,
   onMove,
   onHold,
@@ -79,6 +80,7 @@ export function Lever({
   mine?: boolean;
   /** Set where the lever only shows: why it cannot be moved. */
   fixed?: string;
+  flat?: boolean;
   /** How far an arrow key moves it. */
   step?: number;
   onMove: (value: number) => void;
@@ -92,11 +94,17 @@ export function Lever({
     /** Where the grip was taken hold of, so that it does not jump under the hand. */
     grip = useRef(0),
     at = (event: PointerEvent) => {
-      const { top, height } = (event.currentTarget as Element).getBoundingClientRect();
-      return 1 - (event.clientY - top) / height;
+      const { top, left, width, height } = (event.currentTarget as Element).getBoundingClientRect();
+      return flat ? (event.clientX - left) / width : 1 - (event.clientY - top) / height;
     };
   return (
-    <div class='desk-lever' data-mine={mine || undefined} data-fixed={fixed ? true : undefined} title={fixed}>
+    <div
+      class='desk-lever'
+      data-flat={flat || undefined}
+      data-mine={mine || undefined}
+      data-fixed={fixed ? true : undefined}
+      title={fixed}
+    >
       <strong>{label}</strong>
       <div
         class='desk-lever-way'
@@ -104,7 +112,7 @@ export function Lever({
         tabIndex={fixed ? -1 : 0}
         aria-readonly={fixed ? true : undefined}
         aria-label={label}
-        aria-orientation='vertical'
+        aria-orientation={flat ? 'horizontal' : 'vertical'}
         aria-valuemin={from}
         aria-valuemax={to}
         aria-valuenow={value}

@@ -1,14 +1,15 @@
-/* The petrol engine's bench: controls left of the picture, instruments right of it, the middle left free. */
+/* The engine's bench: all that one sets left of the picture, all that one reads right of it, the middle left free. Two
+   sizes of text, one grid for all rows, orange only for starting, warnings and what is on. */
 .main-explorer .petrol-panel {
   --desk-text: clamp(10px, 4px + min(100vw / 150, 100vh / 120), 20px);
-  --lever: 6.5em;
+  --small: 0.85em;
+  --line-high: 1.9em;
   position: absolute;
   z-index: 2;
   box-sizing: border-box;
-  width: 24.5em;
-  max-height: calc(100% - 2 * var(--edge));
+  width: 25em;
   overflow: hidden auto;
-  padding: 0.6em 0.8em;
+  padding: 0.9em 1.1em;
   border: 1px solid var(--line);
   border-radius: 1em;
   background: rgb(12 24 33 / 92%);
@@ -16,21 +17,7 @@
   font-size: var(--desk-text);
   line-height: 1.3;
   font-variant-numeric: tabular-nums;
-}
-
-.main-explorer .petrol-controls {
-  top: calc(var(--edge) + 7rem);
-  left: var(--edge);
-  /* Between the scene's name above it and the playback below. */
-  max-height: calc(100% - 2 * var(--edge) - 12rem);
-  padding-block: 0.4em;
-  /* Shorter levers and closer rows: with a carburettor and a vehicle it has the most to hold. */
-  --lever: 3.7em;
-}
-
-.main-explorer .petrol-controls .desk-lever-way {
-  /* Room for the grip, which hangs over both ends. */
-  margin: 0.8em 0;
+  accent-color: #cfe6f3;
 }
 
 .main-explorer .petrol-squirt {
@@ -38,9 +25,17 @@
   font-style: normal;
 }
 
+/* Between the scene's name above it and the playback below. */
+.main-explorer .petrol-controls {
+  top: calc(var(--edge) + 7rem);
+  left: var(--edge);
+  max-height: calc(100% - 2 * var(--edge) - 12.4rem);
+}
+
 .main-explorer .petrol-instruments {
   top: var(--edge);
   right: calc(var(--edge) + var(--rail) + 0.6rem);
+  max-height: calc(100% - 2 * var(--edge));
 }
 
 .main-explorer[data-zen] .petrol-panel {
@@ -81,7 +76,7 @@
   min-height: 1.6em;
   background: none;
   color: #93a9b8;
-  font-size: 0.85em;
+  font-size: var(--small);
 }
 
 .main-explorer .petrol-panel .desk-whose[data-mine] {
@@ -92,16 +87,10 @@
   margin: 0.2em 0;
 }
 
-.main-explorer .petrol-row {
-  display: flex;
-  gap: 0.5em;
-}
-
-.main-explorer .petrol-row button {
-  flex: 1;
-}
-
 .main-explorer .petrol-panel button.petrol-go {
+  min-width: 5.2em;
+  height: 2.7em;
+  border-radius: 0.8em;
   background: #ffbf76;
   color: #24170a;
   font-weight: 600;
@@ -111,34 +100,42 @@
   background: #ffd09a;
 }
 
-.main-explorer .petrol-panel .petrol-says {
-  min-height: 2.6em;
-  color: #ffbf76;
-  font-size: 0.9em;
-}
-
-.main-explorer .petrol-levers {
+/* Beside the button, in room of its own, so that nothing moves as it comes and goes. */
+.main-explorer .petrol-start {
   display: flex;
-  justify-content: space-between;
+  align-items: center;
+  gap: 0.9em;
+  margin-bottom: 0.4em;
 }
 
-.main-explorer .petrol-levers .desk-lever {
-  width: 5.6em;
+.main-explorer .petrol-panel .petrol-says {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  height: 3.2em;
+  line-height: 1.25;
+  margin: 0;
+  color: #ffbf76;
+  font-size: var(--small);
 }
 
-/* What belongs together stands together, a line apart from the next. */
-.main-explorer .petrol-group {
-  margin-top: 0.45em;
-  padding-top: 0.35em;
-  border-top: 1px solid var(--line);
+/* Who gives the engine another amount than the lever shows. */
+.main-explorer .petrol-lit {
+  color: var(--soft);
+  font-size: var(--small);
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+/* What belongs together stands together, with room before the next. */
+.main-explorer .petrol-group + .petrol-group {
+  margin-top: 0.9em;
 }
 
 .main-explorer .petrol-group h3 {
-  margin: 0 0 0.15em;
-  color: #93a9b8;
+  margin: 0 0 0.35em;
   font-weight: 600;
-  font-size: 0.8em;
-  line-height: 1.3;
+  font-size: 1em;
 }
 
 .main-explorer .petrol-group header {
@@ -152,22 +149,67 @@
 }
 
 .main-explorer .petrol-group header button {
-  min-height: 1.7em;
-  padding: 0 0.6em;
-  font-size: 0.85em;
+  min-height: 1.8em;
+  padding: 0 0.7em;
+  font-size: var(--small);
 }
 
 /* One grid for every row: its name, what one moves, what it says. */
 .main-explorer :is(.petrol-pair, .petrol-slider) {
   display: flex;
   align-items: center;
-  gap: 0.5em;
-  height: 1.65em;
+  gap: 0.6em;
+  height: var(--line-high);
+}
+
+/* A lever among them keeps to the same grid; whose hand has it stands at the end of its name. */
+.main-explorer .petrol-controls .desk-lever {
+  grid-template-columns: 7.4em 1fr 5.2em;
+  grid-auto-rows: var(--line-high) auto;
+  align-items: center;
+  column-gap: 0.6em;
+}
+
+.main-explorer .petrol-controls .desk-lever > * {
+  grid-row: 1;
+}
+
+.main-explorer .petrol-controls .desk-lever > strong {
+  grid-column: 1;
+  height: auto;
+  color: var(--soft);
+  font-weight: 400;
+}
+
+.main-explorer .petrol-controls .desk-lever > .desk-lever-way {
+  grid-column: 2;
+}
+
+.main-explorer .petrol-controls .desk-lever > output {
+  grid-column: 3;
+  text-align: right;
+}
+
+.main-explorer .petrol-controls .desk-lever > .petrol-lit {
+  grid-row: 2;
+  grid-column: 2 / -1;
+  text-align: right;
+}
+
+/* The two that one drives with stand out a little. */
+.main-explorer .petrol-controls .petrol-levers .desk-lever > :is(strong, output) {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.main-explorer .petrol-controls .desk-lever > .desk-whose {
+  grid-column: 1;
+  justify-self: end;
 }
 
 .main-explorer :is(.petrol-pair, .petrol-slider) > span {
   flex: none;
-  width: 6em;
+  width: 7.4em;
   color: var(--soft);
 }
 
@@ -179,13 +221,13 @@
 }
 
 .main-explorer .petrol-slider output {
-  width: 5em;
+  width: 5.2em;
   text-align: right;
   white-space: nowrap;
 }
 
 .main-explorer .petrol-slider.petrol-slowed output {
-  width: 3.2em;
+  width: 2.8em;
 }
 
 /* One of several: a strip whose chosen part is lit. */
@@ -215,12 +257,12 @@
 }
 
 .main-explorer .petrol-strip.petrol-engines {
-  margin-bottom: 0.2em;
+  margin-bottom: 0.35em;
+  font-size: var(--small);
 }
 
 .main-explorer .petrol-panel .petrol-engines button {
-  min-height: 1.9em;
-  font-size: 0.87em;
+  min-height: 2.2em;
 }
 
 .main-explorer .petrol-panel .petrol-strip button:hover:not([aria-pressed='true']) {
@@ -258,8 +300,8 @@
 .main-explorer .petrol-readings {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 0.1em 1.6em;
-  margin: 0.1em 0 0.3em;
+  gap: 0.35em 1.8em;
+  margin: 0.3em 0 0.6em;
 }
 
 .main-explorer .petrol-readings div {
@@ -280,7 +322,7 @@
 .main-explorer .petrol-panel :is(.petrol-readings, .petrol-compare) small {
   color: #93a9b8;
   font-weight: 400;
-  font-size: 0.8em;
+  font-size: var(--small);
 }
 
 .main-explorer .petrol-key {
@@ -297,9 +339,7 @@
 }
 
 .main-explorer .petrol-task {
-  margin-top: 0.45em;
-  padding-top: 0.45em;
-  border-top: 1px solid var(--line);
+  margin-top: 0.9em;
 }
 
 .main-explorer .petrol-task select {
@@ -320,6 +360,7 @@
 .main-explorer .petrol-gauges {
   display: flex;
   justify-content: space-between;
+  margin-bottom: 0.9em;
 }
 
 .main-explorer .petrol-gauges .desk-gauge figcaption {
@@ -327,15 +368,19 @@
 }
 
 .main-explorer .petrol-gauges .desk-gauge svg {
-  width: 7.4em;
+  width: 7em;
 }
 
 .main-explorer .petrol-gauges .desk-gauge svg text {
-  font-size: 17px;
+  font-size: 26px;
 }
 
 .main-explorer .petrol-gauges .desk-gauge svg .desk-value {
-  font-size: 36px;
+  font-size: 44px;
+}
+
+.main-explorer .petrol-gauges .desk-gauge svg .desk-value + text {
+  transform: translateY(9px);
 }
 
 .main-explorer .petrol-gauges .desk-gauge p {
@@ -427,7 +472,7 @@
 
 .main-explorer .petrol-curve figcaption {
   color: var(--soft);
-  font-size: 0.9em;
+  font-size: var(--small);
 }
 
 .main-explorer .petrol-curve svg {
@@ -474,7 +519,20 @@
 
 .main-explorer .petrol-note {
   color: var(--soft);
-  font-size: 0.8em;
+  font-size: var(--small);
+}
+
+/* In a low window everything stands a little closer. */
+@media (height < 1000px) {
+  .main-explorer .petrol-panel {
+    --line-high: 1.65em;
+    padding-block: 0.6em;
+  }
+
+  .main-explorer .petrol-group + .petrol-group,
+  .main-explorer .petrol-task {
+    margin-top: 0.55em;
+  }
 }
 
 /* Where the window is narrow the panels stand in the page's way less than they would cover the picture. */
@@ -487,7 +545,7 @@
 /* The boost row: why it cannot be had, and why the tank holds less than asked; both keep their line. */
 .main-explorer .petrol-unfit {
   color: var(--soft);
-  font-size: 0.75em;
+  font-size: var(--small);
   font-style: normal;
   line-height: 1.1;
 }
@@ -496,37 +554,33 @@
   min-height: 1.2em;
   margin: 0;
   color: var(--soft);
-  font-size: 0.8em;
+  font-size: var(--small);
   line-height: 1.2;
   text-align: right;
-  white-space: nowrap;
-}
-
-/* Under a lever: who gives the engine another amount than it shows, or what the load lever has switched on. */
-.main-explorer .petrol-levers .petrol-lit {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  font-size: 0.72em;
-  opacity: 0.6;
   white-space: nowrap;
 }
 
 /* The hot bulb's heat, read at a glance. */
 .main-explorer .petrol-panel .petrol-bulb {
   display: grid;
-  grid-template-columns: auto auto 1fr;
-  gap: 0.5rem;
-  align-items: baseline;
+  grid-template-columns: 7.4em auto 1fr;
+  gap: 0.6em;
+  align-items: center;
+  height: var(--line-high);
   margin: 0;
 }
+.main-explorer .petrol-panel .petrol-bulb span {
+  color: var(--soft);
+}
 .main-explorer .petrol-panel .petrol-bulb strong {
-  font-size: 1.3em;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 .main-explorer .petrol-panel .petrol-bulb em {
-  opacity: 0.75;
-  font-size: 0.9em;
+  color: var(--soft);
+  font-size: var(--small);
+  font-style: normal;
+  white-space: nowrap;
 }
 .main-explorer .petrol-panel .petrol-bulb[data-hot] {
   color: #ff9d6c;
@@ -534,13 +588,14 @@
 /* What the two-stroke really does, in room of its own, so that nothing moves as it changes. */
 .main-explorer .petrol-panel .petrol-direction em {
   flex: none;
-  width: 2.6rem;
-  opacity: 0.75;
-  font-size: 0.85em;
+  width: 2.2em;
+  color: var(--soft);
+  font-style: normal;
+  font-size: var(--small);
   white-space: nowrap;
 }
 .main-explorer .petrol-panel .petrol-try {
   margin-bottom: 0;
   color: var(--soft);
-  font-size: 0.85em;
+  font-size: var(--small);
 }

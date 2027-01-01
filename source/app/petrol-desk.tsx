@@ -48,7 +48,7 @@ const startsAt = [357, 447] as const,
   /** °C of the running engine's bulb below which the fire is about to go out. */
   coldAt = 310;
 
-/** The bench's controls on the left of the picture, its instruments on the right: all of them, always in sight. */
+/** All that one sets on the left of the picture, all that one reads on the right. */
 export function PetrolDesk({ controller, grid }: { controller: MainController; grid: GridFieldObject }) {
   const board = [...controller.presentedScenes.value.values()].flatMap(
       ({ submitted: { petrol } }) => petrol ?? [],
@@ -227,8 +227,8 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
     coils = Math.ceil(bank.on - 0.05),
     bankSays = (
       <span class='petrol-lit'>
-        <span>{coils === 1 ? '1 coil' : `${coils} coils`}</span>
-        <span>{`${number(moment.state === 'running' ? coilKilowatts(machine) * bank.on * bank.share : 0, 1)} kW`}</span>
+        {coils === 1 ? '1 coil' : `${coils} coils`}
+        {` · ${number(moment.state === 'running' ? coilKilowatts(machine) * bank.on * bank.share : 0, 1)} kW`}
       </span>
     ),
     /** Why the idle screw does nothing now: the throttle is open past it. */
@@ -298,7 +298,9 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
             ? `governor ${amount(moment.throttle)}`
             : running && allows !== undefined
               ? `air allows ${number(allows)} mg`
-              : '\u00a0'}
+              : carb && params.throttle! < rest
+                ? `held open by the ${params.choke! > 0.01 ? 'choke' : 'idle screw'}`
+                : '\u00a0'}
       </span>
     ),
     milligrams = (share: number) => `${number(share * dose.most)} mg`,
@@ -315,6 +317,7 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
       says: string,
     ) => (
       <Lever
+        flat
         label={label}
         from={from}
         to={to}
@@ -450,7 +453,7 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
                               : '');
   return (
     <section class='petrol-panel petrol-controls' aria-label='Controls'>
-      <div class='petrol-row'>
+      <div class='petrol-start'>
         <button
           type='button'
           class='petrol-go'
@@ -458,116 +461,47 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
         >
           {running ? 'Stop' : 'Start'}
         </button>
-        <button
-          type='button'
-          title='A cold, unharmed engine, and the task from its beginning'
-          onClick={() => controller.restartTime()}
-        >
-          Start over
-        </button>
+        <p role='status' class='petrol-says'>
+          {says}
+        </p>
       </div>
-      <p role='status' class='petrol-says'>
-        {says}
-      </p>
-      <div class='petrol-levers'>
+      <div class='petrol-levers petrol-group' role='group' aria-label='Drive'>
         {diesel ? (
-          <>
-            <Lever
-              label='Fuel'
-              to={top}
-              step={Math.ceil(dose.most / 50)}
-              value={params.fuel!}
-              says={milligrams(accelerator)}
-              onMove={(fuel) => set({ fuel: Math.round(fuel) }, 'fuel')}
-              onHold={hold('fuel', 'Fuel a stroke')}
-              onLeave={end}
-            >
-              {gives(milligrams)}
-            </Lever>
-            <Lever
-              label='Injection'
-              to={30}
-              step={1}
-              value={start}
-              says={`${number(start)}° early`}
-              mine={!!params.start_own}
-              onMove={(next) => set({ injection_start: Math.round(next), start_own: 1 }, 'injection_start')}
-              onHold={hold('injection_start', 'Injection start')}
-              onLeave={end}
-            >
-              <Whose
-                auto
-                mine={!!params.start_own}
-                onPass={() =>
-                  set(
-                    params.start_own
-                      ? { start_own: 0 }
-                      : { injection_start: Math.round(start), start_own: 1 },
-                    'injection_start',
-                  )
-                }
-                label='Injection'
-              />
-            </Lever>
-            <Lever
-              label='Pressure'
-              from={300}
-              to={2000}
-              step={100}
-              value={params.injection!}
-              says={`${number(params.injection!)} bar`}
-              onMove={(injection) => set({ injection: 10 * Math.round(injection / 10) }, 'injection')}
-              onHold={hold('injection', 'Injection pressure')}
-              onLeave={end}
-            />
-          </>
+          <Lever
+            flat
+            label='Fuel'
+            to={top}
+            step={Math.ceil(dose.most / 50)}
+            value={params.fuel!}
+            says={milligrams(accelerator)}
+            onMove={(fuel) => set({ fuel: Math.round(fuel) }, 'fuel')}
+            onHold={hold('fuel', 'Fuel a stroke')}
+            onLeave={end}
+          >
+            {gives(milligrams)}
+          </Lever>
         ) : (
-          <>
-            <Lever
-              label={bulbous ? 'Fuel' : 'Throttle'}
-              value={params.throttle!}
-              says={
-                bulbous
-                  ? milligrams(accelerator)
-                  : params.throttle! < rest
-                    ? `${percent(rest)} by ${params.choke! > 0.01 ? 'choke' : 'screw'}`
-                    : percent(accelerator)
-              }
-              onMove={(throttle) => set({ throttle }, 'throttle')}
-              onHold={hold('throttle', 'Throttle')}
-              onLeave={end}
-            >
-              {gives(bulbous ? milligrams : percent)}
-            </Lever>
-            {!bulbous &&
-              taken(
-                'spark',
-                'Ignition',
-                spark,
-                -30,
-                50,
-                `${number(Math.abs(spark))}° ${spark < 0 ? 'late' : 'early'}`,
-              )}
-            {bulbous ? null : carb ? (
-              <Lever
-                label='Mixture'
-                from={0.55}
-                to={1.75}
-                value={mixture}
-                says={mixed}
-                fixed='The carburettor makes the mixture: it cannot be set.'
-                onMove={() => {}}
-                onHold={() => {}}
-                onLeave={() => {}}
-              />
-            ) : (
-              taken('mixture', 'Mixture', mixture, 0.55, 1.75, mixed)
-            )}
-          </>
-        )}{' '}
-        {/* prettier-ignore */}
+          <Lever
+            flat
+            label={bulbous ? 'Fuel' : 'Throttle'}
+            value={params.throttle!}
+            says={
+              bulbous
+                ? milligrams(accelerator)
+                : params.throttle! < rest
+                  ? percent(rest)
+                  : percent(accelerator)
+            }
+            onMove={(throttle) => set({ throttle }, 'throttle')}
+            onHold={hold('throttle', 'Throttle')}
+            onLeave={end}
+          >
+            {gives(bulbous ? milligrams : percent)}
+          </Lever>
+        )}
         {held ? (
           <Lever
+            flat
             label='Speed'
             from={slowest}
             to={fastest}
@@ -582,6 +516,7 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
           </Lever>
         ) : (
           <Lever
+            flat
             label='Load'
             to={desk.load}
             step={desk.load / 20}
@@ -594,62 +529,23 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
             {bankSays}
           </Lever>
         )}
+        <div class='petrol-pair'>
+          <span>Generator</span>
+          <div class='petrol-strip' role='group' aria-label='Generator'>
+            {['free', 'holds speed'].map((option, k) => (
+              <button
+                key={option}
+                type='button'
+                title={k ? 'It takes whatever keeps the speed' : 'It takes the same torque at any speed'}
+                aria-pressed={params.brake === k}
+                onClick={() => set({ brake: k }, 'brake')}
+              >
+                {option}
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
-      {bulbous && (
-        <>
-          <div class='petrol-pair' role='group' aria-label='Blowlamp'>
-            <span>Blowlamp</span>
-            <button
-              type='button'
-              class='petrol-chip'
-              title='Heats the bulb from outside. It warms some six times faster here than its iron would.'
-              aria-pressed={!!params.lamp}
-              onClick={() => set({ lamp: +!params.lamp }, 'lamp')}
-            >
-              {params.lamp ? 'burning' : 'light it'}
-            </button>
-          </div>
-          <p
-            class='petrol-bulb'
-            data-petrol='bulb'
-            data-hot={(moment.state === 'off' && heat > startsAt[1]) || undefined}
-          >
-            <span>Bulb</span>
-            <strong>{number(heat)} °C</strong>
-            <em>
-              {moment.state === 'running'
-                ? cooling.current.falls
-                  ? 'cooling'
-                  : params.lamp
-                    ? 'the lamp heats it'
-                    : 'its own fire keeps it hot'
-                : heat > startsAt[1]
-                  ? 'too hot: may run backwards'
-                  : `starts well ${startsAt[0]} to ${startsAt[1]} °C`}
-            </em>
-          </p>
-          <div class='petrol-pair petrol-direction' role='group' aria-label='Direction'>
-            <span>Direction</span>
-            <div class='petrol-strip'>
-              {['forwards', 'backwards'].map((option, k) => (
-                <button
-                  key={option}
-                  type='button'
-                  title='The way that the hand starts it'
-                  aria-pressed={params.backwards === k}
-                  onClick={() => set({ backwards: k }, 'backwards')}
-                >
-                  {option}
-                </button>
-              ))}
-            </div>
-            <em data-petrol='turns'>
-              {moment.rpm > 0 ? (moment.bulb?.backwards ? 'back' : 'fwd') : 'still'}
-            </em>
-          </div>
-        </>
-      )}
-      {pair('Generator', params.brake!, 'brake', ['free', 'holds speed'])}
       <div class='petrol-group' role='group' aria-label='Engine'>
         <h3>Engine</h3>
         <div class='petrol-strip petrol-engines' role='group' aria-label='Engine'>
@@ -767,8 +663,63 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
           <output>{number(params.flywheel!, params.flywheel! < 10 ? 2 : 0)} kg m²</output>
         </div>
       </div>
+      {bulbous && (
+        <div class='petrol-group' role='group' aria-label='Hot bulb'>
+          <h3>Hot bulb</h3>
+          <div class='petrol-pair' role='group' aria-label='Blowlamp'>
+            <span>Blowlamp</span>
+            <button
+              type='button'
+              class='petrol-chip'
+              title='Heats the bulb from outside. It warms some six times faster here than its iron would.'
+              aria-pressed={!!params.lamp}
+              onClick={() => set({ lamp: +!params.lamp }, 'lamp')}
+            >
+              {params.lamp ? 'burning' : 'light it'}
+            </button>
+          </div>
+          <p
+            class='petrol-bulb'
+            data-petrol='bulb'
+            data-hot={(moment.state === 'off' && heat > startsAt[1]) || undefined}
+          >
+            <span>Bulb</span>
+            <strong>{number(heat)} °C</strong>
+            <em>
+              {moment.state === 'running'
+                ? cooling.current.falls
+                  ? 'cooling'
+                  : params.lamp
+                    ? 'the lamp heats it'
+                    : 'its own fire keeps it hot'
+                : heat > startsAt[1]
+                  ? 'too hot: may run backwards'
+                  : `starts well ${startsAt[0]} to ${startsAt[1]} °C`}
+            </em>
+          </p>
+          <div class='petrol-pair petrol-direction' role='group' aria-label='Direction'>
+            <span>Direction</span>
+            <div class='petrol-strip'>
+              {['forwards', 'backwards'].map((option, k) => (
+                <button
+                  key={option}
+                  type='button'
+                  title='The way that the hand starts it'
+                  aria-pressed={params.backwards === k}
+                  onClick={() => set({ backwards: k }, 'backwards')}
+                >
+                  {option}
+                </button>
+              ))}
+            </div>
+            <em data-petrol='turns'>
+              {moment.rpm > 0 ? (moment.bulb?.backwards ? 'back' : 'fwd') : 'still'}
+            </em>
+          </div>
+        </div>
+      )}
       <div class='petrol-group' role='group' aria-label='Fuel'>
-        <h3>Fuel</h3>
+        <h3>{diesel || bulbous ? 'Fuel' : 'Fuel and ignition'}</h3>
         {!bulbous && !rotary && (
           <div class='petrol-strip petrol-engines' role='group' aria-label='Fuel by'>
             {feeds.map((option) => (
@@ -847,6 +798,77 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
             )}
           </div>
         )}
+        {diesel && (
+          <>
+            <Lever
+              flat
+              label='Injection'
+              to={30}
+              step={1}
+              value={start}
+              says={`${number(start)}° early`}
+              mine={!!params.start_own}
+              onMove={(next) => set({ injection_start: Math.round(next), start_own: 1 }, 'injection_start')}
+              onHold={hold('injection_start', 'Injection start')}
+              onLeave={end}
+            >
+              <Whose
+                auto
+                mine={!!params.start_own}
+                onPass={() =>
+                  set(
+                    params.start_own
+                      ? { start_own: 0 }
+                      : { injection_start: Math.round(start), start_own: 1 },
+                    'injection_start',
+                  )
+                }
+                label='Injection'
+              />
+            </Lever>
+            <Lever
+              flat
+              label='Pressure'
+              from={300}
+              to={2000}
+              step={100}
+              value={params.injection!}
+              says={`${number(params.injection!)} bar`}
+              onMove={(injection) => set({ injection: 10 * Math.round(injection / 10) }, 'injection')}
+              onHold={hold('injection', 'Injection pressure')}
+              onLeave={end}
+            />
+          </>
+        )}
+        {!diesel && (
+          <>
+            {bulbous ? null : carb ? (
+              <Lever
+                flat
+                label='Mixture'
+                from={0.55}
+                to={1.75}
+                value={mixture}
+                says={mixed}
+                fixed='The carburettor makes the mixture: it cannot be set.'
+                onMove={() => {}}
+                onHold={() => {}}
+                onLeave={() => {}}
+              />
+            ) : (
+              taken('mixture', 'Mixture', mixture, 0.55, 1.75, mixed)
+            )}
+            {!bulbous &&
+              taken(
+                'spark',
+                'Ignition',
+                spark,
+                -30,
+                50,
+                `${number(Math.abs(spark))}° ${spark < 0 ? 'late' : 'early'}`,
+              )}
+          </>
+        )}
         {!diesel &&
           !bulbous &&
           slider(
@@ -874,6 +896,7 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
         )}
       </div>
       <div class='petrol-group' role='group' aria-label='Exhaust'>
+        <h3>Exhaust</h3>
         {slider(
           'muffling',
           'Silencer',
@@ -1182,7 +1205,6 @@ function Instruments({ controller, grid, board, kept, keep, set }: Desks & Keeps
     bulbous = hotBulbOn(params),
     rotary = wankelOn(params),
     { speeds, desk } = machine,
-    kind = diesel ? 'diesel' : 'petrol',
     smoke = reading.diesel?.soot ?? 0,
     lambda = reading.diesel?.lambda ?? Infinity,
     marked = diesel ? 'Injection' : 'Ignition',
@@ -1342,7 +1364,7 @@ function Instruments({ controller, grid, board, kept, keep, set }: Desks & Keeps
         name={name}
         unit={unit}
         most={top}
-        ticks={[0, top / 2, top]}
+        ticks={[]}
         value={value}
         text={text}
         {...(limit !== undefined && { marks: [[limit, 'limit']] as const })}
@@ -1366,10 +1388,10 @@ function Instruments({ controller, grid, board, kept, keep, set }: Desks & Keeps
         {gauge(
           'Speed',
           'rpm',
-          desk.gauges.speed[kind],
+          desk.gauges.speed[diesel ? 'diesel' : 'petrol'],
           rpm,
           number(speeds.full > 1000 ? 10 * Math.round(rpm / 10) : rpm),
-          speeds.limit[kind],
+          speeds.limit[diesel ? 'diesel' : 'petrol'],
         )}
         {gauge('Torque', 'N m', desk.gauges.torque, reading.torque, number(reading.torque))}
         {gauge('Power', 'kW', desk.gauges.power, reading.power, number(reading.power, 1))}

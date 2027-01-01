@@ -115,6 +115,44 @@
   opacity: 0.75;
 }
 
+/* Lying flat: to the right is more. Who uses it says where name, way and number stand. */
+.main-explorer .desk-lever[data-flat] {
+  justify-items: stretch;
+  width: auto;
+}
+
+.main-explorer .desk-lever[data-flat] .desk-lever-way {
+  width: auto;
+  height: 1.3em;
+  margin: 0 0.5em;
+}
+
+.main-explorer .desk-lever[data-flat] .desk-lever-way::before,
+.main-explorer .desk-lever[data-flat] .desk-lever-way i {
+  top: calc(50% - 0.2em);
+  right: -0.5em;
+  bottom: auto;
+  left: -0.5em;
+  width: auto;
+  height: 0.4em;
+}
+
+.main-explorer .desk-lever[data-flat] .desk-lever-way i {
+  right: calc(100% * (1 - var(--at)));
+}
+
+.main-explorer .desk-lever[data-flat] .desk-lever-way[data-middle]::after {
+  content: none;
+}
+
+.main-explorer .desk-lever[data-flat] .desk-lever-way b {
+  top: calc(50% - 0.5em);
+  left: calc(100% * var(--at) - 0.5em);
+  width: 1em;
+  height: 1em;
+  border-radius: 50%;
+}
+
 /* Gauges */
 .main-explorer .desk-gauge {
   display: grid;
