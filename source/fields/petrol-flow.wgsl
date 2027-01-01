@@ -52,12 +52,16 @@ struct Dot { at: vec2f, state: u32, there: f32, heat: f32, goes: f32, petrol: f3
 /** `mixed`: the petrol in the cylinder's air, all in all. `rooms`: of each, the 1/s by which what has not burnt and what
  * burns swell, the mean burnt share of its cells outside the fire, and the one they are to have. `thinner`: how many times
  * as much room a mass of burnt gas takes there as one of the rest, as the eye has it. */
-struct Now { step: u32, crown: f32, lift_in: f32, lift_out: f32, rises: f32, mixed: f32, falls: f32, share: f32, ends: vec2f, sums: array<vec2f, SIZE.y>, rooms: array<vec4f, 6>, thinner: array<f32, 6> }
+struct Now { step: u32, crown: f32, lift_in: f32, lift_out: f32, rises: f32, mixed: f32, falls: f32, share: f32, ends: vec2f, rooms: array<vec4f, 6>, thinner: array<f32, 6>, sums: array<vec2f, TILES> }
 @group(0) @binding(0) var<uniform> asked: Asked;
 @group(0) @binding(1) var<storage, read_write> now: Now;
 @group(0) @binding(2) var<storage, read_write> grid: array<f32>;
 @group(0) @binding(3) var<storage, read_write> crowds: array<atomic<u32>, 2 * CROWDS>;
 @group(0) @binding(4) var<storage, read_write> dots: array<Dot>;
+/** Of each level the tiles of eight by eight cells that gas can be in or beside: all work goes over these alone, so that
+ * one grid can hold an engine with all its pipes, most of which is metal and room. */
+@group(0) @binding(5) var<storage, read> tiles: array<u32>;
+fn tile_of(level: u32, k: u32) -> vec2u { let at = tiles[TILE_AT[level] + k]; return 8u * vec2u(at & 65535u, at >> 16u); }
 
 fn size_of(level: u32) -> vec2u { return vec2u(SIZE.x >> level, SIZE.y >> level); }
 fn spot(c: vec2u) -> u32 { return c.y * SIZE.x + c.x; }
@@ -148,9 +152,10 @@ fn in_piston(p: vec2f) -> bool {
   if (HOT_BULB) { return abs(p.y) < HB_HALF && p.x > now.crown && p.x < now.crown + HB_LONG && (p.x < now.crown + HB_CROWN || abs(p.y) > HB_HALF - HB_SKIRT); }
   return abs(p.x) < HALF && p.y < now.crown - bowl_at(abs(p.x));
 }
-@compute @workgroup_size(8, 8) fn shape(@builtin(global_invocation_id) id: vec3u) {
-  let i = spot(id.xy);
-  let low = place_of(vec2f(id.xy));
+@compute @workgroup_size(8, 8) fn shape(@builtin(workgroup_id) tile: vec3u, @builtin(local_invocation_id) cell: vec3u) {
+  let id = tile_of(0u, tile.x) + cell.xy;
+  let i = spot(id);
+  let low = place_of(vec2f(id));
   var open = vec3f(grid[STILL + i], grid[STILL + CELLS + i], grid[STILL + 2u * CELLS + i]);
   // The Wankel's rotor is dear to ask: a cell's width from it, its middle answers for all of the cell.
   var off = 0.0;
@@ -195,9 +200,9 @@ fn halve(level: u32, c: vec2u) {
   grid[OPEN_Y + i] = 0.5 * (grid[OPEN_Y + a] + grid[OPEN_Y + a + 1u]);
   grid[ROOM + i] = 0.25 * (grid[ROOM + a] + grid[ROOM + a + 1u] + grid[ROOM + a + wide] + grid[ROOM + a + wide + 1u]);
 }
-@compute @workgroup_size(8, 8) fn halve_0(@builtin(global_invocation_id) id: vec3u) { halve(0u, id.xy); }
-@compute @workgroup_size(8, 8) fn halve_1(@builtin(global_invocation_id) id: vec3u) { halve(1u, id.xy); }
-@compute @workgroup_size(8, 8) fn halve_2(@builtin(global_invocation_id) id: vec3u) { halve(2u, id.xy); }
+@compute @workgroup_size(8, 8) fn halve_0(@builtin(workgroup_id) tile: vec3u, @builtin(local_invocation_id) cell: vec3u) { halve(0u, tile_of(1u, tile.x) + cell.xy); }
+@compute @workgroup_size(8, 8) fn halve_1(@builtin(workgroup_id) tile: vec3u, @builtin(local_invocation_id) cell: vec3u) { halve(1u, tile_of(2u, tile.x) + cell.xy); }
+@compute @workgroup_size(8, 8) fn halve_2(@builtin(workgroup_id) tile: vec3u, @builtin(local_invocation_id) cell: vec3u) { halve(2u, tile_of(3u, tile.x) + cell.xy); }
 
 // ---- How the cylinder's gas swells
 /** dm/s that the piston takes along through a cell's lower face, by the part of it that it shuts. */
@@ -267,42 +272,51 @@ fn burns(i: u32, p: vec2f) -> bool {
 }
 
 // ---- The rooms: how each swells, and its burnt gas
-/** A row's sums: of each room the cells' room outside the fire and in it, what the metal takes, and the burnt share outside
+/** A tile's sums: of each room the cells' room outside the fire and in it, what the metal takes, and the burnt share outside
  * the fire; then the petrol in the cylinder's air and the cells that the drawn pipes end in. */
 const SUMS = 7u;
-@compute @workgroup_size(SIZE.y) fn tally(@builtin(local_invocation_index) row: u32) {
-  var own = array<vec4f, SUMS>();
-  for (var x = 0u; x < SIZE.x; x++) {
-    let c = vec2u(x, row);
-    let i = spot(c);
-    let p = place_of(vec2f(c) + 0.5);
-    let room = grid[ROOM + i];
-    let k = room_of(i, p);
-    // A cell that the metal covers still counts what it pushes out.
-    if (row + 1u < SIZE.y) { own[k].z += swept(c + vec2u(0u, 1u)) - swept(c) + swept_along(c + vec2u(1u, 0u)) - swept_along(c); }
-    if (burns(i, p)) { own[k].y += room; } else {
-      own[k].x += room;
-      own[k].w += room * grid[BURNT + CELLS + i];
-    }
-    if (k == 3u) { own[6].x += room * grid[PETROL + i]; }
-    if (comes_at(p)) { own[6].y += room; }
-    if (leaves_at(p)) { own[6].z += room; }
+struct Told { room: u32, all: vec4f, ends: vec3f }
+var<workgroup> told_: array<Told, 64>;
+@compute @workgroup_size(8, 8) fn tally(@builtin(workgroup_id) at: vec3u, @builtin(local_invocation_id) id: vec3u, @builtin(local_invocation_index) own: u32) {
+  let c = tile_of(0u, at.x) + id.xy;
+  let i = spot(c);
+  let p = place_of(vec2f(c) + 0.5);
+  let room = grid[ROOM + i];
+  var t = Told(room_of(i, p), vec4f(0.0), vec3f(0.0));
+  // A cell that the metal covers still counts what it pushes out.
+  if (c.y + 1u < SIZE.y) { t.all.z = swept(c + vec2u(0u, 1u)) - swept(c) + swept_along(c + vec2u(1u, 0u)) - swept_along(c); }
+  if (burns(i, p)) { t.all.y = room; } else {
+    t.all.x = room;
+    t.all.w = room * grid[BURNT + CELLS + i];
   }
-  for (var k = 0u; k < SUMS; k++) {
-    let at = ROWS + 4u * (SUMS * row + k);
-    for (var j = 0u; j < 4u; j++) { grid[at + j] = own[k][j]; }
+  if (t.room == 3u) { t.ends.x = room * grid[PETROL + i]; }
+  if (comes_at(p)) { t.ends.y = room; }
+  if (leaves_at(p)) { t.ends.z = room; }
+  told_[own] = t;
+  workgroupBarrier();
+  if (own >= SUMS) { return; }
+  var sum = vec4f(0.0);
+  for (var k = 0u; k < 64u; k++) {
+    if (own == SUMS - 1u) { sum += vec4f(told_[k].ends, 0.0); } else if (told_[k].room == own) { sum += told_[k].all; }
   }
+  let to = ROWS + 4u * (SUMS * at.x + own);
+  for (var j = 0u; j < 4u; j++) { grid[to + j] = sum[j]; }
 }
+var<workgroup> sums_: array<array<vec4f, SUMS>, 32>;
 /** The burnt gas swells by just as much as makes each room come out even with what the metal takes and what leaves. And
  * what the share of burnt gas in its cells is to be: in the fire all, else so that the room has the run's by mass. */
-@compute @workgroup_size(1) fn settle() {
+@compute @workgroup_size(32) fn settle(@builtin(local_invocation_index) own: u32) {
   var all = array<vec4f, SUMS>();
-  for (var row = 0u; row < SIZE.y; row++) {
+  for (var tile = own; tile < TILES; tile += 32u) {
     for (var k = 0u; k < SUMS; k++) {
-      let at = ROWS + 4u * (SUMS * row + k);
+      let at = ROWS + 4u * (SUMS * tile + k);
       all[k] += vec4f(grid[at], grid[at + 1u], grid[at + 2u], grid[at + 3u]);
     }
   }
+  sums_[own] = all;
+  workgroupBarrier();
+  if (own != 0u) { return; }
+  for (var n = 1u; n < 32u; n++) { for (var k = 0u; k < SUMS; k++) { all[k] += sums_[n][k]; } }
   now.ends = vec2f(asked.comes, asked.onward) / max(all[6].yz, vec2f(1.0)) / CELL / CELL;
   now.mixed = all[6].x / max(1.0, all[3].x + all[3].y);
   let seconds = asked.seconds / asked.steps;
@@ -433,8 +447,9 @@ fn dragged(flow: vec2f, p: vec2f, seconds: f32) -> vec2f {
   let goes = length(own - gas) * seconds * 0.5 * 1.2 * metal.z / free / 1.5;
   return free * mix(own, gas, 1.0 / (1.0 + goes));
 }
-@compute @workgroup_size(8, 8) fn carry(@builtin(global_invocation_id) id: vec3u) {
-  let c = id.xy;
+@compute @workgroup_size(8, 8) fn carry(@builtin(workgroup_id) tile: vec3u, @builtin(local_invocation_id) cell: vec3u) {
+  let id = tile_of(0u, tile.x) + cell.xy;
+  let c = id;
   let i = spot(c);
   let seconds = asked.seconds / asked.steps;
   if (asked.anew > 0.0) {
@@ -477,8 +492,9 @@ fn enters(c: vec2u) -> f32 {
   // The Wankel's exhaust ends at the left edge too, above the middle.
   return select(0.0, asked.comes / ENTRY, !HOT_BULB && !STORE && grid[STILL + spot(c)] > 0.0 && (!WANKEL || place_of(vec2f(c) + 0.5).y < 0.0));
 }
-@compute @workgroup_size(8, 8) fn owe(@builtin(global_invocation_id) id: vec3u) {
-  let c = id.xy;
+@compute @workgroup_size(8, 8) fn owe(@builtin(workgroup_id) tile: vec3u, @builtin(local_invocation_id) cell: vec3u) {
+  let id = tile_of(0u, tile.x) + cell.xy;
+  let c = id;
   let i = spot(c);
   grid[PETROL + i] = grid[PETROL + CELLS + i];
   let p = place_of(vec2f(c) + 0.5);
@@ -523,8 +539,8 @@ fn round_(level: u32, c: vec2u) -> Round {
   if (c.y + 1u < size.y) { r.open.w = grid[OPEN_Y + i + size.x]; r.push_.w = grid[PUSH + i + size.x]; }
   return r;
 }
-fn smooth_(level: u32, odd: u32, id: vec2u) {
-  let c = vec2u(2u * id.x + ((id.y + odd) & 1u), id.y);
+fn smooth_(level: u32, odd: u32, tile: vec2u, id: vec2u) {
+  let c = tile + vec2u(2u * id.x + ((id.y + odd) & 1u), id.y);
   let size = size_of(level);
   if (any(c >= size)) { return; }
   let i = LEVEL[level] + c.y * size.x + c.x;
@@ -549,87 +565,86 @@ fn finer(level: u32, c: vec2u) {
   if (any(c >= size)) { return; }
   grid[PUSH + LEVEL[level] + c.y * size.x + c.x] += grid[PUSH + LEVEL[level + 1u] + (c.y / 2u) * (size.x / 2u) + c.x / 2u];
 }
-@compute @workgroup_size(8, 8) fn smooth_0_0(@builtin(global_invocation_id) id: vec3u) { smooth_(0u, 0u, id.xy); }
-@compute @workgroup_size(8, 8) fn smooth_0_1(@builtin(global_invocation_id) id: vec3u) { smooth_(0u, 1u, id.xy); }
-@compute @workgroup_size(8, 8) fn smooth_1_0(@builtin(global_invocation_id) id: vec3u) { smooth_(1u, 0u, id.xy); }
-@compute @workgroup_size(8, 8) fn smooth_1_1(@builtin(global_invocation_id) id: vec3u) { smooth_(1u, 1u, id.xy); }
-@compute @workgroup_size(8, 8) fn smooth_2_0(@builtin(global_invocation_id) id: vec3u) { smooth_(2u, 0u, id.xy); }
-@compute @workgroup_size(8, 8) fn smooth_2_1(@builtin(global_invocation_id) id: vec3u) { smooth_(2u, 1u, id.xy); }
-@compute @workgroup_size(8, 8) fn coarser_0(@builtin(global_invocation_id) id: vec3u) { coarser(0u, id.xy); }
-@compute @workgroup_size(8, 8) fn coarser_1(@builtin(global_invocation_id) id: vec3u) { coarser(1u, id.xy); }
-@compute @workgroup_size(8, 8) fn coarser_2(@builtin(global_invocation_id) id: vec3u) { coarser(2u, id.xy); }
-@compute @workgroup_size(8, 8) fn finer_0(@builtin(global_invocation_id) id: vec3u) { finer(0u, id.xy); }
-@compute @workgroup_size(8, 8) fn finer_1(@builtin(global_invocation_id) id: vec3u) { finer(1u, id.xy); }
-@compute @workgroup_size(8, 8) fn finer_2(@builtin(global_invocation_id) id: vec3u) { finer(2u, id.xy); }
-/** The coarsest level in one go. */
-const COARSE = vec2u(SIZE.x / 8u, SIZE.y / 8u);
-const HELD = COARSE.x * COARSE.y;
-var<workgroup> held: array<f32, HELD>;
-/** What does not change over the sweeps: a cell's openings left, below, right and above, all of them with the pipe's end, and what it owes. */
-struct Tied { k: u32, open: vec4f, all: f32, owes: f32 }
-const THREADS = 240u;
-/** Each thread's cells: as many of one colour of the chessboard as of the other, so that none waits. */
+@compute @workgroup_size(4, 8) fn smooth_0_0(@builtin(workgroup_id) tile: vec3u, @builtin(local_invocation_id) cell: vec3u) { smooth_(0u, 0u, tile_of(0u, tile.x), cell.xy); }
+@compute @workgroup_size(4, 8) fn smooth_0_1(@builtin(workgroup_id) tile: vec3u, @builtin(local_invocation_id) cell: vec3u) { smooth_(0u, 1u, tile_of(0u, tile.x), cell.xy); }
+@compute @workgroup_size(4, 8) fn smooth_1_0(@builtin(workgroup_id) tile: vec3u, @builtin(local_invocation_id) cell: vec3u) { smooth_(1u, 0u, tile_of(1u, tile.x), cell.xy); }
+@compute @workgroup_size(4, 8) fn smooth_1_1(@builtin(workgroup_id) tile: vec3u, @builtin(local_invocation_id) cell: vec3u) { smooth_(1u, 1u, tile_of(1u, tile.x), cell.xy); }
+@compute @workgroup_size(4, 8) fn smooth_2_0(@builtin(workgroup_id) tile: vec3u, @builtin(local_invocation_id) cell: vec3u) { smooth_(2u, 0u, tile_of(2u, tile.x), cell.xy); }
+@compute @workgroup_size(4, 8) fn smooth_2_1(@builtin(workgroup_id) tile: vec3u, @builtin(local_invocation_id) cell: vec3u) { smooth_(2u, 1u, tile_of(2u, tile.x), cell.xy); }
+@compute @workgroup_size(8, 8) fn coarser_0(@builtin(workgroup_id) tile: vec3u, @builtin(local_invocation_id) cell: vec3u) { coarser(0u, tile_of(1u, tile.x) + cell.xy); }
+@compute @workgroup_size(8, 8) fn coarser_1(@builtin(workgroup_id) tile: vec3u, @builtin(local_invocation_id) cell: vec3u) { coarser(1u, tile_of(2u, tile.x) + cell.xy); }
+@compute @workgroup_size(8, 8) fn coarser_2(@builtin(workgroup_id) tile: vec3u, @builtin(local_invocation_id) cell: vec3u) { coarser(2u, tile_of(3u, tile.x) + cell.xy); }
+@compute @workgroup_size(8, 8) fn finer_0(@builtin(workgroup_id) tile: vec3u, @builtin(local_invocation_id) cell: vec3u) { finer(0u, tile_of(0u, tile.x) + cell.xy); }
+@compute @workgroup_size(8, 8) fn finer_1(@builtin(workgroup_id) tile: vec3u, @builtin(local_invocation_id) cell: vec3u) { finer(1u, tile_of(1u, tile.x) + cell.xy); }
+@compute @workgroup_size(8, 8) fn finer_2(@builtin(workgroup_id) tile: vec3u, @builtin(local_invocation_id) cell: vec3u) { finer(2u, tile_of(2u, tile.x) + cell.xy); }
+/** The coarsest level in one go, of its cells those that have gas: half of them of each colour of the chessboard, so that none
+ * waits. Of each `tiles` has from COARSE_AT on its place in the level and where its neighbours left, below, right and above are
+ * held; HELD stands for none. */
 const EACH = HELD / THREADS / 2u;
-const_assert HELD % (2u * THREADS) == 0u && COARSE.x % 2u == 0u;
+var<workgroup> held: array<f32, HELD + 1u>;
+/** What does not change over the sweeps: where its neighbours are held, its openings to them, all of them with the pipe's end,
+ * and what it owes. */
+struct Tied { i: u32, near_: vec4u, open: vec4f, all: f32, owes: f32 }
 var<private> tied: array<Tied, 2u * EACH>;
 @compute @workgroup_size(THREADS) fn coarsest(@builtin(local_invocation_index) own: u32) {
+  let wide = size_of(3u).x;
   for (var m = 0u; m < 2u * EACH; m++) {
-    let j = own + THREADS * (m % EACH);
-    let y = j / (COARSE.x / 2u);
-    let c = vec2u(2u * (j % (COARSE.x / 2u)) + ((y + m / EACH) & 1u), y);
-    let k = c.y * COARSE.x + c.x;
+    let at = COARSE_AT + 5u * (own + THREADS * m);
+    let k = tiles[at];
+    if (k == 0xffffffffu) { continue; }
     let i = LEVEL[3] + k;
-    var t = Tied(k, vec4f(0.0), GIVES, grid[OWES + i]);
-    if (c.x > 0u) { t.open.x = grid[OPEN_X + i]; t.all += t.open.x; }
-    if (c.y > 0u) { t.open.y = grid[OPEN_Y + i]; t.all += t.open.y; }
-    if (c.x + 1u < COARSE.x) { t.open.z = grid[OPEN_X + i + 1u]; t.all += t.open.z; } else { t.all += grid[ROOM + i]; }
-    if (c.y + 1u < COARSE.y) { t.open.w = grid[OPEN_Y + i + COARSE.x]; t.all += t.open.w; }
+    var t = Tied(i, vec4u(tiles[at + 1u], tiles[at + 2u], tiles[at + 3u], tiles[at + 4u]), vec4f(0.0), GIVES, grid[OWES + i]);
+    if (k % wide > 0u) { t.open.x = grid[OPEN_X + i]; }
+    if (k >= wide) { t.open.y = grid[OPEN_Y + i]; }
+    if (k % wide + 1u < wide) { t.open.z = grid[OPEN_X + i + 1u]; } else { t.all += grid[ROOM + i]; }
+    if (k / wide + 1u < size_of(3u).y) { t.open.w = grid[OPEN_Y + i + wide]; }
+    t.all += dot(t.open, vec4f(1.0));
     tied[m] = t;
-    held[k] = 0.0;
   }
   workgroupBarrier();
   for (var n = 0u; n < SWEEPS; n++) {
-    for (var m = 0u; m < EACH; m++) {
-      let t = tied[(n & 1u) * EACH + m];
-      // A neighbour that is not there has no opening.
-      let sum = -t.owes + t.open.x * held[max(t.k, 1u) - 1u] + t.open.y * held[max(t.k, COARSE.x) - COARSE.x]
-        + t.open.z * held[min(t.k + 1u, HELD - 1u)] + t.open.w * held[min(t.k + COARSE.x, HELD - 1u)];
-      if (t.all > 1e-4) { held[t.k] = mix(held[t.k], sum / t.all, 1.8); }
+    for (var m = (n & 1u) * EACH; m < ((n & 1u) + 1u) * EACH; m++) {
+      let t = tied[m];
+      if (t.all > 1e-4) {
+        let sum = dot(t.open, vec4f(held[t.near_.x], held[t.near_.y], held[t.near_.z], held[t.near_.w])) - t.owes;
+        held[own + THREADS * m] = mix(held[own + THREADS * m], sum / t.all, 1.8);
+      }
     }
     workgroupBarrier();
   }
-  for (var m = 0u; m < 2u * EACH; m++) { grid[PUSH + LEVEL[3] + tied[m].k] = held[tied[m].k]; }
+  for (var m = 0u; m < 2u * EACH; m++) { if (tied[m].all > 0.0) { grid[PUSH + tied[m].i] = held[own + THREADS * m]; } }
 }
 // The levels alone hardly get through a valve's narrow gap. So each round over them only proposes a way, straight to all ways
 // before it, and the push goes along that as far as it helps (conjugate gradients).
-const ROW_HALF = SIZE.x / 2u;
-var<workgroup> part: array<vec2f, ROW_HALF>;
-fn row_sum(own: u32, row: u32, value: vec2f) {
+var<workgroup> part: array<vec2f, 64>;
+/** A tile's sum, and in `total` that of all tiles, each thread its share of them. */
+fn summed(own: u32, value: vec2f) -> vec2f {
   part[own] = value;
   workgroupBarrier();
-  if (own != 0u) { return; }
   var sum = vec2f(0.0);
-  for (var k = 0u; k < ROW_HALF; k++) { sum += part[k]; }
-  now.sums[row] = sum;
-}
-@compute @workgroup_size(ROW_HALF) fn weigh(@builtin(local_invocation_index) own: u32, @builtin(workgroup_id) at: vec3u) {
-  let i = at.y * SIZE.x + 2u * own;
-  let push_ = vec2f(grid[PUSH + i], grid[PUSH + i + 1u]);
-  row_sum(own, at.y, vec2f(dot(push_, vec2f(grid[OWES + i], grid[OWES + i + 1u])), dot(push_, vec2f(grid[DOES + i], grid[DOES + i + 1u]))));
-}
-fn total() -> vec2f {
-  var sum = vec2f(0.0);
-  for (var k = 0u; k < SIZE.y; k++) { sum += now.sums[k]; }
+  if (own == 0u) { for (var k = 0u; k < 64u; k++) { sum += part[k]; } }
   return sum;
 }
+@compute @workgroup_size(8, 8) fn weigh(@builtin(workgroup_id) at: vec3u, @builtin(local_invocation_id) id: vec3u, @builtin(local_invocation_index) own: u32) {
+  let i = spot(tile_of(0u, at.x) + id.xy);
+  let sum = summed(own, grid[PUSH + i] * vec2f(grid[OWES + i], grid[DOES + i]));
+  if (own == 0u) { now.sums[at.x] = sum; }
+}
+fn total(own: u32) -> vec2f {
+  var sum = vec2f(0.0);
+  for (var k = own; k < TILES; k += 64u) { sum += now.sums[k]; }
+  return summed(own, sum);
+}
 @compute @workgroup_size(1) fn begin() { now.falls = 0.0; }
-@compute @workgroup_size(1) fn turn_way() {
-  let all = total();
+@compute @workgroup_size(64) fn turn_way(@builtin(local_invocation_index) own: u32) {
+  let all = total(own);
+  if (own != 0u) { return; }
   now.share = select(0.0, -now.share * all.y / now.falls, abs(now.falls) > 1e-12);
   now.falls = all.x;
 }
-@compute @workgroup_size(8, 8) fn head(@builtin(global_invocation_id) id: vec3u) {
-  let i = spot(id.xy);
+@compute @workgroup_size(8, 8) fn head(@builtin(workgroup_id) tile: vec3u, @builtin(local_invocation_id) cell: vec3u) {
+  let id = tile_of(0u, tile.x) + cell.xy;
+  let i = spot(id);
   grid[WAY + i] = grid[PUSH + i] + now.share * grid[WAY + i];
 }
 /** What a way does to the balance of a cell. */
@@ -642,26 +657,29 @@ fn does(i: u32, c: vec2u) -> f32 {
   if (c.y + 1u < SIZE.y) { sum += grid[OPEN_Y + i + SIZE.x] * (grid[WAY + i + SIZE.x] - own); }
   return sum;
 }
-@compute @workgroup_size(ROW_HALF) fn try_way(@builtin(local_invocation_index) own: u32, @builtin(workgroup_id) at: vec3u) {
-  let i = at.y * SIZE.x + 2u * own;
-  let a = does(i, vec2u(2u * own, at.y));
-  let b = does(i + 1u, vec2u(2u * own + 1u, at.y));
+@compute @workgroup_size(8, 8) fn try_way(@builtin(workgroup_id) at: vec3u, @builtin(local_invocation_id) id: vec3u, @builtin(local_invocation_index) own: u32) {
+  let c = tile_of(0u, at.x) + id.xy;
+  let i = spot(c);
+  let a = does(i, c);
   grid[DOES + i] = a;
-  grid[DOES + i + 1u] = b;
-  row_sum(own, at.y, vec2f(a * grid[WAY + i] + b * grid[WAY + i + 1u], 0.0));
+  let sum = summed(own, vec2f(a * grid[WAY + i], 0.0));
+  if (own == 0u) { now.sums[at.x] = sum; }
 }
-@compute @workgroup_size(1) fn how_far() {
-  let does_ = total().x;
+@compute @workgroup_size(64) fn how_far(@builtin(local_invocation_index) own: u32) {
+  let does_ = total(own).x;
+  if (own != 0u) { return; }
   now.share = select(0.0, now.falls / does_, abs(does_) > 1e-12);
 }
-@compute @workgroup_size(8, 8) fn go_way(@builtin(global_invocation_id) id: vec3u) {
-  let i = spot(id.xy);
+@compute @workgroup_size(8, 8) fn go_way(@builtin(workgroup_id) tile: vec3u, @builtin(local_invocation_id) cell: vec3u) {
+  let id = tile_of(0u, tile.x) + cell.xy;
+  let i = spot(id);
   grid[SUM + i] += now.share * grid[WAY + i];
   grid[OWES + i] -= now.share * grid[DOES + i];
   grid[PUSH + i] = 0.0;
 }
-@compute @workgroup_size(8, 8) fn drive(@builtin(global_invocation_id) id: vec3u) {
-  let c = id.xy;
+@compute @workgroup_size(8, 8) fn drive(@builtin(workgroup_id) tile: vec3u, @builtin(local_invocation_id) cell: vec3u) {
+  let id = tile_of(0u, tile.x) + cell.xy;
+  let c = id;
   let i = spot(c);
   let r = round_(0u, c);
   let own = grid[SUM + i];
@@ -669,8 +687,9 @@ fn does(i: u32, c: vec2u) -> f32 {
   grid[SPEED + CELLS + i] = select(swept(c), clamp(grid[CARRIED + CELLS + i] - (own - grid[SUM + i - SIZE.x]), -400.0, 400.0), r.open.z > 0.0);
 }
 /** Along a wall the gas slides: the faces in it take the speed beside them. */
-@compute @workgroup_size(8, 8) fn slide(@builtin(global_invocation_id) id: vec3u) {
-  let c = id.xy;
+@compute @workgroup_size(8, 8) fn slide(@builtin(workgroup_id) tile: vec3u, @builtin(local_invocation_id) cell: vec3u) {
+  let id = tile_of(0u, tile.x) + cell.xy;
+  let c = id;
   if (any(c == vec2u(0u)) || any(c + 1u >= SIZE)) { return; }
   let i = spot(c);
   for (var k = 0u; k < 2u; k++) {
@@ -691,9 +710,10 @@ fn trailed(v: vec2f) -> vec2f {
   let s = shown(v);
   return s * min(1.0, MARK_LONG / MARK / max(length(s), 1e-6));
 }
-@compute @workgroup_size(8, 8) fn linger(@builtin(global_invocation_id) id: vec3u) {
-  let i = spot(id.xy);
-  let at = vec2f(id.xy);
+@compute @workgroup_size(8, 8) fn linger(@builtin(workgroup_id) tile: vec3u, @builtin(local_invocation_id) cell: vec3u) {
+  let id = tile_of(0u, tile.x) + cell.xy;
+  let i = spot(id);
+  let at = vec2f(id);
   let v = vec2f(trailed(speeds_at(SPEED, at + vec2f(0.0, 0.5))).x, trailed(speeds_at(SPEED, at + vec2f(0.5, 0.0))).y);
   let follows = select(1.0 - exp(-asked.seconds / asked.shutter), 1.0, asked.anew > 0.0);
   grid[TRAILS + i] = mix(grid[TRAILS + i], v.x, follows);
@@ -843,7 +863,8 @@ fn flies(d: Dot, p: vec2f, from_: f32, to: f32) -> vec2f {
     } else {
       var least = 1e9;
       for (var k = 0u; k < 4u; k++) {
-        let p = LOW + vec2f(hash(n + 2u * k), hash(n + 2u * k + 1u)) * vec2f(SIZE) * CELL;
+        let tile = tile_of(0u, min(TILES - 1u, u32(hash(n + 20u + k) * f32(TILES))));
+        let p = place_of(vec2f(tile) + 8.0 * vec2f(hash(n + 2u * k), hash(n + 2u * k + 1u)));
         if (into(p) > -0.004) { continue; }
         let much = select(crowded(p), hash(n + 9u), anew);
         if (much < least) { least = much; d.at = p; }
