@@ -699,6 +699,21 @@ fn step_on(p: vec2f, seconds: f32, trails: bool) -> vec2f {
 fn burnt_at(p: vec2f, i: u32) -> bool {
   return (in_chamber(p) && in_flame(p)) || hash(i + 7919u) < between(BURNT, cells_at(p) - 0.5);
 }
+/** The share of its whole way that an injector's drop has made after this share of its time: even until the jet breaks up, then
+ * slower and slower (Hiroyasu and Arai). Of the diesel only what flies off the tips is drawn so. */
+fn flown(share: f32) -> f32 {
+  return select(select(sqrt(share), share / sqrt(0.2), share < 0.2), share, DIESEL);
+}
+/** The way that an injector's drop at `p` makes between two ages: its own, and with the gas. A petrol drop of 15 µm has lost
+ * its own swing after a tenth of its time (Stokes' drag), and from then on the gas has it. `goes` is its time, `petrol` its
+ * age when it met metal. */
+fn flies(d: Dot, p: vec2f, from_: f32, to: f32) -> vec2f {
+  let a = clamp(from_, 0.0, d.petrol);
+  let b = clamp(to, 0.0, d.petrol);
+  let own = d.speed * d.goes * (flown(b / d.goes) - flown(a / d.goes));
+  if (DIESEL) { return own; }
+  return own + (b - a) * (1.0 - exp(-5.0 * (a + b) / d.goes)) * shown(speeds_at(SPEED, cells_at(p)));
+}
 @compute @workgroup_size(64) fn ride(@builtin(global_invocation_id) id: vec3u) {
   let i = id.x;
   let n = 16u * i + 1000003u * (asked.turn * 8u + now.step);
@@ -734,7 +749,8 @@ fn burnt_at(p: vec2f, i: u32) -> bool {
         d.speed = way * asked.throws * flown / d.goes;
         d.from_ = from_;
         d.heat = seconds * hash(n + 4u);
-        d.at = from_ + d.speed * min(d.heat, d.goes);
+        d.petrol = d.goes;
+        d.at = from_ + flies(d, from_, 0.0, d.heat);
         d.state = 3u;
         d.there = 1.0;
         dots[i] = d;
@@ -772,16 +788,16 @@ fn burnt_at(p: vec2f, i: u32) -> bool {
       d.there = f32(anew);
     }
   } else if (drop && (DIRECT || DIESEL)) {
-    // The spray is dense enough to hold its own way. What has flown is then seen as long as the eye adds up.
-    let was = min(d.heat, d.goes);
+    // It is seen as long as the eye adds up, also once it has dried or met metal.
+    let was = min(d.heat, d.petrol);
     d.heat += seconds;
-    let to = d.from_ + d.speed * min(d.heat, d.goes);
-    if (into(to) > 0.0 && d.heat > seconds) { d.goes = was; } else { d.at = to; }
-    d.there = saturate(1.0 - (d.heat - d.goes) / asked.shutter);
+    let to = d.at + flies(d, d.at, was, d.heat);
+    if (into(to) > 0.0 && d.heat > seconds) { d.petrol = was; } else { d.at = to; }
+    d.there = saturate(1.0 - (d.heat - d.petrol) / asked.shutter);
     if (d.there <= 0.0) { dots[i].state = 0u; return; }
     // While it flies it evaporates into the gas.
     let c = vec2u(clamp(cells_at(d.at), vec2f(2.0), vec2f(SIZE) - 3.0));
-    let gives = max(0.0, min(d.heat, d.goes) - was) / d.goes * DRIES;
+    let gives = max(0.0, min(d.heat, d.petrol) - was) / d.goes * DRIES;
     for (var k = 0u; k < 9u; k++) { grid[PETROL + spot(c + vec2u(k % 3u, k / 3u) - 1u)] += gives / 9.0; }
   } else if (drop) {
     let flow = shown(speeds_at(SPEED, cells_at(d.at)));
@@ -844,7 +860,7 @@ fn burnt_at(p: vec2f, i: u32) -> bool {
   var p = dots[i].at;
   for (var k = 0u; k < TRAIL; k++) {
     // An injector's drop leaves its light along all that it flew while the eye adds up.
-    if (i >= GASES && (DIRECT || DIESEL)) { p = dots[i].from_ + dots[i].speed * clamp(dots[i].heat - f32(k + 1u) * asked.shutter / f32(TRAIL), 0.0, dots[i].goes); }
+    if (i >= GASES && (DIRECT || DIESEL)) { let age = dots[i].heat - f32(k) * asked.shutter / f32(TRAIL); p -= flies(dots[i], p, age - asked.shutter / f32(TRAIL), age); }
     else if (i >= GASES) { p = dots[i].at - min(f32(k + 1u) * 0.002, distance(dots[i].at, dots[i].from_) / max(length(dots[i].speed), 1e-3)) * dots[i].speed * f32(dots[i].state == 3u); }
     else {
       let to = step_on(p, -MARK, true);

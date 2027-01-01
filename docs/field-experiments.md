@@ -2603,9 +2603,11 @@ value. There is no registry, plugin or general framework.
     (`model/engine-injector-parts.ts`): the fuel's line, the bore full of fuel in the fuel's colour and the
     needle. What leaves the nozzle since the last picture comes out as drops, however short the injection is
     (`sprayedBetween`), and each leaves its light along what it flew while the eye adds it up, some 1/15 s.
-    Petrol's last as long and fly as far as the run works out; the diesel's start near the jets' tips. Drawn
-    only: the needle's lift, which nobody would see at its true size, the drops' number and fan, the diesel
-    drops' flight, how wide its jets are, and the colours.
+    Petrol's last as long and fly as far as the run works out, fast at first and then slower, and the gas
+    takes them along: a drop of 15 µm has lost its own swing after some 0.5 ms (Stokes' drag) and lives 5 ms.
+    Not worked out: that the spray drives the gas in turn, and that bent drops wet other metal. The diesel's
+    start near the jets' tips. Drawn only: the needle's lift, which nobody would see at its true size, the
+    drops' number and fan, the diesel drops' flight, how wide its jets are, and the colours.
   - Two engines, one layout: `engineShapes[machine][kind]` lays both out in the small engine's decimetres
     ("head units"), drawn `unit` = bore / 96 mm times as large, so shaders and flow serve both. Stroke, rod,
     valves, ports and pipes follow the machine's data. The big engine (`gear: 'pushrods'`) has gear-driven
