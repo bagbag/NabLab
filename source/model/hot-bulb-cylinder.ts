@@ -12,7 +12,7 @@ import { createPetrolTask } from './petrol-tasks';
 
 /** What is kept of this engine beside the bench's `samples`, for each of its angles: Pa in the crankcase, mg of fuel on
  * the bulb and of its vapour, W of the burning, kg/s through the air flaps and the share of the stroke's fuel that has
- * burnt, and the share of burnt gas in the cylinder's gas. The bench's `intake` is the flow through the transfer port. */
+ * burnt, and the share of burnt gas in cylinder and bulb. The bench's `intake` is the flow through the transfer port. */
 export const bulbChannels = ['crankcase', 'film', 'vapor', 'rate', 'flap', 'burnt', 'share'] as const;
 export type BulbChannel = (typeof bulbChannels)[number];
 
@@ -103,17 +103,18 @@ export function createHotBulbCylinder(bench: Bench): Cylinder {
     below: () => engine.crankcase.burnt / engine.crankcase.mass,
     row: (at) => ({ bulb: kept.slice(at * bulbChannels.length, (at + 1) * bulbChannels.length) }),
     sample(samples, at) {
-      const { gas, flows, shot, bulb, crankcase } = engine;
+      const { gas, flows, shot, bulb, crankcase } = engine,
+        both = (key: 'mass' | 'burnt' | 'vapor') => gas[key] + bulb.gas[key];
       const burnt = shot.paid > 0 ? min(1, shot.released / shot.paid) : 0;
       kept.set(
         [
           crankcase.pressure,
           1e6 * bulb.film,
-          1e6 * gas.vapor,
+          1e6 * both('vapor'),
           shot.rate,
           flows.flap,
           burnt,
-          gas.burnt / gas.mass,
+          both('burnt') / both('mass'),
         ],
         at * bulbChannels.length,
       );
@@ -129,7 +130,7 @@ export function createHotBulbCylinder(bench: Bench): Cylinder {
           0,
           0,
           0,
-          clamp(1 - (gas.burnt + gas.vapor) / gas.mass, 0, 1),
+          clamp(1 - (both('burnt') + both('vapor')) / both('mass'), 0, 1),
           0,
         ],
         at * bench.width,

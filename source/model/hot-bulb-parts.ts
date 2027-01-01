@@ -38,7 +38,7 @@ const { PI, sin, cos, sqrt } = Math,
   crownAt = (before: number) => -(pinTop - 10 * pistonAt(crank, PI - before) + crownAhead),
   /** The head's face: the room left over the crown as the exhaust port shuts, less the bulb and its neck, gives the gap
    * over the crown at its top. */
-  bulbAcross = 0.62,
+  bulbAcross = 10 * hotBulb.bulb.radius,
   neckWide = 0.2,
   neckLong = 0.45,
   room = (() => {

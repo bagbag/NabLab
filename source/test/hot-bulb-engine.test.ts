@@ -74,8 +74,9 @@ describe('the two-stroke with a hot bulb', () => {
 
   test('loses neither gas nor energy', () => {
     const { engine, turn } = held(630, 250, 900, 30),
-      holds = () => engine.gas.mass + engine.crankcase.mass,
-      energy = () => engine.gas.energy + engine.crankcase.energy;
+      rooms = [engine.gas, engine.bulb.gas, engine.crankcase],
+      holds = () => rooms.reduce((sum, { mass }) => sum + mass, 0),
+      energy = () => rooms.reduce((sum, room) => sum + room.energy, 0);
     let mass = -holds(),
       stored = -energy(),
       drawn = 0,
@@ -106,6 +107,19 @@ describe('the two-stroke with a hot bulb', () => {
     expect(warmer(350, 60)).toBeLessThan(0);
   });
 
+  test('an open exhaust flushes it with cold air, and under load its fire still keeps the bulb hot', () => {
+    const engine = createHotBulbEngine({ speed: 640, fuel: 200 }, 820);
+    engine.line.reshape({ muffling: 0, tail: 0.4 });
+    let least = Infinity;
+    for (let k = 0; k < 500; k++) {
+      least = Math.min(least, engine.run().torque);
+    }
+    // With one gas for cylinder and bulb it did not light at all from here.
+    expect(least).toBeGreaterThan(200);
+    expect(engine.bulb.heat).toBeGreaterThan(800);
+    expect(engine.run().delivery).toBeGreaterThan(1);
+  });
+
   test('a cold bulb does not start', () => {
     const one = bench();
     one.set({ bulb: { lamp: false, backwards: false } });
@@ -115,13 +129,13 @@ describe('the two-stroke with a hot bulb', () => {
 
   test('starts after the blowlamp, the way that is wished, from a bulb that is hot enough and no more', () => {
     for (const backwards of [false, true]) {
-      expect(started(21, backwards).run.moment).toMatchObject({ state: 'running', bulb: { backwards } });
+      expect(started(24, backwards).run.moment).toMatchObject({ state: 'running', bulb: { backwards } });
     }
   });
 
   test('turns round when fuel comes back as it all but stands, and not when it still runs fast', () => {
     const thrown = (below: number) => {
-      const one = started(21),
+      const one = started(24),
         before = one.run.moment.bulb!.backwards;
       one.set({ idleOwn: true, throttle: 0, load: 50, bulb: { lamp: false, backwards: false } });
       while (one.run.moment.rpm > below) {

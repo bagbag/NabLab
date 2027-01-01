@@ -2450,36 +2450,51 @@ value. There is no registry, plugin or general framework.
     horizontal single with no valves, fired by a hot bulb, rated 28 kW at 630 rpm. The piston opens the ports,
     its back and the crankcase are the pump, behind air flaps that the intake's pipe gives into. What comes
     through the transfer port mixes at once with what is in the cylinder (the perfect-mixing model of
-    scavenging). Fuel sprayed 135° before the top lies on the bulb, boils off it, mixes, and lights by
-    `dieselDelay` at a temperature between the gas's and the bulb's. The bulb gets heat from blowlamp, gas and
-    flame and gives it to the fuel, the air and its glow; the lamp takes some 20 s, as the bulb warms and
-    cools six times faster than its iron would. A crank that the gas throws back turns the other way: ports
-    and piston are even about the top. Start rocks the flywheel as a hand does, and the hand pumps only on the
-    swing against the wished way and lets go as the early fire throws the wheel back. From a bulb of about 600
-    to 720 K it then runs as wished. Hotter, in the model, the hot bulb lights the next dose while the wheel
-    is still slow and may throw it back again (what the model does, not proven of the real engine). Cycles
-    differ by the four-strokes' scatter. From that come: no sure start below a bulb of about 600 K,
-    pre-ignition as the bulb overheats, the idle fading with the lamp out (about 350 rpm for about a minute,
-    then slower and uneven with misfires, and the fire dies some 3 to 11 minutes after the lamp, at times
-    after hanging for minutes near 265 rpm on a bulb barely above boiling; with the lamp left under the bulb
-    it holds), reversing by taking the fuel away and giving it back as the engine nearly stands (surest at
-    about 75 rpm; from nearer a stand, in the model, only some two throws in three turn it). Checked in
+    scavenging). The bulb, a ball of 1 l behind a neck, holds gas of its own and only breathes as the pressure
+    rises and falls: scavenging air passes it by, and hot burnt gas waits in it for the next fire. Fuel
+    sprayed 135° before the top lies on the bulb, boils off it into the bulb's gas, mixes, and lights by
+    `dieselDelay` at a temperature between that gas's and the iron's, the later the more burnt gas thins its
+    air. It burns with the air in the bulb, and what is blown out of the neck with the cylinder's. The bulb
+    gets heat from blowlamp, gas and flame and gives it to the fuel, the air and its glow; the lamp takes some
+    20 s, as the bulb warms and cools six times faster than its iron would. A crank that the gas throws back
+    turns the other way: ports and piston are even about the top. Start rocks the flywheel as a hand does, and
+    the hand pumps only on the swing against the wished way and lets go as the early fire throws the wheel
+    back. From a bulb of 430 to 580 °C it then ran as wished in every run tried with the lamp burning. Colder than some 360 °C it starts only with the lamp burning; hotter, the bulb lights the
+    next dose while the wheel is still slow and may throw it back again (what the model does, not proven of
+    the real engine). Cycles differ by the four-strokes'
+    scatter. From that come: no start from a cold bulb, pre-ignition as the bulb overheats, the idle fading
+    with the lamp out (350 rpm for some four minutes, then misfires and a stall within about two more; with
+    the lamp left under the bulb it holds), reversing by taking the fuel away and giving it back as the engine
+    nearly stands (from 110 rpm down in every run tried, from 150 in none). Checked in
     `source/test/hot-bulb-engine.test.ts`.
+    - Why the bulb has a gas of its own: with one gas for cylinder and bulb, an open exhaust (silencer 0) put
+      the fire out at 350 N m. In the model its pull draws air straight through the crankcase, 1.4 strokes'
+      worth a turn against 0.8, so that 5 % of the charge was burnt gas instead of 16 and the gas 150 K
+      colder; the iron was cooled by all that air, and the fire's heat was thinned in it. Without a silencer
+      the bulb now settles at 545 °C at this load, with the silencer as it comes at 660. The rule behind it is
+      real: makers throttled the scavenging air of unloaded engines, as "the flushing of the bulb by cold air"
+      let it go cold (Pollock, Hot Bulb Oil Engines and Suitable Vessels, p. 127 and 353). Some real bulbs
+      were flushed on purpose, through two openings (the same, p. 12 and 132); this one has a single neck.
     - Its cylinder and crankcase hold the diesel's gas, air with gas oil burnt in it, whose heat capacity
       rises with its heat (`gasOil` in `model/engine-gas.ts`); the pipes are the gas line's.
-    - Published figures are 326 g/kWh, and about 360 inferred from a 1959 trade book. The model burns some 325
-      at rated load freshly started and 330 settled; 240 mg a stroke, which is 326 g/kWh at 28 kW, gives the
-      28 kW at 630 rpm.
-    - For an hour such an engine gave 33 kW: the model does at 630 rpm with some 322 of the pump's 330 mg (369
-      g/kWh, the bulb at 830 °C, above the published 700 to 800). Asked for more than that it slows.
-    - Settled at the desk's rated load (420 N m, lamp out), some 5 minutes after a start: 646 rpm (the
-      governor lets it run over 630), 28.5 kW, 330 g/kWh, the bulb at 705 °C; at half load it settles near 470
-      °C. Without the lamp the bulb holds at 150 N m; at 100 N m and less it goes cold and the engine dies
-      within some minutes.
-    - Set: port widths, crankcase, pipes, bulb and lamp, the flame's and gas's heat to the bulb, the lighting
-      temperature's share, mixing and burning times, low friction, the swing, the governor, what its idle
-      control gives (the quantity it learns, and more below the idle speed), the pump's 135° in both
-      directions.
+    - Not proven: that so much air comes through with an open exhaust. Published crankcase pumps deliver 0.5
+      to 0.8 of a stroke; the transfer passage here has neither inertia nor friction of its own.
+    - Published figures are 326 g/kWh, and about 360 inferred from a 1959 trade book. The model burns some 324
+      at its rated speed and load with the bulb settled at 690 °C: 240 mg a stroke for the 28 kW at 630 rpm.
+    - For an hour such an engine gave 33 kW: the model does at 630 rpm with some 300 of the pump's 330 mg (344
+      g/kWh, the bulb at 707 °C; published are 700 to 800). With all 330 mg it gives 35. Asked for more than
+      that it slows.
+    - Settled at the desk's rated load (420 N m, lamp out), some 5 minutes after a start: 642 rpm (the
+      governor lets it run over 630), the bulb at 695 °C; at half load it settles near 540 °C. Without the
+      lamp the fire keeps the bulb hot from 75 N m on with the silencer as it comes; at 50 it goes cold and
+      the engine dies within some minutes. With an open exhaust it takes 250 to 300 N m. Many older real
+      engines needed the lamp when they ran unloaded, newer ones throttled their air instead (Pollock, p.
+      356); no figures for a part load with an open exhaust were found.
+    - Set: port widths, crankcase, pipes, bulb and lamp, the flame's and gas's heat to the bulb (tuned to the
+      rated load with the silencer as it comes), the lighting temperature's share, mixing and burning times,
+      low friction, the swing and the dose to start (chosen for a sure start from that range), the governor,
+      what its idle control gives (the quantity it learns, and more below the idle speed), the pump's 135° in
+      both directions.
     - At idle a hot bulb lights early in a slow engine; with the learned quantity alone it sags to some 200
       rpm for the first minute and a half after a start. The larger dose below the idle speed pulls it up.
       Some real engines also turned the spray to a strong jet into the bulb for idling; that is not worked out
@@ -2494,7 +2509,7 @@ value. There is no registry, plugin or general framework.
       shows a steady stream with the run's share. The fire takes of the cylinder and the bulb, from the bulb
       outwards, what of their gas has burnt since it lit. Only drawn: that the fire is a ball, the colours,
       the blowlamp's flame, the bulb's glow (by its temperature) and the depth of the dots.
-    - The desk: blowlamp, the bulb's temperature with the range where a start goes as wished (357 to 447 °C),
+    - The desk: blowlamp, the bulb's temperature with the range where a start goes as wished (430 to 580 °C),
       the wished direction and the real one, a line that says what to do next, and "Try this". Its sound is
       the four-strokes' voice with a beat a turn and no valves, teeth or starter, its level set near the big
       one's; no sound of the blowlamp. Its piston strikes the block as it does in the four-strokes, its pump

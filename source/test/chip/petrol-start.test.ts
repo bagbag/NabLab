@@ -47,10 +47,6 @@ async function start(
         .filter((at) => words[at + 2])
         .map((at): [number, number] => [numbers[at]!, numbers[at + 1]!]);
     };
-  // A two-stroke's blowlamp heats its bulb first.
-  for (let k = 0; settings.bulb && k < 900; k++) {
-    run.advance(1 / 30);
-  }
   run.order('crank');
   let stepped = 0;
   for (let picture = 0; !until(run.moment.state, picture); picture++) {
@@ -77,7 +73,7 @@ async function start(
   flow.dispose();
 }
 
-/** The fewest dots in a fifth of a room of the cylinder, over what each fifth would have if all had the same. */
+/** The fewest dots in a fifth of a room of the cylinder, over the middle one of the fifths: dots may crowd in one place. */
 function emptiest(all: readonly number[], from: number, to: number) {
   const fifths = [0, 0, 0, 0, 0];
   for (const at of all) {
@@ -85,7 +81,7 @@ function emptiest(all: readonly number[], from: number, to: number) {
       fifths[Math.floor((5 * (at - from)) / (to - from))]!++;
     }
   }
-  return (5 * Math.min(...fifths)) / fifths.reduce((sum, one) => sum + one, 0);
+  return Math.min(...fifths) / fifths.toSorted((a, b) => a - b)[2]!;
 }
 
 test('while the hand rocks the two-stroke’s wheel, its gas fills the room that the piston leaves', async () => {
@@ -96,7 +92,8 @@ test('while the hand rocks the two-stroke’s wheel, its gas fills the room that
       machine: 'big',
       flywheel: hotBulb.flywheel,
       load: 0,
-      bulb: { lamp: true, backwards: false },
+      // Cold, so that no fire ends the rocking.
+      bulb: { lamp: false, backwards: false },
     },
     engineShapes.big.bulb,
     createHotBulbGas(),
@@ -111,8 +108,8 @@ test('while the hand rocks the two-stroke’s wheel, its gas fills the room that
     (state, picture) => picture >= 4 * hz || state !== 'cranking',
   );
   expect(least.length).toBeGreaterThan(10);
-  // Near the head a fifth holds only some 34 dots, so chance alone makes one of them this empty at times; with gas that
-  // fell behind the piston it was 0.41 and less.
+  // Near the head a fifth holds only some 34 dots, so chance alone makes one of them this empty at times; gas that falls
+  // behind the piston leaves the one on it nearly empty.
   expect(Math.min(...least)).toBeGreaterThan(0.5);
 });
 

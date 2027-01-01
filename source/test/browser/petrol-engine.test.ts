@@ -313,7 +313,7 @@ test('the two-stroke: the blowlamp heats the bulb, the hand starts it, and the d
   await press('hot bulb 10.3 l');
   await press('light it');
   // Into the range that the desk names for a start.
-  await expect.poll(bulb, { timeout: 60_000 }).toBeGreaterThan(385);
+  await expect.poll(bulb, { timeout: 60_000 }).toBeGreaterThan(435);
   await press('Start');
   await expect.poll(() => gauge('Speed'), { timeout: 30_000 }).toBeGreaterThan(300);
   await expect.poll(() => value('turns')).toBe('fwd');

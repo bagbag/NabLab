@@ -45,9 +45,13 @@ const engineNames = (name: MachineName) => `${name} ${number(1000 * sizesOf(mach
 const hotBulbName = `hot bulb ${number(1000 * sizesOf(hotBulb).swept, 1)} l`;
 const wankelName = `Wankel ${number(1000 * swept, 1)} l`;
 /** °C of the bulb from which the two-stroke starts as wished, and above which it may be thrown back (model, by runs). */
-const startsAt = [357, 447] as const,
-  /** °C of the running engine's bulb below which the fire is about to go out. */
-  coldAt = 310;
+const startsAt = [430, 580] as const,
+  /** °C of the running engine's bulb below which the fire is about to go out (model, by runs at light load with the
+   * silencer as it comes; with an open exhaust it misfires sooner). */
+  coldAt = 420,
+  /** N m of load from which its own fire keeps the bulb hot, with some to spare: the less the silencer holds back, the
+   * more cold air flushes cylinder and bulb (model, by runs of 8 minutes). */
+  glowsFrom = (muffling: number) => Math.max(150, 330 - 650 * muffling);
 
 /** All that one sets on the left of the picture, all that one reads on the right. */
 export function PetrolDesk({ controller, grid }: { controller: MainController; grid: GridFieldObject }) {
@@ -169,36 +173,48 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
     rotary = wankelOn(params),
     /** °C of the hot bulb. */
     heat = (moment.bulb?.heat ?? 293) - 273.15,
+    held = params.brake === 1,
+    /** N m that the generator takes, or would as soon as it runs. */
+    loaded = (held && moment.state === 'running' ? moment.takes : params.load!) + moment.load,
     /** What to do next with the two-stroke. */
     next = !bulbous
       ? ''
-      : moment.state === 'running' && !params.brake && moment.evenRpm < 0.7 * speeds.idle && params.load! > 0
-        ? params.throttle! > 0.95
-          ? 'More load than full fuel can pull: take some away.'
-          : 'Too much load for so little fuel: give fuel or take load away.'
-        : moment.ended === 'stalled' && heat >= startsAt[0]
-          ? 'It stalled. Less load, or more fuel.'
-          : moment.state === 'cranking'
-            ? 'The hand rocks the wheel up onto the compression.'
-            : moment.state === 'running'
-              ? moment.bulb?.backwards !== !!params.backwards
-                ? 'Wrong way round: idle control off, fuel to 0, give it again at about 75 rpm.'
-                : params.lamp
-                  ? 'It runs. Under load its fire keeps the bulb hot: put the blowlamp out.'
-                  : heat < coldAt
-                    ? 'The bulb is going cold: load and fuel, or the lamp.'
-                    : moment.bulb?.backwards
-                      ? 'It runs backwards, as wished.'
-                      : ''
-              : heat >= startsAt[0] && heat <= startsAt[1]
-                ? 'Hot enough: start now.'
-                : heat > startsAt[1]
-                  ? 'Too hot: it may run backwards. Lamp out and let it cool.'
+      : moment.state === 'running' && moment.reading.misfires > 0.05
+        ? params.lamp
+          ? 'Misfires: the bulb is too cold. Less load until the lamp has heated it.'
+          : 'Misfires: the bulb is too cold. Light the blowlamp.'
+        : moment.state === 'running' &&
+            !params.brake &&
+            moment.evenRpm < 0.7 * speeds.idle &&
+            params.load! > 0
+          ? params.throttle! > 0.95
+            ? 'More load than full fuel can pull: take some away.'
+            : 'Too much load for so little fuel: give fuel or take load away.'
+          : moment.ended === 'stalled' && heat >= startsAt[0]
+            ? 'It stalled. Less load, or more fuel.'
+            : moment.state === 'cranking'
+              ? 'The hand rocks the wheel up onto the compression.'
+              : moment.state === 'running'
+                ? moment.bulb?.backwards !== !!params.backwards
+                  ? 'Wrong way round: idle control off, fuel to 0, give it again at about 75 rpm.'
                   : params.lamp
-                    ? `Heating the bulb: ${number(heat)} of ${startsAt[0]} °C.`
-                    : moment.ended === 'no start'
-                      ? 'It did not catch: the bulb is too cold. Light the blowlamp.'
-                      : 'Cold bulb: light the blowlamp under it.',
+                    ? loaded >= glowsFrom(params.muffling!)
+                      ? 'It runs, and under this load its fire keeps the bulb hot: put the blowlamp out.'
+                      : `It runs. Keep the lamp burning, or load it: from ${number(glowsFrom(params.muffling!))} N m its fire keeps the bulb hot.`
+                    : heat < coldAt
+                      ? 'The bulb is going cold: load and fuel, or the lamp.'
+                      : moment.bulb?.backwards
+                        ? 'It runs backwards, as wished.'
+                        : ''
+                : heat >= startsAt[0] && heat <= startsAt[1]
+                  ? 'Hot enough: start now.'
+                  : heat > startsAt[1]
+                    ? 'Too hot: it may run backwards. Lamp out and let it cool.'
+                    : params.lamp
+                      ? `Heating the bulb: ${number(heat)} of ${startsAt[0]} °C.`
+                      : moment.ended === 'no start'
+                        ? 'It did not catch: the bulb is too cold. Light the blowlamp.'
+                        : 'Cold bulb: light the blowlamp under it.',
     bowl = moment.carburettor,
     /** Where a carburettor's throttle rests: on the idle screw, and further open by the choke's cam. */
     rest = carb ? rests({ screw: params.screw!, choke: params.choke! }) : 0,
@@ -221,19 +237,13 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
     injects = moment.diesel?.start ?? params.injection_start!,
     start = params.start_own ? params.injection_start! : injects,
     running = moment.state !== 'off',
-    held = params.brake === 1,
     spark = params.spark_own ? params.spark! : moment.spark,
     mixture = params.mixture_own && !carb ? params.mixture! : moment.mixture,
     /** rpm that the holding generator can be set to, and what it is rounded to. */
     [slowest, fastest] = desk.held[diesel ? 'diesel' : 'petrol'],
     fine = speeds.full > 1000 ? 100 : 10,
     /** What the load bank takes now. A coil counts while it is partly loaded. */
-    bank = loadOn(
-      machine,
-      held && moment.state === 'running',
-      (held && moment.state === 'running' ? moment.takes : params.load!) + moment.load,
-      moment.evenRpm,
-    ),
+    bank = loadOn(machine, held && moment.state === 'running', loaded, moment.evenRpm),
     coils = Math.ceil(bank.on - 0.05),
     bankSays = (
       <span class='petrol-lit'>
@@ -368,9 +378,6 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
     /** Another engine or fuel system: a stopped one. What one has set for a fair comparison stays. */
     choose = (next: Parameters<typeof engineChosen>[1], key: string) => {
       const chosen = engineChosen(params, next);
-      if (bulbous && performance.now() - cooling.current.at > 3000) {
-        cooling.current = { at: performance.now(), heat, falls: heat < cooling.current.heat - 1.5 };
-      }
       set(
         {
           ...chosen,
@@ -404,6 +411,9 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
       </div>
     ),
     { least, most } = petrolSlowdowns;
+  if (bulbous && performance.now() - cooling.current.at > 3000) {
+    cooling.current = { at: performance.now(), heat, falls: heat < cooling.current.heat - 1.5 };
+  }
   if ((moment.carburettor?.pumped ?? 0) > 1e-6) {
     squirted.current = moment.time;
   }

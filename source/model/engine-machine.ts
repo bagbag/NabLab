@@ -265,6 +265,8 @@ export const hotBulb = {
   },
   /** The crankcase's volume with the piston at the top, by the same with it at the bottom; m² of its air flaps (set). */
   crankcase: { ratio: 1.35, flap: 0.008 },
+  /** m, the bulb's inside: a ball behind a neck (set). */
+  bulb: { radius: 0.062 },
   /** One hole, m across; the pump starts so long before the top, and its pressure in bar. */
   nozzle: { holes: 1, across: 8e-4, before: degrees(135), pressure: 80 },
   pipes: {
@@ -280,11 +282,12 @@ export const hotBulb = {
   speeds: { idle: 350, full: 630, limit: 700, governs: 60, stalls: 0, stands: 20 },
   /** A practised hand that rocks the flywheel to and fro, always along the way it swings: N m, the rpm at which it
    * can no longer push, s that it goes on without gaining. */
-  swing: { torque: 130, to: 200, gives: 8 },
+  swing: { torque: 118, to: 200, gives: 8 },
   flywheel: 30,
-  /** mg of fuel a stroke: the pump's full stroke (set: with it the engine gives the 33 kW of its one hour; the rated
-   * 28 kW takes some 243), and what it gets to start (set). */
-  dose: { most: 330, starting: 150 },
+  /** mg of fuel a stroke: the pump's full stroke (set: the 33 kW of its one hour take some 300, the rated 28 kW some
+   * 240), and what it gets to start (set, as is the swing's torque: both by trying which throw the wheel the wished way
+   * from a bulb in the range that the desk names). */
+  dose: { most: 330, starting: 330 },
 } as const;
 
 /**

@@ -5,10 +5,13 @@
  * in radians, 0 with the piston at the top, 2 pi a cycle, counted in the direction of turning: ports and piston are even
  * about the top, so backwards is the same engine.
  *
- * Cylinder and bulb have one pressure and one temperature, the crankcase has its own. What comes into the cylinder mixes
- * with what is there at once: the perfect-mixing model of scavenging (Hopkinson 1914; Benson and Brandham 1969). Not
- * worked out: the piston's nose and the flow it steers, the bulb's gas by itself, its neck. "Set" marks a value that is
- * chosen, not derived; "tuned" one chosen so that the engine behaves as published ones do.
+ * Cylinder, bulb and crankcase each hold gas of their own. What comes into the cylinder mixes with what is there at once:
+ * the perfect-mixing model of scavenging (Hopkinson 1914; Benson and Brandham 1969). The bulb lies behind a neck and
+ * only breathes as the pressure rises and falls: scavenging air passes it by, and burnt gas stays in it for the next
+ * fire. With one gas for both, the more air came through, the more the fire's heat was thinned and the bulb flushed,
+ * until with an open exhaust it went out under load. Not worked out: what the neck holds back (the pressures on its two
+ * sides are taken as equal), the piston's nose and the flow it steers. "Set" marks a value that is chosen, not derived;
+ * "tuned" one chosen so that the engine behaves as published ones do.
  */
 import { dieselDelay } from './diesel-engine';
 import { leverOf, pistonAt } from './engine-crank';
@@ -28,20 +31,25 @@ export const bulbEngine = {
   fuel: { heat: 4.25e7, air: 14.5, density: 830, boils: 530, latent: 2.5e5, holds: 2000 },
   /** The nozzle's share of the ideal flow (set). */
   nozzle: 0.7,
-  /** kg of iron, J/(kg K); m² that the fire and the air reach (set). The bulb warms and cools `quicker` times faster
+  /** kg of iron, J/(kg K); m² that air and glow cool outside (set), and that its gas reaches inside, as if it moved there
+   * as in a cylinder (tuned: some 700 °C settled at the rated load). The bulb warms and cools `quicker` times faster
    * than such iron would, or one would wait minutes (set). */
-  bulb: { mass: 6, holds: 500, inside: 0.06, outside: 0.05, quicker: 6 },
+  bulb: { mass: 6, holds: 500, inside: 0.03, outside: 0.05, quicker: 6 },
   /** The blowlamp: K of its flame, and W that the iron takes from it for each K that it is colder (set: some 20 s to
    * where it starts, and no hotter than about 1100 K with the lamp left under it). */
   lamp: { flame: 1400, gives: 11 },
   /** Of the heat that burns, the share that the flame, which begins in the bulb, leaves in its iron beside what the
    * mean gas passes to it (tuned: it glows by itself at its rated load and goes cold at long idle). */
-  flame: 0.019,
+  flame: 0.021,
   /** Pa of mean pressure that rings and roller bearings take, and Pa more for each m/s of the piston (set: about four
    * fifths of the piston's work reach the shaft at the rated load). */
   rubs: { rest: 0.35e5, speed: 0.03e5 },
-  /** How far the gas that lights gets from its own temperature to the bulb's (tuned: it lights near the top). */
-  share: 0.4,
+  /** How far what lights gets from the temperature of the bulb's gas to that of its iron (tuned: it lights near the
+   * top). */
+  share: 0.5,
+  /** Burnt gas among the bulb's air holds the lighting back: by this power of the share that is air, measured on
+   * iso-octane with thinned oxygen (He et al., Combustion and Flame 142, 2005). */
+  thinned: 1.41,
   /** s in which the film on a bulb 300 K above the boiling point boils off (set); crank degrees in which vapour mixes
    * with the air (set); s in which mixed vapour burns once lit (set). */
   boils: 4e-3,
@@ -62,7 +70,10 @@ const { PI, min, max } = Math,
   { fresh, fuel, bulb: iron } = bulbEngine,
   { inner, formation, gas: gasOf, ratio: ratioOf } = gasOil,
   /** J of enthalpy that a kg of this gas carries. */
-  enthalpy = (heat: number, share: number) => inner(heat, share) + gasOf(share) * heat;
+  enthalpy = (heat: number, share: number) => inner(heat, share) + gasOf(share) * heat,
+  /** kg of fresh air in a room's gas. */
+  freshIn = (room: Readonly<{ mass: number; burnt: number; vapor: number }>) =>
+    max(0, room.mass - room.burnt - room.vapor);
 
 /** J a turn that rings and bearings take at this many turns a minute. */
 export const bulbFriction = (speed: number) =>
@@ -80,15 +91,20 @@ export function createHotBulbEngine(asked: Partial<BulbHands> = {}, start: numbe
     uncovered = (before: number, at: number) => max(0, pistonAt(crank, at) - pistonAt(crank, PI - before)),
     /** The room left over the piston with it at the top, from the room as the exhaust port shuts. */
     clearance = (area * pistonAt(crank, PI - ports.exhaust.before)) / (compression - 1),
-    volumeAt = (at: number) => clearance + area * pistonAt(crank, at),
+    /** m³ in the bulb, and over the piston without it. */
+    round = (4 / 3) * PI * hotBulb.bulb.radius ** 3,
+    volumeAt = (at: number) => clearance - round + area * pistonAt(crank, at),
     /** The crankcase with its pipes to the port; it is smallest with the piston at the bottom. */
     least = swept / (crankcase.ratio - 1),
     caseAt = (at: number) => least + area * (stroke - pistonAt(crank, at)),
-    /** kg in all, of them burnt gas and fuel's vapour; of the vapour what has mixed with the air. J of heat. */
-    gas = { mass: 0, burnt: 0, vapor: 0, mixed: 0, energy: 0, heat: 0, pressure: 0, volume: 0 },
-    sump = { mass: 0, burnt: 0, energy: 0, heat: 0, pressure: 0, volume: 0 },
+    /** The gas in cylinder, bulb and crankcase: kg in all, of them burnt gas and fuel's vapour; of the vapour what has
+     * mixed with the air. J of heat. */
+    room = () => ({ mass: 0, burnt: 0, vapor: 0, mixed: 0, energy: 0, heat: 0, pressure: 0, volume: 0 }),
+    gas = room(),
+    within = room(),
+    sump = room(),
     /** K of the bulb's iron, and kg of fuel that lies on it. */
-    bulb = { heat: start, film: 0 },
+    bulb = { heat: start, film: 0, gas: within },
     line = createGasLine(pipes, undefined, fresh),
     /** kg/s now: from the crankcase into the cylinder, and out of its exhaust port. */
     flows = { intake: 0, exhaust: 0, flap: 0 },
@@ -117,25 +133,24 @@ export function createHotBulbEngine(asked: Partial<BulbHands> = {}, start: numbe
 
   const share = () => gas.burnt / gas.mass;
   function settle() {
-    const part = share();
-    gas.heat = gasOil.heat(gas.energy / gas.mass, part);
-    gas.pressure = (gas.mass * gasOf(part) * gas.heat) / gas.volume;
-    const other = sump.burnt / sump.mass;
-    sump.heat = gasOil.heat(sump.energy / sump.mass, other);
-    sump.pressure = (sump.mass * gasOf(other) * sump.heat) / sump.volume;
+    for (const one of [gas, within, sump]) {
+      const part = one.burnt / one.mass;
+      one.heat = gasOil.heat(one.energy / one.mass, part);
+      one.pressure = (one.mass * gasOf(part) * one.heat) / one.volume;
+    }
   }
-  /** Still air everywhere. */
+  /** Still air everywhere, in the bulb as hot as its iron. */
   function rest() {
-    for (const [room, volume] of [
-      [gas, volumeAt(angle)],
-      [sump, caseAt(angle)],
+    for (const [room, volume, heat] of [
+      [gas, volumeAt(angle), bulbEngine.air],
+      [within, round, bulb.heat],
+      [sump, caseAt(angle), bulbEngine.air],
     ] as const) {
       room.volume = volume;
-      room.mass = (gasLine.air * volume) / (fresh.gas * bulbEngine.air);
-      room.burnt = 0;
-      room.energy = room.mass * inner(bulbEngine.air, 0);
+      room.mass = (gasLine.air * volume) / (fresh.gas * heat);
+      room.burnt = room.vapor = room.mixed = 0;
+      room.energy = room.mass * inner(heat, 0);
     }
-    gas.vapor = gas.mixed = 0;
     pumps = 0;
     flame.lit = false;
     shot.rate = shot.paid = shot.released = 0;
@@ -210,6 +225,26 @@ export function createHotBulbEngine(asked: Partial<BulbHands> = {}, start: numbe
       },
     };
 
+  /** Through the bulb's neck what makes the pressures on its two sides meet. */
+  function breathes() {
+    settle();
+    const [from, to] = gas.pressure > within.pressure ? [gas, within] : [within, gas],
+      part = from.burnt / from.mass,
+      kg = (from.pressure - to.pressure) / (ratioOf(from.heat, part) * gasOf(part) * from.heat) / (1 / from.volume + 1 / to.volume), // prettier-ignore
+      goes = kg / from.mass;
+    for (const [key, moved] of [
+      ['energy', kg * enthalpy(from.heat, part)],
+      ['mass', kg],
+      ['burnt', goes * from.burnt],
+      ['vapor', goes * from.vapor],
+      ['mixed', goes * from.mixed],
+    ] as const) {
+      from[key] -= moved;
+      to[key] += moved;
+    }
+    settle();
+  }
+
   /** Through the transfer port, m² open: an ideal nozzle between the two rooms, never beyond where their pressures meet. */
   function transfers(seconds: number, open: number) {
     flows.intake = 0;
@@ -273,36 +308,40 @@ export function createHotBulbEngine(asked: Partial<BulbHands> = {}, start: numbe
     if (over > 0 && bulb.film > 0) {
       const kg = bulb.film * (1 - Math.exp((-seconds * over) / (bulbEngine.boils * 300)));
       bulb.film -= kg;
-      gas.vapor += kg;
-      gas.mass += kg;
-      gas.energy += kg * inner(fuel.boils, 0);
+      within.vapor += kg;
+      within.mass += kg;
+      within.energy += kg * inner(fuel.boils, 0);
       sums.gained += kg * inner(fuel.boils, 0);
       takes = kg * (fuel.latent + fuel.holds * (fuel.boils - 320));
       sums.boiled += takes;
     }
-    gas.mixed +=
-      max(0, gas.vapor - gas.mixed) *
-      (1 - Math.exp((-seconds * 6 * hands.speed * varies.stirs) / bulbEngine.mixes));
-    if (!flame.lit && gas.mixed > 1e-6) {
-      const lights = gas.heat + bulbEngine.share * (bulb.heat - gas.heat);
-      shot.near += seconds / varies.delay / dieselDelay(lights, gas.pressure);
+    for (const one of [within, gas]) {
+      one.mixed +=
+        max(0, one.vapor - one.mixed) *
+        (1 - Math.exp((-seconds * 6 * hands.speed * varies.stirs) / bulbEngine.mixes));
+    }
+    if (!flame.lit && shot.near < 1 && within.mixed > 1e-6) {
+      const lights = within.heat + bulbEngine.share * (bulb.heat - within.heat),
+        air = (freshIn(within) / within.mass) ** bulbEngine.thinned;
+      shot.near += (seconds * air) / varies.delay / dieselDelay(lights, within.pressure);
       if (shot.near >= 1) {
         flame.lit = true;
         shot.at = angle;
       }
     }
-    if (flame.lit) {
-      const air = max(0, gas.mass - gas.burnt - gas.vapor),
-        kg = min(gas.mixed, air / fuel.air) * (1 - Math.exp((-seconds * varies.stirs) / bulbEngine.burns)),
+    for (const one of flame.lit ? [within, gas] : []) {
+      const kg =
+          min(one.mixed, freshIn(one) / fuel.air) *
+          (1 - Math.exp((-seconds * varies.stirs) / bulbEngine.burns)),
         made = kg * (1 + fuel.air);
-      gas.mixed -= kg;
-      gas.vapor -= kg;
-      gas.burnt += made;
+      one.mixed -= kg;
+      one.vapor -= kg;
+      one.burnt += made;
       // Both kinds count their heat from 0 K; the fuel's is what it gives at 298 K.
-      gas.energy += kg * fuel.heat + made * formation;
+      one.energy += kg * fuel.heat + made * formation;
       sums.gained += kg * fuel.heat + made * formation;
       shot.released += kg * fuel.heat;
-      shot.rate = (kg * fuel.heat) / seconds;
+      shot.rate += (kg * fuel.heat) / seconds;
       sums.released += kg * fuel.heat;
     }
     return takes;
@@ -321,14 +360,16 @@ export function createHotBulbEngine(asked: Partial<BulbHands> = {}, start: numbe
     }
     settle();
     const takes = burns(seconds);
-    settle();
+    breathes();
     // Heat into liner, head and crown, and into or out of the bulb.
     const passes = woschni(bore, gas.pressure, gas.heat, (2.28 * 4 * crank.radius * hands.speed) / 60),
       side = (PI * bore * gas.volume) / area,
+      hot = woschni(bore, within.pressure, within.heat, (2.28 * 4 * crank.radius * hands.speed) / 60),
       walls = seconds * passes * (2 * area + side) * (gas.heat - bulbEngine.walls),
       fire = bulbEngine.flame * shot.rate * seconds,
-      into = seconds * passes * iron.inside * (gas.heat - bulb.heat) + fire;
-    gas.energy -= walls + into;
+      into = seconds * hot * iron.inside * (within.heat - bulb.heat) + fire;
+    gas.energy -= walls;
+    within.energy -= into;
     sums.walls += walls;
     sums.bulb += into;
     glows(seconds, into - takes);
@@ -353,6 +394,7 @@ export function createHotBulbEngine(asked: Partial<BulbHands> = {}, start: numbe
       settle();
       sums[sum] += (sum === 'work' ? 1 : -1) * (work - gasLine.air * wider);
     }
+    breathes();
     if (gas.pressure > top.pressure) {
       top.pressure = gas.pressure;
       top.angle = angle;
@@ -380,8 +422,8 @@ export function createHotBulbEngine(asked: Partial<BulbHands> = {}, start: numbe
     const shuts = -PI + ports.exhaust.before;
     if (was < shuts && angle >= shuts) {
       shut = {
-        mass: gas.mass,
-        air: max(0, gas.mass - gas.burnt - gas.vapor),
+        mass: gas.mass + within.mass,
+        air: freshIn(gas) + freshIn(within),
         trapping: scavenge.delivered > 0 ? scavenge.stays / scavenge.delivered : 0,
         ratio: scavenge.delivered / gas.mass,
       };
@@ -490,7 +532,7 @@ export function createHotBulbEngine(asked: Partial<BulbHands> = {}, start: numbe
       return angle;
     },
     /** m³ over the piston with it at the top, and as the exhaust port shuts. */
-    rooms: { clearance, trapped: volumeAt(PI - ports.exhaust.before) },
+    rooms: { clearance, trapped: volumeAt(PI - ports.exhaust.before) + round },
     /** N m on the crank now, from the gas over the piston and behind it. */
     torque: () => (gas.pressure - sump.pressure) * area * leverOf(crank, angle),
   };

@@ -226,7 +226,11 @@ test('stopped and started again, every engine’s drawn crank swings to where th
     // Stopped at another moment each time, so that picture and engine rest apart in other ways.
     for (const seconds of [6, 7.3, 6.7]) {
       run.order('crank');
-      for (let k = 0; k < 30 * seconds; k++) {
+      // (The two-stroke's hand takes some seconds first.)
+      for (let k = 0; k < 30 * 9 && run.moment.state === 'cranking'; k++) {
+        picture();
+      }
+      for (let k = 0; k < 30 * (seconds - 3); k++) {
         picture();
       }
       expect(run.moment.state, name).toBe('running');
