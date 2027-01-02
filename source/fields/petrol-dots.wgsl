@@ -15,9 +15,8 @@ fn placed(p: vec2f, chance: f32) -> vec3f {
   // The two-stroke's places are the world's own.
   if (HOT_BULB) { return vec3f(p, -0.55 * chance - 0.004); }
   if (p.x < STORED.x + STORED.y && p.y < STORED.z && BOOST > 0u) {
-    // Anywhere across the half that is left of the tank.
-    // (The Wankel's turbo is seen with the tank's top close by: there its domes' narrowing counts.)
-    let dome = f32(WANKEL) * max(0.0, abs(p.y - STORED.z + 2.75 * STORED.y) / STORED.y - 2.3) / 0.45;
+    // Anywhere across the half that is left of the tank, which narrows in its two domes.
+    let dome = min(1.0, max(0.0, max(STORED.w - p.y, p.y - STORED.z) / (0.45 * STORED.y) + 1.0));
     return vec3f(p + hung(), -0.9 * chance * sqrt(max(0.0, STORED.y * STORED.y * (1.0 - dome * dome) - pow(p.x - STORED.x, 2.0))) - 0.004);
   }
   // The Wankel's as deep as its housing; a turbo's narrow ways are not.

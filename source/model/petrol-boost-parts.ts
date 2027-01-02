@@ -437,8 +437,8 @@ export function boostGas(shape: EngineShape) {
     /** For the shaders, which have the same names of every engine. */
     words: [
       `const BOOST = ${turbo ? 1 : 2}u; const DOOR = array<vec4f, 8>(${doors.map((box) => vec(box ?? nowhere)).join(', ')});`,
-      // Left and right, below and above what presses the charge together, and right of where the turbine is; how low the two reach; the tank.
-      `const ASIDE = ${vec(turbo ? [cold - 0.7 * c - 0.31, (cold + hot) / 2, h(l.shaft + small[1] + small[2]) + 0.02, hot] : [bx - lobe - 0.15, 9, by__ + apart + lobe + 0.03, 9])}; const LEAST_AT = ${`vec2f(${[l.least.cold, l.least.hot].map((v) => v.toFixed(4)).join(', ')})`}; const STORED = ${vec([x, r, high, 0])};`,
+      // Left and right, below and above what presses the charge together, and right of where the turbine is; how low the two reach; the tank's middle, radius, top and bottom.
+      `const ASIDE = ${vec(turbo ? [cold - 0.7 * c - 0.31, (cold + hot) / 2, h(l.shaft + small[1] + small[2]) + 0.02, hot] : [bx - lobe - 0.15, 9, by__ + apart + lobe + 0.03, 9])}; const LEAST_AT = ${`vec2f(${[l.least.cold, l.least.hot].map((v) => v.toFixed(4)).join(', ')})`}; const STORED = ${vec([x, r, high, low])};`,
       // The shaft's height, and how far the compressor's wheel and the turbine's shroud reach; where the wheel ends, and the turbine's scroll.
       `const TURNS_AT = ${vec([shaft, c, 1.06 * d, inflow + e + 0.02])}; const WHEEL_TO = ${(cold + 0.34 * c).toFixed(4)};`,
       `const GATE = ${vec([u(l.gate.hinge[0]), h(l.gate.hinge[1]), 0.65 * u(l.gate.flap), u(l.gate.flap)])};`,
