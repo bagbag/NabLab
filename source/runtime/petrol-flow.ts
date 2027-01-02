@@ -236,10 +236,9 @@ export async function createPetrolFlow(shared: WebGpuContext, shape: EngineShape
         `const FILL = ${f(Math.min(1, (dense * free * cells * cell ** 2) / gases / (1 - (1 - (free * cells) / 64 / tiles[0]!.length) ** 4)))};`,
         boost ? boost.words : unboosted,
         // Set: s in which swirls calm down; how they smear.
-        `const CALMS = 1.6; const COOLS = 0.6; const MIXES = 0.35; const SMEARS = 0.25; const SWEEPS = 96u; const GIVES = 1e-6;`,
+        `const CALMS = 1.6; const COOLS = 0.6; const MIXES = 0.35; const SMEARS = 0.25; const SWEEPS = 96u;`,
         // Where a fire starts, and how far round it.
         `const KINDLES = vec3f(${[...kindlesOf(shape), Math.max(3.5 * cell, 0.05)].map(f).join(', ')});`,
-        // (A trace of give in each cell, or a sealed pocket that swells would have no answer.)
         // Set: how dots come, last and fade; how much petrol a drop gives to its cells.
         'const LEAST = 0.5; const COMES = 30.0; const FADES = 0.12; const DRIES = 40.0;',
         `fn hash(seed: u32) -> f32 {

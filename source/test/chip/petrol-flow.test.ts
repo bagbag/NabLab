@@ -344,6 +344,42 @@ test('a boosted engine’s gas is one from its compressor through tank and bend 
   gas.dispose();
 });
 
+test('too fast to see single strokes, a turbo engine’s gas streams from its tank through both narrow valves and its turbine', async () => {
+  const turbo = { ...shape, boost: 'turbo' as const },
+    { doors } = boostGas(turbo),
+    charge = 1.7;
+  // A gentle stream, and as much as at full power.
+  for (const stream of [1, 25]) {
+    const gas = await open(turbo),
+      fed = stream / charge,
+      of = asked({ ...still, crown: -0.9, liftIn: 0.05, liftOut: 0.05 });
+    for (let n = 0; n < 30; n++) {
+      gas.step({
+        ...of,
+        anew: !n,
+        smeared: true,
+        doors: [fed, stream, -fed, -fed / 2, fed / 2, -stream / 2, stream / 2, -stream],
+        rooms: [
+          { ...noRoom, dense: charge },
+          { ...noRoom, gives: stream - fed, dense: charge },
+          { ...noRoom, burnt: 1, outside: 1 },
+          noRoom,
+          noRoom,
+          { ...noRoom, gives: fed - stream, dense: charge },
+          { ...noRoom, burnt: 1, outside: 1 },
+        ],
+      });
+    }
+    // Rightward in the intake, and out of the cylinder as much as comes.
+    for (const x of [-2.75, -1.9]) {
+      expect(Math.abs((await gas.through(x, 0)) / fed - 1)).toBeLessThan(0.05);
+    }
+    expect(Math.abs((await gas.through(1, 0)) / stream - 1)).toBeLessThan(0.05);
+    expect(Math.abs((await gas.through(doors[7]![0] - 0.5, -1.3, 0.4)) / stream - 1)).toBeLessThan(0.05);
+    gas.dispose();
+  }
+});
+
 test('the turbo Wankel’s gas goes from its tank to a chamber, and from the other up into its turbine and on', async () => {
   const turbo = { ...engineShapes.small.wankel, boost: 'turbo' as const },
     { doors, walls, grid } = boostGas(turbo),

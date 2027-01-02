@@ -72,6 +72,9 @@ struct Now { step: u32, crown: f32, lift_in: f32, lift_out: f32, rises: f32, mix
 @group(0) @binding(5) var<storage, read> tiles: array<u32>;
 fn tile_of(level: u32, k: u32) -> vec2u { let at = tiles[TILE_AT[level] + k]; return 8u * vec2u(at & 65535u, at >> 16u); }
 
+/** The trace that each cell lets go for a push on it, without which a sealed room that swells would have no answer. In the mean
+ * of the strokes none is sealed, and over a tank's many cells as much would take what goes through the narrow valves. */
+fn gives() -> f32 { return select(1e-6, 1e-8, asked.eye.y > 0.0); }
 fn size_of(level: u32) -> vec2u { return vec2u(SIZE.x >> level, SIZE.y >> level); }
 fn spot(c: vec2u) -> u32 { return c.y * SIZE.x + c.x; }
 fn cells_at(p: vec2f) -> vec2f { return (p - LOW) / CELL; }
@@ -606,6 +609,16 @@ fn enters(c: vec2u) -> f32 {
   // The Wankel's exhaust ends at the left edge too, above the middle.
   return select(0.0, asked.comes / ENTRY, !HOT_BULB && BOOST == 0u && grid[STILL + spot(c)] > 0.0 && (!WANKEL || place_of(vec2f(c) + 0.5).y < 0.0));
 }
+/** What a way, or a push, does to the balance of a cell. */
+fn does(plane: u32, i: u32, c: vec2u) -> f32 {
+  let own = grid[plane + i];
+  var sum = -gives() * own;
+  if (c.x > 0u) { sum += grid[OPEN_X + i] * (grid[plane + i - 1u] - own); }
+  if (c.x + 1u < SIZE.x) { sum += grid[OPEN_X + i + 1u] * (grid[plane + i + 1u] - own); } else { sum -= grid[ROOM + i] * own; }
+  if (c.y > 0u) { sum += grid[OPEN_Y + i] * (grid[plane + i - SIZE.x] - own); }
+  if (c.y + 1u < SIZE.y) { sum += grid[OPEN_Y + i + SIZE.x] * (grid[plane + i + SIZE.x] - own); }
+  return sum;
+}
 @compute @workgroup_size(8, 8) fn owe(@builtin(workgroup_id) tile: vec3u, @builtin(local_invocation_id) cell: vec3u) {
   let id = tile_of(0u, tile.x) + cell.xy;
   let c = id;
@@ -630,7 +643,9 @@ fn enters(c: vec2u) -> f32 {
   grid[PETROL + i] = grid[PETROL + CELLS + i] * left;
   if (DIESEL && fires) { grid[PETROL + i] = asked.soot * fire; }
   grid[PUSH + i] = 0.0;
-  grid[SUM + i] = 0.0;
+  // The mean of the strokes flows on as it did, so its push goes on from the last; else each step finds its own.
+  let goes_on = asked.eye.y > 0.0 && asked.anew <= 0.0;
+  if (!goes_on) { grid[SUM + i] = 0.0; }
   grid[WAY + i] = 0.0;
   if (c.x == 0u) { grid[CARRIED + i] = enters(c); }
   var out = 0.0;
@@ -641,6 +656,7 @@ fn enters(c: vec2u) -> f32 {
   out -= (here.x + burns.z * nears) * grid[ROOM + i] * CELL;
   let door = door_at(p);
   if (door < 8u) { out -= now.doors[door] * grid[ROOM + i] * CELL; }
+  if (goes_on) { out -= does(SUM, i, c); }
   grid[OWES + i] = select(0.0, out, dot(round_(0u, c).open, vec4f(1.0)) > 1e-4);
 }
 /** The openings round a cell, left, right, below, above, and the pushes behind them. At the right end the pipe is open: no push. */
@@ -661,13 +677,13 @@ fn smooth_(level: u32, odd: u32, tile: vec2u, id: vec2u) {
   if (any(c >= size)) { return; }
   let i = LEVEL[level] + c.y * size.x + c.x;
   let r = round_(level, c);
-  let open = dot(r.open, vec4f(1.0)) + GIVES;
+  let open = dot(r.open, vec4f(1.0)) + gives();
   if (open > 1e-4) { grid[PUSH + i] = (dot(r.open, r.push_) - grid[OWES + i]) / open; }
 }
 fn left_over(level: u32, c: vec2u) -> f32 {
   let i = LEVEL[level] + c.y * size_of(level).x + c.x;
   let r = round_(level, c);
-  return grid[OWES + i] - dot(r.open, r.push_ - grid[PUSH + i]) + GIVES * grid[PUSH + i];
+  return grid[OWES + i] - dot(r.open, r.push_ - grid[PUSH + i]) + gives() * grid[PUSH + i];
 }
 fn coarser(level: u32, c: vec2u) {
   let size = size_of(level + 1u);
@@ -709,7 +725,7 @@ var<private> tied: array<Tied, 2u * EACH>;
     let k = tiles[at];
     if (k == 0xffffffffu) { continue; }
     let i = LEVEL[3] + k;
-    var t = Tied(i, vec4u(tiles[at + 1u], tiles[at + 2u], tiles[at + 3u], tiles[at + 4u]), vec4f(0.0), GIVES, grid[OWES + i]);
+    var t = Tied(i, vec4u(tiles[at + 1u], tiles[at + 2u], tiles[at + 3u], tiles[at + 4u]), vec4f(0.0), gives(), grid[OWES + i]);
     if (k % wide > 0u) { t.open.x = grid[OPEN_X + i]; }
     if (k >= wide) { t.open.y = grid[OPEN_Y + i]; }
     if (k % wide + 1u < wide) { t.open.z = grid[OPEN_X + i + 1u]; } else { t.all += grid[ROOM + i]; }
@@ -763,20 +779,10 @@ fn total(own: u32) -> vec2f {
   let i = spot(id);
   grid[WAY + i] = grid[PUSH + i] + now.share * grid[WAY + i];
 }
-/** What a way does to the balance of a cell. */
-fn does(i: u32, c: vec2u) -> f32 {
-  let own = grid[WAY + i];
-  var sum = -GIVES * own;
-  if (c.x > 0u) { sum += grid[OPEN_X + i] * (grid[WAY + i - 1u] - own); }
-  if (c.x + 1u < SIZE.x) { sum += grid[OPEN_X + i + 1u] * (grid[WAY + i + 1u] - own); } else { sum -= grid[ROOM + i] * own; }
-  if (c.y > 0u) { sum += grid[OPEN_Y + i] * (grid[WAY + i - SIZE.x] - own); }
-  if (c.y + 1u < SIZE.y) { sum += grid[OPEN_Y + i + SIZE.x] * (grid[WAY + i + SIZE.x] - own); }
-  return sum;
-}
 @compute @workgroup_size(8, 8) fn try_way(@builtin(workgroup_id) at: vec3u, @builtin(local_invocation_id) id: vec3u, @builtin(local_invocation_index) own: u32) {
   let c = tile_of(0u, at.x) + id.xy;
   let i = spot(c);
-  let a = does(i, c);
+  let a = does(WAY, i, c);
   grid[DOES + i] = a;
   let sum = summed(own, vec2f(a * grid[WAY + i], 0.0));
   if (own == 0u) { now.sums[at.x] = sum; }
