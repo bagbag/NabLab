@@ -4,13 +4,15 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { carburettor, rests } from '../model/carburettor';
 import { dieselGoals, dieselTasks } from '../model/diesel-tasks';
 import { coilKilowatts, loadOn } from '../model/engine-load';
-import { hotBulb, machines, sizesOf, type MachineName } from '../model/engine-machine';
+import { hotBulb, machines, sizesOf, wankel, type MachineName } from '../model/engine-machine';
+import { exhaustPieces, roundArea } from '../model/exhaust-line';
 import type { GridFieldObject } from '../model/field-document';
 import { petrolSlowdowns } from '../model/petrol-playback';
 import {
   benchOf,
   dieselChosen,
   engineChosen,
+  exhaustOf,
   boostLimitOf,
   boostLimitsOf,
   boostOf,
@@ -55,9 +57,9 @@ const startsAt = [430, 580] as const,
   /** °C of the running engine's bulb below which the fire is about to go out (model, by runs at light load with the
    * silencer as it comes; with an open exhaust it misfires sooner). */
   coldAt = 420,
-  /** N m of load from which its own fire keeps the bulb hot, with some to spare: the less the silencer holds back, the
-   * more cold air flushes cylinder and bulb (model, by runs of 8 minutes). */
-  glowsFrom = (muffling: number) => Math.max(150, 330 - 650 * muffling);
+  /** N m of load from which its own fire keeps the bulb hot, with some to spare: without its pot, which holds the gas
+   * back, more cold air flushes cylinder and bulb (model, by runs of 8 minutes). */
+  glowsFrom = (silencer: number) => (silencer ? 100 : 300);
 
 /** All that one sets on the left of the picture, all that one reads on the right. */
 export function PetrolDesk({ controller, grid }: { controller: MainController; grid: GridFieldObject }) {
@@ -205,9 +207,9 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
                 ? moment.bulb?.backwards !== !!params.backwards
                   ? 'Wrong way round: idle control off, fuel to 0, give it again at about 75 rpm.'
                   : params.lamp
-                    ? loaded >= glowsFrom(params.muffling!)
+                    ? loaded >= glowsFrom(params.silencer!)
                       ? 'It runs, and under this load its fire keeps the bulb hot: put the blowlamp out.'
-                      : `It runs. Keep the lamp burning, or load it: from ${number(glowsFrom(params.muffling!))} N m its fire keeps the bulb hot.`
+                      : `It runs. Keep the lamp burning, or load it: from ${number(glowsFrom(params.silencer!))} N m its fire keeps the bulb hot.`
                     : heat < coldAt
                       ? 'The bulb is going cold: load and fuel, or the lamp.'
                       : moment.bulb?.backwards
@@ -403,7 +405,17 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
         key,
       );
     },
-    pair = (name: string, value: number, key: string, options: readonly string[]) => (
+    line = (bulbous ? hotBulb : rotary ? wankel : machine).pipes,
+    can = line.exhaust.silencer,
+    pieces = exhaustPieces(line.exhaust, exhaustOf(params), line.slice.exhaust),
+    /** `values`: what each puts on the desk, where that is not its place in the row. */
+    pair = (
+      name: string,
+      value: number,
+      key: string,
+      options: readonly string[],
+      values: readonly number[] = options.map((_, k) => k),
+    ) => (
       <div class='petrol-pair' role='group' aria-label={name}>
         <span>{name}</span>
         <div class='petrol-strip'>
@@ -411,8 +423,8 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
             <button
               key={option}
               type='button'
-              aria-pressed={value === k}
-              onClick={() => set({ [key]: k }, key)}
+              aria-pressed={value === values[k]}
+              onClick={() => set({ [key]: values[k]! }, key)}
             >
               {option}
             </button>
@@ -932,13 +944,37 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
       </div>
       <div class='petrol-group' role='group' aria-label='Exhaust'>
         <h3>Exhaust</h3>
+        {bulbous
+          ? pair('Silencer', params.silencer!, 'silencer', ['open', 'pot'], [0, 2])
+          : pair('Silencer', params.silencer!, 'silencer', ['open', 'straight', 'chambers'])}
+        {params.silencer !== 0 &&
+          slider(
+            'silencer_size',
+            'Its size',
+            [0.5, 2],
+            0.1,
+            `${number(1000 * can.long * roundArea(can.wide) * params.silencer_size!, 1)} l`,
+            params.silencer === 1
+              ? 'A pipe full of holes through wool: longer and thicker wool soaks up more, most of it the high tones'
+              : 'The wider its rooms are beside the pipe, the more of the sound they throw back',
+          )}
+        {/* A turbine sits close to its engine, and where a header would end. */}
+        {fitted !== 1 &&
+          slider(
+            'header',
+            'Header',
+            [0.6, 2],
+            0.05,
+            `${number(pieces.header.slices * line.slice.exhaust, 2)} m`,
+            'The pipe from the engine to the silencer. The wave in it helps to empty the cylinder at one speed: the longer the pipe, the lower that is',
+          )}
         {slider(
-          'muffling',
-          'Silencer',
-          [0, 1],
-          0.05,
-          percent(params.muffling!),
-          'How much of the exhaust’s noise the silencer takes; it holds the gas back a little',
+          'pipe_width',
+          'Pipe width',
+          [0.8, 1.3],
+          0.1,
+          `${number(1000 * line.exhaust.bore * params.pipe_width!)} mm`,
+          'Wide is much louder and pulls more in the middle of the speeds; narrow is quieter',
         )}
         {slider(
           'tailpipe',
@@ -946,7 +982,7 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
           [0.3, 1.5],
           0.05,
           `${number(params.tailpipe!, 2)} m`,
-          'Its length tunes the waves in the exhaust: the sound and how well it empties',
+          'From the silencer to the open end: a short one sounds brighter, a long one rings lower',
         )}
       </div>
       <div class='petrol-group' role='group' aria-label='Picture'>

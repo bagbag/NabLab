@@ -1,6 +1,7 @@
 import { expect, test } from 'vite-plus/test';
 
 import { hotBulb } from '../../model/engine-machine';
+import { exhaustStart } from '../../model/exhaust-line';
 import { createHotBulbGas } from '../../model/hot-bulb-gas';
 import { hotBulbAt } from '../../model/hot-bulb-parts';
 import { engineShapes } from '../../model/petrol-parts';
@@ -83,7 +84,7 @@ test('the hot bulb’s fire starts on its wall, blows the gas away from there an
     burning = 0;
   for (let picture = 0; picture < 2 * turn && burning < 12; picture++) {
     playback.advance(1 / 60, run.moment.rpm, slow);
-    const shown = playback.shown(run.moment, { compression: 8 } as never, 'chamber', undefined, { machine: 'big', flywheel: settings.flywheel, hold: false, load: 350 }), // prettier-ignore
+    const shown = playback.shown(run.moment, { compression: 8 } as never, 'chamber', undefined, { machine: 'big', flywheel: settings.flywheel, exhaustPipes: exhaustStart, hold: false, load: 350 }), // prettier-ignore
       asks = gas.next(shown, 1 / 60)!,
       lit = shown.bulb!.rate > 0;
     // The first fire that the picture sees begin.

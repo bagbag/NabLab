@@ -24,6 +24,8 @@ export type EngineHeard = Readonly<{
   rings: Float32Array<ArrayBuffer>;
   /** Of the crank on its cycle's circle, 0 at the top where it fires. */
   angle: Float32Array<ArrayBuffer>;
+  /** m across the tailpipe, and from the valve to its end. */
+  outlet: Readonly<{ wide: number; way: number }>;
   /** Of a boosted engine. */
   boost?: BoostHeard;
 }>;
@@ -40,7 +42,7 @@ const streams = ['tail', 'mouth', 'drawing', 'leaving'] as const,
 export function createEngineEar(cycle = 4 * Math.PI) {
   const none = () =>
       Object.fromEntries([...streams, ...moments].map((name) => [name, [] as number[]])) as Record<
-        Exclude<keyof EngineHeard, 'from' | 'boost'>,
+        Exclude<keyof EngineHeard, 'from' | 'boost' | 'outlet'>,
         number[]
       >,
     /** Of each stream: once and twice through its low-pass, and what has gone into the sample under way. */
@@ -122,7 +124,7 @@ export function createEngineEar(cycle = 4 * Math.PI) {
       last = pressure - rings;
     },
     /** All since it was last asked. */
-    take(): EngineHeard | undefined {
+    take(outlet: EngineHeard['outlet']): EngineHeard | undefined {
       const taken = kept,
         pumped = boosted,
         from = before,
@@ -133,9 +135,10 @@ export function createEngineEar(cycle = 4 * Math.PI) {
       return count
         ? {
             from,
+            outlet,
             ...(Object.fromEntries(
               Object.entries(taken).map(([name, values]) => [name, Float32Array.from(values)]),
-            ) as Omit<EngineHeard, 'from' | 'boost'>),
+            ) as Omit<EngineHeard, 'from' | 'boost' | 'outlet'>),
             ...(kind && {
               boost: {
                 kind,

@@ -11,7 +11,8 @@ import { createAbout, createChance } from './engine-chance';
 import { pistonAt } from './engine-crank';
 import { createEngineEar } from './engine-ear';
 import { hotBulb, machines, sizesOf, wankel, type MachineName } from './engine-machine';
-import { gasLineStart, type GasLine, type GasLineSaved, type GasLineShape } from './gas-line';
+import { exhaustStart, type ExhaustShape } from './exhaust-line';
+import type { GasLine, GasLineSaved } from './gas-line';
 import { createHotBulbCylinder } from './hot-bulb-cylinder';
 import { hotBulbDrawn } from './hot-bulb-parts';
 import { drawnExhaust, engineShapes } from './petrol-parts';
@@ -47,8 +48,7 @@ export type PetrolSettings = Readonly<{
   load: number;
   /** kg m² of the crank and its flywheel. */
   flywheel: number;
-  /** The exhaust: metres of tailpipe, and the silencer from 0, a straight pipe, to 1. */
-  pipes: GasLineShape;
+  pipes: ExhaustShape;
   /** 0 none, else the task (`model/petrol-tasks.ts`, `model/diesel-tasks.ts`). */
   task: number;
   /** Set where a carburettor mixes the petrol engine's fuel: `mixture` then says nothing. Without it an injector
@@ -101,7 +101,7 @@ export type DieselSettings = Readonly<{
 export const petrolSettings: PetrolSettings = {
   machine: 'small',
   flywheel: machines.small.flywheel.petrol,
-  pipes: gasLineStart,
+  pipes: exhaustStart,
   throttle: 0,
   spark: petrolStart.spark,
   sparkOwn: false,
@@ -1288,7 +1288,7 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
       // What a slow machine cannot work out within reason is dropped: the engine then runs behind, and never halts.
       owed = Math.min(owed + seconds, 0.5);
       if (ear.full) {
-        ear.take();
+        ear.take(cylinder.line.outlet);
       }
       while (owed > 0) {
         if (turns > 0) {
@@ -1320,7 +1320,7 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
       return taken;
     },
     /** What it gave its sound since that was asked. */
-    heard: () => ear.take(),
+    heard: () => ear.take(cylinder.line.outlet),
     get moment(): PetrolMoment {
       return {
         time,

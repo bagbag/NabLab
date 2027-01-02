@@ -2,6 +2,7 @@
 import { expect, test } from 'vite-plus/test';
 
 import { machines } from '../model/engine-machine';
+import { exhaustStart } from '../model/exhaust-line';
 import { createPetrolPlayback } from '../model/petrol-playback';
 import {
   createPetrolRun,
@@ -125,6 +126,7 @@ test('its picture carries the spray of the shown cycle, over stand-ins for the p
     const shown = playback.shown(run.moment, petrolHandsOf(params), 'engine', undefined, {
       machine: 'small',
       flywheel: 0.2,
+      exhaustPipes: exhaustStart,
       hold: false,
       load: 25,
     });
@@ -144,6 +146,7 @@ test('its picture carries the spray of the shown cycle, over stand-ins for the p
       kept.shown(run.moment, petrolHandsOf(params), 'engine', undefined, {
         machine: 'small',
         flywheel: 0.2,
+        exhaustPipes: exhaustStart,
         hold: false,
         load: 25,
       }).diesel!.injected,

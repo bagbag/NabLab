@@ -326,8 +326,8 @@ test('a boosted engine’s gas is one from its compressor through tank and bend 
       expect(Math.abs((await gas.through(x, 0)) - 1.2)).toBeLessThan(0.12);
     }
     expect(right).toBeGreaterThan(left);
-    // Behind the turbine.
-    expect(Math.abs((await gas.through(doors[7]![0] - 0.5, -1, 0)) - 1)).toBeLessThan(0.12);
+    // Behind the turbine, across the silencer's whole room.
+    expect(Math.abs((await gas.through(doors[7]![0] - 0.5, -1.3, 0.4)) - 1)).toBeLessThan(0.12);
   }
   // Where the tank's own grid once ended, in the bend, dots pass and stay what they are.
   const before = new Map(
@@ -373,7 +373,7 @@ test('the turbo Wankel’s gas goes from its tank to a chamber, and from the oth
     expect(Math.abs((await gas.through(x, -1.2, -0.6)) - feed)).toBeLessThan(0.15);
   }
   expect(Math.abs((await gas.through(-1.3, 0.5, 1.2)) + 1)).toBeLessThan(0.15);
-  expect(Math.abs((await gas.through(doors[7]![0] - 0.5, 1.9, 2.7)) - 1)).toBeLessThan(0.15);
+  expect(Math.abs((await gas.through(doors[7]![0] - 0.5, 1.8, 3.8)) - 1)).toBeLessThan(0.15);
   const dots = await gas.dots();
   expect(dots.filter(({ x, y }) => y > 1.9 && x > -1).length).toBeGreaterThan(50);
   expect(dots.filter(({ x, y }) => walls(x, y) > 3 * grid.cell)).toEqual([]);

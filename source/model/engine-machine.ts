@@ -1,5 +1,6 @@
 import type { Rod } from './engine-crank';
 import type { Valve } from './engine-gas';
+import type { ExhaustSizes } from './exhaust-line';
 
 /**
  * The engines that one can put on the bench: what is of iron, and what a bench needs to run it. How the fuel comes in is
@@ -26,16 +27,7 @@ export type Machine = Readonly<{
   pipes: Readonly<{
     /** m: from the mouth to the throttle, and from there to the valve; how wide, there and at the port. */
     intake: Readonly<{ before: number; behind: number; bore: number; port: number }>;
-    /** Header and the silencer's chamber: m long and wide; m across the tailpipe. `bare`: the silencer is an empty pot,
-     * with no packing in it. */
-    exhaust: Readonly<{
-      header: number;
-      chamber: number;
-      bore: number;
-      wide: number;
-      end: number;
-      bare?: boolean;
-    }>;
+    exhaust: ExhaustSizes;
     /** m² of the open throttle. */
     throttle: number;
     slice: Readonly<{ intake: number; exhaust: number }>;
@@ -157,7 +149,12 @@ const small: Machine = {
   exhaust: { opens: degrees(130), shuts: degrees(372), head: 0.033, lift: 0.009, flows: 0.7 },
   pipes: {
     intake: { before: 0.08, behind: 0.16, bore: 0.034, port: 0.0316 },
-    exhaust: { header: 0.6, chamber: 0.45, bore: 0.038, wide: 0.13, end: 0.035 },
+    exhaust: {
+      header: 0.6,
+      bore: 0.038,
+      end: 0.035,
+      silencer: { long: 0.45, wide: 0.13, rooms: [0.53, 0.34] },
+    },
     throttle: 7e-4,
     slice: { intake: 0.02, exhaust: 0.03 },
   },
@@ -218,7 +215,12 @@ const big: Machine = {
   exhaust: { opens: degrees(135), shuts: degrees(368), head: 0.06, lift: 0.015, flows: 0.7 },
   pipes: {
     intake: { before: 0.16, behind: 0.28, bore: 0.056, port: 0.054 },
-    exhaust: { header: 1.2, chamber: 0.72, bore: 0.062, wide: 0.22, end: 0.058 },
+    exhaust: {
+      header: 1.2,
+      bore: 0.062,
+      end: 0.058,
+      silencer: { long: 0.72, wide: 0.22, rooms: [0.5, 0.33] },
+    },
     throttle: 1.9e-3,
     slice: { intake: 0.04, exhaust: 0.06 },
   },
@@ -302,10 +304,16 @@ export const hotBulb = {
   nozzle: { holes: 1, across: 8e-4, before: degrees(135), pressure: 80 },
   pipes: {
     intake: { before: 0.2, behind: 0.15, bore: 0.12, port: 0.12 },
-    // A bare cast-iron pot with no baffle of any kind (Pollock, Hot Bulb Oil Engines and Suitable Vessels, p. 174,
-    // archive.org/details/hotbulboilengin00pollgoog, who gives it four to five times the cylinder; at the silencer's
-    // starting value this one is 3.5 times).
-    exhaust: { header: 0.6, chamber: 0.7, bore: 0.11, wide: 0.32, end: 0.11, bare: true },
+    // A bare cast-iron pot with no baffle of any kind, four to five times the cylinder (Pollock, Hot Bulb Oil Engines and
+    // Suitable Vessels, p. 174, archive.org/details/hotbulboilengin00pollgoog; this one 5.4), and a narrower hole out of it
+    // (p. 383). That is set by what such a crankcase pump delivers, 0.5 to 0.8 of a stroke: wider, the exhaust draws
+    // more than a stroke of air through.
+    exhaust: {
+      header: 0.6,
+      bore: 0.11,
+      end: 0.11,
+      silencer: { long: 0.7, wide: 0.32, rooms: [1], hole: 0.055 },
+    },
     /** No throttle: the pipe's own width. */
     throttle: 0.0113,
     slice: { intake: 0.05, exhaust: 0.03 },
@@ -364,7 +372,14 @@ export const wankel = {
      * part load, and with all of it there half the charges missed at 3000 rpm and a third open. No figures for the
      * real one were found. */
     intake: { before: 1.03, behind: 0.2, bore: 0.034, port: 0.031 },
-    exhaust: { header: 0.6, chamber: 0.45, bore: 0.08, wide: 0.18, end: 0.07 },
+    /** Wider than what Racing Beat asks for a Mazda of 0.65 l a chamber, 43 to 46 mm: with 50 mm too much burnt gas stays
+     * behind, and the engine does not pull 100 N m of load past 1900 rpm. Lengths set. */
+    exhaust: {
+      header: 0.6,
+      bore: 0.065,
+      end: 0.06,
+      silencer: { long: 0.45, wide: 0.18, rooms: [0.53, 0.34] },
+    },
     throttle: 9e-4,
     slice: { intake: 0.02, exhaust: 0.03 },
   },

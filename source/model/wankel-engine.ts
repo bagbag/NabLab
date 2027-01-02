@@ -12,7 +12,8 @@
 import type { BoostKind } from './engine-boost';
 import { nozzle, woschni } from './engine-gas';
 import { wankel } from './engine-machine';
-import { createGasLine, gasLine, gasLineStart, type GasRoom } from './gas-line';
+import { exhaustStart } from './exhaust-line';
+import { createGasLine, gasLine, type GasRoom } from './gas-line';
 import { gasThrough } from './gas-pipe';
 import { chargeHeat, ignitesAfter, laminarSpeed, petrol, pockets, throttleShare, type PetrolMixes } from './petrol-engine'; // prettier-ignore
 import {
@@ -175,7 +176,7 @@ export function createWankelEngine(
     outlet: Gas = { ...inlet },
     line = createGasLine(
       wankel.pipes,
-      gasLineStart,
+      exhaustStart,
       undefined,
       boost && { kind: boost, sizes: wankel.boost, swept },
     ),

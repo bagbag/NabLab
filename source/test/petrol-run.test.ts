@@ -3,6 +3,7 @@ import { expect, test } from 'vite-plus/test';
 import { earRate } from '../model/engine-ear';
 import { coilKilowatts, coilRated, coilWarmed, loadOn } from '../model/engine-load';
 import { hotBulb, machines, wankel } from '../model/engine-machine';
+import { exhaustStart } from '../model/exhaust-line';
 import { createPetrolPlayback } from '../model/petrol-playback';
 import {
   createPetrolRun,
@@ -125,6 +126,7 @@ test('the picture plays a kept cycle slowly, stands with the engine, and shows t
       playback.shown(moment, cycle.hands, 'chamber', waves, {
         machine: 'small',
         flywheel: 0.2,
+        exhaustPipes: exhaustStart,
         hold: false,
         load: 25,
       });
@@ -159,6 +161,7 @@ test('the picture plays a kept cycle slowly, stands with the engine, and shows t
     return fresh.shown(run.moment, cycle.hands, 'chamber', waves, {
       machine: 'small',
       flywheel: 0.2,
+      exhaustPipes: exhaustStart,
       hold: false,
       load: 25,
     });
@@ -177,7 +180,7 @@ test('without a kept cycle crank and gas are the run’s present moment; its pla
     cycle = run.take()!,
     playback = createPetrolPlayback(),
     shown = (moment = run.moment) =>
-      playback.shown(moment, cycle.hands, 'chamber', undefined, { machine: 'small', flywheel: 0.2, hold: false, load: 25 }); // prettier-ignore
+      playback.shown(moment, cycle.hands, 'chamber', undefined, { machine: 'small', flywheel: 0.2, exhaustPipes: exhaustStart, hold: false, load: 25 }); // prettier-ignore
   playback.advance(0.01, run.moment.rpm, 40);
   const first = shown();
   expect(first.angle).toBe(run.moment.angle);
@@ -218,7 +221,7 @@ test('stopped and started again, every engine’s drawn crank swings to where th
           playback.take(cycle);
         }
         playback.advance(1 / 30, run.moment.rpm, 40);
-        return playback.shown(run.moment, { compression: 8 } as never, 'chamber', undefined, { machine: settings.machine, flywheel: settings.flywheel, hold: false, load: 0 }).angle; // prettier-ignore
+        return playback.shown(run.moment, { compression: 8 } as never, 'chamber', undefined, { machine: settings.machine, flywheel: settings.flywheel, exhaustPipes: exhaustStart, hold: false, load: 0 }).angle; // prettier-ignore
       };
     if (settings.bulb) {
       on(run, 25);
@@ -270,6 +273,7 @@ test('a shown cycle lights once: its flame grows until it has burnt all, and the
       playback.shown(run.moment, cycle.hands, 'chamber', undefined, {
         machine: 'small',
         flywheel: 0.2,
+        exhaustPipes: exhaustStart,
         hold: false,
         load: 25,
       }).flame.burnt,
@@ -352,6 +356,7 @@ test('the throttle’s plate follows the hand evenly, also at idle, in the engin
       playback.shown(run.moment, playback.cycle!.hands, 'chamber', undefined, {
         machine: 'small',
         flywheel: 0.2,
+        exhaustPipes: exhaustStart,
         hold: false,
         load: 25,
       }).hands.throttle,
@@ -380,7 +385,7 @@ test('the bulb flickers with the crank’s speed of the moment, and the switched
   }
   const cycle = run.take()!;
   playback.take(cycle);
-  const bench = { machine: 'big', flywheel: 80, hold: false, load: 70 } as const,
+  const bench = { machine: 'big', flywheel: 80, exhaustPipes: exhaustStart, hold: false, load: 70 } as const,
     seen: PetrolShown['bank'][] = [];
   for (let k = 0; k < 400; k++) {
     playback.advance(1 / 100, run.moment.rpm, 1);
@@ -476,22 +481,22 @@ test('set to pop, the overrun burns petrol into the exhaust, which bangs, and th
     const run = started({ load: 0, throttle: 1, pops }, 6);
     run.set({ ...petrolSettings, load: 0, pops });
     let fuel = 0,
-      bangs = 0;
+      burns = 0;
     for (let k = 0; k < 30 * 4; k++) {
       run.advance(1 / 30);
       fuel += run.moment.reading.fuel / 30;
-      bangs += run.take()?.bang ? 1 : 0;
+      burns += run.take()?.bang?.fuel ?? 0;
     }
     const heat = run.moment.reading.exhaustHeat;
     on(run, 16);
-    return { fuel, bangs, heat, rpm: run.moment.rpm };
+    return { fuel, burns, heat, rpm: run.moment.rpm };
   };
   const cut = let_go(false),
     popping = let_go(true);
   expect(popping.fuel).toBeGreaterThan(3 * cut.fuel);
   expect(popping.heat).toBeGreaterThan(cut.heat + 100);
   // Cut, only what still dries off the port's wall can bang.
-  expect(popping.bangs).toBeGreaterThan(2 * cut.bangs);
+  expect(popping.burns).toBeGreaterThan(2 * cut.burns);
   expect(popping.rpm).toBeLessThan(1.2 * machines.small.speeds.idle);
 });
 

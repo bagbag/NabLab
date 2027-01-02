@@ -2361,7 +2361,19 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       // Of `petrolTasks` (model/petrol-tasks.ts) or `dieselTasks` (model/diesel-tasks.ts).
       { key: 'task', label: 'Task', min: 0, max: 5, initial: 0, integer: true, step: 1 },
       { key: 'flywheel', label: 'Flywheel (kg m²)', min: 0.05, max: 600, initial: 0.2 },
-      { key: 'muffling', label: 'Silencer', min: 0, max: 1, initial: 0.6 },
+      {
+        key: 'silencer',
+        label: 'Silencer (none 0, straight-through 1, chambers 2)',
+        min: 0,
+        max: 2,
+        initial: 2,
+        integer: true,
+        step: 1,
+      },
+      // Times the engine’s own (model/exhaust-line.ts).
+      { key: 'silencer_size', label: 'Silencer’s volume (times)', min: 0.5, max: 2, initial: 1 },
+      { key: 'header', label: 'Header’s length (times)', min: 0.6, max: 2, initial: 1 },
+      { key: 'pipe_width', label: 'Exhaust pipe’s width (times)', min: 0.8, max: 1.3, initial: 1 },
       { key: 'tailpipe', label: 'Tailpipe (m)', min: 0.3, max: 1.5, initial: 0.7 },
       { key: 'slow', label: 'Picture slowed (times)', min: 1, max: 3000, initial: 40 },
       // From where one looks.

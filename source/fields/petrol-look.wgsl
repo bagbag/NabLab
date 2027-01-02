@@ -211,6 +211,7 @@ fn look_of(word: u32, own: vec3f, q: vec3f, n: vec3f) -> Look {
     case OF_INSIDE: { return Look(vec3f(0.105, 0.100, 0.095) * (0.7 + 0.5 * s.broad), 0.4, 0.55, dented(s, 0.0012 * s.small), vec3f(0.0)); }
     case OF_BRASS: { return brass(s); }
     case OF_COPPER: { return copper(s, 0.35); }
+    case OF_WOOL: { return Look(vec3f(0.27, 0.235, 0.155) * (0.55 + 0.35 * s.broad + 0.5 * s.fine), 0.0, 0.95, dented(s, 0.006 * s.small), vec3f(0.0)); }
     case OF_HOT: {
       // The Wankel's exhaust pipe is rusty, and glows from the port on as hot as the gas in it.
       if (WANKEL && !(BOOST == 1u && q.y > LEAST_AT.y && q.x > ASIDE.y)) {

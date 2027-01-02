@@ -7,10 +7,10 @@ import type { EngineEar } from './engine-ear';
  * exhaust is two pipes with the turbine between them. Everything that needs the gas in the pipes reads it here. SI units; both pipes of the intake count towards the cylinder, the exhaust away from it.
  */
 import type { Machine } from './engine-machine';
+import { acrossOf, exhaustPieces, exhaustStart, hissThrough, roundArea as round, sameExhaust, woolRound, type ExhaustPiece, type ExhaustShape } from './exhaust-line'; // prettier-ignore
 import { createGasPipe, gasThrough, type GasPipe, type GasSide } from './gas-pipe';
 
-const { PI, abs, max, min, round: near } = Math,
-  round = (wide: number) => (PI * wide ** 2) / 4;
+const { abs, max, min, round: near } = Math;
 
 export const gasLine = {
   /** Of the open throttle, the share that leaks past the shut one (set: an unloaded engine settles below its idle speed,
@@ -21,18 +21,13 @@ export const gasLine = {
   fresh: { gas: 274, gamma: 1.38 },
   burnt: { gas: 289, gamma: 1.33 },
   walls: 550,
-  /** 1/s by which the full silencer's packing holds the gas back (set). */
-  packing: 25,
   /** What the exhaust's walls take from its sound, m/s: Kirchhoff's losses at 600 Hz in gas of 600 K. Without them the
    * tailpipe rings on from one beat to the next. */
   sticks: 1.9,
-  /** 1/s by which the full silencer's packing soaks up sound besides (set: the tailpipe's ringing then dies away by some
-   * 600 dB a second, as in recordings of five four-stroke singles, 270 to 1440). */
-  soaks: 250,
+  /** How much thicker than cold air the gas in the silencer's wool is, at the walls' heat (viscosity by T^0.7). */
+  thicker: (550 / 293) ** 0.7,
 } as const;
 
-/** Of the hiss of the exhaust valve, what the full silencer keeps in (set). */
-const muffles = 0.75;
 /** N, the push of kg/s through so many m² into gas of such a density: as fast as it has to be, up to the speed of sound. */
 const jet = (flow: number, area: number, density: number) =>
   area > 0 ? abs(flow) * min(600, abs(flow) / density / area) : 0;
@@ -43,10 +38,6 @@ function keeps(flow: number, gas: Readonly<{ heat: number; gas: number; gamma: n
   const speed = (flow * gas.gas * gas.heat) / into.pressure / into.area!;
   return gas.heat - (0.5 * speed * speed) / ((gas.gamma * gas.gas) / (gas.gamma - 1));
 }
-
-/** What can be changed about the exhaust. */
-export type GasLineShape = Readonly<{ tail: number; muffling: number }>;
-export const gasLineStart: GasLineShape = { tail: 0.7, muffling: 0.6 };
 
 /** A room as the pipes meet it, `left` of the piston's step under way still to go. `moves` takes in kg (gives out
  * below 0) of such heat and burnt share. */
@@ -70,12 +61,12 @@ export type GasLine = ReturnType<typeof createGasLine>;
 /** `fresh`: what comes in from the air; a mixture, unless the petrol goes straight into the cylinder. */
 export function createGasLine(
   pipes: Machine['pipes'],
-  first: GasLineShape = gasLineStart,
+  first: ExhaustShape = exhaustStart,
   fresh: Readonly<{ gas: number; gamma: number }> = gasLine.fresh,
   /** Fixed for as long as the line lives. */
   boosted?: Readonly<{ kind: BoostKind; sizes: Machine['boost']; swept: number }>,
 ) {
-  const { burnt, walls, packing, sticks, soaks } = gasLine,
+  const { burnt, walls, sticks, thicker } = gasLine,
     { intake, exhaust, slice } = pipes,
     /** The air as it comes to the mouth, and as it lies round the tailpipe. The engine warms the first (set by it). */
     air = { pressure: gasLine.air as number, heat: 325 },
@@ -89,36 +80,39 @@ export function createGasLine(
         areas,
         outside: air,
       }),
-    /** How many of the exhaust's slices are header, before the turbine. */
-    heads = boosted?.kind === 'turbo' ? near(exhaust.header / slice.exhaust) : 0,
-    out = ({ tail, muffling }: GasLineShape, from = 0, to?: number) => {
-      const { header, chamber, bore, wide, end, bare } = exhaust,
-        room = round(bore) * (1 + ((wide / bore) ** 2 - 1) * muffling),
-        packed = bare ? 0 : muffling,
-        areas = fill(header + chamber + tail, slice.exhaust, (x) =>
-          x < header ? round(bore) : x < header + chamber ? room : round(end),
-        ).slice(from, to);
-      return createGasPipe({
-        ...burnt,
-        slice: slice.exhaust,
-        areas,
-        outside: open,
-        walls,
-        damps: areas.map(
-          (area) => sticks / Math.sqrt((4 * area) / PI) + (area > round(bore) ? soaks * packed : 0),
-        ),
-        packing: areas.map((area) => (area > round(bore) ? packing * packed : 0)),
-      });
+    turbo = boosted?.kind === 'turbo',
+    /** The exhaust from the valve on, up to the turbine where there is one, and behind that. A turbine stands where its
+     * engine has it, so the header is then as long as it comes. */
+    exhausts = (asked: ExhaustShape) => {
+      const pieces = exhaustPieces(exhaust, turbo ? { ...asked, header: 1 } : asked, slice.exhaust),
+        lays = (from: readonly ExhaustPiece[]) => {
+          const slices = from.flatMap((piece) => Array<ExhaustPiece>(piece.slices).fill(piece)),
+            areas = slices.map(({ wide }) => round(wide));
+          return createGasPipe({
+            ...burnt,
+            slice: slice.exhaust,
+            areas,
+            outside: open,
+            walls,
+            damps: areas.map((area) => sticks / acrossOf(area)),
+            sides: slices.map(({ wide, wool }) => wool ? woolRound(wide, wool, slice.exhaust, thicker) : undefined), // prettier-ignore
+          });
+        },
+        behind_ = [...pieces.silencer, pieces.tail];
+      return {
+        after: lays(turbo ? [pieces.header] : [pieces.header, ...behind_]),
+        rear: turbo ? lays(behind_) : undefined,
+        header: pieces.header.slices,
+        hisses: hissThrough(pieces.silencer, pieces.header.wide),
+      };
     },
     before = way(fill(intake.before, slice.intake, () => round(intake.bore))),
     behind = way(
       fill(intake.behind, slice.intake, (x) => round(x < intake.behind / 2 ? intake.bore : intake.port)),
     );
-  const boost = boosted && createBoost(boosted.kind, boosted.sizes, boosted.swept, fresh, air, open.heat),
-    /** The exhaust from the valve on, up to the turbine where there is one, and behind that. */
-    exhausts = (of: GasLineShape) => ({ after: out(of, 0, heads || undefined), rear: heads ? out(of, heads) : undefined }); // prettier-ignore
+  const boost = boosted && createBoost(boosted.kind, boosted.sizes, boosted.swept, fresh, air, open.heat);
   let shape = first,
-    { after, rear } = exhausts(first),
+    { after, rear, header, hisses } = exhausts(first),
     /** The gates as the last step left them. */
     were: GasGates | undefined;
   /** kg/s in at the mouth, through throttle and valves, and out of the tailpipe: the mean of the last `step`. */
@@ -181,17 +175,23 @@ export function createGasLine(
       return rear ?? after;
     },
     /** Slices of `after` from the valve to where the header ends, before a silencer or a turbine. */
-    header: near(exhaust.header / slice.exhaust),
+    get header() {
+      return header;
+    },
+    /** m across the tailpipe, and from the valve to its end. */
+    get outlet() {
+      return { wide: acrossOf((rear ?? after).areas.at(-1)!), way: slice.exhaust * (after.count + (rear?.count ?? 0)) }; // prettier-ignore
+    },
     get shape() {
       return shape;
     },
     /** Another tailpipe or silencer: what was in the old pipe stays where it was. */
-    reshape(next: GasLineShape) {
-      if (next.tail === shape.tail && next.muffling === shape.muffling) {
+    reshape(next: ExhaustShape) {
+      if (sameExhaust(next, shape)) {
         return;
       }
       const old = { after, rear };
-      ({ after, rear } = exhausts(next));
+      ({ after, rear, header, hisses } = exhausts(next));
       after.take(old.after);
       rear?.take(old.rear!);
       shape = next;
@@ -251,8 +251,7 @@ export function createGasLine(
           before.flows.first / before.density[0]!,
           jet(came, open('throttle'), behind.density[0]!) +
             jet(drawn?.flow ?? 0, open('intake'), behind.density.at(-1)!),
-          (1 - muffles * (exhaust.bare ? 0 : shape.muffling)) *
-            jet(gone?.flow ?? 0, open('exhaust'), after.density[0]!),
+          hisses * jet(gone?.flow ?? 0, open('exhaust'), after.density[0]!),
         );
         left -= by;
       }
@@ -268,7 +267,7 @@ export function createGasLine(
     load(saved: GasLineSaved) {
       were = undefined;
       shape = saved.shape;
-      ({ after, rear } = exhausts(shape));
+      ({ after, rear, header, hisses } = exhausts(shape));
       before.load(saved.before);
       behind.load(saved.behind);
       after.load(saved.after);
@@ -280,7 +279,7 @@ export function createGasLine(
   };
 }
 export type GasLineSaved = Readonly<{
-  shape: GasLineShape;
+  shape: ExhaustShape;
   before: readonly number[];
   behind: readonly number[];
   after: readonly number[];

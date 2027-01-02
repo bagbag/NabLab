@@ -8,6 +8,7 @@
 import { createBoostSound, type BoostHeard } from './boost-sound';
 import { earRate, type EngineHeard } from './engine-ear';
 import { hotBulb, machines, wankel, type MachineName } from './engine-machine';
+import { roundArea } from './exhaust-line';
 
 export type PetrolNoise = Readonly<{
   machine: MachineName;
@@ -111,10 +112,9 @@ function createBody(name: MachineName, rate: number, bulb = false, rotary = fals
   const { intake, exhaust, gear } = machines[name],
     { bore, crank } = bulb ? hotBulb : machines[name],
     // The Wankel has the small engine's size to the ear, and pipes and speeds of its own.
-    { pipes, speeds } = bulb ? hotBulb : rotary ? wankel : machines[name],
+    { speeds } = bulb ? hotBulb : rotary ? wankel : machines[name],
     /** Radians of the crank that a cycle takes. */
     cycle = bulb || rotary ? 2 * PI : 4 * PI,
-    { header, chamber, end } = pipes.exhaust,
     larger = bore / machines.small.bore;
   return {
     name,
@@ -125,16 +125,9 @@ function createBody(name: MachineName, rate: number, bulb = false, rotary = fals
     full: speeds.full,
     /** kg/s that it draws at its full speed with boost. */
     draws: (((1.6 * 1.2 * PI * bore ** 2) / 4) * 2 * crank.radius * speeds.full) / (rotary ? 60 : 120),
-    /** Set: a larger one is heard louder, though it turns slowly. The two-stroke, which fires twice as often, is brought
-     * down to the big four-stroke's level. */
-    loud: bulb ? 0.55 * larger : larger,
-    /** m² of the tailpipe, and the pitch above which it sends all alike. */
-    end: (PI * end ** 2) / 4,
-    beams: 140 / end,
-    /** Hz of its roar: the wider the pipe, the slower the gas tumbles in it (set: 110 for the small one's). */
-    roars: 3.85 / end,
-    /** Samples from the valve to the tailpipe's end, at some 550 m/s. */
-    way: ((header + chamber + 0.7) / 550) * earRate,
+    /** Set: a larger one is heard louder, though it turns slowly. The two-stroke and the Wankel, which fire twice as often,
+     * are brought down to the four-strokes' level. */
+    loud: bulb ? 0.55 * larger : rotary ? 0.6 : larger,
     tones: block.map(([hertz, sharp]) => createTone(hertz / larger, sharp, rate)),
     /** What rings in the gas: each tone, and what makes a blow of 1 swing it by its share. */
     gas: across.map(([zero, share]) => {
@@ -175,6 +168,17 @@ function createBody(name: MachineName, rate: number, bulb = false, rotary = fals
   };
 }
 
+/** What of the open end one hears, as wide as it is and as far from the valve. */
+const mouthOf = ({ wide, way }: EngineHeard['outlet']) => ({
+  /** m² of it, and the pitch above which it sends all alike. */
+  end: roundArea(wide),
+  beams: 140 / wide,
+  /** Hz of its roar: the wider the pipe, the slower the gas tumbles in it (set: 110 for the small engine's). */
+  roars: 3.85 / wide,
+  /** Samples that a hiss takes there from the valve, at some 550 m/s. */
+  way: (way / 550) * earRate,
+});
+
 export function createPetrolVoice(rate: number) {
   const tail = new Float32Array(kept),
     mouth = new Float32Array(kept),
@@ -187,9 +191,11 @@ export function createPetrolVoice(rate: number) {
     flows = new Float32Array(kept),
     rises = new Float32Array(kept),
     boosting = createBoostSound(rate),
-    /** Pa at 1 m from the tailpipe: the most within each `look` samples. */
-    tops = new Float32Array(kept / look);
+    /** Of the Pa at 1 m from the tailpipe the mean square within each `look` samples: what the ear takes for loudness. By
+     * the sharpest peak an open exhaust was turned down so far that it came out no louder than a silenced one. */
+    powers = new Float32Array(kept / look);
   let of = createBody('small', rate),
+    outlet = mouthOf({ wide: machines.small.pipes.exhaust.end, way: 1.75 }),
     /** What boosts the engine that is heard, or did last, whether it still does, and how far its sound has come in. */
     boost: BoostHeard['kind'] | undefined,
     boosted = false,
@@ -256,6 +262,7 @@ export function createPetrolVoice(rate: number) {
     }
     boost = one.boost?.kind ?? boost;
     boosted = one.boost !== undefined;
+    outlet = mouthOf(one.outlet);
     one.tail.forEach((value, i) => {
       const place = come & (kept - 1),
         top = Math.floor(place / look);
@@ -271,11 +278,11 @@ export function createPetrolVoice(rate: number) {
       shafts[place] = one.boost?.shaft[i] ?? shafts[last]!;
       flows[place] = one.boost?.flow[i] ?? flows[last]!;
       rises[place] = one.boost?.rise[i] ?? rises[last]!;
-      // How fast the flow changes, and three times the roar's own mean change, for its peaks.
+      // How fast the flow changes, and the roar's own mean change.
       const change = earRate * abs(value - tail[(come - 1) & (kept - 1)]!),
-        roar = 3 * 2 * PI * of.roars * rough.roar * min(2, abs(value) / of.end / 100) * abs(value),
-        loud = (air * (change + roar)) / (4 * PI);
-      tops[top] = place % look ? max(tops[top]!, loud) : loud;
+        roar = 2 * PI * outlet.roars * rough.roar * min(2, abs(value) / outlet.end / 100) * abs(value),
+        power = ((air / (4 * PI)) ** 2 * (change * change + roar * roar)) / look;
+      powers[top] = place % look ? powers[top]! + power : power;
       if (one.angle[i]! < angles[(come - 1) & (kept - 1)]!) {
         lasts = began && come - began;
         began = come;
@@ -286,14 +293,18 @@ export function createPetrolVoice(rate: number) {
   /** How hard the cams throw: a valve or a tooth of twice the size is twice as fast at as many turns and sounds from twice
    * the width. */
   const cams = () => (of.larger ** 2 * speed) / 3000;
-  /** The gain that takes up part of the range, by the strongest beat from a cycle before now to the last that has come: it
-   * is right as a beat of another strength comes, and not only after some. */
+  /** The gain that takes up part of the range, by how loud whole cycles are up to the last that has come, as many as lie
+   * ready: so it is right as a beat of another strength comes, and not only after some. */
   function gainNow() {
-    let most = 0;
-    for (let k = Math.floor((at! - lasts) / look); k <= Math.floor((come - 1) / look); k++) {
-      most = max(most, k < 0 ? 0 : tops[k & (tops.length - 1)]!);
+    const cycle = lasts || lead,
+      last = Math.floor((come - 1) / look),
+      begins = max(0, Math.floor((come - 1 - cycle * Math.ceil(lead / cycle)) / look));
+    let power = 0;
+    for (let k = begins; k < last; k++) {
+      power += powers[k & (powers.length - 1)]!;
     }
-    return 1.4 * of.loud * max(0.1, most) ** -takenUp;
+    const mean = Math.sqrt(power / max(1, last - begins));
+    return 0.5 * of.loud * max(0.03, mean) ** -takenUp;
   }
 
   return {
@@ -348,7 +359,7 @@ export function createPetrolVoice(rate: number) {
         ease = 1 / (0.015 * rate),
         joins = Math.exp(-1 / (2e-3 * rate)),
         dies = Math.exp(-1 / (0.02 * rate)),
-        roaring = smooth(of.roars, rate),
+        roaring = smooth(outlet.roars, rate),
         roars = 1.4 * rough.roar * evens(roaring),
         rushing = smooth(5000, rate),
         crackling = smooth(1200, rate),
@@ -359,7 +370,7 @@ export function createPetrolVoice(rate: number) {
         // Set: 3 ms for a strike in the small engine; much shorter, and each is a lone click of chance strength.
         rattles = Math.exp(-1 / (3e-3 * of.larger * rate)),
         boxed = smooth(1500, rate),
-        openEnd = smooth(of.beams, rate),
+        openEnd = smooth(outlet.beams, rate),
         towards = at === undefined ? gain : gainNow(),
         follows = gain ? 1 / (0.03 * rate) : 1;
       for (let i = 0; i < left.length; i++) {
@@ -400,7 +411,7 @@ export function createPetrolVoice(rate: number) {
             t = at - low,
             [zero, one, two, three] = [-1, 0, 1, 2].map((k) => (low + k) & (kept - 1)) as [number, number, number, number]; // prettier-ignore
           // Pa/s, straight between the samples.
-          hisses = read(leaving, max(first, at - of.way));
+          hisses = read(leaving, max(first, at - outlet.way));
           sips = read(drawing, at);
           climbs = 0.5 * earRate * pace * ((1 - t) * (pressure[two]! - pressure[zero]!) + t * (pressure[three]! - pressure[one]!)); // prettier-ignore
           // Each pocket of the gas that goes off by itself is a blow; in between it dies away.
@@ -438,7 +449,7 @@ export function createPetrolVoice(rate: number) {
         rush += rushing * (noise() - rush);
         rushed += rumbles * (rush - rushed);
         const tears = rushes * (rush - rushed),
-          fast = min(2, abs(streams) / of.end / 100),
+          fast = min(2, abs(streams) / outlet.end / 100),
           out = streams * (1 + roars * fast * deeper);
         // Pa at 1 m from an open end: the air's density by 4 pi, times how fast the flow there changes. That holds for
         // tones longer than the mouth is wide; above, it rises no further.
@@ -473,13 +484,14 @@ export function createPetrolVoice(rate: number) {
         whine = (whine + (speed / 60) * (23 / rate)) % 1;
         const starter = 0.02 * cranks * (Math.sin(2 * PI * whine) + 0.4 * Math.sin(6 * PI * whine));
 
-        // Part of the range between idle and full load is taken up; what is left of a peak is bent over.
+        // Part of the range between idle and full load is taken up; what is left of a peak is bent over. How loud block and
+        // boost are beside the exhaust is set.
         const pipes = 0.17 * gain * (loud + tears * (rough.jet * fast * fast * fast + rough.leaves * hisses)),
           intake = 0.065 * gain * (sucks + rough.draws * sips * tears),
-          knocks = 0.2 * gain * thump + starter;
+          knocks = 0.45 * gain * thump + starter;
         // It comes and goes like the starter, so that it does not click.
         boosts += (Number(boosted && at !== undefined) - boosts) * ease;
-        const blown = 0.17 * gain * boosts * pumps;
+        const blown = 0.38 * gain * boosts * pumps;
         left[i] = 0.7 * Math.tanh((pipes + 0.3 * intake + knocks + 0.6 * blown) / 0.7);
         right[i] = 0.7 * Math.tanh((0.4 * pipes + intake + knocks + blown) / 0.7);
       }

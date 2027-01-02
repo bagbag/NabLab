@@ -1,3 +1,4 @@
+import { exhaustPieces } from './exhaust-line';
 import { gapOf } from './petrol-engine';
 import {
   of,
@@ -40,7 +41,7 @@ function siteOf(shape: EngineShape, gap: number) {
       // Its gas has the world's own measures.
       rim: 0,
       floor,
-      exhaust,
+      exhaust: exhaust * shape.chosen.width,
       bore,
       header,
       /** The header comes up into the turbine from below. */
@@ -133,6 +134,9 @@ export function boostLayout(
     /** Behind the turbine: the middle and the radius of the room that the wastegate opens into. */
     chamber = [inflow + 1.91 * exhaust, 0.62 * exhaust] as const,
     flap = 0.8 * exhaust,
+    /** Where the exhaust's pipe is bolted to the turbine's housing, whose walls are so thick. */
+    wall = 0.21 * exhaust,
+    bolted = chamber[0] + chamber[1] + 1.5 * wall,
     /** The blower: its middle, the rotors' distance from it, and how deep they reach behind the cut. */
     blower = [(hot + cold) / 2 - 0.1 * unit, shaft - 0.38 * unit] as const,
     apart = 0.8 * lobe,
@@ -154,6 +158,9 @@ export function boostLayout(
     ring,
     scrolls,
     chamber,
+    wall,
+    bolted,
+    rear: behindTurbine(shape, exhaust, bolted + 0.1 * unit),
     blower,
     apart,
     deep,
@@ -183,6 +190,21 @@ export function boostLayout(
   };
 }
 type Layout = ReturnType<typeof boostLayout>;
+/** What follows the turbine, as the gas line has it (`exhaustPieces`), from `x` on along the shaft: where each piece begins
+ * and ends, its radius, and the radius of the wool round it. Pipes are drawn as wide beside the header as they are (the
+ * Wankel's is drawn narrower than it is), cans as they are. */
+function behindTurbine({ sizes, chosen, machine }: EngineShape, header: number, x: number) {
+  const slice = machine.pipes.slice.exhaust,
+    { silencer } = exhaustPieces(sizes, chosen, slice),
+    bore = sizes.bore * chosen.width;
+  let from = x;
+  return silencer.map(({ slices, wide, wool }) => ({
+    from,
+    to: (from += 10 * slices * slice),
+    r: wide > bore ? 5 * wide : (header * wide) / bore,
+    wool: wool && 5 * wool,
+  }));
+}
 
 /** The belt's way round both pulleys, `off` outside them. */
 function beltLoop({ blower: [x, y], apart, crank, pulley }: Layout, off: number): Point[] {
@@ -251,7 +273,7 @@ function turboRooms(shape: EngineShape, l: Layout) {
       ...[[-0.45, 0], [-0.45, 1.06], [-0.43, 1.1]].map(([on, out]): Point => [hot + on! * d, out! * d]), // prettier-ignore
       [hot - 0.48 * d, ring.hot + 0.2 * e], [hot + 0.3 * d, ring.hot + 0.2 * e],
       ...[[0.16, 1.12], [0.18, 1.02], [0.27, 0.95], [0.55, 0.8], [0.7, 0.81]].map(([on, out]): Point => [hot + on! * d, out! * d]), // prettier-ignore
-      [gate - 0.5 * wide, e], [hot + 3 * unit, e], [hot + 3 * unit, 0],
+      [gate - 0.5 * wide, e], [l.rear[0]!.from + 0.05 * unit, e], [l.rear[0]!.from + 0.05 * unit, 0],
     ], // prettier-ignore
     before: Point[] = [
       ...[[-0.3, 1.35], [-0.16, 1.12], [-0.06, 0.97]].map(([on, out]): Point => [cold - 0.7 * c + on! * unit, out! * c]), // prettier-ignore
@@ -337,6 +359,11 @@ export function boostGas(shape: EngineShape) {
         [body, hub] = at[0] > (l.hot + l.cold) / 2 ? [rooms.hot, l.hubs.hot] : [rooms.cold, l.hubs.cold];
       return u(Math.max(Math.min(...body(...at)), radiusAt(hub, at[0]) - Math.abs(at[1] - l.shaft)));
     },
+    /** Behind it, each piece a little way into the next wider one, so that no wall is left between them. */
+    laps = 0.05,
+    rear = l.rear.map(({ from, to, r }) => [u(from), u(to), u(r)] as const),
+    silencer = (px: number, py: number) =>
+      Math.min(...rear.map(([from, to, r]) => offBox([from - (r > 1.01 * e ? 0 : laps), shaft - r, to + (r > 1.01 * e ? 0 : laps), shaft + r], px, py))), // prettier-ignore
     // Where each scroll goes behind the cut, or comes back.
     [small, large] = l.scrolls.cold,
     { narrow } = l,
@@ -402,9 +429,10 @@ export function boostGas(shape: EngineShape) {
     doors,
     walls: (px: number, py: number) =>
       Math.min(
-        shape.kind === 'wankel' ? wankelWalls(px, py, true) : petrolWalls(shape, px, py),
+        shape.kind === 'wankel' ? wankelWalls(px, py, true, shape.chosen.width) : petrolWalls(shape, px, py),
         tank(px, py),
         (turbo ? turbine : blower)(px, py),
+        turbo ? silencer(px, py) : Infinity,
       ),
     /** For the shaders, which have the same names of every engine. */
     words: [
@@ -734,13 +762,13 @@ export function layBoost(shape: EngineShape, kind: 'none' | 'turbo' | 'belt', ga
   }
 
   function layTurbo() {
-    const { hot, cold, shaft, compressor: c, driven: d, chamber, scrolls } = l,
+    const { hot, cold, shaft, compressor: c, driven: d, scrolls } = l,
       e = exhaust,
       { hinge, lever, flap } = l.gate,
       rooms = turboRooms(shape, l),
-      wall = 0.21 * e,
-      /** Where the exhaust's pipe is bolted to the turbine's housing. */
-      to = chamber[0] + chamber[1] + 1.5 * wall,
+      { wall, bolted: to, rear } = l,
+      /** Up to where the cut shows its gas. */
+      ends = hot + 3 * unit,
       sleeve = (x: number, long: number, inner: number, outer: number, material: number) =>
         within(
           { at: [x, shaft, 0] },
@@ -764,8 +792,6 @@ export function layBoost(shape: EngineShape, kind: 'none' | 'turbo' | 'belt', ga
     layScroll(solids, shaft, scrolls.hot, wall, of.turbine, rooms.hot);
     if (!four) {
       collar(gx, gy - 0.035, 'y', e + 0.5 * thick, 0.07, of.steel);
-      // Behind the silencer the pipe goes on whole, up the wall.
-      pipe([[hot + 3, shaft, 0], [hot + 3.7, shaft, -0.1], [hot + 4.1, shaft + 0.15, -0.5], [hot + 4.2, shaft + 0.7, -0.9], [hot + 4.2, 12, -0.9]], e + thick, of.hot, 20); // prettier-ignore
     }
     collar(to + 0.03 * unit, shaft, 'x', e + 0.5 * thick, 0.06 * unit, of.steel);
     // The flap on its arm, hinged over its hole: it swings away to let gas past.
@@ -867,21 +893,50 @@ export function layBoost(shape: EngineShape, kind: 'none' | 'turbo' | 'belt', ga
       of.inside,
     );
     layScroll(solids, shaft, scrolls.cold, wall, of.cast, rooms.cold);
-    // ---- What goes out: a pipe sawn open through the silencer.
-    open(
-      [
-        [to, shaft, 0, e],
-        [hot + 3 * unit, shaft, 0, e],
+    // ---- What goes out: a pipe sawn open through the silencer, as far as the cut shows its gas, and then whole.
+    const around_ = { from: PI, to: 2 * PI, steps: 40 } as const,
+      [first, last] = [rear[0]!, rear.at(-1)!],
+      shell = Math.max(...rear.map(({ r, wool }) => wool ?? r)),
+      /** Of a piece that the cut's end divides: its sawn part, and the rest. */
+      parts = (from: number, end: number) => [
+        ...(from < ends ? [{ from, end: Math.min(end, ends), open: true }] : []),
+        ...(end > ends ? [{ from: Math.max(from, ends), end, open: false }] : []),
       ],
-      e,
-      of.hot,
-    );
-    within({ at: [to + 0.45 * unit, shaft, 0] }, () => {
-      const R = 2.3 * e,
-        deep = 1.3 * unit,
-        cone = 0.14 * unit;
-      turned([[0, e + thick], [cone, R], [deep - cone, R], [deep, e + thick], [deep, e], [deep - cone, R - thick], [cone, R - thick], [0, e]].map(([x, y]): Point => [x!, y!]), of.steel, { from: PI, to: 2 * PI, steps: 40, ends: of.sawn_steel }); // prettier-ignore
-    });
+      /** A ring of it, from `inner` to `outer` out. */
+      tube = (from: number, end: number, inner: number, outer: number, material: number) => {
+        for (const part of parts(from, end)) {
+          within({ at: [part.from, shaft, 0] }, () => {
+            const long = part.end - part.from;
+            turned([[0, inner], [0, outer], [long, outer], [long, inner]], material, { ...(part.open ? around_ : { steps: 40 }), ends: petrolSawn[material] ?? material }); // prettier-ignore
+          });
+        }
+      };
+    open([[to, shaft, 0, e], [first.from, shaft, 0, e]], e, of.hot); // prettier-ignore
+    for (const { from, to: end, r, wool } of rear) {
+      if (wool) {
+        // A pipe full of holes: rings with gaps between them, and the wool behind.
+        const apart = 0.11 * unit,
+          count = Math.round((end - from) / apart);
+        for (let k = 0; k < count; k++) {
+          tube(from + k * apart, from + (k + 0.62) * apart, r, r + 0.5 * thick, of.hot);
+        }
+        tube(from, end, r + 0.5 * thick, wool, of.wool);
+      } else if (r < 0.99 * shell || shell < 1.01 * e) {
+        tube(from, end, r, r + thick, of.hot);
+        if (from > first.from) {
+          // Rooms end at walls, and this pipe leads through both.
+          tube(from, from + thick, r + thick, shell, of.steel);
+          tube(end - thick, end, r + thick, shell, of.steel);
+        }
+      }
+    }
+    if (shell > 1.01 * e) {
+      tube(first.from - thick, last.to + thick, shell, shell + thick, of.steel);
+      tube(first.from - thick, first.from, e + thick, shell, of.steel);
+      tube(last.to, last.to + thick, e, shell, of.steel);
+    }
+    // Behind the silencer the pipe goes on whole, up the wall.
+    pipe([[last.to, shaft, 0], [last.to + 0.7 * unit, shaft, -0.1], [last.to + 1.1 * unit, shaft + 0.15, -0.5], [last.to + 1.2 * unit, shaft + 0.7, -0.9], [last.to + 1.2 * unit, shaft + 14, -0.9]], e + thick, of.hot, 20); // prettier-ignore
     layWheels(axle);
   }
 

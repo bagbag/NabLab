@@ -2,7 +2,8 @@ import type { BoostKind } from './engine-boost';
 import { leverOf, pistonAt } from './engine-crank';
 import { valveArea, valveLift, woschni, type Valve } from './engine-gas';
 import { machines, sizesOf, type Machine } from './engine-machine';
-import { createGasLine, gasLine, gasLineStart, sweeping, type GasRoom } from './gas-line';
+import { exhaustStart } from './exhaust-line';
+import { createGasLine, gasLine, sweeping, type GasRoom } from './gas-line';
 import { directInjection, type DirectInjection } from './injection';
 
 /**
@@ -168,7 +169,7 @@ export function createPetrolEngine(
     gas = { mass: 0, stale: 0, energy: 0, pressure: 0, volume: 0 },
     line = createGasLine(
       machine.pipes,
-      gasLineStart,
+      exhaustStart,
       direct && { gas: petrol.apart.air, gamma: gasLine.fresh.gamma },
       boost && { kind: boost, sizes: machine.boost, swept },
     ),

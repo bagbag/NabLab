@@ -39,6 +39,7 @@ import {
 } from '../looks';
 import { ambiguityRules, validateFieldRef, type FieldRef } from '../model/field-output';
 import type { ArtContourMode, ScalarPolicy } from '../model/field-workspace';
+import { exhaustSeen } from '../model/petrol-parts';
 import { kindOf, typeOf } from '../model/quantity';
 import { reliefColumns, type ReliefMap, type SceneRelief } from '../model/view-tilt';
 import {
@@ -2047,9 +2048,12 @@ export async function createFieldWebGpuView(
           boost = request.petrol?.boost?.kind ?? 'none';
         if (
           engine &&
-          (petrolArt?.kind !== engine || petrolArt.machine !== bench || petrolArt.boost !== boost)
+          (petrolArt?.kind !== engine ||
+            petrolArt.machine !== bench ||
+            petrolArt.boost !== boost ||
+            petrolArt.exhaust !== exhaustSeen(request.petrol!.exhaustPipes, boost))
         ) {
-          const next = await createFieldPetrol(shared, bench!, engine, boost);
+          const next = await createFieldPetrol(shared, bench!, engine, boost, request.petrol!.exhaustPipes);
           petrolArt?.dispose();
           petrolArt = next;
           counters.compileCount++;

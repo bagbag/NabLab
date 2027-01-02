@@ -1,9 +1,10 @@
 import { expect, test } from 'vite-plus/test';
 
+import { exhaustStart, type ExhaustShape } from '../model/exhaust-line';
 import { hotBulbGrid, hotBulbWalls, layHotBulb } from '../model/hot-bulb-parts';
 import { boostGas, layBoost } from '../model/petrol-boost-parts';
 import { gapOf } from '../model/petrol-engine';
-import { by, engineShapes, headGrids, layPetrol, of, petrolWalls } from '../model/petrol-parts';
+import { by, engineShapes, headGrids, layPetrol, of, petrolWalls, withExhaust } from '../model/petrol-parts';
 import { cornerBytes, type createSolids } from '../model/solid-shapes';
 import { layWankel, wankelGrid, wankelWalls } from '../model/wankel-parts';
 
@@ -61,6 +62,10 @@ const { small, big } = engineShapes,
   /** (The Wankel's rotor covers the still gear in the middle.) */
   bored = (walls: (x: number, y: number) => number) => (x: number, y: number) =>
     Math.hypot(x, y) < 0.45 ? 1 : walls(x, y),
+  widest = { width: 1.3, size: 2 },
+  piped = (shape: typeof small.petrol, chosen: Partial<ExhaustShape>) =>
+    withExhaust(shape, { ...exhaustStart, ...chosen }) as typeof small.petrol,
+  wankelOf = (shape: typeof rotor) => ({ bodies: alone(layWankel(shape), layBoost(shape, 'turbo', 0)), grid: boostGas(shape).grid, walls: bored(boostGas(shape).walls) }), // prettier-ignore
   engines = {
     'the small engine': head(small.petrol),
     'the one with a carburettor': head(small.carburettor),
@@ -72,7 +77,13 @@ const { small, big } = engineShapes,
     'the big engine with its blower': boosted(big.petrol, 'belt'),
     'the two-stroke': { bodies: alone(layHotBulb(big.bulb)), grid: hotBulbGrid, walls: hotBulbWalls },
     'the Wankel': { bodies: alone(layWankel(small.wankel)), grid: wankelGrid, walls: bored(wankelWalls) },
-    'the Wankel with its turbo': { bodies: alone(layWankel(rotor), layBoost(rotor, 'turbo', 0)), grid: boostGas(rotor).grid, walls: bored(boostGas(rotor).walls) }, // prettier-ignore
+    'the Wankel with its turbo': wankelOf(rotor),
+    'the small engine, its pipe wide': head(piped(small.petrol, widest)),
+    'the two-stroke, its pipe wide': { bodies: alone(layHotBulb(piped(big.bulb as typeof small.petrol, widest))), grid: hotBulbGrid, walls: (x: number, y: number) => hotBulbWalls(x, y, widest.width) }, // prettier-ignore
+    'the Wankel, its pipe wide': { bodies: alone(layWankel(piped(small.wankel as typeof small.petrol, widest))), grid: wankelGrid, walls: bored((x, y) => wankelWalls(x, y, false, widest.width)) }, // prettier-ignore
+    'the small engine with its turbo, pipe and silencer wide': boosted(piped(small.petrol, widest), 'turbo'),
+    'the big engine with its turbo and no silencer': boosted(piped(big.petrol, { ...widest, silencer: 'open' }), 'turbo'), // prettier-ignore
+    'the Wankel with its turbo and wool': wankelOf(piped(rotor as unknown as typeof small.petrol, { ...widest, silencer: 'straight' }) as unknown as typeof rotor), // prettier-ignore
   };
 
 test.each(Object.entries(engines))('in %s the gas has no room where metal is drawn in the cut', (_, one) => {

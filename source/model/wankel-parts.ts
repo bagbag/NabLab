@@ -69,9 +69,9 @@ const way = (port: Readonly<{ at: number }>, level: number, bend: number): Point
   },
   exhaustWay = way(ports.exhaust, 0.98, -1.95),
   intakeWay = way(ports.intake, -0.9, -1.75),
-  /** Half the width of each pipe: the intake's by its bore, the exhaust's drawn narrower than it is (set). */
+  /** Half the width of each pipe. */
   intakeWide = 5 * wankel.pipes.intake.bore,
-  exhaustWide = 0.22,
+  exhaustWide = 5 * wankel.pipes.exhaust.bore,
   /** The throttle's plate, 2 dm of pipe from the port (`pipes.intake.behind`). */
   plateX = -2.45,
   /** With a turbo the exhaust goes up into its turbine instead, from below and left of the housing: where it turns upright. */
@@ -87,17 +87,18 @@ const way = (port: Readonly<{ at: number }>, level: number, bend: number): Point
 
 export const wankelAt = { plate: plateX, level: -0.9 } as const;
 /** What the turbo's own layout (`boostLayout`, model/petrol-boost-parts.ts) has to know of this engine: the exhaust's way
- * from before its flange to the middle of the turbine's scroll, the pipes' widths, and where the tank stands, which the
+ * from before its flange to the middle of the turbine's scroll, which stands so high that the silencer clears the housing, the pipes' widths, and where the tank stands, which the
  * throttle's pipe leaves at its side. */
 export const wankelTurbo = {
-  header: [[risesAt, 1.32], [risesAt, 1.42], [risesAt, 1.8]] as Point[],
+  header: [[risesAt, 1.32], [risesAt, 1.42], [risesAt, 2.15]] as Point[],
+  /** At the pipe's own width. */
   exhaust: exhaustWide,
   bore: intakeWide,
   tank: -3.69,
   /** Where the charge's pipe goes into the tank. */
   under: 0.5,
-  /** Up to where there is gas. */
-  high: 3.1,
+  /** Up to where there is gas: the largest silencer's top. */
+  high: 3.8,
 } as const; // prettier-ignore
 
 /** Where the eccentric's middle and the rotor stand, and which way the rotor's first apex points. */
@@ -202,8 +203,9 @@ export function layWankel(shape: EngineShape) {
     pipe([[tip, spark.at[1], 0], [tip + 0.2, 0, 0], [tip + 0.25, 0.5, -0.1], [tip + 0.1, 1.5, -0.7], [tip - 0.4, 2.1, -1.2]], 0.032, of.rubber, 10); // prettier-ignore
 
     // ---- The pipes: flange on the casting, sawn open as far as the picture goes, then whole.
+    const pipeWide = exhaustWide * shape.chosen.width;
     for (const [port, path, wide, material] of [
-      [ports.exhaust, alone ? exhaustWay : turboWay, exhaustWide, of.hot],
+      [ports.exhaust, alone ? exhaustWay : turboWay, pipeWide, of.hot],
       // (Out of the tank it begins at its wall.)
       [
         ports.intake,
@@ -237,7 +239,7 @@ export function layWankel(shape: EngineShape) {
     }
     // Where they go on: the exhaust up the wall, the intake down to its filter. What a turbo has instead: `layBoost`.
     if (alone) {
-      pipe(flat([[-3.3, 0.98], [-3.9, 1.02], [-4.3, 1.4], [-4.4, 2.2], [-4.4, 12]], 0), exhaustWide + 0.05, of.rust, 20); // prettier-ignore
+      pipe(flat([[-3.3, 0.98], [-3.9, 1.02], [-4.3, 1.4], [-4.4, 2.2], [-4.4, 12]], 0), pipeWide + 0.05, of.rust, 20); // prettier-ignore
       pipe(flat([[-3.3, -0.9], [-3.7, -0.9], [-4.05, -0.82], [-4.3, -0.6]], 0), intakeWide + 0.05, of.duct, 18); // prettier-ignore
       within(
         { at: [-4.3, -0.6, 0], x: [-0.6, 0.8, 0], y: [0.8, 0.6, 0] },
@@ -377,8 +379,8 @@ const ducts = [ports.exhaust, ports.intake].map((port) => {
   return [line(from, 1), line(to, -1)];
 });
 
-/** The still walls round the gas in the cut: to them, below 0 where gas can be. */
-export function wankelWalls(x: number, y: number, boosted = false) {
+/** The still walls round the gas in the cut: to them, below 0 where gas can be. `wider`: of the exhaust's pipe. */
+export function wankelWalls(x: number, y: number, boosted = false, wider = 1) {
   let near = Infinity,
     inside = false;
   for (let k = 0; k < bore.length; k++) {
@@ -402,7 +404,7 @@ export function wankelWalls(x: number, y: number, boosted = false) {
         ...sides.map(({ p, out }) => (x - p[0]) * out[0] + (y - p[1]) * out[1]),
       ),
     ),
-    max(offLine(boosted ? turboWay : exhaustWay, x, y) - exhaustWide, casting - off),
+    max(offLine(boosted ? turboWay : exhaustWay, x, y) - exhaustWide * wider, casting - off),
     max(offLine(intakeWay, x, y) - intakeWide, casting - off),
   );
 }

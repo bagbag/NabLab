@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from 'vite-plus/test';
 
 import { hotBulb, machines } from '../../model/engine-machine';
+import { exhaustStart } from '../../model/exhaust-line';
 import { createHotBulbGas } from '../../model/hot-bulb-gas';
 import { hotBulbAt, hotBulbCrown } from '../../model/hot-bulb-parts';
 import { createPetrolGas } from '../../model/petrol-gas';
@@ -58,7 +59,7 @@ async function start(
       }
     }
     playback.advance(1 / hz, run.moment.rpm, 40);
-    const shown = playback.shown(run.moment, { compression: 8 } as never, 'chamber', undefined, { machine: settings.machine, flywheel: settings.flywheel, hold: false, load: 0 }), // prettier-ignore
+    const shown = playback.shown(run.moment, { compression: 8 } as never, 'chamber', undefined, { machine: settings.machine, flywheel: settings.flywheel, exhaustPipes: exhaustStart, hold: false, load: 0 }), // prettier-ignore
       // The clock of runtime/field-petrol.ts: since the gas last moved.
       asks = gas.next(shown, Math.min(0.034, (picture - stepped) / hz));
     if (!asks) {

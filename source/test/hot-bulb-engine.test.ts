@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vite-plus/test';
 
 import { hotBulb, sizesOf } from '../model/engine-machine';
+import { exhaustStart } from '../model/exhaust-line';
 import { createHotBulbEngine } from '../model/hot-bulb-engine';
 import { createPetrolRun, petrolSettings, type PetrolSettings } from '../model/petrol-run';
 
@@ -109,7 +110,7 @@ describe('the two-stroke with a hot bulb', () => {
 
   test('an open exhaust flushes it with cold air, and under load its fire still keeps the bulb hot', () => {
     const engine = createHotBulbEngine({ speed: 640, fuel: 200 }, 820);
-    engine.line.reshape({ muffling: 0, tail: 0.4 });
+    engine.line.reshape({ ...exhaustStart, silencer: 'open', tail: 0.4 });
     let least = Infinity;
     for (let k = 0; k < 500; k++) {
       least = Math.min(least, engine.run().torque);

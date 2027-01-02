@@ -36,7 +36,7 @@ const ringing = 6400,
   flickers = 8;
 
 /** What stands on the bench. */
-export type PetrolBench = Pick<PetrolShown, 'machine' | 'flywheel'> &
+export type PetrolBench = Pick<PetrolShown, 'machine' | 'flywheel' | 'exhaustPipes'> &
   /** The generator: whether it holds the speed, and the N m that it takes at full speed where it does not. */
   Readonly<{ hold: boolean; load: number }>;
 
@@ -538,6 +538,7 @@ export function createPetrolPlayback() {
       const common = {
         machine: bench.machine,
         flywheel: bench.flywheel,
+        exhaustPipes: bench.exhaustPipes,
         stand,
         seconds,
         damage: moment.damage,

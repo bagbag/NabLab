@@ -1,4 +1,5 @@
 import type { MachineName } from './engine-machine';
+import type { ExhaustShape } from './exhaust-line';
 import type { PetrolHands } from './petrol-engine';
 
 /**
@@ -11,6 +12,8 @@ export type PetrolShown = Readonly<{
   /** Which engine stands there, and kg m² of its flywheel as the desk has it. */
   machine: MachineName;
   flywheel: number;
+  /** Its exhaust as the desk has it. */
+  exhaustPipes: ExhaustShape;
   /** Of the crank, 0 to 4 pi, 0 at the top where it fires. */
   angle: number;
   /** Radians a second that the shown crank turns before the eye. */

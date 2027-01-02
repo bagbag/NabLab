@@ -2,6 +2,7 @@ import type { Look } from '../looks';
 import { dieselStandIn } from './diesel-cylinder';
 import { dieselTasks } from './diesel-tasks';
 import { hotBulb, machines, wankel, type Machine, type MachineName } from './engine-machine';
+import { silencers, type ExhaustShape } from './exhaust-line';
 import type { GridFieldObject } from './field-document';
 import { defaultGridDefinition } from './grid-field';
 import type { PetrolHands } from './petrol-engine';
@@ -108,6 +109,13 @@ export function boostLimitOf(params: Readonly<Record<string, number>>) {
   return Math.min(most, Math.max(leastBoost, params.boost_limit ?? begins));
 }
 
+export const exhaustOf = (params: Readonly<Record<string, number>>): ExhaustShape => ({
+  silencer: silencers[params.silencer!]!,
+  size: params.silencer_size!,
+  header: params.header!,
+  width: params.pipe_width!,
+  tail: params.tailpipe!,
+});
 /** The desk's settings from the grid's. */
 export function petrolSettingsOf(params: Readonly<Record<string, number>>): PetrolSettings {
   const settings: PetrolSettings = {
@@ -126,7 +134,7 @@ export function petrolSettingsOf(params: Readonly<Record<string, number>>): Petr
     speed: params.speed!,
     load: params.load!,
     flywheel: params.flywheel!,
-    pipes: { tail: params.tailpipe!, muffling: params.muffling! },
+    pipes: exhaustOf(params),
     task: params.task! < petrolTasks.length ? params.task! : 0,
     boost: boostOf(params),
     boostLimit: boostLimitOf(params),
@@ -207,6 +215,8 @@ export const hotBulbChosen = (): Readonly<Record<string, number>> => ({
   brake: 0,
   lamp: 0,
   backwards: 0,
+  // Its own is a bare pot, and wool it never has.
+  silencer: 2,
 });
 /** What going over to the Wankel puts on the desk. */
 export const wankelChosen = (): Readonly<Record<string, number>> => ({

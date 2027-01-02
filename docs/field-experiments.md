@@ -2366,15 +2366,45 @@ value. There is no registry, plugin or general framework.
   - Gas line (`model/gas-line.ts`, `model/gas-pipe.ts`): the gas from the air through intake, valves and
     exhaust back to the air is one calculation: three pipes in slices of 2 and 3 cm (Euler's equations, second
     order, HLL), with throttle and valves solved together with the waves that their own flow sends into the
-    pipes. Power, sound, picture and carburettor all read it, so tailpipe and silencer change all of them.
-    Checked in `source/test/gas-pipe.test.ts`: the pitch of a closed pipe, that no gas or energy gets lost,
-    flow through an opening (solved to the end: cut short, it fed a hum that never died behind a shut intake).
-    Set: the walls' heat, the silencer's packing, what leaks past the shut throttle. The exhaust's walls also
-    take from its sound what Kirchhoff gives for 600 Hz, and the silencer's packing soaks it up, so that the
-    tailpipe's ringing dies away between the beats by some 600 dB a second (set; recordings of five
-    four-stroke singles show 270 to 1440). Within each 0.5° step the valves see the cylinder's pressure as the
-    piston sweeps on; taken at once, every step knocked on the open valve and sounded as a tone (1.2 kHz in
-    the big engine at idle).
+    pipes. Power, sound, picture and carburettor all read it, so every change to the exhaust changes all of
+    them. Checked in `source/test/gas-pipe.test.ts`: the pitch of a closed pipe, that no gas or energy gets
+    lost, flow through an opening (solved to the end: cut short, it fed a hum that never died behind a shut
+    intake). Set: the walls' heat, what leaks past the shut throttle. The exhaust's walls also take from its
+    sound what Kirchhoff gives for 600 Hz. Where the width jumps, each side answers with its own wave, and a
+    steady flow pays what Borda, Carnot and Weisbach say; one mean pressure for both sides had cost a slow
+    flow far too much, and made any chamber silence by some 8 dB more than it can. Within each 0.5° step the
+    valves see the cylinder's pressure as the piston sweeps on; taken at once, every step knocked on the open
+    valve and sounded as a tone (1.2 kHz in the big engine at idle).
+  - Exhaust (`model/exhaust-line.ts`, sizes in `model/engine-machine.ts`; settings `silencer`,
+    `silencer_size`, `header`, `pipe_width`, `tailpipe`; the desk's "Exhaust" group): one outline of pieces
+    along the gas's way, header, silencer and tailpipe, which gas line and picture both take. No silencing
+    stands in the sound.
+    - Silencer "open" is plain pipe of its length. "Chambers" are two empty rooms joined by a pipe: a room
+      throws back what the textbook says for its width and length (within 1 dB up to 500 Hz in the small
+      engine's 3 cm slices). "Straight" is a pipe full of holes through a can of glass wool: beside each slice
+      is a ring of wool, into which the gas is pressed against its own weight and the wool's resistance (4896
+      Pa s/m² a metre at 100 g a litre, Lee, Ohio State University 2005), and along which it flows; the fibres
+      keep its heat. Beside Lee's measured silencer it is within 3 dB up to 750 Hz; above that it keeps back
+      too little (25 dB for 28 at 1 kHz, 29 for 40 at 2). Fast gas lowers what wool can do, in the model as on
+      real ones.
+    - What each does (small engine, full throttle): a header helps at the speed at which its wave comes back
+      in time, a longer one at a lower speed. Against its 0.6 m, 0.9 m gives 7 % more at 5000 rpm and 1.2 m 6
+      to 10 % at 4000 to 4500, where the usual rule for that length puts it, and 1 to 5 % less at 3000
+      to 3500. Pipes 1.6 times as wide pull 3 to 9 % more at 2000 to 4000 rpm and 3 to 8 % less from 4500 on,
+      and are 15 dB(A) louder; a can four times as large is 7 to 13 dB(A) quieter; the tailpipe does least, 2
+      to 3 dB(A) between 0.3 and 1.5 m, and shifts the pipe's tones. That wider pipes help below 4000 rpm is
+      not what tuners report (they move the peak up); why is open. The setting widens header and tailpipe at
+      once. With a turbo the header is as long as it comes.
+    - The hiss of the exhaust's valve lies above 2 kHz, too high for the slices: what gets out of it is worked
+      out from the same pieces by the same formula, and for wool set at 3 % (Lee measured 1 to 4).
+    - The two-stroke has its bare pot, whose way out is narrower than the pipe (Pollock, p. 383). The Wankel's
+      pipe is 65 mm wide. A real one of this size has 43 to 46 (Racing Beat, for a Mazda); with 50 mm the
+      model keeps too much burnt gas to pull 100 N m past 1900 rpm.
+    - Left out: how the pipe's end is cut (for its width only tones above some 3 kHz could turn another way,
+      and no measurement of what one hears was found), side branches, pipes that reach into a room, bends, the
+      shell's own ringing.
+    - Drawn: without a turbo only the header's first part is in view, as wide as it is, and the rest lies
+      beyond the picture's edge. With one the silencer stands there cut open, as long and wide as it is.
   - Boost (`model/engine-boost.ts`, sizes in `model/engine-machine.ts`; settings `boost` none, turbo or belt
     and `boost_limit` in bar of gauge, by engine, fuel and boost; the desk's "Boost" row). It is part of the
     one gas line: mouth, compressor, a tank of 7 times the stroke's volume, throttle, and behind a turbo the
@@ -2580,14 +2610,14 @@ value. There is no registry, plugin or general framework.
     stall within about two more; with the lamp left under the bulb it holds), reversing by taking the fuel
     away and giving it back as the engine nearly stands (from 110 rpm down in every run tried, from 150 in
     none). Checked in `source/test/hot-bulb-engine.test.ts`.
-    - Why the bulb has a gas of its own: with one gas for cylinder and bulb, an open exhaust (silencer 0) put
-      the fire out at 350 N m. In the model its pull draws air straight through the crankcase, 1.4 strokes'
-      worth a turn against 0.8, so that 5 % of the charge was burnt gas instead of 16 and the gas 150 K
-      colder; the iron was cooled by all that air, and the fire's heat was thinned in it. Without a silencer
-      the bulb now settles at 545 °C at this load, with the silencer as it comes at 660. The rule behind it is
-      real: makers throttled the scavenging air of unloaded engines, as "the flushing of the bulb by cold air"
-      let it go cold (Pollock, Hot Bulb Oil Engines and Suitable Vessels, p. 127 and 353). Some real bulbs
-      were flushed on purpose, through two openings (the same, p. 12 and 132); this one has a single neck.
+    - Why the bulb has a gas of its own: with one gas for cylinder and bulb, an open exhaust put the fire out
+      at 350 N m. In the model its pull draws air straight through the crankcase, 1.4 strokes' worth a turn
+      against 0.8, so that 5 % of the charge was burnt gas instead of 16 and the gas 150 K colder; the iron
+      was cooled by all that air, and the fire's heat was thinned in it. Without a silencer the bulb now
+      settles at 545 °C at this load, with its pot at 660. The rule behind it is real: makers throttled the
+      scavenging air of unloaded engines, as "the flushing of the bulb by cold air" let it go cold (Pollock,
+      Hot Bulb Oil Engines and Suitable Vessels, p. 127 and 353). Some real bulbs were flushed on purpose,
+      through two openings (the same, p. 12 and 132); this one has a single neck.
     - Its cylinder and crankcase hold the diesel's gas, air with gas oil burnt in it, whose heat capacity
       rises with its heat (`gasOil` in `model/engine-gas.ts`); the pipes are the gas line's.
     - Not proven: that so much air comes through with an open exhaust. Published crankcase pumps deliver 0.5
@@ -2599,10 +2629,10 @@ value. There is no registry, plugin or general framework.
       that it slows.
     - Settled at the desk's rated load (420 N m, lamp out), some 5 minutes after a start: 642 rpm (the
       governor lets it run over 630), the bulb at 695 °C; at half load it settles near 540 °C. Without the
-      lamp the fire keeps the bulb hot from 75 N m on with the silencer as it comes; at 50 it goes cold and
-      the engine dies within some minutes. With an open exhaust it takes 250 to 300 N m. Many older real
-      engines needed the lamp when they ran unloaded, newer ones throttled their air instead (Pollock, p.
-      356); no figures for a part load with an open exhaust were found.
+      lamp the fire keeps the bulb hot from 75 N m on with its pot; at 50 it goes cold and the engine dies
+      within some minutes. With an open exhaust it takes some 250 N m. Many older real engines needed the lamp
+      when they ran unloaded, newer ones throttled their air instead (Pollock, p. 356); no figures for a part
+      load with an open exhaust were found.
     - Set: port widths, crankcase, pipes, bulb and lamp, the flame's and gas's heat to the bulb (tuned to the
       rated load with the silencer as it comes), the lighting temperature's share, mixing and burning times,
       low friction, the swing and the dose to start (chosen for a sure start from that range), the governor,
@@ -2630,9 +2660,9 @@ value. There is no registry, plugin or general framework.
       the four-strokes' voice with a beat a turn and no valves, teeth or starter, its level set near the big
       one's; no sound of the blowlamp. Its piston strikes the block as it does in the four-strokes, its pump
       as it injects, and its air flaps as they open and shut (how hard: set). Its silencer is a bare pot
-      without packing (Pollock, Hot Bulb Oil Engines and Suitable Vessels, p. 174), and its exhaust is cut in
-      3 cm slices: at 6 cm the blow was smeared and dull. The pipes so take twice the computing; the run is
-      still nine times faster than real time, the big diesel's 24.
+      (Pollock, Hot Bulb Oil Engines and Suitable Vessels, p. 174), and its exhaust is cut in 3 cm slices: at
+      6 cm the blow was smeared and dull. The pipes so take twice the computing; the run is still six times
+      faster than real time, the big engine's 19.
     - Compared with recordings of five other hot-bulb engines and one other two-stroke, speed for speed and in
       no single score: boats under load and engines at 450 to 530 are near in spectrum. What still differs:
       beside the two closest recordings (385 and 285 rpm) it sounds far duller with our tailpipe in the mix,
@@ -2817,14 +2847,17 @@ value. There is no registry, plugin or general framework.
     Knocking rings in the gas at the tones that fit across the bore (Draper; about 5.8 kHz in the small
     engine, 3.0 in the large), each knock another mix of them; its strength is set so that they stand out as
     in microphone recordings of knocking, which peak just above 6 kHz (SAE 2007-01-0007). It sounds in a
-    workshop's echoes. Set: loudness, how much of its range is taken up, the starter's whine, and (`rough`)
-    how loud roar, hiss and the rattle of valves, piston and camshaft drive are, how much one fire's blow
-    differs from the next, how long a strike rattles, and the small block's tones. The strikes and the block's
-    tones are set after recordings of five four-stroke singles that run free at 167 to 1,300 rpm, each beside
-    this engine at the same speed; under load there is none to compare with. Not measured against real ones
-    either: pops, the knock's ringing (only its pitch and height follow published figures), the limiter and
-    the big diesel's idle. The diesel sounds through the same pipes; its harder knock is the steeper rise of
-    its own pressure at the block, with no sound of its own.
+    workshop's echoes. Of the range in loudness between idle and full load, and between one silencer and
+    another, half is taken out again, by the mean loudness of whole cycles, and peaks over full scale are bent
+    over, which at high load takes out more: an open exhaust's blows are the sharpest. Set: loudness, how much
+    of that range is taken up, the starter's whine, and (`rough`) how loud roar, hiss and the rattle of
+    valves, piston and camshaft drive are, how much one fire's blow differs from the next, how long a strike
+    rattles, and the small block's tones. The strikes and the block's tones are set after recordings of five
+    four-stroke singles that run free at 167 to 1,300 rpm, each beside this engine at the same speed; under
+    load there is none to compare with. Not measured against real ones either: pops, the knock's ringing (only
+    its pitch and height follow published figures), the limiter and the big diesel's idle. The diesel sounds
+    through the same pipes; its harder knock is the steeper rise of its own pressure at the block, with no
+    sound of its own.
   - Picture (`runtime/field-petrol.ts`, parts in `model/petrol-parts.ts`, light and materials in
     `fields/petrol-look.wgsl`): the engine cut open in the light of its workshop, near at the chamber or
     whole. The heads' water rooms are drawn: each fills what the engine's own ports, guides, plug and injector

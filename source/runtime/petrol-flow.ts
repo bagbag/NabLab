@@ -18,6 +18,7 @@ import {
   petrolSpray,
   petrolWalls,
   petrolWords,
+  exhaustSeen,
   type EngineShape,
 } from '../model/petrol-parts';
 import { wankelGrid, wankelPlug, wankelWalls, wankelWords } from '../model/wankel-parts';
@@ -108,7 +109,7 @@ type Grid = ReturnType<typeof petrolGrid>;
 /** Of the walls: the open part of each cell's left and lower face, of the cell, and dm to them at its middle. */
 function layWalls(shape: EngineShape, { size, cell, low, cells }: Grid) {
   const walls =
-      shape.boost !== 'none' ? boostGas(shape).walls : shape.kind === 'bulb' ? hotBulbWalls : shape.kind === 'wankel' ? wankelWalls : (x: number, y: number) => petrolWalls(shape, x, y), // prettier-ignore
+      shape.boost !== 'none' ? boostGas(shape).walls : shape.kind === 'bulb' ? (x: number, y: number) => hotBulbWalls(x, y, shape.chosen.width) : shape.kind === 'wankel' ? (x: number, y: number) => wankelWalls(x, y, false, shape.chosen.width) : (x: number, y: number) => petrolWalls(shape, x, y), // prettier-ignore
     values = new Float32Array(4 * cells),
     parts = [0, 1, 2, 3].map((n) => (n + 0.5) * 0.25 * cell);
   let entry = 0,
@@ -191,10 +192,10 @@ function layCoarsest(free: Uint8Array, wide: number) {
   return list;
 }
 
-/** They never change, so each engine's are worked out once. */
+/** Each engine's are worked out once for each exhaust that one sees of it. */
 const laid = new Map<string, ReturnType<typeof layWalls> & ReturnType<typeof layTiles>>();
 function wallsOf(shape: EngineShape, grid: Grid) {
-  const key = `${shape.name} ${shape.kind} ${shape.boost}`,
+  const key = `${shape.name} ${shape.kind} ${shape.boost} ${exhaustSeen(shape.chosen, shape.boost)}`,
     was = laid.get(key),
     walls = was ?? layWalls(shape, grid),
     all = was ?? { ...walls, ...layTiles(walls, grid) };

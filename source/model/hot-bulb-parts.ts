@@ -249,10 +249,11 @@ export function layHotBulb(shape: EngineShape) {
 
     // ---- The exhaust: a wide pipe from the port upward, out of the picture.
     const ex = (exhaust + crownLow) / 2,
-      wide = (crownLow - exhaust) / 2;
-    halfPipe(flat([[ex, body + 0.1], [ex, body + 0.7], [ex + 0.05, 4.2], [ex - 0.3, 5.1], [ex - 0.5, 6.4], [ex - 0.5, 15]]), wide + 0.25, wide + 0.4, of.rust, 26); // prettier-ignore
+      wide = (crownLow - exhaust) / 2,
+      pipeWide = shape.chosen.width * (wide + 0.25);
+    halfPipe(flat([[ex, body + 0.1], [ex, body + 0.7], [ex + 0.05, 4.2], [ex - 0.3, 5.1], [ex - 0.5, 6.4], [ex - 0.5, 15]]), pipeWide, pipeWide + 0.15, of.rust, 26); // prettier-ignore
     for (const side of [-1, 1]) {
-      const [a, b] = [ex + side * (wide + 0.25), ex + side * (wide + 0.55)];
+      const [a, b] = [ex + side * pipeWide, ex + side * (pipeWide + 0.3)];
       plate(oblong(Math.min(a, b), Math.max(a, b), body, body + 0.2), -0.9, -0.02, of.iron);
     }
 
@@ -451,7 +452,7 @@ const box = (x: number, y: number, left: number, right: number, low: number, hig
   Math.max(left - x, x - right, low - y, y - high);
 
 /** The still walls round the gas in the cut: to them, below 0 where gas can be. */
-export function hotBulbWalls(x: number, y: number) {
+export function hotBulbWalls(x: number, y: number, wider = 1) {
   const { head, exhaust, transfer, crownLow, bulb, around } = hotBulbAt,
     body = half + 0.72,
     [ex, tx] = [(exhaust + crownLow) / 2, (transfer + crownLow) / 2],
@@ -465,7 +466,7 @@ export function hotBulbWalls(x: number, y: number) {
     box(x, y, bulb[0], head + 0.05, -neckWide, neckWide),
     // The exhaust's port and pipe.
     box(x, y, exhaust, crownLow, 0, body + 0.1),
-    Math.max(offLine([[ex, body], [ex, body + 0.7], [ex + 0.05, 5.6]], x, y) - (wide + 0.22), body - y), // prettier-ignore
+    Math.max(offLine([[ex, body], [ex, body + 0.7], [ex + 0.05, 5.6]], x, y) - wider * (wide + 0.22), body - y), // prettier-ignore
     // The transfer passage and its port.
     box(x, y, transfer, crownLow, -body, 0),
     offLine([...passage, [tx + 0.7, under], [tx + 0.12, under + 0.2], [tx, -body + 0.1]], x, y) - (through + 0.04), // prettier-ignore

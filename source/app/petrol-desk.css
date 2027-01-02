@@ -634,3 +634,19 @@
   color: var(--soft);
   font-size: var(--small);
 }
+
+/* A boosted engine with direct injection has the most rows: on a low screen they all stand closer. */
+@media (max-height: 800px) {
+  .main-explorer .petrol-controls {
+    --line-high: 1.6em;
+    padding-block: 0.5em;
+  }
+
+  .main-explorer .petrol-controls .petrol-group + .petrol-group {
+    margin-top: 0.5em;
+  }
+
+  .main-explorer .petrol-controls .petrol-group h3 {
+    margin-bottom: 0.15em;
+  }
+}

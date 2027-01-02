@@ -11,6 +11,7 @@ function stretch(from: number, count: number) {
   const angle = new Float32Array(count).map((_, i) => (((from + i) / earRate / lasts) % 1) * 4 * Math.PI);
   return {
     from,
+    outlet: { wide: 0.035, way: 1.75 },
     angle,
     tail: angle.map((at) => (at > 2.3 && at < 6.5 ? 0.1 * Math.sin((Math.PI * (at - 2.3)) / 4.2) ** 4 : 0)),
     mouth: new Float32Array(count),

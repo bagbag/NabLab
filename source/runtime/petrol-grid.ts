@@ -10,7 +10,14 @@ import {
   petrolWavesKey,
 } from '../model/petrol-playback';
 import type { PetrolCycle, PetrolMoment, PetrolOrder } from '../model/petrol-run';
-import { hotBulbOn, wankelOn, machineOf, petrolHandsOf, petrolSettingsOf } from '../model/petrol-scene';
+import {
+  exhaustOf,
+  hotBulbOn,
+  wankelOn,
+  machineOf,
+  petrolHandsOf,
+  petrolSettingsOf,
+} from '../model/petrol-scene';
 import type { PetrolShown } from '../model/petrol-shown';
 import type { PetrolNoise } from '../model/petrol-sound';
 import type { GridAdapter } from './grid-webgpu';
@@ -101,6 +108,7 @@ export function createPetrolAdapter(context: WebGpuContext, node: GridFieldObjec
         {
           machine: machineOf(current.grid.params),
           flywheel: current.grid.params.flywheel!,
+          exhaustPipes: exhaustOf(current.grid.params),
           hold: current.grid.params.brake === 1,
           load: current.grid.params.load!,
         },

@@ -6,6 +6,7 @@ import { valveLift } from './engine-gas';
 import { layDirect, layInjectorBody, layNeedle, needleLift, nozzleOf } from './engine-injector-parts';
 import { coilCount } from './engine-load';
 import { machines, sizesOf, wankel, type Machine, type MachineName } from './engine-machine';
+import { exhaustStart, type ExhaustShape, type ExhaustSizes } from './exhaust-line';
 import { gapOf } from './petrol-engine';
 import type { PetrolShown } from './petrol-shown';
 import { band, createSolids, oblong, round, type Place, type Point } from './solid-shapes';
@@ -20,7 +21,7 @@ import { band, createSolids, oblong, round, type Place, type Point } from './sol
  */
 export const petrolMaterials = [
   'steel', 'forged', 'iron', 'cast', 'bright', 'brass', 'copper', 'rubber', 'bed', 'red', 'china', 'roof', 'hot', 'sawn',
-  'sawn_steel', 'glow', 'wood', 'wall', 'floor', 'pane', 'dial', 'white', 'inside', 'petrol', 'leather', 'concrete', 'gasoil', 'coil', 'shut', 'shut_grip', 'open', 'open_grip', 'turbine', 'hotbulb', 'hotcut', 'rust', 'bare', 'duct', 'backing',
+  'sawn_steel', 'glow', 'wood', 'wall', 'floor', 'pane', 'dial', 'white', 'inside', 'petrol', 'leather', 'concrete', 'gasoil', 'coil', 'shut', 'shut_grip', 'open', 'open_grip', 'turbine', 'hotbulb', 'hotcut', 'rust', 'bare', 'duct', 'backing', 'wool',
 ] as const; // prettier-ignore
 export const petrolGroups = [
   'fixed', 'head', 'piston', 'rod', 'crank', 'intake', 'exhaust', 'intake_spring', 'exhaust_spring', 'intake_cam',
@@ -49,7 +50,7 @@ const camAt = 1.1,
 /** What a saw's cut through each material shows. */
 export const petrolSawn: Readonly<Record<number, number>> = {
     [of.cast]: of.sawn, [of.iron]: of.sawn, [of.bright]: of.sawn_steel, [of.steel]: of.sawn_steel, [of.forged]: of.sawn_steel,
-    [of.hot]: of.sawn_steel, [of.inside]: of.sawn, [of.roof]: of.sawn, [of.rubber]: of.rubber, [of.bed]: of.sawn, [of.turbine]: of.sawn, [of.hotbulb]: of.hotcut, [of.rust]: of.sawn, [of.duct]: of.sawn,
+    [of.hot]: of.sawn_steel, [of.inside]: of.sawn, [of.roof]: of.sawn, [of.rubber]: of.rubber, [of.bed]: of.sawn, [of.turbine]: of.sawn, [of.hotbulb]: of.hotcut, [of.rust]: of.sawn, [of.duct]: of.sawn, [of.wool]: of.wool,
   }; // prettier-ignore
 
 /**
@@ -491,11 +492,23 @@ function shapeOf(
     mixer: mixerOf(machine, unit),
     wayIn: port(stems.intake, -1, 0.5),
     wayOut: port(stems.exhaust, 1, 0.44),
+    /** What its exhaust is made of, and how it is chosen (`withExhaust`). */
+    sizes: machine.pipes.exhaust as ExhaustSizes,
+    chosen: exhaustStart,
     bowlAcross: units(machine.bowl.across / 2),
     bowl: petrols ? [] : dieselBowl(machine, unit),
   };
 }
 export type EngineShape = ReturnType<typeof shapeOf>;
+/** The same engine with another exhaust: wider or narrower pipes, another silencer. */
+export const withExhaust = (shape: EngineShape, chosen: ExhaustShape): EngineShape => ({
+  ...shape,
+  chosen,
+  ports: { ...shape.ports, pipe: shape.ports.pipe * (chosen.width / shape.chosen.width) },
+});
+/** What of the exhaust a picture of it shows: how wide the pipe is, and behind a turbine the silencer, too. */
+export const exhaustSeen = ({ silencer, size, width }: ExhaustShape, boost: EngineShape['boost']) =>
+  boost === 'turbo' ? `${width} ${silencer} ${size}` : `${width}`;
 /** dm of radius that a boosted engine's air tank has. */
 export const tankRadius = ({ machine }: EngineShape) =>
   Math.cbrt((1000 * boosting.tank * sizesOf(machine).swept) / (5.5 * PI));
@@ -523,6 +536,7 @@ const shapesOf = (name: MachineName) => ({
     ...shapeOf(name, 'petrol'),
     kind: 'wankel' as const,
     machine: { ...machines[name], boost: wankel.boost },
+    sizes: wankel.pipes.exhaust,
   },
 });
 export const engineShapes = { small: shapesOf('small'), big: shapesOf('big') };
