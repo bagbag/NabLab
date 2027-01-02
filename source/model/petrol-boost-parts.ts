@@ -150,7 +150,8 @@ export function boostLayout(
     /** How low the charge's pipe goes. */
     under = site.under ?? shaft - volute - 0.65 * unit,
     { fittings } = machine.boost,
-    lets = 5 * fittings.valve;
+    lets = 5 * fittings.valve,
+    rear = behindTurbine(shape, exhaust, bolted + 0.1 * unit);
   return {
     ...site,
     /** The lift-off valve: where it stands on the charge's pipe, which way from there, and its hole's radius. */
@@ -175,7 +176,10 @@ export function boostLayout(
     chamber,
     wall,
     bolted,
-    rear: behindTurbine(shape, exhaust, bolted + 0.1 * unit),
+    rear,
+    /** Where the pipe behind the silencer ends, and the mouths of compressor and blower. */
+    leaves: [rear.at(-1)!.to + 1.2 * unit, shaft + 14, -0.9] as Place,
+    mouths: { turbo: cold - 0.7 * compressor - 0.13 * unit, belt: blower[0] + lobe + 0.012 + 0.5 * unit },
     blower,
     apart,
     deep,
@@ -1037,7 +1041,7 @@ export function layBoost(shape: EngineShape, kind: 'none' | 'turbo' | 'belt', ga
       tube(last.to, last.to + thick, e, shell, of.steel);
     }
     // Behind the silencer the pipe goes on whole, up the wall.
-    pipe([[last.to, shaft, 0], [last.to + 0.7 * unit, shaft, -0.1], [last.to + 1.1 * unit, shaft + 0.15, -0.5], [last.to + 1.2 * unit, shaft + 0.7, -0.9], [last.to + 1.2 * unit, shaft + 14, -0.9]], e + thick, of.hot, 20); // prettier-ignore
+    pipe([[last.to, shaft, 0], [last.to + 0.7 * unit, shaft, -0.1], [last.to + 1.1 * unit, shaft + 0.15, -0.5], [l.leaves[0], shaft + 0.7, l.leaves[2]], l.leaves], e + thick, of.hot, 20); // prettier-ignore
     layWheels(axle);
   }
 
@@ -1068,7 +1072,7 @@ export function layBoost(shape: EngineShape, kind: 'none' | 'turbo' | 'belt', ga
   function layLiftOff() {
     const { at, up, r } = l.lets,
       [x, y, z] = at,
-      { shaft, cold, compressor: c } = l,
+      { shaft, compressor: c } = l,
       on = (along: number) => y + up * along * r,
       upright = { at, x: [0, up, 0], y: [1, 0, 0] } as const;
     within(upright, () => {
@@ -1086,7 +1090,7 @@ export function layBoost(shape: EngineShape, kind: 'none' | 'turbo' | 'belt', ga
       return;
     }
     // Behind engine or tank to the mouth, and in at its back.
-    const mouth = cold - 0.7 * c - 0.13 * unit,
+    const mouth = l.mouths.turbo,
       deep = z || -0.8;
     pipe(places(bent([...(z ? [[x, on(2.7), z, 0]] : [[x, on(2.7), 0, 0], [x, on(2.7), deep, 0]]), [mouth, on(2.7), deep, 0], [mouth, shaft, deep, 0], [mouth, shaft, -1.15 * c, 0]] as unknown as Way, 3 * r)), 1.15 * r, of.cast, 20); // prettier-ignore
   }
@@ -1226,7 +1230,7 @@ export function layBoost(shape: EngineShape, kind: 'none' | 'turbo' | 'belt', ga
       );
       collar(x + side * (room + 0.08 * unit), y, 'x', bore + thick, 0.05 * unit, of.steel);
     }
-    bell(x + room + 0.5 * unit, y, 1, bore);
+    bell(l.mouths.belt, y, 1, bore);
     for (const group of [by.lobe, by.other]) {
       within({ group }, () => {
         plate(rotor(lobe), -deep + 0.02, -0.004, of.bright, { bevel: 0.008, holes: [round(0, 0, 0.14 * lobe, 16)], back: false }); // prettier-ignore

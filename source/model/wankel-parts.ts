@@ -86,6 +86,8 @@ const way = (port: Readonly<{ at: number }>, level: number, bend: number): Point
   water = 0.17,
   casting = 0.29;
 
+/** Where its pipes end that go up the wall and down to the filter, if no turbo takes them. */
+export const wankelEnds = { exhaust: [-4.4, 12], intake: [-4.3, -0.6] } as const;
 export const wankelAt = { plate: plateX, level: -0.9 } as const;
 /** What the turbo's own layout (`boostLayout`, model/petrol-boost-parts.ts) has to know of this engine: the exhaust's way
  * from before its flange to the middle of the turbine's scroll, which stands so high that the silencer clears the housing, the pipes' widths, and where the tank stands, which the
@@ -240,10 +242,10 @@ export function layWankel(shape: EngineShape) {
     }
     // Where they go on: the exhaust up the wall, the intake down to its filter. What a turbo has instead: `layBoost`.
     if (alone) {
-      pipe(flat([[-3.3, 0.98], [-3.9, 1.02], [-4.3, 1.4], [-4.4, 2.2], [-4.4, 12]], 0), pipeWide + 0.05, of.rust, 20); // prettier-ignore
-      pipe(flat([[-3.3, -0.9], [-3.7, -0.9], [-4.05, -0.82], [-4.3, -0.6]], 0), intakeWide + 0.05, of.duct, 18); // prettier-ignore
+      pipe(flat([[-3.3, 0.98], [-3.9, 1.02], [-4.3, 1.4], [-4.4, 2.2], wankelEnds.exhaust], 0), pipeWide + 0.05, of.rust, 20); // prettier-ignore
+      pipe(flat([[-3.3, -0.9], [-3.7, -0.9], [-4.05, -0.82], wankelEnds.intake], 0), intakeWide + 0.05, of.duct, 18); // prettier-ignore
       within(
-        { at: [-4.3, -0.6, 0], x: [-0.6, 0.8, 0], y: [0.8, 0.6, 0] },
+        { at: [...wankelEnds.intake, 0], x: [-0.6, 0.8, 0], y: [0.8, 0.6, 0] },
         () =>
       turned([[0, 0], [0, 0.45], [0.08, 0.5], [0.55, 0.5], [0.62, 0.42], [0.62, 0]], of.bed, { steps: 30 }), // prettier-ignore
       );

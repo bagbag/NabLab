@@ -312,8 +312,9 @@ import { createWindGauge, windHolds, type WindReading } from './wind-gauge';
 import { createWingHoles, type WingSkin } from './wind-holes';
 import type { WineReading } from './wine-grid';
 
-/** The petrol engine's bench stands indoors; one object, as the sound compares it at every picture. */
-const workshop = { open: 1, glass: 0, panel: 0, wall: 0, room: 1 } as const;
+/** The petrol engine's bench stands indoors; one object, as the sound compares it at every picture. It is heard from near:
+ * in a hall of some 130 m³ that is as dry (0.3 s) the echoes are as loud as what comes straight 1.2 m away. */
+const workshop = { open: 1, glass: 0, panel: 0, wall: 0, room: 1, straight: 0.8 } as const;
 
 /** A surface is the canvas of the scene's view with this id. */
 export type FieldSurfaceId = number;

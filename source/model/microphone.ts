@@ -8,6 +8,7 @@ import type { FieldObjectDefinition, GridFieldObject } from './field-document';
 import { cityListener } from './rubble-sound';
 import { scalarObjectDefaults } from './scalar-document';
 import { draws, fft } from './sound-tools';
+import { headRadius, soundSpeed } from './surroundings';
 
 /** In metres: to the right of the middle of the street, up from it, and before it. */
 export type MicrophonePlace = Readonly<{ x: number; y: number; away: number }>;
@@ -52,7 +53,12 @@ export const fronts = ['glass', 'panel', 'wall'] as const;
  * What lies between a microphone in a room and the street: the shares of the room's front that each still covers and
  * that is open, together 1, and how much of a room it still is, 0 for the open air.
  */
-export type Room = Readonly<Record<(typeof fronts)[number] | 'open' | 'room', number>>;
+export type Room = Readonly<
+  Record<(typeof fronts)[number] | 'open' | 'room', number> & {
+    /** Of what comes in, the amplitude that is heard straight, if it is another than most rooms' (app/scene-ear.ts). */
+    straight?: number;
+  }
+>;
 export const frontOf = (kind: CityKind): (typeof fronts)[number] =>
   kind === 'glass' || kind === 'panel' ? kind : 'wall';
 
@@ -97,12 +103,20 @@ export function throughFront(of: (typeof fronts)[number], rate: number): Float32
   return Float32Array.from(re.subarray(0, size / 2), (v) => v / size);
 }
 
-/** What walls, carpet and furniture of a small room send back, at both ears; as loud as what comes in, at every pitch. */
+/** What walls, carpet and furniture of a small room send back, at both ears; as loud as what comes in, at every pitch. It comes
+ * from all around, so low tones are alike at both ears and high ones are not: sin(kd)/(kd) for ears d apart. */
 export function dryRoom(rate: number): readonly Float32Array<ArrayBuffer>[] {
   const size = 2 ** Math.ceil(Math.log2(0.6 * rate)),
     chance = draws(8);
-  return [0, 1].map(() => {
-    const { re, im } = manyEchoes(size, rate, Math.round(0.5 * rate), chance);
+  const [same, other] = [0, 1].map(() => manyEchoes(size, rate, Math.round(0.5 * rate), chance));
+  return [1, -1].map((side) => {
+    const [re, im] = (['re', 'im'] as const).map((part) =>
+      same[part].map((value, i) => {
+        const turn = (4 * Math.PI * headRadius * Math.min(i, size - i) * rate) / size / soundSpeed,
+          alike = turn ? Math.sin(turn) / turn : 1;
+        return Math.sqrt((1 + alike) / 2) * value + side * Math.sqrt((1 - alike) / 2) * other[part][i];
+      }),
+    );
     fft(re, im, 1);
     return Float32Array.from(re, (v, i) => (v / size) * Math.min(1, (size - i) / (0.05 * rate)));
   });

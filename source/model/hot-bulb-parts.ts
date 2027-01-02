@@ -79,6 +79,12 @@ export const hotBulbAt = {
   around: r + 0.75,
 } as const;
 
+/** Where its exhaust pipe ends, and the pot through which it draws. */
+export const hotBulbEnds = {
+  exhaust: [(hotBulbAt.exhaust + hotBulbAt.crownLow) / 2 - 0.5, 15],
+  intake: [1.75, hotBulbAt.around + 1.6],
+} as const;
+
 /** The transfer passage, from the crankcase to where it lies level under the cylinder. */
 const passage: readonly Point[] = [[-1.3, -1.25], [-2.6, -(half + 1.07)], [-3.4, -(half + 1.17)]]; // prettier-ignore
 
@@ -252,7 +258,7 @@ export function layHotBulb(shape: EngineShape) {
     const ex = (exhaust + crownLow) / 2,
       wide = (crownLow - exhaust) / 2,
       pipeWide = shape.chosen.width * (wide + 0.25);
-    halfPipe(flat([[ex, body + 0.1], [ex, body + 0.7], [ex + 0.05, 4.2], [ex - 0.3, 5.1], [ex - 0.5, 6.4], [ex - 0.5, 15]]), pipeWide, pipeWide + 0.15, of.rust, 26); // prettier-ignore
+    halfPipe(flat([[ex, body + 0.1], [ex, body + 0.7], [ex + 0.05, 4.2], [ex - 0.3, 5.1], [ex - 0.5, 6.4], hotBulbEnds.exhaust]), pipeWide, pipeWide + 0.15, of.rust, 26); // prettier-ignore
     for (const side of [-1, 1]) {
       const [a, b] = [ex + side * pipeWide, ex + side * (pipeWide + 0.3)];
       plate(oblong(Math.min(a, b), Math.max(a, b), body, body + 0.2), -0.9, -0.02, of.iron);
@@ -323,7 +329,7 @@ export function layHotBulb(shape: EngineShape) {
     }
     plate(oblong(-0.55, 0.55, seat + 0.1, around + 0.97), -0.95, -0.85, of.inside);
     halfPipe(flat([[0, around + 0.95], [0.1, around + 1.5], [0.7, around + 1.9], [1.35, around + 2.1]]), 0.46, 0.56, paint, 24); // prettier-ignore
-    upright([1.75, around + 1.6, -0.3], [[0, 0], [0, 0.75], [0.15, 0.85], [1.6, 0.85], [1.75, 0.95], [1.9, 0.9], [2.1, 0.3], [2.25, 0.1], [2.25, 0]], of.iron, 40); // prettier-ignore
+    upright([...hotBulbEnds.intake, -0.3], [[0, 0], [0, 0.75], [0.15, 0.85], [1.6, 0.85], [1.75, 0.95], [1.9, 0.9], [2.1, 0.3], [2.25, 0.1], [2.25, 0]], of.iron, 40); // prettier-ignore
 
     // ---- What moves: piston, rod and crank.
     within({ group: by.piston }, () => {

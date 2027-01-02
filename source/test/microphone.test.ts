@@ -40,6 +40,15 @@ test('a small room gives back as much as comes in and is soon silent', () => {
   }
 });
 
+test('the echoes of a room are alike at both ears where tones are deep, and not where they are high', () => {
+  const [left, right] = dryRoom(rate),
+    sum = left.map((v, i) => v + right[i]),
+    /** 1 for the same, 0 for strangers. */
+    alike = (f: number) => through(sum, f) / (through(left, f) + through(right, f)) - 1;
+  expect(alike(90)).toBeGreaterThan(0.9);
+  expect(Math.abs(alike(2000))).toBeLessThan(0.2);
+});
+
 test('the microphone starts where the street always was heard from, and stands farther off the lower it is', () => {
   // Falling city's street: 1.7 m of ground to spread the places in front over.
   const strip = 1.7,

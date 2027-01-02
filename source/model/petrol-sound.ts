@@ -9,6 +9,7 @@ import { createBoostSound, type BoostHeard } from './boost-sound';
 import { earRate, type EngineHeard } from './engine-ear';
 import { hotBulb, machines, wankel, type MachineName } from './engine-machine';
 import { roundArea } from './exhaust-line';
+import { createEars, type EnginePlaces } from './petrol-ears';
 
 export type PetrolNoise = Readonly<{
   machine: MachineName;
@@ -19,6 +20,8 @@ export type PetrolNoise = Readonly<{
   /** Turns a minute now; 0 is silence. */
   rpm: number;
   cranking: boolean;
+  /** Where its parts are heard from; without it all of them from straight ahead. */
+  places?: EnginePlaces;
   /** What the engine gave its sound since it was last asked, in order. */
   heard: readonly EngineHeard[];
 }>;
@@ -31,9 +34,8 @@ const { PI, abs, max, min } = Math,
 const takenUp = 0.6;
 /** Hz below which the ear takes ever less for loud, much as dB(A) do. */
 const deafTo = 740;
-/** The exhaust's Pa in what comes out on the left, how much of that on the right (set), and the mean of both sides' squares. */
-const share = { pipes: 0.17, far: 0.4 },
-  both = (1 + share.far ** 2) / 2;
+/** How loud each part is beside the others, of its Pa at 1 m (set). */
+const share = { pipes: 0.13, intake: 0.048, block: 0.45, boost: 0.313 } as const;
 
 /** Set: how loud each is beside what the gas line gives. */
 const rough = {
@@ -198,6 +200,9 @@ export function createPetrolVoice(rate: number) {
     flows = new Float32Array(kept),
     rises = new Float32Array(kept),
     boosting = createBoostSound(rate),
+    ears = createEars(rate),
+    /** The next sample of each of `engineParts`. */
+    parts = new Float64Array(4),
     /** Of the Pa at 1 m from the tailpipe the mean square within each `look` samples: what the ear takes for loudness. By
      * the sharpest peak an open exhaust was turned down so far that it came out no louder than a silenced one. */
     powers = new Float32Array(kept / look);
@@ -230,8 +235,7 @@ export function createPetrolVoice(rate: number) {
     beside = 0,
     /** What the ear hardly takes of exhaust and of the rest: their slow part. */
     dull = 0,
-    dullNear = 0,
-    dullFar = 0,
+    dullBeside = 0,
     angle = 0,
     /** Pa by which the gas swung a sample ago. */
     swung = 0,
@@ -333,13 +337,16 @@ export function createPetrolVoice(rate: number) {
     for (let k = begins; k < last; k++) {
       power += powers[k & (powers.length - 1)]!;
     }
-    const mean = Math.sqrt(power / max(1, last - begins) + beside / (share.pipes ** 2 * both));
+    const mean = Math.sqrt(power / max(1, last - begins) + beside / share.pipes ** 2);
     return 0.37 * of.loud * max(0.03, mean) ** -takenUp;
   }
 
   return {
     set(noised: PetrolNoise) {
       now = noised;
+      if (noised.places) {
+        ears.place(noised.places);
+      }
       if (noised.machine !== of.name || !!noised.bulb !== of.bulb || !!noised.rotary !== of.rotary) {
         of = createBody(noised.machine, rate, noised.bulb, noised.rotary);
       }
@@ -554,18 +561,21 @@ export function createPetrolVoice(rate: number) {
             share.pipes *
             (loud +
               tears * (rough.jet * (fast * fast * fast + aside * aside * aside) + rough.leaves * hisses)),
-          intake = 0.065 * (sucks + (rough.draws * sips + rough.vents * jets) * tears),
-          knocks = 0.45 * thump;
+          intake = share.intake * (sucks + (rough.draws * sips + rough.vents * jets) * tears),
+          knocks = share.block * thump;
         // It comes and goes like the starter, so that it does not click.
         boosts += (Number(boosted && at !== undefined) - boosts) * ease;
-        const blown = 0.38 * boosts * pumps,
-          near = 0.3 * intake + knocks + 0.6 * blown,
-          far = intake + knocks + blown;
-        dullNear += dulls * (near - dullNear);
-        dullFar += dulls * (far - dullFar);
-        beside += lately * (((near - dullNear) ** 2 + (far - dullFar) ** 2) / 2 - beside);
-        left[i] = 0.7 * Math.tanh((gain * (pipes + near) + starter) / 0.7);
-        right[i] = 0.7 * Math.tanh((gain * (share.far * pipes + far) + starter) / 0.7);
+        const blown = share.boost * boosts * pumps,
+          others = intake + knocks + blown;
+        dullBeside += dulls * (others - dullBeside);
+        beside += lately * ((others - dullBeside) ** 2 - beside);
+        parts[0] = gain * pipes;
+        parts[1] = gain * intake;
+        parts[2] = gain * knocks + starter;
+        parts[3] = gain * blown;
+        const heard = ears.hear(parts);
+        left[i] = 0.7 * Math.tanh(heard[0]! / 0.7);
+        right[i] = 0.7 * Math.tanh(heard[1]! / 0.7);
       }
     },
   };

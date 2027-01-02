@@ -1,7 +1,9 @@
 import { expect, test } from 'vite-plus/test';
 
 import { earRate } from '../model/engine-ear';
+import { createEars } from '../model/petrol-ears';
 import { createPetrolVoice } from '../model/petrol-sound';
+import { petrolPlaces } from '../model/petrol-view';
 
 const rate = 48000,
   /** At 3000 turns a minute. */
@@ -141,4 +143,41 @@ test('a turbo whistles at its shaft’s turning, and its sound leaves without a 
   expect(steepest(hear(2000))).toBeLessThan(1.2 * stays);
   // Stopped: nothing more comes.
   expect(steepest(hear(2000, 'stops'))).toBeLessThan(1.2 * stays);
+});
+
+test('the exhaust, drawn on the right, comes sooner and louder to the right ear, and is as loud as from ahead', () => {
+  const click = (places?: ReturnType<typeof petrolPlaces>) => {
+      const ears = createEars(rate);
+      if (places) {
+        ears.place(places);
+      }
+      return Array.from({ length: 2048 }, (_, i) => [...ears.hear([i ? 0 : 1, 0, 0, 0])]);
+    },
+    heard = click(petrolPlaces('small', 'petrol', 'none')),
+    /** The energy of an octave round `hertz`. */
+    octave = (sound: readonly number[], hertz: number) => {
+      let sum = 0;
+      for (let f = hertz / Math.SQRT2; f < hertz * Math.SQRT2; f += 5) {
+        let re = 0,
+          im = 0;
+        sound.forEach((v, i) => {
+          re += v * Math.cos((2 * Math.PI * f * i) / rate);
+          im += v * Math.sin((2 * Math.PI * f * i) / rate);
+        });
+        sum += re * re + im * im;
+      }
+      return sum;
+    },
+    decibels = (a: number, b: number) => 10 * Math.log10(a / b),
+    [left, right] = [0, 1].map((ear) => heard.map((both) => both[ear]!)),
+    /** The first sample that is heard. */
+    begins = (sound: readonly number[]) => sound.findIndex((v) => v > 0.02);
+  expect(begins(right!)).toBeLessThan(begins(left!) - 5);
+  expect(decibels(octave(right!, 3000), octave(left!, 3000))).toBeGreaterThan(5);
+  // Deep tones stay in the middle.
+  expect(Math.abs(decibels(octave(right!, 90), octave(left!, 90)))).toBeLessThan(1);
+  const one = click().map(([a, b]) => a! + b!);
+  for (const hertz of [90, 250, 500, 1000, 2000, 4000]) {
+    expect(Math.abs(decibels(octave(heard.map(([a, b]) => a! + b!), hertz), octave(one, hertz)))).toBeLessThan(2.5); // prettier-ignore
+  }
 });

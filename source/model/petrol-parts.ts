@@ -421,6 +421,8 @@ const port = (one: Stem, side: -1 | 1, out: number): Point[] => [
 export const outward = soft([[0.86, 0.44], [0.95, 0.44], [1.2, 0.4], [1.75, 0.17], [2.35, -0.35], [2.9, -0.72], [3.6, -0.8], [5.2, -0.8], [10, -0.8]], 7); // prettier-ignore
 /** Of its places: where the exhaust is no longer sawn open, unless a turbine takes it before. */
 export const sawnTo = 21;
+/** Where the intake's trumpet opens, in the head's frame. */
+export const trumpetEnd: Point = [-2.56, 0.5];
 /** The diesel's bowl: how deep below the crown at such places from its middle, all of it by as much as gives its volume. */
 function dieselBowl({ bowl }: Machine, unit: number) {
   const wide = (5 * bowl.across) / unit,
@@ -968,7 +970,7 @@ export function layPetrol(shape: EngineShape) {
       pipe(lead, 0.032, of.rubber, 10);
     }
     // ---- Air: a rubber neck, the throttle sawn open, a trumpet with its filter. The injector looks into the channel.
-    within({ at: [0, 0.5, 0] }, () => {
+    within({ at: [0, trumpetEnd[1], 0] }, () => {
       const tube = (from: number, to: number, r: number, thick: number, material: number) => halfPipe([[from, 0, 0], [to, 0, 0]], r, r + thick, material, 18); // prettier-ignore
       tube(-0.86, -0.94, ports.in, 0.13, body);
       tube(-0.94, -1.3, ports.in + 0.007, 0.035, big ? of.iron : of.rubber);
@@ -984,7 +986,7 @@ export function layPetrol(shape: EngineShape) {
         spun([plateAt, 0, 0], [[-0.40, 0], [-0.40, 0.11], [-0.27, 0.11], [-0.27, 0]], of.brass, 20); // prettier-ignore
       }
       if (shape.boost === 'none') {
-        within({ at: [-2.1, 0, 0], x: [-1, 0, 0], y: [0, 1, 0] }, () => {
+        within({ at: [trumpetEnd[0] + 0.46, 0, 0], x: [-1, 0, 0], y: [0, 1, 0] }, () => {
           turned([[0, 0.17], [0.3, 0.18], [0.42, 0.25], [0.46, 0.33], [0.45, 0.345], [0.40, 0.265], [0.28, 0.2], [0, 0.19]].map(([a, r]): Point => [a!, r! + ports.in - 0.158]), mixes || big ? body : of.bright, mixes ? { from: 0, to: PI, steps: 40 } : { steps: 40 }); // prettier-ignore
         });
       }
@@ -1423,12 +1425,14 @@ export function layBank(solids: ReturnType<typeof createSolids>, shape: Pick<Eng
   );
 }
 
+/** Where the workshop's floor and its back wall are. */
+export const workshop = { floor: -11, back: -17 } as const;
 /** The workshop: a wall with a bench along it and a tall window; what hangs and lies there. */
 export function layRoom(solids: ReturnType<typeof createSolids>, big: boolean) {
   const { plate, turned, within, pipe, rivet } = solids,
     spun = (at: Place, profile: readonly Point[], material: number, steps = 32) =>
       within({ at, x: [0, 0, 1], y: [0, 1, 0] }, () => turned(profile, material, { steps }));
-  const back = -17;
+  const { floor, back } = workshop;
   plate([[-34, -11], [34, -11], [34, 24], [-34, 24]], back - 0.5, back, of.wall, { holes: [oblong(-15.5, -5.2, -0.5, 15)] }); // prettier-ignore
   plate(oblong(-15.5, -5.2, -0.5, 15), back - 1.2, back - 1.1, of.pane);
   for (let k = 0; k <= 4; k++) {
@@ -1441,7 +1445,7 @@ export function layRoom(solids: ReturnType<typeof createSolids>, big: boolean) {
     plate(oblong(-15.5, -5.2, 3.1 * k - 0.6, 3.1 * k - 0.42), back - 1.05, back - 0.8, of.rubber);
   }
   plate(oblong(-15.9, -4.8, -0.9, -0.5), back - 0.5, back + 0.5, of.wall, { bevel: 0.05 });
-  within({ y: [0, 0, -1] }, () => plate([[-34, -30], [34, -30], [34, 30], [-34, 30]], -11.1, -11, of.floor)); // prettier-ignore
+  within({ y: [0, 0, -1] }, () => plate([[-34, -30], [34, -30], [34, 30], [-34, 30]], floor - 0.1, floor, of.floor)); // prettier-ignore
   plate(oblong(-18, 18, -2.5, -1.9), back + 0.05, back + 6.5, of.wood, { bevel: 0.08 });
   for (const x of [-16, -8, 0, 8, 16]) {
     plate(oblong(x - 0.4, x + 0.4, -11, -2.5), back + 5, back + 6, of.wood);

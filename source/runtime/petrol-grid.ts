@@ -12,6 +12,7 @@ import {
 } from '../model/petrol-playback';
 import type { PetrolCycle, PetrolMoment, PetrolOrder } from '../model/petrol-run';
 import {
+  boostOf,
   camshaftOf,
   exhaustOf,
   turboOf,
@@ -24,6 +25,7 @@ import {
 } from '../model/petrol-scene';
 import type { PetrolShown } from '../model/petrol-shown';
 import type { PetrolNoise } from '../model/petrol-sound';
+import { petrolPlaces } from '../model/petrol-view';
 import type { GridAdapter } from './grid-webgpu';
 import { createPetrolLink } from './petrol-link';
 import type { WebGpuContext } from './webgpu-context';
@@ -93,6 +95,13 @@ export function createPetrolAdapter(context: WebGpuContext, node: GridFieldObjec
     pulls: PetrolBoard['pulls'] = { now: undefined, before: undefined },
     pulled = 0;
   const board = signal<PetrolBoard>({ moment: link.moment, now, before, pulls });
+  const placesOf = ({ params }: GridFieldObject['grid']) =>
+    petrolPlaces(
+      machineOf(params),
+      hotBulbOn(params) ? 'bulb' : wankelOn(params) ? 'wankel' : 'petrol',
+      boostOf(params),
+    );
+  let places = placesOf(node.grid);
   const alive = () => {
     if (disposed) {
       throw Error(`Grid '${node.id}' is disposed`);
@@ -132,6 +141,7 @@ export function createPetrolAdapter(context: WebGpuContext, node: GridFieldObjec
         rotary: wankelOn(current.grid.params),
         rpm: moment.rpm,
         cranking: moment.state === 'cranking',
+        places,
         heard: link.heard,
       },
     };
@@ -139,6 +149,7 @@ export function createPetrolAdapter(context: WebGpuContext, node: GridFieldObjec
   /** A stopped, unharmed engine as the desk now has it, and nothing kept of the one before. */
   const startAnew = () => {
     playback = createPetrolPlayback();
+    places = placesOf(current.grid);
     now = before = waves = undefined;
     link.start(petrolSettingsOf(current.grid.params));
     pulled = 0;
