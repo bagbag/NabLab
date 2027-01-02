@@ -1,10 +1,11 @@
 import { carburettor } from './carburettor';
 import { dieselGap } from './diesel-engine';
+import { boosting } from './engine-boost';
 import { pistonAt } from './engine-crank';
 import { valveLift } from './engine-gas';
 import { layDirect, layInjectorBody, layNeedle, needleLift, nozzleOf } from './engine-injector-parts';
 import { coilCount } from './engine-load';
-import { machines, type Machine, type MachineName } from './engine-machine';
+import { machines, sizesOf, type Machine, type MachineName } from './engine-machine';
 import { gapOf } from './petrol-engine';
 import type { PetrolShown } from './petrol-shown';
 import { band, createSolids, oblong, round, type Place, type Point } from './solid-shapes';
@@ -26,7 +27,7 @@ export const petrolGroups = [
   'exhaust_cam', 'throttle', 'choke', 'float', 'needle', 'pool', 'tap', 'intake_rocker', 'exhaust_rocker', 'intake_push',
   'exhaust_push', 'pintle', 'dynamo', 'lace',
   // Of a boosted engine (model/petrol-boost-parts.ts), placed by `boostPlaces`.
-  'turbo', 'blades', 'smear', 'flap', 'push', 'lobe', 'other', 'still', 'joint',
+  'turbo', 'blades', 'smear', 'flap', 'push', 'lobe', 'other', 'joint',
 ] as const; // prettier-ignore
 export const of = Object.fromEntries(petrolMaterials.map((name, k) => [name, k])) as Record<
     (typeof petrolMaterials)[number],
@@ -495,6 +496,9 @@ function shapeOf(
   };
 }
 export type EngineShape = ReturnType<typeof shapeOf>;
+/** dm of radius that a boosted engine's air tank has. */
+export const tankRadius = ({ machine }: EngineShape) =>
+  Math.cbrt((1000 * boosting.tank * sizesOf(machine).swept) / (5.5 * PI));
 /** The cells that the gas in a head's cut is worked out on (runtime/petrol-flow.ts): how many, where the corner is in
  * head units and how wide one is, and dots to a square head unit of air as in the room. A long stroke needs room far
  * below the head, in coarser cells. */
@@ -580,6 +584,11 @@ export function layPetrol(shape: EngineShape) {
     coat = big ? of.bed : of.cast,
     /** Where the big one's fuel lines end, in the head's frame: inside the tank of `laySupply`. */
     floor = -4 / unit - shape.top - 0.5,
+    /** How far behind the cut a fuel line goes at x: a boosted engine's round the back of its air tank. */
+    round_ = (x: number) => {
+      const t = Math.max(0, Math.min(1, (-1.0 - x) / 1.2));
+      return shape.boost === 'none' ? 0 : t * t * (3 - 2 * t) * (tankRadius(shape) / unit + 0.1);
+    },
     { plate, turned, within, pipe, halfPipe, nut } = solids,
     /** Round an axis along z, or one that stands upright with only its half behind the cut. */
     spun = (at: Place, profile: readonly Point[], material: number, steps = 32) =>
@@ -764,7 +773,7 @@ export function layPetrol(shape: EngineShape) {
           [-4.1, -1.5],
           [-4.3, -2.9],
         ];
-    pipe(soft([[-0.92, 0.995], [-1.15, 1.19], [-1.75, 1.2], [-2.7, 0.75], ...down]).map(([x, y], k): Place => [x, y, big ? Math.max(-0.035 * k, -0.235) : -0.035 * k]), 0.035, big ? of.copper : of.rubber, 10); // prettier-ignore
+    pipe(soft([[-0.92, 0.995], [-1.15, 1.19], [-1.75, 1.2], [-2.7, 0.75], ...down]).map(([x, y], k): Place => [x, y, (big ? Math.max(-0.035 * k, -0.235) : -0.035 * k) - round_(x)]), 0.035, big ? of.copper : of.rubber, 10); // prettier-ignore
   }
 
   // ---- Head: three pieces of its section between the channels, what they enclose, its walls.
@@ -904,7 +913,7 @@ export function layPetrol(shape: EngineShape) {
     if (mixes) {
       layMixer();
     } else if (kind === 'direct') {
-      layDirect(solids, of, roof, of.petrol, big ? floor : undefined);
+      layDirect(solids, of, roof, of.petrol, round_, big ? floor : undefined);
     } else if (!burnsByItself) {
       layInjector();
     }
@@ -1134,7 +1143,7 @@ export function layPetrol(shape: EngineShape) {
 
   /** The tank on its post, where the injector's fuel lines end; the pump in it is not drawn. */
   function laySupply() {
-    within({ at: [-3.8 * unit, 0, -0.45], x: [0, 1, 0], y: [1, 0, 0] }, () => {
+    within({ at: [-3.8 * unit, 0, -0.45 - unit * round_(-3.8)], x: [0, 1, 0], y: [1, 0, 0] }, () => {
       turned(
         [
           [-11, 0],

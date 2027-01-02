@@ -97,15 +97,47 @@ const VAPOR_HAZE = vec3f(0.42, 0.27, 0.045);
 /** Fuel that meets its air only as it burns makes soot, and that shines yellow; mixed before, it burns blue and leaves clear
  * gas with a fainter glow. */
 const SOOTY = DIESEL || HOT_BULB;
+/** How fast the gas is seen to go at a place. */
+fn goes_at(p: vec2f) -> vec2f {
+  let at = clamp((p - GAS.low) / GAS.cell - 0.5, vec2f(0.0), vec2f(GAS.size) - 1.001);
+  let low = vec2u(at);
+  let f = fract(at);
+  let i = GAS.trails + low.y * GAS.size.x + low.x;
+  let up = GAS.size.x;
+  var v = vec2f(0.0);
+  for (var k = 0u; k < 2u; k++) {
+    let a = i + k * GAS.size.x * GAS.size.y;
+    v[k] = mix(mix(gas_at(a), gas_at(a + 1u), f.x), mix(gas_at(a + up), gas_at(a + up + 1u), f.x), f.y);
+  }
+  return v;
+}
+/** 0 to 1: the lumps and threads of soot in a fire, which the gas takes along. Two patterns take turns, each drawn out by the
+ * flow for `LASTS` s and new while it is not seen. */
+const LASTS = 0.4;
+fn soot_at(p: vec3f) -> f32 {
+  let v = goes_at(p.xy - hung());
+  let way = v * min(1.0, 2.0 * GAS_DEEP / max(length(v), 1e-4));
+  var sum = 0.0;
+  for (var k = 0; k < 2; k++) {
+    let turn = engine.time / LASTS + 0.5 * f32(k);
+    let t = fract(turn);
+    let q = (p - vec3f(way * (t - 0.5) * LASTS, 0.0)) * 9.0 / GAS_DEEP + vec3f(7.3, 3.1, 5.7) * (floor(turn) % 16.0) + 2.5 * f32(k);
+    let lumps = 0.50 * soft3(q) + 0.30 * soft3(q * 2.3) + 0.20 * soft3(q * 5.1);
+    sum += (1.0 - abs(2.0 * t - 1.0)) * lumps;
+  }
+  return smoothstep(0.30, 0.68, sum);
+}
 /** Light that as much fire as the engine is deep sends out. */
 fn fire_at(p: vec3f, here: Here) -> vec3f {
   if (here.shines + here.burns <= 0.0) { return vec3f(0.0); }
   let q = p * 8.0 / GAS_DEEP;
   let t = engine.time;
   if (SOOTY) {
-    let clouds = 0.6 * soft3(q * 0.8 + vec3f(-2.0 * t, t, t)) + 0.4 * soft3(q * 2.0 + vec3f(-4.0 * t, 3.0, 0.0));
-    return here.shines * mix(vec3f(1.1, 0.30, 0.03), vec3f(6.5, 3.5, 1.05), smoothstep(0.30, 0.70, clouds))
-      + here.burns * mix(vec3f(0.9, 0.30, 0.04), vec3f(5.0, 3.2, 1.3), smoothstep(0.25, 0.6, clouds));
+    let soot = soot_at(p);
+    // As it cools it goes from yellow to red.
+    let cooler = vec3f(1.0, pow(saturate(here.shines), 0.35), pow(saturate(here.shines), 0.9));
+    return here.shines * cooler * mix(vec3f(1.5, 0.42, 0.04), vec3f(7.5, 4.0, 1.1), soot)
+      + here.burns * mix(vec3f(1.6, 0.55, 0.07), vec3f(6.0, 4.2, 1.9), soot);
   }
   let clouds = 0.6 + 0.8 * soft3(q + vec3f(0.0, t, 0.0));
   return BURNT_WARM * 2.6 * here.shines * clouds + FRONT_BLUE * 7.0 * here.burns;

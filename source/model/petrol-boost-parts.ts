@@ -1,5 +1,3 @@
-import { boosting } from './engine-boost';
-import { sizesOf } from './engine-machine';
 import { gapOf } from './petrol-engine';
 import {
   of,
@@ -10,6 +8,7 @@ import {
   soft,
   outward,
   petrolSawn,
+  tankRadius,
   type EngineShape,
 } from './petrol-parts';
 /**
@@ -58,7 +57,7 @@ export function boostLayout(
     apart = 0.8 * lobe,
     deep = 2 * lobe,
     pulley = 1.65 * lobe,
-    radius = cbrt((1000 * boosting.tank * sizesOf(machine).swept) / (5.5 * PI)),
+    radius = tankRadius(shape),
     /** What the engine stands on. */
     floor = unit > 1 ? -11 : -1.4,
     // So far out that a bend leads from its top straight into the intake.
@@ -347,8 +346,6 @@ export function boostPlaces(shape: EngineShape, shown: PetrolShown['boost'], gap
     // The rotors turn against each other, a quarter apart.
     x, y - l.apart, c, -s,
     x, y + l.apart, -s, c,
-    // What shows of the rotors once they are too fast to follow stands at the blower's middle.
-    x, y, 1, 0,
     p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1]), cos(lean), sin(lean),
   ]); // prettier-ignore
 }
@@ -824,11 +821,6 @@ export function layBoost(shape: EngineShape, kind: 'none' | 'turbo' | 'belt', ga
         plate(round(0, 0, 0.14 * lobe, 16), -deep, 0.05 * unit, of.steel, { bevel: 0.006 });
       });
     }
-    within({ group: by.still }, () => {
-      for (const side of [-1, 1]) {
-        plate(round(0, side * apart, lobe, 40), -0.5 * deep, -0.5 * deep + 0.02, of.cast);
-      }
-    });
     // ---- The belt behind, from a pulley on the crank to one on the lower rotor's shaft, and its joint.
     const z = -deep - 0.14 * unit,
       wide = 0.09 * unit;

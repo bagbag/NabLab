@@ -2449,7 +2449,7 @@ value. There is no registry, plugin or general framework.
       place of the intake's trumpet (`boost` of the engine's shape, for drawing and flow alike). A third "Look
       at" stands close before turbo or blower. Wheels and rotors turn at the run's speed, slowed as the engine
       is, and where a step is too long to follow, a wheel is a smooth body in a faint veil of what its blades
-      sweep; the turbine's housing is tinted by heat and glows by the exhaust's temperature. The gas is that
+      sweep (a blower's rotors stay sharp, as the piston does); the turbine's housing is tinted by heat and glows by the exhaust's temperature. The gas is that
       of the engine's own grid (Gas, below), which then reaches from the tank to the silencer (`boostGas`):
       wherever metal is sawn open, from the mouth through compressor or blower, tank, bend and throttle to the
       cylinder, and on through header and turbine, one flow works it out between the drawn walls, and the
@@ -2741,7 +2741,9 @@ value. There is no registry, plugin or general framework.
     - The picture (`fields/petrol-haze.wgsl`) has one glow for all engines: what the fire has had shines by
       the run's heat of it, and where it burns in this moment there is its front. Drawn are the colours (blue
       fronts where fuel and air were mixed before, yellow soot in diesel and hot bulb), the clouds in it and
-      the wrinkles, which fold it otherwise at each depth.
+      the wrinkles, which fold it otherwise at each depth. The soot's lumps and threads are noise that the
+      flow draws out for .4 s and that is then new, two patterns in turn, so no stroke looks like the last;
+      as the fire cools it turns from yellow to red.
 
     Once the fire is out, that difference in density fades as fast as the grid mixes, so no gas changes all at
     once; a pipe is also seen to change no faster than that where the picture passes from one cycle of the run

@@ -50,8 +50,8 @@ function gasWords(shape: EngineShape) {
   const deep = shape.kind === 'bulb' ? hotBulbAt.half : shape.half,
     { low, size, cell, planes } = petrolGrid(shape);
   return [
-    'struct GasGrid { low: vec2f, size: vec2u, cell: f32, room: u32, petrol: u32, seen: u32 }',
-    `const GAS = GasGrid(vec2f(${low.map((v) => v.toFixed(4)).join(', ')}), vec2u(${size.join('u, ')}u), ${cell.toFixed(6)}, ${planes.room}u, ${planes.petrol}u, ${planes.seen}u);`,
+    'struct GasGrid { low: vec2f, size: vec2u, cell: f32, room: u32, petrol: u32, seen: u32, trails: u32 }',
+    `const GAS = GasGrid(vec2f(${low.map((v) => v.toFixed(4)).join(', ')}), vec2u(${size.join('u, ')}u), ${cell.toFixed(6)}, ${planes.room}u, ${planes.petrol}u, ${planes.seen}u, ${planes.trails}u);`,
     `const KINDLES = vec2f(${kindlesOf(shape)
       .map((v) => v.toFixed(4))
       .join(', ')});`,
@@ -223,7 +223,7 @@ export async function createFieldPetrol(
           jets && (jets.injecting || jets.gone > 0) ? units * jets.tips : 0,
           ['turbo', 'belt'].indexOf(shown.boost?.kind ?? '') + 1, +(shown.bulb?.lamp ?? false), shown.boost?.angle ?? 0,
           // Padded to the next four.
-          +(shown.boost?.kind === 'belt' && shown.boost.smeared), shown.bulb?.film ?? 0, shown.bulb?.vapor ?? 0, 0, 0,
+          shown.bulb?.film ?? 0, shown.bulb?.vapor ?? 0, 0, 0, 0,
           // Ten coils, the bulb and the switches, in three vectors of four.
           ...shown.bank.coils, shown.bank.bulb, shown.bank.on,
         ]),

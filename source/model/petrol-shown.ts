@@ -51,7 +51,7 @@ export type PetrolShown = Readonly<{
     chambers: readonly ShownChamber[];
   }>;
   /** Set for a boosted engine: what it is boosted by, radians that the turbo's shaft or the lower rotor have turned,
-   * whether they pass so fast that the eye sees what they sweep, and how far the wastegate stands open (0 to 1). */
+   * whether they pass so fast that the gas sees what they sweep (and of a turbo's blades the eye too), and how far the wastegate stands open (0 to 1). */
   boost?: Readonly<{
     kind: 'turbo' | 'belt';
     angle: number;

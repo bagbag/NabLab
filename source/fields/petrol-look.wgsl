@@ -21,7 +21,6 @@ struct Engine {
   boost: f32, // 1 turbo, 2 belt
   lamp: f32, // 1 while the hot bulb's blowlamp burns; `glow` is then the bulb's K
   rotor: f32, // radians of a blower's rotors
-  rotor_blurs: f32, // 1 where the blower's rotors do
   film: f32, vapor: f32, // the hot bulb's: mg of fuel on its iron, and of its vapour
   // The generator's load: K of its ten coils, then the bulb's warmth by its rating and how many coils are switched on.
   bank: array<vec4f, 3>,
@@ -324,7 +323,6 @@ fn is_open(in: Seen) -> bool {
   let by = (in.word >> 8u) & 255u;
   // Of what turns too fast to be seen, only what it sweeps.
   if ((by == BY_BLADES && engine.turbo_blurs > 0.5) || (by == BY_SMEAR && engine.turbo_blurs < 0.5)) { return true; }
-  if (((by == BY_LOBE || by == BY_OTHER) && (in.word & 255u) == OF_BRIGHT && engine.rotor_blurs > 0.5) || (by == BY_STILL && engine.rotor_blurs < 0.5) || (by == BY_JOINT && engine.rotor_blurs > 0.5)) { return true; }
   let part = in.word & 255u;
   let h = in.world / UNIT;
   // The head's frame: its rim is 0.

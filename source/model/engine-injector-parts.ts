@@ -9,6 +9,8 @@ import type { createSolids, Place, Point } from './solid-shapes';
 
 const { cos, sin, PI } = Math,
   { tilt } = directInjection,
+  /** The direct injector lies flatter than it sprays, as its holes are drilled askew: so it fits below the intake. */
+  lies = (11 * PI) / 180,
   /** How far before the cut the injectors' own face stands, and the bore's and the needle's radii. */
   face = 0.066,
   bore = 0.017,
@@ -29,7 +31,7 @@ export type Nozzle = Readonly<{
 }>;
 export const nozzleOf = (kind: 'direct' | 'diesel', roof: number): Nozzle =>
   kind === 'direct'
-    ? { at: directSpray.at, back: [-cos(tilt), sin(tilt)] }
+    ? { at: directSpray.at, back: [-cos(lies), sin(lies)] }
     : { at: [0, roof - 0.03], back: [0, 1] };
 
 type Solids = ReturnType<typeof createSolids>;
@@ -90,6 +92,8 @@ export function layDirect(
   of: Readonly<{ steel: number; brass: number; sawn_steel: number; rubber: number }>,
   roof: number,
   fuel: number,
+  /** How far behind the cut they go at x. */
+  behind: (x: number) => number,
   /** Where the big engine's lines end, as the port injector's do. */
   floor?: number,
 ) {
@@ -106,8 +110,9 @@ export function layDirect(
             [-3.8, -2.5, z],
             [-3.8, floor, z],
           ];
-  layInjectorBody(solids, of, nozzle, fuel, [along(0.78), along(0.98), [-1.55, 0.32, 0], [-2.6, 0.12, -0.1], [-3.6, -0.6, -0.15], ...down([-4.2, -2.6, -0.2], -0.2)]); // prettier-ignore
+  const back = (line: readonly Place[]) => line.map(([x, y, z]): Place => [x, y, z - behind(x)]);
+  layInjectorBody(solids, of, nozzle, fuel, back([along(0.78), along(0.98), [-1.55, 0.14, 0], [-2.6, 0.02, -0.1], [-3.6, -0.6, -0.15], ...down([-4.2, -2.6, -0.2], -0.2)])); // prettier-ignore
   // The big one's lead runs off to the side: below end its fuel lines in their tank.
   const off: Place = floor === undefined ? [-3.4, -2.8, -0.25] : [-7, -1.8, -0.25];
-  solids.pipe([along(0.62, 0), [-1.2, 0.2, -0.2], [-2.4, 0.05, -0.25], [-3.2, -1.2, -0.25], off], 0.018, of.rubber, 8); // prettier-ignore
+  solids.pipe(back([along(0.62, 0), [-1.2, 0.04, -0.2], [-2.4, -0.1, -0.25], [-3.2, -1.2, -0.25], off]), 0.018, of.rubber, 8); // prettier-ignore
 }
