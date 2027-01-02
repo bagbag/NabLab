@@ -169,7 +169,7 @@ export function createHotBulbCylinder(bench: Bench): Cylinder {
       engine.begin();
       left = { mass: 0, heat: 0 };
     },
-    turn(long, _exhaust, _unburnt, _belt) {
+    turn(long, _exhaust, _out, _belt) {
       const speed = long > 0 ? (cycle / long) * (30 / PI) : bench.rpm(),
         result = engine.result(max(speeds.stands, speed)),
         torque = result.torque,

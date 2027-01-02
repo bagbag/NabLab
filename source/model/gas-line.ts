@@ -114,7 +114,7 @@ export function createGasLine(
     behind = way(
       fill(intake.behind, slice.intake, (x) => round(x < intake.behind / 2 ? intake.bore : intake.port)),
     );
-  const boost = boosted && createBoost(boosted.kind, boosted.sizes, boosted.swept, fresh, air),
+  const boost = boosted && createBoost(boosted.kind, boosted.sizes, boosted.swept, fresh, air, open.heat),
     /** The exhaust from the valve on, up to the turbine where there is one, and behind that. */
     exhausts = (of: GasLineShape) => ({ after: out(of, 0, heads || undefined), rear: heads ? out(of, heads) : undefined }); // prettier-ignore
   let shape = first,
@@ -180,6 +180,8 @@ export function createGasLine(
     get tail() {
       return rear ?? after;
     },
+    /** Slices of `after` from the valve to where the header ends, before a silencer or a turbine. */
+    header: near(exhaust.header / slice.exhaust),
     get shape() {
       return shape;
     },

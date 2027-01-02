@@ -110,6 +110,7 @@ const boostNames = [
 ] as const;
 const whyShort = {
   knock: (bar: string) => `held at ${bar} bar: it knocks`,
+  heat: (bar: string) => `held at ${bar} bar: the exhaust gets too hot`,
   exhaust: (bar: string) => `${bar} bar: too little exhaust`,
   shut: () => 'the lever is shut: no boost',
   throttle: (bar: string) => `${bar} bar: the throttle holds back`,

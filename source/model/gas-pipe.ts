@@ -243,6 +243,14 @@ export function createGasPipe({ slice, areas, gas, gamma, outside, walls, packin
         p = (gamma - 1) * (energy[i]! - 0.5 * momentum[i]! * u);
       return { pressure: p, heat: p / density[i]! / gas, gas, gamma, speed: end * u, area: areas[i]!, share: share[i]! }; // prettier-ignore
     },
+    /** kg/s through slice `i`, and K of its gas. */
+    at(i: number) {
+      const u = momentum[i]! / density[i]!;
+      return {
+        flow: momentum[i]! * areas[i]!,
+        heat: ((gamma - 1) * (energy[i]! / density[i]! - 0.5 * u * u)) / gas,
+      };
+    },
     /** kg/s that crossed each end in the last step, along the pipe, and W of enthalpy with it at the last. */
     flows: { first: 0, last: 0, power: 0 },
     step(seconds: number, first: GasEnd, end: GasEnd) {

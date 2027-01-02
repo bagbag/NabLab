@@ -103,7 +103,7 @@ export type PetrolShown = Readonly<{
     denseRear: number;
   }>;
   /** Mean K of the gas and its Pa; K of the burnt gas in the flame (the mean where there is none), and of what leaves
-   * through the exhaust, over the cycle. */
+   * the exhaust's header, over the cycle (of a two-stroke, its port). */
   heat: number;
   pressure: number;
   burntHeat: number;

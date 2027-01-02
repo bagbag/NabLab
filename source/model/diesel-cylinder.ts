@@ -201,7 +201,7 @@ export function createDieselCylinder(bench: Bench, machine: Machine, boost?: Boo
       engine.begin();
       injection = undefined;
     },
-    turn(long, exhaust, _unburnt, belt) {
+    turn(long, exhaust, _out, belt) {
       const settings = bench.settings(),
         speed = long > 0 ? (cycle / long) * (30 / PI) : bench.rpm(),
         result = engine.result(max(speeds.stands, speed)),

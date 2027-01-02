@@ -48,6 +48,20 @@ test('boosted, the petrol engine pulls harder; a belt takes its own torque, and 
   expect(shut.short).toBe('shut');
 });
 
+test('at full throttle the small turbo engine turns its extra air into torque, and its turbine stays whole', () => {
+  const held = (own: Partial<PetrolSettings>) => on(pulls(own, 1).run, 9),
+    none = held({}),
+    begins = held({ boost: 'turbo', boostLimit: 0.8 }),
+    most = held({ boost: 'turbo', boostLimit: 1.2 });
+  // Cooled only to the air that the engine has warmed, its charge knocked so soon that it gained 1.18.
+  expect(begins.reading.torque).toBeGreaterThan(1.24 * none.reading.torque);
+  expect(begins.boost!.bar).toBeGreaterThan(0.7);
+  // At the full limit the late fire would leave 1120 °C before the turbine: the controller takes boost back.
+  expect(most.boost!.short).toBe('heat');
+  expect(most.reading.exhaustHeat - 273).toBeLessThan(1075);
+  expect(most.reading.torque).toBeGreaterThan(0.95 * begins.reading.torque);
+});
+
 test('with its bypass open at idle, the belt holds no pressure in the tank', () => {
   const run = createPetrolRun({ ...petrolSettings, load: 0, boost: 'belt' });
   run.order('crank');

@@ -2386,29 +2386,57 @@ value. There is no registry, plugin or general framework.
       spring that opens the wastegate at the limit. One design, a Garrett GT1241's wheels (29 and 41 mm,
       turbine 35.5 mm), scaled for each engine: lengths by the factor, nozzle and wastegate by its square, the
       rotor's inertia by its fifth power, bearings by its cube. The small engine has 0.78 of it (about a
-      GT06), the big one 1.3, by the flow of one blow of its exhaust, and the Wankel 1.1, as it gives a blow at
-      each turn of its shaft. A diesel has a narrower nozzle than the
-      petrol engine of the same size: it cannot knock, and takes more boost. The big diesel's could be
-      narrower still: it would then hold 0.8 bar at 250 rpm instead of 0.6, but pull less at 370. Belt: a
-      Roots compressor that delivers by the crank's speed less what leaks back, takes its torque from the
-      crank and opens its bypass at the limit, with the lever shut and where the throttle holds back a quarter
-      of the tank's pressure. Both charges are cooled, 70 % of the way back to the mouth's air: without that
-      the port-injected petrol engine pulled less at 4000 rpm than without boost (seen with an earlier turbo).
-      A diesel's most fuel follows the air it draws. Where a boosted petrol engine still knocks with the spark
-      held back all the controller can, it lowers the boost limit until it stops; with one's own spark it does
-      not.
+      GT06), the big one 1.3, by the flow of one blow of its exhaust, and the Wankel 1.1, as it gives a blow
+      at each turn of its shaft. A diesel has a narrower nozzle than the petrol engine of the same size: it
+      cannot knock, and takes more boost. The big diesel's could be narrower still: it would then hold 0.8 bar
+      at 250 rpm instead of 0.6, but pull less at 370. Belt: a Roots compressor that delivers by the crank's
+      speed less what leaks back, takes its torque from the crank and opens its bypass at the limit, with the
+      lever shut and where the throttle holds back a quarter of the tank's pressure. Both charges are cooled,
+      70 % of the way back to the outside's 22 °C (the mouth's air is warmed by the engine to 52): without
+      that the port-injected petrol engine pulled less at 4000 rpm than without boost (seen with an earlier
+      turbo). A diesel's most fuel follows the air it draws. Where a boosted petrol engine still knocks with
+      the spark held back all the controller can, it lowers the boost limit until it stops. A four-stroke's
+      also lowers it where the gas before the turbine passes 1050 °C; the desk then says so. With one's own
+      spark it does neither.
+    - Full throttle on petrol, small engine, port injector, held and warm (1 minute). Knock decides: lit late
+      for it, the charge burns late, gives less work and leaves hotter. With no knock at all 0.8 bar would
+      give as much more torque as it brings more air.
+
+      | rpm, octane | boost (limit) | torque | efficiency | before the turbine | spark before the top |
+      | ----------- | ------------- | ------ | ---------- | ------------------ | -------------------- |
+      | 3000, 91    | none          | 30 N m | 23 %       | 960 °C             | 16°                  |
+      |             | 0.43 (0.4)    | 37 N m | 21 %       | 980 °C             | 10°                  |
+      |             | 0.79 (0.8)    | 40 N m | 19 %       | 1050 °C            | 4°                   |
+      |             | 0.81 (1.2)    | 40 N m | 19 %       | 1050 °C            | 3°                   |
+      | 3000, 98    | none          | 32 N m | 24 %       | 930 °C             | 22°                  |
+      |             | 0.79 (0.8)    | 43 N m | 20 %       | 1020 °C            | 7°                   |
+      |             | 1.00 (1.2)    | 45 N m | 19 %       | 1050 °C            | 4°                   |
+      | 4500, 91    | none          | 23 N m | 20 %       | 930 °C             | 30°                  |
+      |             | 0.45 (0.4)    | 28 N m | 18 %       | 1005 °C            | 16°                  |
+      |             | 0.65 (0.8)    | 29 N m | 16 %       | 1050 °C            | 11°                  |
+      | 4500, 98    | 0.81 (0.8)    | 33 N m | 17 %       | 1050 °C            | 12°                  |
+
+      Car makers let the gas before a petrol turbine reach
+      [about 1050 °C](https://patents.google.com/patent/US11214852B2/en), an older patent
+      [about 1000](https://patents.google.com/patent/US7261095B2/en); real controls make the mixture richer
+      first. Here that would take 20 K for 8 % of the torque (mixture 1.3 instead of 1.1, same spark), so it
+      is left out. Per litre the engine gives 61 N m without boost at 3000 rpm; a Honda GX390 of 0.39 l gives
+      [68 at 2500](https://cdn.powerequipment.honda.com/engines/pdf/brochures/gx-series-brochure-2022.pdf).
+
+    - The reading "Exhaust" is the gas where the header ends, where a probe stands and the turbine begins, in
+      the mean by what flows there; the hot bulb's is at its port. In the cylinder it is 100 to 220 K hotter
+      as it leaves. How much the header takes hangs on its walls' 550 K, which is set.
     - Sourced: the tank's size (Buchman, Ramanujan and Winter, SAE Int. J. Engines 11(4), 2018, doi
       10.4271/03-11-04-0028) and the wheels' diameters
       (turbozentrum.de/mediafiles/pdf/Anleitungen/Garrett_GT1241.pdf). From forums: 2.4e-6 kg m² for a GT06's
       rotor. Set: all else about both compressors, the turbine, the cooler, bearings and springs; the belt's
       sizes and leak were tuned until the engines gained. The curves are not fitted to a measured map.
-    - The desk's "Boost" row takes none, turbo or belt (none with the carburettor, no belt on
-      the Wankel), one slider for the limit
-      from 0.2 bar, and says under it why the tank holds less: it knocks, too little exhaust, the lever shut,
-      the throttle, or all that the blower gives. With boost a diesel's lever goes up to the most fuel times
-      one plus the limit, and says what the air allows. Most and beginning of the limit (`limits` in
-      `model/engine-machine.ts`), in bar of gauge; another engine, petrol for diesel or another boost begins
-      anew:
+    - The desk's "Boost" row takes none, turbo or belt (none with the carburettor, no belt on the Wankel), one
+      slider for the limit from 0.2 bar, and says under it why the tank holds less: it knocks, the exhaust
+      gets too hot, too little exhaust, the lever shut, the throttle, or all that the blower gives. With boost
+      a diesel's lever goes up to the most fuel times one plus the limit, and says what the air allows. Most
+      and beginning of the limit (`limits` in `model/engine-machine.ts`), in bar of gauge; another engine,
+      petrol for diesel or another boost begins anew:
 
       |        | petrol turbo  | petrol belt   | diesel turbo  | diesel belt   |
       | ------ | ------------- | ------------- | ------------- | ------------- |
@@ -2428,49 +2456,49 @@ value. There is no registry, plugin or general framework.
       diesel has 150 bar in the cylinder at 1 bar of boost: its limits are set, below those of today's
       engines. Turbo Wankels: Mazda's 12A turbo of the early 1980s
       [6.2 psi, so 0.43, at 8.5:1](https://autotrader.co.nz/news/1984-mazda-rx-7-gtx-turbo) with
-      [118 kW from 1.15 l](https://en.wikipedia.org/wiki/Mazda_Wankel_engine); the 13B turbo of the second RX-7
-      [5.5 psi until 1988 and 7.5 from 1989](https://aaroncake.net/RX-7/buy2.htm), 0.38 and 0.52, with 136 and
-      147 kW from 1.3 l; the 13B with two turbos
-      [10 psi, so 0.69](https://drifted.com/13b-engine). None of these is a maker's own paper, and for the 13B
-      turbo others say 7 psi. So the Wankel begins with 0.4 and takes 0.7 at most.
+      [118 kW from 1.15 l](https://en.wikipedia.org/wiki/Mazda_Wankel_engine); the 13B turbo of the second
+      RX-7 [5.5 psi until 1988 and 7.5 from 1989](https://aaroncake.net/RX-7/buy2.htm), 0.38 and 0.52, with
+      136 and 147 kW from 1.3 l; the 13B with two turbos [10 psi, so 0.69](https://drifted.com/13b-engine).
+      None of these is a maker's own paper, and for the 13B turbo others say 7 psi. So the Wankel begins with
+      0.4 and takes 0.7 at most.
     - Checked (`source/test/engine-boost.test.ts`, and by scripts): gas is neither made nor lost and the
       energy balances within 0.2 %; with its bypass wide open the belt holds no pressure in the tank and puts
-      no work into the gas. Held at a speed with the limit it begins with: the small turbo holds 0.76 to 0.82
-      bar on petrol from 2000 to 5500 rpm and gives 17 to 37 % more torque than without at 2000 and 3000, and
-      reaches 90 % of it 2.5 to 3.2 s after the throttle opens; on diesel it holds 0.9 bar at 3000 and 4200
-      (38 % more power at 3000) but 0.6 at 2000. The small diesel held at 3700 rpm with 0.9 bar of limit draws
-      53 % more air and gives about 30 % more power; Buchman et al. measured 45 % and 29 % on a 0.42 l diesel,
-      uncooled and with a smaller turbo. A belt holds about 0.1 bar under its limit, since its bypass opens at
-      the pressure's peaks, and at low speed the small one stops at 0.5 bar. At 1.2 bar the small wheels' rims
-      reach 500 m/s at 5500 rpm, and the petrol engine gives less there than at 0.8, by the back pressure. At
-      14° ignition and 95 octane, 2000 and 3000 rpm knock only when boosted.
+      no work into the gas. Held at a speed with the limit it begins with: the small turbo holds 0.77 to 0.79
+      bar on petrol at 2000 and 3000 rpm and some 0.65 to 0.75 at 4500 and 5500, where its turbine gets too
+      hot; it gives 46 and 31 % more torque than without at 2000 and 3000, and reaches 90 % of it some 2.5 s
+      after the throttle opens; on diesel it holds 0.93 bar at 3000 and 4200 (46 % more power at 3000) but
+      0.66 at 2000. The small diesel held at 3700 rpm with 0.9 bar of limit draws 61 % more air and gives 34 %
+      more power; Buchman et al. measured 45 % and 29 % on a 0.42 l diesel, uncooled and with a smaller turbo.
+      A belt holds about 0.1 bar under its limit, since its bypass opens at the pressure's peaks, and at low
+      speed the small one stops at 0.4 to 0.5 bar. At 14° ignition and 95 octane, 2000 and 3000 rpm knock hard
+      only when boosted.
     - What it does not get right: the big petrol engine knocks at full load, so that at its compression of 5.5
-      the controller leaves it about 0.35 bar at 370 rpm and 0.1 at 250; only with a compression of about 4,
+      the controller leaves it about 0.3 bar at 370 rpm and 0.1 at 250; only with a compression of about 4,
       with one's own spark or as a diesel does it come near 0.6. At 250 rpm its belt takes about as much as it
-      brings, or more. The big diesel's belt gives 0.45 bar at most at 370 rpm and 0.34 at 250, and its turbo
-      0.6 at 250. What the controller has taken comes back in 10 to 20 s once nothing knocks; while something
-      does, the boost wanders by some 0.1 bar. The small diesel's turbo gives only 0.6 bar at 2000 rpm. No
+      brings. The big diesel's belt gives 0.4 bar at most at 370 rpm and 0.3 at 250, and its turbo 0.63
+      at 250. What the controller has taken comes back in 10 to 20 s once nothing knocks; while something
+      does, the boost wanders by some 0.1 bar. The small diesel's turbo gives only 0.66 bar at 2000 rpm. No
       blow-off valve: after the throttle shuts, the tank empties back through the compressor.
     - Its picture (`model/petrol-boost-parts.ts`, `fields/petrol-boost.wgsl`) is cut open like the engine: the
-      header's bore straight into the upper section of the turbine's scroll (drawn: a real one enters beside the
-      cut), a smaller section below, each open to its wheel through one slot, both wheels on one shaft in a
-      sawn bearing housing with two sleeves and their oil, the wastegate's straight hole from scroll to outlet
-      with its flap, lever, rod and can, or a two-lobed Roots blower with a belt from the crank. The turbo's
-      two housings are one set of rooms (`turboRooms`): the gas flows in them, and the metal is cast round
-      them (`layHousing`). Further, the charge pipe to a standing tank, and from the tank a closed pipe to the
-      throttle, in the place of the intake's trumpet (`boost` of the engine's shape, for drawing and flow
-      alike). A third "Look at" stands close before turbo or blower. Wheels and rotors turn at the run's
+      header's bore straight into the upper section of the turbine's scroll (drawn: a real one enters beside
+      the cut), a smaller section below, each open to its wheel through one slot, both wheels on one shaft in
+      a sawn bearing housing with two sleeves and their oil, the wastegate's straight hole from scroll to
+      outlet with its flap, lever, rod and can, or a two-lobed Roots blower with a belt from the crank. The
+      turbo's two housings are one set of rooms (`turboRooms`): the gas flows in them, and the metal is cast
+      round them (`layHousing`). Further, the charge pipe to a standing tank, and from the tank a closed pipe
+      to the throttle, in the place of the intake's trumpet (`boost` of the engine's shape, for drawing and
+      flow alike). A third "Look at" stands close before turbo or blower. Wheels and rotors turn at the run's
       speed, slowed as the engine is, and where a step is too long to follow, a wheel is a smooth body in a
-      faint veil of what its blades sweep (a blower's rotors stay sharp, as the piston does); the turbine's housing is tinted by heat and glows by the exhaust's
-      temperature. The gas is that of the engine's own grid (Gas, below), which then reaches from the tank to
-      the silencer (`boostGas`): wherever metal is sawn open, from the mouth through compressor or blower,
-      tank, bend and throttle to the cylinder, and on through header and turbine, one flow works it out
-      between the drawn walls, and the blower's rotors push it. Closed pipes show none: what goes into one, or
-      round a scroll behind the cut, leaves the grid by a door there and comes back at the next one, as much
-      as the run passes at that moment. So a turbo's compressor pumps all the time, by .7 to 1.5 of its mean
-      at 2700 rpm, a belt's evenly, while the throttle takes its air in gulps. The wheels', rotors', pulleys'
-      ratio and tank's sizes are the model's. Drawn only: the housings, pipes and layout, and the blades'
-      shapes. The wheels do not turn the seen gas.
+      faint veil of what its blades sweep (a blower's rotors stay sharp, as the piston does); the turbine's
+      housing is tinted by heat and glows by the exhaust's temperature. The gas is that of the engine's own
+      grid (Gas, below), which then reaches from the tank to the silencer (`boostGas`): wherever metal is sawn
+      open, from the mouth through compressor or blower, tank, bend and throttle to the cylinder, and on
+      through header and turbine, one flow works it out between the drawn walls, and the blower's rotors push
+      it. Closed pipes show none: what goes into one, or round a scroll behind the cut, leaves the grid by a
+      door there and comes back at the next one, as much as the run passes at that moment. So a turbo's
+      compressor pumps all the time, by .7 to 1.5 of its mean at 2700 rpm, a belt's evenly, while the throttle
+      takes its air in gulps. The wheels', rotors', pulleys' ratio and tank's sizes are the model's. Drawn
+      only: the housings, pipes and layout, and the blades' shapes. The wheels do not turn the seen gas.
     - Its sound (`model/boost-sound.ts`), beside the exhaust and the mechanics: a turbo's whistle at its
       shaft's own turning, from what it is out of balance (Novotny et al., extrica.com/article/19917), with
       the shaft's speed-ups at every blow; a hiss around it; a rush at the mouth by the compressor's flow,
@@ -2543,12 +2571,12 @@ value. There is no registry, plugin or general framework.
       the rod push the gas out of their way and draw it in behind, by the share of the crankcase's depth that
       they fill (set: crank 0.7, rod 0.25); the rest passes before and behind them and is dragged along (a
       blunt body's drag). The two air flaps turn by what flows through them, in the picture as in the flow.
-      Too fast to see single strokes, the picture shows a steady stream with the run's share. The
-      bulb up to the end of its neck is a room of the grid by itself, with the run's own mass and share of
-      burnt gas for it. Its fire starts low on its wall, where the spray lands, and what it makes of the gas
-      no longer fits in the bulb and shoots through the neck into the cylinder. The run also burns what fuel's
-      vapour is in the cylinder from the first moment, so that glows a little before the jet is there. Only
-      drawn: the colours, the blowlamp's flame, the bulb's glow (by its temperature) and the depth of the dots.
+      Too fast to see single strokes, the picture shows a steady stream with the run's share. The bulb up to
+      the end of its neck is a room of the grid by itself, with the run's own mass and share of burnt gas for
+      it. Its fire starts low on its wall, where the spray lands, and what it makes of the gas no longer fits
+      in the bulb and shoots through the neck into the cylinder. The run also burns what fuel's vapour is in
+      the cylinder from the first moment, so that glows a little before the jet is there. Only drawn: the
+      colours, the blowlamp's flame, the bulb's glow (by its temperature) and the depth of the dots.
     - The desk: blowlamp, the bulb's temperature with the range where a start goes as wished (430 to 580 °C),
       the wished direction and the real one, a line that says what to do next, and "Try this". Its sound is
       the four-strokes' voice with a beat a turn and no valves, teeth or starter, its level set near the big
@@ -2582,7 +2610,8 @@ value. There is no registry, plugin or general framework.
       charge; we doubt that. The knock sensor acts from a swing of 0.5 bar.
     - In the picture the gas moves on the flow grid between the rotor's moving walls, with each chamber's
       burnt share from the run. Its fire starts at the plug and has as much of the chamber as the run's two
-      fronts have taken. The grid takes at most two steps a picture for a rotor that jumps too far to be followed.
+      fronts have taken. The grid takes at most two steps a picture for a rotor that jumps too far to be
+      followed.
     - Sound: as the other petrol engines, but it repeats with each turn of the shaft and only the gas strikes
       the block. The one fair recording of a single rotor found (Hercules W2000, no load) idles far less
       evenly: its turns differ by 4.2 dB in loudness, ours by 0.5, since ours fires and misses three by three.
@@ -2594,22 +2623,23 @@ value. There is no registry, plugin or general framework.
 
       | rpm  | without        | with turbo    | boost    | to 90 % of it |
       | ---- | -------------- | ------------- | -------- | ------------- |
-      | 2000 | 36 N m, 7.6 kW | 68 N m, 14 kW | 0.12 bar | 2.8 s         |
-      | 3500 | 73 N m, 27 kW  | 88 N m, 32 kW | 0.37 bar | 4.2 s         |
-      | 5000 | 64 N m, 33 kW  | 84 N m, 44 kW | 0.40 bar | 3.2 s         |
-      | 6000 | 58 N m, 37 kW  | 74 N m, 46 kW | 0.41 bar | 3.2 s         |
+      | 2000 | 36 N m, 7.6 kW | 73 N m, 15 kW | 0.13 bar | 1.7 s         |
+      | 3500 | 73 N m, 27 kW  | 95 N m, 35 kW | 0.38 bar | 3.6 s         |
+      | 5000 | 64 N m, 33 kW  | 88 N m, 46 kW | 0.40 bar | 3.6 s         |
+      | 6000 | 58 N m, 37 kW  | 77 N m, 49 kW | 0.41 bar | 3.9 s         |
 
       It knocks there and the controller holds the spark back. At the limit of 0.7 and 5000 rpm that is not
-      enough, and it eases the boost to 0.57 bar; 98 octane holds 0.68 and gives 100 N m. At 2000 rpm
-      there is little boost, but the chambers fill to 97 % instead of 59: with a limit of 0 it
-      still gives 62 N m. Both ports are open together for long, so without a turbo the intake swings between 72
-      and -41 g/s there, and the exhaust's width decides (30 N m with a wide pipe, 46 with one of 38 mm, 36 as
-      built; the intake's length hardly does). The tank ends that swing and the turbine narrows the exhaust.
+      enough, and it eases the boost to 0.60 bar; 98 octane holds 0.68 and gives 104 N m. At 2000 rpm there is
+      little boost, but the chambers fill to 102 % instead of 59: with a limit of 0 it still gives 66 N m.
+      Both ports are open together for long, so without a turbo the intake swings between 72 and -41 g/s
+      there, and the exhaust's width decides (30 N m with a wide pipe, 46 with one of 38 mm, 36 as built; the
+      intake's length hardly does). The tank ends that swing and the turbine narrows the exhaust.
+
     - With the turbo the exhaust goes from its port up into the turbine, which stands above and left of the
       housing with its outlet over it; the charge goes straight down into the tank, and the throttle's pipe
-      leaves that at its side. `siteOf` in `model/petrol-boost-parts.ts` says where an engine's header ends and
-      its tank stands; all else is the other engines' turbo. At real speed, where the picture shows the mean,
-      the chamber at each port takes or gives all that streams.
+      leaves that at its side. `siteOf` in `model/petrol-boost-parts.ts` says where an engine's header ends
+      and its tank stands; all else is the other engines' turbo. At real speed, where the picture shows the
+      mean, the chamber at each port takes or gives all that streams.
     - The desk hides what it has not: fuel systems, the belt, pops, compression, piston and tasks.
   - Port injection (`model/injection.ts`, the button "injector"): petrol in proportion to the gas that flows
     into the cylinder, by the mixture set; gas that flows back and comes again gets none twice. A share of
@@ -2680,18 +2710,18 @@ value. There is no registry, plugin or general framework.
     roof, piston crown, valves and channels, from which its bodies are laid and the gas flow gets its walls.
     The diesel has an all but flat head with upright valves, a bowl in the piston that holds the computed
     volume, an injector with six jets and a glow plug. How far the jets fly, how much is still liquid, burns
-    or has turned to soot is computed; drawn is the share of light that the soot takes.
-    While the nozzle sprays, the liquid fuel is drawn as six jets, thin at
-    the holes and widening to the tips, darker than the fire, with single drops flying off their ends. The
-    direct petrol injector sits in the head's flank under the intake. Both injectors are sawn open
-    (`model/engine-injector-parts.ts`): the fuel's line, the bore full of fuel in the fuel's colour and the
-    needle. What leaves the nozzle since the last picture comes out as drops, however short the injection is
-    (`sprayedBetween`), and each leaves its light along what it flew while the eye adds it up, some 1/15 s.
-    Petrol's last as long and fly as far as the run works out, fast at first and then slower, and the gas
-    takes them along: a drop of 15 µm has lost its own swing after some 0.5 ms (Stokes' drag) and lives 5 ms.
-    Not worked out: that the spray drives the gas in turn, and that bent drops wet other metal. The diesel's
-    start near the jets' tips. Drawn only: the needle's lift, which nobody would see at its true size, the
-    drops' number and fan, the diesel drops' flight, how wide its jets are, and the colours.
+    or has turned to soot is computed; drawn is the share of light that the soot takes. While the nozzle
+    sprays, the liquid fuel is drawn as six jets, thin at the holes and widening to the tips, darker than the
+    fire, with single drops flying off their ends. The direct petrol injector sits in the head's flank under
+    the intake. Both injectors are sawn open (`model/engine-injector-parts.ts`): the fuel's line, the bore
+    full of fuel in the fuel's colour and the needle. What leaves the nozzle since the last picture comes out
+    as drops, however short the injection is (`sprayedBetween`), and each leaves its light along what it flew
+    while the eye adds it up, some 1/15 s. Petrol's last as long and fly as far as the run works out, fast at
+    first and then slower, and the gas takes them along: a drop of 15 µm has lost its own swing after some 0.5
+    ms (Stokes' drag) and lives 5 ms. Not worked out: that the spray drives the gas in turn, and that bent
+    drops wet other metal. The diesel's start near the jets' tips. Drawn only: the needle's lift, which nobody
+    would see at its true size, the drops' number and fan, the diesel drops' flight, how wide its jets are,
+    and the colours.
   - Two engines, one layout: `engineShapes[machine][kind]` lays both out in the small engine's decimetres
     ("head units"), drawn `unit` = bore / 96 mm times as large, so shaders and flow serve both. Stroke, rod,
     valves, ports and pipes follow the machine's data. The big engine (`gear: 'pushrods'`) has gear-driven
@@ -2778,8 +2808,8 @@ value. There is no registry, plugin or general framework.
       the run's heat of it, and where it burns in this moment there is its front. Drawn are the colours (blue
       fronts where fuel and air were mixed before, yellow soot in diesel and hot bulb), the clouds in it and
       the wrinkles, which fold it otherwise at each depth. The soot's lumps and threads are noise that the
-      flow draws out for .4 s and that is then new, two patterns in turn, so no stroke looks like the last;
-      as the fire cools it turns from yellow to red.
+      flow draws out for .4 s and that is then new, two patterns in turn, so no stroke looks like the last; as
+      the fire cools it turns from yellow to red.
 
     Once the fire is out, that difference in density fades as fast as the grid mixes, so no gas changes all at
     once; a pipe is also seen to change no faster than that where the picture passes from one cycle of the run
@@ -2797,6 +2827,7 @@ value. There is no registry, plugin or general framework.
     brings its dots together. `test/engine-walls.test.ts` checks for every engine that the gas has no room
     where the cut shows metal. Left out: stems, which would part the flat channel. Streaks are what the eye
     adds up over 1/15 s.
+
   - Real speed: the picture shows single moments, as a camera does, so an engine in step with the screen seems
     to stand. Where strokes only flash by, no fire can spread from picture to picture, and the eye sees their
     mean: each place of the grid in a cylinder or chamber adds up over some 0.4 s (set) what the run has

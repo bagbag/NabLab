@@ -22,7 +22,9 @@ import { createPetrolTask, type PetrolTaskState } from './petrol-tasks';
 import { evaporates } from './wall-film';
 import { createWankelCylinder } from './wankel-cylinder';
 
-type BoostShort = 'knock' | ReturnType<Boost['short']>;
+/** Pa off the boost limit, and why most of it. */
+type Easing = Readonly<{ by: number; why: 'knock' | 'heat' }>;
+type BoostShort = 'knock' | 'heat' | ReturnType<Boost['short']>;
 
 /** What the desk asks for. `own`: one has it in one's own hand; else the controller sets it. */
 export type PetrolSettings = Readonly<{
@@ -148,6 +150,10 @@ export const petrolBench = {
    * many seconds without knocking it gives Pa a second back. */
   retards: 30,
   eases: { by: 3e3, after: 2, back: 7e3, most: 1e4 },
+  /** And for the turbine's sake: K of the gas before it that it stands (up to about 1050 °C in cars, US patent
+   * 11,214,852; an older one, 7,261,095, says 1000), and Pa that the limit loses each second for each K beyond, and gets
+   * back for each below (set). */
+  turbine: { stands: 1323, eases: 140 },
   /** How far from the mean a cycle's eddies and its mixture at the plug are about. */
   differs: { stirs: 0.15, mixture: 0.02 },
   /** Seconds of running that warm a carburettor's pipe through. */
@@ -260,6 +266,7 @@ export type PetrolReading = Readonly<{
   /** Bar of the pressure's swing and share of the mixture that ignited by itself, of the worst of the last second. */
   knock: number;
   knockShare: number;
+  /** K of the gas that leaves the header, where a turbine begins; of the two-stroke, its port. */
   exhaustHeat: number;
   peak: number;
   /** Share of the last cycles that burnt less than half: petrol that was lit, or the diesel's fuel that never lit. */
@@ -320,9 +327,9 @@ export type PetrolMoment = Readonly<{
   direct?: true | undefined;
   /** Of a boosted engine: bar in the tank beyond the air's pressure, rpm of the compressor's shaft, the mean N m
    * that the belt took from the crank through the last cycle (0 for a turbo), bar that the controller has taken off
-   * the boost limit because the spark alone did not stop the knocking, the bar of the last seconds, and why the tank is
-   * short of its limit while the engine runs. For the picture: which it is, kg/s through it and how far the wastegate
-   * or bypass stand open, 0 to 1. */
+   * the boost limit because the spark alone did not stop the knocking or the turbine got too hot, the bar of the
+   * last seconds, and why the tank is short of its limit while the engine runs. For the picture: which it is, kg/s
+   * through it and how far the wastegate or bypass stand open, 0 to 1. */
   boost?:
     | Readonly<{
         bar: number;
@@ -392,8 +399,8 @@ export type Bench = Readonly<{
 /** An engine on the bench: what differs between the petrol engine and the diesel. */
 export type Cylinder = Readonly<{
   starter: Readonly<{ torque: number; to: number; gives: number }>;
-  /** Of a boosted petrol engine: Pa that its controller takes off the boost limit. */
-  eases?(): number;
+  /** Of a boosted petrol engine: Pa that its controller takes off the boost limit, and what for. */
+  eases?(): Easing;
   /** Of a boosted diesel: how many times the most fuel a stroke it may get for the air it draws. */
   richer?(): number;
   /** Turns a minute at which it is cut back, and over how many below that a governor takes fuel or throttle back;
@@ -415,12 +422,13 @@ export type Cylinder = Readonly<{
   step(by: number, speed: number): void;
   /** N m on the crank: the gas, less what rubs and drags. */
   torque(speed: number): number;
-  /** kg/s out through the exhaust, and the K of the gas. */
+  /** kg/s out through the exhaust valve. */
   exhaust(): number;
   /** The gas in its pipes. */
   line: GasLine;
   /** The share of it that is fuel that did not burn and may light in the pipe. */
   unburnt(): number;
+  /** K in the cylinder. */
   heat(): number;
   /** Pa in the cylinder now, and how far it swings there by knocking. */
   pressure(): number;
@@ -433,9 +441,10 @@ export type Cylinder = Readonly<{
   adopt(): void;
   /** Takes what one has set, and a new cycle begins. */
   begin(): void;
-  /** The crank has come round after this many seconds: reads it, and gives the cycle's own part. `exhaustHeat`: of what
-   * left in it, if anything did; `fuel`: kg of it unburnt; `belt`: mean N m that a belt compressor took. */
-  turn(long: number, exhaustHeat: number | undefined, fuel: number, belt: number): { cycle: Omit<PetrolCycle, 'number' | 'samples'>; now: Omit<BenchCycle, 'settings'> } | undefined; // prettier-ignore
+  /** The crank has come round after this many seconds: reads it, and gives the cycle's own part. `exhaustHeat`: K of what
+   * left the header in it, where a probe stands and a turbine begins, if anything did; `out`: K of what left the
+   * cylinder and kg of it unburnt; `belt`: mean N m that a belt compressor took. */
+  turn(long: number, exhaustHeat: number | undefined, out: Readonly<{ heat: number; fuel: number }>, belt: number): { cycle: Omit<PetrolCycle, 'number' | 'samples'>; now: Omit<BenchCycle, 'settings'> } | undefined; // prettier-ignore
   /** Whether the fire has caught, so that a fast enough crank runs by itself. */
   caught(): boolean;
   /** It has begun to run by itself. */
@@ -489,27 +498,32 @@ const { PI } = Math,
   };
 
 /** What the controller of a boosted petrol engine takes off the boost limit: where the spark is fully held back and it
- * still knocks, it opens the wastegate further; by hand neither happens. */
+ * still knocks, or where that late fire leaves the gas hotter than the turbine stands, it opens the wastegate further;
+ * by hand neither happens. */
 export function createEasing() {
   let relief = 0,
+    /** Pa for the turbine's sake. */
+    cools = 0,
     /** s since the last cycle that knocked. */
     quiet = 0;
   return {
-    /** Pa. */
-    by: () => relief,
-    /** After a cycle of `long` s that knocked or did not; `spent`: the spark was held back all it can be. */
-    turn(long: number, knocks: boolean, spent: boolean, { sparkOwn, boostLimit }: PetrolSettings) {
-      const { eases } = petrolBench;
+    by: (): Easing => ({ by: Math.max(relief, cools), why: cools > relief ? 'heat' : 'knock' }),
+    /** After a cycle of `long` s that knocked or did not; `spent`: the spark was held back all it can be; `heat`: K
+     * before the turbine, where there is one to spare. */
+    turn(long: number, knocks: boolean, spent: boolean, { sparkOwn, boostLimit }: PetrolSettings, heat = 0) {
+      const { eases, turbine } = petrolBench,
+        most = boostLimit * 1e5 + eases.most;
+      cools = sparkOwn ? 0 : clamp(cools + turbine.eases * (heat - turbine.stands) * long, 0, most);
       quiet = knocks ? 0 : quiet + long;
       if (sparkOwn) {
         relief = 0;
       } else if (quiet > eases.after) {
         relief = Math.max(0, relief - eases.back * long);
       } else if (spent && knocks) {
-        relief = Math.min(boostLimit * 1e5 + eases.most, relief + eases.by);
+        relief = Math.min(most, relief + eases.by);
       }
     },
-    stops: () => (relief = 0),
+    stops: () => (relief = cools = 0),
   };
 }
 
@@ -795,7 +809,7 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
       from = snapshot();
       rings = 0;
     },
-    turn(long, exhaust, unburnt, belt) {
+    turn(long, exhaust, out, belt) {
       const settings = bench.settings(),
         speed = long > 0 ? (cycle / long) * (30 / PI) : rpm(),
         result = engine.result(Math.max(speeds.stands, speed)),
@@ -814,8 +828,8 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
       }
       knocked = knocked.filter(({ at }) => time - at < 1);
       // A quarter of what lay in the pipe is blown out; enough of it lights where a hot charge follows and meets it.
-      pooled = 0.75 * pooled + unburnt;
-      const lights = pooled > needs && exhaust !== undefined && exhaust > 750,
+      pooled = 0.75 * pooled + out.fuel;
+      const lights = pooled > needs && out.heat > 750,
         banged = bang;
       // It lights in the cycle that now begins.
       bang = lights
@@ -869,7 +883,13 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
       damage = Math.min(1, damage + 0.0006 * Math.max(0, share - 0.08));
 
       // The controller: it lets half of the mixture burn a little after the top, and takes the spark back when it knocks.
-      easing.turn(long, share > 0.02, retard >= petrolBench.retards, settings);
+      easing.turn(
+        long,
+        share > 0.02,
+        retard >= petrolBench.retards,
+        settings,
+        engine.line.boost?.kind === 'turbo' ? next.exhaustHeat : 0,
+      );
       if (share > 0.02) {
         retard = Math.min(petrolBench.retards, retard + 2);
       } else {
@@ -975,10 +995,12 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
     took = 0,
     /** rpm as the governor's flyweights feel it, which do not follow each stroke. */
     felt = 0,
-    /** Of the cycle under way: seconds, whether it began at its beginning, exhaust mass and mass times heat. */
+    /** Of the cycle under way: seconds, whether it began at its beginning, and of what left the cylinder and what left
+     * the header its mass and mass times heat. */
     long = 0,
     whole = false,
     left = { mass: 0, heat: 0, fuel: 0 },
+    spent = { mass: 0, heat: 0 },
     steps = 0,
     /** The last sample that was taken. */
     sampled: number | undefined,
@@ -1039,7 +1061,12 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
     }
     even = state === 'running' ? (cylinder.cycle / long) * (30 / PI) : 0;
     belt = boost ? boost.belt.work / cylinder.cycle : 0;
-    const turned = cylinder.turn(long, left.mass > 0 ? left.heat / left.mass : undefined, left.fuel, belt);
+    const turned = cylinder.turn(
+      long,
+      spent.mass > 0 ? spent.heat / spent.mass : undefined,
+      { heat: left.mass > 0 ? left.heat / left.mass : 0, fuel: left.fuel },
+      belt,
+    );
     if (turned) {
       done = {
         ...turned.cycle,
@@ -1058,6 +1085,7 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
     }
     long = 0;
     left = { mass: 0, heat: 0, fuel: 0 };
+    spent = { mass: 0, heat: 0 };
     whole = true;
   }
 
@@ -1085,8 +1113,10 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
 
   /** bar that the tank has held over the last seconds, and why it is short of its limit. */
   let held = 0;
-  const short = (): BoostShort =>
-    state !== 'running' || !boost ? undefined : (cylinder.eases?.() ?? 0) > 2e3 ? 'knock' : boost.short();
+  const short = (): BoostShort => {
+    const eases = cylinder.eases?.();
+    return state !== 'running' || !boost ? undefined : eases && eases.by > 2e3 ? eases.why : boost.short();
+  };
 
   /** A two-stroke whose way has run out: where the gas pushes back harder than friction holds, it goes the other way,
    * else it stands. */
@@ -1118,7 +1148,7 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
     felt += (speed - felt) * (1 - Math.exp(-seconds / petrolBench.feels));
     limited = speed > cylinder.limit || (limited && speed > 0.99 * cylinder.limit);
     if (boost) {
-      boost.set.limit = settings.boostLimit * 1e5 - (cylinder.eases?.() ?? 0);
+      boost.set.limit = settings.boostLimit * 1e5 - (cylinder.eases?.().by ?? 0);
       boost.set.lever = settings.throttle;
       held += ((boost.state.pressure - cylinder.line.air.pressure) / 1e5 - held) * Math.min(1, seconds / 3);
     }
@@ -1130,6 +1160,11 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
       left.mass += out * seconds;
       left.heat += out * seconds * cylinder.heat();
       left.fuel += out * seconds * cylinder.unburnt();
+    }
+    const leaves = cylinder.line.after.at(cylinder.line.header - 1);
+    if (leaves.flow > 0) {
+      spent.mass += leaves.flow * seconds;
+      spent.heat += leaves.flow * seconds * leaves.heat;
     }
     ear.turned(
       by,
@@ -1305,7 +1340,7 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
                 ? (boost.state.speed * 30) / PI
                 : rpm() * machines[first.machine].boost.belt.ratio,
             takes: turns > 0 ? belt : 0,
-            eased: (cylinder.eases?.() ?? 0) / 1e5,
+            eased: (cylinder.eases?.().by ?? 0) / 1e5,
             held,
             kind: boost.kind,
             flow: boost.state.flow,

@@ -28,9 +28,9 @@ export const boosting = {
   recovers: 0.55,
   rubs: 1,
   backwards: 0.6,
-  /** The cooler between compressor and tank, always there: the share of the heat above the mouth's air that it takes
-   * from the charge (set, an air-to-air cooler's). Without it a boosted petrol engine knocks so that it pulls less at
-   * 4000 rpm than without boost. */
+  /** The cooler between compressor and tank, always there: the share of the heat above the outside's air, which blows
+   * through it, that it takes from the charge (set, an air-to-air cooler's). Without it a boosted petrol engine
+   * knocks so that it pulls less at 4000 rpm than without boost. */
   cools: 0.7,
   /** The turbine (set): its best efficiency, at this much of the rim's speed by the speed of the jet. */
   turbine: { efficiency: 0.65, best: 0.7 },
@@ -99,13 +99,15 @@ export function turbineAt(
 }
 
 export type Boost = ReturnType<typeof createBoost>;
-/** `swept`: m³ of the engine's stroke; `fresh` what the intake carries; `air` what the mouth meets. */
+/** `swept`: m³ of the engine's stroke; `fresh` what the intake carries; `air` what the mouth meets, warmed by the
+ * engine; `outside`: K of the air that cools the charge. */
 export function createBoost(
   kind: BoostKind,
   sizes: Machine['boost'],
   swept: number,
   fresh: Readonly<{ gas: number; gamma: number }>,
   air: Readonly<{ pressure: number; heat: number }>,
+  outside: number,
 ) {
   const volume = boosting.tank * swept,
     { gas, gamma } = fresh,
@@ -242,7 +244,7 @@ export function createBoost(
         warm = heat(),
         inward = came >= 0 ? power : came * cp * warm,
         outward = goes >= 0 ? goes * cp * warm : goes * cp * beyond.heat;
-      const cooled = came > 0 ? boosting.cools * max(0, inward + gives - came * cp * air.heat) : 0;
+      const cooled = came > 0 ? boosting.cools * max(0, inward + gives - came * cp * outside) : 0;
       tank.energy += seconds * (inward + gives - outward - cooled);
       tank.marked += seconds * (came * (came >= 0 ? share : own) - goes * (goes >= 0 ? own : beyond.share));
       tank.mass += seconds * (came - goes);
