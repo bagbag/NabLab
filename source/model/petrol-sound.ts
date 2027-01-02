@@ -28,7 +28,12 @@ const { PI, abs, max, min } = Math,
   air = 1.2;
 
 /** Of the range that the beats span from idle to full load, this share is taken out again (set). */
-const takenUp = 0.5;
+const takenUp = 0.6;
+/** Hz below which the ear takes ever less for loud, much as dB(A) do. */
+const deafTo = 740;
+/** The exhaust's Pa in what comes out on the left, how much of that on the right (set), and the mean of both sides' squares. */
+const share = { pipes: 0.17, far: 0.4 },
+  both = (1 + share.far ** 2) / 2;
 
 /** Set: how loud each is beside what the gas line gives. */
 const rough = {
@@ -224,6 +229,12 @@ export function createPetrolVoice(rate: number) {
     lasts = 0,
     speed = 0,
     gain = 0,
+    /** Of what one hears beside the exhaust the mean square over the last cycle or so, before the gain. */
+    beside = 0,
+    /** What the ear hardly takes of exhaust and of the rest: their slow part. */
+    dull = 0,
+    dullNear = 0,
+    dullFar = 0,
     angle = 0,
     /** Pa by which the gas swung a sample ago. */
     swung = 0,
@@ -254,6 +265,7 @@ export function createPetrolVoice(rate: number) {
   const even = () => (seed = (seed * 48271) % 2147483647) / 2147483647,
     noise = () => 2 * even() - 1,
     /** Brings noise through a low-pass of this share back to a mean square of 1. */
+    deafened = smooth(deafTo, earRate),
     evens = (share: number) => Math.sqrt((3 * (2 - share)) / share);
 
   /** Goes on elsewhere in what came, from what is heard now. */
@@ -296,9 +308,11 @@ export function createPetrolVoice(rate: number) {
       rises[place] = one.boost?.rise[i] ?? rises[last]!;
       // How fast the flow changes, and the roar's own mean change.
       const before = (come - 1) & (kept - 1),
-        change = earRate * abs(value - tail[before]! + (gates[place]! - gates[before]!)),
+        change = earRate * (value - tail[before]! + (gates[place]! - gates[before]!)),
         roar = 2 * PI * outlet.roars * rough.roar * min(2, abs(value) / outlet.end / 100) * abs(value),
-        power = ((air / (4 * PI)) ** 2 * (change * change + roar * roar)) / look;
+        sharp = change - dull,
+        power = ((air / (4 * PI)) ** 2 * (sharp * sharp + roar * roar)) / look;
+      dull += deafened * sharp;
       powers[top] = place % look ? powers[top]! + power : power;
       if (one.angle[i]! < angles[(come - 1) & (kept - 1)]!) {
         lasts = began && come - began;
@@ -310,8 +324,9 @@ export function createPetrolVoice(rate: number) {
   /** How hard the cams throw: a valve or a tooth of twice the size is twice as fast at as many turns and sounds from twice
    * the width. */
   const cams = () => (of.larger ** 2 * speed) / 3000;
-  /** The gain that takes up part of the range, by how loud whole cycles are up to the last that has come, as many as lie
-   * ready: so it is right as a beat of another strength comes, and not only after some. */
+  /** The gain that takes up part of the range of all that one hears. Of the exhaust by whole cycles up to the last that has
+   * come, as many as lie ready: so it is right as a beat of another strength comes, and not only after some. By the exhaust
+   * alone, a louder one turned block, intake and boost down and came out no louder itself. */
   function gainNow() {
     const cycle = lasts || lead,
       last = Math.floor((come - 1) / look),
@@ -320,8 +335,8 @@ export function createPetrolVoice(rate: number) {
     for (let k = begins; k < last; k++) {
       power += powers[k & (powers.length - 1)]!;
     }
-    const mean = Math.sqrt(power / max(1, last - begins));
-    return 0.5 * of.loud * max(0.03, mean) ** -takenUp;
+    const mean = Math.sqrt(power / max(1, last - begins) + beside / (share.pipes ** 2 * both));
+    return 0.37 * of.loud * max(0.03, mean) ** -takenUp;
   }
 
   return {
@@ -391,7 +406,9 @@ export function createPetrolVoice(rate: number) {
         boxed = smooth(1500, rate),
         openEnd = smooth(outlet.beams, rate),
         towards = at === undefined ? gain : gainNow(),
-        follows = gain ? 1 / (0.03 * rate) : 1;
+        follows = gain ? 1 / (0.03 * rate) : 1,
+        dulls = smooth(deafTo, rate),
+        lately = (pace * earRate) / (rate * max(lasts, 0.15 * earRate));
       for (let i = 0; i < left.length; i++) {
         let climbs = 0,
           hisses = 0,
@@ -532,17 +549,21 @@ export function createPetrolVoice(rate: number) {
         // Part of the range between idle and full load is taken up; what is left of a peak is bent over. How loud block and
         // boost are beside the exhaust is set.
         const pipes =
-            0.17 *
-            gain *
+            share.pipes *
             (loud +
               tears * (rough.jet * (fast * fast * fast + aside * aside * aside) + rough.leaves * hisses)),
-          intake = 0.065 * gain * (sucks + (rough.draws * sips + rough.vents * jets) * tears),
-          knocks = 0.45 * gain * thump + starter;
+          intake = 0.065 * (sucks + (rough.draws * sips + rough.vents * jets) * tears),
+          knocks = 0.45 * thump;
         // It comes and goes like the starter, so that it does not click.
         boosts += (Number(boosted && at !== undefined) - boosts) * ease;
-        const blown = 0.38 * gain * boosts * pumps;
-        left[i] = 0.7 * Math.tanh((pipes + 0.3 * intake + knocks + 0.6 * blown) / 0.7);
-        right[i] = 0.7 * Math.tanh((0.4 * pipes + intake + knocks + blown) / 0.7);
+        const blown = 0.38 * boosts * pumps,
+          near = 0.3 * intake + knocks + 0.6 * blown,
+          far = intake + knocks + blown;
+        dullNear += dulls * (near - dullNear);
+        dullFar += dulls * (far - dullFar);
+        beside += lately * (((near - dullNear) ** 2 + (far - dullFar) ** 2) / 2 - beside);
+        left[i] = 0.7 * Math.tanh((gain * (pipes + near) + starter) / 0.7);
+        right[i] = 0.7 * Math.tanh((gain * (share.far * pipes + far) + starter) / 0.7);
       }
     },
   };

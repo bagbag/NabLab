@@ -2937,16 +2937,18 @@ value. There is no registry, plugin or general framework.
     engine, 3.0 in the large), each knock another mix of them; its strength is set so that they stand out as
     in microphone recordings of knocking, which peak just above 6 kHz (SAE 2007-01-0007). It sounds in a
     workshop's echoes. Of the range in loudness between idle and full load, and between one silencer and
-    another, half is taken out again, by the mean loudness of whole cycles, and peaks over full scale are bent
-    over, which at high load takes out more: an open exhaust's blows are the sharpest. Set: loudness, how much
-    of that range is taken up, the starter's whine, and (`rough`) how loud roar, hiss and the rattle of
-    valves, piston and camshaft drive are, how much one fire's blow differs from the next, how long a strike
-    rattles, and the small block's tones. The strikes and the block's tones are set after recordings of five
-    four-stroke singles that run free at 167 to 1,300 rpm, each beside this engine at the same speed; under
-    load there is none to compare with. Not measured against real ones either: pops, the knock's ringing (only
-    its pitch and height follow published figures), the limiter and the big diesel's idle. The diesel sounds
-    through the same pipes; its harder knock is the steeper rise of its own pressure at the block, with no
-    sound of its own.
+    another, six tenths are taken out again, by the mean loudness of whole cycles of all that one hears,
+    weighed about as the ear does, and peaks over full scale are bent over: an open exhaust's blows are the
+    sharpest. The small engine is some 26 dB(A) louder at full load than at idle, and comes out some 10
+    louder. By the exhaust alone, an open one turned block and intake down and came out no louder than a
+    silenced one. Set: loudness, how much of that range is taken up, the starter's whine, and (`rough`) how
+    loud roar, hiss and the rattle of valves, piston and camshaft drive are, how much one fire's blow differs
+    from the next, how long a strike rattles, and the small block's tones. The strikes and the block's tones
+    are set after recordings of five four-stroke singles that run free at 167 to 1,300 rpm, each beside this
+    engine at the same speed; under load there is none to compare with. Not measured against real ones either:
+    pops, the knock's ringing (only its pitch and height follow published figures), the limiter and the big
+    diesel's idle. The diesel sounds through the same pipes; its harder knock is the steeper rise of its own
+    pressure at the block, with no sound of its own.
   - Picture (`runtime/field-petrol.ts`, parts in `model/petrol-parts.ts`, light and materials in
     `fields/petrol-look.wgsl`): the engine cut open in the light of its workshop, near at the chamber or
     whole. The heads' water rooms are drawn: each fills what the engine's own ports, guides, plug and injector
