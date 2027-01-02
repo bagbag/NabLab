@@ -39,6 +39,8 @@ const rough = {
   /** Pa at 1 m for each N of the jets through the valves. */
   leaves: 0.02,
   draws: 0.012,
+  /** The same of the lift-off valve's jet, which nothing muffles. */
+  vents: 0.6,
   /** Of the fire's blow on the block: how much each differs from the last, and how much of it is crackle, as the charge
    * lights here and there. */
   differs: 0.3,
@@ -184,6 +186,9 @@ export function createPetrolVoice(rate: number) {
     mouth = new Float32Array(kept),
     drawing = new Float32Array(kept),
     leaving = new Float32Array(kept),
+    gates = new Float32Array(kept),
+    vents = new Float32Array(kept),
+    venting = new Float32Array(kept),
     pressure = new Float32Array(kept),
     rings = new Float32Array(kept),
     angles = new Float32Array(kept),
@@ -195,6 +200,8 @@ export function createPetrolVoice(rate: number) {
      * the sharpest peak an open exhaust was turned down so far that it came out no louder than a silenced one. */
     powers = new Float32Array(kept / look);
   let of = createBody('small', rate),
+    /** Of a turbo's own openings (`outlet` of `model/engine-ear.ts`), and m² of its wastegate's pipe. */
+    turbo = { mouthed: 1, wheels: 1, gate: 1 },
     outlet = mouthOf({ wide: machines.small.pipes.exhaust.end, way: 1.75 }),
     /** What boosts the engine that is heard, or did last, whether it still does, and how far its sound has come in. */
     boost: BoostHeard['kind'] | undefined,
@@ -239,6 +246,8 @@ export function createPetrolVoice(rate: number) {
     wasIn = 0,
     offOut = 0,
     offIn = 0,
+    offGate = 0,
+    offVent = 0,
     loud = 0,
     sucks = 0,
     seed = 1;
@@ -251,6 +260,8 @@ export function createPetrolVoice(rate: number) {
   function moves(to: number) {
     offOut += read(tail, at ?? to) - read(tail, to);
     offIn += read(mouth, at ?? to) - read(mouth, to);
+    offGate += read(gates, at ?? to) - read(gates, to);
+    offVent += read(vents, at ?? to) - read(vents, to);
     at = to;
   }
   function takes(one: EngineHeard) {
@@ -263,6 +274,8 @@ export function createPetrolVoice(rate: number) {
     boost = one.boost?.kind ?? boost;
     boosted = one.boost !== undefined;
     outlet = mouthOf(one.outlet);
+    const { mouthed = 1, wheels = 1, gate } = one.outlet.turbo ?? {};
+    turbo = { mouthed, wheels, gate: gate ? roundArea(gate) : 1 };
     one.tail.forEach((value, i) => {
       const place = come & (kept - 1),
         top = Math.floor(place / look);
@@ -270,6 +283,9 @@ export function createPetrolVoice(rate: number) {
       mouth[place] = one.mouth[i]!;
       drawing[place] = one.drawing[i]!;
       leaving[place] = one.leaving[i]!;
+      gates[place] = one.gate[i]!;
+      vents[place] = one.vent[i]!;
+      venting[place] = one.venting[i]!;
       pressure[place] = one.pressure[i]!;
       rings[place] = one.rings[i]!;
       angles[place] = one.angle[i]!;
@@ -279,7 +295,8 @@ export function createPetrolVoice(rate: number) {
       flows[place] = one.boost?.flow[i] ?? flows[last]!;
       rises[place] = one.boost?.rise[i] ?? rises[last]!;
       // How fast the flow changes, and the roar's own mean change.
-      const change = earRate * abs(value - tail[(come - 1) & (kept - 1)]!),
+      const before = (come - 1) & (kept - 1),
+        change = earRate * abs(value - tail[before]! + (gates[place]! - gates[before]!)),
         roar = 2 * PI * outlet.roars * rough.roar * min(2, abs(value) / outlet.end / 100) * abs(value),
         power = ((air / (4 * PI)) ** 2 * (change * change + roar * roar)) / look;
       powers[top] = place % look ? powers[top]! + power : power;
@@ -334,6 +351,8 @@ export function createPetrolVoice(rate: number) {
           swung =
           offOut =
           offIn =
+          offGate =
+          offVent =
           wasOut =
           wasIn =
           loud =
@@ -379,8 +398,11 @@ export function createPetrolVoice(rate: number) {
           sips = 0,
           turning = 0,
           knock = 0,
+          jets = 0,
           streams = offOut,
-          draws = offIn;
+          draws = offIn,
+          gate = offGate,
+          vent = offVent;
         if (at !== undefined && at + 3 > come) {
           if (now.rpm > 0 && lasts && at - lasts > first) {
             // The page is late: the last cycle once more.
@@ -389,8 +411,12 @@ export function createPetrolVoice(rate: number) {
             // It stands: what still streams dies out.
             offOut += read(tail, at);
             offIn += read(mouth, at);
+            offGate += read(gates, at);
+            offVent += read(vents, at);
             streams = offOut;
             draws = offIn;
+            gate = offGate;
+            vent = offVent;
             at = undefined;
             first = come;
             still = 0;
@@ -400,25 +426,41 @@ export function createPetrolVoice(rate: number) {
           still++;
           offOut *= dies;
           offIn *= dies;
+          offGate *= dies;
+          offVent *= dies;
           // It stops with the rest: what was last heard of boost dies out, too.
           pumps *= dies;
         } else {
           streams = offOut + read(tail, at);
           draws = offIn + read(mouth, at);
+          gate = offGate + read(gates, at);
+          vent = offVent + read(vents, at);
           offOut *= joins;
           offIn *= joins;
+          offGate *= joins;
+          offVent *= joins;
           const low = Math.floor(at),
             t = at - low,
             [zero, one, two, three] = [-1, 0, 1, 2].map((k) => (low + k) & (kept - 1)) as [number, number, number, number]; // prettier-ignore
           // Pa/s, straight between the samples.
           hisses = read(leaving, max(first, at - outlet.way));
           sips = read(drawing, at);
+          jets = read(venting, at);
           climbs = 0.5 * earRate * pace * ((1 - t) * (pressure[two]! - pressure[zero]!) + t * (pressure[three]! - pressure[one]!)); // prettier-ignore
           // Each pocket of the gas that goes off by itself is a blow; in between it dies away.
           knock = max(0, rings[one]! - swung) / 30e5;
           swung = rings[one]!;
           if (boost) {
-            pumps = boosting.next(boost, read(shafts, at), read(flows, at), read(rises, at), of.draws, pace);
+            pumps =
+              boosting.next(
+                boost,
+                read(shafts, at),
+                read(flows, at),
+                read(rises, at),
+                of.draws,
+                pace,
+                turbo.wheels,
+              ) * turbo.mouthed;
           }
           const { cycle } = of,
             step = (angles[two]! - angles[one]! + cycle) % cycle,
@@ -450,13 +492,16 @@ export function createPetrolVoice(rate: number) {
         rushed += rumbles * (rush - rushed);
         const tears = rushes * (rush - rushed),
           fast = min(2, abs(streams) / outlet.end / 100),
-          out = streams * (1 + roars * fast * deeper);
+          // The same of the wastegate's own pipe; the lift-off valve gives out air beside where the mouth takes it in.
+          aside = min(2, abs(gate) / turbo.gate / 100),
+          out = streams * (1 + roars * fast * deeper) + gate * (1 + roars * aside * deeper),
+          into = draws - vent;
         // Pa at 1 m from an open end: the air's density by 4 pi, times how fast the flow there changes. That holds for
         // tones longer than the mouth is wide; above, it rises no further.
         loud += openEnd * ((air * rate * (out - wasOut)) / (4 * PI) - loud);
-        sucks += boxed * ((air * rate * (draws - wasIn)) / (4 * PI) - sucks);
+        sucks += boxed * ((air * rate * (into - wasIn)) / (4 * PI) - sucks);
         wasOut = out;
-        wasIn = draws;
+        wasIn = into;
 
         // The block: how fast the pressure rises, and what strikes it. No tooth lands like the last, and harder the faster it
         // comes.
@@ -486,8 +531,12 @@ export function createPetrolVoice(rate: number) {
 
         // Part of the range between idle and full load is taken up; what is left of a peak is bent over. How loud block and
         // boost are beside the exhaust is set.
-        const pipes = 0.17 * gain * (loud + tears * (rough.jet * fast * fast * fast + rough.leaves * hisses)),
-          intake = 0.065 * gain * (sucks + rough.draws * sips * tears),
+        const pipes =
+            0.17 *
+            gain *
+            (loud +
+              tears * (rough.jet * (fast * fast * fast + aside * aside * aside) + rough.leaves * hisses)),
+          intake = 0.065 * gain * (sucks + (rough.draws * sips + rough.vents * jets) * tears),
           knocks = 0.45 * gain * thump + starter;
         // It comes and goes like the starter, so that it does not click.
         boosts += (Number(boosted && at !== undefined) - boosts) * ease;

@@ -38,7 +38,15 @@ export function createBoostSound(rate: number) {
     share = (hertz: number) => 1 - exp((-2 * PI * hertz) / rate);
   return {
     /** The next sample, Pa at 1 m. `full`: kg/s of the engine at its full speed; `pace`: s of the engine a s of sound. */
-    next(kind: BoostHeard['kind'], shaft: number, flow: number, rise: number, full: number, pace: number) {
+    next(
+      kind: BoostHeard['kind'],
+      shaft: number,
+      flow: number,
+      rise: number,
+      full: number,
+      pace: number,
+      wheels = 1,
+    ) {
       const own = shaft / (2 * PI),
         hertz = own * pace,
         flows = min(1.5, abs(flow) / full),
@@ -52,8 +60,9 @@ export function createBoostSound(rate: number) {
       if (kind === 'turbo') {
         // Its pitch and strength are the shaft's, which every blow of the exhaust speeds up.
         turns = (turns + hertz / rate) % 1;
-        const fast = own / 3000;
-        out += loud.whistle * fast * fast * (0.6 + 0.4 * flows) * sin(2 * PI * turns);
+        // What is out of balance pulls by the square of the rim's speed, and a wheel of twice the width has twice as much.
+        const fast = (own * wheels) / 3000;
+        out += loud.whistle * wheels * fast * fast * (0.6 + 0.4 * flows) * sin(2 * PI * turns);
         const about = share(min(9000, 800 + 2 * hertz));
         low += about * (noise() - low);
         lower += about * 0.5 * (low - lower);

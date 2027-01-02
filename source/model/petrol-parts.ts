@@ -5,7 +5,7 @@ import { pistonAt } from './engine-crank';
 import { valveLift } from './engine-gas';
 import { layDirect, layInjectorBody, layNeedle, needleLift, nozzleOf } from './engine-injector-parts';
 import { coilCount } from './engine-load';
-import { machines, sizesOf, wankel, type Machine, type MachineName } from './engine-machine';
+import { machines, sizesOf, turboBuilt, turboStart, wankel, type Machine, type MachineName, type TurboBuilt } from './engine-machine'; // prettier-ignore
 import { exhaustStart, type ExhaustShape, type ExhaustSizes } from './exhaust-line';
 import { gapOf } from './petrol-engine';
 import type { PetrolShown } from './petrol-shown';
@@ -495,6 +495,8 @@ function shapeOf(
     /** What its exhaust is made of, and how it is chosen (`withExhaust`). */
     sizes: machine.pipes.exhaust as ExhaustSizes,
     chosen: exhaustStart,
+    /** Its turbo as one has built it (`withTurbo`). */
+    built: turboStart,
     bowlAcross: units(machine.bowl.across / 2),
     bowl: petrols ? [] : dieselBowl(machine, unit),
   };
@@ -506,9 +508,18 @@ export const withExhaust = (shape: EngineShape, chosen: ExhaustShape): EngineSha
   chosen,
   ports: { ...shape.ports, pipe: shape.ports.pipe * (chosen.width / shape.chosen.width) },
 });
+/** The same engine with its turbo built otherwise. */
+export const withTurbo = (shape: EngineShape, built: TurboBuilt): EngineShape => ({
+  ...shape,
+  built,
+  machine: { ...shape.machine, boost: turboBuilt(shape.machine.boost, built) },
+});
 /** What of the exhaust a picture of it shows: how wide the pipe is, and behind a turbine the silencer, too. */
 export const exhaustSeen = ({ silencer, size, width }: ExhaustShape, boost: EngineShape['boost']) =>
   boost === 'turbo' ? `${width} ${silencer} ${size}` : `${width}`;
+/** And of its turbo. (The airbox is not drawn: between compressor and engine is no room for it.) */
+export const turboSeen = ({ wheels, nozzle, liftOff, gatePipe }: TurboBuilt) =>
+  `${wheels} ${nozzle} ${liftOff} ${gatePipe}`;
 /** dm of radius that a boosted engine's air tank has. */
 export const tankRadius = ({ machine }: EngineShape) =>
   Math.cbrt((1000 * boosting.tank * sizesOf(machine).swept) / (5.5 * PI));

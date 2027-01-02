@@ -37,9 +37,10 @@ import {
   type PassLook,
   type PassScale,
 } from '../looks';
+import { turboStart } from '../model/engine-machine';
 import { ambiguityRules, validateFieldRef, type FieldRef } from '../model/field-output';
 import type { ArtContourMode, ScalarPolicy } from '../model/field-workspace';
-import { exhaustSeen } from '../model/petrol-parts';
+import { exhaustSeen, turboSeen } from '../model/petrol-parts';
 import { kindOf, typeOf } from '../model/quantity';
 import { reliefColumns, type ReliefMap, type SceneRelief } from '../model/view-tilt';
 import {
@@ -2045,15 +2046,17 @@ export async function createFieldWebGpuView(
                     ? 'direct'
                     : 'petrol');
         const bench = request.petrol?.machine,
-          boost = request.petrol?.boost?.kind ?? 'none';
+          boost = request.petrol?.boost?.kind ?? 'none',
+          built = request.petrol?.boost?.built ?? turboStart;
         if (
           engine &&
           (petrolArt?.kind !== engine ||
             petrolArt.machine !== bench ||
             petrolArt.boost !== boost ||
-            petrolArt.exhaust !== exhaustSeen(request.petrol!.exhaustPipes, boost))
+            petrolArt.exhaust !== exhaustSeen(request.petrol!.exhaustPipes, boost) ||
+            petrolArt.built !== turboSeen(built))
         ) {
-          const next = await createFieldPetrol(shared, bench!, engine, boost, request.petrol!.exhaustPipes);
+          const next = await createFieldPetrol(shared, bench!, engine, boost, request.petrol!.exhaustPipes, built); // prettier-ignore
           petrolArt?.dispose();
           petrolArt = next;
           counters.compileCount++;

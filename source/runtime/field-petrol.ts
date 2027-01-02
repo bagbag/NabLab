@@ -5,7 +5,7 @@ import dotsWgsl from '../fields/petrol-dots.wgsl?raw';
 import hazeWgsl from '../fields/petrol-haze.wgsl?raw';
 import lookWgsl from '../fields/petrol-look.wgsl?raw';
 import roomWgsl from '../fields/wankel-room.wgsl?raw';
-import type { MachineName } from '../model/engine-machine';
+import { turboStart, type MachineName, type TurboBuilt } from '../model/engine-machine';
 import type { ExhaustShape } from '../model/exhaust-line';
 import { createHotBulbGas } from '../model/hot-bulb-gas';
 import { hotBulbAt, hotBulbPlaces, hotBulbWords, layHotBulb } from '../model/hot-bulb-parts';
@@ -22,6 +22,8 @@ import {
   petrolWords,
   engineShapes,
   exhaustSeen,
+  turboSeen,
+  withTurbo,
   withExhaust,
   type EngineShape,
 } from '../model/petrol-parts';
@@ -91,8 +93,12 @@ export async function createFieldPetrol(
   kind: EngineShape['kind'],
   boost: EngineShape['boost'],
   exhaust: ExhaustShape,
+  built: TurboBuilt = turboStart,
 ) {
-  const shape: EngineShape = withExhaust({ ...engineShapes[machine][kind], boost }, exhaust),
+  const shape: EngineShape = withTurbo(
+      withExhaust({ ...engineShapes[machine][kind], boost }, exhaust),
+      built,
+    ),
     { half, unit } = shape,
     /** The two-stroke has its own bodies and its own flows of gas. */
     bulbous = kind === 'bulb',
@@ -172,6 +178,7 @@ export async function createFieldPetrol(
     boost,
     /** What one sees of its exhaust: with another it is to be made anew. */
     exhaust: exhaustSeen(exhaust, boost),
+    built: turboSeen(built),
     prepare(encoder: GPUCommandEncoder, shown: PetrolShown, view: ViewTransform) {
       const { angle, flame: fire } = shown,
         rim = shape.top + (10 * shown.gap) / unit,

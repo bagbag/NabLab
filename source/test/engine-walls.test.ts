@@ -1,10 +1,20 @@
 import { expect, test } from 'vite-plus/test';
 
+import { turboStart } from '../model/engine-machine';
 import { exhaustStart, type ExhaustShape } from '../model/exhaust-line';
 import { hotBulbGrid, hotBulbWalls, layHotBulb } from '../model/hot-bulb-parts';
 import { boostGas, layBoost } from '../model/petrol-boost-parts';
 import { gapOf } from '../model/petrol-engine';
-import { by, engineShapes, headGrids, layPetrol, of, petrolWalls, withExhaust } from '../model/petrol-parts';
+import {
+  by,
+  engineShapes,
+  headGrids,
+  layPetrol,
+  of,
+  petrolWalls,
+  withExhaust,
+  withTurbo,
+} from '../model/petrol-parts';
 import { cornerBytes, type createSolids } from '../model/solid-shapes';
 import { layWankel, wankelGrid, wankelWalls } from '../model/wankel-parts';
 
@@ -65,6 +75,9 @@ const { small, big } = engineShapes,
   widest = { width: 1.3, size: 2 },
   piped = (shape: typeof small.petrol, chosen: Partial<ExhaustShape>) =>
     withExhaust(shape, { ...exhaustStart, ...chosen }) as typeof small.petrol,
+  /** The largest wheels in the widest housing with all that one can fit, and the smallest in the tightest. */
+  tuned = (shape: unknown, wheels: number) =>
+    withTurbo(shape as typeof small.petrol, { ...turboStart, wheels, nozzle: wheels > 1 ? 1.6 : 0.6, liftOff: 'back', gatePipe: true }) as typeof small.petrol, // prettier-ignore
   wankelOf = (shape: typeof rotor) => ({ bodies: alone(layWankel(shape), layBoost(shape, 'turbo', 0)), grid: boostGas(shape).grid, walls: bored(boostGas(shape).walls) }), // prettier-ignore
   engines = {
     'the small engine': head(small.petrol),
@@ -84,6 +97,15 @@ const { small, big } = engineShapes,
     'the small engine with its turbo, pipe and silencer wide': boosted(piped(small.petrol, widest), 'turbo'),
     'the big engine with its turbo and no silencer': boosted(piped(big.petrol, { ...widest, silencer: 'open' }), 'turbo'), // prettier-ignore
     'the Wankel with its turbo and wool': wankelOf(piped(rotor as unknown as typeof small.petrol, { ...widest, silencer: 'straight' }) as unknown as typeof rotor), // prettier-ignore
+    'the small engine with the largest turbo': boosted(tuned(small.petrol, 1.6), 'turbo'),
+    'the small engine with the smallest turbo': boosted(tuned(small.petrol, 0.7), 'turbo'),
+    'the big engine with the largest turbo, pipe wide': boosted(
+      tuned(piped(big.petrol, widest), 1.6),
+      'turbo',
+    ),
+    'the big engine with the smallest turbo': boosted(tuned(big.petrol, 0.7), 'turbo'),
+    'the Wankel with the largest turbo, pipe wide': wankelOf(tuned(piped(rotor as unknown as typeof small.petrol, widest), 1.6) as unknown as typeof rotor), // prettier-ignore
+    'the Wankel with the smallest turbo': wankelOf(tuned(rotor, 0.7) as unknown as typeof rotor),
   };
 
 test.each(Object.entries(engines))('in %s the gas has no room where metal is drawn in the cut', (_, one) => {

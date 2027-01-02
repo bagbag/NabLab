@@ -1,4 +1,4 @@
-import type { MachineName } from './engine-machine';
+import type { MachineName, TurboBuilt } from './engine-machine';
 import type { ExhaustShape } from './exhaust-line';
 import type { PetrolHands } from './petrol-engine';
 
@@ -54,12 +54,15 @@ export type PetrolShown = Readonly<{
     chambers: readonly ShownChamber[];
   }>;
   /** Set for a boosted engine: what it is boosted by, radians that the turbo's shaft or the lower rotor have turned,
-   * whether they pass so fast that the gas sees what they sweep (and of a turbo's blades the eye too), and how far the wastegate stands open (0 to 1). */
+   * whether they pass so fast that the gas sees what they sweep (and of a turbo's blades the eye too), and how far the wastegate and the lift-off valve stand open (0 to 1). */
   boost?: Readonly<{
     kind: 'turbo' | 'belt';
     angle: number;
     smeared: boolean;
     gate: number;
+    lifts: number;
+    /** The turbo as it is built. */
+    built: TurboBuilt;
   }>;
   /** m between the piston's crown at its top and the head's rim. It follows the desk's compression at once, so that one
    * sees the head move. */
@@ -98,9 +101,11 @@ export type PetrolShown = Readonly<{
      * of the exhaust as is drawn. */
     shares: readonly [number, number, number];
     /** Of a boosted engine: kg/s through its compressor and its turbine, kg/m³ in its tank, where the header ends and
-     * behind the turbine. */
+     * behind the turbine; kg/s into its tank and on behind the turbine. */
     charge: number;
     turbine: number;
+    stored: number;
+    rear: number;
     denseCharge: number;
     denseSpent: number;
     denseRear: number;

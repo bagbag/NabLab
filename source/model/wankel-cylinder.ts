@@ -173,10 +173,10 @@ export function createWankelCylinder(bench: Bench, boost: PetrolSettings['boost'
       if (bench.state() === 'off') {
         engine.rest();
       }
-      engine.line.reshape(bench.settings().pipes);
+      engine.line.reshape(bench.settings().pipes, bench.settings().turbo);
     },
     begin() {
-      engine.line.reshape(bench.settings().pipes);
+      engine.line.reshape(bench.settings().pipes, bench.settings().turbo);
       engine.begin();
       rings = 0;
     },

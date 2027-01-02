@@ -1,4 +1,4 @@
-import { exhaustPieces } from './exhaust-line';
+import { acrossOf, exhaustPieces, scrollOf } from './exhaust-line';
 import { gapOf } from './petrol-engine';
 import {
   of,
@@ -52,6 +52,8 @@ function siteOf(shape: EngineShape, gap: number) {
       under,
       /** All of the charge's pipe is in the cut. */
       behind: 0,
+      /** The lift-off valve hangs under the bend of that pipe; where its hose goes, to the pipe behind the throttle. */
+      valve: { x: undefined, up: -1, hose: [[-2.2, wankelAt.level + bore + 0.05]] },
       /** Where the charge's pipe turns toward the tank, before it goes behind the cut. */
       turns: undefined,
       /** Of what has no bounds below: how low compressor and turbine reach. */
@@ -82,6 +84,7 @@ function siteOf(shape: EngineShape, gap: number) {
     tank: { x: -3.15 * unit, radius, low, high: Math.min(low + 5.5 * radius, unit * (top - 0.4)), sides: undefined, flange: at(-2.1, 0.5), strap: undefined }, // prettier-ignore
     under: undefined,
     behind: -0.95 * unit,
+    valve: { x: -1.5 * unit, up: 1, hose: [[-1.5 * unit, unit * (top + 0.5)]] },
     turns: 1.05 * unit,
     least: { cold: -99, hot: -99 },
     oil: (x: number, high: number, low: number): readonly [Way, Way] => {
@@ -110,16 +113,18 @@ export function boostLayout(
     lobe = cbrt((1000 * belt.turn) / (3 * PI)),
     [inflow, hy] = site.header.at(-1)!,
     hot = inflow + 0.1 * driven,
-    cold = hot - compressor - driven - 2.1 * exhaust,
+    // (With larger wheels or a wider pipe they stand no further apart: there is no more room between engine and turbine.)
+    cold = hot - (compressor + driven) / shape.built.wheels - (2.1 * exhaust) / shape.chosen.width,
     /** How far from the shaft both scrolls begin: so much is left round each wheel for its slot. */
-    ring = { hot: 1.06 * driven + 0.35 * exhaust, cold: 1.04 * compressor + 0.38 * bore },
+    turbineScroll = scrollOf(driven, exhaust, shape.built.nozzle),
+    ring = { hot: turbineScroll.ring, cold: 1.04 * compressor + 0.38 * bore },
     /** Where the compressor's wheel ends. */
     air = cold + 0.34 * compressor,
     section = (r: number, from: number, x: number) => [x, from + r, r] as const,
     /** Each scroll where the saw met it, above the shaft and below: its middle along the shaft and out from it, and its
      * radius. The compressor's lies over its inlet, so that the air comes in at its side. */
     entry = section(exhaust, ring.hot, inflow),
-    narrow = section(0.45 * exhaust, ring.hot, inflow),
+    narrow = section(turbineScroll.narrow, ring.hot, inflow),
     scrolls: Readonly<Record<'hot' | 'cold', readonly [Section, Section]>> = {
       hot: site.rises ? [narrow, entry] : [entry, narrow],
       cold: [
@@ -143,9 +148,19 @@ export function boostLayout(
     deep = 2 * lobe,
     pulley = 1.65 * lobe,
     /** How low the charge's pipe goes. */
-    under = site.under ?? shaft - volute - 0.65 * unit;
+    under = site.under ?? shaft - volute - 0.65 * unit,
+    { fittings } = machine.boost,
+    lets = 5 * fittings.valve;
   return {
     ...site,
+    /** The lift-off valve: where it stands on the charge's pipe, which way from there, and its hole's radius. */
+    lets: {
+      at: [site.valve.x ?? outflow, under + site.valve.up * bore, site.behind] as Place,
+      up: site.valve.up,
+      r: lets,
+    },
+    /** The wastegate's own pipe: its radius, and how long it is. */
+    aside: { r: 5 * acrossOf(1.35 * turbine.gate), long: 10 * fittings.gatePipe },
     compressor,
     driven,
     lobe,
@@ -455,7 +470,8 @@ export function boostPlaces(shape: EngineShape, shown: PetrolShown['boost'], gap
   const l = boostLayout(shape, gap),
     angle = shown?.angle ?? 0,
     [c, s] = [cos(angle), sin(angle)],
-    open = 0.9 * (shown?.gate ?? 0),
+    // With a pipe of its own the gas passes another valve, and this flap stays shut.
+    open = shape.built.gatePipe ? 0 : 0.9 * (shown?.gate ?? 0),
     [x, y] = l.blower,
     { hinge, lever } = l.gate,
     // The belt's joint, clockwise round the pulleys as the crank turns.
@@ -480,8 +496,8 @@ export function boostPlaces(shape: EngineShape, shown: PetrolShown['boost'], gap
     ...hinge, cos(open), sin(open),
     // The rod goes with the lever's end.
     -lever * sin(open), lever * (cos(open) - 1), 1, 0,
-    // The rotors turn against each other, a quarter apart.
-    x, y - l.apart, c, -s,
+    // The rotors turn against each other, a quarter apart; of a turbo the first is its lift-off valve's pin.
+    ...(shown?.kind === 'turbo' ? [0, 1.5 * l.lets.up * l.lets.r * shown.lifts, 1, 0] : [x, y - l.apart, c, -s]),
     x, y + l.apart, -s, c,
     p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1]), cos(lean), sin(lean),
   ]); // prettier-ignore
@@ -505,7 +521,7 @@ function rotor(lobe: number): Point[] {
 
 /**
  * A turbo's housing as the saw left it, inside `box`: cast round its `rooms`, `wall` thick and full where two of them are
- * close. Its cut face lies between the rooms and that, and behind each room one sees as far back as it goes. Where
+ * close or in `web`. Its cut face lies between the rooms and that, and behind each room one sees as far back as it goes. Where
  * `begins` is above 0 is another piece.
  */
 function layHousing(
@@ -515,6 +531,7 @@ function layHousing(
   wall: number,
   lining: number,
   begins = (_x: number, _y: number) => -1,
+  web: (x: number, y: number) => number = () => 1,
 ) {
   type Field = (x: number, y: number, z?: number) => number;
   const /** Neighbouring squares share their corners: each is asked once. */
@@ -529,7 +546,7 @@ function layHousing(
     },
     gas: Field = (x, y, z) => Math.min(...rooms(x, y, z)),
     edge = once(gas),
-    skin = once((x, y) => nearest(rooms(x, y), 0.7 * wall) - wall),
+    skin = once((x, y) => Math.min(nearest(rooms(x, y), 0.7 * wall) - wall, web(x, y))),
     /** What of a face is in a field. */
     within = (face: readonly Point[], field: Field) =>
       face.flatMap((p, k): Point[] => {
@@ -767,6 +784,8 @@ export function layBoost(shape: EngineShape, kind: 'none' | 'turbo' | 'belt', ga
       { hinge, lever, flap } = l.gate,
       rooms = turboRooms(shape, l),
       { wall, bolted: to, rear } = l,
+      /** The wastegate has a pipe of its own. */
+      apart = shape.built.gatePipe,
       /** Up to where the cut shows its gas. */
       ends = hot + 3 * unit,
       sleeve = (x: number, long: number, inner: number, outer: number, material: number) =>
@@ -788,6 +807,11 @@ export function layBoost(shape: EngineShape, kind: 'none' | 'turbo' | 'belt', ga
       wall,
       of.inside,
       (x, y) => (gx - x) * (gx - fx) + (gy - y) * (gy - fy),
+      // Round a large wheel a hole would be left between scroll, wastegate and shroud.
+      (x, y) =>
+        shape.built.wheels > 1
+          ? offBox([l.entry[0], shaft + 0.95 * d, l.chamber[0], hinge[1] - 0.65 * flap], x, y)
+          : 1,
     );
     layScroll(solids, shaft, scrolls.hot, wall, of.turbine, rooms.hot);
     if (!four) {
@@ -800,6 +824,9 @@ export function layBoost(shape: EngineShape, kind: 'none' | 'turbo' | 'belt', ga
       plate(oblong(-0.145 * flap, 0.02 * flap, -arm - 0.5 * flap, -arm + 0.5 * flap, 0.03 * flap), -0.4 * e, 0.004, of.sawn_steel); // prettier-ignore
       plate(oblong(0, 0.15 * flap, -arm, 0), -0.1 * e, 0.006, of.steel);
       plate(round(0, 0, 0.13 * e, 16), 0, 0.08 * unit, of.steel, { bevel: 0.005 });
+      if (apart) {
+        return;
+      }
       // Outside, its lever.
       plate(
         band(
@@ -820,13 +847,20 @@ export function layBoost(shape: EngineShape, kind: 'none' | 'turbo' | 'belt', ga
     // The rod from the lever to the can, which a bracket holds on the compressor's housing.
     const high = hinge[1] + lever,
       can = cold + 0.69 * c;
-    within({ group: by.push }, () => pipe([[can, high, 0.09 * unit], [hinge[0], high, 0.09 * unit]], 0.025 * unit, of.bright, 8)); // prettier-ignore
-    within(
-      { at: [cold - 0.1 * c, high, 0.09 * unit] },
-      () =>
+    if (!apart) {
+      within({ group: by.push }, () => pipe([[can, high, 0.09 * unit], [hinge[0], high, 0.09 * unit]], 0.025 * unit, of.bright, 8)); // prettier-ignore
+      within(
+        { at: [cold - 0.1 * c, high, 0.09 * unit] },
+        () =>
       turned([[0, 0], [0, 0.75 * e], [0.04 * unit, 1.05 * e], [0.45 * c, 1.05 * e], [0.45 * c + 0.03 * unit, 1.2 * e], [0.45 * c + 0.06 * unit, 1.05 * e], [0.8 * c, 0.6 * e], [0.8 * c, 0]], of.cast, { steps: 32 }), // prettier-ignore
-    );
-    plate(band([[cold + 0.2 * c, shaft + scrolls.cold[0][1] + 0.45 * e], [cold + 0.2 * c, high - 0.6 * e]], 0.3 * e), 0.02 * unit, 0.045 * unit, of.steel); // prettier-ignore
+      );
+      plate(band([[cold + 0.2 * c, shaft + scrolls.cold[0][1] + 0.45 * e], [cold + 0.2 * c, high - 0.6 * e]], 0.3 * e), 0.02 * unit, 0.045 * unit, of.steel); // prettier-ignore
+    } else {
+      layAside();
+    }
+    if (shape.built.liftOff !== 'none') {
+      layLiftOff();
+    }
     // ---- Centre housing, sawn: two floating bearings, each in a boss of its end wall, and round them one room from which
     // the oil falls into a wide drain. It comes from above, through a web across the room, to both.
     const a = cold + 0.45 * c,
@@ -938,6 +972,80 @@ export function layBoost(shape: EngineShape, kind: 'none' | 'turbo' | 'belt', ga
     // Behind the silencer the pipe goes on whole, up the wall.
     pipe([[last.to, shaft, 0], [last.to + 0.7 * unit, shaft, -0.1], [last.to + 1.1 * unit, shaft + 0.15, -0.5], [last.to + 1.2 * unit, shaft + 0.7, -0.9], [last.to + 1.2 * unit, shaft + 14, -0.9]], e + thick, of.hot, 20); // prettier-ignore
     layWheels(axle);
+  }
+
+  /** A short piece of pipe that is open at its end, from `at` on that way. */
+  function layEnd(at: Place, along: Place, r: number, long: number, wide: number, material: number) {
+    const [ax, ay] = along,
+      // Any way across it.
+      flat = Math.hypot(ax, ay) > 0.5 ? Math.hypot(ax, ay) : 0,
+      across: Place = flat ? [-ay / flat, ax / flat, 0] : [0, 1, 0],
+      wall = 0.16 * r;
+    within({ at, x: along, y: across }, () => {
+      turned([[0, r + wall], [0.6 * long, r + wall], [long, wide * r + wall], [long, wide * r]], material, { steps: 28 }); // prettier-ignore
+      turned(
+        [
+          [long, wide * r],
+          [0.6 * long, r],
+          [0.1 * long, r],
+          [0.1 * long, 0],
+        ],
+        of.inside,
+        { steps: 28 },
+      );
+    });
+  }
+
+  /** The lift-off valve: a round housing on the charge's pipe with a diaphragm's cover, from which a hose leads to the
+   * pipe behind the throttle; its pin comes out as it opens. Its outlet is open, or a pipe leads back to the compressor's mouth. */
+  function layLiftOff() {
+    const { at, up, r } = l.lets,
+      [x, y, z] = at,
+      { shaft, cold, compressor: c } = l,
+      on = (along: number) => y + up * along * r,
+      upright = { at, x: [0, up, 0], y: [1, 0, 0] } as const;
+    within(upright, () => {
+      turned([[-0.6 * r, 0], [-0.6 * r, 1.25 * r], [1.1 * r, 1.25 * r], [1.1 * r, 2.1 * r], [1.5 * r, 2.1 * r], [1.5 * r, 1.9 * r], [4 * r, 1.9 * r], [4 * r, 0]], of.cast, { steps: 32 }); // prettier-ignore
+      turned([[4 * r, 0], [4 * r, 2.3 * r], [4.5 * r, 2.3 * r], [4.6 * r, 2 * r], [5.3 * r, 1.5 * r], [5.4 * r, 0]], of.steel, { steps: 32 }); // prettier-ignore
+    });
+    within({ group: by.lobe }, () => {
+      within(upright, () => turned([[4.6 * r, 0], [4.6 * r, 0.3 * r], [5.75 * r, 0.3 * r], [5.8 * r, 0]], of.brass, { steps: 14 })); // prettier-ignore
+    });
+    const [hx, hy] = l.valve.hose[0]!,
+      side = hx === x ? -1 : 1;
+    pipe(places(bent([[x + side * 1.2 * r, on(4.9), z, 0], [x + side * 3.4 * r, on(4.9), z, 0], [side < 0 ? x - 3.4 * r : hx, hy, z, 0], [hx, hy, 0, 0]].filter((_, k) => k < 3 || z < 0) as unknown as Way, 2 * r)), 0.5 * r, of.rubber, 14); // prettier-ignore
+    if (shape.built.liftOff === 'air') {
+      layEnd([x, on(2.7), z], [up * -0.64, 0, 0.77], r, 3.6 * r, 1.5, of.bright);
+      return;
+    }
+    // Behind engine or tank to the mouth, and in at its back.
+    const mouth = cold - 0.7 * c - 0.13 * unit,
+      deep = z || -0.8;
+    pipe(places(bent([...(z ? [[x, on(2.7), z, 0]] : [[x, on(2.7), 0, 0], [x, on(2.7), deep, 0]]), [mouth, on(2.7), deep, 0], [mouth, shaft, deep, 0], [mouth, shaft, -1.15 * c, 0]] as unknown as Way, 3 * r)), 1.15 * r, of.cast, 20); // prettier-ignore
+  }
+
+  /** A wastegate beside the turbine, on its scroll behind the cut, and its pipe to the air, as long as it is. */
+  function layAside() {
+    const { shaft, entry, narrow } = l,
+      { r, long } = l.aside,
+      [from, out, tube] = entry.map((v, k) => (v + narrow[k]!) / 2) as [number, number, number],
+      back = -(out + tube),
+      z = back - 2.4 * r;
+    within({ at: [from, shaft, back + 0.4 * tube], x: [0, 0, -1], y: [0, 1, 0] }, () => {
+      const stub = 0.4 * tube;
+      turned([[0, 0], [0, 1.3 * r], [stub + 0.9 * r, 1.3 * r], [stub + 0.9 * r, 1.8 * r], [stub + 3.9 * r, 1.8 * r], [stub + 3.9 * r, 2.5 * r], [stub + 4.5 * r, 2.5 * r], [stub + 5.6 * r, 1.7 * r], [stub + 5.6 * r, 0]], of.turbine, { steps: 32 }); // prettier-ignore
+    });
+    // Up over the turbine; the Wankel's then to the left over the tank, the others' to the right over the silencer.
+    const way = l.rises ? -1 : 1,
+      high = (l.rises ? 0.9 : 1.15) * unit,
+      left = long - high,
+      [dx, dy] = [0.97 * way, 0.24],
+      begins: Spot = [from, shaft, z, 0],
+      bend: Spot = [from, shaft + high, z, 0],
+      mouth = 2.5 * r,
+      end: Spot = [from + dx * (left - mouth), shaft + high + dy * (left - mouth), z, 0];
+    pipe(places(bent([begins, bend, end], 0.3 * unit)), 1.16 * r, of.hot, 20);
+    layEnd([end[0], end[1], z], [dx, dy, 0], r, mouth, 1.12, of.hot);
   }
 
   /** Shaft and both wheels, which turn, and what the eye makes of blades that pass too fast. */

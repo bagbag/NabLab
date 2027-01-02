@@ -19,6 +19,7 @@ import {
   petrolWalls,
   petrolWords,
   exhaustSeen,
+  turboSeen,
   type EngineShape,
 } from '../model/petrol-parts';
 import { wankelGrid, wankelPlug, wankelWalls, wankelWords } from '../model/wankel-parts';
@@ -195,7 +196,7 @@ function layCoarsest(free: Uint8Array, wide: number) {
 /** Each engine's are worked out once for each exhaust that one sees of it. */
 const laid = new Map<string, ReturnType<typeof layWalls> & ReturnType<typeof layTiles>>();
 function wallsOf(shape: EngineShape, grid: Grid) {
-  const key = `${shape.name} ${shape.kind} ${shape.boost} ${exhaustSeen(shape.chosen, shape.boost)}`,
+  const key = `${shape.name} ${shape.kind} ${shape.boost} ${exhaustSeen(shape.chosen, shape.boost)} ${turboSeen(shape.built)}`,
     was = laid.get(key),
     walls = was ?? layWalls(shape, grid),
     all = was ?? { ...walls, ...layTiles(walls, grid) };

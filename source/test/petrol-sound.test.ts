@@ -17,6 +17,9 @@ function stretch(from: number, count: number) {
     mouth: new Float32Array(count),
     drawing: new Float32Array(count),
     leaving: new Float32Array(count),
+    gate: new Float32Array(count),
+    vent: new Float32Array(count),
+    venting: new Float32Array(count),
     pressure: new Float32Array(count).fill(1e5),
     rings: new Float32Array(count),
   };

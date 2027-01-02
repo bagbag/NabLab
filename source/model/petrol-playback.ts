@@ -7,7 +7,7 @@
  */
 import { dieselChannels, type DieselChannel, type DieselCycle } from './diesel-cylinder';
 import { bulbLags, coilCold, coilCount, coilWarmed, loadOn } from './engine-load';
-import { hotBulb, machines } from './engine-machine';
+import { hotBulb, machines, turboStart, type TurboBuilt } from './engine-machine';
 import { bulbChannels, type BulbChannel } from './hot-bulb-cylinder';
 import { engineGap } from './petrol-parts';
 import {
@@ -38,7 +38,10 @@ const ringing = 6400,
 /** What stands on the bench. */
 export type PetrolBench = Pick<PetrolShown, 'machine' | 'flywheel' | 'exhaustPipes'> &
   /** The generator: whether it holds the speed, and the N m that it takes at full speed where it does not. */
-  Readonly<{ hold: boolean; load: number }>;
+  Readonly<{ hold: boolean; load: number }> & {
+    /** Its turbo, if it is not as the engine comes. */
+    readonly turbo?: TurboBuilt;
+  };
 
 /** What the waves of a cycle depend on; cycles that differ in less show the same. */
 export const petrolWavesKey = ({ hands, knock }: PetrolCycle) =>
@@ -374,6 +377,8 @@ export function createPetrolPlayback() {
             shares: [at('share 0'), at('share 1'), at('share 2')] as const,
             charge: at('charge'),
             turbine: at('turbine'),
+            stored: at('stored'),
+            rear: at('rear'),
             denseCharge: at('dense charge'),
             denseSpent: at('dense spent'),
             denseRear: at('dense rear'),
@@ -533,6 +538,8 @@ export function createPetrolPlayback() {
           angle: spun,
           smeared: step > (turbo ? 0.2 : 0.6),
           gate: turbo ? now.gate : 0,
+          lifts: now.lifts,
+          built: bench.turbo ?? turboStart,
         };
       };
       const common = {
@@ -587,6 +594,8 @@ export function createPetrolPlayback() {
             shares: [0, 0, 0],
             charge: 0,
             turbine: 0,
+            stored: 0,
+            rear: 0,
             denseCharge: 1.18,
             denseSpent: 1.18,
             denseRear: 1.18,

@@ -2298,7 +2298,29 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
         step: 1,
       },
       // Each engine, fuel and boost takes less of it (`boostLimitsOf` in model/petrol-scene.ts).
-      { key: 'boost_limit', label: 'Boost limit (bar)', min: 0.2, max: 1.2, initial: 0.8 },
+      { key: 'boost_limit', label: 'Boost limit (bar)', min: 0.2, max: 2, initial: 0.8 },
+      // What one builds of a turbo (`TurboBuilt`, model/engine-machine.ts): times the engine's own.
+      { key: 'turbo_wheels', label: 'Turbo wheels’ width (times)', min: 0.7, max: 1.6, initial: 1 },
+      { key: 'turbo_housing', label: 'Turbine nozzle’s area (times)', min: 0.6, max: 1.6, initial: 1 },
+      {
+        key: 'lift_off',
+        label: 'Lift-off valve (none 0, to the air 1, back to the intake 2)',
+        min: 0,
+        max: 2,
+        initial: 0,
+        integer: true,
+        step: 1,
+      },
+      { key: 'airbox', label: 'Closed airbox', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      {
+        key: 'gate_pipe',
+        label: 'Wastegate through its own pipe',
+        min: 0,
+        max: 1,
+        initial: 0,
+        integer: true,
+        step: 1,
+      },
       // Of the petrol's direct injector (`directInjection` in model/injection.ts).
       {
         key: 'petrol_start',

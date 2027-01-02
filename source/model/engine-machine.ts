@@ -37,6 +37,7 @@ export type Machine = Readonly<{
    * gaps past its rotors and of its bypass. */
   boost: Turbo &
     Readonly<{
+      fittings: TurboFittings;
       belt: Readonly<{ turn: number; ratio: number; leak: number; bypass: number }>;
       /** bar of gauge that the desk's limit goes to at most, and what it begins with, as one chooses it; an engine has
        * only the boosts that it has limits for. */
@@ -105,6 +106,51 @@ export type Turbo = Readonly<{
   /** The gas's inertia in the compressor's passage, its length by its width, 1/m. */
   duct: number;
 }>;
+/** What one can fit round a turbo, as it is made for an engine (set; why so large, in docs/field-experiments.md). */
+export type TurboFittings = Readonly<{
+  /** m across the lift-off valve, and Pa between tank and throttle's far side at which its spring lets it open: about what
+   * the engine draws at idle, as makers say to choose it (TiAL's data sheet of the Q valve). */
+  valve: number;
+  spring: number;
+  /** The closed airbox before the compressor's pipe: m of its snorkel, long and wide, and of the box. */
+  airbox: Readonly<{ snorkel: Readonly<{ long: number; wide: number }>; long: number; wide: number }>;
+  /** m of the wastegate's own pipe to the air, as long as it is. */
+  gatePipe: number;
+}>;
+/** What lets the charge out as the throttle shuts: nothing, or a valve to the air or back to the compressor's inlet. */
+export const liftOffs = ['none', 'air', 'back'] as const;
+/** A turbo as one builds it. `wheels`: how many times as wide as the engine's own both its wheels are; `nozzle`: how
+ * many times as much m² its turbine's housing leaves the gas; `gatePipe`: what passes the wastegate leaves through a pipe
+ * of its own, not through the exhaust. */
+export type TurboBuilt = Readonly<{
+  wheels: number;
+  nozzle: number;
+  liftOff: (typeof liftOffs)[number];
+  airbox: boolean;
+  gatePipe: boolean;
+}>;
+export const turboStart: TurboBuilt = {
+  wheels: 1,
+  nozzle: 1,
+  liftOff: 'none',
+  airbox: false,
+  gatePipe: false,
+};
+export const sameTurbo = (a: TurboBuilt, b: TurboBuilt) =>
+  (Object.keys(a) as (keyof TurboBuilt)[]).every((key) => a[key] === b[key]);
+/** The same turbo with other wheels, by the laws of `turbo` below, in a wider or narrower turbine housing. */
+export function turboBuilt<T extends Turbo>(one: T, { wheels, nozzle }: TurboBuilt): T {
+  const { wheel, turbine, inertia, bearings, duct } = one,
+    area = wheels * wheels;
+  return {
+    ...one,
+    wheel: { inducer: wheel.inducer * wheels, hub: wheel.hub * wheels, exducer: wheel.exducer * wheels, tip: wheel.tip * wheels }, // prettier-ignore
+    turbine: { wheel: turbine.wheel * wheels, area: turbine.area * nozzle, diesel: turbine.diesel * nozzle, gate: turbine.gate * area }, // prettier-ignore
+    inertia: inertia * wheels ** 5,
+    bearings: { rest: bearings.rest * wheels ** 3, by: bearings.by * wheels ** 3 },
+    duct: duct / wheels,
+  };
+}
 /**
  * One turbo, `times` as large as a Garrett GT1241: lengths by it, areas by its square, the rotor's inertia by its fifth
  * power, the bearings' drag by its cube (Petroff's law for journals of one shape) and the passage's inertia by its
@@ -161,10 +207,11 @@ const small: Machine = {
   // A GT06's size (the GT0632SZ's compressor wheel is 32 mm).
   boost: {
     ...turbo(0.78, 0.6, 2.9e-4, 1.8e-4),
+    fittings: { valve: 0.012, spring: 6e4, airbox: { snorkel: { long: 0.2, wide: 0.032 }, long: 0.16, wide: 0.18 }, gatePipe: 0.45 }, // prettier-ignore
     belt: { turn: 2.5e-4, ratio: 1.6, leak: 8e-6, bypass: 7e-4 },
     limits: {
-      petrol: { turbo: [1.2, 0.8], belt: [0.7, 0.5] },
-      diesel: { turbo: [1.2, 1], belt: [0.7, 0.5] },
+      petrol: { turbo: [2, 0.8], belt: [0.7, 0.5] },
+      diesel: { turbo: [2, 1], belt: [0.7, 0.5] },
     },
   },
   carburettor: { grown: 1, main: 1, idle: 1, holes: 1, passed: 0.235 },
@@ -228,6 +275,7 @@ const big: Machine = {
   // compressor is large, since the crank turns slowly (set). The petrol's limits are low: a slow bore of 184 mm knocks soon.
   boost: {
     ...turbo(1.3, 0.4, 2.2e-4, 1.8e-4),
+    fittings: { valve: 0.025, spring: 2.5e4, airbox: { snorkel: { long: 0.4, wide: 0.053 }, long: 0.4, wide: 0.45 }, gatePipe: 0.9 }, // prettier-ignore
     belt: { turn: 1.1e-3, ratio: 6.5, leak: 3e-5, bypass: 1.9e-3 },
     limits: {
       petrol: { turbo: [0.6, 0.3], belt: [0.6, 0.4] },
@@ -360,6 +408,7 @@ export const wankel = {
    * and later 0.5 of the 13B turbo, both with this compression, and some 0.7 of the last ones with two turbos. */
   boost: {
     ...turbo(1.1, 1, 2.9e-4, 2.9e-4),
+    fittings: { valve: 0.018, spring: 3.2e4, airbox: { snorkel: { long: 0.2, wide: 0.034 }, long: 0.2, wide: 0.2 }, gatePipe: 0.45 }, // prettier-ignore
     belt: small.boost.belt,
     limits: { petrol: { turbo: [0.7, 0.4] }, diesel: {} },
   } satisfies Machine['boost'] as Machine['boost'],

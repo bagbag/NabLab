@@ -13,6 +13,7 @@ import {
 import type { PetrolCycle, PetrolMoment, PetrolOrder } from '../model/petrol-run';
 import {
   exhaustOf,
+  turboOf,
   hotBulbOn,
   wankelOn,
   machineOf,
@@ -116,6 +117,7 @@ export function createPetrolAdapter(context: WebGpuContext, node: GridFieldObjec
           machine: machineOf(current.grid.params),
           flywheel: current.grid.params.flywheel!,
           exhaustPipes: exhaustOf(current.grid.params),
+          turbo: turboOf(current.grid.params),
           hold: current.grid.params.brake === 1 || pulling(moment),
           load: current.grid.params.load!,
         },
@@ -205,6 +207,7 @@ export function createPetrolAdapter(context: WebGpuContext, node: GridFieldObjec
         changed = [
           settings.throttle,
           settings.boost !== 'none' && settings.boostLimit,
+          settings.boost === 'turbo' && Object.values(settings.turbo),
           settings.sparkOwn && settings.spark,
           settings.mixtureOwn && settings.mixture,
           settings.carburettor?.choke,

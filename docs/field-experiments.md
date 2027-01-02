@@ -2474,19 +2474,22 @@ value. There is no registry, plugin or general framework.
       belt's sizes and leak were tuned until the engines gained.
     - The desk's "Boost" row takes none, turbo or belt (none with the carburettor, no belt on the Wankel), one
       slider for the limit from 0.2 bar, and says under it why the tank holds less: it knocks, the exhaust
-      gets too hot, too little exhaust, the lever shut, the throttle, or all that the blower gives. With boost
-      a diesel's lever goes up to the most fuel times one plus the limit, and says what the air allows. Most
-      and beginning of the limit (`limits` in `model/engine-machine.ts`), in bar of gauge; another engine,
-      petrol for diesel or another boost begins anew:
+      gets too hot, too little exhaust, the wheel surges or is too small, the lever shut, the throttle, or all
+      that the blower gives; and where a turbo is at its limit, how long after the lever passed its middle it
+      got there. With boost a diesel's lever goes up to the most fuel times one plus the limit, and says what
+      the air allows. Most and beginning of the limit (`limits` in `model/engine-machine.ts`), in bar of
+      gauge; another engine, petrol for diesel or another boost begins anew:
 
       |        | petrol turbo  | petrol belt   | diesel turbo  | diesel belt   |
       | ------ | ------------- | ------------- | ------------- | ------------- |
-      | small  | 1.2, from 0.8 | 0.7, from 0.5 | 1.2, from 1.0 | 0.7, from 0.5 |
+      | small  | 2.0, from 0.8 | 0.7, from 0.5 | 2.0, from 1.0 | 0.7, from 0.5 |
       | big    | 0.6, from 0.3 | 0.6, from 0.4 | 1.0, from 0.8 | 0.6, from 0.5 |
       | Wankel | 0.7, from 0.4 |               |               |               |
 
     - What real engines run, in bar of gauge: an Audi TT RS
-      [1.2](https://www.audi-technology-portal.de/en/download?file=675) (petrol turbo); a VW 1.4 TDI
+      [1.2](https://www.audi-technology-portal.de/en/download?file=675) and a Mercedes-AMG A 45 S of 2 l
+      [2.1](https://www.carsales.com.au/editorial/details/mercedes-amg-m139-more-power-less-lag-118926)
+      (petrol turbos, the second by the press); a VW 1.4 TDI
       [2.3 absolute, so 1.3](https://en.wikipedia.org/wiki/List_of_discontinued_Volkswagen_Group_diesel_engines);
       truck diesels of 12 to 15 l
       [about 2](https://www.movinout.com/magazine/article/high-performance-diesel-engines-831.php); Roots kits
@@ -2502,25 +2505,83 @@ value. There is no registry, plugin or general framework.
       136 and 147 kW from 1.3 l; the 13B with two turbos [10 psi, so 0.69](https://drifted.com/13b-engine).
       None of these is a maker's own paper, and for the 13B turbo others say 7 psi. So the Wankel begins with
       0.4 and takes 0.7 at most.
-    - Checked (`source/test/engine-boost.test.ts`, and by scripts): gas is neither made nor lost and the
-      energy balances within 0.2 %; with its bypass wide open the belt holds no pressure in the tank and puts
-      no work into the gas. Held at a speed with the limit it begins with: the small turbo holds 0.77 to 0.78
-      bar on petrol at 2000 and 3000 rpm and some 0.62 to 0.66 at 4500 and 5500, where its turbine gets too
-      hot; it gives 46 and 29 % more torque than without at 2000 and 3000, and reaches 90 % of the boost some
-      2 to 2.7 s after the throttle opens; on diesel it holds 0.9 bar at 3000 and 4200 (45 % more power
-      at 3000) but 0.65 at 2000. The small diesel held at 3700 rpm with 0.9 bar of limit draws 59 % more air
-      and gives 33 % more power; Buchman et al. measured 45 % and 29 % on a 0.42 l diesel, uncooled and with a
-      smaller turbo. A belt holds about 0.1 bar under its limit, since its bypass opens at the pressure's
-      peaks, and at low speed the small one stops at 0.4 to 0.5 bar. At 14° ignition and 95 octane, 2000 and
-      3000 rpm knock hard only when boosted.
+    - One's own turbo (`TurboBuilt` in `model/engine-machine.ts`; settings `turbo_wheels`, `turbo_housing`,
+      `lift_off`, `airbox` and `gate_pipe`; the desk's "Turbo" group, which shares its place with "Exhaust").
+      Every setting is a size or an opening in the one gas line, and torque, readings, sound and picture
+      follow from that. The engine's own turbo is where all of them begin.
+      - Wheels, 0.7 to 1.6 times as wide as the engine's own (in mm across the compressor's): lengths by that,
+        wastegate by its square, the rotor's inertia by its fifth power, the bearings' drag by its cube.
+        Housing, 0.6 to 1.6 times the turbine nozzle's area (in cm²). "quick", "as built" and "huge" set 0.8
+        and 0.8, 1 and 1, and 1.5 and 1.2. Held at speed and given all of the lever, by the script:
+
+        | engine, rpm, limit  | quick                   | as built                | huge                        |
+        | ------------------- | ----------------------- | ----------------------- | --------------------------- |
+        | small, 4000, 0.8    | 2.7 s, 0.63 bar, 28 N m | 2.8 s, 0.70 bar, 33 N m | 4.8 s, 0.76 bar, 36 N m     |
+        | diesel, 3000, 1.0   | 4.2 s, 0.89 bar, 54 N m | 3.5 s, 0.91 bar, 57 N m | 0.39 bar, 43 N m: it surges |
+        | Wankel, 4000, 0.4   | 1.9 s, 0.41 bar, 90 N m | 2.5 s, 0.40 bar, 96 N m | 0.33 bar, 92 N m: no more   |
+        | big, 370, 0.3       | 4.9 s, 486 N m          | 6.0 s, 522 N m          | 9.8 s, 583 N m              |
+        | big diesel, 370, .8 | 17 s, 0.64 bar          | 15 s, 0.77 bar          | 20 s, 0.67 bar              |
+
+        (s from the lever to 90 % of the limit.) A tight housing holds the exhaust back, which costs torque at
+        speed. At the ends of the ranges: the smallest wheels choke and leave 0.27 bar at 4000 rpm; the
+        largest surge below some 3000 rpm in the tightest housing. With 102 octane, compression 8 or 9.5 and a
+        limit of 2 bar the small engine holds 1.0 to 1.2 bar as built and 1.2 to 1.5 with the huge one at 4000
+        rpm, before the turbine gets too hot; for some seconds both reach 1.6. The run has no end to what a
+        wheel stands: 0.75 times as wide it comes to 585 m/s at its rim, which a patent claims for
+        [a titanium wheel (579 m/s)](https://patents.google.com/patent/US20060067829A1/en).
+
+      - Lift-off valve (not on a diesel, whose throttle does not shut): none, as it was; open to the air; or
+        back before the compressor. It is a hole in the tank behind a piston with the tank's pressure on one
+        side and a spring and the pressure behind the throttle on the other. The spring is as strong as the
+        engine draws at idle, as
+        [TiAL says to choose it](https://cdn.shopify.com/s/files/1/0258/4752/9565/files/Reduced_Size_Q_QR_DATA_SHEET.pdf).
+        After the throttle shuts on boost it begins to open after 60 to 70 ms. The small engine's compressor
+        then turns back once instead of 43 times in 2 s, the Wankel's not at all. To the air 26 g go out of
+        the small one and 56 g of the Wankel. What goes back meets the mouth's pipe, and its heat goes into
+        the wheel with it.
+      - Airbox: a box with a snorkel before the compressor's pipe, as areas along it, 4 l in the small engine.
+        It takes a little torque (1 to 2 %) and keeps in some 17 dB of what the mouth gives off. One hears
+        that as the throttle shuts: with the valve that leads back 3 to 11 dB less above 3 kHz.
+      - Wastegate: into the exhaust behind the turbine, or through a pipe of its own to the air, 0.45 m in the
+        small engines. The turbine then has less pressure behind it, which gives 1 to 3 % more torque. One
+        hears it little: no band changes by more than 1.5 dB, measured after the sound's own evening out,
+        which counts this pipe's gas too.
+      - Scroll: every turbine has it, as a small room (`model/gas-room.ts`) into which the header opens and
+        from which nozzle and wastegate each take their gas. Its volume is that of the drawn one (`scrollOf`
+        in `model/exhaust-line.ts`): 143 cm³ in the small engine, 625 in the big one and 664 in the Wankel,
+        more with larger wheels, a wider housing or a wider exhaust. It evens out the blows, and that costs
+        boost where the exhaust is scarce: the small diesel holds 0.67 bar at 2000 rpm where it held 0.80
+        without the room, the Wankel 0.31 at 3000 instead of 0.37; full boost comes 0.1 to 0.4 s later. At
+        speed the small petrol engine gains 4 to 8 % of torque. The drawn scroll is as wide as the header
+        where the gas comes in and is so some four to five times what half its throat times the way round the
+        wheel would give; a slimmer one would lose less.
+      - Through a lift with each valve tank, wheel, shaft and throttle balance within 0.3 J of some 1600
+        (cooler off), and scroll, turbine and the gate's pipe within 1 % of what the header brings.
+      - Set: the wheel's thresholds for "surges" and "too small" on the desk, the valve's and the gate's
+        times, the sizes of valve, spring, box and pipe (`fittings`), the scroll's shape, and the valve's
+        loudness.
+      - Left out: the rotor's weight by itself (a rotor of 0.6 times the inertia has its boost a fifth to a
+        quarter sooner, much less than the wheels' size does), a header, since the turbine ends it, and the
+        airbox in the picture: between compressor and engine is no room for it.
+    - Checked (`source/test/engine-boost.test.ts`, `engine-turbo.test.ts`, and by scripts): gas is neither
+      made nor lost and the energy balances within 0.2 %; with its bypass wide open the belt holds no pressure
+      in the tank and puts no work into the gas. Held at a speed with the limit it begins with: the small
+      turbo holds 0.77 to 0.78 bar on petrol at 2000 and 3000 rpm and some 0.68 at 4500 and 5500, where its
+      turbine gets too hot; it gives 46 and 29 % more torque than without at 2000 and 3000, and reaches 90 %
+      of the boost some 2.7 to 3 s after the throttle opens; on diesel it holds 0.9 bar at 3000 and 4000 but
+      0.67 at 2000. The small diesel held at 3700 rpm with 0.9 bar of limit draws 59 % more air and gives 37 %
+      more power; Buchman et al. measured 45 % and 29 % on a 0.42 l diesel, uncooled and with a smaller turbo.
+      A belt holds about 0.1 bar under its limit, since its bypass opens at the pressure's peaks, and at low
+      speed the small one stops at 0.4 to 0.5 bar. At 14° ignition and 95 octane, 2000 and 3000 rpm knock hard
+      only when boosted.
     - What it does not get right: the big petrol engine knocks at full load, so that at its compression of 5.5
       the controller leaves it about 0.3 bar at 370 rpm and 0.1 at 250; only with a compression of about 4,
       with one's own spark or as a diesel does it come near 0.6. At 250 rpm its belt takes about as much as it
       brings. The big diesel's belt gives 0.4 bar at most at 370 rpm and 0.3 at 250, and its turbo 0.57
       at 250. What the controller has taken comes back in 10 to 20 s once nothing knocks; while something
-      does, the boost wanders by some 0.1 bar. The small diesel's turbo gives only 0.65 bar at 2000 rpm.
-    - Flutter: there is no blow-off valve. When a petrol engine's throttle shuts on boost, the compressor can
-      no longer move so little gas against the tank: its flow turns back, the tank empties a little, it pumps
+      does, the boost wanders by some 0.1 bar. The small diesel's turbo gives only 0.67 bar at 2000 rpm.
+    - Flutter, without a lift-off valve: when a petrol engine's throttle shuts on boost, the compressor can no
+      longer move so little gas against the tank: its flow turns back, the tank empties a little, it pumps
       again. Nothing starts or times this; it follows from curve, tank, passage and shaft in the one gas line.
       Shut at 4000 rpm the small engine's turns back 27 times in the first 1.3 s, 13 times a second at first
       and 23 later, as the boost falls; the Wankel's some 20 times a second, ever weaker, until the engine
@@ -2561,20 +2622,28 @@ value. There is no registry, plugin or general framework.
       compressor pumps all the time, by .8 to 1.2 of its mean at 2700 rpm, a belt's evenly, while the throttle
       takes its air in gulps. The wheels', rotors', pulleys' ratio and tank's sizes are the model's. Drawn
       only: the housings, pipes and layout, and the blades' shapes. The wheels do not turn the seen gas.
+      Larger wheels and a narrower scroll are drawn and worked out at their size. The lift-off valve stands on
+      the closed charge pipe, with its hose to the pipe behind the throttle and a pin that comes out as it
+      opens; the wastegate's own valve and pipe stand behind the turbine, and the flap in the cut stays shut.
+      Both are closed metal, so what goes through them is not seen; the doors beside them give that much less.
+      What the valve leads back is drawn from the room with the rest at the compressor's mouth. To show that
+      gas the grid would need more than its 8 doors.
     - Its sound (`model/boost-sound.ts`), beside the exhaust and the mechanics: a turbo's whistle at its
       shaft's own turning, from what it is out of balance (Novotny et al., extrica.com/article/19917), with
       the shaft's speed-ups at every blow; a hiss around it; a rush at the mouth by the compressor's flow,
       louder while it runs backwards and then up to 10 kHz instead of 2.5: that is the flutter, as often and
       as strong as the run's own flow turns back; a Roots blower's four pulses a turn (US patent 4,827,890:
       lobes that cross the outlet a second) by the pressure it pumps against, and its leak's hiss. The turbine
-      already stands in the model's exhaust, so the tailpipe's flow is quieter behind it. Left out: the
-      turbo's blade tone, above hearing only at full speed. Set: every loudness and the pockets' differences.
-      In recordings of ten turbocharged cars no whistle stands well clear of the rest; one (a Porsche 911
-      Turbo) has a faint tone falling from 2.5 to 1.5 kHz after the throttle shuts, half as high after 2 s. A
-      Nissan 370Z's halves in 0.7 to 1.1 s, a Subaru WRX STI's in 0.8 to 1. Clean flutter was found in two
-      recordings, each clean only above 5 kHz: the Subaru and an unknown car, both with more cylinders, a
-      larger turbo and the microphone in or near the car. Each feature by itself, with no score over them, 5
-      to 10 kHz unless named; cars and ours by the same script on the sound alone:
+      already stands in the model's exhaust, so the tailpipe's flow is quieter behind it. The lift-off valve
+      hisses by the push of its jet, and a wastegate's own pipe sounds by the tailpipe's rule. Left out: the
+      compressor's blade tone, above hearing but for a large wheel, and the turbine's through the exhaust:
+      patents say it can be heard, but nothing in the run gives its strength. Set: every loudness and the
+      pockets' differences. In recordings of ten turbocharged cars no whistle stands well clear of the rest;
+      one (a Porsche 911 Turbo) has a faint tone falling from 2.5 to 1.5 kHz after the throttle shuts, half as
+      high after 2 s. A Nissan 370Z's halves in 0.7 to 1.1 s, a Subaru WRX STI's in 0.8 to 1. Clean flutter
+      was found in two recordings, each clean only above 5 kHz: the Subaru and an unknown car, both with more
+      cylinders, a larger turbo and the microphone in or near the car. Each feature by itself, with no score
+      over them, 5 to 10 kHz unless named; cars and ours by the same script on the sound alone:
 
       |                                       | Subaru, 5 times          | unknown car, twice | Wankel       | small        | big           |
       | ------------------------------------- | ------------------------ | ------------------ | ------------ | ------------ | ------------- |
@@ -2611,6 +2680,25 @@ value. There is no registry, plugin or general framework.
     stall within about two more; with the lamp left under the bulb it holds), reversing by taking the fuel
     away and giving it back as the engine nearly stands (from 110 rpm down in every run tried, from 150 in
     none). Checked in `source/test/hot-bulb-engine.test.ts`.
+    - The valve's hiss beside a recording
+      ([a Mustang EcoBoost with a valve to the air](https://archive.org/details/GoodBOV), CC BY-NC-ND, some 20
+      lifts, where the microphone stood is not told), each feature by itself and by the same script. Taken are
+      lifts where the engine's low tones go on for 20 to 200 ms after the hiss begins, so that no cut of the
+      film passes for one. Set by it: only the valve's loudness, one value for all, two to three times what
+      one would expect of such a jet by itself.
+
+      | the 0.3 s after the lift by those before | Mustang (four lifts) | Wankel, to the air | small, to the air |
+      | ---------------------------------------- | -------------------- | ------------------ | ----------------- |
+      | 0.15 to 0.5 kHz                          | -2, -7, 0, -7 dB     | -1 dB              | -6 dB             |
+      | 0.5 to 1.5 kHz                           | -5, -8, -4, -6 dB    | -4 dB              | 0 dB              |
+      | 1.5 to 3 kHz                             | 9, 2, 2, 0 dB        | 7 dB               | 4 dB              |
+      | 3 to 6 kHz                               | 11, 10, 7, 5 dB      | 11 dB              | 4 dB              |
+      | 6 to 12 kHz                              | 18, 19, 16, 10 dB    | 18 dB              | 7 dB              |
+      | 3 to 6 kHz 0.7 s later                   | -3, -9, -4, -3 dB    | -11 dB             | -6 dB             |
+      | rise, 10 to 90 %                         | 8, 68, 88, 176 ms    | 124 ms             | 212 ms            |
+
+      The small engine's own exhaust hides more of it, and the Wankel's hiss dies sooner than the car's.
+
     - Why the bulb has a gas of its own: with one gas for cylinder and bulb, an open exhaust put the fire out
       at 350 N m. In the model its pull draws air straight through the crankcase, 1.4 strokes' worth a turn
       against 0.8, so that 5 % of the charge was burnt gas instead of 16 and the gas 150 K colder; the iron
@@ -2702,10 +2790,10 @@ value. There is no registry, plugin or general framework.
 
       | rpm  | without        | with turbo    | boost    | to 90 % of it |
       | ---- | -------------- | ------------- | -------- | ------------- |
-      | 2000 | 36 N m, 7.6 kW | 73 N m, 15 kW | 0.13 bar | 1.7 s         |
-      | 3500 | 73 N m, 27 kW  | 95 N m, 35 kW | 0.38 bar | 3.6 s         |
-      | 5000 | 64 N m, 33 kW  | 88 N m, 46 kW | 0.40 bar | 3.6 s         |
-      | 6000 | 58 N m, 37 kW  | 77 N m, 49 kW | 0.41 bar | 3.9 s         |
+      | 2000 | 36 N m, 7.6 kW | 73 N m, 15 kW | 0.15 bar | -             |
+      | 3500 | 73 N m, 27 kW  | 95 N m, 35 kW | 0.38 bar | 2.9 s         |
+      | 5000 | 64 N m, 33 kW  | 96 N m, 50 kW | 0.41 bar | 2.4 s         |
+      | 6000 | 58 N m, 37 kW  | 84 N m, 53 kW | 0.42 bar | 2.4 s         |
 
       It knocks there and the controller holds the spark back. At the limit of 0.7 and 5000 rpm that is not
       enough, and it eases the boost to 0.60 bar; 98 octane holds 0.68 and gives 104 N m. At 2000 rpm there is
@@ -2985,12 +3073,12 @@ value. There is no registry, plugin or general framework.
     engine on petrol or its own fuel: a power to beat in a dyno pull, the piston harmed by no more than 5 %.
     Tried by runs, kW as it comes, the best of a single change, and the best found:
 
-    | engine   | to beat | as it comes | one change            | best found                                 |
-    | -------- | ------- | ----------- | --------------------- | ------------------------------------------ |
-    | small    | 19      | 11.4        | 17.3 (belt, 0.7 bar)  | 19.9 (belt 0.7, 102 octane, wide and open) |
-    | big      | 26      | 19.3        | 25.3 (belt, 0.6 bar)  | 27.1 (belt 0.6, 102 octane, wide and open) |
-    | hot bulb | 41      | 35.3        | 43.3 (open exhaust)   | 43.3                                       |
-    | Wankel   | 60      | 38.6        | 59.4 (turbo, 0.7 bar) | 63.9 (turbo 0.7, 102 octane)               |
+    | engine   | to beat | as it comes | one change            | best found                                                         |
+    | -------- | ------- | ----------- | --------------------- | ------------------------------------------------------------------ |
+    | small    | 19      | 11.4        | 17.3 (belt, 0.7 bar)  | 23.7 (turbo 2.0, direct, 102 octane, wheels 1.3, wide and open)    |
+    | big      | 26      | 19.3        | 25.3 (belt, 0.6 bar)  | 29.5 (turbo 0.6, 102 octane, wheels 1.3, gate pipe, wide and open) |
+    | hot bulb | 41      | 35.3        | 43.3 (open exhaust)   | 43.3                                                               |
+    | Wankel   | 60      | 38.6        | 59.2 (turbo, 0.7 bar) | 69.1 (turbo 0.7, 102 octane, housing 1.3)                          |
 
   - Scene (`model/petrol-scene.ts`): `petrol-engine`. Tests: `source/test/petrol-engine.test.ts`,
     `source/test/petrol-run.test.ts`, `source/test/petrol-sound.test.ts`, `source/test/gas-pipe.test.ts`,

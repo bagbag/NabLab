@@ -140,9 +140,9 @@ export type Told = Readonly<{
   comes: number;
   passes: number;
   onward: number;
-  /** Of a boosted engine: kg/s through its compressor and out of its header, and the densities in its tank, at the
+  /** Of a boosted engine: kg/s through its compressor and into its tank, out of its header and on behind a turbine, and the densities in its tank, at the
    * header's end and behind a turbine, over the outside air's. */
-  boost?: Readonly<{ turbo: boolean; charge: number; spent: number; tank: number; header: number; rear: number }>;
+  boost?: Readonly<{ turbo: boolean; charge: number; stored: number; spent: number; goes: number; tank: number; header: number; rear: number }>;
 }> &
   Pick<PetrolFlowAsks, 'crown' | 'crank' | 'liftIn' | 'liftOut' | 'plate' | 'sprays' | 'idles' | 'pumps' | 'choke' | 'bang' | 'soot' | 'jet' | 'life' | 'throws' | 'rotor'>; // prettier-ignore
 /** An engine's own teller. `went` and `passed`: s of the engine and before the eye since the last picture; `anew`:
@@ -152,20 +152,23 @@ export type Teller = (
   since: Readonly<{ went: number; passed: number; anew: boolean; still: boolean }>,
 ) => Told;
 
-/** What a boosted engine's moment tells beside that; `choke` is its wastegate's flap, which hangs upright while it is shut. */
+/** What a boosted engine's moment tells beside that; `choke` is its wastegate's flap, which hangs upright while it
+ * is shut, and for good where a valve with a pipe of its own stands in its place. */
 export const boostTold = ({ boost, pipes }: PetrolShown): Partial<Pick<Told, 'boost' | 'choke' | 'rotor'>> =>
   boost
     ? {
         boost: {
           turbo: boost.kind === 'turbo',
           charge: pipes.charge,
+          stored: pipes.stored,
           spent: pipes.turbine,
+          goes: boost.kind === 'turbo' ? pipes.rear : pipes.turbine,
           tank: pipes.denseCharge / outside,
           header: pipes.denseSpent / outside,
           rear: pipes.denseRear / outside,
         },
         rotor: boost.kind === 'belt' && !boost.smeared ? boost.angle : undefined,
-        choke: PI / 2 + 0.9 * boost.gate,
+        choke: PI / 2 + (boost.built.gatePipe ? 0 : 0.9 * boost.gate),
       }
     : {};
 
@@ -211,13 +214,17 @@ export function createGasAsks(tell: Teller) {
         passes = smeared ? stream : flat(told.passes, thin),
         onward = smeared ? stream : flat(told.onward, thinOut),
         /** What a boosted engine's gas takes of the cut on its way, by how dense it is at each place. */
+        of = (part: number, whole: number) => (whole > 1e-9 ? max(0, min(1, part / whole)) : 1),
         boost = told.boost && {
           ...told.boost,
+          stored: flat(smeared ? told.through * of(told.boost.stored, told.boost.charge) : told.boost.stored, told.boost.tank),
+          // At the turbine's two sides, what goes on there.
+          spins: flat(smeared ? told.through * of(told.boost.goes, told.boost.spent) : told.boost.goes, told.boost.header),
           mouth: smeared ? stream : flat(told.boost.charge, 1),
           filled: flat(smeared ? told.through : told.boost.charge, told.boost.tank),
           taken: flat(smeared ? told.through : told.passes, told.boost.tank),
           header: flat(smeared ? told.through : told.boost.spent, told.boost.header),
-          rear: flat(smeared ? told.through : told.boost.spent, told.boost.rear),
+          rear: flat(smeared ? told.through * of(told.boost.goes, told.boost.spent) : told.boost.goes, told.boost.rear),
         },
         flows = chambers.map((one) => ({
           in: smeared ? stream * (one.through?.in ?? 1 / chambers.length) : flat(one.intake, thin),
@@ -226,7 +233,7 @@ export function createGasAsks(tell: Teller) {
         draws = flows.reduce((sum, one) => sum + one.in, 0),
         goes = flows.reduce((sum, one) => sum + one.out, 0),
         rooms: PetrolRoom[] = (boost
-          ? [boost.taken - boost.filled, draws - boost.taken, (boost.turbo ? boost.header : onward) - goes]
+          ? [boost.taken - boost.stored, draws - boost.taken, (boost.turbo ? boost.header : onward) - goes]
           : [passes - comes, draws - passes, onward - goes]
         ).map((gives, k) => ({
           gives, swells: 0, fire: 0, thin: 1, burnt: pipes.shares[k]!, outside: pipes.shares[k]!, dense: dense[k]!, heat: pipes.heatOut,
@@ -272,7 +279,7 @@ export function createGasAsks(tell: Teller) {
         rooms.push(
           noRoom,
           { ...noRoom, gives: boost.filled - boost.mouth, dense: boost.tank },
-          { ...hot, gives: boost.rear - boost.header, dense: told.boost!.rear },
+          { ...hot, gives: boost.rear - boost.spins, dense: told.boost!.rear },
         );
       }
       while (rooms.length < gasRooms) {
@@ -280,7 +287,7 @@ export function createGasAsks(tell: Teller) {
       }
       const half = (flow: number) => [-flow / 2, flow / 2],
         doors = boost
-          ? [boost.filled, boost.mouth, -boost.filled, ...(boost.turbo ? [...half(boost.filled), ...half(boost.header), -boost.rear] : [0, 0, 0, 0, -onward])] // prettier-ignore
+          ? [boost.stored, boost.mouth, -boost.filled, ...(boost.turbo ? [...half(boost.filled), -boost.header / 2, boost.spins - boost.header / 2, -boost.rear] : [0, 0, 0, 0, -onward])] // prettier-ignore
           : [comes, 0, 0, 0, 0, 0, 0, -onward];
       last = { seconds, angle: told.angle, chambers };
       mean = smeared;

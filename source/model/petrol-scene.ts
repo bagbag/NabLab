@@ -1,7 +1,7 @@
 import type { Look } from '../looks';
 import { dieselStandIn } from './diesel-cylinder';
 import { dieselTasks } from './diesel-tasks';
-import { hotBulb, machines, wankel, type Machine, type MachineName } from './engine-machine';
+import { hotBulb, liftOffs, machines, turboStart, wankel, type Machine, type MachineName, type TurboBuilt } from './engine-machine'; // prettier-ignore
 import { topOf, type PullName } from './engine-pull';
 import { silencers, type ExhaustShape } from './exhaust-line';
 import type { GridFieldObject } from './field-document';
@@ -120,6 +120,23 @@ export function pullOf(params: Readonly<Record<string, number>>): Readonly<{ nam
     top: topOf(limit[fuel], governs[fuel]),
   };
 }
+/** The turbo as the desk has it built. A diesel has no throttle that shuts, and so no lift-off valve. */
+export const turboOf = (params: Readonly<Record<string, number>>): TurboBuilt =>
+  boostOf(params) !== 'turbo'
+    ? turboStart
+    : {
+        wheels: params.turbo_wheels!,
+        nozzle: params.turbo_housing!,
+        liftOff: feedOf(params) === 'diesel' ? 'none' : liftOffs[params.lift_off!]!,
+        airbox: params.airbox === 1,
+        gatePipe: params.gate_pipe === 1,
+      };
+/** Ready-made ones to begin from: what each puts on the desk. */
+export const turboKinds = {
+  quick: { turbo_wheels: 0.8, turbo_housing: 0.8 },
+  'as built': { turbo_wheels: 1, turbo_housing: 1 },
+  huge: { turbo_wheels: 1.5, turbo_housing: 1.2 },
+} as const;
 
 export const exhaustOf = (params: Readonly<Record<string, number>>): ExhaustShape => ({
   silencer: silencers[params.silencer!]!,
@@ -155,6 +172,7 @@ export function petrolSettingsOf(params: Readonly<Record<string, number>>): Petr
     task: petrolTasksOf(params).some(({ task }) => task === params.task) ? params.task! : 0,
     boost: boostOf(params),
     boostLimit: boostLimitOf(params),
+    turbo: turboOf(params),
   };
   if (hotBulbOn(params)) {
     return {

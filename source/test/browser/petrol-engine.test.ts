@@ -302,6 +302,19 @@ test('fuelled by a carburettor it starts with the choke and reads the mixture it
   // The boost's rows are the most that the desk holds; the line under them says what the model knows.
   await press('turbo');
   await fits('direct turbo');
+  // One's own turbo: the ready-made ones set its sizes, and the exhaust's group stands in the same place.
+  const group = (name: string) => host.querySelector(`.petrol-controls [aria-label="${name}"]`)?.textContent;
+  expect(group('Turbo')).toContain('32 mm');
+  await press('huge');
+  await expect.poll(() => group('Turbo')).toContain('48 mm');
+  await press('to air');
+  await press('gate pipe');
+  await shot('turbo-huge-1440');
+  await press('Exhaust');
+  expect(group('Turbo')).toBeUndefined();
+  expect(group('Exhaust')).toContain('Silencer');
+  await fits('turbo exhaust');
+  await press('Turbo');
   await press('Start');
   await expect
     .poll(() => host.querySelector('[data-petrol="boost"]')?.textContent)

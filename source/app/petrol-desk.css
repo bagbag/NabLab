@@ -165,6 +165,26 @@
   background: #ffd09a;
 }
 
+/* Two groups in one place: which one stands there, and the turbo's ready-made ones. */
+.main-explorer .petrol-group .petrol-tabs {
+  justify-content: space-between;
+  margin-bottom: 0.15em;
+}
+
+.main-explorer .petrol-group .petrol-tabs .petrol-strip {
+  flex: none;
+}
+
+.main-explorer .petrol-group .petrol-tabs .petrol-strip button {
+  min-height: 1.6em;
+  padding: 0 0.55em;
+  font-weight: 600;
+}
+
+.main-explorer .petrol-group .petrol-tabs .petrol-kinds button {
+  font-weight: 400;
+}
+
 /* One grid for every row: its name, what one moves, what it says. */
 .main-explorer :is(.petrol-pair, .petrol-slider) {
   display: flex;
@@ -687,7 +707,7 @@
 /* A boosted engine with direct injection has the most rows: on a low screen they all stand closer. */
 @media (max-height: 800px) {
   .main-explorer .petrol-controls {
-    --line-high: 1.6em;
+    --line-high: 1.54em;
     padding-block: 0.5em;
   }
 

@@ -26,12 +26,12 @@ export function valveArea(valve: Valve, angle: number) {
 }
 /** Mass through a hole a unit of area and time, from gas at rest: an ideal nozzle, choked where the pressure falls enough. */
 export function nozzle(density: number, pressure: number, beyond: number, gamma: number) {
-  const least = (2 / (gamma + 1)) ** (gamma / (gamma - 1)),
-    ratio = Math.max(least, Math.min(1, beyond / pressure));
-  return (
-    ratio ** (1 / gamma) *
-    Math.sqrt(((2 * gamma) / (gamma - 1)) * pressure * density * (1 - ratio ** ((gamma - 1) / gamma)))
-  );
+  const share = Math.min(1, beyond / pressure),
+    // No gas is choked while more than 0.607 is left beyond. (Powers are most of this function's work, and it is asked for
+    // at every opening in every short step.)
+    ratio = share > 0.607 ? share : Math.max((2 / (gamma + 1)) ** (gamma / (gamma - 1)), share),
+    swells = ratio ** (1 / gamma);
+  return swells * Math.sqrt(((2 * gamma) / (gamma - 1)) * pressure * density * (1 - ratio / swells));
 }
 /** Heat into the walls, W/(m² K): Woschni, SAE 670931. Bore in m, pressure in Pa, gas in K, `stirred` its speed in m/s. */
 export function woschni(bore: number, pressure: number, heat: number, stirred: number) {

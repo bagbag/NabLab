@@ -99,3 +99,18 @@ export function hissThrough(pieces: readonly ExhaustPiece[], bore: number) {
 export const roundArea = (wide: number) => (PI * wide * wide) / 4;
 /** m across a round pipe of so many m². */
 export const acrossOf = (area: number) => sqrt((4 * area) / PI);
+
+/**
+ * A turbine's scroll as one outline, for the gas line and the picture: `wheel` and `pipe` are the radii of the wheel and of
+ * the header that leads into it, and all comes in their unit. Its section is as wide as that pipe where the gas comes in, and
+ * shrinks evenly both ways round the shaft to the narrow one across from there, which goes by the housing's nozzle (so many
+ * times the engine's own). `ring`: how far from the shaft the sections begin; `room`: the volume of it all.
+ */
+export function scrollOf(wheel: number, pipe: number, nozzle: number) {
+  const ring = 1.06 * wheel + 0.35 * pipe,
+    narrow = 0.45 * pipe * sqrt(nozzle),
+    // Means over the way round of the radius squared and cubed: a section's middle is its radius further out than the ring.
+    square = (pipe * pipe + pipe * narrow + narrow * narrow) / 3,
+    cube = ((pipe + narrow) * (pipe * pipe + narrow * narrow)) / 4;
+  return { ring, narrow, room: 2 * PI * PI * (ring * square + cube) };
+}

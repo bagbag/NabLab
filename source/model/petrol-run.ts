@@ -10,7 +10,15 @@ import type { Boost, BoostKind } from './engine-boost';
 import { createAbout, createChance } from './engine-chance';
 import { pistonAt } from './engine-crank';
 import { createEngineEar } from './engine-ear';
-import { hotBulb, machines, sizesOf, wankel, type MachineName } from './engine-machine';
+import {
+  hotBulb,
+  machines,
+  sizesOf,
+  turboStart,
+  wankel,
+  type MachineName,
+  type TurboBuilt,
+} from './engine-machine';
 import { createPull, topOf, type Pull } from './engine-pull';
 import { exhaustStart, type ExhaustShape } from './exhaust-line';
 import type { GasLine, GasLineSaved } from './gas-line';
@@ -65,6 +73,8 @@ export type PetrolSettings = Readonly<{
   boost: 'none' | BoostKind;
   /** Bar beyond the air's pressure at which the wastegate, or the belt compressor's bypass, opens. */
   boostLimit: number;
+  /** The turbo as one has built it, where one is fitted. */
+  turbo: TurboBuilt;
   /** Set for the two-stroke hot-bulb engine (`model/engine-machine.ts`): `machine`, the fuel systems, boost, spark,
    * mixture and compression then say nothing. Its lever is `throttle`: the share of the most fuel a stroke. */
   bulb?: BulbSettings | undefined;
@@ -117,6 +127,7 @@ export const petrolSettings: PetrolSettings = {
   task: 0,
   boost: 'none',
   boostLimit: 0.8,
+  turbo: turboStart,
 };
 /** `pull`: a dyno pull (`model/engine-pull.ts`), of a standing engine after its start; `release` ends it. */
 export type PetrolOrder = 'crank' | 'stop' | 'repair' | 'pull' | 'release';
@@ -190,7 +201,10 @@ export const pipeChannels = ['mouth', 'throttle', 'onward', 'dense in', 'dense o
   'share 0', 'share 1', 'share 2',
   // Of a boosted engine: kg/s through its compressor into the tank and out of the header through a turbine, and kg/m³
   // in the tank, at the header's end and behind the turbine.
-  'charge', 'turbine', 'dense charge', 'dense spent', 'dense rear'] as const;
+  'charge', 'turbine', 'dense charge', 'dense spent', 'dense rear',
+  // And kg/s into its tank, less than the first by what a lift-off valve lets out, and on behind the turbine, less than
+  // the second by what a wastegate's own pipe takes.
+  'stored', 'rear'] as const;
 /** What is kept of every sample of a cycle, in this order. */
 export const petrolChannels = [
   'pressure', 'volume', 'intake', 'exhaust', 'heat', 'burntHeat', 'radius', 'burning', 'burnt', 'fine', 'fresh', 'spark',
@@ -333,8 +347,9 @@ export type PetrolMoment = Readonly<{
   /** Of a boosted engine: bar in the tank beyond the air's pressure, rpm of the compressor's shaft, the mean N m
    * that the belt took from the crank through the last cycle (0 for a turbo), bar that the controller has taken off
    * the boost limit because the spark alone did not stop the knocking or the turbine got too hot, the bar of the
-   * last seconds, and why the tank is short of its limit while the engine runs. For the picture: which it is, kg/s
-   * through it and how far the wastegate or bypass stand open, 0 to 1. */
+   * last seconds, why the tank is short of its limit while the engine runs, and the s from the lever's middle until the
+   * tank was nearly at it, once it is. For the picture: which it is, kg/s
+   * through it and how far the wastegate or bypass and the lift-off valve stand open, 0 to 1. */
   boost?:
     | Readonly<{
         bar: number;
@@ -343,9 +358,11 @@ export type PetrolMoment = Readonly<{
         eased: number;
         held: number;
         short: BoostShort;
+        lag: number | undefined;
         kind: BoostKind;
         flow: number;
         gate: number;
+        lifts: number;
       }>
     | undefined;
   /** The present moment: one row of each of what a kept cycle has; none while the crank stands. */
@@ -797,7 +814,7 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
     },
     adopt() {
       engine.adopt(hands());
-      engine.line.reshape(bench.settings().pipes);
+      engine.line.reshape(bench.settings().pipes, bench.settings().turbo);
       engine.line.rest();
     },
     stands(seconds) {
@@ -813,7 +830,7 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
     },
     begin() {
       engine.adopt({ ...hands(), throttle: engine.hands.throttle });
-      engine.line.reshape(bench.settings().pipes);
+      engine.line.reshape(bench.settings().pipes, bench.settings().turbo);
       // Set: no two cycles are alike in their eddies and in how the petrol has mixed.
       engine.varies.stirs = about(petrolBench.differs.stirs);
       engine.varies.mixture = about(petrolBench.differs.mixture);
@@ -1262,6 +1279,8 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
           boost ? boost.holds() / boost.volume : 0,
           boost ? after.density.at(-1)! : 0,
           boost ? cylinder.line.tail.density[0]! : 0,
+          boost ? boost.state.flow - boost.belt.returns - boost.vent.flow : 0,
+          boost ? cylinder.line.tail.flows.first : 0,
         ],
         (at + 1) * petrolChannels.length - pipeChannels.length,
       );
@@ -1426,7 +1445,9 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
             kind: boost.kind,
             flow: boost.state.flow,
             gate: boost.state.opens,
+            lifts: boost.state.lifts,
             short: short(),
+            lag: boost.spool.lag,
           },
         }),
         limited: limited || (governed() < 1 && governed() * (cylinder.richer?.() ?? 1) < settings.throttle),

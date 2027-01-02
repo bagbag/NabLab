@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { carburettor, rests } from '../model/carburettor';
 import { dieselGoals, dieselTasks } from '../model/diesel-tasks';
 import { coilKilowatts, loadOn } from '../model/engine-load';
-import { hotBulb, machines, sizesOf, wankel, type MachineName } from '../model/engine-machine';
+import { hotBulb, machines, sizesOf, turboBuilt, wankel, type MachineName } from '../model/engine-machine';
 import { pulling } from '../model/engine-pull';
 import { exhaustPieces, roundArea } from '../model/exhaust-line';
 import type { GridFieldObject } from '../model/field-document';
@@ -26,6 +26,8 @@ import {
   wankelOn,
   hotBulbOn,
   leastBoost,
+  turboKinds,
+  turboOf,
   machineOf,
   petrolChosen,
   petrolTasksOf,
@@ -120,6 +122,8 @@ const whyShort = {
   shut: () => 'the lever is shut: no boost',
   throttle: (bar: string) => `${bar} bar: the throttle holds back`,
   blower: (bar: string) => `${bar} bar: all the blower gives here`,
+  surge: (bar: string) => `${bar} bar: it surges, too little air for so big a wheel`,
+  small: (bar: string) => `${bar} bar: the wheel is too small for so much air`,
 };
 /** mg at the top of a diesel's lever: with boost the more, by the pressure that the limit asks for. */
 const topDose = (most: number, fitted: number, limit: number) => Math.round(most * (fitted ? 1 + limit : 1));
@@ -283,6 +287,9 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
         : rest > params.screw!
           ? 'the choke holds the throttle open past it'
           : undefined,
+    /** A turbo's group and the exhaust's stand in one place, one at a time. */
+    [tab, setTab] = useState<'Turbo' | 'Exhaust'>('Turbo'),
+    tuned = fitted === 1 && tab === 'Turbo',
     /** When, in the bench's time, the pump last squirted, the throttle was last opened and the engine began to run. */
     squirted = useRef(-Infinity),
     opened = useRef({ at: -Infinity, throttle: params.throttle! }),
@@ -350,7 +357,12 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
     milligrams = (share: number) => `${number(share * dose.most)} mg`,
     allows = moment.diesel?.allows,
     /** Under the boost: why the tank holds less than asked. */
-    short = running && moment.boost?.short ? whyShort[moment.boost.short](number(moment.boost.held, 1)) : ' ',
+    short =
+      running && moment.boost?.short
+        ? whyShort[moment.boost.short](number(moment.boost.held, 1))
+        : running && moment.boost?.lag !== undefined
+          ? `full boost ${number(moment.boost.lag, 1)} s after the lever opened`
+          : ' ',
     /** A lever that the controller moves until one takes it. */
     taken = (
       key: 'spark' | 'mixture',
@@ -427,8 +439,9 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
       key: string,
       options: readonly string[],
       values: readonly number[] = options.map((_, k) => k),
+      title?: string,
     ) => (
-      <div class='petrol-pair' role='group' aria-label={name}>
+      <div class='petrol-pair' role='group' aria-label={name} title={title}>
         <span>{name}</span>
         <div class='petrol-strip'>
           {options.map((option, k) => (
@@ -444,6 +457,54 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
         </div>
       </div>
     ),
+    tabs = (
+      <header class='petrol-tabs'>
+        <div class='petrol-strip' role='group' aria-label='Turbo or exhaust'>
+          {(['Turbo', 'Exhaust'] as const).map((name) => (
+            <button key={name} type='button' aria-pressed={tab === name} onClick={() => setTab(name)}>
+              {name}
+            </button>
+          ))}
+        </div>
+        {tuned && (
+          <div class='petrol-strip petrol-kinds' role='group' aria-label='Ready-made turbos'>
+            {Object.entries(turboKinds).map(([name, sizes]) => (
+              <button
+                key={name}
+                type='button'
+                title='Sets wheels and housing'
+                aria-pressed={Object.entries(sizes).every(([key, value]) => params[key] === value)}
+                onClick={() => set(sizes, 'turbo_kind')}
+              >
+                {name}
+              </button>
+            ))}
+          </div>
+        )}
+      </header>
+    ),
+    /** The boost limit, and under it why the tank holds less. */
+    limited = (
+      <>
+        <label class='petrol-slider' title='The pressure at which the wastegate, or the belt’s bypass, opens'>
+          <span>Boost limit</span>
+          <Range
+            min={leastBoost}
+            max={boostLimitsOf(params)[0]}
+            step={0.05}
+            value={boostLimit}
+            onPointerDown={hold('boost_limit', 'Boost limit')}
+            onPointerUp={end}
+            onInput={(event) => boosted({ boost_limit: event.currentTarget.valueAsNumber }, 'boost_limit')}
+          />
+          <output>{number(boostLimit, 2)} bar</output>
+        </label>
+        <p class='petrol-short' data-petrol='boost'>
+          {short}
+        </p>
+      </>
+    ),
+    { wheel, turbine } = turboBuilt(machine.boost, turboOf(params)),
     { least, most } = petrolSlowdowns;
   if (bulbous && performance.now() - cooling.current.at > 3000) {
     cooling.current = { at: performance.now(), heat, falls: heat < cooling.current.heat - 1.5 };
@@ -674,31 +735,7 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
             )}
           </div>
         )}
-        {fitted > 0 && (
-          <>
-            <label
-              class='petrol-slider'
-              title='The pressure at which the wastegate, or the belt’s bypass, opens'
-            >
-              <span>Boost limit</span>
-              <Range
-                min={leastBoost}
-                max={boostLimitsOf(params)[0]}
-                step={0.05}
-                value={boostLimit}
-                onPointerDown={hold('boost_limit', 'Boost limit')}
-                onPointerUp={end}
-                onInput={(event) =>
-                  boosted({ boost_limit: event.currentTarget.valueAsNumber }, 'boost_limit')
-                }
-              />
-              <output>{number(boostLimit, 2)} bar</output>
-            </label>
-            <p class='petrol-short' data-petrol='boost'>
-              {short}
-            </p>
-          </>
-        )}
+        {fitted === 2 && limited}
         <div
           class='petrol-slider'
           title='Stores the turning: a heavy wheel idles evener and slower and rides out a load, a light one revs quicker'
@@ -954,49 +991,96 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
           </div>
         )}
       </div>
-      <div class='petrol-group' role='group' aria-label='Exhaust'>
-        <h3>Exhaust</h3>
-        {bulbous
-          ? pair('Silencer', params.silencer!, 'silencer', ['open', 'pot'], [0, 2])
-          : pair('Silencer', params.silencer!, 'silencer', ['open', 'straight', 'chambers'])}
-        {params.silencer !== 0 &&
-          slider(
-            'silencer_size',
-            'Its size',
-            [0.5, 2],
+      {tuned && (
+        <div class='petrol-group' role='group' aria-label='Turbo'>
+          {tabs}
+          {limited}
+          {slider(
+            'turbo_wheels',
+            'Wheels',
+            [0.7, 1.6],
             0.1,
-            `${number(1000 * can.long * roundArea(can.wide) * params.silencer_size!, 1)} l`,
-            params.silencer === 1
-              ? 'A pipe full of holes through wool: longer and thicker wool soaks up more, most of it the high tones'
-              : 'The wider its rooms are beside the pipe, the more of the sound they throw back',
+            `${number(1000 * wheel.exducer)} mm`,
+            'Across the compressor’s wheel, and the turbine’s with it: small ones answer fast and run out of air, large ones answer late, breathe freely and surge when the engine gives them too little',
           )}
-        {/* A turbine sits close to its engine, and where a header would end. */}
-        {fitted !== 1 &&
-          slider(
-            'header',
-            'Header',
-            [0.6, 2],
+          {slider(
+            'turbo_housing',
+            'Housing',
+            [0.6, 1.6],
+            0.1,
+            `${number(1e4 * (diesel ? turbine.diesel : turbine.area), 2)} cm²`,
+            'The nozzle that the turbine’s housing leaves the gas: a tight one spins it up early and holds the exhaust back, a wide one the other way round',
+          )}
+          {/* A diesel has no throttle that shuts. */}
+          {!diesel &&
+            pair(
+              'Lift-off',
+              params.lift_off!,
+              'lift_off',
+              ['none', 'to air', 'back in'],
+              undefined,
+              'What lets the boost out as the throttle shuts: nothing, and it flutters back through the wheel; a valve that hisses it into the air; or one that leads it back before the wheel',
+            )}
+          <div class='petrol-pair' role='group' aria-label='Fitted'>
+            <span>Fitted</span>
+            {toggle(
+              'airbox',
+              'airbox',
+              'A closed box with a snorkel round the compressor’s mouth: it keeps most of the sound in. Not in the picture',
+            )}
+            {toggle(
+              'gate_pipe',
+              'gate pipe',
+              'What the wastegate lets past the turbine goes through a pipe of its own to the air, not through the silencer',
+            )}
+          </div>
+        </div>
+      )}
+      {!tuned && (
+        <div class='petrol-group' role='group' aria-label='Exhaust'>
+          {fitted === 1 ? tabs : <h3>Exhaust</h3>}
+          {bulbous
+            ? pair('Silencer', params.silencer!, 'silencer', ['open', 'pot'], [0, 2])
+            : pair('Silencer', params.silencer!, 'silencer', ['open', 'straight', 'chambers'])}
+          {params.silencer !== 0 &&
+            slider(
+              'silencer_size',
+              'Its size',
+              [0.5, 2],
+              0.1,
+              `${number(1000 * can.long * roundArea(can.wide) * params.silencer_size!, 1)} l`,
+              params.silencer === 1
+                ? 'A pipe full of holes through wool: longer and thicker wool soaks up more, most of it the high tones'
+                : 'The wider its rooms are beside the pipe, the more of the sound they throw back',
+            )}
+          {/* A turbine sits close to its engine, and where a header would end. */}
+          {fitted !== 1 &&
+            slider(
+              'header',
+              'Header',
+              [0.6, 2],
+              0.05,
+              `${number(pieces.header.slices * line.slice.exhaust, 2)} m`,
+              'The pipe from the engine to the silencer. The wave in it helps to empty the cylinder at one speed: the longer the pipe, the lower that is',
+            )}
+          {slider(
+            'pipe_width',
+            'Pipe width',
+            [0.8, 1.3],
+            0.1,
+            `${number(1000 * line.exhaust.bore * params.pipe_width!)} mm`,
+            'Wide is much louder and pulls more in the middle of the speeds; narrow is quieter',
+          )}
+          {slider(
+            'tailpipe',
+            'Tailpipe',
+            [0.3, 1.5],
             0.05,
-            `${number(pieces.header.slices * line.slice.exhaust, 2)} m`,
-            'The pipe from the engine to the silencer. The wave in it helps to empty the cylinder at one speed: the longer the pipe, the lower that is',
+            `${number(params.tailpipe!, 2)} m`,
+            'From the silencer to the open end: a short one sounds brighter, a long one rings lower',
           )}
-        {slider(
-          'pipe_width',
-          'Pipe width',
-          [0.8, 1.3],
-          0.1,
-          `${number(1000 * line.exhaust.bore * params.pipe_width!)} mm`,
-          'Wide is much louder and pulls more in the middle of the speeds; narrow is quieter',
-        )}
-        {slider(
-          'tailpipe',
-          'Tailpipe',
-          [0.3, 1.5],
-          0.05,
-          `${number(params.tailpipe!, 2)} m`,
-          'From the silencer to the open end: a short one sounds brighter, a long one rings lower',
-        )}
-      </div>
+        </div>
+      )}
       <div class='petrol-group' role='group' aria-label='Picture'>
         {bulbous && pair('Look at', params.stand!, 'stand', ['cylinder', 'engine'])}
         {!bulbous &&

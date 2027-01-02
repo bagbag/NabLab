@@ -19,13 +19,23 @@ export type EngineHeard = Readonly<{
    * out: they tear at the gas behind them. */
   drawing: Float32Array<ArrayBuffer>;
   leaving: Float32Array<ArrayBuffer>;
+  /** Of a turbo: m³/s out of its wastegate's own pipe and out of its lift-off valve into the air, and N of that valve's
+   * jet, what of its hiss gets out. */
+  gate: Float32Array<ArrayBuffer>;
+  vent: Float32Array<ArrayBuffer>;
+  venting: Float32Array<ArrayBuffer>;
   /** Pa in the cylinder without the jumps of knocking, and how far it swings by those. */
   pressure: Float32Array<ArrayBuffer>;
   rings: Float32Array<ArrayBuffer>;
   /** Of the crank on its cycle's circle, 0 at the top where it fires. */
   angle: Float32Array<ArrayBuffer>;
-  /** m across the tailpipe, and from the valve to its end. */
-  outlet: Readonly<{ wide: number; way: number }>;
+  /** m across the tailpipe, and from the valve to its end. Of a turbo: m across its wastegate's own pipe, the share of what
+   * hisses at the compressor that gets out of the mouth, and its wheels by the engine's own. */
+  outlet: Readonly<{
+    wide: number;
+    way: number;
+    turbo?: Readonly<{ gate: number | undefined; mouthed: number; wheels: number }>;
+  }>;
   /** Of a boosted engine. */
   boost?: BoostHeard;
 }>;
@@ -35,7 +45,7 @@ const every = 1 / earRate,
   passes = 2 * Math.PI * 6000;
 
 /** What goes on at all times, in this order, and what is read once a step of the crank. */
-const streams = ['tail', 'mouth', 'drawing', 'leaving'] as const,
+const streams = ['tail', 'mouth', 'drawing', 'leaving', 'gate', 'vent', 'venting'] as const,
   moments = ['pressure', 'rings', 'angle'] as const;
 
 /** `cycle`: radians of the crank that a cycle takes. */
@@ -64,7 +74,18 @@ export function createEngineEar(cycle = 4 * Math.PI) {
     older = 0;
   return {
     /** The streams for so many seconds. */
-    hears(seconds: number, ...now: readonly [tail: number, mouth: number, drawing: number, leaving: number]) {
+    hears(
+      seconds: number,
+      ...now: readonly [
+        tail: number,
+        mouth: number,
+        drawing: number,
+        leaving: number,
+        gate: number,
+        vent: number,
+        venting: number,
+      ]
+    ) {
       // Twice through a low-pass, and straight from one short step to the next: held still over each, they would come as
       // stairs, and the stairs fold back as a false tone.
       const share = 1 - Math.exp(-seconds * passes);

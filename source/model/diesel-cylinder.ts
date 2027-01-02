@@ -182,7 +182,7 @@ export function createDieselCylinder(bench: Bench, machine: Machine, boost?: Boo
     },
     adopt() {
       engine.adopt(hands());
-      engine.line.reshape(bench.settings().pipes);
+      engine.line.reshape(bench.settings().pipes, bench.settings().turbo);
       if (bench.state() === 'off') {
         // Standing, it takes the outside's heat again where the start is to be cold.
         heat = cold ? dieselBench.cold : dieselBench.warm;
@@ -194,7 +194,7 @@ export function createDieselCylinder(bench: Bench, machine: Machine, boost?: Boo
     },
     begin() {
       engine.adopt(hands());
-      engine.line.reshape(bench.settings().pipes);
+      engine.line.reshape(bench.settings().pipes, bench.settings().turbo);
       // Set: no two injections and no two sprays are alike.
       engine.varies.fuel = about(dieselBench.differs.fuel);
       engine.varies.delay = about(dieselBench.differs.delay);
