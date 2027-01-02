@@ -2749,8 +2749,10 @@ value. There is no registry, plugin or general framework.
     its own pressure at the block, with no sound of its own.
   - Picture (`runtime/field-petrol.ts`, parts in `model/petrol-parts.ts`, light and materials in
     `fields/petrol-look.wgsl`): the engine cut open in the light of its workshop, near at the chamber or
-    whole. The fineness of the fire's wrinkles, its heat, the knock's waves and the crown's damage are the
-    run's. Dots, sprayed fuel and lamps: `fields/petrol-dots.wgsl`.
+    whole. The heads' water rooms are drawn: each fills what the engine's own ports, guides, plug and
+    injector leave it behind walls of one thickness. So is the oil's room in the turbo's housing. The fineness
+    of the fire's wrinkles, its heat, the knock's waves and the crown's damage are the run's. Dots,
+    sprayed fuel and lamps: `fields/petrol-dots.wgsl`.
   - Gas (`fields/petrol-flow.wgsl`, `runtime/petrol-flow.ts`; `model/gas-asks.ts` makes of what each engine
     tells of the shown moment what the grid takes): one flow on a flat grid in the cut (1 mm cells in the
     small engine, 2.8 mm in the big one, 2.5 with a boost), from before the trumpet past throttle and valves

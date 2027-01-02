@@ -2,6 +2,7 @@ import { gapOf } from './petrol-engine';
 import {
   of,
   by,
+  nearest,
   offLine,
   petrolWalls,
   sawnTo,
@@ -500,11 +501,7 @@ function layHousing(
     },
     gas: Field = (x, y, z) => Math.min(...rooms(x, y, z)),
     edge = once(gas),
-    skin = once(
-      (x, y) =>
-        -0.7 * wall * Math.log(rooms(x, y).reduce((sum, off) => sum + Math.exp(-off / (0.7 * wall)), 0)) -
-        wall,
-    ),
+    skin = once((x, y) => nearest(rooms(x, y), 0.7 * wall) - wall),
     /** What of a face is in a field. */
     within = (face: readonly Point[], field: Field) =>
       face.flatMap((p, k): Point[] => {
@@ -630,9 +627,6 @@ export function layBoost(shape: EngineShape, kind: 'none' | 'turbo' | 'belt', ga
         () =>
         turned([[-long / 2, inner], [long / 2, inner], [long / 2, inner + out], [-long / 2, inner + out]], material, along === 'y' ? { from: 0, to: PI, steps: 40 } : { from: PI, to: 2 * PI, steps: 40 }), // prettier-ignore
       ),
-    /** An opening drawn over a wall's cut face where a pipe comes through it. */
-    through = (left: number, right: number, low: number, high: number) =>
-      plate(oblong(left, right, low, high), 0.001, 0.002, of.inside, { back: false }),
     /** An open mouth that faces along x. */
     bell = (x: number, y: number, way: 1 | -1, radius: number) =>
       within(
@@ -807,31 +801,57 @@ export function layBoost(shape: EngineShape, kind: 'none' | 'turbo' | 'belt', ga
       turned([[0, 0], [0, 0.75 * e], [0.04 * unit, 1.05 * e], [0.45 * c, 1.05 * e], [0.45 * c + 0.03 * unit, 1.2 * e], [0.45 * c + 0.06 * unit, 1.05 * e], [0.8 * c, 0.6 * e], [0.8 * c, 0]], of.cast, { steps: 32 }), // prettier-ignore
     );
     plate(band([[cold + 0.2 * c, shaft + scrolls.cold[0][1] + 0.45 * e], [cold + 0.2 * c, high - 0.6 * e]], 0.3 * e), 0.02 * unit, 0.045 * unit, of.steel); // prettier-ignore
-    // ---- Centre housing, sawn: two floating bearings, and the oil's way to them and out.
+    // ---- Centre housing, sawn: two floating bearings, each in a boss of its end wall, and round them one room from which
+    // the oil falls into a wide drain. It comes from above, through a web across the room, to both.
     const a = cold + 0.45 * c,
-      b = hot - 0.55 * d,
-      long = b - a,
-      inner = 1.7 * axle;
-    within(
-      { at: [a, shaft, 0] },
-      () =>
-      turned([[0, inner], [0, 0.95 * d], [0.12 * long, 0.95 * d], [0.2 * long, 0.75 * d], [0.8 * long, 0.75 * d], [0.88 * long, 1.1 * d], [long, 1.1 * d], [long, inner]].map(([x, y]): Point => [x!, y!]), of.cast, { from: PI, to: 2 * PI, steps: 40, ends: of.sawn }), // prettier-ignore
-    );
-    for (const x of [a + 0.08 * long, b - 0.34 * long]) {
+      long = hot - 0.55 * d - a,
+      inner = 1.7 * axle,
+      boss = 0.42 * d,
+      radius = 1.02 * d,
+      rim = 0.13 * d,
+      drain = 0.07 * unit,
+      middle = a + long / 2,
+      /** From an end to the drain: the housing's outside, and the outline of its room, so much wider. */
+      near = long / 2 - drain,
+      outside: Point[] = [[0, inner], [0, 1.15 * d], [0.1 * long, 1.15 * d], [0.14 * long, radius], [near, radius]], // prettier-ignore
+      room = (by_: number): Point[] => {
+        const [end, past, out] = [0.055 * long - by_, 0.35 * long - by_, radius - rim + by_];
+        return [[past, inner], [past, boss - by_], [end, boss - by_], [end, out - 0.12 * d], [end + 0.12 * d, out], [near, out]]; // prettier-ignore
+      },
+      /** Cast metal round a room, and the room's dark lining, this far round the shaft. */
+      cast = (outer: readonly Point[], room_: (by_: number) => Point[], from: number, to: number, ends: number = of.sawn) => { // prettier-ignore
+        const lined = room_(0.03 * d),
+          how = { from, to, steps: 32, ends };
+        turned([...outer, ...lined.toReversed()], of.cast, how);
+        turned([...lined, ...room_(0).toReversed()], of.inside, how);
+      },
+      /** What is between both halves, over the drain. */
+      strip = (out: number): Point[] => [[near, out], [long - near, out]]; // prettier-ignore
+    within({ at: [a, shaft, 0] }, () => {
+      cast(outside, room, PI, 2 * PI);
+      cast(strip(radius), (by_) => strip(radius - rim + by_), 1.5 * PI, 2 * PI);
+      cast(strip(radius), (by_) => strip(radius - rim + by_), PI + Math.asin(drain / radius), 1.5 * PI, of.inside); // prettier-ignore
+    });
+    within({ at: [a + long, shaft, 0], x: [-1, 0, 0] }, () => cast(outside, room, 0, PI));
+    for (const x of [a + 0.08 * long, a + 0.66 * long]) {
       sleeve(x, 0.26 * long, 1.05 * axle, inner, of.brass);
     }
-    const oil = 0.045 * d,
-      gallery = shaft + (inner + 0.75 * d) / 2,
-      middle = (a + b) / 2;
-    through(a + 0.2 * long, b - 0.2 * long, gallery - oil, gallery + oil);
-    through(middle - oil, middle + oil, gallery, shaft + 0.75 * d);
-    for (const x of [a + 0.21 * long, b - 0.21 * long]) {
-      through(x - oil, x + oil, shaft + inner, gallery);
-    }
-    through(middle - 1.6 * oil, middle + 1.6 * oil, shaft - 0.75 * d, shaft - inner);
-    const [comes, goes] = l.oil(middle, shaft + 1.5 * d, shaft - 1.7 * d);
-    pipe(places(bent([[middle, shaft + 0.75 * d, -0.05, 0], ...comes], 0.1 * unit)), 0.028 * unit, of.copper, 24); // prettier-ignore
-    pipe(places(bent([[middle, shaft - 0.75 * d, -0.05, 0], ...goes], 0.1 * unit)), 0.05 * unit, of.rubber, 24); // prettier-ignore
+    // The oil's ways are drawn on the cut: from the top down the web to the middle of each bearing.
+    const top = radius - 1.3 * rim,
+      slope = (top - inner) / (0.29 * long),
+      way = (line: readonly Point[]) => plate(band(line, 0.08 * d), 0.001, 0.002, of.inside, { back: false }),
+      web = (low: number, off: number): Point[] => {
+        const x = 0.29 * long - (low - inner - off) / slope;
+        return [[middle - x, shaft + low], [middle, shaft + top + off], [middle + x, shaft + low]]; // prettier-ignore
+      };
+    plate([...web(boss, 0.13 * d), ...web(boss, -0.13 * d).toReversed()], -0.3 * d, 0, of.cast);
+    way(web(inner, 0));
+    way([[middle, shaft + top], [middle, shaft + radius]]); // prettier-ignore
+    const [comes, goes] = l.oil(middle, shaft + 1.5 * d, shaft - 2 * d),
+      neck = shaft - 1.5 * d;
+    pipe(places(bent([[middle, shaft + radius, -0.05, 0], ...comes], 0.1 * unit)), 0.028 * unit, of.copper, 24); // prettier-ignore
+    open([[middle, shaft - radius + rim, 0, drain], [middle, neck, 0, drain]], drain, of.cast); // prettier-ignore
+    pipe(places(bent([[middle, neck, 0, 0], ...goes], 0.1 * unit)), drain + thick, of.rubber, 24); // prettier-ignore
     // ---- Compressor: cast aluminium, air in along the shaft from the left, out at the rim into its scroll.
     layHousing(
       solids,

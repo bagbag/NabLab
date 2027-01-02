@@ -550,6 +550,9 @@ export const offLine = (line: readonly Point[], x: number, y: number) => {
   }
   return near;
 };
+/** The least of these distances, with its corners rounded off by about `r`. */
+export const nearest = (all: readonly number[], r: number) =>
+  -r * Math.log(all.reduce((sum, off) => sum + Math.exp(-off / r), 0));
 /** The still walls round the gas in the cut, in the head's frame: to them, below 0 where gas can be. */
 export function petrolWalls(shape: EngineShape, x: number, y: number) {
   const { kind, boost, roof, ball, wayIn, wayOut, half, ports } = shape,
@@ -599,12 +602,20 @@ export function layPetrol(shape: EngineShape) {
       within({ at, x: [0, 0, 1], y: [0, 1, 0] }, () => turned(profile, material, { steps })),
     halved = (profile: readonly Point[], material: number, steps = 40) =>
       within({ x: [0, 1, 0], y: [1, 0, 0] }, () => turned(profile, material, { from: 0, to: PI, steps })),
-    /** A hollow behind the cut: its sides and its back. */
-    hollow = (outline: readonly Point[], deep: number, material: number, around = 0.03) => {
-      const grown = outline.map((p): Point => {
-        const middle = [0, 1].map((i) => outline.reduce((sum, q) => sum + q[i], 0) / outline.length);
-        const long = Math.hypot(p[0] - middle[0], p[1] - middle[1]) || 1;
-        return [p[0] + (around * (p[0] - middle[0])) / long, p[1] + (around * (p[1] - middle[1])) / long];
+    /** A hollow behind the cut: its sides and its back. All of its outline is seen from `middle`. */
+    hollow = (
+      outline: readonly Point[],
+      deep: number,
+      material: number,
+      around = 0.03,
+      middle: readonly number[] = [0, 1].map(
+        (i) => outline.reduce((sum, q) => sum + q[i]!, 0) / outline.length,
+      ),
+    ) => {
+      const grown = outline.map(([x, y]): Point => {
+        const [u, v] = [x - middle[0]!, y - middle[1]!],
+          more = 1 + around / (Math.hypot(u, v) || 1);
+        return [middle[0]! + more * u, middle[1]! + more * v];
       });
       plate(grown, -deep, -0.004, material, { holes: [outline], back: false });
       plate(grown, -deep - 0.02, -deep, material, { back: false });
@@ -797,24 +808,60 @@ export function layPetrol(shape: EngineShape) {
       edge = 0.86,
       deck = 0.8,
       well = (one: typeof intake): Point[] => {
-        const [a, b] = [one.at(0.5), one.at(0.72)],
-          [x, y] = [one.way[1] * 0.15, -one.way[0] * 0.15];
+        const [a, b] = [one.at(0.52), one.at(0.72)],
+          [x, y] = [one.way[1] * 0.14, -one.way[0] * 0.14];
         return [[a[0] - x, a[1] - y], [a[0] + x, a[1] + y], [b[0] + x, b[1] + y], [b[0] - x, b[1] - y]];
       }, // prettier-ignore
-      jackets: Point[][] = [oblong(-0.81, -0.63, 0.07, 0.2, 0.045), oblong(0.62, 0.81, 0.07, 0.19, 0.045)];
-    plate([...inLow, [-edge, -0.004], [-half, -0.004], ...arc(-half, inLow[0][0] - 0.02)], -0.012, 0, body, { holes: [jackets[0]] }); // prettier-ignore
+      plugWell = oblong(-0.085, 0.095, 0.32, 0.76),
+      away = (line: readonly Point[], r: number) => (x: number, y: number) => offLine(line, x, y) - r,
+      nozzle = nozzleOf('direct', roof),
+      /** What no water may come near, beside the head's faces and the gas: how far from each. */
+      dry = [
+        away([[0, 0], [0, 0.5]], 0.05),
+        ...[plugWell, well(intake), well(exhaust)].map((one) => away([...one, one[0]!], 0)),
+        ...([[intake, shape.intake], [exhaust, shape.exhaust]] as const).flatMap(([{ at, way: [u, v] }, r]) => {
+          const [x, y] = at(0.028);
+          return [away([at(0.2), at(0.55)], 0.062), away([[x - v * r, y + u * r], [x + v * r, y - u * r]], 0.03)];
+        }),
+        ...(kind === 'petrol' ? [away([petrolSpray.at, [-0.92, 0.995]], 0.07)] : []),
+        ...(kind === 'direct' ? [away([nozzle.at, [nozzle.at[0] + 0.6 * nozzle.back[0], nozzle.at[1] + 0.6 * nozzle.back[1]]], 0.05)] : []),
+      ], // prettier-ignore
+      /** How far on to where water may no longer be: the same thickness for all walls (set). */
+      room = (x: number, y: number) =>
+        nearest([edge - Math.abs(x), y + 0.02, deck + (big ? 0 : 0.015) - y, petrolWalls(shape, x, y), ...dry.map((off) => off(x, y))], 0.012) - 0.045, // prettier-ignore
+      /** The water's rooms, each all that is seen from a place in it, where the engine leaves it any. */
+      water = (...from: readonly Point[]) =>
+        from
+          .filter(([x, y]) => room(x, y) > 0.01)
+          .map(([x, y]) => ({
+            middle: [x, y],
+            outline: round(0, 0, 1, 120).map(([u, v]): Point => {
+              let far = 0;
+              for (let on = 1; on > 5e-4; far += on) {
+                on = Math.max(0, room(x + far * u, y + far * v));
+              }
+              return [x + far * u, y + far * v];
+            }),
+          })),
+      [left, right, over] = [
+        water(kind === 'direct' ? [-0.77, 0.22] : [-0.7, 0.15]),
+        water([0.7, 0.14]),
+        water([-0.63, 0.73], [0.62, 0.71], [-0.15, 0.5], [0.16, 0.5]),
+      ];
+    plate([...inLow, [-edge, -0.004], [-half, -0.004], ...arc(-half, inLow[0][0] - 0.02)], -0.012, 0, body, { holes: left.map((one) => one.outline) }); // prettier-ignore
     plate([...outLow, [edge, -0.004], [half, -0.004], ...arc(half, outLow[0][0] + 0.02)], -0.012, 0, body, {
-      holes: [jackets[1]],
+      holes: right.map((one) => one.outline),
     });
     plate(
       [...inHigh.toReversed(), ...arc(inHigh[0][0] + 0.004, outHigh[0][0] - 0.004), ...outHigh, [edge, deck], [-edge, deck]],
-      -0.012, 0, body, { holes: [well(intake), well(exhaust), oblong(-0.085, 0.095, 0.32, 0.76)] },
+      -0.012, 0, body, { holes: [well(intake), well(exhaust), plugWell, ...over.map((one) => one.outline)] },
     ); // prettier-ignore
-    hollow(jackets[0], 0.22, of.inside);
-    hollow(jackets[1], 0.22, of.inside);
-    hollow(well(intake), 0.17, of.inside);
-    hollow(well(exhaust), 0.17, of.inside);
-    hollow(oblong(-0.085, 0.095, 0.32, 0.76), 0.12, of.inside);
+    for (const { outline, middle } of [...left, ...right, ...over]) {
+      hollow(outline, 0.22, of.inside, 0.03, middle);
+    }
+    hollow(well(intake), 0.17, of.inside, 0.01);
+    hollow(well(exhaust), 0.17, of.inside, 0.01);
+    hollow(plugWell, 0.12, of.inside);
     // A hair behind the head's own face.
     halfPipe(flat(wayIn, -0.004), ports.in, ports.in + 0.02, of.bright, 14);
     lining(wayOut);
