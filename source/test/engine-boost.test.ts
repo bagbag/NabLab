@@ -1,6 +1,8 @@
 import { expect, test } from 'vite-plus/test';
 
+import { compressorAt } from '../model/engine-boost';
 import { machines, wankel } from '../model/engine-machine';
+import { createGasLine, gasLine } from '../model/gas-line';
 import {
   createPetrolRun,
   petrolChannels,
@@ -137,6 +139,94 @@ test('a turbo’s compressor pumps all the time while the throttle takes gulps, 
   expect(charge.least).toBeGreaterThan(0.5 * charge.mean);
   expect(throttle.least).toBeLessThan(0);
   expect(Math.abs(charge.mean / throttle.mean - 1)).toBeLessThan(0.05);
+});
+
+/** How often what the run tells of the compressor's flow turns from forwards to backwards in so many s. */
+function turnsBack(run: PetrolRun, seconds: number) {
+  let back = 0,
+    was = 0;
+  run.heard();
+  for (let k = 0; k < 30 * seconds; k++) {
+    run.advance(1 / 30);
+    for (const flow of run.heard()!.boost!.flow) {
+      back += Number(flow < 0 && was >= 0);
+      was = flow;
+    }
+  }
+  return back;
+}
+
+test.each([
+  ['small', { speed: 3000 }],
+  ['Wankel', { rotary: true as const, flywheel: wankel.flywheel, boostLimit: 0.4, speed: 4000 }],
+])(
+  'the %s’s compressor flutters after the throttle shuts on boost, and not at steady full throttle',
+  (_, own) => {
+    const { run, settings } = pulls({ boost: 'turbo', ...own }, 1);
+    on(run, 2);
+    expect(turnsBack(run, 1)).toBe(0);
+    run.set(settings);
+    // Slower than tank and passage would ring by themselves (34 and 25 Hz), as it takes time to empty and fill the tank.
+    const back = turnsBack(run, 1);
+    expect(back).toBeGreaterThan(5);
+    expect(back).toBeLessThan(30);
+  },
+);
+
+test('the compressor follows Garrett’s map of the GT0632SZ, and its curve tops where that map’s surge line is', () => {
+  const wheel = { inducer: 0.02263, hub: 0.0078, exducer: 0.032, tip: 0.00195 },
+    at = (rpm: number, pounds: number) =>
+      compressorAt(wheel, (rpm * Math.PI) / 30, (pounds * 0.4536) / 60, 1.18, 298, 1005, 1.4).ratio;
+  // rpm, then lb/min and the ratio, read from the map: on the surge line, in the middle and far right.
+  for (const [rpm, ...points] of [
+    [140e3, [1.1, 1.327], [1.7, 1.31], [2.93, 1.235]],
+    [180e3, [1.5, 1.557], [2.45, 1.532], [4.28, 1.363]],
+    [220e3, [1.92, 1.85], [3.75, 1.822], [5.6, 1.55]],
+  ] as const) {
+    for (const [pounds, ratio] of points) {
+      expect(Math.abs(at(rpm, pounds) / ratio - 1)).toBeLessThan(0.04);
+    }
+    const surge = points[0][0];
+    expect(at(rpm, 1.1 * surge)).toBeGreaterThan(at(rpm, 0.6 * surge));
+    expect(at(rpm, 1.1 * surge)).toBeGreaterThan(at(rpm, 1.8 * surge));
+  }
+});
+
+test('while the compressor flutters, gas is neither made nor lost between mouth and engine', () => {
+  const { pipes, boost: sizes } = machines.small,
+    line = createGasLine(pipes, undefined, undefined, { kind: 'turbo', sizes, swept: 5e-4 }),
+    { boost, before, behind, flows } = line,
+    rooms = {
+      side: () => ({ pressure: 9e4, heat: 320, gas: 287, gamma: 1.4, share: 0 }),
+      moves: () => undefined,
+    },
+    kilos = () =>
+      [before, behind].reduce(
+        (sum, { density, areas }) =>
+          sum + areas.reduce((part, area, i) => part + density[i]! * area * pipes.slice.intake, 0),
+        boost!.holds(),
+      ),
+    step = 1e-4;
+  let came = 0,
+    back = 0,
+    was = 0;
+  const run = (seconds: number, throttle: number) => {
+    for (let k = 0; k < seconds / step; k++) {
+      line.step(step, { throttle, intake: 2e-4, exhaust: 0 }, rooms);
+      came += step * (flows.mouth - flows.intake);
+      back += Number(boost!.state.flow < 0 && was >= 0);
+      was = boost!.state.flow;
+    }
+  };
+  boost!.set.limit = 1e5;
+  boost!.state.speed = 24000;
+  const first = kilos();
+  run(0.1, pipes.throttle);
+  expect(back).toBe(0);
+  // As the app's throttle shuts: it leaks a little.
+  run(0.4, gasLine.shut * pipes.throttle);
+  expect(back).toBeGreaterThan(3);
+  expect(Math.abs(kilos() - first - came)).toBeLessThan(1e-6 * first);
 });
 
 test('each engine, fuel and boost has its own limit, and its turbo diesel comes near the one it begins with', () => {

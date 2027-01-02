@@ -16,9 +16,10 @@ export type BoostHeard = Readonly<{
   rise: Float32Array<ArrayBuffer>;
 }>;
 
-/** Pa at 1 m (set): a whistle at 3 kHz of the shaft, its hiss, the rush at the mouth with the engine's full flow, a
+/** Pa at 1 m (set): a whistle at 3 kHz of the shaft, its hiss, the rush at the mouth with the engine's full flow, the same
+ * of a flow that runs backwards (so that the Wankel's flutter is about as deep as that of two recorded cars), a
  * blower's pulses at 0.5 bar and 500 a second, and its leak's hiss at 0.5 bar. */
-const loud = { whistle: 0.18, hiss: 0.06, rush: 0.05, pulses: 0.7, leak: 0.045 } as const;
+const loud = { whistle: 0.18, hiss: 0.06, rush: 0.05, torn: 3, pulses: 0.7, leak: 0.045 } as const;
 /** How strong each of the four pockets is, as no two are cut alike (set). */
 const pockets = [1, 0.82, 1.12, 0.9] as const;
 
@@ -42,10 +43,12 @@ export function createBoostSound(rate: number) {
         hertz = own * pace,
         flows = min(1.5, abs(flow) / full),
         white = noise();
-      // What streams in at the mouth, between some 300 Hz and 2.5 kHz; backwards it tears loose and is louder.
-      mouth += share(2500) * (white - mouth);
+      // What streams in at the mouth, between some 300 Hz and 2.5 kHz; backwards it tears loose at the blades and reaches up
+      // to where two cars' flutter is clearest, 5 to 10 kHz. How often, how long and how strong, the run's flow says.
+      const back = flow < 0;
+      mouth += share(back ? 10000 : 2500) * (white - mouth);
       mouthLow += share(300) * (mouth - mouthLow);
-      let out = loud.rush * 2.5 * flows * flows * (flow < 0 ? 6 : 1) * (mouth - mouthLow);
+      let out = (back ? loud.torn : loud.rush) * 2.5 * flows * flows * (mouth - mouthLow);
       if (kind === 'turbo') {
         // Its pitch and strength are the shaft's, which every blow of the exhaust speeds up.
         turns = (turns + hertz / rate) % 1;

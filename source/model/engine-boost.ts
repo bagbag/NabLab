@@ -16,17 +16,18 @@ export const boosting = {
   /** The tank by what a stroke sweeps: Buchman, Ramanujan and Winter's for a single (MIT, SAE Int. J. Engines 11(4),
    * 2018, doi 10.4271/03-11-04-0028). */
   tank: 7,
-  /** The compressor wheel, all set, of no dimension and so the same at any size: its blades (slip after Stanitz), their
-   * angle at the inlet from the rim's direction, their sweep back at the rim, the air's density there by that at the
-   * inlet, the share of the leaving swirl that the diffuser turns into pressure, friction by the inlet's dynamic head,
-   * and what flow going backwards meets, as a hole of this share of the inlet. Sweep and diffuser go beyond that paper;
-   * the sweep is wide so that the big engine's blows pass little backwards at 200 rpm. */
+  /** The compressor wheel, of no dimension and so the same at any size: its blades (slip after Stanitz), their angle at
+   * the inlet from the rim's direction, their sweep back at the rim, the air's density there by that at the inlet, the
+   * share of the leaving swirl's head that the diffuser turns into pressure beyond the rim, friction by the inlet's
+   * dynamic head, and what flow going backwards meets, as a hole of this share of the inlet. Angle, sweep, `recovers` and
+   * `rubs` are fitted to Garrett's map of the GT0632SZ (homemodelenginemachinist.com, 89657-Garrett-GT0632SZ.pdf): from 120 000 to
+   * 240 000 rpm the ratio is within 4 % of it, and the curve tops where the map's surge line is. Blades and density are set. */
   blades: 12,
-  angle: (32 * PI) / 180,
-  sweep: (50 * PI) / 180,
+  angle: (24 * PI) / 180,
+  sweep: (40 * PI) / 180,
   thicker: 1.3,
-  recovers: 0.55,
-  rubs: 1,
+  recovers: 0.14,
+  rubs: 2.6,
   backwards: 0.6,
   /** The cooler between compressor and tank, always there: the share of the heat above the outside's air, which blows
    * through it, that it takes from the charge (set, an air-to-air cooler's). Without it a boosted petrol engine
@@ -63,7 +64,7 @@ export function compressorAt(
     comes = flow / density / inlet,
     leaves = max(0, flow) / (thicker * density * PI * exducer * tip),
     work = max(0, rim * (slips * rim - tan(sweep) * leaves)),
-    swirls = 0.5 * (1 - recovers) * (slips * rim) ** 2,
+    swirls = 0.5 * (1 - recovers) * (work / max(rim, 1e-9)) ** 2,
     head =
       flow >= 0
         ? work - swirls - 0.5 * (near - comes / tan(angle)) ** 2 - 0.5 * rubs * comes ** 2

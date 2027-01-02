@@ -122,15 +122,20 @@ export type Turbo = Readonly<{
  * so that it boosts at 200 rpm. A diesel cannot knock and takes more boost: its nozzle is narrower still, without which
  * the small one stopped at 0.8 bar and the big one at 0.4 bar at 250 rpm; narrower still, the big one would boost more there and pull less at 370. The rotor is by a forum's 2.4e-6 kg m² for a GT06 (0.78 of
  * these sizes); another forum's 4.4e-6 for a GT12 does not fit that fifth power and looks light for its turbine wheel.
+ * `flow`: how much less than that wheel the compressor's takes at the same speed and pressure, as one chooses a narrower
+ * wheel of the same rim for an engine of less air: inlet, height at the rim and passage are by so much narrower. It is the
+ * most, in steps of 0.05, at which the engine's gulps never turn the flow back at full throttle from 2000 rpm of the small
+ * and 250 of the big one.
  */
-function turbo(times: number, nozzle: number, diesel: number): Turbo {
-  const area = times * times;
+function turbo(times: number, flow: number, nozzle: number, diesel: number): Turbo {
+  const area = times * times,
+    narrow = Math.sqrt(flow);
   return {
-    wheel: { inducer: 0.029 * times, hub: 0.01 * times, exducer: 0.041 * times, tip: 0.0025 * times },
+    wheel: { inducer: 0.029 * times * narrow, hub: 0.01 * times * narrow, exducer: 0.041 * times, tip: 0.0025 * times * flow }, // prettier-ignore
     turbine: { wheel: 0.0355 * times, area: nozzle * area, diesel: diesel * area, gate: 3e-4 * area },
     inertia: 8.3e-6 * times ** 5,
     bearings: { rest: 2e-4 * times ** 3, by: 1.4e-6 * times ** 3 },
-    duct: 350 / times,
+    duct: 350 / times / flow,
   };
 }
 
@@ -158,7 +163,7 @@ const small: Machine = {
   },
   // A GT06's size (the GT0632SZ's compressor wheel is 32 mm).
   boost: {
-    ...turbo(0.78, 2.9e-4, 1.8e-4),
+    ...turbo(0.78, 0.6, 2.9e-4, 1.8e-4),
     belt: { turn: 2.5e-4, ratio: 1.6, leak: 8e-6, bypass: 7e-4 },
     limits: {
       petrol: { turbo: [1.2, 0.8], belt: [0.7, 0.5] },
@@ -220,7 +225,7 @@ const big: Machine = {
   // Its turbo by the flow of one blow of its exhaust, not by the mean, which is about the small engine's. The belt's
   // compressor is large, since the crank turns slowly (set). The petrol's limits are low: a slow bore of 184 mm knocks soon.
   boost: {
-    ...turbo(1.3, 2.2e-4, 1.8e-4),
+    ...turbo(1.3, 0.4, 2.2e-4, 1.8e-4),
     belt: { turn: 1.1e-3, ratio: 6.5, leak: 3e-5, bypass: 1.9e-3 },
     limits: {
       petrol: { turbo: [0.6, 0.3], belt: [0.6, 0.4] },
@@ -346,7 +351,7 @@ export const wankel = {
    * as often as a four-stroke of its size. No belt. Its limits are after Mazda's: 0.43 bar of the 12A turbo of 1982, 0.38
    * and later 0.5 of the 13B turbo, both with this compression, and some 0.7 of the last ones with two turbos. */
   boost: {
-    ...turbo(1.1, 2.9e-4, 2.9e-4),
+    ...turbo(1.1, 1, 2.9e-4, 2.9e-4),
     belt: small.boost.belt,
     limits: { petrol: { turbo: [0.7, 0.4] }, diesel: {} },
   } satisfies Machine['boost'] as Machine['boost'],

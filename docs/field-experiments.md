@@ -2387,17 +2387,19 @@ value. There is no registry, plugin or general framework.
       turbine 35.5 mm), scaled for each engine: lengths by the factor, nozzle and wastegate by its square, the
       rotor's inertia by its fifth power, bearings by its cube. The small engine has 0.78 of it (about a
       GT06), the big one 1.3, by the flow of one blow of its exhaust, and the Wankel 1.1, as it gives a blow
-      at each turn of its shaft. A diesel has a narrower nozzle than the petrol engine of the same size: it
-      cannot knock, and takes more boost. The big diesel's could be narrower still: it would then hold 0.8 bar
-      at 250 rpm instead of 0.6, but pull less at 370. Belt: a Roots compressor that delivers by the crank's
-      speed less what leaks back, takes its torque from the crank and opens its bypass at the limit, with the
-      lever shut and where the throttle holds back a quarter of the tank's pressure. Both charges are cooled,
-      70 % of the way back to the outside's 22 °C (the mouth's air is warmed by the engine to 52): without
-      that the port-injected petrol engine pulled less at 4000 rpm than without boost (seen with an earlier
-      turbo). A diesel's most fuel follows the air it draws. Where a boosted petrol engine still knocks with
-      the spark held back all the controller can, it lowers the boost limit until it stops. A four-stroke's
-      also lowers it where the gas before the turbine passes 1050 °C; the desk then says so. With one's own
-      spark it does neither.
+      at each turn of its shaft. Small and big one breathe in gulps, which would turn the flow of so wide a
+      compressor back at low speed (surge), so theirs is narrower at the same rim and takes 0.6 and 0.4 of the
+      flow: the most, in steps of 0.05, at which it never turns back at full throttle at 2000 and 250 rpm. A
+      diesel has a narrower nozzle than the petrol engine of the same size: it cannot knock, and takes more
+      boost. The big diesel's could be narrower still: it would then hold 0.8 bar at 250 rpm instead of 0.6,
+      but pull less at 370. Belt: a Roots compressor that delivers by the crank's speed less what leaks back,
+      takes its torque from the crank and opens its bypass at the limit, with the lever shut and where the
+      throttle holds back a quarter of the tank's pressure. Both charges are cooled, 70 % of the way back to
+      the outside's 22 °C (the mouth's air is warmed by the engine to 52): without that the port-injected
+      petrol engine pulled less at 4000 rpm than without boost (seen with an earlier turbo). A diesel's most
+      fuel follows the air it draws. Where a boosted petrol engine still knocks with the spark held back all
+      the controller can, it lowers the boost limit until it stops. A four-stroke's also lowers it where the
+      gas before the turbine passes 1050 °C; the desk then says so. With one's own spark it does neither.
     - Full throttle on petrol, small engine, port injector, held and warm (1 minute). Knock decides: lit late
       for it, the charge burns late, gives less work and leaves hotter. With no knock at all 0.8 bar would
       give as much more torque as it brings more air.
@@ -2406,15 +2408,15 @@ value. There is no registry, plugin or general framework.
       | ----------- | ------------- | ------ | ---------- | ------------------ | -------------------- |
       | 3000, 91    | none          | 30 N m | 23 %       | 960 °C             | 16°                  |
       |             | 0.43 (0.4)    | 37 N m | 21 %       | 980 °C             | 10°                  |
-      |             | 0.79 (0.8)    | 40 N m | 19 %       | 1050 °C            | 4°                   |
-      |             | 0.81 (1.2)    | 40 N m | 19 %       | 1050 °C            | 3°                   |
+      |             | 0.78 (0.8)    | 39 N m | 19 %       | 1050 °C            | 4°                   |
+      |             | 0.78 (1.2)    | 39 N m | 19 %       | 1050 °C            | 3°                   |
       | 3000, 98    | none          | 32 N m | 24 %       | 930 °C             | 22°                  |
-      |             | 0.79 (0.8)    | 43 N m | 20 %       | 1020 °C            | 7°                   |
-      |             | 1.00 (1.2)    | 45 N m | 19 %       | 1050 °C            | 4°                   |
+      |             | 0.78 (0.8)    | 43 N m | 20 %       | 1020 °C            | 7°                   |
+      |             | 0.98 (1.2)    | 44 N m | 19 %       | 1050 °C            | 4°                   |
       | 4500, 91    | none          | 23 N m | 20 %       | 930 °C             | 30°                  |
-      |             | 0.45 (0.4)    | 28 N m | 18 %       | 1005 °C            | 16°                  |
-      |             | 0.65 (0.8)    | 29 N m | 16 %       | 1050 °C            | 11°                  |
-      | 4500, 98    | 0.81 (0.8)    | 33 N m | 17 %       | 1050 °C            | 12°                  |
+      |             | 0.43 (0.4)    | 27 N m | 17 %       | 1005 °C            | 16°                  |
+      |             | 0.62 (0.8)    | 28 N m | 16 %       | 1050 °C            | 11°                  |
+      | 4500, 98    | 0.79 (0.8)    | 31 N m | 17 %       | 1050 °C            | 12°                  |
 
       Car makers let the gas before a petrol turbine reach
       [about 1050 °C](https://patents.google.com/patent/US11214852B2/en), an older patent
@@ -2429,8 +2431,16 @@ value. There is no registry, plugin or general framework.
     - Sourced: the tank's size (Buchman, Ramanujan and Winter, SAE Int. J. Engines 11(4), 2018, doi
       10.4271/03-11-04-0028) and the wheels' diameters
       (turbozentrum.de/mediafiles/pdf/Anleitungen/Garrett_GT1241.pdf). From forums: 2.4e-6 kg m² for a GT06's
-      rotor. Set: all else about both compressors, the turbine, the cooler, bearings and springs; the belt's
-      sizes and leak were tuned until the engines gained. The curves are not fitted to a measured map.
+      rotor. The turbo's compressor curve is fitted to Garrett's map of the
+      [GT0632SZ](https://cdn.imagearchive.com/homemodelenginemachinist/data/attach/89/89657-Garrett-GT0632SZ.pdf)
+      (22.6 and 32 mm, 0.78 of the GT1241): one curve for all three engines, within 4 % of the map's pressure
+      ratio from 120,000 to 240,000 rpm, and its top lies at the map's surge line (at 200,000 rpm 1.8 lb/min,
+      there 1.73). Garrett's map of the
+      [GT1241](http://www.jimwolftechnology.com/wolfpdf/GARRETT_2006_catalog.pdf) (page 4) has the same form,
+      with the surge line at larger flows for its size. Below the surge line no map goes: what the curve does
+      there, 2 to 6 % less pressure at no flow than at its top, follows from the paper's losses. Set: how much
+      narrower the small and the big one's compressor are, the turbine, the cooler, bearings and springs; the
+      belt's sizes and leak were tuned until the engines gained.
     - The desk's "Boost" row takes none, turbo or belt (none with the carburettor, no belt on the Wankel), one
       slider for the limit from 0.2 bar, and says under it why the tank holds less: it knocks, the exhaust
       gets too hot, too little exhaust, the lever shut, the throttle, or all that the blower gives. With boost
@@ -2463,22 +2473,43 @@ value. There is no registry, plugin or general framework.
       0.4 and takes 0.7 at most.
     - Checked (`source/test/engine-boost.test.ts`, and by scripts): gas is neither made nor lost and the
       energy balances within 0.2 %; with its bypass wide open the belt holds no pressure in the tank and puts
-      no work into the gas. Held at a speed with the limit it begins with: the small turbo holds 0.77 to 0.79
-      bar on petrol at 2000 and 3000 rpm and some 0.65 to 0.75 at 4500 and 5500, where its turbine gets too
-      hot; it gives 46 and 31 % more torque than without at 2000 and 3000, and reaches 90 % of it some 2.5 s
-      after the throttle opens; on diesel it holds 0.93 bar at 3000 and 4200 (46 % more power at 3000) but
-      0.66 at 2000. The small diesel held at 3700 rpm with 0.9 bar of limit draws 61 % more air and gives 34 %
-      more power; Buchman et al. measured 45 % and 29 % on a 0.42 l diesel, uncooled and with a smaller turbo.
-      A belt holds about 0.1 bar under its limit, since its bypass opens at the pressure's peaks, and at low
-      speed the small one stops at 0.4 to 0.5 bar. At 14° ignition and 95 octane, 2000 and 3000 rpm knock hard
-      only when boosted.
+      no work into the gas. Held at a speed with the limit it begins with: the small turbo holds 0.77 to 0.78
+      bar on petrol at 2000 and 3000 rpm and some 0.62 to 0.66 at 4500 and 5500, where its turbine gets too
+      hot; it gives 46 and 29 % more torque than without at 2000 and 3000, and reaches 90 % of the boost some
+      2 to 2.7 s after the throttle opens; on diesel it holds 0.9 bar at 3000 and 4200 (45 % more power
+      at 3000) but 0.65 at 2000. The small diesel held at 3700 rpm with 0.9 bar of limit draws 59 % more air
+      and gives 33 % more power; Buchman et al. measured 45 % and 29 % on a 0.42 l diesel, uncooled and with a
+      smaller turbo. A belt holds about 0.1 bar under its limit, since its bypass opens at the pressure's
+      peaks, and at low speed the small one stops at 0.4 to 0.5 bar. At 14° ignition and 95 octane, 2000 and
+      3000 rpm knock hard only when boosted.
     - What it does not get right: the big petrol engine knocks at full load, so that at its compression of 5.5
       the controller leaves it about 0.3 bar at 370 rpm and 0.1 at 250; only with a compression of about 4,
       with one's own spark or as a diesel does it come near 0.6. At 250 rpm its belt takes about as much as it
-      brings. The big diesel's belt gives 0.4 bar at most at 370 rpm and 0.3 at 250, and its turbo 0.63
+      brings. The big diesel's belt gives 0.4 bar at most at 370 rpm and 0.3 at 250, and its turbo 0.57
       at 250. What the controller has taken comes back in 10 to 20 s once nothing knocks; while something
-      does, the boost wanders by some 0.1 bar. The small diesel's turbo gives only 0.66 bar at 2000 rpm. No
-      blow-off valve: after the throttle shuts, the tank empties back through the compressor.
+      does, the boost wanders by some 0.1 bar. The small diesel's turbo gives only 0.65 bar at 2000 rpm.
+    - Flutter: there is no blow-off valve. When a petrol engine's throttle shuts on boost, the compressor can
+      no longer move so little gas against the tank: its flow turns back, the tank empties a little, it pumps
+      again. Nothing starts or times this; it follows from curve, tank, passage and shaft in the one gas line.
+      Shut at 4000 rpm the small engine's turns back 27 times in the first 1.3 s, 13 times a second at first
+      and 23 later, as the boost falls; the Wankel's some 20 times a second, ever weaker, until the engine
+      idles; the big one's (370 rpm) about 3 times a second, each time the engine breathes: that is its gulps
+      and no flutter of its own. Tank, passage and mouth's pipe alone would swing at about 34, 25 and 9 Hz;
+      deep surge is slower, since the tank has to be emptied and filled. A measured car's turbo surges at
+      [5 to 20 Hz](https://www.euroturbo.eu/paper/ETC2023-221.pdf) and a larger wheel, by the size of its
+      tank, at [72 or 23](https://torroja.dmt.upm.es/congresos/asme_2011/data/pdfs/trk-33/GT2011-45163.pdf) Hz
+      (computed). The shaft loses half its speed in 1.1 s (small and Wankel). Through the reversals no gas is
+      made or lost, and the energy of tank and shaft balances within 0.01 J of some 1000 (worked out with the
+      cooler off). A diesel has no throttle to shut, so its compressor does not flutter on boost. At steady
+      full throttle the flow does not turn back in the small engine from 2000 rpm, the big one from 250 and
+      the Wankel from 1500, nor at half the lever there. Held at full throttle below 1800 rpm the small one's
+      compressor surges once a cycle and holds less (0.42 bar at 1500 instead of 0.72): in the mean it runs
+      right of its surge line, and the gulps, large at that speed, carry it over. Whether a real one of this
+      size would is not known; the unnarrowed GT0632SZ's surge line lies at 1.7 lb/min for that pressure, and
+      the engine asks for 1.5. At a third of the lever or less, below 0.2 bar, gulps turn a little of the flow
+      back once a cycle; whether a real one does that is not known. Sound, reading and the picture's gas get
+      the same flow. Where the engine turns too fast for its strokes to be seen, the picture shows the mean of
+      all flows, and so no flutter; the boost gauge follows in 0.05 s and shows the swing smaller than it is.
     - Its picture (`model/petrol-boost-parts.ts`, `fields/petrol-boost.wgsl`) is cut open like the engine: the
       header's bore straight into the upper section of the turbine's scroll (drawn: a real one enters beside
       the cut), a smaller section below, each open to its wheel through one slot, both wheels on one shaft in
@@ -2496,20 +2527,37 @@ value. There is no registry, plugin or general framework.
       through header and turbine, one flow works it out between the drawn walls, and the blower's rotors push
       it. Closed pipes show none: what goes into one, or round a scroll behind the cut, leaves the grid by a
       door there and comes back at the next one, as much as the run passes at that moment. So a turbo's
-      compressor pumps all the time, by .7 to 1.5 of its mean at 2700 rpm, a belt's evenly, while the throttle
+      compressor pumps all the time, by .8 to 1.2 of its mean at 2700 rpm, a belt's evenly, while the throttle
       takes its air in gulps. The wheels', rotors', pulleys' ratio and tank's sizes are the model's. Drawn
       only: the housings, pipes and layout, and the blades' shapes. The wheels do not turn the seen gas.
     - Its sound (`model/boost-sound.ts`), beside the exhaust and the mechanics: a turbo's whistle at its
       shaft's own turning, from what it is out of balance (Novotny et al., extrica.com/article/19917), with
       the shaft's speed-ups at every blow; a hiss around it; a rush at the mouth by the compressor's flow,
-      louder while it runs backwards (after a snap shut only the big petrol engine's does, two or three
-      times); a Roots blower's four pulses a turn (US patent 4,827,890: lobes that cross the outlet a second)
-      by the pressure it pumps against, and its leak's hiss. The turbine already stands in the model's
-      exhaust, so the tailpipe's flow is quieter behind it. Left out: the turbo's blade tone, above hearing
-      only at full speed. Set: every loudness and the pockets' differences. In recordings of ten turbocharged
-      cars no whistle stands well clear of the rest; one (a Porsche 911 Turbo) has a faint tone falling from
-      2.5 to 1.5 kHz after the throttle shuts, about as fast as ours runs down. No clean flutter or blower's
-      whine was found. So neither the loudnesses nor the flutter or the whine is measured against a real one.
+      louder while it runs backwards and then up to 10 kHz instead of 2.5: that is the flutter, as often and
+      as strong as the run's own flow turns back; a Roots blower's four pulses a turn (US patent 4,827,890:
+      lobes that cross the outlet a second) by the pressure it pumps against, and its leak's hiss. The turbine
+      already stands in the model's exhaust, so the tailpipe's flow is quieter behind it. Left out: the
+      turbo's blade tone, above hearing only at full speed. Set: every loudness and the pockets' differences.
+      In recordings of ten turbocharged cars no whistle stands well clear of the rest; one (a Porsche 911
+      Turbo) has a faint tone falling from 2.5 to 1.5 kHz after the throttle shuts, half as high after 2 s. A
+      Nissan 370Z's halves in 0.7 to 1.1 s, a Subaru WRX STI's in 0.8 to 1. Clean flutter was found in two
+      recordings, each clean only above 5 kHz: the Subaru and an unknown car, both with more cylinders, a
+      larger turbo and the microphone in or near the car. Each feature by itself, with no score over them, 5
+      to 10 kHz unless named; cars and ours by the same script on the sound alone:
+
+      |                                       | Subaru, 5 times          | unknown car, twice | Wankel       | small        | big           |
+      | ------------------------------------- | ------------------------ | ------------------ | ------------ | ------------ | ------------- |
+      | pulses heard                          | 13 to 20 in 1.3 to 1.8 s | 9 and 13           | 33 in 1.5 s  | none to tell | none to tell  |
+      | a second, at first and later          | 7 to 9, 10 to 13         | 7 to 9, 11 to 13   | 20, 22 to 26 |              |               |
+      | depth, mean                           | 7.3 to 9.5 dB            | 9.2 and 11.0 dB    | 12.4 dB      | 1.9 dB       | its own beats |
+      | depth, mean, 1.5 to 5 kHz             | 2.7 to 4.4 dB            | 1.7 and 2.8 dB     | 3.7 dB       | 0.8 dB       | its own beats |
+      | s in which the whistle's pitch halves | 0.8 to 1                 |                    | 1.1          | 1.1          | over 4        |
+
+      The flow in the small engine turns back 27 times in those 1.3 s, but the clatter of its valves and its
+      block covers it: in this band the flutter mostly lies far below them. The Wankel has no valves. The
+      loudness of what runs backwards is one for all engines, set so that the Wankel's flutter is about as
+      deep as the cars'. No blower's whine was found clean. So no loudness is measured against a real engine
+      of this kind.
   - Two-stroke (`model/hot-bulb-engine.ts`, `model/hot-bulb-cylinder.ts`, sizes `hotBulb` in
     `model/engine-machine.ts`; settings `bulb`; the desk's "Engine" row, "hot bulb 10.3 l"): a 10.3 l
     horizontal single with no valves, fired by a hot bulb, rated 28 kW at 630 rpm. The piston opens the ports,
@@ -2779,10 +2827,10 @@ value. There is no registry, plugin or general framework.
     its own pressure at the block, with no sound of its own.
   - Picture (`runtime/field-petrol.ts`, parts in `model/petrol-parts.ts`, light and materials in
     `fields/petrol-look.wgsl`): the engine cut open in the light of its workshop, near at the chamber or
-    whole. The heads' water rooms are drawn: each fills what the engine's own ports, guides, plug and
-    injector leave it behind walls of one thickness. So is the oil's room in the turbo's housing. The fineness
-    of the fire's wrinkles, its heat, the knock's waves and the crown's damage are the run's. Dots,
-    sprayed fuel and lamps: `fields/petrol-dots.wgsl`.
+    whole. The heads' water rooms are drawn: each fills what the engine's own ports, guides, plug and injector
+    leave it behind walls of one thickness. So is the oil's room in the turbo's housing. The fineness of the
+    fire's wrinkles, its heat, the knock's waves and the crown's damage are the run's. Dots, sprayed fuel and
+    lamps: `fields/petrol-dots.wgsl`.
   - Gas (`fields/petrol-flow.wgsl`, `runtime/petrol-flow.ts`; `model/gas-asks.ts` makes of what each engine
     tells of the shown moment what the grid takes): one flow on a flat grid in the cut (1 mm cells in the
     small engine, 2.8 mm in the big one, 2.5 with a boost), from before the trumpet past throttle and valves
