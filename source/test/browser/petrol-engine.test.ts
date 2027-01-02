@@ -245,6 +245,43 @@ test(
   },
 );
 
+test(
+  'the dyno pull: one button starts the engine and draws torque and power, and the next stands before it',
+  { timeout: 180_000 },
+  async () => {
+    await page.viewport(1440, 900);
+    document.body.append(host);
+    mounted = mountMainExplorer(host, initialMainRecipe('petrol-engine'));
+    const { controller } = mounted;
+    await controller.ready;
+    await applied(controller);
+    const { value, button, lever, shot } = desk(controller),
+      press = async (name: string) => {
+        await userEvent.click(button(name));
+        await applied(controller);
+      },
+      lines = () => host.querySelectorAll('.petrol-pull .petrol-line').length;
+    await expect.poll(() => host.querySelector('.petrol-instruments')).not.toBeNull();
+    await press('Dyno pull');
+    await expect.poll(lines, { timeout: 30_000 }).toBe(2);
+    expect(lever('Throttle').getAttribute('aria-valuetext')).toBe('100 %');
+    await expect.poll(() => button('Dyno pull'), { timeout: 60_000 }).toBeDefined();
+    expect(lever('Throttle').getAttribute('aria-valuetext')).toBe('0 %');
+    expect(Number.parseFloat(value('pulled-power'))).toBeGreaterThan(9);
+    // Another boost keeps the curve to compare with.
+    await press('turbo');
+    expect(lines()).toBe(2);
+    await press('Dyno pull');
+    await expect.poll(lines, { timeout: 30_000 }).toBe(4);
+    await shot('pull-1440');
+    await fits('pull');
+    await press('big 9.1 l');
+    await expect.poll(lines).toBe(0);
+    await press('pressure');
+    expect(host.querySelectorAll('.petrol-curve').length).toBe(2);
+  },
+);
+
 test('fuelled by a carburettor it starts with the choke and reads the mixture it makes', async () => {
   await page.viewport(1440, 900);
   document.body.append(host);
@@ -340,8 +377,12 @@ test('the Wankel: it starts, idles on its rotor, shows three chambers and the de
   await press('Wankel 0.5 l');
   await press('Start');
   await expect.poll(() => gauge('Speed'), { timeout: 30_000 }).toBeGreaterThan(700);
-  // It has no valves to set and no piston to mend: those controls are gone.
-  expect(host.querySelector('[aria-label="Task"]')).toBeNull();
+  // It has no piston to mend, and of the tasks only the power to beat.
+  expect(host.querySelector('.petrol-health')).toBeNull();
+  expect([...host.querySelectorAll('[aria-label="Task"] option')].map((one) => one.textContent)).toEqual([
+    'Free run',
+    'Task: Beat 60 kW',
+  ]);
   // The other two chambers' pressures stand beside the shown one's.
   await expect
     .poll(() => host.querySelectorAll('.petrol-line[data-other]').length, { timeout: 30_000 })

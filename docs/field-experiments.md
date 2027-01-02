@@ -2347,22 +2347,23 @@ value. There is no registry, plugin or general framework.
   - Run (`model/petrol-run.ts`, for both engines): 0.5° steps in true time. A free generator takes a torque
     that grows with the speed, as a dynamo on fixed resistances does, and that, the gas, friction and the
     flywheel (0.2 kg m² in the small engine, 250 in the big one to begin with) decide the speed; a holding
-    generator takes what it must so that the engine turns no faster than set, and never drives it. Starter,
-    stalling, rev limiter at 6500 rpm; the diesels and the big engine have a governor that takes fuel or
-    throttle back before their limit. Where one leaves them to it, a controller lets half of the mixture burn
-    a little after the top, lights later at once as a throttle that opens fills the cylinder (set), takes the
-    spark back when it knocks (at low speed only that holds it back, so a throttle snapped open knocks for a
-    few cycles on poor petrol), runs rich at full throttle and holds an idle of 900 rpm (the big one 100). The
-    idle control never closes the plate further than it has learnt that idling takes. As the hand closes it,
-    the plate follows down to 1.75 times that opening and closes the rest over some 8 cycles, as a dashpot
-    does (set; a governor is not slowed): shut at once, the petrol on the port's wall dries into hardly any
-    air and cycle after cycle misses. On the overrun, with the lever shut above 1.6 times the idle speed, an
-    injector gives nothing until the engine is down to 1.3 times it (set, after the usual speeds of a car);
-    what lies on the wall dries on. A carburettor cannot do that. With the desk's "fuel cut" off it pops
-    instead: for the first 4 s (big: 8 s) of the overrun the injector goes on, each stroke takes an idle's
-    charge and the spark fires every other cycle only, 30° (big: 15°) after the top, so that the exhaust turns
-    hot and what leaves unburnt bangs in it, 6 ms each, a flame of 50 m/s along 0.3 m of header (all set). By
-    hand the ignition goes from 50° before to 30° after the top.
+    generator takes what it must so that the engine turns no faster than set, and never drives it; set lower,
+    its speed comes down by half the full speed a second and softly at the end (set), since at once it braked
+    the engine far below that and stalled it. Starter, stalling, rev limiter at 6500 rpm; the diesels and the
+    big engine have a governor that takes fuel or throttle back before their limit. Where one leaves them to
+    it, a controller lets half of the mixture burn a little after the top, lights later at once as a throttle
+    that opens fills the cylinder (set), takes the spark back when it knocks (at low speed only that holds it
+    back, so a throttle snapped open knocks for a few cycles on poor petrol), runs rich at full throttle and
+    holds an idle of 900 rpm (the big one 100). The idle control never closes the plate further than it has
+    learnt that idling takes. As the hand closes it, the plate follows down to 1.75 times that opening and
+    closes the rest over some 8 cycles, as a dashpot does (set; a governor is not slowed): shut at once, the
+    petrol on the port's wall dries into hardly any air and cycle after cycle misses. On the overrun, with the
+    lever shut above 1.6 times the idle speed, an injector gives nothing until the engine is down to 1.3 times
+    it (set, after the usual speeds of a car); what lies on the wall dries on. A carburettor cannot do that.
+    With the desk's "fuel cut" off it pops instead: for the first 4 s (big: 8 s) of the overrun the injector
+    goes on, each stroke takes an idle's charge and the spark fires every other cycle only, 30° (big: 15°)
+    after the top, so that the exhaust turns hot and what leaves unburnt bangs in it, 6 ms each, a flame of 50
+    m/s along 0.3 m of header (all set). By hand the ignition goes from 50° before to 30° after the top.
   - Gas line (`model/gas-line.ts`, `model/gas-pipe.ts`): the gas from the air through intake, valves and
     exhaust back to the air is one calculation: three pipes in slices of 2 and 3 cm (Euler's equations, second
     order, HLL), with throttle and valves solved together with the waves that their own flow sends into the
@@ -2921,15 +2922,58 @@ value. There is no registry, plugin or general framework.
     scene has no card. All that one sets stands left of the picture in one panel (start, throttle, load and
     generator; engine; hot bulb; fuel and ignition; exhaust; picture), every row on one grid of name, way and
     number, since most of it is moved while the engine runs. All that one reads stands right of it (gauges,
-    readings, pressure curves, tasks). "Replay" gives a cold, unharmed engine again. Where gauges, levers and
-    sliders end is the engine's data (`desk` in `model/engine-machine.ts`). "Keep as before" keeps a settled
-    run (speed and torque the same over the two halves of 4 s; each reading its mean over them): its readings
-    and its pressure curve then stand beside what runs now, through another engine or fuel system, with the
-    difference once that has settled too. Changing the fuel system keeps a held speed. Direct injection has
-    two sliders of its own, injection start and rail pressure. A control that does nothing now says so (the
-    idle screw with the throttle past it), and titles say what idle screw, pump, choke, octane, silencer,
-    flywheel and glow plug do. "Slowed" stays as set, also through another engine; "real" and the engine's
-    usual factor are one press away.
+    readings, pressure curves or the dyno pull, tasks). "Replay" gives a cold, unharmed engine again. Where
+    gauges, levers and sliders end is the engine's data (`desk` in `model/engine-machine.ts`). "Keep as
+    before" keeps a settled run (speed and torque the same over the two halves of 4 s; each reading its mean
+    over them): its readings and its pressure curve then stand beside what runs now, through another engine or
+    fuel system, with the difference once that has settled too. Changing the fuel system keeps a held speed.
+    Direct injection has two sliders of its own, injection start and rail pressure. A control that does
+    nothing now says so (the idle screw with the throttle past it), and titles say what idle screw, pump,
+    choke, octane, silencer, flywheel and glow plug do. "Slowed" stays as set, also through another engine;
+    "real" and the engine's usual factor are one press away.
+  - Dyno pull (`model/engine-pull.ts`, the bench's part in `model/petrol-run.ts`, the plot in
+    `app/petrol-pull.tsx`; the desk's "Dyno pull"): the engine that runs on the bench, on its own brake. The
+    lever goes up, the holding generator keeps the speed where the pull begins for 2 s (5 in the big one) and
+    then lets it climb evenly; picture, sound and readings go on as always. A standing engine is started
+    first, a faster one comes down with the lever shut: at full throttle it knocks on the way, and the spark
+    would still be held back for that in the curve. Touching throttle, load, held speed, generator or Stop
+    ends it, and nothing of it is kept; else it ends at the limiter, where a governor begins to take fuel or
+    throttle back, or after 3 s without getting faster. The desk's settings never change, so the hands have
+    back what they had.
+    - Torque of a cycle: the work that brake and load took and what the flywheel gained, by the angle turned.
+      That is exact, also as a cylinder's speed swings. As an engine dyno does
+      ([US 4,501,138](https://patents.google.com/patent/US4501138): inertia times acceleration, windows of
+      about 100 rpm, a moving average of 15 points, and some 5 s from idle to the top, which agree better with
+      steady runs than half a second), the cycles are gathered in 50 windows, each the weighted mean of up to
+      five on both sides. Power is torque times speed. No correction for the air's pressure: it never changes.
+    - | engine           | from, rpm | climbs, rpm/s | takes  |
+      | ---------------- | --------- | ------------- | ------ |
+      | small, petrol    | 2000      | 400           | 11 s   |
+      | small, diesel    | 1500      | 250           | 10.5 s |
+      | Wankel           | 1500      | 450           | 12 s   |
+      | hot bulb         | 300       | 30            | 11 s   |
+      | big, either fuel | 150       | 9             | 28 s   |
+
+      Set, with the time to start, settle or come down on top. The big one's flywheel would take all of its
+      torque in 15 s. The set speed stays at most 1 s ahead of the engine: one with the heaviest wheel climbs
+      as fast as it can (the small one 2 minutes) and gives the same curve.
+
+    - Against the same engine held at a speed, full throttle, warm: small petrol within 4 % from 2500 rpm on,
+      small diesel within 1 %, the big ones within 2 % without boost (5 % at one speed), the Wankel within 2 %
+      from 3200 on (9 % more at 2100), the hot bulb 4 to 7 % more (probably since its bulb gets hotter when
+      held for long). Two pulls of one engine differ by up to 3 %, as its cycles do, and a cold engine's by up
+      to 4 %.
+    - A turbo needs its time. In a pull it is behind what it would hold at that speed: the small petrol turbo
+      up to 5 % less at 2500 rpm and the same from 3000 on, the Wankel's up to 9 % less at 2500 to 3000, the
+      small diesel's 16 % less at 2000. That is its lag, as on real dynos, where
+      [too short a run does not make full boost and too long a one hides the lag](https://www.darksidedevelopments.co.uk/Blog/dynos-what-to-know).
+      The other way round, the big petrol turbo gives up to 19 % more below 250 rpm than held there: probably
+      since the controller takes boost and spark back only after some seconds of knocking. Begun at 1500 rpm
+      the small engine knocked so hard that its spark was still late at 3000 (the belt's curve 10 % low), so
+      it begins at 2000.
+    - The desk shows torque and power with their peaks in place of the pressures (the switch "pressure,
+      power"), and the last whole pull paler behind. Both outlast another fuel system or boost; another engine
+      and "Replay" drop them.
   - Tasks (`model/petrol-tasks.ts`), offered for the engine whose numbers they are set for. Small: most power
     without knocking and least fuel for 5 kW, both at 3000 rpm and measured over 5 s with ignition and mixture
     by hand; and an idle set by hand, as low as still carries 9 N m that switch on for 8 s. Big, with petrol:
@@ -2937,13 +2981,23 @@ value. There is no registry, plugin or general framework.
     flywheel that carries 120 N m for 5 s from an idle under 160 rpm with throttle and wheel left alone. The
     best of each is kept in the browser. Diesel (`model/diesel-tasks.ts`), small engine only: a cold start,
     the fewest seconds of starter; the most torque at 2000 rpm with at most 100 mg/m³ of soot; and 5 kW on the
-    least fuel at any held speed, without black smoke and with the injection start by hand.
+    least fuel at any held speed, without black smoke and with the injection start by hand. And one for each
+    engine on petrol or its own fuel: a power to beat in a dyno pull, the piston harmed by no more than 5 %.
+    Tried by runs, kW as it comes, the best of a single change, and the best found:
+
+    | engine   | to beat | as it comes | one change            | best found                                 |
+    | -------- | ------- | ----------- | --------------------- | ------------------------------------------ |
+    | small    | 19      | 11.4        | 17.3 (belt, 0.7 bar)  | 19.9 (belt 0.7, 102 octane, wide and open) |
+    | big      | 26      | 19.3        | 25.3 (belt, 0.6 bar)  | 27.1 (belt 0.6, 102 octane, wide and open) |
+    | hot bulb | 41      | 35.3        | 43.3 (open exhaust)   | 43.3                                       |
+    | Wankel   | 60      | 38.6        | 59.4 (turbo, 0.7 bar) | 63.9 (turbo 0.7, 102 octane)               |
+
   - Scene (`model/petrol-scene.ts`): `petrol-engine`. Tests: `source/test/petrol-engine.test.ts`,
     `source/test/petrol-run.test.ts`, `source/test/petrol-sound.test.ts`, `source/test/gas-pipe.test.ts`,
     `source/test/diesel-engine.test.ts`, `source/test/diesel-run.test.ts`, `source/test/carburettor.test.ts`,
     `source/test/petrol-tasks.test.ts`, `source/test/petrol-injection.test.ts`,
-    `source/test/chip/petrol-flow.test.ts`, `source/test/chip/petrol-fire.test.ts` and
-    `source/test/browser/petrol-engine.test.ts`.
+    `source/test/engine-pull.test.ts`, `source/test/chip/petrol-flow.test.ts`,
+    `source/test/chip/petrol-fire.test.ts` and `source/test/browser/petrol-engine.test.ts`.
 - <a id="fridge-cycle"></a>**How a heat pump works.** The row `heat-pump` (`runtime/heat-pump-grid.ts`,
   picture in `runtime/field-heat-pump.ts` and `fields/field-heat-pump.wgsl`) runs a heat pump cut open:
   propane boils in the outside air's heat, a compressor squeezes it, it turns liquid as it heats water or a

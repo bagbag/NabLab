@@ -86,7 +86,7 @@ export function createHotBulbCylinder(bench: Bench): Cylinder {
     governs: speeds.governs,
     cycle,
     speeds,
-    task: () => createPetrolTask(0),
+    task: createPetrolTask,
     angle: () => engine.angle,
     turnBack() {
       reversed = !reversed;

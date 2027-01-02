@@ -2,6 +2,21 @@
  * hand on what the task is about. */
 import type { PetrolSettings, PetrolState } from './petrol-run';
 
+/** A power to beat with a dyno pull (`model/engine-pull.ts`), kW: no single change to the engine as it comes reaches it,
+ * but the hot bulb's, which has one that counts (tried by runs; a pull's peak differs by some 3 % from the next). */
+const beats = <T extends number, M extends string>(task: T, machine: M, kilowatts: number) =>
+  ({
+    task,
+    name: `Beat ${kilowatts} kW`,
+    machine,
+    key: `${machine}-pull`,
+    unit: 'kW',
+    less: false,
+    digits: 1,
+    begins: {},
+    beats: kilowatts,
+  }) as const;
+
 /** `begins`: what choosing the task puts on the desk; `less`: a lower score is better; `machine`: the only engine that the
  * task's numbers are set for. */
 export const petrolTasks = [
@@ -65,6 +80,10 @@ export const petrolTasks = [
     digits: 0,
     begins: { brake: 0, load: 0, idle_own: 1, throttle: 0.12, flywheel: 150 },
   },
+  beats(6, 'small', 19),
+  beats(7, 'big', 26),
+  beats(8, 'bulb', 41),
+  beats(9, 'wankel', 60),
 ] as const;
 
 export const petrolGoals = {
@@ -78,6 +97,8 @@ export const petrolGoals = {
   slowest: { most: 200, holds: 10 },
   flywheel: { most: 160, settles: 8, load: 120, lasts: 5, recovers: 3 },
   even: 0.07,
+  /** A piston with no more harm than this counts as whole. */
+  whole: 0.05,
 } as const;
 
 export type PetrolTaskState = Readonly<{
@@ -123,7 +144,9 @@ function createEven(seconds: number) {
 
 export function createPetrolTask(task: number) {
   const { holds, power, fuel, idle, slowest, flywheel } = petrolGoals,
-    one = petrolTasks[task] ?? petrolTasks[0];
+    one = petrolTasks[task] ?? petrolTasks[0],
+    /** kW that a pull is to beat. */
+    goal = 'beats' in one ? one.beats : undefined;
   let measured = 0,
     /** Sums over the measurement: kW s and g. */
     energy = 0,
@@ -231,26 +254,31 @@ export function createPetrolTask(task: number) {
       return drop && loaded > 0 && loaded < drop.lasts ? drop.load : 0;
     },
     get state(): PetrolTaskState {
-      const goal = [
+      const says = [
         'Turn the throttle and the spark, and watch the loop.',
         'Change what you like and find the most power. No knock.',
         `Make ${fuel.power} kW with as little fuel as you can.`,
         'Set a low idle yourself. Then a load switches on.',
         'Idle as slowly as it will run evenly. The flywheel helps.',
         `Idle under ${flywheel.most} rpm; a load drops on. Carry it with a light wheel.`,
-      ][task]!;
+      ][task];
       return {
         task,
-        line: line || goal,
-        share: drop
-          ? loaded
-            ? loaded / drop.lasts
-            : task === 3
-              ? settled / idle.settles
-              : even.share
-          : task === 4
-            ? even.share
-            : measured / holds,
+        line:
+          line ||
+          says ||
+          `Beat ${goal} kW in a dyno pull${one.machine === 'small' || one.machine === 'big' ? ', the piston whole' : ''}. Change what you like.`,
+        share: goal
+          ? Math.min(1, (score ?? 0) / goal)
+          : drop
+            ? loaded
+              ? loaded / drop.lasts
+              : task === 3
+                ? settled / idle.settles
+                : even.share
+            : task === 4
+              ? even.share
+              : measured / holds,
         score,
       };
     },
@@ -278,7 +306,7 @@ export function createPetrolTask(task: number) {
       }
     },
     tick(seconds: number, state: PetrolState, rpm: number, settings: PetrolSettings) {
-      if (task < 3 || state !== 'running') {
+      if (task < 3 || goal || state !== 'running') {
         return;
       }
       if (task > 3) {
@@ -313,6 +341,21 @@ export function createPetrolTask(task: number) {
         at = speeds / settled;
         loaded = 1e-9;
       }
+    },
+    /** A dyno pull has come to its end: the most kW that it gave, and the piston's harm. */
+    pulled(kilowatts: number, damage: number) {
+      if (!goal) {
+        return;
+      }
+      if (damage > petrolGoals.whole) {
+        line = 'The piston is harmed: repair it and pull again.';
+        return;
+      }
+      better(kilowatts);
+      line =
+        kilowatts > goal
+          ? `${kilowatts.toFixed(1)} kW: beaten. Is there more?`
+          : `${kilowatts.toFixed(1)} kW: ${(goal - kilowatts).toFixed(1)} short of ${goal}.`;
     },
     /** The engine was stopped, or stopped by itself. */
     stopped(why: 'stalled' | 'no start' | undefined) {

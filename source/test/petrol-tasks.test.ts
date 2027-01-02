@@ -1,8 +1,10 @@
 // The big engine's two tasks, fed with what the bench would: an even idle counts, and the load is the wheel's alone.
 import { expect, test } from 'vite-plus/test';
 
+import { defaultGridDefinition } from '../model/grid-field';
 import { petrolSettings, type PetrolSettings } from '../model/petrol-run';
-import { createPetrolTask, petrolGoals } from '../model/petrol-tasks';
+import { petrolSettingsOf, wankelChosen } from '../model/petrol-scene';
+import { createPetrolTask, petrolGoals, petrolTasks } from '../model/petrol-tasks';
 
 const idling: PetrolSettings = { ...petrolSettings, machine: 'big', idleOwn: true, load: 0, flywheel: 100 };
 const run = (task: ReturnType<typeof createPetrolTask>, seconds: number, rpm: number, settings = idling) => {
@@ -35,4 +37,17 @@ test('the load counts for the wheel only if it is carried with hands off', () =>
   expect(task.state.score).toBeUndefined();
   run(task, flywheel.settles + flywheel.lasts + flywheel.recovers + 1, 140);
   expect(task.state.score).toBe(100);
+});
+
+test('a power to beat counts only with the piston whole, and only on the engine that it is set for', () => {
+  const { task: number, beats } = petrolTasks.find(({ machine, ...one }) => machine === 'small' && 'beats' in one) as { task: number; beats: number }, // prettier-ignore
+    task = createPetrolTask(number);
+  task.pulled(beats + 1, 0.2);
+  expect(task.state.score).toBeUndefined();
+  task.pulled(beats - 1, 0);
+  task.pulled(beats + 0.5, 0.01);
+  expect(task.state.score).toBe(beats + 0.5);
+  const { params } = defaultGridDefinition('petrol');
+  expect(petrolSettingsOf({ ...params, task: number }).task).toBe(number);
+  expect(petrolSettingsOf({ ...params, ...wankelChosen(), task: number }).task).toBe(0);
 });

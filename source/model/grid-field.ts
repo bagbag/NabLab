@@ -2359,7 +2359,7 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       { key: 'speed', label: 'Held speed (rpm)', min: 100, max: 6000, initial: 3000 },
       { key: 'load', label: 'Load (N m at full speed)', min: 0, max: 700, initial: 25 },
       // Of `petrolTasks` (model/petrol-tasks.ts) or `dieselTasks` (model/diesel-tasks.ts).
-      { key: 'task', label: 'Task', min: 0, max: 5, initial: 0, integer: true, step: 1 },
+      { key: 'task', label: 'Task', min: 0, max: 9, initial: 0, integer: true, step: 1 },
       { key: 'flywheel', label: 'Flywheel (kg m²)', min: 0.05, max: 600, initial: 0.2 },
       {
         key: 'silencer',

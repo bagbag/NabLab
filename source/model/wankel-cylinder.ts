@@ -105,7 +105,7 @@ export function createWankelCylinder(bench: Bench, boost: PetrolSettings['boost'
     governs: 0,
     cycle,
     speeds,
-    task: () => createPetrolTask(0),
+    task: createPetrolTask,
     angle: () => engine.angle,
     step(by, speed) {
       hands(speed);

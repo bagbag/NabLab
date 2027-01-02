@@ -5,6 +5,7 @@ import { carburettor, rests } from '../model/carburettor';
 import { dieselGoals, dieselTasks } from '../model/diesel-tasks';
 import { coilKilowatts, loadOn } from '../model/engine-load';
 import { hotBulb, machines, sizesOf, wankel, type MachineName } from '../model/engine-machine';
+import { pulling } from '../model/engine-pull';
 import { exhaustPieces, roundArea } from '../model/exhaust-line';
 import type { GridFieldObject } from '../model/field-document';
 import { petrolSlowdowns } from '../model/petrol-playback';
@@ -27,12 +28,14 @@ import {
   leastBoost,
   machineOf,
   petrolChosen,
+  petrolTasksOf,
+  pullOf,
 } from '../model/petrol-scene';
-import { petrolTasks } from '../model/petrol-tasks';
 import { swept } from '../model/wankel-geometry';
 import type { PetrolBoard, PetrolCurve } from '../runtime/petrol-grid';
 import { Gauge, Lever, number, path, Whose } from './desk-parts';
 import type { MainController } from './main-controller';
+import { PullPlot } from './petrol-pull';
 
 import './petrol-desk.css';
 
@@ -182,7 +185,15 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
     rotary = wankelOn(params),
     /** °C of the hot bulb. */
     heat = (moment.bulb?.heat ?? 293) - 273.15,
-    held = params.brake === 1,
+    /** A dyno pull has lever and brake in its own hand, until one takes them. */
+    pulls = pulling(moment) && moment.pull!.state !== 'starts',
+    held = params.brake === 1 || pulls,
+    grasp = (key: string, label: string) => () => {
+      if (pulls) {
+        controller.triggerGrid(grid.id, 'release');
+      }
+      hold(key, label)();
+    },
     /** N m that the generator takes, or would as soon as it runs. */
     loaded = (held && moment.state === 'running' ? moment.takes : params.load!) + moment.load,
     /** What to do next with the two-stroke. */
@@ -228,7 +239,7 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
     /** Where a carburettor's throttle rests: on the idle screw, and further open by the choke's cam. */
     rest = carb ? rests({ screw: params.screw!, choke: params.choke! }) : 0,
     /** The main lever, 0 to 1. */
-    accelerator = diesel ? params.fuel! / dose.most : params.throttle!,
+    accelerator = pulls ? moment.pull!.lever : diesel ? params.fuel! / dose.most : params.throttle!,
     pedalled = diesel ? 'Fuel' : 'Throttle',
     /** 0 none, 1 turbo, 2 belt: what stands on the engine, which not every engine can have. */
     fitted = boosts.indexOf(boostOf(params)),
@@ -254,6 +265,7 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
     /** rpm that the holding generator can be set to, and what it is rounded to. */
     [slowest, fastest] = desk.held[diesel ? 'diesel' : 'petrol'],
     fine = speeds.full > 1000 ? 100 : 10,
+    heldAt = pulls ? fine * Math.round(moment.pull!.speed / fine) : params.speed!,
     /** What the load bank takes now. A coil counts while it is partly loaded. */
     bank = loadOn(machine, held && moment.state === 'running', loaded, moment.evenRpm),
     coils = Math.ceil(bank.on - 0.05),
@@ -324,7 +336,7 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
     /** Under the lever, which itself always shows where the hand has put it: who gives the engine another amount. */
     gives = (amount: (share: number) => string) => (
       <span class='petrol-lit'>
-        {idles
+        {idles && !pulls
           ? `idle ${amount(moment.throttle)}`
           : running && moment.limited && speeds.governs[diesel ? 'diesel' : 'petrol']
             ? `governor ${amount(moment.throttle)}`
@@ -451,6 +463,7 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
     glows =
       diesel && !!params.glow && moment.state === 'running' && (!params.cold || since(ran.current) > 12),
     says =
+      (pulls && 'Dyno pull: full throttle. Touch lever or speed to end it.') ||
       next ||
       wants ||
       (moment.ended === 'stalled'
@@ -514,10 +527,10 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
             label='Fuel'
             to={top}
             step={Math.ceil(dose.most / 50)}
-            value={params.fuel!}
+            value={accelerator * dose.most}
             says={milligrams(accelerator)}
             onMove={(fuel) => set({ fuel: Math.round(fuel) }, 'fuel')}
-            onHold={hold('fuel', 'Fuel a stroke')}
+            onHold={grasp('fuel', 'Fuel a stroke')}
             onLeave={end}
           >
             {gives(milligrams)}
@@ -526,16 +539,12 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
           <Lever
             flat
             label={bulbous ? 'Fuel' : 'Throttle'}
-            value={params.throttle!}
+            value={accelerator}
             says={
-              bulbous
-                ? milligrams(accelerator)
-                : params.throttle! < rest
-                  ? percent(rest)
-                  : percent(accelerator)
+              bulbous ? milligrams(accelerator) : accelerator < rest ? percent(rest) : percent(accelerator)
             }
             onMove={(throttle) => set({ throttle }, 'throttle')}
-            onHold={hold('throttle', 'Throttle')}
+            onHold={grasp('throttle', 'Throttle')}
             onLeave={end}
           >
             {gives(bulbous ? milligrams : percent)}
@@ -548,10 +557,10 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
             from={slowest}
             to={fastest}
             step={Math.max(fine, (fastest - slowest) / 20)}
-            value={params.speed!}
-            says={`${number(params.speed!)} rpm`}
+            value={heldAt}
+            says={`${number(heldAt)} rpm`}
             onMove={(speed) => set({ speed: fine * Math.round(speed / fine) }, 'speed')}
-            onHold={hold('speed', 'Held speed')}
+            onHold={grasp('speed', 'Held speed')}
             onLeave={end}
           >
             {bankSays}
@@ -583,8 +592,11 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
                     ? 'It takes whatever keeps the speed'
                     : 'What it takes grows with the speed: the load is at full speed'
                 }
-                aria-pressed={params.brake === k}
-                onClick={() => set({ brake: k }, 'brake')}
+                aria-pressed={held === !!k}
+                onClick={() => {
+                  controller.triggerGrid(grid.id, 'release');
+                  set({ brake: k }, 'brake');
+                }}
               >
                 {option}
               </button>
@@ -1043,12 +1055,25 @@ function kept(key: string | undefined): number | undefined {
   }
 }
 
-function Task({ grid, moment, set }: { grid: GridFieldObject; moment: PetrolBoard['moment']; set: Edit }) {
+function Task({
+  grid,
+  moment,
+  set,
+  tries,
+}: {
+  grid: GridFieldObject;
+  moment: PetrolBoard['moment'];
+  set: Edit;
+  /** What to try in a free run, where that is not the task's own line. */
+  tries: string | undefined;
+}) {
   const { params } = grid.grid,
     diesel = feedOf(params) === 'diesel',
     engine = machineOf(params),
     /** Those whose numbers are set for the engine on the bench. */
-    offered = (diesel ? dieselTasks : petrolTasks).filter(({ machine }) => !machine || machine === engine),
+    offered = diesel
+      ? dieselTasks.filter(({ machine }) => !machine || machine === engine)
+      : petrolTasksOf(params),
     chosen = offered.find(({ task }) => task === params.task) ?? offered[0]!,
     state = moment.task,
     { line = '', share = 0, score } = state ?? {},
@@ -1085,9 +1110,13 @@ function Task({ grid, moment, set }: { grid: GridFieldObject; moment: PetrolBoar
           </option>
         ))}
       </select>
-      <p role='status' data-petrol='task'>
-        {line}
-      </p>
+      {tries && !chosen.task ? (
+        <p class='petrol-try'>{tries}</p>
+      ) : (
+        <p role='status' data-petrol='task'>
+          {line}
+        </p>
+      )}
       {chosen.key && (
         <div class='petrol-best'>
           <progress max={1} value={share} aria-label='Progress of the task' />
@@ -1265,7 +1294,10 @@ function useSettled(moment: PetrolBoard['moment'], set: string, rows: readonly R
 }
 
 function Instruments({ controller, grid, board, kept, keep, set }: Desks & Keeps & { set: Edit }) {
-  const { moment, now, before } = board,
+  /** The plots show the last dyno pull, not the pressures. */
+  const [pulled, showPulled] = useState(false),
+    { moment, now, before, pulls } = board,
+    under = pulling(moment),
     { reading, rpm, damage } = moment,
     { params } = grid.grid,
     feed = feedOf(params),
@@ -1573,32 +1605,79 @@ function Instruments({ controller, grid, board, kept, keep, set }: Desks & Keeps
         )}
       </div>
       <div class='petrol-group'>
-        {curve(rotary ? 'Pressure over shaft angle' : 'Pressure over crank angle', 'angle')}
-        {curve('Pressure over volume', 'volume')}
-        <p class='petrol-note'>
-          <i class='petrol-key' /> {marked.toLowerCase()}
-          {faint && (
-            <>
-              <i class='petrol-key' data-faint /> {kept ? 'the kept run' : 'before your last change'}
-            </>
-          )}
-        </p>
+        <header>
+          <div class='petrol-strip' role='group' aria-label='Plots'>
+            {['pressure', 'power'].map((option, k) => (
+              <button
+                key={option}
+                type='button'
+                aria-pressed={pulled === !!k}
+                onClick={() => showPulled(!!k)}
+              >
+                {option}
+              </button>
+            ))}
+          </div>
+          <button
+            type='button'
+            class='petrol-pulls'
+            title='Full throttle, and the brake lets the engine climb from low to top speed: its torque and power over the speed'
+            onClick={() => {
+              showPulled(true);
+              controller.triggerGrid(grid.id, under ? 'release' : 'pull');
+            }}
+          >
+            {under ? 'End the pull' : 'Dyno pull'}
+          </button>
+        </header>
+        {pulled ? (
+          <>
+            <PullPlot now={pulls.now} before={pulls.before} pull={pullOf(params)} />
+            <p class='petrol-note' role='status' data-petrol='pulls'>
+              {moment.pull?.state === 'starts'
+                ? 'It starts first.'
+                : moment.pull?.state === 'settles'
+                  ? 'To the speed where it begins.'
+                  : moment.pull?.state === 'done' && !moment.pull.curve
+                    ? 'It did not come to the speed where a pull begins.'
+                    : pulls.before
+                      ? 'Paler: the pull before.'
+                      : under
+                        ? 'The brake lets it climb.'
+                        : pulls.now
+                          ? 'Change something, pull again, compare.'
+                          : 'Full throttle, and the brake lets the engine climb: its torque and power over the speed.'}
+            </p>
+          </>
+        ) : (
+          <>
+            {curve(rotary ? 'Pressure over shaft angle' : 'Pressure over crank angle', 'angle')}
+            {curve('Pressure over volume', 'volume')}
+            <p class='petrol-note'>
+              <i class='petrol-key' /> {marked.toLowerCase()}
+              {faint && (
+                <>
+                  <i class='petrol-key' data-faint /> {kept ? 'the kept run' : 'before your last change'}
+                </>
+              )}
+            </p>
+          </>
+        )}
       </div>
-      {bulbous && (
-        <p class='petrol-try petrol-group'>
-          <strong>Try this.</strong> Load it, put the blowlamp out and watch the bulb; then take the load off.
-          Start it backwards, too. Warming is shortened here: a real bulb takes many minutes.
-        </p>
-      )}
-      {rotary && (
-        <p class='petrol-try petrol-group'>
-          <strong>Try this.</strong>{' '}
-          {moment.boost
-            ? 'Hold 3500 rpm, open the throttle and watch the boost build. Then raise the limit at 5000 rpm until the knock holds it.'
-            : 'Slow the picture and count the fires in one turn of the shaft. Hold 6000 rpm and compare fuel and exhaust with the small single at the same power. Then idle it and watch the misfires and what gets past the seals.'}
-        </p>
-      )}
-      {!bulbous && !rotary && <Task grid={grid} moment={moment} set={set} />}
+      <Task
+        grid={grid}
+        moment={moment}
+        set={set}
+        tries={
+          bulbous
+            ? 'Load it, put the blowlamp out and watch the bulb; then take the load off. Start it backwards, too. Warming is shortened here: a real bulb takes many minutes.'
+            : rotary
+              ? moment.boost
+                ? 'Hold 3500 rpm, open the throttle and watch the boost build. Then raise the limit at 5000 rpm until the knock holds it.'
+                : 'Slow the picture and count the fires in one turn of the shaft. Hold 6000 rpm and compare fuel and exhaust with the small single at the same power. Then idle it and watch the misfires and what gets past the seals.'
+              : undefined
+        }
+      />
     </section>
   );
 }

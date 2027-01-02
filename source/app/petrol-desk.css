@@ -153,6 +153,18 @@
   font-size: var(--small);
 }
 
+/* It starts something, as the button that starts the engine. */
+.main-explorer .petrol-panel button.petrol-pulls {
+  min-width: 7.5em;
+  background: #ffbf76;
+  color: #24170a;
+  font-weight: 600;
+}
+
+.main-explorer .petrol-panel button.petrol-pulls:hover {
+  background: #ffd09a;
+}
+
 /* One grid for every row: its name, what one moves, what it says. */
 .main-explorer :is(.petrol-pair, .petrol-slider) {
   display: flex;
@@ -535,6 +547,43 @@
 .main-explorer .petrol-line[data-before] {
   stroke: rgb(207 230 243 / 35%);
   stroke-width: 1.2;
+}
+
+/* Torque and power of a dyno pull: the plot is as high as the two of the pressure together. */
+.main-explorer .petrol-pull {
+  display: block;
+  width: 100%;
+  margin-top: 0.4em;
+}
+
+.main-explorer .petrol-line[data-of='power'] {
+  stroke: #ffbf76;
+}
+
+.main-explorer .petrol-line[data-of='power'][data-before] {
+  stroke: rgb(255 191 118 / 40%);
+}
+
+.main-explorer .petrol-pull text {
+  fill: #93a9b8;
+  font-size: 10px;
+}
+
+.main-explorer .petrol-pull text[data-of='torque'],
+.main-explorer .petrol-pull text[data-of='power'] {
+  fill: #cfe6f3;
+}
+
+.main-explorer .petrol-pull text[data-of='power'] {
+  fill: #ffbf76;
+}
+
+.main-explorer .petrol-key[data-of='torque'] {
+  background: #cfe6f3;
+}
+
+.main-explorer .petrol-compare.petrol-peaks th:first-child {
+  width: 26%;
 }
 
 /* The Wankel's other two chambers. */

@@ -2,6 +2,7 @@ import type { Look } from '../looks';
 import { dieselStandIn } from './diesel-cylinder';
 import { dieselTasks } from './diesel-tasks';
 import { hotBulb, machines, wankel, type Machine, type MachineName } from './engine-machine';
+import { topOf, type PullName } from './engine-pull';
 import { silencers, type ExhaustShape } from './exhaust-line';
 import type { GridFieldObject } from './field-document';
 import { defaultGridDefinition } from './grid-field';
@@ -109,6 +110,17 @@ export function boostLimitOf(params: Readonly<Record<string, number>>) {
   return Math.min(most, Math.max(leastBoost, params.boost_limit ?? begins));
 }
 
+/** Which engine a dyno pull pulls, and the rpm at which it ends. */
+export function pullOf(params: Readonly<Record<string, number>>): Readonly<{ name: PullName; top: number }> {
+  const diesel = feedOf(params) === 'diesel',
+    { limit, governs } = benchOf(params).speeds,
+    fuel = diesel ? 'diesel' : 'petrol';
+  return {
+    name: hotBulbOn(params) ? 'bulb' : wankelOn(params) ? 'wankel' : machineOf(params) === 'big' ? 'big' : diesel ? 'diesel' : 'small', // prettier-ignore
+    top: topOf(limit[fuel], governs[fuel]),
+  };
+}
+
 export const exhaustOf = (params: Readonly<Record<string, number>>): ExhaustShape => ({
   silencer: silencers[params.silencer!]!,
   size: params.silencer_size!,
@@ -116,6 +128,11 @@ export const exhaustOf = (params: Readonly<Record<string, number>>): ExhaustShap
   width: params.pipe_width!,
   tail: params.tailpipe!,
 });
+/** The tasks whose numbers are set for the engine on the bench. */
+export function petrolTasksOf(params: Readonly<Record<string, number>>) {
+  const engine = hotBulbOn(params) ? 'bulb' : wankelOn(params) ? 'wankel' : machineOf(params);
+  return petrolTasks.filter(({ machine }) => !machine || machine === engine);
+}
 /** The desk's settings from the grid's. */
 export function petrolSettingsOf(params: Readonly<Record<string, number>>): PetrolSettings {
   const settings: PetrolSettings = {
@@ -135,19 +152,18 @@ export function petrolSettingsOf(params: Readonly<Record<string, number>>): Petr
     load: params.load!,
     flywheel: params.flywheel!,
     pipes: exhaustOf(params),
-    task: params.task! < petrolTasks.length ? params.task! : 0,
+    task: petrolTasksOf(params).some(({ task }) => task === params.task) ? params.task! : 0,
     boost: boostOf(params),
     boostLimit: boostLimitOf(params),
   };
   if (hotBulbOn(params)) {
     return {
       ...settings,
-      task: 0,
       bulb: { lamp: params.lamp === 1, backwards: params.backwards === 1 },
     };
   }
   if (wankelOn(params)) {
-    return { ...settings, task: 0, rotary: true };
+    return { ...settings, rotary: true };
   }
   if (feedOf(params) === 'direct') {
     return { ...settings, direct: { start: params.petrol_start!, pressure: params.petrol_pressure! } };

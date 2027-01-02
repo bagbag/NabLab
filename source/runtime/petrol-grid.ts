@@ -1,5 +1,6 @@
 import { signal, type ReadonlySignal } from '@preact/signals';
 
+import { pulling, type PullCurve } from '../model/engine-pull';
 import type { GridFieldObject } from '../model/field-document';
 import { gridLattice } from '../model/grid-field';
 import {
@@ -38,6 +39,9 @@ export type PetrolBoard = Readonly<{
   /** Of the last cycle, and of the last one before the settings were changed. */
   now: PetrolCurve | undefined;
   before: PetrolCurve | undefined;
+  /** The dyno pull that climbs or the last one that came to its end, and the one before it. Another fuel system or boost
+   * leaves them, another engine does not. */
+  pulls: Readonly<{ now: PullCurve | undefined; before: PullCurve | undefined }>;
 }>;
 /** What draws the engine (runtime/field-petrol.ts), its desk and its sound. */
 export type PetrolPicture = Readonly<{
@@ -81,8 +85,11 @@ export function createPetrolAdapter(context: WebGpuContext, node: GridFieldObjec
     waves: ReturnType<typeof link.waves>,
     /** What one sets that changes the curve, and when it last changed. */
     set = '',
-    changedAt = 0;
-  const board = signal<PetrolBoard>({ moment: link.moment, now, before });
+    changedAt = 0,
+    /** The last pull that was done and the one before it, and its number in this run. */
+    pulls: PetrolBoard['pulls'] = { now: undefined, before: undefined },
+    pulled = 0;
+  const board = signal<PetrolBoard>({ moment: link.moment, now, before, pulls });
   const alive = () => {
     if (disposed) {
       throw Error(`Grid '${node.id}' is disposed`);
@@ -109,7 +116,7 @@ export function createPetrolAdapter(context: WebGpuContext, node: GridFieldObjec
           machine: machineOf(current.grid.params),
           flywheel: current.grid.params.flywheel!,
           exhaustPipes: exhaustOf(current.grid.params),
-          hold: current.grid.params.brake === 1,
+          hold: current.grid.params.brake === 1 || pulling(moment),
           load: current.grid.params.load!,
         },
       ),
@@ -129,7 +136,8 @@ export function createPetrolAdapter(context: WebGpuContext, node: GridFieldObjec
     playback = createPetrolPlayback();
     now = before = waves = undefined;
     link.start(petrolSettingsOf(current.grid.params));
-    board.value = { moment: link.moment, now, before };
+    pulled = 0;
+    board.value = { moment: link.moment, now, before, pulls };
   };
   return {
     id: node.id,
@@ -162,6 +170,9 @@ export function createPetrolAdapter(context: WebGpuContext, node: GridFieldObjec
       const other = (['machine', 'feed', 'boost'] as const).some(
         (key) => next.grid.params[key] !== current.grid.params[key],
       );
+      if (next.grid.params.machine !== current.grid.params.machine) {
+        pulls = { now: undefined, before: undefined };
+      }
       current = next;
       // The other engine, its other fuel system or boost: a stopped one, and nothing shown of the last.
       if (other) {
@@ -183,6 +194,7 @@ export function createPetrolAdapter(context: WebGpuContext, node: GridFieldObjec
     restart() {
       alive();
       time = 0;
+      pulls = { now: undefined, before: undefined };
       startAnew();
     },
     advance(seconds, outputs, offset) {
@@ -226,7 +238,18 @@ export function createPetrolAdapter(context: WebGpuContext, node: GridFieldObjec
       playback.advance(seconds, moment.rpm, params.slow!);
       const shown = playback.cycle;
       waves = shown?.knock ? link.waves(petrolWavesKey(shown), shown.knock.from) : undefined;
-      board.value = { moment, now, before };
+      const { pull } = moment;
+      if (pull?.state === 'done' && pull.number !== pulled) {
+        pulled = pull.number;
+        pulls = pull.curve ? { now: pull.curve, before: pulls.now } : pulls;
+      }
+      board.value = {
+        moment,
+        now,
+        before,
+        // The one under way stands before the last one that was done.
+        pulls: pulling(moment) && pull?.curve ? { now: pull.curve, before: pulls.now } : pulls,
+      };
       const [nx, ny] = nodes();
       gpu.queue.writeBuffer(
         outputs,

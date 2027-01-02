@@ -11,6 +11,7 @@ import { createAbout, createChance } from './engine-chance';
 import { pistonAt } from './engine-crank';
 import { createEngineEar } from './engine-ear';
 import { hotBulb, machines, sizesOf, wankel, type MachineName } from './engine-machine';
+import { createPull, topOf, type Pull } from './engine-pull';
 import { exhaustStart, type ExhaustShape } from './exhaust-line';
 import type { GasLine, GasLineSaved } from './gas-line';
 import { createHotBulbCylinder } from './hot-bulb-cylinder';
@@ -117,7 +118,8 @@ export const petrolSettings: PetrolSettings = {
   boost: 'none',
   boostLimit: 0.8,
 };
-export type PetrolOrder = 'crank' | 'stop' | 'repair';
+/** `pull`: a dyno pull (`model/engine-pull.ts`), of a standing engine after its start; `release` ends it. */
+export type PetrolOrder = 'crank' | 'stop' | 'repair' | 'pull' | 'release';
 
 /** Set: how far the idle control opens the throttle at most, N m of drag of a wholly damaged piston by the small engine's
  * size, and how quickly the holding generator answers, 1/s. */
@@ -145,6 +147,9 @@ export const petrolBench = {
    * that header, and the share that finds air there. */
   bang: { lasts: 6e-3, along: 0.3, share: 0.15 },
   holds: 2,
+  /** Set lower, it comes down by this share of the full speed a second and softly at the end, by `lands` times what is left
+   * (both set): at once, it would brake the engine far below that and stall it. */
+  falls: { by: 0.5, lands: 2 },
   /** Degrees that the controller holds the spark back at most for knocking; and of a boosted engine that still knocks
    * then (set): Pa it takes off the boost limit for each cycle that does, at most this much below the air's; after this
    * many seconds without knocking it gives Pa a second back. */
@@ -347,6 +352,8 @@ export type PetrolMoment = Readonly<{
   now?: Readonly<{ samples: Float32Array; bulb?: Float32Array; rotary?: Float32Array }> | undefined;
   /** N m that a holding generator took through the last cycle. */
   takes: number;
+  /** The dyno pull under way or the last one that came to its end. */
+  pull?: Pull | undefined;
   /** Of the diesel: mg a stroke and degrees of injection start as they are, whoever set them, K of the glow plug's tip
    * and °C of the engine. `spark`, `mixture`, `retard` and `damage` then say nothing. */
   diesel:
@@ -371,6 +378,8 @@ export type BenchTask = Readonly<{
   /** A whole cycle of this many seconds. */
   cycle(seconds: number, now: BenchCycle): void;
   tick(seconds: number, state: PetrolState, rpm: number, settings: PetrolSettings): void;
+  /** A dyno pull has come to its end: the most kW that it gave, and the piston's harm. */
+  pulled?(kilowatts: number, damage: number): void;
   /** The engine was stopped, or stopped by itself. */
   stopped(why: PetrolMoment['ended']): void;
 }>;
@@ -475,6 +484,9 @@ export type Cylinder = Readonly<{
     | 'rotary'
   >;
 }>;
+/** The lever all the way up: a boosted diesel's goes as far beyond its most fuel as the boost may bring more air. */
+export const wholeLever = ({ diesel, boost, boostLimit }: PetrolSettings) =>
+  diesel && boost !== 'none' ? 1 + boostLimit : 1;
 /** N m that a belt compressor takes from the crank now. */
 const belted = (line: GasLine) => line.boost?.belt.torque ?? 0;
 
@@ -975,7 +987,9 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
 
 export type PetrolRun = ReturnType<typeof createPetrolRun>;
 export function createPetrolRun(first: PetrolSettings = petrolSettings) {
-  let settings = first,
+  /** What the desk asks, and what the engine gets: the same but in a pull. */
+  let asked = first,
+    settings = first,
     state: PetrolState = 'off',
     ended: PetrolMoment['ended'],
     time = 0,
@@ -988,8 +1002,9 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
     limited = false,
     /** 1, or -1 where a two-stroke turns backwards. */
     way = 1,
-    /** N m that the holding brake has found to take. */
+    /** N m that the holding brake has found to take, and rpm that it holds now. */
     takes = 0,
+    holding = 0,
     /** N m s that it has taken in the cycle under way, and N m that it took through the last one. */
     taken = 0,
     took = 0,
@@ -1096,17 +1111,61 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
     cylinder.stops();
     cylinder.still();
     done = undefined;
+    release();
     task.stopped(why);
+  }
+
+  /** The dyno pull: whether it waits for the engine to start, the one under way, and the last one that is done. */
+  let waits = false,
+    pull: ReturnType<typeof createPull> | undefined,
+    pulled: Pull | undefined,
+    pullsDone = 0,
+    /** J that the brake and a task's load have taken in the cycle under way, and rad/s as it began. */
+    worked = 0,
+    began = 0;
+  /** What the engine gets: the desk's, and in a pull the lever that it has in its own hand, and the brake. */
+  const steers = () => {
+    settings = pull ? { ...asked, throttle: pull.opens ? wholeLever(asked) : 0, hold: true } : asked;
+  };
+  const release = () => {
+    waits = false;
+    pull = undefined;
+    steers();
+  };
+  function pulls(seconds: number) {
+    if (waits && state === 'running') {
+      waits = false;
+      const name = first.bulb ? 'bulb' : first.rotary ? 'wankel' : first.machine === 'big' ? 'big' : first.diesel ? 'diesel' : 'small'; // prettier-ignore
+      pull = createPull(name, topOf(cylinder.limit, cylinder.governs));
+      steers();
+    }
+    if (pull?.step(seconds, felt, limited)) {
+      steers();
+    }
+    if (pull?.state === 'done') {
+      const { curve } = pull;
+      pulled = { number: ++pullsDone, state: 'done', speed: holding, lever: settings.throttle, curve };
+      if (curve) {
+        task.pulled?.(curve.most.power.value, cylinder.moment(true).damage);
+      }
+      release();
+    }
   }
 
   /** N m that the brake takes. A holding one only ever takes: it lets go of an engine that is slower than it is set to. */
   function brakes(speed: number, seconds: number) {
     if (!settings.hold || state !== 'running') {
       takes = 0;
+      holding = felt;
       return settings.hold ? 0 : (settings.load * speed) / speeds.full;
     }
-    const { holds } = petrolBench,
-      over = ((felt - settings.speed) * PI) / 30;
+    const { holds, falls } = petrolBench,
+      to = pull?.speed ?? settings.speed;
+    holding = Math.max(
+      to,
+      holding - Math.min(falls.by * speeds.full, falls.lands * (holding - to)) * seconds,
+    );
+    const over = ((felt - holding) * PI) / 30;
     takes = Math.max(0, takes + settings.flywheel * holds * holds * over * seconds);
     return Math.max(0, takes + 2 * settings.flywheel * holds * over);
   }
@@ -1147,6 +1206,7 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
       speed = rpm();
     felt += (speed - felt) * (1 - Math.exp(-seconds / petrolBench.feels));
     limited = speed > cylinder.limit || (limited && speed > 0.99 * cylinder.limit);
+    pulls(seconds);
     if (boost) {
       boost.set.limit = settings.boostLimit * 1e5 - (cylinder.eases?.().by ?? 0);
       boost.set.lever = settings.throttle;
@@ -1212,6 +1272,7 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
       starts = state === 'cranking' ? torque * Math.max(0, 1 - speed / to) : 0;
     const taking = state === 'cranking' ? 0 : brakes(speed, seconds);
     taken += taking * seconds;
+    worked += (taking + task.load) * by;
     const sum = cylinder.torque(speed) + starts - (state === 'cranking' ? 0 : taking + task.load);
     const square = turns * turns + (2 * sum * by) / settings.flywheel;
     turns = Math.sqrt(Math.max(0, square));
@@ -1223,6 +1284,12 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
       // It takes by fits and starts within a turn: what counts for the load bank is the mean.
       took = taken / long;
       taken = 0;
+      if (whole) {
+        const gained = (settings.flywheel * (turns * turns - began * began)) / 2;
+        pull?.cycle((cylinder.cycle / long) * (30 / PI), (worked + gained) / cylinder.cycle);
+      }
+      worked = 0;
+      began = turns;
       turn();
       begin();
     }
@@ -1256,10 +1323,23 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
       if (next.task !== settings.task) {
         task = cylinder.task(next.task);
       }
-      settings = next;
+      // A hand on what the pull has in its own ends it.
+      if ((['throttle', 'load', 'speed', 'hold'] as const).some((key) => next[key] !== asked[key])) {
+        release();
+      }
+      asked = next;
+      steers();
     },
     order(order: PetrolOrder) {
-      if (order === 'crank' && state === 'off') {
+      if (order === 'release') {
+        release();
+        return;
+      }
+      if (order === 'pull') {
+        release();
+        waits = true;
+      }
+      if ((order === 'crank' || order === 'pull') && state === 'off') {
         if (!turns) {
           cylinder.adopt();
           if (cylinder.turnBack) {
@@ -1277,6 +1357,7 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
         whole = false;
       } else if (order === 'stop' && state !== 'off') {
         state = 'off';
+        release();
         cylinder.stops();
         task.stopped(undefined);
       } else if (order === 'repair') {
@@ -1357,6 +1438,17 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
             },
           }),
         takes: settings.hold && state === 'running' ? took : 0,
+        pull: waits
+          ? { number: pullsDone + 1, state: 'starts', speed: 0, lever: 0, curve: undefined }
+          : pull
+            ? {
+                number: pullsDone + 1,
+                state: pull.state,
+                speed: holding,
+                lever: settings.throttle,
+                curve: pull.curve,
+              }
+            : pulled,
         load: task.load,
         task: task.state,
       };
