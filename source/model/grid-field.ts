@@ -2362,6 +2362,8 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       { key: 'idle_own', label: 'Idle by hand', min: 0, max: 1, initial: 0, integer: true, step: 1 },
       // Of an injector: what it does on the overrun.
       { key: 'pops', label: 'Pops on letting go', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      { key: 'anti_lag', label: 'Anti-lag', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      { key: 'launch_speed', label: 'Launch control holds (rpm)', min: 1000, max: 6000, initial: 3300 },
       { key: 'unlimited', label: 'Rev limiter off', min: 0, max: 1, initial: 0, integer: true, step: 1 },
       // Of `camshafts` (model/valve-train.ts).
       {
@@ -2391,9 +2393,9 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       { key: 'octane', label: 'Octane', min: 85, max: 102, initial: 91 },
       {
         key: 'brake',
-        label: 'Generator (free 0, holds the speed 1)',
+        label: 'Generator (free 0, holds the speed 1, off for launch control 2)',
         min: 0,
-        max: 1,
+        max: 2,
         initial: 0,
         integer: true,
         step: 1,

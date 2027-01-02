@@ -2363,7 +2363,8 @@ value. There is no registry, plugin or general framework.
     With the desk's "fuel cut" off it pops instead: for the first 4 s (big: 8 s) of the overrun the injector
     goes on, each stroke takes an idle's charge and the spark fires every other cycle only, 30° (big: 15°)
     after the top, so that the exhaust turns hot and what leaves unburnt bangs in it, 6 ms each, a flame of 50
-    m/s along 0.3 m of header (all set). By hand the ignition goes from 50° before to 30° after the top.
+    m/s along 0.3 m of header (all set). With a turbo "anti-lag" takes its place (below). By hand the ignition
+    goes from 50° before to 30° after the top.
   - Gas line (`model/gas-line.ts`, `model/gas-pipe.ts`): the gas from the air through intake, valves and
     exhaust back to the air is one calculation: three pipes in slices of 2 and 3 cm (Euler's equations, second
     order, HLL), with throttle and valves solved together with the waves that their own flow sends into the
@@ -2638,6 +2639,33 @@ value. There is no registry, plugin or general framework.
       brings. The big diesel's belt gives 0.4 bar at most at 370 rpm and 0.3 at 250, and its turbo 0.57
       at 250. What the controller has taken comes back in 10 to 20 s once nothing knocks; while something
       does, the boost wanders by some 0.1 bar. The small diesel's turbo gives only 0.67 bar at 2000 rpm.
+    - Launch control (setting `brake` 2 and `launch_speed`; "launch" beside "free" and "holds speed"; petrol
+      with a turbo, not on the big engine, whose governor shuts the throttle instead of cutting). It is the rev
+      limiter at another speed that leaves out sparks instead of petrol, and the generator takes nothing, as
+      behind an open clutch. "Free" is the release: the limit goes back up and the set load comes on. From 500
+      rpm below the speed on and with the lever beyond 90 % the spark comes 20° after the top, as [tuners do
+      it](https://hpacademy.com/courses/launch-control/advanced-strategies-ignition-retard-building-boost) (to
+      the top or 10 to 20° after it;
+      [Haltech](https://support.haltech.com/portal/en/kb/articles/how-launch-control-works) 20° or more); the
+      Wankel's 30°, since its cycle takes three turns of the shaft for two. Small engine, port injector, load 10
+      N m, by the script: 0.69 bar at the release from 3300 rpm where the same speed held with 30 % of the lever
+      has 0.12, and 1500 rpm more in 1.8 s instead of 2.2; with the huge turbo 0.40 bar for 0.03, and 1.7 s for
+      2.4. Floored from idle it passes 3300 rpm after 2.5 s with 0.50 bar. The Wankel at 3500: 0.19 bar for
+      0.04, 0.55 s for 0.86. What burns in the header does a part of that: without it the small one holds 0.61
+      bar and its turbine is 170 K cooler, the Wankel 0.07 and 290 K. With the spark at the top instead of 20°
+      after it the small one holds 0.37 bar.
+    - Anti-lag (setting `anti_lag`; a chip under "Automatic"; the small petrol engine with a turbo, with either
+      injector): the pops' law for as long as the overrun lasts, with the lever standing for 40 % (16 % of the
+      throttle's area) and a mixture of 1.2. Real ones open the plate [12 to 20° and fire 35 to 45° after the
+      top](https://en.wikipedia.org/wiki/Antilag_system), some with an air pipe straight into the exhaust
+      instead. While the port's wall still gives more than that, the injector gives none: else it is too rich to
+      light. Shut for 1.5 s at 5000 rpm it keeps 0.53 bar instead of 0.17, has 90 % of the boost back in 0.7 s
+      instead of 1.5, holds the gas before the turbine at 860 to 1000 °C and takes half as much petrol again,
+      three times as much with the direct injector (without what burns in the header: 0.49 bar, 70 K cooler).
+      Without load the engine then stays at 2200 to 2400 rpm instead of idling, at 5 N m at some 1800; at 25 N m
+      it comes down to its idle. No wear of the turbine is worked out. The Wankel has none: on that much air it
+      does not come down from 4600 rpm, and on less its turbo gains nothing. Set: the 40 %, 1.2, and that every
+      other cycle stays dark.
     - Flutter, without a lift-off valve: when a petrol engine's throttle shuts on boost, the compressor can no
       longer move so little gas against the tank: its flow turns back, the tank empties a little, it pumps
       again. Nothing starts or times this; it follows from curve, tank, passage and shaft in the one gas line.
@@ -2924,10 +2952,12 @@ value. There is no registry, plugin or general framework.
     33 % with 15; the mild one stays at 1.5 to 1.7 %. No published spread for two such camshafts was found;
     above 10 % a car is said to drive badly. So near its limits the engine misses some cycles and beyond them
     all. Fuel that left unburnt collects in the exhaust and lights behind the next hot charge; one hears the
-    bang and sees it burn there. At the rev limiter an injector stops its petrol and the spark goes on, so
-    little collects; a carburettor cannot stop, there the spark is cut and it bangs. Mixture thinner than some
-    0.6 of the right one does not light in the pipe. When and how loud are set. With the mild camshaft an
-    unloaded idle is smoother than a real one, which keeps more burnt gas.
+    bang and sees it burn there (`model/exhaust-fire.ts`; 15 % of it burns before it leaves the header, set). It
+    burns no more than the air that leaves with it can. The Wankel's lights by the same rule; its picture shows
+    no flash. At the rev limiter an injector stops its petrol and the spark goes on, so little collects; a
+    carburettor cannot stop, there the spark is cut and it bangs. Mixture thinner than some 0.6 of the right one
+    does not light in the pipe. When and how loud are set. With the mild camshaft an unloaded idle is smoother
+    than a real one, which keeps more burnt gas.
   - Knocking damages the piston's crown, which then drags on the shaft, up to 10 N m, until Repair. That loss
     is set, not worked out: no gas blows past a holed piston.
   - Two clocks (`model/petrol-playback.ts`): readings and sound go at true speed. The picture's crank turns 1

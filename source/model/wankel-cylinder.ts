@@ -2,10 +2,11 @@
  * The Wankel of `model/wankel-engine.ts` on the bench of `model/petrol-run.ts`: its idle control, its mixture, its distributor's map of
  * the spark, the limiter, and what the bench reads and keeps of it.
  */
-import { createAbout } from './engine-chance';
-import { wankel } from './engine-machine';
+import { createAbout, createChance } from './engine-chance';
+import { machines, sizesOf, wankel } from './engine-machine';
+import { burnable, createExhaustFire } from './exhaust-fire';
 import { petrol } from './petrol-engine';
-import { createEasing, outside, petrolBench, type Bench, type Cylinder, type PetrolReading, type PetrolSettings } from './petrol-run'; // prettier-ignore
+import { createEasing, lateAtLaunch, outside, petrolBench, type Bench, type Cylinder, type PetrolReading, type PetrolSettings } from './petrol-run'; // prettier-ignore
 import { createPetrolTask } from './petrol-tasks';
 import { createWankelEngine, flameSpan, wankelRubs } from './wankel-engine';
 import { swept, wankelVolume } from './wankel-geometry';
@@ -21,7 +22,10 @@ export type WankelChannel = (typeof wankelChannels)[number];
 export const wankelWide = 3 * wankelChannels.length;
 
 const { PI, min, max } = Math,
+  smallSwept = sizesOf(machines.small).swept,
   cycle = 6 * PI,
+  /** A chamber goes through its cycle in three turns of the shaft, a piston in two: so many more degrees are as late. */
+  slower = 1.5,
   clamp = (value: number, from: number, to: number) => max(from, min(to, value)),
   still: PetrolReading = {
     torque: 0,
@@ -43,7 +47,8 @@ export function createWankelCylinder(bench: Bench, boost: PetrolSettings['boost'
     engine = createWankelEngine({ throttle: 0 }, {}, undefined, boost === 'none' ? undefined : boost),
     easing = createEasing(),
     about = createAbout(),
-    lies = createAbout();
+    lies = createAbout(),
+    fire = createExhaustFire(swept / smallSwept, -PI, createChance(), () => engine.line.after);
   let reading = still,
     kept = new Float32Array(bench.samples * wankelWide),
     /** Whether most charges of the last cycle burnt. */
@@ -55,7 +60,9 @@ export function createWankelCylinder(bench: Bench, boost: PetrolSettings['boost'
     idles = 0.15,
     opening = 0.15,
     /** Degrees that the controller holds the spark back for knocking. */
-    retard = 0;
+    retard = 0,
+    /** K, the hottest gas in the exhaust's passage in this cycle: of its three blows one may light what the others leave. */
+    hottest = 0;
   // Set, as in the four-strokes: no two charges are alike in their eddies and in how the petrol has mixed.
   engine.vary = () => ({
     stirs: about(petrolBench.differs.stirs),
@@ -84,7 +91,11 @@ export function createWankelCylinder(bench: Bench, boost: PetrolSettings['boost'
       state = bench.state();
     Object.assign(engine.hands, {
       octane: settings.octane,
-      spark: settings.sparkOwn ? settings.spark : spark(speed) - retard,
+      spark: settings.sparkOwn
+        ? settings.spark
+        : lateAtLaunch(settings, speed)
+          ? -slower * petrolBench.launch.late
+          : spark(speed) - retard,
       // As the bench's controller sets it for the four-strokes' injectors.
       mixture: settings.mixtureOwn
         ? settings.mixture
@@ -115,13 +126,20 @@ export function createWankelCylinder(bench: Bench, boost: PetrolSettings['boost'
       engine.hands.throttle +=
         (asks() - engine.hands.throttle) * (1 - Math.exp(-seconds / petrolBench.follows));
       engine.step(by);
+      fire.step(seconds, engine.angle);
+      hottest = max(hottest, engine.outlet.heat);
       time += seconds;
       rings = max(rings, fires().rings);
     },
     torque: (speed) => engine.torque() - wankelRubs(speed) / (2 * PI),
     exhaust: () => max(0, engine.line.flows.exhaust),
     line: engine.line,
-    unburnt: () => 0,
+    // As far as the air beside it can burn it.
+    unburnt: () => {
+      const { mass, burnt, fuel } = engine.outlet,
+        air = max(1e-9, mass - burnt - fuel);
+      return ((air + fuel) / mass) * burnable((fuel * petrol.fuel.air) / air);
+    },
     heat: () => engine.outlet.heat,
     // Only the sound asks: all three chambers shake the same housing, and their sum goes on without a step.
     pressure: () => engine.chambers.reduce((sum, chamber) => sum + chamber.pressure, -2 * 1.013e5),
@@ -182,7 +200,7 @@ export function createWankelCylinder(bench: Bench, boost: PetrolSettings['boost'
       engine.begin();
       rings = 0;
     },
-    turn(long, exhaust) {
+    turn(long, exhaust, out) {
       const speed = long > 0 ? (cycle / long) * (30 / PI) : bench.rpm(),
         result = engine.result(max(speeds.stands, speed)),
         torque = result.torque,
@@ -224,6 +242,8 @@ export function createWankelCylinder(bench: Bench, boost: PetrolSettings['boost'
         efficiency: heats > 0 ? max(0, next.power / heats) : 0,
         consumption: next.power > 0.5 ? (next.fuel * 3600) / next.power : undefined,
       };
+      const banged = fire.turn({ heat: hottest, fuel: out.fuel });
+      hottest = 0;
       lit = result.lit > 0 && result.whole >= 0.5 * result.lit;
       if (bench.state() === 'running') {
         const short = speeds.idle - speed;
@@ -245,7 +265,7 @@ export function createWankelCylinder(bench: Bench, boost: PetrolSettings['boost'
         exhaustHeat,
         spark: result.lit ? engine.hands.spark : undefined,
         knock: undefined,
-        bang: undefined,
+        bang: banged,
         rotary: kept,
       };
       kept = new Float32Array(kept.length);

@@ -20,6 +20,7 @@ import {
   type TurboBuilt,
 } from './engine-machine';
 import { createPull, topOf, type Pull } from './engine-pull';
+import { burnable, createExhaustFire } from './exhaust-fire';
 import { exhaustStart, type ExhaustShape } from './exhaust-line';
 import type { GasLine, GasLineSaved } from './gas-line';
 import { createHotBulbCylinder } from './hot-bulb-cylinder';
@@ -60,6 +61,11 @@ export type PetrolSettings = Readonly<{
   speed: number;
   /** On the overrun an injector goes on and the spark comes late, so that the exhaust pops; else the petrol is cut. */
   pops?: boolean | undefined;
+  /** Launch control: the rev limiter stands at so many rpm and cuts sparks instead of petrol, and the generator takes
+   * nothing. */
+  launch?: number | undefined;
+  /** On the overrun the plate stays a little open and the spark comes so late that the exhaust keeps a turbine turning. */
+  antiLag?: boolean | undefined;
   /** N m that the free generator takes at 3000 turns a minute. */
   load: number;
   /** kg m² of the crank and its flywheel. */
@@ -161,12 +167,15 @@ export const petrolBench = {
    * holds the charge of an idle and the spark fires every other cycle only, `late` degrees after the top: what it
    * lights leaves burning hot, and the next charge goes into that pipe as it came. Then the petrol is cut. The big engine's charge does not light as late, and it turns slowly. */
   pops: { small: { late: 30, lasts: 4 }, big: { late: 15, lasts: 8 } },
+  /** With anti-lag it pops for as long as the overrun lasts, the lever standing for this much (set): what keeps the turbine
+   * turning is the air that burns. */
+  antiLag: 0.4,
+  /** Launch control: degrees after the top where the spark comes from `within` rpm below the held speed on, with the lever
+   * beyond `lever`. Tuners take 0 to 20, and from 500 rpm and 90 % on. */
+  launch: { late: 20, within: 500, lever: 0.9 },
   /** Seconds in which the throttle's plate follows the hand by its cable. */
   follows: 0.04,
   damageDrag: 10,
-  /** Unburnt fuel that lights in the pipe: s it burns (set: a flame of 50 m/s along the header that it fills), m of
-   * that header, and the share that finds air there. */
-  bang: { lasts: 6e-3, along: 0.3, share: 0.15 },
   holds: 2,
   /** Set lower, it comes down by this share of the full speed a second and softly at the end, by `lands` times what is left
    * (both set): at once, it would brake the engine far below that and stall it. */
@@ -577,6 +586,10 @@ export function createEasing() {
   };
 }
 
+/** Whether launch control has the spark come late, so that the charge still burns as the exhaust opens. */
+export const lateAtLaunch = ({ launch, throttle }: PetrolSettings, rpm: number) =>
+  !!launch && throttle > petrolBench.launch.lever && rpm > launch - petrolBench.launch.within;
+
 function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
   const machine = fitted(first.machine, first.camshaft, first.weakSprings),
     { speeds } = machine,
@@ -645,6 +658,8 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
     advance = 14,
     /** Whether this cycle was lit late because the crank barely turns: that says nothing about `advance`. */
     slow = false,
+    /** Whether launch control lights it late: that says as little. */
+    late = false,
     retard = 0,
     idles = 0.05,
     opening = 0,
@@ -656,15 +671,10 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
     rings = 0,
     from: PetrolSnapshot | undefined,
     knocked: { at: number; swing: number; share: number }[] = [],
-    time = 0,
-    /** kg of unburnt fuel in the exhaust, and what it takes to light. */
-    pooled = 0,
-    needs = 5e-6 * size,
-    /** What lights in this cycle's exhaust, and kg of it still to burn. */
-    bang: PetrolCycle['bang'],
-    bangs = 0;
+    time = 0;
   const easing = createEasing(),
     chance = createChance(),
+    fire = createExhaustFire(size, machine.exhaust.opens, chance, () => engine.line.after),
     about = createAbout(chance),
     /** A row of its own, so that where the burnt gas lies leaves each cycle's eddies and mixture as they are. */
     lies = createAbout();
@@ -704,7 +714,7 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
             settings.throttle,
             bench.state() === 'cranking' ? petrolBench.starts : opening,
             // As much air for each stroke as an idle takes.
-            pops ? Math.min(1, (idles * rpm()) / speeds.idle) : 0,
+            !pops ? 0 : settings.antiLag ? petrolBench.antiLag : Math.min(1, (idles * rpm()) / speeds.idle), // prettier-ignore
           )
         : settings.throttle;
     return Math.min(opens, bench.governed());
@@ -729,7 +739,14 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
       throttle = asked();
     // Barely turning, a charge has time to knock: the controller lights late until the engine is away.
     slow = cranking || rpm() < speeds.slow;
-    wanted = settings.mixtureOwn ? settings.mixture : cranking ? 1.2 : throttle > 0.8 ? 1.1 : 1;
+    late = lateAtLaunch(settings, rpm());
+    wanted = settings.mixtureOwn
+      ? settings.mixture
+      : cranking || (pops && settings.antiLag)
+        ? 1.2
+        : throttle > 0.8
+          ? 1.1
+          : 1;
     return {
       throttle,
       compression: settings.compression,
@@ -738,7 +755,9 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
         ? settings.spark
         : pops
           ? -petrolBench.pops[first.machine].late
-          : clamp((slow ? (state === 'running' ? 2 : -8) : advance + mapped()) - retard, -10, 50),
+          : late
+            ? -petrolBench.launch.late
+            : clamp((slow ? (state === 'running' ? 2 : -8) : advance + mapped()) - retard, -10, 50),
       // What burns is what the fuel system brings.
       mixture: engine.hands.mixture,
       speed: Math.max(speeds.stands, rpm()),
@@ -759,18 +778,24 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
     angle: () => engine.angle,
     step(angle, speed) {
       // At the limiter an injector stops its petrol and the spark goes on, which burns what still dries off the wall;
-      // a carburettor cannot, there the spark is cut.
+      // a carburettor cannot, there the spark is cut, as it is where one wants the petrol to burn in the exhaust.
       const off = bench.state() === 'off',
-        overruns = fast && bench.settings().throttle < petrolBench.overrun.lever;
+        { launch, antiLag, pops: popping, throttle } = bench.settings(),
+        sparks = !!carb || !!launch,
+        overruns = fast && throttle < petrolBench.overrun.lever;
       pops =
         !carb &&
         overruns &&
         !off &&
         !bench.limited() &&
-        !!bench.settings().pops &&
-        coasts < petrolBench.pops[first.machine].lasts;
-      shut = !carb && (off || bench.limited() || (overruns && !pops));
-      engine.ignition.cut = off || (!!carb && bench.limited()) || (pops && skips);
+        (!!antiLag || (!!popping && coasts < petrolBench.pops[first.machine].lasts));
+      shut =
+        !carb &&
+        (off ||
+          (!sparks && bench.limited()) ||
+          (overruns && !pops) ||
+          (pops && !!antiLag && !!port && engine.hands.mixture > wanted));
+      engine.ignition.cut = off || (sparks && bench.limited()) || (pops && skips);
       cut ||= off || bench.limited() || (!carb && overruns);
       engine.hands.speed = Math.max(speeds.stands, speed);
       const was = engine.angle,
@@ -779,11 +804,7 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
       engine.hands.throttle +=
         (closes(angle) - engine.hands.throttle) * (1 - Math.exp(-seconds / petrolBench.follows));
       engine.step(angle);
-      if (bang && bangs > 0 && engine.angle >= bang.angle) {
-        const kg = Math.min(bangs, (bang.fuel * seconds) / petrolBench.bang.lasts);
-        bangs -= kg;
-        engine.line.after.heats(petrolBench.bang.share * kg * petrol.fuel.heat, petrolBench.bang.along);
-      }
+      fire.step(seconds, engine.angle);
       if (was < shuts && engine.angle >= shuts) {
         drawn = engine.hands.mixture;
       }
@@ -801,9 +822,8 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
     exhaust: () => engine.flows.exhaust,
     line: engine.line,
     valves: engine.valves,
-    // Petrol in air thinner than some 0.6 of the right mixture does not light (set, near petrol's lean limit of
-    // flammability): what a cut injector leaves in the pipe cannot bang.
-    unburnt: () => (burns() < 0.6 ? 0 : ((1 - engine.staleNow()) * burns()) / (burns() + petrol.fuel.air)),
+    // What a cut injector leaves in the pipe is too thin to light.
+    unburnt: () => (1 - engine.staleNow()) * burnable(burns()),
     heat: () => engine.heat(),
     pressure: () => engine.gas.pressure,
     rings: () => engine.rest.rings,
@@ -887,19 +907,7 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
         knocked.push({ at: time, swing, share });
       }
       knocked = knocked.filter(({ at }) => time - at < 1);
-      // A quarter of what lay in the pipe is blown out; enough of it lights where a hot charge follows and meets it.
-      pooled = 0.75 * pooled + out.fuel;
-      const lights = pooled > needs && out.heat > 750,
-        banged = bang;
-      // It lights in the cycle that now begins.
-      bang = lights
-        ? { angle: machine.exhaust.opens + (0.12 + 0.3 * chance()) * PI, fuel: pooled }
-        : undefined;
-      bangs = bang?.fuel ?? 0;
-      if (lights) {
-        pooled = 0;
-        needs = size * (3e-6 + 8e-6 * chance());
-      }
+      const banged = fire.turn(out);
       const exhaustHeat = exhaust ?? reading.exhaustHeat,
         mix = reading === still ? 1 : 1 - Math.exp(-long / 0.25),
         eased = (was: number, now: number) => was + mix * (now - was),
@@ -961,6 +969,7 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
         fired &&
         !cut &&
         !slow &&
+        !late &&
         !retard &&
         running &&
         !settings.sparkOwn &&
@@ -1084,7 +1093,7 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
     ),
     rpm = () => (turns * 30) / PI,
     /** rpm at which the engine is cut back; all that holds it back goes by this. */
-    limit = () => (settings.unlimited ? Infinity : cylinder.limit),
+    limit = () => settings.launch ?? (settings.unlimited ? Infinity : cylinder.limit),
     /** It lets go a little under the limit, so that the strokes' own unevenness does not reach that. */
     governed = () => {
       const band = cylinder.governs;
@@ -1184,7 +1193,9 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
     began = 0;
   /** What the engine gets: the desk's, and in a pull the lever that it has in its own hand, and the brake. */
   const steers = () => {
-    settings = pull ? { ...asked, throttle: pull.opens ? wholeLever(asked) : 0, hold: true } : asked;
+    settings = pull
+      ? { ...asked, throttle: pull.opens ? wholeLever(asked) : 0, hold: true, launch: undefined }
+      : asked;
   };
   const release = () => {
     waits = false;
@@ -1216,7 +1227,7 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
     if (!settings.hold || state !== 'running') {
       takes = 0;
       holding = felt;
-      return settings.hold ? 0 : (settings.load * speed) / speeds.full;
+      return settings.hold || settings.launch ? 0 : (settings.load * speed) / speeds.full;
     }
     const { holds, falls } = petrolBench,
       to = pull?.speed ?? settings.speed;

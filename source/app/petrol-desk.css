@@ -203,6 +203,23 @@
   white-space: nowrap;
 }
 
+/* Four chips beside their name. */
+.main-explorer .petrol-dense:has(.petrol-chip:nth-of-type(4)) {
+  gap: 0.25em;
+}
+
+.main-explorer .petrol-dense:has(.petrol-chip:nth-of-type(4)) > span {
+  margin-right: 0.3em;
+}
+
+.main-explorer .petrol-panel .petrol-dense:has(.petrol-chip:nth-of-type(4)) button.petrol-chip {
+  padding: 0 0.2em;
+}
+
+.main-explorer .petrol-panel .petrol-dense:has(.petrol-chip:nth-of-type(4)) button.petrol-chip::before {
+  margin-right: 0.25em;
+}
+
 /* A lever among them keeps to the same grid; whose hand has it stands at the end of its name. */
 .main-explorer .petrol-controls .desk-lever {
   grid-template-columns: 7.4em 1fr 5.2em;

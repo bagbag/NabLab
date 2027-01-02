@@ -157,6 +157,15 @@ const compressionOf = (params: Readonly<Record<string, number>>) =>
  * Wankel that speed would harm is worked out, so it keeps its limiter. */
 export const unlimitedOf = (params: Readonly<Record<string, number>>) =>
   params.unlimited === 1 && !hotBulbOn(params) && !wankelOn(params);
+/** Whether launch control can be had: it feeds a turbine with petrol that burns late and cuts sparks, where a governor would
+ * shut the throttle. */
+export const launches = (params: Readonly<Record<string, number>>) =>
+  boostOf(params) === 'turbo' && feedOf(params) !== 'diesel' && !benchOf(params).speeds.governs.petrol;
+/** Whether it holds the engine. */
+export const launchOn = (params: Readonly<Record<string, number>>) => params.brake === 2 && launches(params);
+/** Whether anti-lag can be had. Not on the Wankel: on so much air it does not come down from 4600 rpm, and with less its
+ * turbo gains nothing. */
+export const antiLags = (params: Readonly<Record<string, number>>) => launches(params) && !wankelOn(params);
 export const exhaustOf = (params: Readonly<Record<string, number>>): ExhaustShape => ({
   silencer: silencers[params.silencer!]!,
   size: params.silencer_size!,
@@ -184,6 +193,8 @@ export function petrolSettingsOf(params: Readonly<Record<string, number>>): Petr
     mixtureOwn: params.mixture_own === 1,
     idleOwn: params.idle_own === 1,
     pops: params.pops === 1,
+    antiLag: params.anti_lag === 1 && antiLags(params),
+    launch: launchOn(params) ? params.launch_speed! : undefined,
     compression: compressionOf(params),
     octane: params.octane!,
     hold: params.brake === 1,

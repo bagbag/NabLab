@@ -9,6 +9,7 @@ import { pulling } from '../model/engine-pull';
 import { exhaustPieces, roundArea } from '../model/exhaust-line';
 import type { GridFieldObject } from '../model/field-document';
 import { petrolSlowdowns } from '../model/petrol-playback';
+import { petrolBench } from '../model/petrol-run';
 import {
   benchOf,
   dieselChosen,
@@ -19,6 +20,9 @@ import {
   boostOf,
   boosts,
   boostsOf,
+  antiLags,
+  launches,
+  launchOn,
   camshaftOf,
   feedOf,
   feeds,
@@ -199,6 +203,8 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
     /** A dyno pull has lever and brake in its own hand, until one takes them. */
     pulls = pulling(moment) && moment.pull!.state !== 'starts',
     held = params.brake === 1 || pulls,
+    /** Launch control holds the speed, by sparks it leaves out. */
+    launching = !pulls && launchOn(params),
     grasp = (key: string, label: string) => () => {
       if (pulls) {
         controller.triggerGrid(grid.id, 'release');
@@ -278,7 +284,7 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
     fine = speeds.full > 1000 ? 100 : 10,
     heldAt = pulls ? fine * Math.round(moment.pull!.speed / fine) : params.speed!,
     /** What the load bank takes now. A coil counts while it is partly loaded. */
-    bank = loadOn(machine, held && moment.state === 'running', loaded, moment.evenRpm),
+    bank = loadOn(machine, held && moment.state === 'running', launching ? 0 : loaded, moment.evenRpm),
     coils = Math.ceil(bank.on - 0.05),
     bankSays = (
       <span class='petrol-lit'>
@@ -363,9 +369,17 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
     ),
     milligrams = (share: number) => `${number(share * dose.most)} mg`,
     allows = moment.diesel?.allows,
+    /** Anti-lag is at work. */
+    lagging =
+      antiLags(params) &&
+      !!params.anti_lag &&
+      !params.spark_own &&
+      moment.state === 'running' &&
+      moment.spark < -20,
     /** Under the boost: why the tank holds less than asked. */
-    short =
-      running && moment.boost?.short
+    short = lagging
+      ? 'the lever is shut: anti-lag keeps some'
+      : running && moment.boost?.short
         ? whyShort[moment.boost.short](number(moment.boost.held, 1))
         : running && moment.boost?.lag !== undefined
           ? `full boost ${number(moment.boost.lag, 1)} s after the lever opened`
@@ -548,36 +562,44 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
             ? 'No pump: the opened throttle lets in mostly air until the petrol follows.'
             : moment.valves?.floats
               ? `The valves float: at ${number(100 * Math.round(moment.evenRpm / 100))} rpm the springs no longer hold them on their cams.`
-              : moment.limited
-                ? speeds.governs[diesel ? 'diesel' : 'petrol']
-                  ? bulbous
-                    ? // It lets go a little under the limit (model/petrol-run.ts).
-                      `Above ${Math.round(0.98 * limit - speeds.governs.petrol!)} rpm the governor takes fuel back, all of it at ${Math.round(0.98 * limit)}.`
-                    : `The governor takes ${diesel ? 'fuel' : 'throttle'} back: no faster than ${limit} rpm.`
-                  : `Rev limiter: no ${carb ? 'spark' : 'petrol'} above ${limit} rpm.`
-                : moment.reading.misfires > 0.05
-                  ? diesel
-                    ? 'Misfires: cold, the fuel does not light. Glow plug on.'
-                    : mixture > 0.9 && mixture < 1.3
-                      ? 'Misfires: the flame goes out before it is through.'
-                      : `Misfires: too ${mixture < 1 ? 'lean' : 'rich'}, the flame goes out.`
-                  : moment.retard >= 1
-                    ? `It knocked: the spark is held back ${number(moment.retard)}°.`
-                    : running && held && moment.evenRpm < 0.93 * params.speed!
-                      ? `Too weak for ${number(params.speed!)} rpm: the generator takes nothing. More ${diesel ? 'fuel' : 'throttle'}.`
-                      : running && (moment.liquid ?? 0) > 0.05
-                        ? 'Cold: some petrol stays liquid.'
-                        : glows
-                          ? 'The fire keeps it warm: the glow plug can go off.'
-                          : idles
-                            ? bulbous && moment.evenRpm < 0.9 * speeds.idle
-                              ? `Below ${speeds.idle} rpm: the bulb is cooling. Put the lamp under it, or load it and give fuel.`
-                              : `The idle control holds about ${speeds.idle} rpm.`
-                            : moment.state === 'cranking'
-                              ? 'The starter turns it.'
-                              : screwless && running
-                                ? `Idle screw: no effect, ${screwless}.`
-                                : '');
+              : launching && moment.state === 'running'
+                ? params.throttle! > petrolBench.launch.lever
+                  ? moment.evenRpm > 0.95 * params.launch_speed!
+                    ? `Launch control leaves out sparks: ${number(moment.boost?.held ?? 0, 1)} bar. Free lets it go.`
+                    : 'Launch control: up to its speed.'
+                  : 'Launch control: open the throttle all the way.'
+                : lagging
+                  ? 'Anti-lag: petrol burns on into the exhaust and keeps the turbo turning.'
+                  : moment.limited
+                    ? speeds.governs[diesel ? 'diesel' : 'petrol']
+                      ? bulbous
+                        ? // It lets go a little under the limit (model/petrol-run.ts).
+                          `Above ${Math.round(0.98 * limit - speeds.governs.petrol!)} rpm the governor takes fuel back, all of it at ${Math.round(0.98 * limit)}.`
+                        : `The governor takes ${diesel ? 'fuel' : 'throttle'} back: no faster than ${limit} rpm.`
+                      : `Rev limiter: no ${carb ? 'spark' : 'petrol'} above ${limit} rpm.`
+                    : moment.reading.misfires > 0.05
+                      ? diesel
+                        ? 'Misfires: cold, the fuel does not light. Glow plug on.'
+                        : mixture > 0.9 && mixture < 1.3
+                          ? 'Misfires: the flame goes out before it is through.'
+                          : `Misfires: too ${mixture < 1 ? 'lean' : 'rich'}, the flame goes out.`
+                      : moment.retard >= 1
+                        ? `It knocked: the spark is held back ${number(moment.retard)}°.`
+                        : running && held && moment.evenRpm < 0.93 * params.speed!
+                          ? `Too weak for ${number(params.speed!)} rpm: the generator takes nothing. More ${diesel ? 'fuel' : 'throttle'}.`
+                          : running && (moment.liquid ?? 0) > 0.05
+                            ? 'Cold: some petrol stays liquid.'
+                            : glows
+                              ? 'The fire keeps it warm: the glow plug can go off.'
+                              : idles
+                                ? bulbous && moment.evenRpm < 0.9 * speeds.idle
+                                  ? `Below ${speeds.idle} rpm: the bulb is cooling. Put the lamp under it, or load it and give fuel.`
+                                  : `The idle control holds about ${speeds.idle} rpm.`
+                                : moment.state === 'cranking'
+                                  ? 'The starter turns it.'
+                                  : screwless && running
+                                    ? `Idle screw: no effect, ${screwless}.`
+                                    : '');
   return (
     <section class='petrol-panel petrol-controls' aria-label='Controls'>
       <div class='petrol-start'>
@@ -622,7 +644,22 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
             {gives(bulbous ? milligrams : percent)}
           </Lever>
         )}
-        {held ? (
+        {launching ? (
+          <Lever
+            flat
+            label='Launch at'
+            from={slowest}
+            to={fastest}
+            step={(fastest - slowest) / 20}
+            value={params.launch_speed!}
+            says={`${number(params.launch_speed!)} rpm`}
+            onMove={(speed) => set({ launch_speed: fine * Math.round(speed / fine) }, 'launch_speed')}
+            onHold={hold('launch_speed', 'Launch speed')}
+            onLeave={end}
+          >
+            {bankSays}
+          </Lever>
+        ) : held ? (
           <Lever
             flat
             label='Speed'
@@ -655,16 +692,18 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
         <div class='petrol-pair'>
           <span>Generator</span>
           <div class='petrol-strip' role='group' aria-label='Generator'>
-            {['free', 'holds speed'].map((option, k) => (
+            {['free', 'holds speed', ...(launches(params) ? ['launch'] : [])].map((option, k) => (
               <button
                 key={option}
                 type='button'
                 title={
-                  k
-                    ? 'It takes whatever keeps the speed'
-                    : 'What it takes grows with the speed: the load is at full speed'
+                  [
+                    'What it takes grows with the speed: the load is at full speed',
+                    'It takes whatever keeps the speed',
+                    'Launch control: the generator takes nothing, and sparks left out hold the speed while the boost builds. Free lets the engine go',
+                  ][k]
                 }
-                aria-pressed={held === !!k}
+                aria-pressed={(held ? 1 : launching ? 2 : 0) === k}
                 onClick={() => {
                   controller.triggerGrid(grid.id, 'release');
                   set({ brake: k }, 'brake');
@@ -1038,6 +1077,12 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
               'fuel cut',
               'No petrol while it runs down with the lever shut; without that some burns in the exhaust and pops',
               0,
+            )}
+          {antiLags(params) &&
+            toggle(
+              'anti_lag',
+              'anti-lag',
+              'With the lever shut some air still comes in and the spark very late: the fire goes on into the exhaust and keeps the turbo turning. It costs petrol and heats the turbine',
             )}
           {!bulbous &&
             !rotary &&
@@ -1579,7 +1624,11 @@ function Instruments({ controller, grid, board, kept, keep, set }: Desks & Keeps
         says: [
           bulbous ? hotBulbName : rotary ? wankelName : engineNames(engine),
           ...(bulbous || rotary ? [] : [feedNames[feed]?.[0] ?? feed]),
-          held ? `held ${number(params.speed!)} rpm` : `load ${number(params.load!)} N m`,
+          held
+            ? `held ${number(params.speed!)} rpm`
+            : launchOn(params)
+              ? `launch ${number(params.launch_speed!)} rpm`
+              : `load ${number(params.load!)} N m`,
           ...(moment.boost
             ? [`${boostNames[params.boost!]![0]} ${number(boostLimitOf(params), 2)} bar`]
             : []),
@@ -1641,7 +1690,11 @@ function Instruments({ controller, grid, board, kept, keep, set }: Desks & Keeps
           desk.gauges[unlimited ? 'free' : 'speed'][diesel ? 'diesel' : 'petrol'],
           rpm,
           number(speeds.full > 1000 ? 10 * Math.round(rpm / 10) : rpm),
-          unlimited ? undefined : speeds.limit[diesel ? 'diesel' : 'petrol'],
+          launchOn(params)
+            ? params.launch_speed!
+            : unlimited
+              ? undefined
+              : speeds.limit[diesel ? 'diesel' : 'petrol'],
         )}
         {gauge('Torque', 'N m', desk.gauges.torque, reading.torque, number(reading.torque))}
         {gauge('Power', 'kW', desk.gauges.power, reading.power, number(reading.power, 1))}
