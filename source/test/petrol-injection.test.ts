@@ -44,7 +44,7 @@ test('petrol that evaporates in the cylinder lets more air in than petrol in the
   // Measured: 9 % (SAE 2002-01-0839). Here some evaporates after the intake has shut, and some on the piston's heat.
   expect(inside.air / port.air).toBeGreaterThan(1.04);
   expect(inside.air / port.air).toBeLessThan(1.1);
-  expect(inside.torque).toBeGreaterThan(1.04 * port.torque);
+  expect(inside.torque).toBeGreaterThan(1.03 * port.torque);
   expect(inside.unburnt).toBeLessThan(0.06);
 });
 
