@@ -5,7 +5,7 @@ import { pistonAt } from './engine-crank';
 import { valveLift } from './engine-gas';
 import { layDirect, layInjectorBody, layNeedle, needleLift, nozzleOf } from './engine-injector-parts';
 import { coilCount } from './engine-load';
-import { machines, sizesOf, type Machine, type MachineName } from './engine-machine';
+import { machines, sizesOf, wankel, type Machine, type MachineName } from './engine-machine';
 import { gapOf } from './petrol-engine';
 import type { PetrolShown } from './petrol-shown';
 import { band, createSolids, oblong, round, type Place, type Point } from './solid-shapes';
@@ -519,7 +519,11 @@ const shapesOf = (name: MachineName) => ({
   // The two-stroke (model/hot-bulb-parts.ts) stands in the big engine's place; its numbers are the world's own.
   bulb: { ...shapeOf(name, 'petrol'), kind: 'bulb' as const, unit: 1 },
   // The Wankel (model/wankel-parts.ts) stands in the small engine's place, with its bench, wheel and dynamo.
-  wankel: { ...shapeOf(name, 'petrol'), kind: 'wankel' as const },
+  wankel: {
+    ...shapeOf(name, 'petrol'),
+    kind: 'wankel' as const,
+    machine: { ...machines[name], boost: wankel.boost },
+  },
 });
 export const engineShapes = { small: shapesOf('small'), big: shapesOf('big') };
 /** How wide the exhaust's channel is at x: from behind the valve to the pipe's. */

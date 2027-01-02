@@ -195,14 +195,18 @@ export async function createFieldPetrol(
       const wheels = drive.bodies,
         kind = shown.boost?.kind ?? 'none';
       const laid = kind === 'none' ? kind : `${kind} ${shown.gap}`;
-      if (!bulbous && !rotary && beside?.laid !== laid) {
+      if (!bulbous && (!rotary || kind !== 'none') && beside?.laid !== laid) {
         const old = beside;
         shared.deferCleanup(() => old?.bodies.dispose());
         beside = { laid, bodies: scene.bodies(layBoost(shape, kind, shown.gap)) };
       }
       const around = beside?.bodies;
       if (rotary) {
+        // (It has places for all groups.)
         gpu.queue.writeBuffer(places, 0, wankelPlaces(shape, shown));
+        if (shown.boost) {
+          gpu.queue.writeBuffer(places, petrolPlaced, boostPlaces(shape, shown.boost, shown.gap));
+        }
       } else if (bulbous) {
         gpu.queue.writeBuffer(places, 0, hotBulbPlaces(shape, shown));
       } else {

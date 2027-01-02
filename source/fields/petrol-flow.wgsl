@@ -6,9 +6,9 @@
 // the engine's (model/petrol-run.ts); ways, jets, tumbling and mixing are worked out here. runtime/petrol-flow.ts puts sizes in front.
 /** A room of the gas as the run tells it: 0 the pipe before the throttle with the tank that fills it (the two-stroke's crankcase
  * with its passage), 1 the pipe behind it (its intake), 2 the exhaust, 3 the cylinder; the Wankel has a chamber each at 3, 4
- * and 5, the two-stroke its bulb at 4. A boosted engine has at 4 the air before its compressor or blower, at 5 what that has pressed together, and at 6
- * what is behind its turbine. */
-const ROOMS = 8u;
+ * and 5, the two-stroke its bulb at 4. After its chambers, from `AIR_ROOM` on, a boosted engine has the air before its compressor or blower, what
+ * that has pressed together, and what is behind its turbine. */
+const AIR_ROOM = select(4u, 6u, WANKEL);
 struct Room {
   /** dm²/s by which more leaves it than comes, through its ports and where it is drawn no further. */
   gives: f32,
@@ -82,17 +82,20 @@ fn hb_sink(p: vec2f) -> bool { return p.y > HB_SINK && p.x < -3.0; }
 fn in_exhaust(p: vec2f) -> bool {
   if (HOT_BULB) { return p.y > HB_HALF && p.x < -3.0; }
   // The Wankel's leaves to the upper left, outside its bore.
-  if (WANKEL) { return p.y > 0.0 && !wk_inside(p); }
+  if (WANKEL) { return wk_out(p) && !wk_inside(p); }
   return p.x > 0.0 && !aside(p);
 }
-/** Where a boosted engine's compressor or blower is. */
-fn aside(p: vec2f) -> bool { return BOOST > 0u && p.x > ASIDE.x && p.x < ASIDE.y && p.y < ASIDE.z; }
-/** Where the Wankel's drawn exhaust ends. */
+/** Of the Wankel's pipes those above the middle: the exhaust, which a turbo's compressor and tank are left of. */
+fn wk_out(p: vec2f) -> bool { return p.y > 0.0 && (BOOST == 0u || p.x > ASIDE.y); }
+/** Where a boosted engine's compressor or blower is; and where its turbine's wheel is and all that the gas goes on to. */
+fn aside(p: vec2f) -> bool { return BOOST > 0u && p.x > ASIDE.x && p.x < ASIDE.y && p.y < ASIDE.z && p.y > LEAST_AT.x; }
+fn after_turbine(p: vec2f) -> bool { return BOOST == 1u && p.x > ASIDE.w && p.y > LEAST_AT.y; }
+/** Where the Wankel's drawn exhaust ends without a turbo. */
 fn wk_sink(p: vec2f) -> bool { return p.y > 0.0 && p.x < LOW.x + 0.1; }
 /** The door at a place, 8 for none: where gas comes into the grid and leaves it, where that is not through its edges. */
 fn door_at(p: vec2f) -> u32 {
   if (HOT_BULB) { return select(select(8u, 7u, hb_sink(p)), 0u, hb_intake(p)); }
-  if (WANKEL) { return select(8u, 7u, wk_sink(p)); }
+  if (WANKEL && BOOST == 0u) { return select(8u, 7u, wk_sink(p)); }
   for (var k = 0u; BOOST > 0u && k < 8u; k++) { if (all(p > DOOR[k].xy) && all(p < DOOR[k].zw)) { return k; } }
   return 8u;
 }
@@ -132,7 +135,7 @@ fn rotor_moves(p: vec2f) -> vec2f {
 }
 /** To what moves, below 0 in it. */
 fn metal_at(p: vec2f) -> f32 {
-  if (BOOST == 1u && p.x > ASIDE.w) {
+  if (after_turbine(p)) {
     // The wastegate's flap, which swings down about its hinge.
     let q = p - GATE.xy;
     let turn = vec2f(cos(asked.choke), sin(asked.choke));
@@ -190,7 +193,7 @@ fn in_piston(p: vec2f) -> bool {
   var open = vec3f(grid[STILL + i], grid[STILL + CELLS + i], grid[STILL + 2u * CELLS + i]);
   // The Wankel's rotor is dear to ask: a cell's width from it, its middle answers for all of the cell.
   var off = 0.0;
-  if (WANKEL && low.x >= WK_PLATE.x + 0.4 && any(open > vec3f(0.0))) { off = wk_rotor(low + 0.5 * CELL, now.crown); }
+  if (WANKEL && low.x >= WK_PLATE.x + 0.4 && !after_turbine(low) && any(open > vec3f(0.0))) { off = wk_rotor(low + 0.5 * CELL, now.crown); }
   if (off < -CELL) { open = vec3f(0.0); }
   if (any(open > vec3f(0.0)) && off <= CELL) {
     var free = vec3f(0.0);
@@ -269,13 +272,13 @@ fn in_chamber(p: vec2f) -> bool {
 }
 /** `wk_chamber` of a cell's middle, as `shape` left it. */
 fn wk_at(i: u32) -> vec2f { return vec2f(grid[MOVED + 2u * CELLS + i], grid[MOVED + 3u * CELLS + i]); }
-/** Of the pipes: 0 before the throttle, 1 behind it, 2 the exhaust, and a boosted engine's 4 to 6. The two-stroke's: 0 its crankcase with the passage,
+/** Of the pipes: 0 before the throttle, 1 behind it, 2 the exhaust, and a boosted engine's own. The two-stroke's: 0 its crankcase with the passage,
  * 1 its intake, 2 its exhaust. */
 fn pipe_at(p: vec2f) -> u32 {
-  if (aside(p)) { return select(5u, 4u, select(p.x > ROTORS.x, p.x < WHEEL_TO && abs(p.y - TURNS_AT.x) < TURNS_AT.y, BOOST == 1u)); }
-  if (BOOST == 1u && ((p.x > ASIDE.w && abs(p.y - TURNS_AT.x) < TURNS_AT.z) || p.x > TURNS_AT.w)) { return 6u; }
+  if (aside(p)) { return AIR_ROOM + select(1u, 0u, select(p.x > ROTORS.x, p.x < WHEEL_TO && abs(p.y - TURNS_AT.x) < TURNS_AT.y, BOOST == 1u)); }
+  if (after_turbine(p) && (abs(p.y - TURNS_AT.x) < TURNS_AT.z || p.x > TURNS_AT.w)) { return AIR_ROOM + 2u; }
   if (HOT_BULB) { return select(select(0u, 1u, p.y > HB_AROUND + 0.1 && p.x > -1.0), 2u, in_exhaust(p)); }
-  if (WANKEL) { return select(select(1u, 0u, p.x < WK_PLATE.x), 2u, p.y > 0.0); }
+  if (WANKEL) { return select(select(1u, 0u, p.x < WK_PLATE.x), 2u, wk_out(p)); }
   return select(select(1u, 0u, p.x < PLATE_AT), 2u, p.x > 0.0);
 }
 /** Of the two-stroke 4 is its bulb, up to where the neck opens into the cylinder. */

@@ -1,5 +1,5 @@
 import { valveLift } from './engine-gas';
-import { createGasAsks, outside, type Teller } from './gas-asks';
+import { boostTold, createGasAsks, outside, type Teller } from './gas-asks';
 import { petrol } from './petrol-engine';
 import { petrolCrown, type EngineShape } from './petrol-parts';
 import type { Spraying } from './petrol-shown';
@@ -116,17 +116,6 @@ function fourStroke(shape: EngineShape): Teller {
       comes: pipes.mouth,
       passes: pipes.throttle,
       onward: pipes.onward,
-      ...(shown.boost && {
-        boost: {
-          turbo: shown.boost.kind === 'turbo',
-          charge: pipes.charge,
-          spent: pipes.turbine,
-          tank: pipes.denseCharge / outside,
-          header: pipes.denseSpent / outside,
-          rear: pipes.denseRear / outside,
-        },
-        rotor: shown.boost.kind === 'belt' && !shown.boost.smeared ? shown.boost.angle : undefined,
-      }),
       crown,
       liftIn: lifts[0]!,
       liftOut: lifts[1]!,
@@ -138,8 +127,8 @@ function fourStroke(shape: EngineShape): Teller {
         ? mixes && !(mixes.main > 0) && mixes.idle > 0 ? 700 : 0
         : mixes ? drops(mixes.idle) : 0, // prettier-ignore
       pumps: smeared || !mixes ? 0 : drops(mixes.pump),
-      // A turbo's flap hangs upright while it is shut.
-      choke: shown.boost ? PI / 2 + 0.9 * shown.boost.gate : 1.5 - 1.4 * (mixes?.choke ?? 0),
+      choke: 1.5 - 1.4 * (mixes?.choke ?? 0),
+      ...boostTold(shown),
       life: flies(injects, passed, went),
       throws: throwsOf(injects),
       sprays: injects

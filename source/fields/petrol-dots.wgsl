@@ -14,11 +14,14 @@ const DIESEL_SPRAY = vec3f(0.8, 0.32, 0.012);
 fn placed(p: vec2f, chance: f32) -> vec3f {
   // The two-stroke's places are the world's own.
   if (HOT_BULB) { return vec3f(p, -0.55 * chance - 0.004); }
-  if (WANKEL) { return vec3f(p, -(WK_HALF - 0.05) * chance - 0.004); }
   if (p.x < STORED.x + STORED.y && p.y < STORED.z && BOOST > 0u) {
     // Anywhere across the half that is left of the tank.
-    return vec3f(p + vec2f(0.0, engine.rim), -0.9 * chance * sqrt(max(0.0, STORED.y * STORED.y - pow(p.x - STORED.x, 2.0))) - 0.004);
+    // (The Wankel's turbo is seen with the tank's top close by: there its domes' narrowing counts.)
+    let dome = f32(WANKEL) * max(0.0, abs(p.y - STORED.z + 2.75 * STORED.y) / STORED.y - 2.3) / 0.45;
+    return vec3f(p + hung(), -0.9 * chance * sqrt(max(0.0, STORED.y * STORED.y * (1.0 - dome * dome) - pow(p.x - STORED.x, 2.0))) - 0.004);
   }
+  // The Wankel's as deep as its housing; a turbo's narrow ways are not.
+  if (WANKEL) { return vec3f(p, -(WK_HALF - 0.05) * chance * select(1.0, 0.45, BOOST > 0u && !wk_inside(p)) - 0.004); }
   let below = ROOF - BALL + sqrt(max(0.0, BALL * BALL - p.x * p.x)) - p.y;
   let round_ = sqrt(max(0.0, HALF * HALF - p.x * p.x)) * step(abs(p.x), HALF);
   return vec3f(p + vec2f(0.0, engine.rim), -0.95 * chance * mix(0.13, round_, smoothstep(0.02, 0.16, below)) - 0.004);

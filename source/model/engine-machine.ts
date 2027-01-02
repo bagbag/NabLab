@@ -46,11 +46,12 @@ export type Machine = Readonly<{
   boost: Turbo &
     Readonly<{
       belt: Readonly<{ turn: number; ratio: number; leak: number; bypass: number }>;
-      /** bar of gauge that the desk's limit goes to at most, and what it begins with, as one chooses it. */
+      /** bar of gauge that the desk's limit goes to at most, and what it begins with, as one chooses it; an engine has
+       * only the boosts that it has limits for. */
       limits: Readonly<
         Record<
           'petrol' | 'diesel',
-          Readonly<Record<'turbo' | 'belt', readonly [most: number, begins: number]>>
+          Readonly<Partial<Record<'turbo' | 'belt', readonly [most: number, begins: number]>>>
         >
       >;
     }>;
@@ -341,6 +342,14 @@ export const wankel = {
   },
   /** The plug's place on the housing, degrees (set). */
   plug: 90,
+  /** The turbo of the small engine's design, larger by its flow: it has a chamber's blow at each turn of the shaft, twice
+   * as often as a four-stroke of its size. No belt. Its limits are after Mazda's: 0.43 bar of the 12A turbo of 1982, 0.38
+   * and later 0.5 of the 13B turbo, both with this compression, and some 0.7 of the last ones with two turbos. */
+  boost: {
+    ...turbo(1.1, 2.9e-4, 2.9e-4),
+    belt: small.boost.belt,
+    limits: { petrol: { turbo: [0.7, 0.4] }, diesel: {} },
+  } satisfies Machine['boost'] as Machine['boost'],
   /** m² of gap at each apex, as an ideal nozzle (set). Danieli's and Eberle and Klomp's figures, read at second hand,
    * are 1.5 to 2 mm²; with 1 mm² the model loses 42 % of its gas past them and two thirds of its torque at 1000 rpm. */
   leak: 2e-7,

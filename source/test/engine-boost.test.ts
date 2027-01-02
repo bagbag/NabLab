@@ -1,6 +1,6 @@
 import { expect, test } from 'vite-plus/test';
 
-import { machines } from '../model/engine-machine';
+import { machines, wankel } from '../model/engine-machine';
 import {
   createPetrolRun,
   petrolChannels,
@@ -8,7 +8,7 @@ import {
   type PetrolRun,
   type PetrolSettings,
 } from '../model/petrol-run';
-import { engineChosen, petrolSettingsOf } from '../model/petrol-scene';
+import { engineChosen, petrolSettingsOf, wankelChosen } from '../model/petrol-scene';
 import { petrolWaves } from '../model/petrol-waves';
 
 function on(run: PetrolRun, seconds: number) {
@@ -134,4 +134,48 @@ test('each engine, fuel and boost has its own limit, and its turbo diesel comes 
   expect(petrolSettingsOf({ ...params, machine: 1, boost_limit: 1.2 }).boostLimit).toBe(0.6);
   // The small diesel at 3000 rpm.
   expect(pulls({ diesel, boost: 'turbo', boostLimit: 1 }, 2).moment.boost!.bar).toBeGreaterThan(0.8);
+});
+
+test('the Wankel takes its own turbo’s limit along, and no belt; another engine begins with its own', () => {
+  const rotor: Record<string, number> = { ...wankelChosen(), brake: 0 },
+    boosted = { ...rotor, boost: 1 };
+  expect(rotor.boost_limit).toBe(0.4);
+  expect(petrolSettingsOf(boosted).boost).toBe('turbo');
+  expect(petrolSettingsOf({ ...rotor, boost: 2 }).boost).toBe('none');
+  expect(petrolSettingsOf({ ...boosted, boost_limit: 1.2 }).boostLimit).toBe(0.7);
+  const back = { ...boosted, boost_limit: 0.55, ...engineChosen(boosted, { machine: 'small' }) };
+  expect(petrolSettingsOf(back).boostLimit).toBe(0.8);
+});
+
+test('with a turbo the Wankel holds its boost and pulls harder, and eases it where it still knocks', () => {
+  const own = { rotary: true as const, flywheel: wankel.flywheel, speed: 5000 },
+    held = (more: Partial<PetrolSettings>, seconds: number) => {
+      const { run } = pulls({ ...own, ...more }, 1);
+      on(run, seconds);
+      return run;
+    },
+    [most, begins] = wankel.boost.limits.petrol.turbo!,
+    none = held({}, 1).moment,
+    run = held({ boost: 'turbo', boostLimit: begins }, 4),
+    turbo = run.moment;
+  expect(none.boost).toBeUndefined();
+  expect(Math.abs(turbo.boost!.bar - begins)).toBeLessThan(0.06);
+  expect(turbo.boost!.gate).toBeGreaterThan(0);
+  expect(turbo.reading.torque).toBeGreaterThan(1.2 * none.reading.torque);
+  // None of its gas is made or lost: as much goes in through the compressor as passes the throttle and leaves through the
+  // turbine. (The line has the petrol as part of the air from the mouth on.)
+  const { samples } = run.take()!,
+    mean = (name: 'charge' | 'throttle' | 'turbine') => {
+      let sum = 0;
+      for (let at = petrolChannels.indexOf(name); at < samples.length; at += petrolChannels.length) {
+        sum += samples[at]!;
+      }
+      return sum / (samples.length / petrolChannels.length);
+    };
+  expect(Math.abs(mean('charge') / mean('throttle') - 1)).toBeLessThan(0.05);
+  expect(Math.abs(mean('turbine') / mean('charge') - 1)).toBeLessThan(0.05);
+  // More than such petrol stands.
+  const eased = held({ boost: 'turbo', boostLimit: most, octane: 85 }, 9).moment.boost!;
+  expect(eased.eased).toBeGreaterThan(0.1);
+  expect(eased.short).toBe('knock');
 });

@@ -17,6 +17,8 @@ import {
   of,
   petrolGroups,
   petrolSawn,
+  soft,
+  tankRadius,
   toothed,
   type EngineShape,
 } from './petrol-parts';
@@ -72,12 +74,31 @@ const way = (port: Readonly<{ at: number }>, level: number, bend: number): Point
   exhaustWide = 0.22,
   /** The throttle's plate, 2 dm of pipe from the port (`pipes.intake.behind`). */
   plateX = -2.45,
+  /** With a turbo the exhaust goes up into its turbine instead, from below and left of the housing: where it turns upright. */
+  risesAt = -1.62,
+  turboWay: Point[] = [
+    ...exhaustWay.slice(0, 2),
+    ...soft([[-1.36, 0.852], [-1.5, 0.93], [-1.6, 1.06], [risesAt, 1.22], [risesAt, 1.42]]), // prettier-ignore
+  ],
   /** The wall's thickness: liner, water, casting. */
   liner = 0.07,
   water = 0.17,
   casting = 0.29;
 
 export const wankelAt = { plate: plateX, level: -0.9 } as const;
+/** What the turbo's own layout (`boostLayout`, model/petrol-boost-parts.ts) has to know of this engine: the exhaust's way
+ * from before its flange to the middle of the turbine's scroll, the pipes' widths, and where the tank stands, which the
+ * throttle's pipe leaves at its side. */
+export const wankelTurbo = {
+  header: [[risesAt, 1.32], [risesAt, 1.42], [risesAt, 1.8]] as Point[],
+  exhaust: exhaustWide,
+  bore: intakeWide,
+  tank: -3.69,
+  /** Where the charge's pipe goes into the tank. */
+  under: 0.5,
+  /** Up to where there is gas. */
+  high: 3.1,
+} as const; // prettier-ignore
 
 /** Where the eccentric's middle and the rotor stand, and which way the rotor's first apex points. */
 export const rotorAt = (angle: number) => ({
@@ -123,7 +144,8 @@ export function layWankel(shape: EngineShape) {
     steel = of.steel,
     disc = (at: Point, r: number, from: number, to: number, material: number, holes: Point[][] = []) =>
       plate(round(at[0], at[1], r, 48), from, to, material, { holes }),
-    flat = (path: readonly Point[], z = 0): Place[] => path.map(([x, y]) => [x, y, z]);
+    flat = (path: readonly Point[], z = 0): Place[] => path.map(([x, y]) => [x, y, z]),
+    alone = shape.boost === 'none';
 
   solids.within({ cut: 0 }, layEngine);
   layBed(solids, false);
@@ -181,8 +203,19 @@ export function layWankel(shape: EngineShape) {
 
     // ---- The pipes: flange on the casting, sawn open as far as the picture goes, then whole.
     for (const [port, path, wide, material] of [
-      [ports.exhaust, exhaustWay, exhaustWide, of.hot],
-      [ports.intake, intakeWay, intakeWide, of.duct],
+      [ports.exhaust, alone ? exhaustWay : turboWay, exhaustWide, of.hot],
+      // (Out of the tank it begins at its wall.)
+      [
+        ports.intake,
+        alone
+          ? intakeWay
+          : [
+              ...intakeWay.slice(0, -1),
+              [wankelTurbo.tank + tankRadius(shape) - 0.04, wankelAt.level] as Point,
+            ],
+        intakeWide,
+        of.duct,
+      ],
     ] as const) {
       const [from, to] = opening(port);
       // The duct through the wall.
@@ -202,14 +235,16 @@ export function layWankel(shape: EngineShape) {
         }
       });
     }
-    // Where they go on: the exhaust up the wall, the intake down to its filter.
-    pipe(flat([[-3.3, 0.98], [-3.9, 1.02], [-4.3, 1.4], [-4.4, 2.2], [-4.4, 12]], 0), exhaustWide + 0.05, of.rust, 20); // prettier-ignore
-    pipe(flat([[-3.3, -0.9], [-3.7, -0.9], [-4.05, -0.82], [-4.3, -0.6]], 0), intakeWide + 0.05, of.duct, 18); // prettier-ignore
-    within(
-      { at: [-4.3, -0.6, 0], x: [-0.6, 0.8, 0], y: [0.8, 0.6, 0] },
-      () =>
+    // Where they go on: the exhaust up the wall, the intake down to its filter. What a turbo has instead: `layBoost`.
+    if (alone) {
+      pipe(flat([[-3.3, 0.98], [-3.9, 1.02], [-4.3, 1.4], [-4.4, 2.2], [-4.4, 12]], 0), exhaustWide + 0.05, of.rust, 20); // prettier-ignore
+      pipe(flat([[-3.3, -0.9], [-3.7, -0.9], [-4.05, -0.82], [-4.3, -0.6]], 0), intakeWide + 0.05, of.duct, 18); // prettier-ignore
+      within(
+        { at: [-4.3, -0.6, 0], x: [-0.6, 0.8, 0], y: [0.8, 0.6, 0] },
+        () =>
       turned([[0, 0], [0, 0.45], [0.08, 0.5], [0.55, 0.5], [0.62, 0.42], [0.62, 0]], of.bed, { steps: 30 }), // prettier-ignore
-    );
+      );
+    }
     // The throttle's body and the lever on its spindle.
     for (const x of [plateX - 0.26, plateX + 0.2]) {
       halfPipe([[x, -0.9, 0], [x + 0.06, -0.9, 0]], intakeWide + 0.05, intakeWide + 0.11, steel, 20); // prettier-ignore
@@ -343,7 +378,7 @@ const ducts = [ports.exhaust, ports.intake].map((port) => {
 });
 
 /** The still walls round the gas in the cut: to them, below 0 where gas can be. */
-export function wankelWalls(x: number, y: number) {
+export function wankelWalls(x: number, y: number, boosted = false) {
   let near = Infinity,
     inside = false;
   for (let k = 0; k < bore.length; k++) {
@@ -367,7 +402,7 @@ export function wankelWalls(x: number, y: number) {
         ...sides.map(({ p, out }) => (x - p[0]) * out[0] + (y - p[1]) * out[1]),
       ),
     ),
-    max(offLine(exhaustWay, x, y) - exhaustWide, casting - off),
+    max(offLine(boosted ? turboWay : exhaustWay, x, y) - exhaustWide, casting - off),
     max(offLine(intakeWay, x, y) - intakeWide, casting - off),
   );
 }

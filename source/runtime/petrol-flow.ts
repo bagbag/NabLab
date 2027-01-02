@@ -1,7 +1,7 @@
 import flowWgsl from '../fields/petrol-flow.wgsl?raw';
 import roomWgsl from '../fields/wankel-room.wgsl?raw';
 import { directSpray } from '../model/engine-injector-parts';
-import { gasDoors, type PetrolFlowAsks } from '../model/gas-asks';
+import { gasDoors, gasRooms, type PetrolFlowAsks } from '../model/gas-asks';
 import {
   hotBulbCrown,
   hotBulbGrid,
@@ -46,7 +46,9 @@ export const petrolFlow = {
 const head_ = 36,
   roomWords = 8,
   roomsAt = head_ + gasDoors,
-  words_ = roomsAt + 8 * roomWords;
+  words_ = roomsAt + gasRooms * roomWords;
+/** Numbers that each tile sums up at the grid's `rows` (`SUMS` in the shader). */
+export const sumWords = 4 * (2 * gasRooms + 3);
 /** How many dots of gas there can be: a boosted engine shows far more of it. */
 export const gasesOf = ({ boost }: EngineShape) => (boost === 'none' ? 1 : 2) * petrolFlow.gases;
 /** Where an engine's fire starts, in head units; of the diesel only where its nozzle is. */
@@ -222,7 +224,7 @@ export async function createPetrolFlow(shared: WebGpuContext, shape: EngineShape
         wankelWords,
         roomWgsl,
         `const SIZE = vec2u(${size.join('u, ')}u); const LOW = vec2f(${low.map(f).join(', ')}); const CELL = ${f(cell)};`,
-        `const CELLS = ${cells}u; const LEVEL = array<u32, 4>(${levels.map((_, k) => `${levels.slice(0, k).reduce((sum, one) => sum + one, 0)}u`).join(', ')});`,
+        `const ROOMS = ${gasRooms}u; const CELLS = ${cells}u; const LEVEL = array<u32, 4>(${levels.map((_, k) => `${levels.slice(0, k).reduce((sum, one) => sum + one, 0)}u`).join(', ')});`,
         `const TILES = ${tiles[0]!.length}u; const TILE_AT = array<u32, 4>(${tiles.map((_, k) => `${tiles.slice(0, k).flat().length}u`).join(', ')});`,
         `const THREADS = ${threads}u; const HELD = ${coarse.length / 5}u; const COARSE_AT = ${tiles.flat().length}u;`,
         ...Object.entries(planes).map(([name, at]) => `const ${name.toUpperCase()} = ${at}u;`),
@@ -294,8 +296,9 @@ export async function createPetrolFlow(shared: WebGpuContext, shape: EngineShape
     ), // prettier-ignore
     buffer = (bytes: number, usage = 0x80 | 0x04 | 0x08) => gpu.createBuffer({ size: bytes, usage }),
     asked = buffer(4 * words_, 0x40 | 0x08),
-    now = buffer(448 + 16 * Math.ceil(tiles[0]!.length / 2)),
-    grid = buffer(4 * (planes.rows + 76 * tiles[0]!.length)),
+    // (The shader's `Now`, with a vector's room for what lies between its lists.)
+    now = buffer(80 + 48 * gasRooms + 16 * Math.ceil(tiles[0]!.length / 2)),
+    grid = buffer(4 * (planes.rows + sumWords * tiles[0]!.length)),
     list = new Uint32Array([...tiles.flat(), ...coarse]),
     listed = buffer(list.byteLength),
     tallies = buffer(8 * crowds),

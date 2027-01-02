@@ -56,6 +56,7 @@ const twoStroke: Machine = {
  * does not show. */
 const rotor: Machine = {
   ...machines.small,
+  boost: wankel.boost,
   // Dials for its 72 N m and 37 kW.
   desk: { ...machines.small.desk, gauges: { ...machines.small.desk.gauges, torque: 100, power: 50 } },
   speeds: {
@@ -65,18 +66,41 @@ const rotor: Machine = {
     limit: { petrol: wankel.speeds.limit, diesel: wankel.speeds.limit },
   },
 };
+/** With its turbo at the most boost it gives over 100 N m and nearly 60 kW. */
+const boostedRotor: Machine = {
+  ...rotor,
+  desk: { ...rotor.desk, gauges: { ...rotor.desk.gauges, torque: 150, power: 75 } },
+};
 /** The sizes and speeds of the engine that stands on the bench, as the desk shows them. */
 export const benchOf = (params: Readonly<Record<string, number>>): Machine =>
-  hotBulbOn(params) ? twoStroke : wankelOn(params) ? rotor : machines[machineOf(params)];
+  hotBulbOn(params)
+    ? twoStroke
+    : wankelOn(params)
+      ? params.boost === 1
+        ? boostedRotor
+        : rotor
+      : machines[machineOf(params)];
 export const feeds = ['injector', 'direct', 'carburettor', 'diesel'] as const;
 export const feedOf = (params: Readonly<Record<string, number>>) => feeds[params.feed ?? 0]!;
 export const boosts = ['none', 'turbo', 'belt'] as const;
+/** What can boost this engine on this fuel. A carburettor cannot be boosted: its jets sit at the throttle, which would
+ * have to move before the compressor. Nor can the two-stroke: its crankcase is its pump. */
+export function boostsOf(params: Readonly<Record<string, number>>) {
+  const { limits } = benchOf(params).boost,
+    feed = feedOf(params);
+  return hotBulbOn(params) || feed === 'carburettor'
+    ? (['none'] as const)
+    : boosts.filter((kind) => kind === 'none' || limits[feed === 'diesel' ? 'diesel' : 'petrol'][kind]);
+}
+/** What does boost it. */
+export const boostOf = (params: Readonly<Record<string, number>>) =>
+  boostsOf(params).find((kind) => kind === boosts[params.boost ?? 0]) ?? 'none';
 /** bar of gauge that the desk's boost limit begins at. */
 export const leastBoost = 0.2;
 /** The most and the beginning of the limit, of this engine on this fuel with this boost (without any: a turbo's). */
 export function boostLimitsOf(params: Readonly<Record<string, number>>) {
-  const { limits } = machines[machineOf(params)].boost;
-  return limits[feedOf(params) === 'diesel' ? 'diesel' : 'petrol'][params.boost === 2 ? 'belt' : 'turbo'];
+  const own = benchOf(params).boost.limits[feedOf(params) === 'diesel' ? 'diesel' : 'petrol'];
+  return (params.boost === 2 && own.belt) || own.turbo!;
 }
 /** The limit in bar, inside what the engine takes: another engine's or a link's may lie outside. */
 export function boostLimitOf(params: Readonly<Record<string, number>>) {
@@ -104,20 +128,18 @@ export function petrolSettingsOf(params: Readonly<Record<string, number>>): Petr
     flywheel: params.flywheel!,
     pipes: { tail: params.tailpipe!, muffling: params.muffling! },
     task: params.task! < petrolTasks.length ? params.task! : 0,
-    // A carburettor cannot be boosted: its jets sit at the throttle, which would have to move before the compressor.
-    boost: feedOf(params) === 'carburettor' ? 'none' : boosts[params.boost ?? 0]!,
+    boost: boostOf(params),
     boostLimit: boostLimitOf(params),
   };
   if (hotBulbOn(params)) {
     return {
       ...settings,
-      boost: 'none',
       task: 0,
       bulb: { lamp: params.lamp === 1, backwards: params.backwards === 1 },
     };
   }
   if (wankelOn(params)) {
-    return { ...settings, boost: 'none', task: 0, rotary: true };
+    return { ...settings, task: 0, rotary: true };
   }
   if (feedOf(params) === 'direct') {
     return { ...settings, direct: { start: params.petrol_start!, pressure: params.petrol_pressure! } };
@@ -191,6 +213,7 @@ export const wankelChosen = (): Readonly<Record<string, number>> => ({
   machine: 3,
   feed: 0,
   boost: 0,
+  boost_limit: wankel.boost.limits.petrol.turbo![1],
   task: 0,
   stand: 1,
   flywheel: wankel.flywheel,
@@ -215,7 +238,7 @@ export function engineChosen(
     diesel = feed === 'diesel',
     machine = +(name === 'big'),
     // Another engine, or petrol for diesel: the limit begins anew.
-    other = name !== machineOf(now) || diesel !== (feedOf(now) === 'diesel');
+    other = wankelOn(now) || name !== machineOf(now) || diesel !== (feedOf(now) === 'diesel');
   return {
     machine,
     feed: feeds.indexOf(feed),

@@ -124,7 +124,7 @@ function createBody(name: MachineName, rate: number, bulb = false, rotary = fals
     larger,
     full: speeds.full,
     /** kg/s that it draws at its full speed with boost. */
-    draws: (((1.6 * 1.2 * PI * bore ** 2) / 4) * 2 * crank.radius * speeds.full) / 120,
+    draws: (((1.6 * 1.2 * PI * bore ** 2) / 4) * 2 * crank.radius * speeds.full) / (rotary ? 60 : 120),
     /** Set: a larger one is heard louder, though it turns slowly. The two-stroke, which fires twice as often, is brought
      * down to the big four-stroke's level. */
     loud: bulb ? 0.55 * larger : larger,

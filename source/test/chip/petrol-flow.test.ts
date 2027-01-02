@@ -343,3 +343,39 @@ test('a boosted engine’s gas is one from its compressor through tank and bend 
   expect(after.filter(({ x, y }) => walls(x, y) > 3 * grid.cell)).toEqual([]);
   gas.dispose();
 });
+
+test('the turbo Wankel’s gas goes from its tank to a chamber, and from the other up into its turbine and on', async () => {
+  const turbo = { ...engineShapes.small.wankel, boost: 'turbo' as const },
+    { doors, walls, grid } = boostGas(turbo),
+    gas = await open(turbo),
+    feed = 1.2,
+    of = turned(600, [-feed, 0, 1]);
+  for (let k = 0; k < 40; k++) {
+    gas.step({
+      ...of,
+      anew: !k,
+      // The tank gives to the chamber over the intake's port what comes in; the one over the exhaust's gives 1 to the turbine.
+      doors: [feed, feed, -feed, -feed / 2, feed / 2, -0.5, 0.5, -1],
+      rooms: [
+        noRoom,
+        noRoom,
+        { ...noRoom, burnt: 1, outside: 1 },
+        ...of.rooms.slice(3, 6),
+        noRoom,
+        noRoom,
+        { ...noRoom, burnt: 1, outside: 1 },
+      ],
+    });
+  }
+  const [left, low, , high] = doors[0]!;
+  expect(Math.abs((await gas.through(left - 0.02, low, high)) + feed)).toBeLessThan(0.12);
+  for (const x of [-2.9, -2]) {
+    expect(Math.abs((await gas.through(x, -1.2, -0.6)) - feed)).toBeLessThan(0.15);
+  }
+  expect(Math.abs((await gas.through(-1.3, 0.5, 1.2)) + 1)).toBeLessThan(0.15);
+  expect(Math.abs((await gas.through(doors[7]![0] - 0.5, 1.9, 2.7)) - 1)).toBeLessThan(0.15);
+  const dots = await gas.dots();
+  expect(dots.filter(({ x, y }) => y > 1.9 && x > -1).length).toBeGreaterThan(50);
+  expect(dots.filter(({ x, y }) => walls(x, y) > 3 * grid.cell)).toEqual([]);
+  gas.dispose();
+});

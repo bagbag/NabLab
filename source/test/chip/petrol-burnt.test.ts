@@ -1,7 +1,7 @@
 import { expect, test } from 'vite-plus/test';
 
 import { hotBulb, wankel } from '../../model/engine-machine';
-import type { PetrolFlowAsks } from '../../model/gas-asks';
+import { gasRooms, type PetrolFlowAsks } from '../../model/gas-asks';
 import { createHotBulbGas } from '../../model/hot-bulb-gas';
 import { createPetrolGas } from '../../model/petrol-gas';
 import { engineShapes, type EngineShape } from '../../model/petrol-parts';
@@ -9,7 +9,7 @@ import { createPetrolPlayback } from '../../model/petrol-playback';
 import type { PetrolShown } from '../../model/petrol-shown';
 import { createPetrolRun, petrolChannels, petrolSettings, type PetrolSettings } from '../../model/petrol-run'; // prettier-ignore
 import { createWankelGas } from '../../model/wankel-gas';
-import { createPetrolFlow, petrolGrid, type PetrolFlow } from '../../runtime/petrol-flow';
+import { createPetrolFlow, petrolGrid, sumWords, type PetrolFlow } from '../../runtime/petrol-flow';
 import type { WebGpuContext } from '../../runtime/webgpu-context';
 
 const hz = 30,
@@ -19,7 +19,8 @@ test('every room of every engine has the burnt share that the run tells, by mass
   const gpu = await (await navigator.gpu.requestAdapter())!.requestDevice(),
     { petrol, diesel, wankel: rotor } = engineShapes.small,
     { bulb } = engineShapes.big,
-    shapes = [petrol, diesel, rotor, bulb],
+    boosted = { ...rotor, boost: 'turbo' as const },
+    shapes: readonly EngineShape[] = [petrol, diesel, rotor, boosted, bulb],
     flows = await Promise.all(shapes.map((shape) => createPetrolFlow({ device: { gpu } } as unknown as WebGpuContext, shape))), // prettier-ignore
     read = async (buffer: GPUBuffer, at: number, bytes: number) => {
       const to = gpu.createBuffer({ size: bytes, usage: 9 }),
@@ -53,7 +54,7 @@ test('every room of every engine has the burnt share that the run tells, by mass
       flow = flows[shapes.indexOf(shape)]!,
       { planes } = petrolGrid(shape),
       // `Now.thinner` in fields/petrol-flow.wgsl.
-      thinner = 192;
+      thinner = 64 + 16 * gasRooms;
     // A two-stroke's blowlamp heats its bulb first.
     for (let k = 0; settings.bulb && k < 640; k++) {
       run.advance(1 / 30);
@@ -109,8 +110,8 @@ test('every room of every engine has the burnt share that the run tells, by mass
       }
       // A step of no time moves nothing: it sums up the cells as the picture has them.
       step(flow, { ...asks, seconds: 0, pace: 0 });
-      const rows = await read(flow.grid, 4 * planes.rows, 4 * 76 * flow.tiles),
-        thin = await read(flow.now, thinner, 32);
+      const rows = await read(flow.grid, 4 * planes.rows, 4 * sumWords * flow.tiles),
+        thin = await read(flow.now, thinner, 4 * gasRooms);
       // As the engine draws in again, the last fire's gas has mixed: burnt gas takes no more room than the rest.
       if (!settings.bulb && !settings.rotary && shown.angle > 2.5 * Math.PI && shown.angle < 3 * Math.PI) {
         expect(Math.abs(thin[3]! - 1), `${name}: ${thin[3]!.toFixed(2)} times as thin`).toBeLessThan(0.15);
@@ -120,9 +121,9 @@ test('every room of every engine has the burnt share that the run tells, by mass
           fire = 0,
           burnt = 0;
         for (let y = 0; y < flow.tiles; y++) {
-          cold += rows[4 * (19 * y + k)]!;
-          fire += rows[4 * (19 * y + k) + 1]!;
-          burnt += rows[4 * (19 * y + k) + 3]!;
+          cold += rows[sumWords * y + 4 * k]!;
+          fire += rows[sumWords * y + 4 * k + 1]!;
+          burnt += rows[sumWords * y + 4 * k + 3]!;
         }
         // What the fire has not had, and the burnt share of that.
         cold -= fire;
@@ -151,6 +152,7 @@ test('every room of every engine has the burnt share that the run tells, by mass
   await follow('petrol on overrun', { speed: 4000, throttle: 0.8 }, petrol, createPetrolGas(petrol), { rpm: 4000, set: { throttle: 0 } }); // prettier-ignore
   await follow('diesel', { speed: 2000, throttle: 0.8, diesel: { start: 10, startOwn: false, injection: 800, compression: 18, glow: false, cold: false } }, diesel, createPetrolGas(diesel), { rpm: 2000 }); // prettier-ignore
   await follow('Wankel', { rotary: true, flywheel: wankel.flywheel, speed: 3000, throttle: 0.8 }, rotor, createWankelGas(), { rpm: 3000 }); // prettier-ignore
+  await follow('Wankel with its turbo', { rotary: true, flywheel: wankel.flywheel, boost: 'turbo', boostLimit: 0.4, speed: 5000, throttle: 1 }, boosted, createWankelGas(), { rpm: 5000, after: 60 }); // prettier-ignore
   await follow('two-stroke', { machine: 'big', flywheel: hotBulb.flywheel, speed: 630, hold: false, throttle: 0, bulb: { lamp: true, backwards: false } }, bulb, createHotBulbGas(), { rpm: 150, after: 60, set: { throttle: 1, load: 420 } }); // prettier-ignore
   flows.forEach((flow) => flow.dispose());
   gpu.destroy();

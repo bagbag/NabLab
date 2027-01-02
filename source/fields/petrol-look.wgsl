@@ -213,14 +213,17 @@ fn look_of(word: u32, own: vec3f, q: vec3f, n: vec3f) -> Look {
     case OF_COPPER: { return copper(s, 0.35); }
     case OF_HOT: {
       // The Wankel's exhaust pipe is rusty, and glows from the port on as hot as the gas in it.
-      if (WANKEL) {
-        let near = clamp(1.0 - (-q.x / UNIT - 1.0) / 2.4, 0.0, 1.0);
+      if (WANKEL && !(BOOST == 1u && q.y > LEAST_AT.y && q.x > ASIDE.y)) {
+        // (Less toward a turbine, whose thicker housing does not glow so.)
+        let near = clamp(1.0 - (-q.x / UNIT - 1.0) / 2.4, 0.0, 1.0) * (1.0 - 0.75 * f32(BOOST == 1u) * smoothstep(-1.15, -0.62, q.y - LEAST_AT.y));
         let hot = saturate((engine.out_heat - 750.0) / 450.0) * near;
         return Look(mix(vec3f(0.19, 0.085, 0.040), vec3f(0.13, 0.10, 0.085), smoothstep(0.35, 0.65, s.broad)), 0.6, 0.62, dented(s, 0.0006 * s.small), vec3f(0.60, 0.085, 0.008) * hot * hot * 0.3);
       }
       // Steel tempered straw and blue where it gets hot; it glows a dull red by the port and on the valve's neck.
       let valve = ((word >> 8u) & 255u) == BY_EXHAUST;
-      let near = select(clamp(1.0 - (q.x / UNIT - 0.8) / 2.6, 0.0, 1.0), smoothstep(0.75, 0.05, own.x / UNIT), valve) + 0.10 * (s.broad - 0.5);
+      // (Behind the Wankel's turbine as far along as behind the four-strokes'.)
+      let along_ = q.x / UNIT + select(0.0, 2.0 - ASIDE.w, WANKEL);
+      let near = select(clamp(1.0 - (along_ - 0.8) / 2.6, 0.0, 1.0), smoothstep(0.75, 0.05, own.x / UNIT), valve) + 0.10 * (s.broad - 0.5);
       let straw = mix(vec3f(0.50, 0.48, 0.45), vec3f(0.50, 0.38, 0.23), smoothstep(0.15, 0.5, near));
       let c = mix(straw, vec3f(0.255, 0.25, 0.265), smoothstep(0.5, 0.8, near));
       return Look(c, 0.95, 0.30 + 0.08 * s.small, n, vec3f(0.60, 0.13, 0.015) * pow(clamp(near, 0.0, 1.0), 5.0) * 0.07);

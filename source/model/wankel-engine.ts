@@ -9,6 +9,7 @@
  * ends, each told by the share of the chamber's gas behind it: the rotor's squeezing of the gas from one end to the other
  * is then the gas moving with the room. Metres, kilograms, seconds, kelvins and pascals.
  */
+import type { BoostKind } from './engine-boost';
 import { nozzle, woschni } from './engine-gas';
 import { wankel } from './engine-machine';
 import { createGasLine, gasLine, gasLineStart, type GasRoom } from './gas-line';
@@ -165,13 +166,19 @@ export function createWankelEngine(
   ideal: WankelIdeal = {},
   /** Without it the mixture is as asked, all of it vapour in the air. */
   mixes?: PetrolMixes,
+  boost?: BoostKind,
 ) {
   const hands: WankelHands = { spark: 20, throttle: 1, octane: 91, mixture: 1, speed: 3000, ...asked },
     chambers = [createChamber(), createChamber(), createChamber()],
     /** The ports' passages, and what the pipes are. */
     inlet: Gas = { mass: 0, burnt: 0, fuel: 0, energy: 0, volume: wankel.ports.passage, pressure: air, heat: 300 },
     outlet: Gas = { ...inlet },
-    line = createGasLine(wankel.pipes, gasLineStart),
+    line = createGasLine(
+      wankel.pipes,
+      gasLineStart,
+      undefined,
+      boost && { kind: boost, sizes: wankel.boost, swept },
+    ),
     /** kg/s now: from the intake's passage into the chambers, and from them into the exhaust's; past the seals. */
     flows = { intake: 0, exhaust: 0, leak: 0 },
     ignition = { cut: false },

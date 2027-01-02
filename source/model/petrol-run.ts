@@ -65,8 +65,8 @@ export type PetrolSettings = Readonly<{
   /** Set for the two-stroke hot-bulb engine (`model/engine-machine.ts`): `machine`, the fuel systems, boost, spark,
    * mixture and compression then say nothing. Its lever is `throttle`: the share of the most fuel a stroke. */
   bulb?: BulbSettings | undefined;
-  /** Set for the Wankel (`model/engine-machine.ts`): `machine`, the fuel systems, boost and compression then say
-   * nothing; `mixture` is what comes in. */
+  /** Set for the Wankel (`model/engine-machine.ts`): `machine`, the fuel systems and compression then say nothing;
+   * `mixture` is what comes in. */
   rotary?: true | undefined;
 }>;
 export type BulbSettings = Readonly<{
@@ -488,6 +488,31 @@ const { PI } = Math,
     misfires: 0,
   };
 
+/** What the controller of a boosted petrol engine takes off the boost limit: where the spark is fully held back and it
+ * still knocks, it opens the wastegate further; by hand neither happens. */
+export function createEasing() {
+  let relief = 0,
+    /** s since the last cycle that knocked. */
+    quiet = 0;
+  return {
+    /** Pa. */
+    by: () => relief,
+    /** After a cycle of `long` s that knocked or did not; `spent`: the spark was held back all it can be. */
+    turn(long: number, knocks: boolean, spent: boolean, { sparkOwn, boostLimit }: PetrolSettings) {
+      const { eases } = petrolBench;
+      quiet = knocks ? 0 : quiet + long;
+      if (sparkOwn) {
+        relief = 0;
+      } else if (quiet > eases.after) {
+        relief = Math.max(0, relief - eases.back * long);
+      } else if (spent && knocks) {
+        relief = Math.min(boostLimit * 1e5 + eases.most, relief + eases.by);
+      }
+    },
+    stops: () => (relief = 0),
+  };
+}
+
 function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
   const machine = machines[first.machine],
     { speeds } = machine,
@@ -553,10 +578,6 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
     /** Whether this cycle was lit late because the crank barely turns: that says nothing about `advance`. */
     slow = false,
     retard = 0,
-    /** Pa that the controller takes off the boost limit, once the spark is fully held back. */
-    relief = 0,
-    /** s since the last cycle that knocked. */
-    quiet = 0,
     idles = 0.05,
     opening = 0,
     /** Where the plate is closing from, under the idle control. */
@@ -574,7 +595,8 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
     /** What lights in this cycle's exhaust, and kg of it still to burn. */
     bang: PetrolCycle['bang'],
     bangs = 0;
-  const chance = createChance(),
+  const easing = createEasing(),
+    chance = createChance(),
     about = createAbout(chance);
   const rpm = bench.rpm,
     /** What this cycle burns. */
@@ -847,20 +869,11 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
       damage = Math.min(1, damage + 0.0006 * Math.max(0, share - 0.08));
 
       // The controller: it lets half of the mixture burn a little after the top, and takes the spark back when it knocks.
-      // Where that is all it can give and it still knocks, it opens the wastegate further; by hand neither happens.
-      const spent = retard >= petrolBench.retards;
+      easing.turn(long, share > 0.02, retard >= petrolBench.retards, settings);
       if (share > 0.02) {
         retard = Math.min(petrolBench.retards, retard + 2);
       } else {
         retard = Math.max(0, retard - 0.1);
-      }
-      quiet = share > 0.02 ? 0 : quiet + long;
-      if (settings.sparkOwn) {
-        relief = 0;
-      } else if (quiet > petrolBench.eases.after) {
-        relief = Math.max(0, relief - petrolBench.eases.back * long);
-      } else if (spent && share > 0.02) {
-        relief = Math.min(settings.boostLimit * 1e5 + petrolBench.eases.most, relief + petrolBench.eases.by);
       }
       const running = bench.state() === 'running';
       fast = running && speed > speeds.idle * (fast ? petrolBench.overrun.to : petrolBench.overrun.from);
@@ -904,10 +917,10 @@ function createPetrolCylinder(bench: Bench, first: PetrolSettings): Cylinder {
     // A mixture that the carburettor has not yet brought to burn must not count as started when the starter swings it up.
     caught: () => lit,
     runs: () => (idles = Math.max(idles, 0.8 * petrolBench.starts)),
-    eases: () => relief,
+    eases: easing.by,
     stops() {
       opening = 0;
-      relief = 0;
+      easing.stops();
       lit = false;
     },
     still: forget,
@@ -997,7 +1010,7 @@ export function createPetrolRun(first: PetrolSettings = petrolSettings) {
     cylinder: Cylinder = first.bulb
       ? createHotBulbCylinder(bench)
       : first.rotary
-        ? createWankelCylinder(bench)
+        ? createWankelCylinder(bench, first.boost)
         : first.diesel
           ? createDieselCylinder(
               bench,

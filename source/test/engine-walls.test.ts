@@ -56,7 +56,11 @@ const { small, big } = engineShapes,
       bodies: [...head(shape).bodies, { laid, group: by.fixed, unit, rim: shape.top + (10 * gap) / unit }],
     };
   },
-  alone = (laid: SolidBodies) => [{ laid, group: by.fixed, unit: 1, rim: 0 }],
+  alone = (...all: SolidBodies[]) => all.map((laid) => ({ laid, group: by.fixed, unit: 1, rim: 0 })),
+  rotor = { ...small.wankel, boost: 'turbo' as const },
+  /** (The Wankel's rotor covers the still gear in the middle.) */
+  bored = (walls: (x: number, y: number) => number) => (x: number, y: number) =>
+    Math.hypot(x, y) < 0.45 ? 1 : walls(x, y),
   engines = {
     'the small engine': head(small.petrol),
     'the one with a carburettor': head(small.carburettor),
@@ -67,8 +71,8 @@ const { small, big } = engineShapes,
     'the big engine with its turbo': boosted(big.petrol, 'turbo'),
     'the big engine with its blower': boosted(big.petrol, 'belt'),
     'the two-stroke': { bodies: alone(layHotBulb(big.bulb)), grid: hotBulbGrid, walls: hotBulbWalls },
-    // (Its rotor covers the still gear in the middle.)
-    'the Wankel': { bodies: alone(layWankel(small.wankel)), grid: wankelGrid, walls: (x: number, y: number) => (Math.hypot(x, y) < 0.45 ? 1 : wankelWalls(x, y)) }, // prettier-ignore
+    'the Wankel': { bodies: alone(layWankel(small.wankel)), grid: wankelGrid, walls: bored(wankelWalls) },
+    'the Wankel with its turbo': { bodies: alone(layWankel(rotor), layBoost(rotor, 'turbo', 0)), grid: boostGas(rotor).grid, walls: bored(boostGas(rotor).walls) }, // prettier-ignore
   };
 
 test.each(Object.entries(engines))('in %s the gas has no room where metal is drawn in the cut', (_, one) => {

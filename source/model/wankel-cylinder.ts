@@ -5,7 +5,7 @@
 import { createAbout } from './engine-chance';
 import { wankel } from './engine-machine';
 import { petrol } from './petrol-engine';
-import { outside, petrolBench, type Bench, type Cylinder, type PetrolReading } from './petrol-run'; // prettier-ignore
+import { createEasing, outside, petrolBench, type Bench, type Cylinder, type PetrolReading, type PetrolSettings } from './petrol-run'; // prettier-ignore
 import { createPetrolTask } from './petrol-tasks';
 import { createWankelEngine, flameSpan, wankelRubs } from './wankel-engine';
 import { swept, wankelVolume } from './wankel-geometry';
@@ -38,9 +38,10 @@ const { PI, min, max } = Math,
     misfires: 0,
   };
 
-export function createWankelCylinder(bench: Bench): Cylinder {
+export function createWankelCylinder(bench: Bench, boost: PetrolSettings['boost']): Cylinder {
   const { speeds } = wankel,
-    engine = createWankelEngine({ throttle: 0 }),
+    engine = createWankelEngine({ throttle: 0 }, {}, undefined, boost === 'none' ? undefined : boost),
+    easing = createEasing(),
     about = createAbout();
   let reading = still,
     kept = new Float32Array(bench.samples * wankelWide),
@@ -196,7 +197,9 @@ export function createWankelCylinder(bench: Bench): Cylinder {
       // As in the four-strokes: the spark is taken back as it knocks, and comes again slowly, a tenth of a degree for
       // each charge: three have fired since the last time. Set: the sensor hears it from a swing of 0.5 bar, from where
       // the desk calls it knock.
-      retard = share > 0.02 && rings > 0.5e5 ? min(petrolBench.retards, retard + 2) : max(0, retard - 0.3);
+      const knocks = share > 0.02 && rings > 0.5e5;
+      easing.turn(long, knocks, retard >= petrolBench.retards, bench.settings());
+      retard = knocks ? min(petrolBench.retards, retard + 2) : max(0, retard - 0.3);
       const next = {
           torque: eased(reading.torque, torque),
           power: eased(reading.power, power),
@@ -248,7 +251,9 @@ export function createWankelCylinder(bench: Bench): Cylinder {
     },
     caught: () => lit,
     runs: () => (opening = idles),
+    eases: easing.by,
     stops() {
+      easing.stops();
       lit = false;
     },
     still() {

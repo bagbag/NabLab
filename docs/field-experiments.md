@@ -2386,7 +2386,8 @@ value. There is no registry, plugin or general framework.
       spring that opens the wastegate at the limit. One design, a Garrett GT1241's wheels (29 and 41 mm,
       turbine 35.5 mm), scaled for each engine: lengths by the factor, nozzle and wastegate by its square, the
       rotor's inertia by its fifth power, bearings by its cube. The small engine has 0.78 of it (about a
-      GT06), the big one 1.3, by the flow of one blow of its exhaust. A diesel has a narrower nozzle than the
+      GT06), the big one 1.3, by the flow of one blow of its exhaust, and the Wankel 1.1, as it gives a blow at
+      each turn of its shaft. A diesel has a narrower nozzle than the
       petrol engine of the same size: it cannot knock, and takes more boost. The big diesel's could be
       narrower still: it would then hold 0.8 bar at 250 rpm instead of 0.6, but pull less at 370. Belt: a
       Roots compressor that delivers by the crank's speed less what leaks back, takes its torque from the
@@ -2401,17 +2402,19 @@ value. There is no registry, plugin or general framework.
       (turbozentrum.de/mediafiles/pdf/Anleitungen/Garrett_GT1241.pdf). From forums: 2.4e-6 kg m² for a GT06's
       rotor. Set: all else about both compressors, the turbine, the cooler, bearings and springs; the belt's
       sizes and leak were tuned until the engines gained. The curves are not fitted to a measured map.
-    - The desk's "Boost" row takes none, turbo or belt (none with the carburettor), one slider for the limit
+    - The desk's "Boost" row takes none, turbo or belt (none with the carburettor, no belt on
+      the Wankel), one slider for the limit
       from 0.2 bar, and says under it why the tank holds less: it knocks, too little exhaust, the lever shut,
       the throttle, or all that the blower gives. With boost a diesel's lever goes up to the most fuel times
       one plus the limit, and says what the air allows. Most and beginning of the limit (`limits` in
       `model/engine-machine.ts`), in bar of gauge; another engine, petrol for diesel or another boost begins
       anew:
 
-      |       | petrol turbo  | petrol belt   | diesel turbo  | diesel belt   |
-      | ----- | ------------- | ------------- | ------------- | ------------- |
-      | small | 1.2, from 0.8 | 0.7, from 0.5 | 1.2, from 1.0 | 0.7, from 0.5 |
-      | big   | 0.6, from 0.3 | 0.6, from 0.4 | 1.0, from 0.8 | 0.6, from 0.5 |
+      |        | petrol turbo  | petrol belt   | diesel turbo  | diesel belt   |
+      | ------ | ------------- | ------------- | ------------- | ------------- |
+      | small  | 1.2, from 0.8 | 0.7, from 0.5 | 1.2, from 1.0 | 0.7, from 0.5 |
+      | big    | 0.6, from 0.3 | 0.6, from 0.4 | 1.0, from 0.8 | 0.6, from 0.5 |
+      | Wankel | 0.7, from 0.4 |               |               |               |
 
     - What real engines run, in bar of gauge: an Audi TT RS
       [1.2](https://www.audi-technology-portal.de/en/download?file=675) (petrol turbo); a VW 1.4 TDI
@@ -2423,7 +2426,13 @@ value. There is no registry, plugin or general framework.
       For a single of 0.42 l with a GT0632SZ turbo, Buchman et al. set the wastegate at 0.9 and measured
       [0.66](https://www.gear.mit.edu/s/2018-SAE.pdf). The big engine is a slow one of about 1930, whose
       diesel has 150 bar in the cylinder at 1 bar of boost: its limits are set, below those of today's
-      engines.
+      engines. Turbo Wankels: Mazda's 12A turbo of the early 1980s
+      [6.2 psi, so 0.43, at 8.5:1](https://autotrader.co.nz/news/1984-mazda-rx-7-gtx-turbo) with
+      [118 kW from 1.15 l](https://en.wikipedia.org/wiki/Mazda_Wankel_engine); the 13B turbo of the second RX-7
+      [5.5 psi until 1988 and 7.5 from 1989](https://aaroncake.net/RX-7/buy2.htm), 0.38 and 0.52, with 136 and
+      147 kW from 1.3 l; the 13B with two turbos
+      [10 psi, so 0.69](https://drifted.com/13b-engine). None of these is a maker's own paper, and for the 13B
+      turbo others say 7 psi. So the Wankel begins with 0.4 and takes 0.7 at most.
     - Checked (`source/test/engine-boost.test.ts`, and by scripts): gas is neither made nor lost and the
       energy balances within 0.2 %; with its bypass wide open the belt holds no pressure in the tank and puts
       no work into the gas. Held at a speed with the limit it begins with: the small turbo holds 0.76 to 0.82
@@ -2579,7 +2588,29 @@ value. There is no registry, plugin or general framework.
       evenly: its turns differ by 4.2 dB in loudness, ours by 0.5, since ours fires and misses three by three.
       Spreading the burnt gas at the plug hardly changed that and cost power. Nothing found under load.
     - The desk reads what gets past the seals, by what comes in.
-    - The desk hides what it has not: fuel systems, boost, pops, compression, piston and tasks.
+    - Its turbo (`boost` of `wankel`; "Boost" above) is the small engine's design, 1.1 of a GT1241 with the
+      same nozzle for its size. Both are set; the limits follow Mazda's engines. Held at a speed with the
+      throttle open, 91 octane and the limit of 0.4 it begins with:
+
+      | rpm  | without        | with turbo    | boost    | to 90 % of it |
+      | ---- | -------------- | ------------- | -------- | ------------- |
+      | 2000 | 36 N m, 7.6 kW | 68 N m, 14 kW | 0.12 bar | 2.8 s         |
+      | 3500 | 73 N m, 27 kW  | 88 N m, 32 kW | 0.37 bar | 4.2 s         |
+      | 5000 | 64 N m, 33 kW  | 84 N m, 44 kW | 0.40 bar | 3.2 s         |
+      | 6000 | 58 N m, 37 kW  | 74 N m, 46 kW | 0.41 bar | 3.2 s         |
+
+      It knocks there and the controller holds the spark back. At the limit of 0.7 and 5000 rpm that is not
+      enough, and it eases the boost to 0.57 bar; 98 octane holds 0.68 and gives 100 N m. At 2000 rpm
+      there is little boost, but the chambers fill to 97 % instead of 59: with a limit of 0 it
+      still gives 62 N m. Both ports are open together for long, so without a turbo the intake swings between 72
+      and -41 g/s there, and the exhaust's width decides (30 N m with a wide pipe, 46 with one of 38 mm, 36 as
+      built; the intake's length hardly does). The tank ends that swing and the turbine narrows the exhaust.
+    - With the turbo the exhaust goes from its port up into the turbine, which stands above and left of the
+      housing with its outlet over it; the charge goes straight down into the tank, and the throttle's pipe
+      leaves that at its side. `siteOf` in `model/petrol-boost-parts.ts` says where an engine's header ends and
+      its tank stands; all else is the other engines' turbo. At real speed, where the picture shows the mean,
+      the chamber at each port takes or gives all that streams.
+    - The desk hides what it has not: fuel systems, the belt, pops, compression, piston and tasks.
   - Port injection (`model/injection.ts`, the button "injector"): petrol in proportion to the gas that flows
     into the cylinder, by the mixture set; gas that flows back and comes again gets none twice. A share of
     what is sprayed wets the wall and dries off later, the same wall as the carburettor's

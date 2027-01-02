@@ -13,6 +13,9 @@ import {
   engineChosen,
   boostLimitOf,
   boostLimitsOf,
+  boostOf,
+  boosts,
+  boostsOf,
   feedOf,
   feeds,
   hotBulbChosen,
@@ -224,8 +227,8 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
     /** The main lever, 0 to 1. */
     accelerator = diesel ? params.fuel! / dose.most : params.throttle!,
     pedalled = diesel ? 'Fuel' : 'Throttle',
-    /** 0 none, 1 turbo, 2 belt: what stands on the engine, which a carburettor's cannot have. */
-    fitted = carb ? 0 : (params.boost ?? 0),
+    /** 0 none, 1 turbo, 2 belt: what stands on the engine, which not every engine can have. */
+    fitted = boosts.indexOf(boostOf(params)),
     boostLimit = boostLimitOf(params),
     top = topDose(dose.most, fitted, boostLimit),
     /** Another boost or limit: a diesel's lever that stood at its top stays there. */
@@ -619,7 +622,7 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
             `${number(params[diesel ? 'diesel_compression' : 'compression']!, 1)}:1`,
             'How far the charge is squeezed: more gets more work out of the fuel, and petrol knocks sooner',
           )}
-        {!bulbous && !rotary && (
+        {!bulbous && (
           <div class='petrol-pair' role='group' aria-label='Boost'>
             <span>Boost</span>
             {carb ? (
@@ -628,17 +631,20 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
               </em>
             ) : (
               <div class='petrol-strip'>
-                {boostNames.map(([name, does], k) => (
-                  <button
-                    key={name}
-                    type='button'
-                    title={does}
-                    aria-pressed={fitted === k}
-                    onClick={() => k !== fitted && boosted({ boost: k }, 'boost')}
-                  >
-                    {name}
-                  </button>
-                ))}
+                {boostNames.map(
+                  ([name, does], k) =>
+                    boostsOf(params).some((kind) => kind === boosts[k]) && (
+                      <button
+                        key={name}
+                        type='button'
+                        title={does}
+                        aria-pressed={fitted === k}
+                        onClick={() => k !== fitted && boosted({ boost: k }, 'boost')}
+                      >
+                        {name}
+                      </button>
+                    ),
+                )}
               </div>
             )}
           </div>
@@ -948,7 +954,7 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
           pair('Look at', params.stand!, 'stand', [
             'chamber',
             'engine',
-            ...(carb ? ['carburettor'] : params.boost ? [params.boost === 2 ? 'blower' : 'turbo'] : []),
+            ...(carb ? ['carburettor'] : fitted ? [fitted === 2 ? 'blower' : 'turbo'] : []),
           ])}
         <div
           class='petrol-slider petrol-slowed'
@@ -1549,9 +1555,10 @@ function Instruments({ controller, grid, board, kept, keep, set }: Desks & Keeps
       )}
       {rotary && (
         <p class='petrol-try petrol-group'>
-          <strong>Try this.</strong> Slow the picture and count the fires in one turn of the shaft. Hold 6000
-          rpm and compare fuel and exhaust with the small single at the same power. Then idle it and watch the
-          misfires and what gets past the seals.
+          <strong>Try this.</strong>{' '}
+          {moment.boost
+            ? 'Hold 3500 rpm, open the throttle and watch the boost build. Then raise the limit at 5000 rpm until the knock holds it.'
+            : 'Slow the picture and count the fires in one turn of the shaft. Hold 6000 rpm and compare fuel and exhaust with the small single at the same power. Then idle it and watch the misfires and what gets past the seals.'}
         </p>
       )}
       {!bulbous && !rotary && <Task grid={grid} moment={moment} set={set} />}

@@ -9,7 +9,7 @@
   let out = wide * select(0.74 + 0.26 * t * t, 0.72 + 0.28 * t, driven);
   let round_ = 6.2832 * f32(corner >> 1u) / 64.0;
   let way = vec3f(0.0, cos(round_), sin(round_));
-  let own = vec3f(at, SHAFT + (engine.rim - LAID_RIM) * UNIT, 0.0) + out * way;
+  let own = vec3f(at, SHAFT + select((engine.rim - LAID_RIM) * UNIT, 0.0, WANKEL), 0.0) + out * way;
   let toward = normalize(eye.at.xyz - own);
   let metal = select(vec3f(0.80, 0.82, 0.85), vec3f(0.42, 0.33, 0.24), driven);
   let lit = 0.25 + 0.75 * pow(max(0.0, dot(way, toward)), 3.0);

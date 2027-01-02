@@ -331,7 +331,7 @@ test('the Wankel: it starts, idles on its rotor, shows three chambers and the de
   const { controller } = mounted;
   await controller.ready;
   await applied(controller);
-  const { gauge, button, shot } = desk(controller),
+  const { gauge, value, button, shot } = desk(controller),
     press = async (name: string) => {
       await userEvent.click(button(name));
       await applied(controller);
@@ -348,4 +348,16 @@ test('the Wankel: it starts, idles on its rotor, shows three chambers and the de
     .toBe(2);
   await shot('wankel-1440');
   await fits('wankel');
+  // It takes a turbo, which one can look at, and no belt; without it again it is as it was.
+  expect(button('belt')).toBeUndefined();
+  await press('turbo');
+  await press('Start');
+  await expect.poll(() => value('boost-bar'), { timeout: 30_000 }).not.toBe('');
+  expect(host.querySelector('[aria-label="Look at"]')!.textContent).toContain('turbo');
+  await shot('wankel-turbo-1440');
+  await fits('wankel turbo');
+  await press('small 0.5 l');
+  expect(button('belt')).toBeDefined();
+  await press('Wankel 0.5 l');
+  await expect.poll(() => host.querySelector('[aria-label="Look at"]')!.textContent).not.toContain('turbo');
 });

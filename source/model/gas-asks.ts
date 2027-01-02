@@ -43,6 +43,8 @@ export const noRoom: PetrolRoom = {
  * behind the cut and where it comes back; and where the exhaust ends. Another engine whose gas comes and goes inside its
  * grid has the first and the last. */
 export const gasDoors = 8;
+/** Rooms of the gas: three pipes, at most three chambers, and three more of what boosts an engine. */
+export const gasRooms = 9;
 /** What the engine tells: lengths in head units (model/petrol-parts.ts), areas flat in the cut, times before the eye. */
 export type PetrolFlowAsks = Readonly<{
   /** s before the eye since the last time. */
@@ -111,6 +113,8 @@ export type ToldChamber = Readonly<{
   heat?: number;
   /** dm² in the cut of one that is open to the first chamber alone: what its gas grows denser by comes from there. */
   aside?: number;
+  /** Where single strokes are too fast to see: its share of what streams in and out; of several each gets as much without. */
+  through?: Readonly<{ in: number; out: number }> | undefined;
 }>;
 /** What an engine tells of the moment it shows. */
 export type Told = Readonly<{
@@ -147,6 +151,23 @@ export type Teller = (
   shown: PetrolShown,
   since: Readonly<{ went: number; passed: number; anew: boolean; still: boolean }>,
 ) => Told;
+
+/** What a boosted engine's moment tells beside that; `choke` is its wastegate's flap, which hangs upright while it is shut. */
+export const boostTold = ({ boost, pipes }: PetrolShown): Partial<Pick<Told, 'boost' | 'choke' | 'rotor'>> =>
+  boost
+    ? {
+        boost: {
+          turbo: boost.kind === 'turbo',
+          charge: pipes.charge,
+          spent: pipes.turbine,
+          tank: pipes.denseCharge / outside,
+          header: pipes.denseSpent / outside,
+          rear: pipes.denseRear / outside,
+        },
+        rotor: boost.kind === 'belt' && !boost.smeared ? boost.angle : undefined,
+        choke: PI / 2 + 0.9 * boost.gate,
+      }
+    : {};
 
 /** Of the gas that the fire has not reached, the share that has burnt before: what is left of `burnt` without the fire's `had`. */
 export const unreached = (burnt: number, had: number) => max(0, min(1, (burnt - had) / max(1e-3, 1 - had)));
@@ -199,8 +220,8 @@ export function createGasAsks(tell: Teller) {
           rear: flat(smeared ? told.through : told.boost.spent, told.boost.rear),
         },
         flows = chambers.map((one) => ({
-          in: smeared ? stream / chambers.length : flat(one.intake, thin),
-          out: smeared ? stream / chambers.length : flat(one.exhaust, thinOut),
+          in: smeared ? stream * (one.through?.in ?? 1 / chambers.length) : flat(one.intake, thin),
+          out: smeared ? stream * (one.through?.out ?? 1 / chambers.length) : flat(one.exhaust, thinOut),
         })),
         draws = flows.reduce((sum, one) => sum + one.in, 0),
         goes = flows.reduce((sum, one) => sum + one.out, 0),
@@ -254,7 +275,7 @@ export function createGasAsks(tell: Teller) {
           { ...hot, gives: boost.rear - boost.header, dense: told.boost!.rear },
         );
       }
-      while (rooms.length < 8) {
+      while (rooms.length < gasRooms) {
         rooms.push(noRoom);
       }
       const half = (flow: number) => [-flow / 2, flow / 2],

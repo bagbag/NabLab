@@ -17,12 +17,15 @@ export function petrolStand(
   boost?: 'turbo' | 'belt',
 ): Stand {
   const { gear, unit, top } = shape;
-  if (shape.kind === 'wankel') {
+  if (shape.kind === 'wankel' && which !== 'boost') {
     // Its housing fills the middle; from further off the wheel, the pipes and the dynamo show as well.
     const middle = which === 'engine' ? ([0.15, -0.95, -0.5] as const) : ([0, 0, -0.1] as const);
-    return which === 'engine'
-      ? { middle, away: 17, high: 0.6, lift: 1.4, turns: 1.25, wide: 9.8, sun }
-      : { middle, away: 11, high: 0.9, lift: 3, turns: 1.0, wide: 5.2, sun };
+    return which === 'engine' && boost
+      ? // Room for turbo and tank, left of it and above.
+        { middle: [-1.55, 0.75, -0.4], away: 22, high: 2.1, lift: 3.5, turns: 1.25, wide: 11.6, sun: { way, middle: [-1, 0.9, -1.4], across: 5.4, up: 3.9 } } // prettier-ignore
+      : which === 'engine'
+        ? { middle, away: 17, high: 0.6, lift: 1.4, turns: 1.25, wide: 9.8, sun }
+        : { middle, away: 11, high: 0.9, lift: 3, turns: 1.0, wide: 5.2, sun };
   }
   if (shape.kind === 'bulb' && which !== 'engine') {
     // Close on bulb, cylinder and ports; the crankcase shows as far as there is room.
