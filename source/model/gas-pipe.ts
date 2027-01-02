@@ -67,14 +67,18 @@ export function gasThrough(area: number, one: GasSide, other: GasSide): number {
   if (area <= 0) {
     return 0;
   }
-  const sides = [gasWave(one), gasWave(other)];
-  const back = sides[0]!.still < sides[1]!.still,
-    [from, to] = back ? [sides[1]!, sides[0]!] : [sides[0]!, sides[1]!],
+  const first = gasWave(one),
+    second = gasWave(other),
+    back = first.still < second.still,
+    from = back ? second : first,
+    to = back ? first : second,
+    /** kg/m³ for each Pa of the giver, and Pa of dynamic pressure for each (kg/s)² out of it. */
+    thin = from.density / from.still,
+    adds = from.area ? 0.5 / (from.density * from.area * from.area) : 0,
     gives = (flow: number) => {
-      const speed = from.area ? flow / from.density / from.area : 0,
-        high = max(1e3, from.still - from.each * flow) + 0.5 * from.density * speed * speed,
+      const high = max(1e3, from.still - from.each * flow) + adds * flow * flow,
         low = max(1e3, to.still + to.each * flow);
-      return high > low ? area * nozzle((from.density * high) / from.still, high, low, from.gamma) : 0;
+      return high > low ? area * nozzle(thin * high, high, low, from.gamma) : 0;
     };
   const open = gives(0);
   if (open <= 0) {
@@ -88,7 +92,6 @@ export function gasThrough(area: number, one: GasSide, other: GasSide): number {
   // dynamic pressure adds again.
   const push = from.still - to.still,
     waves = from.each + to.each,
-    adds = from.area ? 0.5 / (from.density * from.area * from.area) : 0,
     under = waves * waves - 4 * adds * push,
     meets = waves > 0 && under >= 0 ? (2 * push) / (waves + sqrt(under)) : Infinity;
   let low = 0,
@@ -144,11 +147,11 @@ export function createGasPipe({ slice, areas, gas, gamma, outside, walls, damps,
     /** N at each face, on the slice before it and on the one after: they differ by what a step in the width holds. */
     pushes = new Float64Array(2 * (count + 1)),
     marked = new Float64Array(count + 1),
-    slope = (of: Float64Array, i: number) => {
-      const a = of[i]! - of[i - 1]!,
-        b = of[i + 1]! - of[i]!;
-      return a * b > 0 ? (2 * a * b) / (a + b) : 0;
-    },
+    /** What the walls brake in each slice, by the speed, and `damps`. */
+    brakes = wide.map((across) => (0.5 * rubs) / across),
+    calmed = Float64Array.from({ length: count }, (_, i) => damps?.[i] ?? 0),
+    /** J/m³ for each Pa. */
+    warms = 1 / (gamma - 1),
     /** The slices with a room beside them, and in those: density, J/m³ with the fibres' and the marked share; m³/s into each, and m/s on
      * to the next. */
     beside = areas.flatMap((area, i) => (sides?.[i] ? [{ i, own: area * slice, ...sides[i]! }] : [])),
@@ -157,6 +160,10 @@ export function createGasPipe({ slice, areas, gas, gamma, outside, walls, damps,
     aside = [0, 1, 2, 3, 4].map(() => new Float64Array(beside.length)),
     /** `density`, `momentum`, `energy` and `share`, one after the other, and what is in the rooms beside. */
     parts = [density, momentum, energy, share, ...aside];
+  /** Whether `speeds`, `pressures` and the fastest wave, m/s, are those of the gas as it is now: all that changes it
+   * says so. */
+  let known = false,
+    fastest = 0;
   /** Still gas in a room beside, of the walls' heat. */
   function stands(k: number, still: number, part: number) {
     const warm = walls ?? outside.heat;
@@ -169,6 +176,7 @@ export function createGasPipe({ slice, areas, gas, gamma, outside, walls, damps,
   const warmth = (k: number) => aside[1]![k]! / ((aside[0]![k]! * gas) / (gamma - 1) + beside[k]!.fibres);
   /** All of it still, at such a pressure and heat. */
   function fill(still: number, warm: number, part = 0) {
+    known = false;
     density.fill(still / gas / warm);
     momentum.fill(0);
     energy.fill(still / (gamma - 1));
@@ -181,15 +189,25 @@ export function createGasPipe({ slice, areas, gas, gamma, outside, walls, damps,
     of.reduce((sum, one, i) => sum + one * areas[i]! * slice, 0) +
     beside.reduce((sum, { room }, k) => sum + aside[which]![k]! * room, 0);
   function read() {
+    if (known) {
+      return;
+    }
+    known = true;
+    fastest = 0;
     for (let i = 0; i < count; i++) {
-      speeds[i] = momentum[i]! / density[i]!;
-      pressures[i] = (gamma - 1) * (energy[i]! - 0.5 * momentum[i]! * speeds[i]!);
+      const r = density[i]!,
+        u = momentum[i]! / r,
+        p = (gamma - 1) * (energy[i]! - 0.5 * momentum[i]! * u),
+        goes = (u < 0 ? -u : u) + sqrt((gamma * p) / r);
+      speeds[i] = u;
+      pressures[i] = p;
+      fastest = goes > fastest ? goes : fastest;
     }
   }
   /** Between slice i - 1 and i. */
   function cross(i: number) {
-    const a = 3 * (i - 1),
-      b = 3 * i,
+    const b = 3 * i,
+      a = b - 3,
       r = far[a]!,
       u = far[a + 1]!,
       p = far[a + 2]!,
@@ -201,11 +219,14 @@ export function createGasPipe({ slice, areas, gas, gamma, outside, walls, damps,
       slow = min(u - left, v - right, 0),
       fast = max(u + left, v + right, 0),
       k = 1 / (fast - slow),
-      one = p / (gamma - 1) + 0.5 * r * u * u,
-      other = q / (gamma - 1) + 0.5 * s * v * v;
-    flux[b] = k * (fast * r * u - slow * s * v + fast * slow * (s - r));
-    flux[b + 1] = k * (fast * (r * u * u + p) - slow * (s * v * v + q) + fast * slow * (s * v - r * u));
-    flux[b + 2] = k * (fast * u * (one + p) - slow * v * (other + q) + fast * slow * (other - one));
+      both = fast * slow,
+      m = r * u,
+      n = s * v,
+      one = p * warms + 0.5 * m * u,
+      other = q * warms + 0.5 * n * v;
+    flux[b] = k * (fast * m - slow * n + both * (s - r));
+    flux[b + 1] = k * (fast * (m * u + p) - slow * (n * v + q) + both * (n - m));
+    flux[b + 2] = k * (fast * u * (one + p) - slow * v * (other + q) + both * (other - one));
   }
   /**
    * Where the width jumps between slice i - 1 and i. Each side answers with its own wave, mass and energy go on whole, and
@@ -352,10 +373,6 @@ export function createGasPipe({ slice, areas, gas, gamma, outside, walls, damps,
     /** Seconds that a step may last at most. */
     longest() {
       read();
-      let fastest = 0;
-      for (let i = 0; i < count; i++) {
-        fastest = max(fastest, abs(speeds[i]!) + sqrt((gamma * pressures[i]!) / density[i]!));
-      }
       return (0.7 * slice) / fastest;
     },
     /** The gas at an end, for `gasThrough`. */
@@ -377,24 +394,37 @@ export function createGasPipe({ slice, areas, gas, gamma, outside, walls, damps,
     flows: { first: 0, last: 0, power: 0 },
     step(seconds: number, first: GasEnd, end: GasEnd) {
       read();
+      known = false;
       const half = (0.5 * seconds) / slice;
       for (let i = 0; i < count; i++) {
         const r = density[i]!,
           u = speeds[i]!,
           p = pressures[i]!,
-          flat = !even[i],
-          dr = flat ? 0 : slope(density, i),
-          du = flat ? 0 : slope(speeds, i),
-          dp = flat ? 0 : slope(pressures, i),
-          ar = r - half * (u * dr + r * du),
+          j = 3 * i;
+        // Van Leer's slopes. (Spelled out: this runs for every slice of every pipe in every short step.)
+        let dr = 0,
+          du = 0,
+          dp = 0;
+        if (even[i]) {
+          const r1 = r - density[i - 1]!,
+            r2 = density[i + 1]! - r,
+            u1 = u - speeds[i - 1]!,
+            u2 = speeds[i + 1]! - u,
+            p1 = p - pressures[i - 1]!,
+            p2 = pressures[i + 1]! - p;
+          dr = r1 * r2 > 0 ? (2 * r1 * r2) / (r1 + r2) : 0;
+          du = u1 * u2 > 0 ? (2 * u1 * u2) / (u1 + u2) : 0;
+          dp = p1 * p2 > 0 ? (2 * p1 * p2) / (p1 + p2) : 0;
+        }
+        const ar = r - half * (u * dr + r * du),
           au = u - half * (u * du + dp / r),
           ap = p - half * (u * dp + gamma * p * du);
-        near[3 * i] = ar - 0.5 * dr;
-        near[3 * i + 1] = au - 0.5 * du;
-        near[3 * i + 2] = ap - 0.5 * dp;
-        far[3 * i] = ar + 0.5 * dr;
-        far[3 * i + 1] = au + 0.5 * du;
-        far[3 * i + 2] = ap + 0.5 * dp;
+        near[j] = ar - 0.5 * dr;
+        near[j + 1] = au - 0.5 * du;
+        near[j + 2] = ap - 0.5 * dp;
+        far[j] = ar + 0.5 * dr;
+        far[j + 1] = au + 0.5 * du;
+        far[j + 2] = ap + 0.5 * dp;
       }
       for (let i = 1; i < count; i++) {
         if (areas[i - 1] === areas[i]) {
@@ -412,29 +442,35 @@ export function createGasPipe({ slice, areas, gas, gamma, outside, walls, damps,
       this.flows.first = flux[0]! * faces[0]!;
       this.flows.last = flux[3 * count]! * faces[count]!;
       this.flows.power = flux[3 * count + 2]! * faces[count]!;
+      const by = seconds / slice,
+        follows = min(1, seconds * calms),
+        wall = walls ?? outside.heat;
       for (let i = 0; i < count; i++) {
-        const k = seconds / slice / areas[i]!,
+        const k = by / areas[i]!,
           a = 3 * i,
           b = a + 3,
           one = faces[i]!,
           other = faces[i + 1]!,
-          was = density[i]! * share[i]!,
-          brakes = (0.5 * rubs * abs(speeds[i]!)) / wide[i]!,
-          warm = pressures[i]! / density[i]! / gas,
-          swings = speeds[i]! - calm[i]!;
-        calm[i]! += min(1, seconds * calms) * swings;
-        density[i]! -= k * (flux[b]! * other - flux[a]! * one);
-        momentum[i] = (momentum[i]! - seconds * (damps?.[i] ?? 0) * density[i]! * swings - k * (pushes[2 * i + 2]! - pushes[2 * i + 1]!)) / (1 + seconds * brakes); // prettier-ignore
+          r = density[i]!,
+          u = speeds[i]!,
+          brake = seconds * brakes[i]! * abs(u),
+          warm = pressures[i]! / r / gas,
+          swings = u - calm[i]!,
+          next = r - k * (flux[b]! * other - flux[a]! * one);
+        calm[i]! += follows * swings;
+        density[i] = next;
+        momentum[i] = (momentum[i]! - seconds * calmed[i]! * next * swings - k * (pushes[2 * i + 2]! - pushes[2 * i + 1]!)) / (1 + brake); // prettier-ignore
         // Reynolds: what the wall takes of the momentum it takes of the heat, too.
         energy[i]! -=
           k * (flux[b + 2]! * other - flux[a + 2]! * one) +
-          (seconds * brakes * density[i]! * gamma * gas * (warm - (walls ?? outside.heat))) / (gamma - 1);
-        share[i] = (was - k * (marked[i + 1]! * other - marked[i]! * one)) / density[i]!;
+          brake * next * gamma * gas * warms * (warm - wall);
+        share[i] = (r * share[i]! - k * (marked[i + 1]! * other - marked[i]! * one)) / next;
       }
       seep(seconds);
     },
     /** So many J more, spread evenly over the first `long` m. */
     heats(joules: number, long: number) {
+      known = false;
       const until = min(count, max(1, Math.round(long / slice)));
       let room = 0;
       for (let i = 0; i < until; i++) {
@@ -450,6 +486,7 @@ export function createGasPipe({ slice, areas, gas, gamma, outside, walls, damps,
     /** What such a pipe held, slice by slice; where that was shorter, on with its last. The rooms beside fill with still
      * gas of the pressure before them. */
     take(old: { parts: readonly Float64Array[]; count: number }) {
+      known = false;
       for (let k = 0; k < 4; k++) {
         for (let i = 0; i < count; i++) {
           parts[k]![i] = old.parts[k]![min(i, old.count - 1)]!;
@@ -464,6 +501,7 @@ export function createGasPipe({ slice, areas, gas, gamma, outside, walls, damps,
     /** All its state in one row of numbers, and from there. */
     save: () => parts.flatMap((part) => [...part]),
     load(saved: readonly number[]) {
+      known = false;
       let from = 0;
       for (const part of parts) {
         part.set(saved.slice(from, (from += part.length)));
