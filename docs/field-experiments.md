@@ -2443,22 +2443,25 @@ value. There is no registry, plugin or general framework.
       does, the boost wanders by some 0.1 bar. The small diesel's turbo gives only 0.6 bar at 2000 rpm. No
       blow-off valve: after the throttle shuts, the tank empties back through the compressor.
     - Its picture (`model/petrol-boost-parts.ts`, `fields/petrol-boost.wgsl`) is cut open like the engine: the
-      header into the turbine's volute, both wheels on one shaft in a sawn bearing housing with two sleeves
-      and their oil, the wastegate's flap, lever, rod and can, or a two-lobed Roots blower with a belt from
-      the crank; the charge pipe to a standing tank, and from the tank a closed pipe to the throttle, in the
-      place of the intake's trumpet (`boost` of the engine's shape, for drawing and flow alike). A third "Look
-      at" stands close before turbo or blower. Wheels and rotors turn at the run's speed, slowed as the engine
-      is, and where a step is too long to follow, a wheel is a smooth body in a faint veil of what its blades
-      sweep (a blower's rotors stay sharp, as the piston does); the turbine's housing is tinted by heat and glows by the exhaust's temperature. The gas is that
-      of the engine's own grid (Gas, below), which then reaches from the tank to the silencer (`boostGas`):
-      wherever metal is sawn open, from the mouth through compressor or blower, tank, bend and throttle to the
-      cylinder, and on through header and turbine, one flow works it out between the drawn walls, and the
-      blower's rotors push it. Closed pipes show none: what goes into one, or round a scroll behind the cut,
-      leaves the grid by a door there and comes back at the next one, as much as the run passes at that
-      moment. So a turbo's compressor pumps all the time, by .7 to 1.5 of its mean at 2700 rpm, a belt's
-      evenly, while the throttle takes its air in gulps. The wheels', rotors', pulleys' ratio and tank's sizes
-      are the model's. Drawn only: the housings, pipes and layout, and the blades' shapes. The wheels do not
-      turn the seen gas.
+      header's bore straight into the upper section of the turbine's scroll (drawn: a real one enters beside the
+      cut), a smaller section below, each open to its wheel through one slot, both wheels on one shaft in a
+      sawn bearing housing with two sleeves and their oil, the wastegate's straight hole from scroll to outlet
+      with its flap, lever, rod and can, or a two-lobed Roots blower with a belt from the crank. The turbo's
+      two housings are one set of rooms (`turboRooms`): the gas flows in them, and the metal is cast round
+      them (`layHousing`). Further, the charge pipe to a standing tank, and from the tank a closed pipe to the
+      throttle, in the place of the intake's trumpet (`boost` of the engine's shape, for drawing and flow
+      alike). A third "Look at" stands close before turbo or blower. Wheels and rotors turn at the run's
+      speed, slowed as the engine is, and where a step is too long to follow, a wheel is a smooth body in a
+      faint veil of what its blades sweep (a blower's rotors stay sharp, as the piston does); the turbine's housing is tinted by heat and glows by the exhaust's
+      temperature. The gas is that of the engine's own grid (Gas, below), which then reaches from the tank to
+      the silencer (`boostGas`): wherever metal is sawn open, from the mouth through compressor or blower,
+      tank, bend and throttle to the cylinder, and on through header and turbine, one flow works it out
+      between the drawn walls, and the blower's rotors push it. Closed pipes show none: what goes into one, or
+      round a scroll behind the cut, leaves the grid by a door there and comes back at the next one, as much
+      as the run passes at that moment. So a turbo's compressor pumps all the time, by .7 to 1.5 of its mean
+      at 2700 rpm, a belt's evenly, while the throttle takes its air in gulps. The wheels', rotors', pulleys'
+      ratio and tank's sizes are the model's. Drawn only: the housings, pipes and layout, and the blades'
+      shapes. The wheels do not turn the seen gas.
     - Its sound (`model/boost-sound.ts`), beside the exhaust and the mechanics: a turbo's whistle at its
       shaft's own turning, from what it is out of balance (Novotny et al., extrica.com/article/19917), with
       the shaft's speed-ups at every blow; a hiss around it; a rush at the mouth by the compressor's flow,

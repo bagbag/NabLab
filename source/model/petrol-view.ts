@@ -37,7 +37,7 @@ export function petrolStand(
         0,
       ] as const,
       // Wide enough that all of it shows between the desk's panels.
-      across = boost === 'belt' ? 14 * lobe : 2.75 * (hot - cold + around + volute);
+      across = boost === 'belt' ? 14 * lobe : 2.45 * (hot - cold + around + volute);
     return { middle, away: 2.4 * across, high: middle[1] + 0.5 * across, lift: 0.7 * across, turns: 1.0, wide: across, sun: { way, middle, across, up: across } }; // prettier-ignore
   }
   if (which === 'engine') {

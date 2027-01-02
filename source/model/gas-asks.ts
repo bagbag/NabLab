@@ -71,7 +71,7 @@ export type PetrolFlowAsks = Readonly<{
   /** The rooms of the gas, in the order of `Room` in fields/petrol-flow.wgsl. */
   rooms: readonly PetrolRoom[];
   /** Drops of petrol a second out of the injector or a carburettor's main jet, out of its idle hole and its pump; and its
-   * choke's plate in radians from upright, or of a turbo how far its wastegate is open. */
+   * choke's plate in radians from upright, or of a turbo its wastegate's flap in radians: a quarter turn while shut. */
   sprays: number;
   idles: number;
   pumps: number;

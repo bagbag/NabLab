@@ -373,9 +373,10 @@ export function createSolids(sawn: Readonly<Record<number, number>>) {
           }
         }
       },
-      /** A thin flat or bent piece that is seen from both sides: its corners in turn, and the way each looks. */
-      leaf(corners: readonly Place[], looks: readonly Place[], material: number) {
-        face(corners, looks, material, random());
+      /** A thin flat or bent piece that is seen from both sides: its corners in turn, and the way each looks. Those of one
+       * surface share their `chance`. */
+      leaf(corners: readonly Place[], looks: readonly Place[], material: number, chance = random()) {
+        face(corners, looks, material, chance);
       },
       /** A closed outline of (across the path, along z) that follows a path; `stuff` gives its sides materials of their own. */
       swept(

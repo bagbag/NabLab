@@ -138,7 +138,8 @@ function fourStroke(shape: EngineShape): Teller {
         ? mixes && !(mixes.main > 0) && mixes.idle > 0 ? 700 : 0
         : mixes ? drops(mixes.idle) : 0, // prettier-ignore
       pumps: smeared || !mixes ? 0 : drops(mixes.pump),
-      choke: shown.boost ? 0.9 * shown.boost.gate : 1.5 - 1.4 * (mixes?.choke ?? 0),
+      // A turbo's flap hangs upright while it is shut.
+      choke: shown.boost ? PI / 2 + 0.9 * shown.boost.gate : 1.5 - 1.4 * (mixes?.choke ?? 0),
       life: flies(injects, passed, went),
       throws: throwsOf(injects),
       sprays: injects
