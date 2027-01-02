@@ -7,6 +7,7 @@
  * here and nowhere else (`seen`). The shaft's angle is the first chamber's: 0 where it is smallest at the plug.
  */
 import { wankel } from './engine-machine';
+import { offLine } from './off-line';
 import {
   by,
   driveOf,
@@ -337,18 +338,6 @@ export function layWankel(shape: EngineShape) {
   }
 }
 
-/** How far from a line. */
-function offLine(line: readonly Point[], x: number, y: number) {
-  let near = Infinity;
-  for (let k = 1; k < line.length; k++) {
-    const [a, b] = [line[k - 1]!, line[k]!],
-      [u, v] = [b[0] - a[0], b[1] - a[1]],
-      t = max(0, min(1, ((x - a[0]) * u + (y - a[1]) * v) / (u * u + v * v || 1)));
-    near = min(near, hypot(x - a[0] - t * u, y - a[1] - t * v));
-  }
-  return near;
-}
-
 /** The bore as a polygon's corners. */
 const bore = Array.from({ length: 360 }, (_, k) => wall((2 * PI * k) / 360).at),
   /** dm that the bore reaches from the shaft at `table` angles of the world. */
@@ -380,33 +369,27 @@ const ducts = [ports.exhaust, ports.intake].map((port) => {
 });
 
 /** The still walls round the gas in the cut: to them, below 0 where gas can be. `wider`: of the exhaust's pipe. */
-export function wankelWalls(x: number, y: number, boosted = false, wider = 1) {
-  let near = Infinity,
-    inside = false;
-  for (let k = 0; k < bore.length; k++) {
-    const [a, b] = [bore[k]!, bore[(k + 1) % bore.length]!],
-      [u, v] = [b[0] - a[0], b[1] - a[1]],
-      t = max(0, min(1, ((x - a[0]) * u + (y - a[1]) * v) / (u * u + v * v || 1)));
-    near = min(near, (x - a[0] - t * u) ** 2 + (y - a[1] - t * v) ** 2);
-    if (a[1] > y !== b[1] > y && x < a[0] + (u * (y - a[1])) / v) {
-      inside = !inside;
-    }
-  }
-  const off = (inside ? -1 : 1) * sqrt(near);
-  return min(
-    off,
+export function wankelWalls(boosted = false, wider = 1) {
+  const offBore = offLine([...bore, bore[0]!], true),
+    exhaust = offLine(boosted ? turboWay : exhaustWay),
+    intake = offLine(intakeWay);
+  return (x: number, y: number) => {
+    const off = offBore(x, y);
+    let near = min(
+      off,
+      max(exhaust(x, y) - exhaustWide * wider, casting - off),
+      max(intake(x, y) - intakeWide, casting - off),
+    );
     // Through the wall a duct as wide as its port, and from the casting on the pipe.
-    ...ducts.map((sides) =>
-      max(
-        off - casting - 0.05,
-        -off - 0.05,
-        x,
-        ...sides.map(({ p, out }) => (x - p[0]) * out[0] + (y - p[1]) * out[1]),
-      ),
-    ),
-    max(offLine(boosted ? turboWay : exhaustWay, x, y) - exhaustWide * wider, casting - off),
-    max(offLine(intakeWay, x, y) - intakeWide, casting - off),
-  );
+    for (const sides of ducts) {
+      let out_ = max(off - casting - 0.05, -off - 0.05, x);
+      for (const { p, out } of sides) {
+        out_ = max(out_, (x - p[0]) * out[0] + (y - p[1]) * out[1]);
+      }
+      near = min(near, out_);
+    }
+    return near;
+  };
 }
 
 /** The grid of its gas (runtime/petrol-flow.ts): cells of a millimetre over the bore and both pipes. */

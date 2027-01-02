@@ -4873,6 +4873,7 @@ function createFieldSession(canvas: HTMLCanvasElement, options: FieldSessionOpti
             submittedViews.set(id, submitted);
           },
         );
+        needsDraw ||= renderer.late;
       }
     }
     try {

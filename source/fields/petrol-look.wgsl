@@ -33,6 +33,7 @@ struct Placed { at: vec2f, x: vec2f }
 /** The gas, as fields/petrol-flow.wgsl moves it: in the cut, dm of the head's frame. */
 struct Dot { at: vec2f, state: u32, there: f32, heat: f32, goes: f32, petrol: f32, depth: f32, speed: vec2f, from_: vec2f, trail: array<vec2f, TRAIL> }
 @group(0) @binding(3) var<storage, read> dots: array<Dot>;
+@group(0) @binding(5) var<uniform> boosted: Boosted;
 
 struct Corner { @location(0) at: vec3f, @location(1) normal: vec4f, @location(2) word: u32 }
 struct Part { q: vec3f, n: vec3f }
@@ -214,16 +215,16 @@ fn look_of(word: u32, own: vec3f, q: vec3f, n: vec3f) -> Look {
     case OF_WOOL: { return Look(vec3f(0.27, 0.235, 0.155) * (0.55 + 0.35 * s.broad + 0.5 * s.fine), 0.0, 0.95, dented(s, 0.006 * s.small), vec3f(0.0)); }
     case OF_HOT: {
       // The Wankel's exhaust pipe is rusty, and glows from the port on as hot as the gas in it.
-      if (WANKEL && !(BOOST == 1u && q.y > LEAST_AT.y && q.x > ASIDE.y)) {
+      if (WANKEL && !(BOOST == 1u && q.y > boosted.least_at.y && q.x > boosted.aside.y)) {
         // (Less toward a turbine, whose thicker housing does not glow so.)
-        let near = clamp(1.0 - (-q.x / UNIT - 1.0) / 2.4, 0.0, 1.0) * (1.0 - 0.75 * f32(BOOST == 1u) * smoothstep(-1.15, -0.62, q.y - LEAST_AT.y));
+        let near = clamp(1.0 - (-q.x / UNIT - 1.0) / 2.4, 0.0, 1.0) * (1.0 - 0.75 * f32(BOOST == 1u) * smoothstep(-1.15, -0.62, q.y - boosted.least_at.y));
         let hot = saturate((engine.out_heat - 750.0) / 450.0) * near;
         return Look(mix(vec3f(0.19, 0.085, 0.040), vec3f(0.13, 0.10, 0.085), smoothstep(0.35, 0.65, s.broad)), 0.6, 0.62, dented(s, 0.0006 * s.small), vec3f(0.60, 0.085, 0.008) * hot * hot * 0.3);
       }
       // Steel tempered straw and blue where it gets hot; it glows a dull red by the port and on the valve's neck.
       let valve = ((word >> 8u) & 255u) == BY_EXHAUST;
       // (Behind the Wankel's turbine as far along as behind the four-strokes'.)
-      let along_ = q.x / UNIT + select(0.0, 2.0 - ASIDE.w, WANKEL);
+      let along_ = q.x / UNIT + select(0.0, 2.0 - boosted.aside.w, WANKEL);
       let near = select(clamp(1.0 - (along_ - 0.8) / 2.6, 0.0, 1.0), smoothstep(0.75, 0.05, own.x / UNIT), valve) + 0.10 * (s.broad - 0.5);
       let straw = mix(vec3f(0.50, 0.48, 0.45), vec3f(0.50, 0.38, 0.23), smoothstep(0.15, 0.5, near));
       let c = mix(straw, vec3f(0.255, 0.25, 0.265), smoothstep(0.5, 0.8, near));

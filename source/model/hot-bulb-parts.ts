@@ -10,6 +10,7 @@
 import { pistonAt } from './engine-crank';
 import { hotBulb, sizesOf } from './engine-machine';
 import { bulbEngine } from './hot-bulb-engine';
+import { offLine } from './off-line';
 import {
   driveOf,
   layBank,
@@ -437,46 +438,39 @@ const sinks = gridTop - 0.45;
 /** m of exhaust that the cut shows: up from the bore to there. */
 export const hotBulbDrawn = (sinks - half) / 10;
 
-/** How far from a line. */
-function offLine(line: readonly Point[], x: number, y: number) {
-  let near = Infinity;
-  for (let k = 1; k < line.length; k++) {
-    const [a, b] = [line[k - 1]!, line[k]!],
-      [u, v] = [b[0] - a[0], b[1] - a[1]],
-      t = Math.max(0, Math.min(1, ((x - a[0]) * u + (y - a[1]) * v) / (u * u + v * v || 1)));
-    near = Math.min(near, Math.hypot(x - a[0] - t * u, y - a[1] - t * v));
-  }
-  return near;
-}
 const box = (x: number, y: number, left: number, right: number, low: number, high: number) =>
   Math.max(left - x, x - right, low - y, y - high);
 
 /** The still walls round the gas in the cut: to them, below 0 where gas can be. */
-export function hotBulbWalls(x: number, y: number, wider = 1) {
+export function hotBulbWalls(wider = 1) {
   const { head, exhaust, transfer, crownLow, bulb, around } = hotBulbAt,
     body = half + 0.72,
     [ex, tx] = [(exhaust + crownLow) / 2, (transfer + crownLow) / 2],
     [wide, through] = [(crownLow - exhaust) / 2, (crownLow - transfer) / 2],
-    under = -(body + 0.45);
-  return Math.min(
-    // Bore, crankcase, bulb and neck.
-    box(x, y, head, -1, -half, half),
-    Math.hypot(x, y) - around,
-    Math.hypot(x - bulb[0], y - bulb[1]) - bulbAcross,
-    box(x, y, bulb[0], head + 0.05, -neckWide, neckWide),
-    // The exhaust's port and pipe.
-    box(x, y, exhaust, crownLow, 0, body + 0.1),
-    Math.max(offLine([[ex, body], [ex, body + 0.7], [ex + 0.05, 5.6]], x, y) - wider * (wide + 0.22), body - y), // prettier-ignore
-    // The transfer passage and its port.
-    box(x, y, transfer, crownLow, -body, 0),
-    offLine([...passage, [tx + 0.7, under], [tx + 0.12, under + 0.2], [tx, -body + 0.1]], x, y) - (through + 0.04), // prettier-ignore
-    // The intake: the box over the flaps, without their seat's blocks, and the pipe to the filter.
-    Math.max(
-      box(x, y, -0.5, 0.5, around - 0.15, around + 0.95),
-      ...flaps.blocks.map(([from, to]) => -box(x, y, from, to, flaps.seat, flaps.seat + flaps.tall)),
-    ),
-    offLine([[0, around + 0.9], [0.1, around + 1.5], [0.7, around + 1.9], [1.9, around + 2.1]], x, y) - 0.44, // prettier-ignore
-  );
+    under = -(body + 0.45),
+    pipe = offLine([[ex, body], [ex, body + 0.7], [ex + 0.05, 5.6]]), // prettier-ignore
+    transferred = offLine([...passage, [tx + 0.7, under], [tx + 0.12, under + 0.2], [tx, -body + 0.1]]), // prettier-ignore
+    intake = offLine([[0, around + 0.9], [0.1, around + 1.5], [0.7, around + 1.9], [1.9, around + 2.1]]); // prettier-ignore
+  return (x: number, y: number) =>
+    Math.min(
+      // Bore, crankcase, bulb and neck.
+      box(x, y, head, -1, -half, half),
+      Math.hypot(x, y) - around,
+      Math.hypot(x - bulb[0], y - bulb[1]) - bulbAcross,
+      box(x, y, bulb[0], head + 0.05, -neckWide, neckWide),
+      // The exhaust's port and pipe.
+      box(x, y, exhaust, crownLow, 0, body + 0.1),
+      Math.max(pipe(x, y) - wider * (wide + 0.22), body - y), // prettier-ignore
+      // The transfer passage and its port.
+      box(x, y, transfer, crownLow, -body, 0),
+      transferred(x, y) - (through + 0.04), // prettier-ignore
+      // The intake: the box over the flaps, without their seat's blocks, and the pipe to the filter.
+      Math.max(
+        box(x, y, -0.5, 0.5, around - 0.15, around + 0.95),
+        ...flaps.blocks.map(([from, to]) => -box(x, y, from, to, flaps.seat, flaps.seat + flaps.tall)),
+      ),
+      intake(x, y) - 0.44, // prettier-ignore
+    );
 }
 
 /** What the shader draws about the bulb: its place, where the lamp's burner ends, and K at which the fuel boils. */

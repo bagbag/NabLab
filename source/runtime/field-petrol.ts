@@ -5,51 +5,42 @@ import dotsWgsl from '../fields/petrol-dots.wgsl?raw';
 import hazeWgsl from '../fields/petrol-haze.wgsl?raw';
 import lookWgsl from '../fields/petrol-look.wgsl?raw';
 import roomWgsl from '../fields/wankel-room.wgsl?raw';
-import { turboStart, type MachineName, type TurboBuilt } from '../model/engine-machine';
-import type { ExhaustShape } from '../model/exhaust-line';
 import { createHotBulbGas } from '../model/hot-bulb-gas';
-import { hotBulbAt, hotBulbPlaces, hotBulbWords, layHotBulb } from '../model/hot-bulb-parts';
-import { boostGas, boostLayout, boostPlaces, layBoost, unboosted } from '../model/petrol-boost-parts';
+import { hotBulbAt, hotBulbPlaces, hotBulbWords } from '../model/hot-bulb-parts';
+import { boostPlaces, boostWords } from '../model/petrol-boost-parts';
 import { gapOf, petrol } from '../model/petrol-engine';
 import { createPetrolGas } from '../model/petrol-gas';
 import {
-  layDrive,
-  layPetrol,
   petrolCrown,
   petrolGroups,
   petrolPlaces,
   petrolJets,
   petrolWords,
-  engineShapes,
-  exhaustSeen,
-  turboSeen,
-  withTurbo,
-  withCamshaft,
-  withExhaust,
   type EngineShape,
 } from '../model/petrol-parts';
+import {
+  buildShape,
+  engineKey,
+  petrolBuild,
+  petrolPieces,
+  type PetrolBuild,
+  type PetrolPiece,
+  type PetrolPieceName,
+} from '../model/petrol-pieces';
 import type { PetrolShown } from '../model/petrol-shown';
 import { petrolEye, petrolStand } from '../model/petrol-view';
+import { petrolGrid, type GasWalls } from '../model/petrol-walls';
 import { solidEyeWords } from '../model/solid-camera';
 import type { SurfaceName } from '../model/surfaces';
 import type { ViewTransform } from '../model/view-transform';
 import { createWankelGas } from '../model/wankel-gas';
-import { layWankel, wankelPlaces, wankelWords } from '../model/wankel-parts';
-import { createPetrolFlow, kindlesOf, petrolFlow, petrolGrid } from './petrol-flow';
+import { wankelPlaces, wankelWords } from '../model/wankel-parts';
+import { createPetrolFlow, kindlesOf, petrolFlow, petrolFlowShader, type PetrolFlow } from './petrol-flow';
+import type { PetrolLayAnswer, PetrolLayAsk } from './petrol-lay-worker';
 import { createSolidScene, solidShader } from './solid-scene';
 import type { WebGpuContext } from './webgpu-context';
 
 const surfaces: readonly SurfaceName[] = ['brick', 'boards'];
-/** Where a turbo's wheels are on the shaft and how far out each reaches, the shaft's height and the head's as it was laid, for
- * what is drawn of them at speed; and what the gas's own shaders have of a boosted engine. */
-function boostWords(shape: EngineShape) {
-  const { cold, compressor, hot, driven, shaft } = boostLayout(shape);
-  return [
-    `const WHEELS = vec4f(${[cold, compressor, hot, driven].map((v) => v.toFixed(4)).join(', ')}); const SHAFT = ${shaft.toFixed(4)};`,
-    `const LAID_RIM = ${(shape.top + (10 * gapOf(shape.machine.begins.compression, shape.machine)) / shape.unit).toFixed(4)};`,
-    shape.boost === 'none' ? unboosted : boostGas(shape).words,
-  ].join('\n');
-}
 /** The grid that the haze reads (fields/petrol-haze.wgsl); how deep behind the cut it goes, and
  * how much of what is behind it a head unit of air as in the room hides: of half a bore the same in every engine. */
 function gasWords(shape: EngineShape) {
@@ -74,6 +65,7 @@ export const petrolShader = (shape: EngineShape) =>
     hashWgsl,
     solidShader(surfaces),
     boostWords(shape),
+    `const LAID_RIM = ${(shape.top + (10 * gapOf(shape.machine.begins.compression, shape.machine)) / shape.unit).toFixed(4)};`, // prettier-ignore
     hotBulbWords,
     wankelWords,
     roomWgsl,
@@ -88,36 +80,33 @@ export const petrolShader = (shape: EngineShape) =>
 /** The petrol engine to draw. */
 export type FieldPetrol = PetrolShown;
 
-export async function createFieldPetrol(
-  shared: WebGpuContext,
-  machine: MachineName,
-  kind: EngineShape['kind'],
-  boost: EngineShape['boost'],
-  exhaust: ExhaustShape,
-  camshaft: PetrolShown['camshaft'],
-  built: TurboBuilt = turboStart,
-) {
-  const shape: EngineShape = withTurbo(
-      withCamshaft(withExhaust({ ...engineShapes[machine][kind], boost }, exhaust), camshaft),
-      built,
-    ),
-    { half, unit } = shape,
-    /** The two-stroke has its own bodies and its own flows of gas. */
-    bulbous = kind === 'bulb',
-    /** So has the Wankel. */
-    rotary = kind === 'wankel',
-    { gpu } = shared.device,
-    storage = { type: 'read-only-storage' } as const,
-    own = gpu.createBindGroupLayout({
-      entries: [
-        { binding: 0, visibility: 3, buffer: { type: 'uniform' } },
-        { binding: 1, visibility: 1, buffer: storage },
-        { binding: 2, visibility: 2, buffer: storage },
-        { binding: 3, visibility: 1, buffer: storage },
-        { binding: 4, visibility: 2, buffer: storage },
-      ],
-    }),
-    scene = await createSolidScene(shared, petrolShader(shape), own, surfaces),
+/** Lays the pieces of an engine beside the page: its walls in one worker and its bodies, which take as long, in another. */
+function createLayer() {
+  type Waiting = Readonly<{ resolve: (laid: PetrolLayAnswer) => void; reject: (error: Error) => void }>;
+  const open = () => {
+      const worker = new Worker(new URL('./petrol-lay-worker.ts', import.meta.url), { type: 'module' }),
+        waiting: Waiting[] = [];
+      worker.onmessage = ({ data }: MessageEvent<PetrolLayAnswer>) => waiting.shift()!.resolve(data);
+      worker.onerror = ({ message }) =>
+        waiting.splice(0).forEach(({ reject }) => reject(Error(`Laying the engine failed: ${message}`)));
+      return { worker, waiting };
+    },
+    [first, second] = [open(), open()];
+  return {
+    lay<Name extends PetrolPieceName>(name: Name, build: PetrolBuild) {
+      const { worker, waiting } = name === 'walls' ? first : second;
+      return new Promise<PetrolLayAnswer>((resolve, reject) => {
+        waiting.push({ resolve, reject });
+        worker.postMessage({ name, build } satisfies PetrolLayAsk);
+      }) as Promise<PetrolPiece<Name>>;
+    },
+    dispose: () => [first, second].forEach(({ worker }) => worker.terminate()),
+  };
+}
+
+/** All that is drawn with an engine's shader. */
+async function createPaint(shared: WebGpuContext, code: string, own: GPUBindGroupLayout) {
+  const scene = await createSolidScene(shared, code, own, surfaces),
     [front, solid, haze, grain, bulb, veil, torch] = await Promise.all([
       scene.pipeline('solid', 'front', { bodies: true, unpainted: true }),
       scene.pipeline('solid', 'solid', { bodies: true, again: true }),
@@ -127,63 +116,215 @@ export async function createFieldPetrol(
       scene.finish('veil', 'grain'),
       scene.finish('torch', 'torch'),
     ]),
-    bodies = scene.bodies(bulbous ? layHotBulb(shape) : rotary ? layWankel(shape) : layPetrol(shape)),
-    engine = gpu.createBuffer({ size: 4 * 40, usage: 0x40 | 0x08 }),
-    places = gpu.createBuffer({ size: 16 * petrolGroups.length, usage: 0x80 | 0x08 }),
-    field = gpu.createBuffer({ size: 8 * 64 * 32, usage: 0x80 | 0x08 }),
-    flow = await createPetrolFlow(shared, shape),
-    gas = bulbous ? createHotBulbGas() : rotary ? createWankelGas() : createPetrolGas(shape),
-    group = gpu.createBindGroup({
+    picture = scene.picture();
+  return {
+    code, scene, picture, front, solid, haze, grain, bulb, veil, torch,
+    dispose: () => [picture, scene].forEach((one) => one.dispose()),
+  }; // prettier-ignore
+}
+type Paint = Awaited<ReturnType<typeof createPaint>>;
+/** What tells the flow of an engine where its gas goes. */
+const tellerOf = (shape: EngineShape) =>
+  shape.kind === 'bulb'
+    ? createHotBulbGas()
+    : shape.kind === 'wankel'
+      ? createWankelGas()
+      : createPetrolGas(shape);
+type Gas = Readonly<{
+  key: string;
+  flow: PetrolFlow;
+  tell: ReturnType<typeof tellerOf>;
+  /** The walls that the flow is still to be given once this engine is shown: it is the one before's, too. */
+  walls?: GasWalls | undefined;
+}>;
+type Body = Readonly<{ key: string; bodies: ReturnType<Paint['scene']['bodies']> | undefined }>;
+/** An engine on its bench, ready to be drawn. */
+type Standing = Readonly<{
+  build: PetrolBuild;
+  key: string;
+  shape: EngineShape;
+  paint: Paint;
+  gas: Gas;
+  bodies: Readonly<Record<Exclude<PetrolPieceName, 'walls'>, Body>>;
+  group: GPUBindGroup;
+}>;
+/** All of it that is to be thrown away. */
+const partsOf = ({ paint, gas, bodies }: Standing): readonly Readonly<{ dispose: () => void }>[] => [
+  paint,
+  gas.flow,
+  ...Object.values(bodies).flatMap((one) => one.bodies ?? []),
+];
+
+/** Gets an engine ready beside the page and the picture. What is the same as of the one `before` is taken from there. */
+async function stand(
+  shared: WebGpuContext,
+  own: GPUBindGroupLayout,
+  buffers: readonly GPUBuffer[],
+  { lay }: ReturnType<typeof createLayer>,
+  build: PetrolBuild,
+  before?: Standing,
+): Promise<Standing> {
+  const shape = buildShape(build),
+    code = petrolShader(shape),
+    flowing = async (): Promise<Gas> => {
+      const key = petrolPieces.walls.by(build);
+      if (key === before?.gas.key) {
+        return { ...before.gas, walls: undefined };
+      }
+      const walls = await lay('walls', build);
+      return before?.gas.flow.code === petrolFlowShader(shape, walls)
+        ? { ...before.gas, key, walls }
+        : {
+            key,
+            flow: await createPetrolFlow(shared, shape, walls),
+            tell: tellerOf(shape),
+          };
+    },
+    painting = code === before?.paint.code ? before.paint : createPaint(shared, code, own),
+    solid = async (name: keyof Standing['bodies']): Promise<Body> => {
+      const key = petrolPieces[name].by(build),
+        was = before?.bodies[name];
+      if (key === was?.key) {
+        return was;
+      }
+      const [laid, { scene }] = await Promise.all([lay(name, build), painting]);
+      return { key, bodies: laid && scene.bodies(laid) };
+    },
+    [paint, gas, engine, beside, drive] = await Promise.all([
+      painting,
+      flowing(),
+      solid('engine'),
+      solid('beside'),
+      solid('drive'),
+    ]),
+    { flow } = gas;
+  return {
+    build,
+    key: standingKey(build),
+    shape,
+    paint,
+    gas,
+    bodies: { engine, beside, drive },
+    group: shared.device.gpu.createBindGroup({
       layout: own,
-      entries: [engine, places, field, flow.dots, flow.grid].map((buffer, binding) => ({
+      entries: [...buffers, flow.dots, flow.grid, flow.boosted].map((buffer, binding) => ({
         binding,
         resource: { buffer },
       })),
     }),
-    picture = scene.picture();
+  };
+}
+/** What tells one engine on the bench from another that has to be made ready first. */
+const standingKey = (build: PetrolBuild) =>
+  Object.values(petrolPieces)
+    .map((piece) => piece.by(build))
+    .join();
+
+/** An engine that is being made ready, and what came of it. */
+type Coming = { made?: Standing; failed?: { error: unknown } };
+/**
+ * Draws the engine, and another one or one with other pipes once it is ready: until then what stood there stays in the
+ * picture.
+ */
+export async function createFieldPetrol(shared: WebGpuContext, first: PetrolShown) {
+  const { gpu } = shared.device,
+    storage = { type: 'read-only-storage' } as const,
+    own = gpu.createBindGroupLayout({
+      entries: [
+        { binding: 0, visibility: 3, buffer: { type: 'uniform' } },
+        { binding: 1, visibility: 1, buffer: storage },
+        { binding: 2, visibility: 2, buffer: storage },
+        { binding: 3, visibility: 1, buffer: storage },
+        { binding: 4, visibility: 2, buffer: storage },
+        { binding: 5, visibility: 3, buffer: { type: 'uniform' } },
+      ],
+    }),
+    engine = gpu.createBuffer({ size: 4 * 40, usage: 0x40 | 0x08 }),
+    places = gpu.createBuffer({ size: 16 * petrolGroups.length, usage: 0x80 | 0x08 }),
+    field = gpu.createBuffer({ size: 8 * 64 * 32, usage: 0x80 | 0x08 }),
+    layer = createLayer(),
+    ready = (build: PetrolBuild, before?: Standing) =>
+      stand(shared, own, [engine, places, field], layer, build, before),
+    /** Throws an engine away, but for what another still has of it. */
+    leave = (one: Standing, other?: Standing) =>
+      shared.deferCleanup(() =>
+        partsOf(one)
+          .filter((part) => !other || !partsOf(other).includes(part))
+          .forEach((part) => part.dispose()),
+      );
+  let now: Standing;
+  try {
+    now = await ready(petrolBuild(first));
+    shared.assertAlive();
+  } catch (error) {
+    layer.dispose();
+    throw error;
+  }
   /** ms at the last picture. */
   let drawn = 0,
-    /** The flywheel and belt, laid for so many kg m². */
-    drive: Readonly<{ inertia: number; bodies: ReturnType<typeof scene.bodies> }> | undefined,
-    /** The exhaust beyond its cut and what boosts the engine, laid for one kind of it. */
-    beside:
-      | Readonly<{
-          /** The kind, and with one the gap that its head stands over the crown. */
-          laid: string;
-          bodies: ReturnType<typeof scene.bodies>;
-        }>
-      | undefined;
+    /** What was last told of the engine that stands there. */
+    last = first,
+    /** The one that is being made ready, and what came of it. */
+    next: Coming | undefined,
+    /** Its gas has just been given other walls. */
+    walled = false,
+    gone = false;
+  /** Takes the next engine in if it is ready, and begins with another if that is not what is asked for. */
+  const turnTo = (shown: PetrolShown) => {
+    const build = petrolBuild(shown),
+      same = (one: Standing) => engineKey(one.build) === engineKey(build);
+    if (next?.failed) {
+      const { error } = next.failed;
+      next = undefined;
+      throw error;
+    }
+    if (next?.made) {
+      const { made } = next;
+      next = undefined;
+      // While a slider moves, each that gets ready is shown, though the slider is further by then.
+      if (same(made)) {
+        leave(now, made);
+        // (The same gas may have begun anew since.)
+        now = made.gas.flow === now.gas.flow ? { ...made, gas: { ...made.gas, tell: now.gas.tell } } : made;
+        if (made.gas.walls) {
+          made.gas.flow.lay(made.gas.walls, made.shape);
+          walled = true;
+        }
+      } else {
+        leave(made, now);
+      }
+    }
+    if (!next && standingKey(build) !== now.key) {
+      const mine: Coming = {};
+      next = mine;
+      ready(build, now)
+        .then(
+          (made) => (gone ? leave(made, now) : (mine.made = made)),
+          (error: unknown) => (mine.failed = { error }),
+        )
+        .finally(() => gone && layer.dispose());
+    }
+    if (same(now)) {
+      last = shown;
+    }
+  };
   /** Bytes of the places before those of a boosted engine's groups. */
   const petrolPlaced = 16 * petrolGroups.indexOf('turbo');
-  const all = (pass: GPURenderPassEncoder) => {
-    picture.show(pass, group);
-    pass.setPipeline(haze);
-    pass.draw(4);
-    if (bulbous) {
-      pass.setPipeline(torch);
-      pass.draw(4);
-    }
-    pass.setPipeline(grain);
-    pass.draw(2 * (petrolFlow.trail + 2), flow.gases + petrolFlow.drops);
-    if (boost === 'turbo') {
-      // Its two wheels too fast to be seen: eight bands round each.
-      pass.setPipeline(veil);
-      pass.draw(2 * 65, 16);
-    }
-    pass.setPipeline(bulb);
-    pass.draw(4);
-  };
-  shared.assertAlive();
   return {
-    machine,
-    kind,
-    boost,
-    /** What one sees of its exhaust: with another it is to be made anew. */
-    exhaust: exhaustSeen(exhaust, boost),
-    camshaft,
-    built: turboSeen(built),
-    prepare(encoder: GPUCommandEncoder, shown: PetrolShown, view: ViewTransform) {
-      const { angle, flame: fire } = shown,
+    /** Whether another engine than the one shown last is asked for and will be there soon. */
+    get late() {
+      return next !== undefined;
+    },
+    prepare(encoder: GPUCommandEncoder, asked: PetrolShown, view: ViewTransform) {
+      turnTo(asked);
+      // (The engine that still stands there knows nothing of the next.)
+      const shown = last,
+        { shape, paint, gas, group } = now,
+        solids = [now.bodies.engine, now.bodies.drive, now.bodies.beside].flatMap(
+          ({ bodies }) => bodies ?? [],
+        ),
+        { half, unit } = shape,
+        { angle, flame: fire } = shown,
         rim = shape.top + (10 * shown.gap) / unit,
         units = 10 / unit,
         jets = shown.diesel,
@@ -197,33 +338,26 @@ export async function createFieldPetrol(
       // By the clock before the screen, so the gas moves alike at any frame rate. Since the gas last moved: a hand's crank
       // is told less often than the screen draws, and what it went in that time took all of it.
       const at = performance.now(),
-        passed = Math.max(0.004, Math.min(0.034, (at - drawn) / 1000)),
-        asks = gas.next(shown, passed);
+        passed = Math.max(0.004, Math.min(0.034, (at - drawn) / 1000));
+      let asks = gas.tell.next(shown, passed);
+      if (!asks && walled) {
+        // While time stands, gas comes between other walls only if it begins anew.
+        const tell = tellerOf(shape);
+        asks = tell.next(shown, passed);
+        now = { ...now, gas: { ...gas, tell } };
+      }
+      walled = false;
       if (asks) {
         drawn = at;
-        flow.step(encoder, asks);
+        gas.flow.step(encoder, asks);
       }
-      if (drive?.inertia !== shown.flywheel) {
-        const old = drive;
-        shared.deferCleanup(() => old?.bodies.dispose());
-        drive = { inertia: shown.flywheel, bodies: scene.bodies(layDrive(shape, shown.flywheel)) };
-      }
-      const wheels = drive.bodies,
-        kind = shown.boost?.kind ?? 'none';
-      const laid = kind === 'none' ? kind : `${kind} ${shown.gap}`;
-      if (!bulbous && (!rotary || kind !== 'none') && beside?.laid !== laid) {
-        const old = beside;
-        shared.deferCleanup(() => old?.bodies.dispose());
-        beside = { laid, bodies: scene.bodies(layBoost(shape, kind, shown.gap)) };
-      }
-      const around = beside?.bodies;
-      if (rotary) {
+      if (shape.kind === 'wankel') {
         // (It has places for all groups.)
         gpu.queue.writeBuffer(places, 0, wankelPlaces(shape, shown));
         if (shown.boost) {
           gpu.queue.writeBuffer(places, petrolPlaced, boostPlaces(shape, shown.boost, shown.gap));
         }
-      } else if (bulbous) {
+      } else if (shape.kind === 'bulb') {
         gpu.queue.writeBuffer(places, 0, hotBulbPlaces(shape, shown));
       } else {
         gpu.queue.writeBuffer(places, petrolPlaced, boostPlaces(shape, shown.boost, shown.gap));
@@ -251,37 +385,48 @@ export async function createFieldPetrol(
       if (shown.field) {
         gpu.queue.writeBuffer(field, 0, shown.field as Float32Array<ArrayBuffer>);
       }
-      picture.prepare(
+      paint.picture.prepare(
         encoder,
         group,
         solidEyeWords(petrolEye(stand, view), view.raster, stand, shown.seconds),
         (pass) => {
-          for (const what of [front, solid]) {
+          for (const what of [paint.front, paint.solid]) {
             pass.setPipeline(what);
-            bodies.draw(pass);
-            wheels.draw(pass);
-            around?.draw(pass);
+            solids.forEach((one) => one.draw(pass));
           }
         },
-        (pass) => {
-          bodies.draw(pass, 1, false);
-          wheels.draw(pass, 1, false);
-          around?.draw(pass, 1, false);
-        },
+        (pass) => solids.forEach((one) => one.draw(pass, 1, false)),
       );
     },
     draw(pass: GPURenderPassEncoder) {
-      all(pass);
+      const { paint, gas, group, shape } = now;
+      paint.picture.show(pass, group);
+      pass.setPipeline(paint.haze);
+      pass.draw(4);
+      if (shape.kind === 'bulb') {
+        pass.setPipeline(paint.torch);
+        pass.draw(4);
+      }
+      pass.setPipeline(paint.grain);
+      pass.draw(2 * (petrolFlow.trail + 2), gas.flow.gases + petrolFlow.drops);
+      if (shape.boost === 'turbo') {
+        // Its two wheels too fast to be seen: eight bands round each.
+        pass.setPipeline(paint.veil);
+        pass.draw(2 * 65, 16);
+      }
+      pass.setPipeline(paint.bulb);
+      pass.draw(4);
     },
     dispose() {
-      [
-        scene,
-        picture,
-        bodies,
-        flow,
-        ...(drive ? [drive.bodies] : []),
-        ...(beside ? [beside.bodies] : []),
-      ].forEach((one) => one.dispose());
+      gone = true;
+      partsOf(now).forEach((one) => one.dispose());
+      if (next?.made) {
+        leave(next.made, now);
+      }
+      // (One that is still being made ready lets go of it then.)
+      if (!next || next.made || next.failed) {
+        layer.dispose();
+      }
       [engine, places, field].forEach((one) => one.destroy());
     },
   };

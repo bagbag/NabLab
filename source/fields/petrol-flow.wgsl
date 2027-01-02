@@ -53,6 +53,10 @@ struct Asked {
   /** dm²/s that come in at each door (model/gas-asks.ts), below 0 what leaves there. */
   doors: array<vec4f, 2>,
   rooms: array<Room, ROOMS>,
+  /** Of the walls: where in `tiles` each level's begin, how many the finest has, and where the coarsest level's cells
+   * begin; dm of the mouth; and how many of four tries to find a free place for a dot shall count, which sets how many
+   * dots there are. */
+  tile_at: vec4u, tiles: u32, coarse_at: u32, entry: f32, fill: f32,
 }
 /** `state`: 0 is no more there, 1 gas, 2 burnt gas, 3 petrol as drops, 4 petrol on metal. `petrol`: how much of it is in the air there, 1 where it just burns up. `trail`: the way it is on, newest first. `from_`: where a drop came from. */
 struct Dot { at: vec2f, state: u32, there: f32, heat: f32, goes: f32, petrol: f32, depth: f32, speed: vec2f, from_: vec2f, trail: array<vec2f, TRAIL> }
@@ -61,7 +65,7 @@ struct Dot { at: vec2f, state: u32, there: f32, heat: f32, goes: f32, petrol: f3
  * dense as the rest its burnt gas is, as the eye has it; `reach` how many cells far its fire eats in a step, and `had` the
  * share it had at the last picture; `burns` what share of what it can reach it gets, what share of the rest that leaves, the 1/s by
  * which that swells, and what stays of the share it had; `free` its cells. */
-struct Now { step: u32, crown: f32, lift_in: f32, lift_out: f32, rises: f32, mixed: f32, falls: f32, share: f32, doors: array<f32, 8>, rooms: array<vec4f, ROOMS>, thinner: array<f32, ROOMS>, reach: array<f32, ROOMS>, had: array<f32, ROOMS>, burns: array<vec4f, ROOMS>, free: array<f32, ROOMS>, sums: array<vec2f, TILES> }
+struct Now { step: u32, crown: f32, lift_in: f32, lift_out: f32, rises: f32, mixed: f32, falls: f32, share: f32, doors: array<f32, 8>, rooms: array<vec4f, ROOMS>, thinner: array<f32, ROOMS>, reach: array<f32, ROOMS>, had: array<f32, ROOMS>, burns: array<vec4f, ROOMS>, free: array<f32, ROOMS>, sums: array<vec2f, CELLS / 64u> }
 @group(0) @binding(0) var<uniform> asked: Asked;
 @group(0) @binding(1) var<storage, read_write> now: Now;
 @group(0) @binding(2) var<storage, read_write> grid: array<f32>;
@@ -70,7 +74,8 @@ struct Now { step: u32, crown: f32, lift_in: f32, lift_out: f32, rises: f32, mix
 /** Of each level the tiles of eight by eight cells that gas can be in or beside: all work goes over these alone, so that
  * one grid can hold an engine with all its pipes, most of which is metal and room. */
 @group(0) @binding(5) var<storage, read> tiles: array<u32>;
-fn tile_of(level: u32, k: u32) -> vec2u { let at = tiles[TILE_AT[level] + k]; return 8u * vec2u(at & 65535u, at >> 16u); }
+@group(0) @binding(6) var<uniform> boosted: Boosted;
+fn tile_of(level: u32, k: u32) -> vec2u { let at = tiles[asked.tile_at[level] + k]; return 8u * vec2u(at & 65535u, at >> 16u); }
 
 /** The trace that each cell lets go for a push on it, without which a sealed room that swells would have no answer. In the mean
  * of the strokes none is sealed, and over a tank's many cells as much would take what goes through the narrow valves. */
@@ -89,17 +94,17 @@ fn in_exhaust(p: vec2f) -> bool {
   return p.x > 0.0 && !aside(p);
 }
 /** Of the Wankel's pipes those above the middle: the exhaust, which a turbo's compressor and tank are left of. */
-fn wk_out(p: vec2f) -> bool { return p.y > 0.0 && (BOOST == 0u || p.x > ASIDE.y); }
+fn wk_out(p: vec2f) -> bool { return p.y > 0.0 && (BOOST == 0u || p.x > boosted.aside.y); }
 /** Where a boosted engine's compressor or blower is; and where its turbine's wheel is and all that the gas goes on to. */
-fn aside(p: vec2f) -> bool { return BOOST > 0u && p.x > ASIDE.x && p.x < ASIDE.y && p.y < ASIDE.z && p.y > LEAST_AT.x; }
-fn after_turbine(p: vec2f) -> bool { return BOOST == 1u && p.x > ASIDE.w && p.y > LEAST_AT.y; }
+fn aside(p: vec2f) -> bool { return BOOST > 0u && p.x > boosted.aside.x && p.x < boosted.aside.y && p.y < boosted.aside.z && p.y > boosted.least_at.x; }
+fn after_turbine(p: vec2f) -> bool { return BOOST == 1u && p.x > boosted.aside.w && p.y > boosted.least_at.y; }
 /** Where the Wankel's drawn exhaust ends without a turbo. */
 fn wk_sink(p: vec2f) -> bool { return p.y > 0.0 && p.x < LOW.x + 0.1; }
 /** The door at a place, 8 for none: where gas comes into the grid and leaves it, where that is not through its edges. */
 fn door_at(p: vec2f) -> u32 {
   if (HOT_BULB) { return select(select(8u, 7u, hb_sink(p)), 0u, hb_intake(p)); }
   if (WANKEL && BOOST == 0u) { return select(8u, 7u, wk_sink(p)); }
-  for (var k = 0u; BOOST > 0u && k < 8u; k++) { if (all(p > DOOR[k].xy) && all(p < DOOR[k].zw)) { return k; } }
+  for (var k = 0u; BOOST > 0u && k < 8u; k++) { if (all(p > boosted.door[k].xy) && all(p < boosted.door[k].zw)) { return k; } }
   return 8u;
 }
 
@@ -125,25 +130,25 @@ fn throttle_at(p: vec2f) -> f32 {
 }
 /** To a blower's lower or upper rotor, below 0 in it: two lobes, turned against the other's. */
 fn rotor_at(p: vec2f, upper: bool) -> f32 {
-  let q = p - ROTORS.xy - vec2f(0.0, select(-ROTORS.z, ROTORS.z, upper));
+  let q = p - boosted.rotors.xy - vec2f(0.0, select(-boosted.rotors.z, boosted.rotors.z, upper));
   let turned = mix(asked.crank.x, asked.crank.y, f32(now.step) / asked.steps);
   let c = cos(atan2(q.y, q.x) - select(-turned, turned + 1.5708, upper));
-  return 0.85 * (length(q) - ROTORS.w * (0.6 + 0.4 * c * c));
+  return 0.85 * (length(q) - boosted.rotors.w * (0.6 + 0.4 * c * c));
 }
 /** dm/s of its metal there. */
 fn rotor_moves(p: vec2f) -> vec2f {
-  let upper = p.y > ROTORS.y;
-  let q = p - ROTORS.xy - vec2f(0.0, select(-ROTORS.z, ROTORS.z, upper));
+  let upper = p.y > boosted.rotors.y;
+  let q = p - boosted.rotors.xy - vec2f(0.0, select(-boosted.rotors.z, boosted.rotors.z, upper));
   return select(-1.0, 1.0, upper) * asked.crank.z * vec2f(-q.y, q.x);
 }
 /** To what moves, below 0 in it. */
 fn metal_at(p: vec2f) -> f32 {
   if (after_turbine(p)) {
     // The wastegate's flap, which swings down about its hinge.
-    let q = p - GATE.xy;
+    let q = p - boosted.gate.xy;
     let turn = vec2f(cos(asked.choke), sin(asked.choke));
-    let own = vec2f(dot(q, turn), dot(q, vec2f(-turn.y, turn.x))) + vec2f(GATE.z, -0.045 * GATE.w);
-    return max(abs(own.x) - 0.5 * GATE.w, abs(own.y) - 0.1 * GATE.w - 0.5 * CELL);
+    let own = vec2f(dot(q, turn), dot(q, vec2f(-turn.y, turn.x))) + vec2f(boosted.gate.z, -0.045 * boosted.gate.w);
+    return max(abs(own.x) - 0.5 * boosted.gate.w, abs(own.y) - 0.1 * boosted.gate.w - 0.5 * CELL);
   }
   if (aside(p)) { return select(1.0, min(rotor_at(p, false), rotor_at(p, true)), BOOST == 2u && asked.crank.w > 0.0); }
   if (WANKEL) {
@@ -278,8 +283,8 @@ fn wk_at(i: u32) -> vec2f { return vec2f(grid[MOVED + 2u * CELLS + i], grid[MOVE
 /** Of the pipes: 0 before the throttle, 1 behind it, 2 the exhaust, and a boosted engine's own. The two-stroke's: 0 its crankcase with the passage,
  * 1 its intake, 2 its exhaust. */
 fn pipe_at(p: vec2f) -> u32 {
-  if (aside(p)) { return AIR_ROOM + select(1u, 0u, select(p.x > ROTORS.x, p.x < WHEEL_TO && abs(p.y - TURNS_AT.x) < TURNS_AT.y, BOOST == 1u)); }
-  if (after_turbine(p) && (abs(p.y - TURNS_AT.x) < TURNS_AT.z || p.x > TURNS_AT.w)) { return AIR_ROOM + 2u; }
+  if (aside(p)) { return AIR_ROOM + select(1u, 0u, select(p.x > boosted.rotors.x, p.x < boosted.wheel_to && abs(p.y - boosted.turns_at.x) < boosted.turns_at.y, BOOST == 1u)); }
+  if (after_turbine(p) && (abs(p.y - boosted.turns_at.x) < boosted.turns_at.z || p.x > boosted.turns_at.w)) { return AIR_ROOM + 2u; }
   if (HOT_BULB) { return select(select(0u, 1u, p.y > HB_AROUND + 0.1 && p.x > -1.0), 2u, in_exhaust(p)); }
   if (WANKEL) { return select(select(1u, 0u, p.x < WK_PLATE.x), 2u, wk_out(p)); }
   return select(select(1u, 0u, p.x < PLATE_AT), 2u, p.x > 0.0);
@@ -392,7 +397,7 @@ var<workgroup> sums_: array<array<vec4f, SUMS>, 32>;
  * burnt gas in the room's cells is to be the run's by mass. */
 @compute @workgroup_size(32) fn settle(@builtin(local_invocation_index) own: u32) {
   var all = array<vec4f, SUMS>();
-  for (var tile = own; tile < TILES; tile += 32u) {
+  for (var tile = own; tile < asked.tiles; tile += 32u) {
     for (var k = 0u; k < SUMS; k++) {
       let at = ROWS + 4u * (SUMS * tile + k);
       all[k] += vec4f(grid[at], grid[at + 1u], grid[at + 2u], grid[at + 3u]);
@@ -607,7 +612,7 @@ fn dragged(flow: vec2f, p: vec2f, seconds: f32) -> vec2f {
 /** What comes in from the room goes in evenly. */
 fn enters(c: vec2u) -> f32 {
   // The Wankel's exhaust ends at the left edge too, above the middle.
-  return select(0.0, asked.comes / ENTRY, !HOT_BULB && BOOST == 0u && grid[STILL + spot(c)] > 0.0 && (!WANKEL || place_of(vec2f(c) + 0.5).y < 0.0));
+  return select(0.0, asked.comes / asked.entry, !HOT_BULB && BOOST == 0u && grid[STILL + spot(c)] > 0.0 && (!WANKEL || place_of(vec2f(c) + 0.5).y < 0.0));
 }
 /** What a way, or a push, does to the balance of a cell. */
 fn does(plane: u32, i: u32, c: vec2u) -> f32 {
@@ -710,7 +715,7 @@ fn finer(level: u32, c: vec2u) {
 @compute @workgroup_size(8, 8) fn finer_1(@builtin(workgroup_id) tile: vec3u, @builtin(local_invocation_id) cell: vec3u) { finer(1u, tile_of(1u, tile.x) + cell.xy); }
 @compute @workgroup_size(8, 8) fn finer_2(@builtin(workgroup_id) tile: vec3u, @builtin(local_invocation_id) cell: vec3u) { finer(2u, tile_of(2u, tile.x) + cell.xy); }
 /** The coarsest level in one go, of its cells those that have gas: half of them of each colour of the chessboard, so that none
- * waits. Of each `tiles` has from COARSE_AT on its place in the level and where its neighbours left, below, right and above are
+ * waits. Of each `tiles` has from `coarse_at` on its place in the level and where its neighbours left, below, right and above are
  * held; HELD stands for none. */
 const EACH = HELD / THREADS / 2u;
 var<workgroup> held: array<f32, HELD + 1u>;
@@ -721,7 +726,7 @@ var<private> tied: array<Tied, 2u * EACH>;
 @compute @workgroup_size(THREADS) fn coarsest(@builtin(local_invocation_index) own: u32) {
   let wide = size_of(3u).x;
   for (var m = 0u; m < 2u * EACH; m++) {
-    let at = COARSE_AT + 5u * (own + THREADS * m);
+    let at = asked.coarse_at + 5u * (own + THREADS * m);
     let k = tiles[at];
     if (k == 0xffffffffu) { continue; }
     let i = LEVEL[3] + k;
@@ -764,7 +769,7 @@ fn summed(own: u32, value: vec2f) -> vec2f {
 }
 fn total(own: u32) -> vec2f {
   var sum = vec2f(0.0);
-  for (var k = own; k < TILES; k += 64u) { sum += now.sums[k]; }
+  for (var k = own; k < asked.tiles; k += 64u) { sum += now.sums[k]; }
   return summed(own, sum);
 }
 @compute @workgroup_size(1) fn begin() { now.falls = 0.0; }
@@ -1012,13 +1017,13 @@ fn flies(d: Dot, p: vec2f, from_: f32, to: f32) -> vec2f {
     } else {
       var least = 1e9;
       for (var k = 0u; k < 4u; k++) {
-        let tile = tile_of(0u, min(TILES - 1u, u32(hash(n + 20u + k) * f32(TILES))));
+        let tile = tile_of(0u, min(asked.tiles - 1u, u32(hash(n + 20u + k) * f32(asked.tiles))));
         let p = place_of(vec2f(tile) + 8.0 * vec2f(hash(n + 2u * k), hash(n + 2u * k + 1u)));
         if (into(p) > -0.004) { continue; }
         let much = select(crowded(p), hash(n + 9u), anew);
         if (much < least) { least = much; d.at = p; }
       }
-      let comes = select((LEAST - least) * COMES * seconds, FILL, anew);
+      let comes = select((LEAST - least) * COMES * seconds, asked.fill, anew);
       if (least > 1e8 || hash(n + 14u) >= comes) { dots[i].state = 0u; return; }
       d.state = select(1u, 2u, burnt_at(d.at, i));
       d.heat = select(300.0, heat_at(d.at), d.state == 2u);
@@ -1089,7 +1094,7 @@ fn flies(d: Dot, p: vec2f, from_: f32, to: f32) -> vec2f {
     if (BOOST > 0u && door < 8u && hash(n + 30u) < -now.doors[door] * seconds) {
       // Gone through a door; round a scroll it comes back at the next.
       if (door != 3u && door != 5u) { dots[i].state = 0u; return; }
-      let back = DOOR[door + 1u];
+      let back = boosted.door[door + 1u];
       d.at = put_out(mix(back.xy, back.zw, vec2f(hash(n + 31u), hash(n + 32u))), 0.5 * (back.xy + back.zw));
       d.there = 0.0001;
     }

@@ -6,6 +6,7 @@ import { layDirect, layInjectorBody, layNeedle, needleLift, nozzleOf } from './e
 import { coilCount } from './engine-load';
 import { machines, sizesOf, turboBuilt, turboStart, wankel, type Machine, type MachineName, type TurboBuilt } from './engine-machine'; // prettier-ignore
 import { exhaustStart, type ExhaustShape, type ExhaustSizes } from './exhaust-line';
+import { offLine } from './off-line';
 import { gapOf } from './petrol-engine';
 import type { PetrolShown } from './petrol-shown';
 import { band, createSolids, oblong, round, type Place, type Point } from './solid-shapes';
@@ -524,9 +525,6 @@ export const withTurbo = (shape: EngineShape, built: TurboBuilt): EngineShape =>
 /** What of the exhaust a picture of it shows: how wide the pipe is, and behind a turbine the silencer, too. */
 export const exhaustSeen = ({ silencer, size, width }: ExhaustShape, boost: EngineShape['boost']) =>
   boost === 'turbo' ? `${width} ${silencer} ${size}` : `${width}`;
-/** And of its turbo. (The airbox is not drawn: between compressor and engine is no room for it.) */
-export const turboSeen = ({ wheels, nozzle, liftOff, gatePipe }: TurboBuilt) =>
-  `${wheels} ${nozzle} ${liftOff} ${gatePipe}`;
 /** dm of radius that a boosted engine's air tank has. */
 export const tankRadius = ({ machine }: EngineShape) =>
   Math.cbrt((1000 * boosting.tank * sizesOf(machine).swept) / (5.5 * PI));
@@ -571,40 +569,34 @@ const throatAt = ({ mixer, ports }: EngineShape, x: number) => {
 export const engineGap = (kind: EngineShape['kind'], compression: number, name: MachineName) =>
   kind === 'diesel' ? dieselGap(compression, machines[name]) : gapOf(compression, machines[name]);
 
-/** How far from a line. */
-export const offLine = (line: readonly Point[], x: number, y: number) => {
-  let near = Infinity;
-  for (let k = 1; k < line.length; k++) {
-    const [a, b] = [line[k - 1], line[k]],
-      [u, v] = [b[0] - a[0], b[1] - a[1]],
-      t = Math.max(0, Math.min(1, ((x - a[0]) * u + (y - a[1]) * v) / (u * u + v * v || 1)));
-    near = Math.min(near, Math.hypot(x - a[0] - t * u, y - a[1] - t * v));
-  }
-  return near;
-};
 /** The least of these distances, with its corners rounded off by about `r`. */
 export const nearest = (all: readonly number[], r: number) =>
   -r * Math.log(all.reduce((sum, off) => sum + Math.exp(-off / r), 0));
 /** The still walls round the gas in the cut, in the head's frame: to them, below 0 where gas can be. */
-export function petrolWalls(shape: EngineShape, x: number, y: number) {
+export function petrolWalls(shape: EngineShape) {
   const { kind, boost, roof, ball, wayIn, wayOut, half, ports } = shape,
     boosted = boost !== 'none',
-    wide =
-      kind === 'carburettor' && x > -2.05 && x < -1.6
-        ? throatAt(shape, x)
-        : x > -1.3
-          ? ports.in
-          : x > -2.1 || boosted
-            ? ports.in + 0.012
-            : ports.in + 0.022 + 0.155 * Math.max(0, Math.min(1, (-2.38 - x) / 0.18)) ** 1.5;
-  return Math.min(
-    // Cylinder and roof.
-    Math.max(Math.abs(x) - half, y < 0 ? y : Math.hypot(x, y - roof + ball) - ball),
-    offLine([...wayIn, [boosted ? -2.1 : -2.58, 0.5]], x, y) - wide,
-    offLine([...wayOut, ...outward.slice(1, boosted ? sawnTo + 1 : undefined)], x, y) - outWide(shape, x),
-    // The room before the trumpet. What a boosted engine has instead: `boostGas`.
-    boosted ? Infinity : Math.max(x + 2.57, Math.abs(y - 0.5) - 0.44),
-  );
+    offIn = offLine([...wayIn, [boosted ? -2.1 : -2.58, 0.5]]),
+    offOut = offLine([...wayOut, ...outward.slice(1, boosted ? sawnTo + 1 : undefined)]);
+  return (x: number, y: number) => {
+    const wide =
+        kind === 'carburettor' && x > -2.05 && x < -1.6
+          ? throatAt(shape, x)
+          : x > -1.3
+            ? ports.in
+            : x > -2.1 || boosted
+              ? ports.in + 0.012
+              : ports.in + 0.022 + 0.155 * Math.max(0, Math.min(1, (-2.38 - x) / 0.18)) ** 1.5,
+      high = y - roof + ball;
+    return Math.min(
+      // Cylinder and roof.
+      Math.max(Math.abs(x) - half, y < 0 ? y : sqrt(x * x + high * high) - ball),
+      offIn(x, y) - wide,
+      offOut(x, y) - outWide(shape, x),
+      // The room before the trumpet. What a boosted engine has instead: `boostGas`.
+      boosted ? Infinity : Math.max(x + 2.57, Math.abs(y - 0.5) - 0.44),
+    );
+  };
 }
 /** Where the injector's tip is, and which way it sprays: at the back of the intake's valve. */
 export const petrolSpray = { at: [-0.572, 0.547], way: [0.617, -0.787] } as const;
@@ -845,7 +837,11 @@ export function layPetrol(shape: EngineShape) {
         return [[a[0] - x, a[1] - y], [a[0] + x, a[1] + y], [b[0] + x, b[1] + y], [b[0] - x, b[1] - y]];
       }, // prettier-ignore
       plugWell = oblong(-0.085, 0.095, 0.32, 0.76),
-      away = (line: readonly Point[], r: number) => (x: number, y: number) => offLine(line, x, y) - r,
+      away = (line: readonly Point[], r: number) => {
+        const off = offLine(line);
+        return (x: number, y: number) => off(x, y) - r;
+      },
+      gas = petrolWalls(shape),
       nozzle = nozzleOf('direct', roof),
       /** What no water may come near, beside the head's faces and the gas: how far from each. */
       dry = [
@@ -860,7 +856,7 @@ export function layPetrol(shape: EngineShape) {
       ], // prettier-ignore
       /** How far on to where water may no longer be: the same thickness for all walls (set). */
       room = (x: number, y: number) =>
-        nearest([edge - Math.abs(x), y + 0.02, deck + (big ? 0 : 0.015) - y, petrolWalls(shape, x, y), ...dry.map((off) => off(x, y))], 0.012) - 0.045, // prettier-ignore
+        nearest([edge - Math.abs(x), y + 0.02, deck + (big ? 0 : 0.015) - y, gas(x, y), ...dry.map((off) => off(x, y))], 0.012) - 0.045, // prettier-ignore
       /** The water's rooms, each all that is seen from a place in it, where the engine leaves it any. */
       water = (...from: readonly Point[]) =>
         from

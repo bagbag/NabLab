@@ -8,9 +8,10 @@ import { createPetrolGas } from '../../model/petrol-gas';
 import { engineShapes, type EngineShape } from '../../model/petrol-parts';
 import { createPetrolPlayback } from '../../model/petrol-playback';
 import type { PetrolShown } from '../../model/petrol-shown';
+import { petrolGrid } from '../../model/petrol-walls';
 import { createPetrolRun, petrolChannels, petrolSettings, type PetrolSettings } from '../../model/petrol-run'; // prettier-ignore
 import { createWankelGas } from '../../model/wankel-gas';
-import { createPetrolFlow, petrolGrid, sumWords, type PetrolFlow } from '../../runtime/petrol-flow';
+import { createPetrolFlow, sumWords, type PetrolFlow } from '../../runtime/petrol-flow';
 import type { WebGpuContext } from '../../runtime/webgpu-context';
 
 const hz = 30,

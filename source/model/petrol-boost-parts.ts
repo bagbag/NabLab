@@ -1,10 +1,10 @@
 import { acrossOf, exhaustPieces, scrollOf } from './exhaust-line';
+import { offLine } from './off-line';
 import { gapOf } from './petrol-engine';
 import {
   of,
   by,
   nearest,
-  offLine,
   petrolWalls,
   sawnTo,
   soft,
@@ -265,20 +265,11 @@ function bent(way: Way, r: number): Spot[] {
 function turboRooms(shape: EngineShape, l: Layout) {
   const { unit } = shape,
     { hot, cold, shaft, driven: d, compressor: c, exhaust: e, bore, ring, scrolls, chamber: [gate, wide] } = l, // prettier-ignore
-    turned = (outline: readonly Point[], x: number, out: number) => {
-      let inside = false;
-      outline.forEach(([a, r], k) => {
-        const [b, s] = outline[(k + 1) % outline.length]!;
-        if (r > out !== s > out && x < a + ((out - r) / (s - r)) * (b - a)) {
-          inside = !inside;
-        }
-      });
-      return (inside ? -1 : 1) * offLine(outline, x, out);
-    },
+    long = (a: number, b: number) => sqrt(a * a + b * b),
     scroll = ([above, below]: Layout['scrolls']['hot'], x: number, y: number, z: number, out: number) => {
       const t = Math.atan2(Math.abs(z), y - shaft) / PI,
-        [at, around, r] = above!.map((v, k) => v + t * (below![k]! - v)) as [number, number, number];
-      return Math.hypot(x - at, out - around) - r;
+        part = (k: 0 | 1 | 2) => above[k] + t * (below[k] - above[k]);
+      return long(x - part(0), out - part(1)) - part(2);
     },
     [middle] = l.entry,
     /** The height of the wastegate's hole. */
@@ -296,33 +287,65 @@ function turboRooms(shape: EngineShape, l: Layout) {
       [cold - 0.04 * c, ring.cold + 0.3 * e], [cold + 0.34 * c, ring.cold + 0.3 * e], [cold + 0.34 * c, 0],
     ]; // prettier-ignore
   before.unshift([before[0]![0], 0]);
+  const [offBehind, offBefore] = [behind, before].map((one) => offLine(one, true)) as [Off, Off],
+    header = offLine(l.header),
+    bled = offLine([[middle, hole], [gate - wide, hole]]), // prettier-ignore
+    chambered = offLine([[gate, shaft], [gate, hole + 0.5 * e]]), // prettier-ignore
+    leaves = offLine([[l.outflow, shaft - l.volute], [l.outflow, l.under]]); // prettier-ignore
+  const /** What holds all of these rooms where they meet the cut. */
+    within = (
+      outline: readonly Point[],
+      sections: readonly Section[],
+      lines: readonly (readonly [Point, number])[],
+    ): Box => {
+      // prettier-ignore
+      const boxes = [
+        ...outline.map(([a, r]): Box => [a, shaft - r, a, shaft + r]),
+        ...sections.map(([at, out, r], k): Box => {
+          const y = k ? shaft - out : shaft + out;
+          return [at - r, y - r, at + r, y + r];
+        }),
+        ...lines.map(([[a, b], r]): Box => [a - r, b - r, a + r, b + r]),
+      ];
+      return [0, 1, 2, 3].map((k) => (k < 2 ? Math.min : Math.max)(...boxes.map((one) => one[k]!))) as unknown as Box; // prettier-ignore
+    };
   return {
+    within: {
+      hot: within(behind, scrolls.hot, [
+        ...l.header.map((p) => [p, e] as const),
+        [[middle, hole], e],
+        [[gate - wide, hole], e],
+        [[gate, shaft], wide],
+        [[gate, hole + 0.5 * e], wide],
+      ]),
+      cold: within(before, scrolls.cold, [[[l.outflow, shaft - l.volute], bore], [[l.outflow, l.under], bore]]), // prettier-ignore
+    },
     hot: (x: number, y: number, z = 0) => {
-      const out = Math.hypot(y - shaft, z);
+      const out = long(y - shaft, z);
       return [
-        turned(behind, x, out),
+        offBehind(x, out),
         scroll(scrolls.hot, x, y, z, out),
-        Math.hypot(offLine(l.header, x, y), z) - e,
+        long(header(x, y), z) - e,
         // The wastegate's hole, and the room behind it.
-        Math.hypot(offLine([[middle, hole], [gate - wide, hole]], x, y), z) - 0.3 * e, // prettier-ignore
-        Math.hypot(offLine([[gate, shaft], [gate, hole + 0.5 * e]], x, y), z) - wide, // prettier-ignore
+        long(bled(x, y), z) - 0.3 * e,
+        long(chambered(x, y), z) - wide,
       ];
     },
     cold: (x: number, y: number, z = 0) => {
-      const out = Math.hypot(y - shaft, z);
+      const out = long(y - shaft, z);
       return [
-        turned(before, x, out),
+        offBefore(x, out),
         scroll(scrolls.cold, x, y, z, out),
-        Math.max(Math.hypot(offLine([[l.outflow, shaft - l.volute], [l.outflow, l.under]], x, y), z) - bore, l.under + 0.3 * unit - y), // prettier-ignore
+        Math.max(long(leaves(x, y), z) - bore, l.under + 0.3 * unit - y),
       ];
     },
   };
 }
 
+type Off = ReturnType<typeof offLine>;
 type Box = readonly [left: number, low: number, right: number, high: number];
 /** Whether a place is outside (above 0) a box or round an axis along x a body of this outline; how far, but for corners. */
-const offBox = ([left, low, right, high]: Box, x: number, y: number) =>
-  Math.max(left - x, x - right, low - y, y - high);
+const offBox = (box: Box, x: number, y: number) => Math.max(box[0] - x, x - box[2], box[1] - y, y - box[3]);
 /** The radius there of a body turned about an axis along x, by its outline's places; 0 beyond its ends. */
 function radiusAt(outline: readonly Point[], x: number) {
   const k = outline.findIndex(([at]) => at >= x);
@@ -343,6 +366,7 @@ function radiusAt(outline: readonly Point[], x: number) {
 export function boostGas(shape: EngineShape) {
   const l = boostLayout(shape),
     { unit } = shape,
+    engine = shape.kind === 'wankel' ? wankelWalls(true, shape.chosen.width) : petrolWalls(shape),
     turbo = shape.boost === 'turbo',
     { rim } = l,
     u = (v: number) => v / unit,
@@ -357,28 +381,42 @@ export function boostGas(shape: EngineShape) {
     stub = x + r + 0.25 - 0.05 / unit,
     dome = 0.45 * r,
     inner = r - 1.3 * thick,
+    piped: Box = [x, inlet - wide, stub, inlet + wide],
     // (One that leaves at its side is the engine's own pipe.)
-    feed = l.tank.flange && line(bent([[x, high - 0.05, 0, 0], [x, 0.5, 0, 0], [-2.1, 0.5, 0, 0]], 0.3)), // prettier-ignore
+    feed = l.tank.flange && offLine(line(bent([[x, high - 0.05, 0, 0], [x, 0.5, 0, 0], [-2.1, 0.5, 0, 0]], 0.3))), // prettier-ignore
     tank = (px: number, py: number) => {
-      const end = Math.max(0, low + dome - py, py - high + dome);
+      const across = (px - x) / inner,
+        end = Math.max(0, low + dome - py, py - high + dome) / (dome - 1.3 * thick);
       return Math.min(
-        Math.max((Math.hypot((px - x) / inner, end / (dome - 1.3 * thick)) - 1) * inner, low - py, py - high),
-        offBox([x, inlet - wide, stub, inlet + wide], px, py),
-        feed ? offLine(feed, px, py) - wide : Infinity,
+        Math.max((sqrt(across * across + end * end) - 1) * inner, low - py, py - high),
+        offBox(piped, px, py),
+        feed ? feed(px, py) - wide : Infinity,
       );
     },
     // ---- The turbo: what is round its wheels' hubs.
     rooms = turboRooms(shape, l),
-    turbine = (px: number, py: number) => {
-      const at = [unit * px, unit * (py + rim)] as const,
-        [body, hub] = at[0] > (l.hot + l.cold) / 2 ? [rooms.hot, l.hubs.hot] : [rooms.cold, l.hubs.cold];
-      return u(Math.max(Math.min(...body(...at)), radiusAt(hub, at[0]) - Math.abs(at[1] - l.shaft)));
+    /** That or what else is `near`, whichever is nearer. */
+    turbine = (px: number, py: number, near: number) => {
+      const [x, y] = [unit * px, unit * (py + rim)],
+        [body, hub, box] = x > (l.hot + l.cold) / 2 ? [rooms.hot, l.hubs.hot, rooms.within.hot] : [rooms.cold, l.hubs.cold, rooms.within.cold]; // prettier-ignore
+      // Most places are far from it and close to something else.
+      return u(offBox(box, x, y)) > near
+        ? near
+        : Math.min(near, u(Math.max(Math.min(...body(x, y)), radiusAt(hub, x) - Math.abs(y - l.shaft))));
     },
     /** Behind it, each piece a little way into the next wider one, so that no wall is left between them. */
     laps = 0.05,
-    rear = l.rear.map(({ from, to, r }) => [u(from), u(to), u(r)] as const),
-    silencer = (px: number, py: number) =>
-      Math.min(...rear.map(([from, to, r]) => offBox([from - (r > 1.01 * e ? 0 : laps), shaft - r, to + (r > 1.01 * e ? 0 : laps), shaft + r], px, py))), // prettier-ignore
+    rear = l.rear.map(({ from, to, r }): Box => {
+      const lap = u(r) > 1.01 * e ? 0 : laps;
+      return [u(from) - lap, shaft - u(r), u(to) + lap, shaft + u(r)];
+    }),
+    silencer = (px: number, py: number) => {
+      let near = Infinity;
+      for (const box of rear) {
+        near = Math.min(near, offBox(box, px, py));
+      }
+      return near;
+    },
     // Where each scroll goes behind the cut, or comes back.
     [small, large] = l.scrolls.cold,
     { narrow } = l,
@@ -391,10 +429,11 @@ export function boostGas(shape: EngineShape) {
     [lobe, apart] = [u(l.lobe), u(l.apart)],
     room = lobe + 0.012 / unit,
     mouth: Point[] = [[0.49, 1], [0.66, 1.1], [0.8, 1.3], [0.801, 0]].map(([on, out]) => [bx + room + on!, out! * wide]), // prettier-ignore
+    mouths: Box = [bx - lobe - 0.14, by__ - wide, bx + room + 0.5, by__ + wide],
     blower = (px: number, py: number) =>
       Math.min(
         Math.hypot(px - bx, Math.max(0, Math.abs(py - by__) - apart)) - room,
-        offBox([bx - lobe - 0.14, by__ - wide, bx + room + 0.5, by__ + wide], px, py),
+        offBox(mouths, px, py),
         Math.abs(py - by__) - (radiusAt(mouth, px) || -1),
       ),
     exhaustEnd = outward[sawnTo]![0],
@@ -428,7 +467,6 @@ export function boostGas(shape: EngineShape) {
     left = x - r - 0.03,
     floor = low - 0.03,
     cell = unit > 1 ? 0.0128 : 0.01,
-    vec = (values: readonly number[]) => `vec4f(${values.map((v) => v.toFixed(4)).join(', ')})`,
     nowhere: Box = [9, 9, -9, -9];
   return {
     grid: {
@@ -442,28 +480,57 @@ export function boostGas(shape: EngineShape) {
       dense: unit > 1 ? 1400 : 2100,
     },
     doors,
-    walls: (px: number, py: number) =>
-      Math.min(
-        shape.kind === 'wankel' ? wankelWalls(px, py, true, shape.chosen.width) : petrolWalls(shape, px, py),
-        tank(px, py),
-        (turbo ? turbine : blower)(px, py),
-        turbo ? silencer(px, py) : Infinity,
-      ),
-    /** For the shaders, which have the same names of every engine. */
-    words: [
-      `const BOOST = ${turbo ? 1 : 2}u; const DOOR = array<vec4f, 8>(${doors.map((box) => vec(box ?? nowhere)).join(', ')});`,
-      // Left and right, below and above what presses the charge together, and right of where the turbine is; how low the two reach; the tank's middle, radius, top and bottom.
-      `const ASIDE = ${vec(turbo ? [cold - 0.7 * c - 0.31, (cold + hot) / 2, h(l.shaft + small[1] + small[2]) + 0.02, hot] : [bx - lobe - 0.15, 9, by__ + apart + lobe + 0.03, 9])}; const LEAST_AT = ${`vec2f(${[l.least.cold, l.least.hot].map((v) => v.toFixed(4)).join(', ')})`}; const STORED = ${vec([x, r, high, low])};`,
-      // The shaft's height, and how far the compressor's wheel and the turbine's shroud reach; where the wheel ends, and the turbine's scroll.
-      `const TURNS_AT = ${vec([shaft, c, 1.06 * d, inflow + e + 0.02])}; const WHEEL_TO = ${(cold + 0.34 * c).toFixed(4)};`,
-      `const GATE = ${vec([u(l.gate.hinge[0]), h(l.gate.hinge[1]), 0.65 * u(l.gate.flap), u(l.gate.flap)])};`,
-      `const ROTORS = ${vec([bx, by__, apart, lobe])};`,
-    ].join('\n'),
+    walls: (px: number, py: number) => {
+      const near = Math.min(engine(px, py), tank(px, py));
+      return turbo ? turbine(px, py, Math.min(near, silencer(px, py))) : Math.min(near, blower(px, py));
+    },
+    /** `Boosted` of the shaders. */
+    numbers: [
+      ...doors.flatMap((box) => box ?? nowhere),
+      ...(turbo ? [cold - 0.7 * c - 0.31, (cold + hot) / 2, h(l.shaft + small[1] + small[2]) + 0.02, hot] : [bx - lobe - 0.15, 9, by__ + apart + lobe + 0.03, 9]),
+      x, r, high, low,
+      shaft, c, 1.06 * d, inflow + e + 0.02,
+      u(l.gate.hinge[0]), h(l.gate.hinge[1]), 0.65 * u(l.gate.flap), u(l.gate.flap),
+      bx, by__, apart, lobe,
+      l.cold, l.compressor, l.hot, l.driven,
+      l.least.cold, l.least.hot, cold + 0.34 * c, l.shaft,
+    ], // prettier-ignore
     lobe,
   };
 }
-/** The same for an engine without. */
-export const unboosted = `const BOOST = 0u; const DOOR = array<vec4f, 8>(); const ASIDE = vec4f(9.0); const LEAST_AT = vec2f(); const STORED = vec4f(); const TURNS_AT = vec4f(); const WHEEL_TO = 0.0; const GATE = vec4f(); const ROTORS = vec4f();`;
+/**
+ * What the shaders have of what boosts an engine: which it is, and a uniform with its measures, so that the same shader
+ * serves whatever the pipes and wheels measure.
+ */
+export const boostWords = ({
+  boost,
+}: EngineShape) => `const BOOST = ${['none', 'turbo', 'belt'].indexOf(boost)}u;
+/** In head units of the head's frame, but for the wheels and the shaft. */
+struct Boosted {
+  /** Left, low, right and high of each door (gasDoors). */
+  door: array<vec4f, 8>,
+  /** Left and right, and above what presses the charge together, and right of where the turbine is. */
+  aside: vec4f,
+  /** The tank's middle, radius, top and bottom. */
+  stored: vec4f,
+  /** The shaft's height, how far the compressor's wheel and the turbine's shroud reach, and right of its scroll. */
+  turns_at: vec4f,
+  /** The wastegate's hinge, its hole's way from there, and the flap's length. */
+  gate: vec4f,
+  /** The blower's middle, its rotors' distance from it, and their radius. */
+  rotors: vec4f,
+  /** World dm: where the turbo's compressor and turbine are on the shaft and how far out each reaches. */
+  wheels: vec4f,
+  /** How low compressor and turbine reach. */
+  least_at: vec2f,
+  /** Where the compressor's wheel ends; the shaft's height in world dm. */
+  wheel_to: f32, shaft: f32,
+}`;
+/** `Boosted` of this engine; of one without all that is asked of it lies beside the picture. */
+export const boostNumbers = (shape: EngineShape) =>
+  Float32Array.from(
+    shape.boost === 'none' ? Array.from({ length: 60 }, (_, k) => (k >= 32 && k < 36 ? 9 : 0)) : boostGas(shape).numbers,
+  ); // prettier-ignore
 
 /** `Placed` of the groups that only a boosted engine has, in `petrolGroups`' order from `turbo` on. */
 export function boostPlaces(shape: EngineShape, shown: PetrolShown['boost'], gap: number) {

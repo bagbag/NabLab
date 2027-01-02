@@ -14,10 +14,10 @@ const DIESEL_SPRAY = vec3f(0.8, 0.32, 0.012);
 fn placed(p: vec2f, chance: f32) -> vec3f {
   // The two-stroke's places are the world's own.
   if (HOT_BULB) { return vec3f(p, -0.55 * chance - 0.004); }
-  if (p.x < STORED.x + STORED.y && p.y < STORED.z && BOOST > 0u) {
+  if (p.x < boosted.stored.x + boosted.stored.y && p.y < boosted.stored.z && BOOST > 0u) {
     // Anywhere across the half that is left of the tank, which narrows in its two domes.
-    let dome = min(1.0, max(0.0, max(STORED.w - p.y, p.y - STORED.z) / (0.45 * STORED.y) + 1.0));
-    return vec3f(p + hung(), -0.9 * chance * sqrt(max(0.0, STORED.y * STORED.y * (1.0 - dome * dome) - pow(p.x - STORED.x, 2.0))) - 0.004);
+    let dome = min(1.0, max(0.0, max(boosted.stored.w - p.y, p.y - boosted.stored.z) / (0.45 * boosted.stored.y) + 1.0));
+    return vec3f(p + hung(), -0.9 * chance * sqrt(max(0.0, boosted.stored.y * boosted.stored.y * (1.0 - dome * dome) - pow(p.x - boosted.stored.x, 2.0))) - 0.004);
   }
   // The Wankel's as deep as its housing; a turbo's narrow ways are not.
   if (WANKEL) { return vec3f(p, -(WK_HALF - 0.05) * chance * select(1.0, 0.45, BOOST > 0u && !wk_inside(p)) - 0.004); }

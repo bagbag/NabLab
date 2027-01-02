@@ -7,7 +7,8 @@ import { hotBulbAt } from '../../model/hot-bulb-parts';
 import { engineShapes } from '../../model/petrol-parts';
 import { createPetrolPlayback } from '../../model/petrol-playback';
 import { createPetrolRun, petrolSettings } from '../../model/petrol-run';
-import { createPetrolFlow, petrolFlow, petrolGrid } from '../../runtime/petrol-flow';
+import { petrolGrid } from '../../model/petrol-walls';
+import { createPetrolFlow, petrolFlow } from '../../runtime/petrol-flow';
 import type { WebGpuContext } from '../../runtime/webgpu-context';
 
 test('the hot bulb’s fire starts on its wall, blows the gas away from there and out through the neck', async () => {

@@ -3019,6 +3019,12 @@ value. There is no registry, plugin or general framework.
     leave it behind walls of one thickness. So is the oil's room in the turbo's housing. The fineness of the
     fire's wrinkles, its heat, the knock's waves and the crown's damage are the run's. Dots, sprayed fuel and
     lamps: `fields/petrol-dots.wgsl`.
+    - Another engine, boost, pipe or turbo is made ready while the one that stands there stays in the picture. Its
+      pieces (`model/petrol-pieces.ts`) are laid in two workers, and only those whose figures changed. What a
+      slider changes are numbers that the shaders are told (`Boosted`, the end of `Asked`), so it compiles
+      nothing unless the gas's grid changes its size or the coarsest level's share of cells its step; between
+      the new walls the running gas goes on. Another engine or boost compiles its shaders, about half a second
+      the first time.
   - Gas (`fields/petrol-flow.wgsl`, `runtime/petrol-flow.ts`; `model/gas-asks.ts` makes of what each engine
     tells of the shown moment what the grid takes): one flow on a flat grid in the cut (1 mm cells in the
     small engine, 2.8 mm in the big one, 2.5 with a boost), from before the trumpet past throttle and valves

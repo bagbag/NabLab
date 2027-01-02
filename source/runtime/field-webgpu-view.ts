@@ -37,10 +37,8 @@ import {
   type PassLook,
   type PassScale,
 } from '../looks';
-import { turboStart } from '../model/engine-machine';
 import { ambiguityRules, validateFieldRef, type FieldRef } from '../model/field-output';
 import type { ArtContourMode, ScalarPolicy } from '../model/field-workspace';
-import { exhaustSeen, turboSeen } from '../model/petrol-parts';
 import { kindOf, typeOf } from '../model/quantity';
 import { reliefColumns, type ReliefMap, type SceneRelief } from '../model/view-tilt';
 import {
@@ -1388,6 +1386,8 @@ export type FieldWebGpuView = Readonly<{
     afterSubmit?: () => void,
   ): Promise<void>;
   readonly stats: FieldViewStats;
+  /** Whether the last picture still shows what was there before, and another draw will show what it was asked for. */
+  readonly late: boolean;
   /**
    * Whether a render of a display with this code starts without waiting on a compile; `particles` names the field
    * the Look's ribbons follow and the code that reads it, whose pipelines the render needs too, and `lines` says
@@ -1653,7 +1653,9 @@ export async function createFieldWebGpuView(
   let treeArt: Awaited<ReturnType<typeof createFieldTree>> | undefined;
   let stringsArt: Awaited<ReturnType<typeof createFieldStrings>> | undefined;
   let reactorArt: Awaited<ReturnType<typeof createFieldReactor>> | undefined;
-  let petrolArt: FieldPetrolArt | undefined;
+  let petrolArt: FieldPetrolArt | undefined,
+    /** See `FieldWebGpuView`. */
+    late = false;
   let heatPumpArt: Awaited<ReturnType<typeof createFieldHeatPump>> | undefined;
   let rainArt: Awaited<ReturnType<typeof createFieldRain>> | undefined;
   let avalancheArt: Awaited<ReturnType<typeof createFieldAvalanche>> | undefined;
@@ -1859,6 +1861,9 @@ export async function createFieldWebGpuView(
         particleSteps: particles?.stats.steps ?? 0,
       };
     },
+    get late() {
+      return late;
+    },
     async render(root, request, acquireTarget, afterSubmit) {
       alive();
       const prepared = prepareFieldView(root, request);
@@ -2032,35 +2037,8 @@ export async function createFieldWebGpuView(
           reactorArt = await createFieldReactor(shared);
           counters.compileCount++;
         }
-        const engine =
-          request.petrol &&
-          (request.petrol.rotary
-            ? 'wankel'
-            : request.petrol.bulb
-              ? 'bulb'
-              : request.petrol.diesel
-                ? 'diesel'
-                : request.petrol.carburettor
-                  ? 'carburettor'
-                  : request.petrol.direct
-                    ? 'direct'
-                    : 'petrol');
-        const bench = request.petrol?.machine,
-          boost = request.petrol?.boost?.kind ?? 'none',
-          built = request.petrol?.boost?.built ?? turboStart;
-        if (
-          engine &&
-          (petrolArt?.kind !== engine ||
-            petrolArt.machine !== bench ||
-            petrolArt.boost !== boost ||
-            petrolArt.camshaft !== request.petrol!.camshaft ||
-            petrolArt.exhaust !== exhaustSeen(request.petrol!.exhaustPipes, boost) ||
-            petrolArt.built !== turboSeen(built))
-        ) {
-          const { exhaustPipes, camshaft } = request.petrol!,
-            next = await createFieldPetrol(shared, bench!, engine, boost, exhaustPipes, camshaft, built);
-          petrolArt?.dispose();
-          petrolArt = next;
+        if (request.petrol && !petrolArt) {
+          petrolArt = await createFieldPetrol(shared, request.petrol);
           counters.compileCount++;
         }
         if (request.heatPump && !heatPumpArt) {
@@ -2575,6 +2553,7 @@ export async function createFieldWebGpuView(
         if (request.petrol) {
           petrolArt!.prepare(encoder, request.petrol, createViewTransform(request.camera, request.raster));
         }
+        late = !!request.petrol && petrolArt!.late;
         if (request.reactor) {
           reactorArt!.prepare(encoder, request.reactor, createViewTransform(request.camera, request.raster));
         }

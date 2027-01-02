@@ -54,7 +54,7 @@ const { small, big } = engineShapes,
   head = (shape: typeof small.petrol) => ({
     bodies: [{ laid: layPetrol(shape), group: by.head, unit: shape.unit, rim: 0 }],
     grid: headGrids[shape.gear === 'overhead' ? 'overhead' : 'pushrods'],
-    walls: (x: number, y: number) => petrolWalls(shape, x, y),
+    walls: petrolWalls(shape),
   }),
   /** A boosted engine: its head, and beside it what boosts it, which has the world's own measures. */
   boosted = (of_: typeof small.petrol, boost: 'turbo' | 'belt') => {
@@ -88,12 +88,12 @@ const { small, big } = engineShapes,
     'the small engine with its blower': boosted(small.petrol, 'belt'),
     'the big engine with its turbo': boosted(big.petrol, 'turbo'),
     'the big engine with its blower': boosted(big.petrol, 'belt'),
-    'the two-stroke': { bodies: alone(layHotBulb(big.bulb)), grid: hotBulbGrid, walls: hotBulbWalls },
-    'the Wankel': { bodies: alone(layWankel(small.wankel)), grid: wankelGrid, walls: bored(wankelWalls) },
+    'the two-stroke': { bodies: alone(layHotBulb(big.bulb)), grid: hotBulbGrid, walls: hotBulbWalls() },
+    'the Wankel': { bodies: alone(layWankel(small.wankel)), grid: wankelGrid, walls: bored(wankelWalls()) },
     'the Wankel with its turbo': wankelOf(rotor),
     'the small engine, its pipe wide': head(piped(small.petrol, widest)),
-    'the two-stroke, its pipe wide': { bodies: alone(layHotBulb(piped(big.bulb as typeof small.petrol, widest))), grid: hotBulbGrid, walls: (x: number, y: number) => hotBulbWalls(x, y, widest.width) }, // prettier-ignore
-    'the Wankel, its pipe wide': { bodies: alone(layWankel(piped(small.wankel as typeof small.petrol, widest))), grid: wankelGrid, walls: bored((x, y) => wankelWalls(x, y, false, widest.width)) }, // prettier-ignore
+    'the two-stroke, its pipe wide': { bodies: alone(layHotBulb(piped(big.bulb as typeof small.petrol, widest))), grid: hotBulbGrid, walls: hotBulbWalls(widest.width) }, // prettier-ignore
+    'the Wankel, its pipe wide': { bodies: alone(layWankel(piped(small.wankel as typeof small.petrol, widest))), grid: wankelGrid, walls: bored(wankelWalls(false, widest.width)) }, // prettier-ignore
     'the small engine with its turbo, pipe and silencer wide': boosted(piped(small.petrol, widest), 'turbo'),
     'the big engine with its turbo and no silencer': boosted(piped(big.petrol, { ...widest, silencer: 'open' }), 'turbo'), // prettier-ignore
     'the Wankel with its turbo and wool': wankelOf(piped(rotor as unknown as typeof small.petrol, { ...widest, silencer: 'straight' }) as unknown as typeof rotor), // prettier-ignore

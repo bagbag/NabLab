@@ -2,9 +2,10 @@ import { afterAll, beforeAll, expect, test } from 'vite-plus/test';
 
 import { noRoom, type PetrolFlowAsks } from '../../model/gas-asks';
 import { boostGas } from '../../model/petrol-boost-parts';
-import { engineShapes } from '../../model/petrol-parts';
+import { engineShapes, withExhaust } from '../../model/petrol-parts';
+import { layWalls, petrolGrid } from '../../model/petrol-walls';
 import { rotorAt, wankelWalls } from '../../model/wankel-parts';
-import { createPetrolFlow, petrolFlow, petrolGrid } from '../../runtime/petrol-flow';
+import { createPetrolFlow, petrolFlow } from '../../runtime/petrol-flow';
 import type { WebGpuContext } from '../../runtime/webgpu-context';
 
 let gpu: GPUDevice;
@@ -88,6 +89,8 @@ async function open(of = shape) {
         return { k, x: numbers[at]!, y: numbers[at + 1]!, state: words[at + 2]! };
       }).filter(({ state }) => state);
     },
+    lay: flow.lay,
+    grid: async () => new Float32Array(await read(flow.grid)),
     dispose: flow.dispose,
   };
 }
@@ -239,11 +242,12 @@ const chamberOf = ({ x, y }: Readonly<{ x: number; y: number }>, degrees: number
   return Math.floor((((angle / (2 * Math.PI)) % 1) + 1) * 3) % 3;
 };
 
+const rotorRoom = wankelWalls();
 test('the Wankel’s rotor takes the gas of a closed chamber along: none of it gets past an apex', async () => {
   const gas = await open(engineShapes.small.wankel),
     // Within the bore, clear of the pipes' ends.
     bored = async () =>
-      (await gas.dots()).filter(({ x, y }) => x > -0.9 && Math.hypot(x, y) < 1.17 && wankelWalls(x, y) < 0);
+      (await gas.dots()).filter(({ x, y }) => x > -0.9 && Math.hypot(x, y) < 1.17 && rotorRoom(x, y) < 0);
   // The first chamber passes the right side, away from both ports.
   for (let k = 0; k < 20; k++) {
     gas.step({ ...turned(-150), anew: !k });
@@ -263,7 +267,7 @@ test('the Wankel’s rotor takes the gas of a closed chamber along: none of it g
       const dot = now.get(key);
       if (!dot || Math.hypot(dot.x - was.x, dot.y - was.y) > 0.7) {
         followed.delete(key);
-      } else if (chamberOf(dot, k - 150) !== 0 && wankelWalls(dot.x, dot.y) < 0) {
+      } else if (chamberOf(dot, k - 150) !== 0 && rotorRoom(dot.x, dot.y) < 0) {
         followed.delete(key);
         lost++;
       } else {
@@ -413,5 +417,35 @@ test('the turbo Wankel’s gas goes from its tank to a chamber, and from the oth
   const dots = await gas.dots();
   expect(dots.filter(({ x, y }) => y > 1.9 && x > -1).length).toBeGreaterThan(50);
   expect(dots.filter(({ x, y }) => walls(x, y) > 3 * grid.cell)).toEqual([]);
+  gas.dispose();
+});
+
+test('between narrower walls the gas goes on, and where metal is now nothing of it stays in the picture', async () => {
+  const gas = await open(),
+    narrow = withExhaust(shape, { ...shape.chosen, width: 0.8 }) as typeof shape,
+    walls = layWalls(narrow),
+    flows = { ...still, liftOut: 0.09, goes: 1.2, onward: 1.2, burnt: 1 };
+  for (let k = 0; k < 10; k++) {
+    gas.step({ ...flows, anew: !k });
+  }
+  /** How many cells show gas where the narrower walls leave none. */
+  const left = async () => {
+      const grid = await gas.grid();
+      let count = 0;
+      for (let k = 0; k < cells; k++) {
+        count += +(walls.values[2 * cells + k] === 0 && grid[planes.seen + 4 * k + 3]! > 0.01);
+      }
+      return count;
+    },
+    before = new Set((await gas.dots()).map(({ k }) => k));
+  expect(await left()).toBeGreaterThan(500);
+  gas.lay(walls, narrow);
+  gas.step(flows);
+  expect(await left()).toBe(0);
+  expect((await gas.dots()).filter(({ k }) => before.has(k)).length).toBeGreaterThan(0.9 * before.size);
+  for (let k = 0; k < 10; k++) {
+    gas.step(flows);
+  }
+  expect(Math.abs((await gas.through(1.5)) - 1.2)).toBeLessThan(0.1);
   gas.dispose();
 });
