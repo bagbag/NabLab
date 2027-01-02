@@ -24,6 +24,11 @@ export type Machine = Readonly<{
   leak: number;
   intake: Valve;
   exhaust: Valve;
+  /** kg that move with each valve; N of its spring while it is shut, and N more for each m that it opens. */
+  train: Readonly<{
+    mass: Readonly<{ intake: number; exhaust: number }>;
+    spring: Readonly<{ shut: number; more: number }>;
+  }>;
   pipes: Readonly<{
     /** m: from the mouth to the throttle, and from there to the valve; how wide, there and at the port. */
     intake: Readonly<{ before: number; behind: number; bore: number; port: number }>;
@@ -81,7 +86,13 @@ export type Machine = Readonly<{
   }>;
   /** The desk's: where its gauges end, and how far its levers and sliders go. */
   desk: Readonly<{
-    gauges: Readonly<{ speed: Readonly<Record<'petrol' | 'diesel', number>>; torque: number; power: number }>;
+    gauges: Readonly<{
+      speed: Readonly<Record<'petrol' | 'diesel', number>>;
+      /** The same without rev limiter or governor. */
+      free: Readonly<Record<'petrol' | 'diesel', number>>;
+      torque: number;
+      power: number;
+    }>;
     /** rpm that the generator can be set to hold; a diesel's ends at its limit. N m of its load at most. */
     held: Readonly<Record<'petrol' | 'diesel', readonly [number, number]>>;
     load: number;
@@ -193,6 +204,9 @@ const small: Machine = {
   leak: 3e-7,
   intake: { opens: degrees(350), shuts: degrees(590), head: 0.039, lift: 0.0095, flows: 0.7 },
   exhaust: { opens: degrees(130), shuts: degrees(372), head: 0.033, lift: 0.009, flows: 0.7 },
+  // The steel of valve, retainer, cup and a third of the spring, weighed as they are drawn. Both springs of a Yamaha SR500,
+  // a single of this size (siue.edu/~rsutton/SR/78-79.htm): 12.2 and 16.4 kg shut, and 1.67 and 3.6 kg a mm.
+  train: { mass: { intake: 0.133, exhaust: 0.115 }, spring: { shut: 280, more: 5.17e4 } },
   pipes: {
     intake: { before: 0.08, behind: 0.16, bore: 0.034, port: 0.0316 },
     exhaust: {
@@ -233,7 +247,12 @@ const small: Machine = {
   dose: { most: 36, starting: 18 },
   begins: { load: 25, compression: 9.5, diesel_compression: 17, screw: 0.035, slow: 40 },
   desk: {
-    gauges: { speed: { petrol: 7000, diesel: 5000 }, torque: 60, power: 20 },
+    gauges: {
+      speed: { petrol: 7000, diesel: 5000 },
+      free: { petrol: 11000, diesel: 9000 },
+      torque: 60,
+      power: 20,
+    },
     held: { petrol: [1000, 6000], diesel: [1000, 4100] },
     load: 40,
     flywheel: [0.05, 5],
@@ -260,6 +279,8 @@ const big: Machine = {
   leak: 8e-7,
   intake: { opens: degrees(352), shuts: degrees(575), head: 0.064, lift: 0.015, flows: 0.7 },
   exhaust: { opens: degrees(135), shuts: degrees(368), head: 0.06, lift: 0.015, flows: 0.7 },
+  // With rocker and pushrod, weighed as drawn; its springs are the small engine's, as much larger as it is (set).
+  train: { mass: { intake: 2.6, exhaust: 2.45 }, spring: { shut: 1030, more: 9.9e4 } },
   pipes: {
     intake: { before: 0.16, behind: 0.28, bore: 0.056, port: 0.054 },
     exhaust: {
@@ -302,7 +323,12 @@ const big: Machine = {
   begins: { load: 200, compression: 5.5, diesel_compression: 15, screw: 0.12, slow: 1 },
   // Boosted, the diesel gives up to some 810 N m and 31 kW.
   desk: {
-    gauges: { speed: { petrol: 600, diesel: 600 }, torque: 900, power: 35 },
+    gauges: {
+      speed: { petrol: 600, diesel: 600 },
+      free: { petrol: 1400, diesel: 2000 },
+      torque: 900,
+      power: 35,
+    },
     held: { petrol: [150, 400], diesel: [150, 400] },
     load: 700,
     // Up to a rim of 1.9 m.

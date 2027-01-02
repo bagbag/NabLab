@@ -2,7 +2,6 @@ import { carburettor } from './carburettor';
 import { dieselGap } from './diesel-engine';
 import { boosting } from './engine-boost';
 import { pistonAt } from './engine-crank';
-import { valveLift } from './engine-gas';
 import { layDirect, layInjectorBody, layNeedle, needleLift, nozzleOf } from './engine-injector-parts';
 import { coilCount } from './engine-load';
 import { machines, sizesOf, turboBuilt, turboStart, wankel, type Machine, type MachineName, type TurboBuilt } from './engine-machine'; // prettier-ignore
@@ -10,6 +9,7 @@ import { exhaustStart, type ExhaustShape, type ExhaustSizes } from './exhaust-li
 import { gapOf } from './petrol-engine';
 import type { PetrolShown } from './petrol-shown';
 import { band, createSolids, oblong, round, type Place, type Point } from './solid-shapes';
+import { fitted, valveSeats, type Camshaft } from './valve-train';
 
 /**
  * The petrol engine or the diesel as solid bodies, sawn open in the plane z = 0, on its bench in a workshop. In DECIMETRES, so that the
@@ -112,6 +112,7 @@ export function petrolPlaces(
   shape: EngineShape,
   {
     angle,
+    lifts,
     turned,
     flywheel,
     hands,
@@ -121,7 +122,7 @@ export function petrolPlaces(
     direct,
   }: Pick<
     PetrolShown,
-    'angle' | 'turned' | 'flywheel' | 'hands' | 'gap' | 'carburettor' | 'diesel' | 'direct'
+    'angle' | 'lifts' | 'turned' | 'flywheel' | 'hands' | 'gap' | 'carburettor' | 'diesel' | 'direct'
   >,
 ) {
   const { top, stems, plateAt, unit, throwing, rodLong, machine, mixer } = shape,
@@ -131,9 +132,10 @@ export function petrolPlaces(
     high = pin[1] + sqrt(rodLong * rodLong - pin[0] * pin[0]),
     valve = (name: 'intake' | 'exhaust') => {
       const { way, at } = stems[name],
-        open = (10 * valveLift(machine[name], angle)) / unit,
+        open = (10 * lifts[name]) / unit,
         { opens, shuts } = machine[name],
-        [x, y] = at(-open),
+        // A diesel's lie flush with its head.
+        [x, y] = at((shape.kind === 'diesel' ? valveSeats.face : 0) - open),
         [u, v] = at(0.5),
         // At the middle of its lift a cam's nose points at what it works.
         turn = (angle - (opens + shuts) / 2) / 2,
@@ -455,7 +457,7 @@ function shapeOf(
         way: Point = [lean, sqrt(1 - lean * lean)];
       return { way, at: (t) => [way[0] * (ball + t), way[1] * (ball + t) + roof - ball] };
     },
-    stems = { intake: stem(-0.26), exhaust: stem(0.25) },
+    stems = { intake: stem(valveSeats.intake), exhaust: stem(valveSeats.exhaust) },
     intake = units(machine.intake.head / 2),
     exhaust = units(machine.exhaust.head / 2);
   return {
@@ -502,6 +504,11 @@ function shapeOf(
   };
 }
 export type EngineShape = ReturnType<typeof shapeOf>;
+/** The same engine with another camshaft in it. */
+export const withCamshaft = (shape: EngineShape, cam: Camshaft): EngineShape => {
+  const { intake, exhaust } = fitted(shape.name, cam);
+  return { ...shape, machine: { ...shape.machine, intake, exhaust } };
+};
 /** The same engine with another exhaust: wider or narrower pipes, another silencer. */
 export const withExhaust = (shape: EngineShape, chosen: ExhaustShape): EngineShape => ({
   ...shape,
@@ -1063,7 +1070,7 @@ export function layPetrol(shape: EngineShape) {
         return [off * cos(a), off * sin(a)];
       });
     engine(by[name], Number.NaN, () => {
-      turned([[-0.014, 0], [-0.014, r - 0.02], [0.006, r], [0.024, r - 0.004], [0.05, r * 0.62], [0.1, r * 0.33], [0.19, 0.034], [0.28, 0.028], [tall, 0.028], [tall, 0]], of[name === 'intake' ? 'steel' : 'hot'], { steps: 36 }); // prettier-ignore
+      turned([[-valveSeats.face, 0], [-valveSeats.face, r - valveSeats.rim], [0.006, r], [0.024, r - 0.004], [0.05, r * 0.62], [0.1, r * 0.33], [0.19, 0.034], [0.28, 0.028], [tall, 0.028], [tall, 0]], of[name === 'intake' ? 'steel' : 'hot'], { steps: 36 }); // prettier-ignore
       turned([[0.78, 0.03], [0.84, 0.03], [0.84, 0.13], [0.81, 0.14], [0.78, 0.075]], of.steel, { steps: 24 }); // prettier-ignore
       if (!big) {
         turned([[0.775, 0.148], [camAt - camRound - 0.02, 0.148], [camAt - camRound - 0.02, 0], [camAt - camRound, 0], [camAt - camRound, 0.158], [0.775, 0.158]], of.steel, { from: PI / 2 - 1.7, to: PI / 2 + 1.7 + PI, steps: 40 }); // prettier-ignore

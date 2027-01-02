@@ -1,8 +1,9 @@
 import type { BoostKind } from './engine-boost';
 import { leverOf, pistonAt } from './engine-crank';
-import { nozzle, valveArea, valveLift, woschni, jetOf, gasLaw, gasOil } from './engine-gas';
+import { nozzle, valveArea, woschni, jetOf, gasLaw, gasOil } from './engine-gas';
 import { machines, sizesOf, type Machine } from './engine-machine';
 import { createGasLine, gasLine, sweeping, type GasRoom } from './gas-line';
+import { createValveTrain } from './valve-train';
 
 /**
  * A four-stroke diesel with one cylinder of the petrol engine's size, direct injection and no throttle, at the speed it is
@@ -137,6 +138,7 @@ export function createDieselEngine(
   const { bore, crank, nozzle: holes } = machine,
     { area, swept } = sizesOf(machine),
     hands: DieselHands = { ...dieselStart, ...asked },
+    valves = createValveTrain(machine, () => dieselGap(hands.compression, machine), -PI, true),
     /** In the cylinder: kg in all, of them burnt gas, J of heat. */
     gas = { mass: 0, burnt: 0, energy: 0, heat: 0, pressure: 0, volume: 0 },
     /** kg/s in and out through both valves now. */
@@ -197,7 +199,7 @@ export function createDieselEngine(
     }
     const piston = (4 * crank.radius * hands.speed) / 60,
       { pressure, volume, heat } = gas,
-      open = valveLift(machine.intake, angle) + valveLift(machine.exhaust, angle) > 0,
+      { open } = valves,
       motored = shut.pressure * (shut.volume / volume) ** 1.32,
       // Woschni's two numbers for the piston's speed and for the swirl's.
       turned = (diesel.swirl * PI * bore * hands.speed) / 60,
@@ -263,8 +265,8 @@ export function createDieselEngine(
       seconds,
       {
         throttle: machine.pipes.throttle,
-        intake: valveArea(machine.intake, angle),
-        exhaust: valveArea(machine.exhaust, angle),
+        intake: valveArea(machine.intake, valves.intake.lift),
+        exhaust: valveArea(machine.exhaust, valves.exhaust.lift),
       },
       room,
     );
@@ -441,6 +443,10 @@ export function createDieselEngine(
     }
     sprays(seconds);
     angle += by;
+    valves.step(angle, by, seconds, {
+      intake: line.behind.side(1).pressure - gas.pressure,
+      exhaust: line.after.side(-1).pressure - gas.pressure,
+    });
     const next = volumeAt(angle),
       room = next - gas.volume;
     swung = room;
@@ -571,6 +577,7 @@ export function createDieselEngine(
     gas.energy *= grows;
   }
   return {
+    valves,
     hands,
     gas,
     line,

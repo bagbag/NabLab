@@ -20,7 +20,8 @@ export const evaporates = (warmth: number) => wallFilm.volatile + warmth * (1 - 
 
 /**
  * On by some s: `gives` kg/s of petrol come into the pipe, which holds `holds` kg of gas, of which `gone` kg/s go on
- * into the cylinder. `pipe` keeps kg on the wall, and as vapour and mist. `most` scales what the wall holds.
+ * into the cylinder. `pipe` keeps kg on the wall, and as vapour and mist. `most` scales what the wall holds. `back`: kg of
+ * petrol by kg of air in what comes back out of the cylinder; without it, that is as what the pipe holds.
  */
 export function wetsWall(
   pipe: { film: number; mist: number },
@@ -31,13 +32,17 @@ export function wetsWall(
   holds: number,
   warmth: number,
   most: number,
+  back?: number,
 ) {
   const on = (name: 'share' | 'dries') =>
       wetting.cold[name] + warmth * (wetting.warm[name] - wetting.cold[name]),
     dries = pipe.film * (1 - Math.exp(-seconds / on('dries')));
   pipe.film += on('share') * gives * seconds - dries;
   pipe.mist += (1 - on('share')) * gives * seconds + dries;
-  pipe.mist -= Math.min(pipe.mist, (pipe.mist * gone * seconds) / holds);
+  pipe.mist -=
+    gone < 0 && back !== undefined
+      ? (gone * seconds * back) / (1 + back)
+      : Math.min(pipe.mist, (pipe.mist * gone * seconds) / holds);
   const rains = Math.max(0, pipe.mist - wallFilm.holds.mist * holds);
   pipe.mist -= rains;
   pipe.film = Math.min(most * wallFilm.holds.wall, pipe.film + rains);

@@ -27,6 +27,8 @@ export type EngineHeard = Readonly<{
   /** Pa in the cylinder without the jumps of knocking, and how far it swings by those. */
   pressure: Float32Array<ArrayBuffer>;
   rings: Float32Array<ArrayBuffer>;
+  /** How hard valves struck seat, cam or piston since the last sample (`model/valve-train.ts`). */
+  blows: Float32Array<ArrayBuffer>;
   /** Of the crank on its cycle's circle, 0 at the top where it fires. */
   angle: Float32Array<ArrayBuffer>;
   /** m across the tailpipe, and from the valve to its end. Of a turbo: m across its wastegate's own pipe, the share of what
@@ -46,7 +48,7 @@ const every = 1 / earRate,
 
 /** What goes on at all times, in this order, and what is read once a step of the crank. */
 const streams = ['tail', 'mouth', 'drawing', 'leaving', 'gate', 'vent', 'venting'] as const,
-  moments = ['pressure', 'rings', 'angle'] as const;
+  moments = ['pressure', 'rings', 'blows', 'angle'] as const;
 
 /** `cycle`: radians of the crank that a cycle takes. */
 export function createEngineEar(cycle = 4 * Math.PI) {
@@ -71,7 +73,9 @@ export function createEngineEar(cycle = 4 * Math.PI) {
     ends: number[] = [],
     /** Pa at the last two steps of the crank. */
     last = 0,
-    older = 0;
+    older = 0,
+    /** Blows that no sample has yet. */
+    struck = 0;
   return {
     /** The streams for so many seconds. */
     hears(
@@ -118,7 +122,9 @@ export function createEngineEar(cycle = 4 * Math.PI) {
       pressure: number,
       rings: number,
       boost?: Readonly<{ kind: BoostHeard['kind']; shaft: number; flow: number; rise: number }>,
+      blow = 0,
     ) {
+      struck += blow;
       for (const end of ends) {
         if (boost) {
           kind = boost.kind;
@@ -137,6 +143,8 @@ export function createEngineEar(cycle = 4 * Math.PI) {
               share ** 2 * (pressure - rings)),
         );
         kept.rings.push(rings);
+        kept.blows.push(struck);
+        struck = 0;
       }
       ends = [];
       passed = 0;

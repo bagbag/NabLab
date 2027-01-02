@@ -18,10 +18,20 @@ export const pulls = {
 export type PullName = keyof typeof pulls;
 
 /** All set: the lever goes up below `opens` times the speed where the pull begins, that speed is kept within the share
- * `near`, and the brake's set speed runs at most `leads` s of climbing ahead of an engine that cannot follow. One that has got
- * no further for `waits` s no longer pulls. The curve has a point each `points`-th of the way, the mean of the cycles within
- * `wide` of them on both sides, the nearer the more. */
-const does = { opens: 1.15, near: 0.05, leads: 1, waits: 3, points: 50, wide: 5 } as const;
+ * `near`, and the brake's set speed runs at most `leads` s of climbing ahead of an engine that cannot follow. One that
+ * for `waits` s climbs at less than the share `creeps` of that, or falls back by the share `falls` (a bent valve), no
+ * longer pulls. The curve has a point each `points`-th of the way, the mean of the cycles within `wide` of them on both
+ * sides, the nearer the more. */
+const does = {
+  opens: 1.15,
+  near: 0.05,
+  leads: 1,
+  waits: 3,
+  creeps: 0.02,
+  falls: 0.05,
+  points: 50,
+  wide: 5,
+} as const;
 
 /** Torque at the shaft in N m and power in kW over rpm, and the most of each with its speed. */
 export type PullCurve = Readonly<{
@@ -47,8 +57,8 @@ export const topOf = (limit: number, governs: number) => (governs ? 0.98 * limit
 /** Whether a pull is under way. */
 export const pulling = ({ pull }: Readonly<{ pull?: Pull | undefined }>) => !!pull && pull.state !== 'done';
 
-/** One pull, up to `top` rpm. */
-export function createPull(name: PullName, top: number) {
+/** One pull, up to `top` rpm, or `unlimited`, without rev limiter or governor, until the engine gets no faster. */
+export function createPull(name: PullName, top: number, unlimited = false) {
   const { from, settles, climbs } = pulls[name],
     apart = (top - from) / does.points,
     bins: { rpm: number; torque: number; cycles: number }[] = [];
@@ -60,6 +70,8 @@ export function createPull(name: PullName, top: number) {
     settled = 0,
     /** The nearest that it has come to where it is to go, rpm, and s since. */
     best = -Infinity,
+    /** The fastest cycle of the climb, rpm. */
+    fastest = 0,
     waited = 0;
   return {
     get speed() {
@@ -76,7 +88,7 @@ export function createPull(name: PullName, top: number) {
       const shut = !opens;
       opens ||= felt < does.opens * from;
       const gets = state === 'settles' ? -Math.abs(felt - from) : felt;
-      if (gets > best + 0.002 * from) {
+      if (gets > best + (state === 'settles' ? 0.002 * from : does.creeps * climbs * does.waits)) {
         best = gets;
         waited = 0;
       } else {
@@ -97,7 +109,7 @@ export function createPull(name: PullName, top: number) {
         return shut && opens;
       }
       speed = Math.min(speed + climbs * seconds, felt + climbs * does.leads);
-      if (limited || felt >= top || waited > does.waits) {
+      if (limited || (!unlimited && felt >= top) || waited > does.waits) {
         state = 'done';
       }
       return shut && opens;
@@ -106,6 +118,12 @@ export function createPull(name: PullName, top: number) {
     cycle(at: number, torque: number) {
       const bin = Math.floor((at - from) / apart);
       if (state !== 'climbs' || !(bin >= 0)) {
+        return;
+      }
+      // By whole cycles: within one a big engine swings by more.
+      fastest = Math.max(fastest, at);
+      if (at < (1 - does.falls) * fastest) {
+        state = 'done';
         return;
       }
       const into = (bins[bin] ??= { rpm: 0, torque: 0, cycles: 0 });

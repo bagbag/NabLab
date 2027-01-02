@@ -81,7 +81,7 @@ export const petrolTasks = [
     begins: { brake: 0, load: 0, idle_own: 1, throttle: 0.12, flywheel: 150 },
   },
   beats(6, 'small', 19),
-  beats(7, 'big', 26),
+  beats(7, 'big', 28),
   beats(8, 'bulb', 41),
   beats(9, 'wankel', 60),
 ] as const;

@@ -2376,6 +2376,64 @@ value. There is no registry, plugin or general framework.
     flow far too much, and made any chamber silence by some 8 dB more than it can. Within each 0.5° step the
     valves see the cylinder's pressure as the piston sweeps on; taken at once, every step knocked on the open
     valve and sounded as a tone (1.2 kHz in the big engine at idle).
+  - Camshaft and valves (`model/valve-train.ts`; settings `camshaft`, `springs`, `unlimited`; the desk's row
+    "Camshaft" with the chip "weak springs", on the small diesel the row "Valves" with that chip alone, and,
+    under "Automatic", "limiter" or "governor"). A camshaft is valve times and lift, no more: idle, torque,
+    sound and picture follow from the gas. `mild` is the engine's own, tamer than a road single's. `sport` and
+    `race` are Web Cam's grinds 389 ("stock engines") and 88a ("racing engines") for a
+    [Yamaha SR500](https://webcamshafts.com/pages_vehicles/motorcycle/yamaha/1740.html), a single of this
+    size, their lift made smaller with the valve's head. A change starts over. The diesel keeps its own (the
+    crown comes within 2 mm of its valves), the two-stroke and the Wankel have no valves.
+
+    |       | open, seat to seat | both open | lift in / out  | most compression | burnt gas kept at idle | spread of idle's work |
+    | ----- | ------------------ | --------- | -------------- | ---------------- | ---------------------- | --------------------- |
+    | mild  | 240° / 242°        | 22°       | 9.5 / 9.0 mm   | 13               | 17 %                   | 1.5 %                 |
+    | sport | 307°               | 95°       | 9.3 / 9.5 mm   | 11.3             | 25 %                   | 1.7 %                 |
+    | race  | 339°               | 127°      | 10.6 / 10.8 mm | 9.6              | 31 %                   | 24 %, 3 to 4 % miss   |
+
+    Torque in N m, full throttle, 98 octane, 9.5:1, without limiter:
+
+    | rpm                | 1000 | 1500 | 2000 | 3000 | 4000 | 5000 | 6000 | 7000 |
+    | ------------------ | ---- | ---- | ---- | ---- | ---- | ---- | ---- | ---- |
+    | mild, chambers     | 31   | 33   | 33   | 33   | 28   | 20   | 11   | 3    |
+    | sport              | 23   | 28   | 34   | 30   | 28   | 23   | 16   | 9    |
+    | race               | 22   | 18   | 31   | 25   | 22   | 21   | 16   | 10   |
+    | mild, open exhaust | 31   | 32   | 33   | 35   | 27   | 20   | 8    | 2    |
+    | sport              | 21   | 28   | 22   | 36   | 34   | 27   | 13   | 2    |
+    | race               | 17   | 28   | 19   | 31   | 35   | 29   | 13   | 2    |
+    - With the silencer on, race gives no more than sport anywhere below 7000 rpm: its maker asks for a freer
+      exhaust, more compression and stronger springs, and this engine's ports and pipes stay as they are.
+    - Long cams blow part of the charge back into the intake at low speed. It takes its own petrol along (the
+      mean that came in, `back` in `model/wall-film.ts`); counted as the pipe's mixture of that moment, a race
+      cam at full throttle and 1000 rpm went ever richer until it stopped. It still runs up to 0.15 richer
+      than asked there. On the carburettor it needs the idle screw at 8 %.
+    - Most compression keeps 1 mm between valve and crown (set), worked out from the drawn seats, roof and
+      crown. The valves never come near each other.
+    - Each valve has one lift at each moment. While its spring holds it on its cam it is the cam's (a sine
+      squared); where the cam falls away faster than spring and gas can push the valve after it, it flies,
+      lands and bounces. That lift is what the gas flows through, what is drawn, and what strikes. Spring:
+      both of the SR500's ([280 N shut, 51.7 N/mm](https://www.siue.edu/~rsutton/SR/78-79.htm)); moving mass:
+      the drawn steel's, 133 and 115 g. So the mild intake valve flies from 7020 rpm, sport's from 9000 and
+      race's from 9700, as the formula for a sine squared says (`source/test/valve-train.test.ts`).
+    - Without the limiter and unloaded the small engine goes to 7250 rpm (mild; 8600 with a turbo), 8080
+      (sport) or 8270 (race; 10,000 with the belt); the mild one floats from 7100 on. With new springs no
+      valve reaches the piston in anything one can build here. The big engine ends at some 830 rpm on petrol
+      and 1720 as a diesel, far below its valves' limit: friction and ports hold it. That a real flywheel of
+      that size would burst there is not worked out. The Wankel keeps its limiter, since nothing that speed
+      harms in it is worked out, and the hot bulb's governor is its fuel pump.
+    - "Weak" springs have 40 % of the force. That figure is set, not measured, and far weaker than any worn
+      spring: those are changed when [a tenth](https://www.aa1car.com/library/valve_spring_diagnosis.htm) of
+      the force is gone. The mild cam then floats from 4500 rpm, and a valve meets the piston at 7000 to 7300
+      rpm with 13:1 and boost, sport's at 8100. With the limiter on none of 88 builds, with every boost, fuel
+      and cam at their most compression, got there.
+    - A blow that bends: what the stem (5.6 mm) takes as a spring is off first, the rest tilts the head, which
+      from then on hangs open. Each blow bends it further, up to where the piston pushes it. The gas then
+      leaks both ways by the same law as through any valve, also while it burns. "Repair" mends it.
+    - Set: how much a landing bounces (0.3; no measurement was found. With 0.1 the same builds hit, with 0.5
+      the engine floats itself out of power first and none of the petrol ones does), the clearance's ramp, the
+      steel's limit. Not fed back: the blow takes nothing from the crank, damages no piston, and camshaft
+      drive and springs do not swing by themselves. A bent valve is drawn open, but not askew.
+
   - Exhaust (`model/exhaust-line.ts`, sizes in `model/engine-machine.ts`; settings `silencer`,
     `silencer_size`, `header`, `pipe_width`, `tailpipe`; the desk's "Exhaust" group): one outline of pieces
     along the gas's way, header, silencer and tailpipe, which gas line and picture both take. No silencing
@@ -2858,12 +2916,18 @@ value. There is no registry, plugin or general framework.
       jets and throat have the model's sizes; float, needle and the petrol's surface follow its level. Drawn
       only: the drops' size and number, the film's rivulets on the wall, the pump's body, tap and tank, and
       that petrol stands in the main jet's tube up to its mouth while it flows.
-  - Misfires: no two cycles have the same eddies and mixture at the plug (set: 15 % and 2 %), so near its
-    limits the engine misses some cycles and beyond them all. Fuel that left unburnt collects in the exhaust
-    and lights behind the next hot charge; one hears the bang and sees it burn there. At the rev limiter an
-    injector stops its petrol and the spark goes on, so little collects; a carburettor cannot stop, there the
-    spark is cut and it bangs. Mixture thinner than some 0.6 of the right one does not light in the pipe. When
-    and how loud are set. An unloaded idle is smoother than a real one, which keeps more burnt gas.
+  - Misfires: no two cycles have the same eddies and mixture at the plug (set: 15 % and 2 %), nor the same
+    burnt gas there. That it lies unevenly and slows the first flame is measured
+    ([Johansson, SAE 962084](https://lup.lub.lu.se/search/ws/files/4893726/625828.pdf)); by how much is set:
+    10 %, for every engine with a spark. It says only where the burnt gas lies, not how much there is. This is
+    what makes a race camshaft stumble at idle: its work spreads by 8 to 11 % with 5 %, 24 % with 10 and 31 to
+    33 % with 15; the mild one stays at 1.5 to 1.7 %. No published spread for two such camshafts was found;
+    above 10 % a car is said to drive badly. So near its limits the engine misses some cycles and beyond them
+    all. Fuel that left unburnt collects in the exhaust and lights behind the next hot charge; one hears the
+    bang and sees it burn there. At the rev limiter an injector stops its petrol and the spark goes on, so
+    little collects; a carburettor cannot stop, there the spark is cut and it bangs. Mixture thinner than some
+    0.6 of the right one does not light in the pipe. When and how loud are set. With the mild camshaft an
+    unloaded idle is smoother than a real one, which keeps more burnt gas.
   - Knocking damages the piston's crown, which then drags on the shaft, up to 10 N m, until Repair. That loss
     is set, not worked out: no gas blows past a holed piston.
   - Two clocks (`model/petrol-playback.ts`): readings and sound go at true speed. The picture's crank turns 1
@@ -2932,14 +2996,14 @@ value. There is no registry, plugin or general framework.
     in the header sends its bang through the same pipe. Gas hisses in the valves' and the throttle's gaps as
     hard as its jets push there. The block's tones, the tailpipe's width, when the valves strike and how hard
     follow the machine: the large one sounds lower and each of its strikes is heard on its own. Valves strike
-    with the speed and size of their cams, the piston with the root of the pressure that throws it over.
-    Knocking rings in the gas at the tones that fit across the bore (Draper; about 5.8 kHz in the small
-    engine, 3.0 in the large), each knock another mix of them; its strength is set so that they stand out as
-    in microphone recordings of knocking, which peak just above 6 kHz (SAE 2007-01-0007). It sounds in a
-    workshop's echoes. Of the range in loudness between idle and full load, and between one silencer and
-    another, six tenths are taken out again, by the mean loudness of whole cycles of all that one hears,
-    weighed about as the ear does, and peaks over full scale are bent over: an open exhaust's blows are the
-    sharpest. The small engine is some 26 dB(A) louder at full load than at idle, and comes out some 10
+    as hard as they land in the run, on seat, cam or piston, the piston with the root of the pressure that
+    throws it over. Knocking rings in the gas at the tones that fit across the bore (Draper; about 5.8 kHz in
+    the small engine, 3.0 in the large), each knock another mix of them; its strength is set so that they
+    stand out as in microphone recordings of knocking, which peak just above 6 kHz (SAE 2007-01-0007). It
+    sounds in a workshop's echoes. Of the range in loudness between idle and full load, and between one
+    silencer and another, six tenths are taken out again, by the mean loudness of whole cycles of all that one
+    hears, weighed about as the ear does, and peaks over full scale are bent over: an open exhaust's blows are
+    the sharpest. The small engine is some 26 dB(A) louder at full load than at idle, and comes out some 10
     louder. By the exhaust alone, an open one turned block and intake down and came out no louder than a
     silenced one. Set: loudness, how much of that range is taken up, the starter's whine, and (`rough`) how
     loud roar, hiss and the rattle of valves, piston and camshaft drive are, how much one fire's blow differs
@@ -3028,14 +3092,23 @@ value. There is no registry, plugin or general framework.
     first, a faster one comes down with the lever shut: at full throttle it knocks on the way, and the spark
     would still be held back for that in the curve. Touching throttle, load, held speed, generator or Stop
     ends it, and nothing of it is kept; else it ends at the limiter, where a governor begins to take fuel or
-    throttle back, or after 3 s without getting faster. The desk's settings never change, so the hands have
-    back what they had.
+    throttle back, once it has climbed for 3 s at less than a fiftieth of its rate, or as soon as it falls
+    back by 5 %, as with a valve just bent. With limiter or governor off only the last two are left, and the
+    plot's axis grows with the curve. The desk's settings never change, so the hands have back what they had.
     - Torque of a cycle: the work that brake and load took and what the flywheel gained, by the angle turned.
       That is exact, also as a cylinder's speed swings. As an engine dyno does
       ([US 4,501,138](https://patents.google.com/patent/US4501138): inertia times acceleration, windows of
       about 100 rpm, a moving average of 15 points, and some 5 s from idle to the top, which agree better with
       steady runs than half a second), the cycles are gathered in 50 windows, each the weighted mean of up to
       five on both sides. Power is torque times speed. No correction for the air's pressure: it never changes.
+    - Camshafts in a pull, small engine, 98 octane, limiter on, the most torque and power with their rpm:
+
+      |       | chambers                      | open                          |
+      | ----- | ----------------------------- | ----------------------------- |
+      | mild  | 33.3 at 2710, 11.7 kW at 4040 | 35.1 at 2810, 11.2 kW at 4040 |
+      | sport | 33.2 at 2030, 12.4 kW at 4580 | 36.1 at 3370, 14.8 kW at 4490 |
+      | race  | 31.2 at 2210, 11.0 kW at 5030 | 33.9 at 4020, 15.6 kW at 4670 |
+
     - | engine           | from, rpm | climbs, rpm/s | takes  |
       | ---------------- | --------- | ------------- | ------ |
       | small, petrol    | 2000      | 400           | 11 s   |
@@ -3043,6 +3116,9 @@ value. There is no registry, plugin or general framework.
       | Wankel           | 1500      | 450           | 12 s   |
       | hot bulb         | 300       | 30            | 11 s   |
       | big, either fuel | 150       | 9             | 28 s   |
+
+      Without the limiter the small one takes 26 to 34 s in all and the big one 2 to 3 minutes, as it then
+      goes three times as fast.
 
       Set, with the time to start, settle or come down on top. The big one's flywheel would take all of its
       torque in 15 s. The set speed stays at most 1 s ahead of the engine: one with the heaviest wheel climbs
@@ -3075,12 +3151,12 @@ value. There is no registry, plugin or general framework.
     engine on petrol or its own fuel: a power to beat in a dyno pull, the piston harmed by no more than 5 %.
     Tried by runs, kW as it comes, the best of a single change, and the best found:
 
-    | engine   | to beat | as it comes | one change            | best found                                                         |
-    | -------- | ------- | ----------- | --------------------- | ------------------------------------------------------------------ |
-    | small    | 19      | 11.4        | 17.3 (belt, 0.7 bar)  | 23.7 (turbo 2.0, direct, 102 octane, wheels 1.3, wide and open)    |
-    | big      | 26      | 19.3        | 25.3 (belt, 0.6 bar)  | 29.5 (turbo 0.6, 102 octane, wheels 1.3, gate pipe, wide and open) |
-    | hot bulb | 41      | 35.3        | 43.3 (open exhaust)   | 43.3                                                               |
-    | Wankel   | 60      | 38.6        | 59.2 (turbo, 0.7 bar) | 69.1 (turbo 0.7, 102 octane, housing 1.3)                          |
+    | engine   | to beat | as it comes | one change            | best found                                                             |
+    | -------- | ------- | ----------- | --------------------- | ---------------------------------------------------------------------- |
+    | small    | 19      | 11.3        | 17.3 (belt, 0.7 bar)  | 29.7 (turbo 2.0, direct, 102 octane, wheels 1.3, sport, wide and open) |
+    | big      | 28      | 19.0        | 26.3 (governor off)   | 66 (belt, direct, 102 octane, race, wide and straight, governor off)   |
+    | hot bulb | 41      | 35.3        | 43.3 (open exhaust)   | 43.3                                                                   |
+    | Wankel   | 60      | 38.6        | 59.2 (turbo, 0.7 bar) | 69.1 (turbo 0.7, 102 octane, housing 1.3)                              |
 
   - Scene (`model/petrol-scene.ts`): `petrol-engine`. Tests: `source/test/petrol-engine.test.ts`,
     `source/test/petrol-run.test.ts`, `source/test/petrol-sound.test.ts`, `source/test/gas-pipe.test.ts`,

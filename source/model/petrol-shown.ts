@@ -1,6 +1,7 @@
 import type { MachineName, TurboBuilt } from './engine-machine';
 import type { ExhaustShape } from './exhaust-line';
 import type { PetrolHands } from './petrol-engine';
+import type { Camshaft } from './valve-train';
 
 /**
  * All that one frame of the petrol engine's picture shows. It is a moment of a cycle that the engine has run with the
@@ -11,6 +12,7 @@ export type PetrolShown = Readonly<{
   stand: 'engine' | 'chamber' | 'carburettor' | 'boost';
   /** Which engine stands there, and kg m² of its flywheel as the desk has it. */
   machine: MachineName;
+  camshaft: Camshaft;
   flywheel: number;
   /** Its exhaust as the desk has it. */
   exhaustPipes: ExhaustShape;
@@ -88,6 +90,8 @@ export type PetrolShown = Readonly<{
   /** kg/s: into the cylinder, and out of it; negative the other way round. */
   intake: number;
   exhaust: number;
+  /** m that a four-stroke's valves are open. */
+  lifts: Readonly<{ intake: number; exhaust: number }>;
   /** The gas in the pipes, as `pipeChannels` say it: kg/s at the mouth, the throttle and where the drawn exhaust ends;
    * kg/m³ and K at the valves. */
   pipes: Readonly<{

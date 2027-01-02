@@ -2,11 +2,11 @@
  * The pressure waves of one knocking cycle: the cycle is worked out again from where it began, up to where its rest ignites
  * by itself, and from there in the chamber seen from above (`model/petrol-knock.ts`). Some seconds of work.
  */
-import { machines } from './engine-machine';
 import { createDirectInjection } from './injection';
 import { createPetrolEngine } from './petrol-engine';
 import { createKnockField, knockCells } from './petrol-knock';
 import type { PetrolSnapshot } from './petrol-run';
+import { fitted } from './valve-train';
 
 /** Seconds of the waves that are kept, and between two pictures of them. */
 const span = 2e-3,
@@ -33,7 +33,7 @@ export const petrolFieldWords = knockCells * (knockCells / 2) * 2;
 
 /** None where the cycle does not ignite by itself after all. */
 export function petrolWaves(from: PetrolSnapshot): PetrolWaves | undefined {
-  const machine = machines[from.machine],
+  const machine = fitted(from.machine, from.camshaft, from.weakSprings),
     direct = from.direct && createDirectInjection(machine, () => from.direct!.saved.set),
     engine = createPetrolEngine(from.hands, {}, undefined, machine, direct, from.line.boost?.kind),
     by = Math.PI / 360;
@@ -46,6 +46,7 @@ export function petrolWaves(from: PetrolSnapshot): PetrolWaves | undefined {
   engine.line.load(from.line);
   Object.assign(engine.inlet, from.inlet);
   Object.assign(engine.varies, from.varies);
+  engine.valves.load(from.valves);
   engine.begin();
   while (!(engine.flame.lit && engine.rest.near[0]! >= 0.97)) {
     if (engine.angle > Math.PI) {

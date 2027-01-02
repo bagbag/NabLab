@@ -1,4 +1,3 @@
-import { valveLift } from './engine-gas';
 import { boostTold, createGasAsks, outside, type Teller } from './gas-asks';
 import { petrol } from './petrol-engine';
 import { petrolCrown, type EngineShape } from './petrol-parts';
@@ -25,7 +24,7 @@ function roomOf({ half, roof, ball, bowl }: EngineShape) {
 
 /** What the engine tells of the four-stroke's moment: the kept cycle's numbers, its sprays and the diesel's jets. */
 function fourStroke(shape: EngineShape): Teller {
-  const { half, top, unit, machine, bowlAcross } = shape,
+  const { half, top, unit, bowlAcross } = shape,
     /** dm³ that a head unit cubed is, and head units that a metre is. */
     large = unit ** 3,
     units = 10 / unit,
@@ -53,7 +52,7 @@ function fourStroke(shape: EngineShape): Teller {
       crown = petrolCrown(shape, smeared ? PI / 2 : angle) - top - units * shown.gap,
       mass = (pressure * (PI * half * half * -crown + cap) * large * 1e-3) / 287 / heat,
       lifts = (['intake', 'exhaust'] as const).map((name) => {
-        const open = units * valveLift(machine[name], angle);
+        const open = units * shown.lifts[name];
         // Less than the cells can tell is shut.
         return smeared ? 0.05 : open < 0.015 ? 0 : open;
       }),

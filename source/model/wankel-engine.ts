@@ -112,6 +112,7 @@ function createChamber() {
     /** How this charge differs from the mean one. */
     stirs: 1,
     plug: 1,
+    lies: 1,
     /** kg/s now, in from the intake's passage and out into the exhaust's. */
     into: 0,
     out: 0,
@@ -189,7 +190,11 @@ export function createWankelEngine(
      * put into the gas. `charges`: chambers that have closed on a fresh charge, their air, and how many lit. */
     sums = { work: 0, lost: 0, paid: 0, released: 0, unburnt: 0, leaked: 0, came: 0, went: 0, in: 0, out: 0, gained: 0, charges: 0, air: 0, lit: 0, whole: 0 }; // prettier-ignore
   /** What each chamber's charge gets to differ by, as it is lit. */
-  let vary: () => Readonly<{ stirs: number; mixture: number }> = () => ({ stirs: 1, mixture: 1 }),
+  let vary: () => Readonly<{ stirs: number; mixture: number; stale: number }> = () => ({
+      stirs: 1,
+      mixture: 1,
+      stale: 1,
+    }),
     angle = -PI,
     top = { pressure: 0, angle: 0 },
     marks: number[] = [],
@@ -392,6 +397,7 @@ export function createWankelEngine(
     one.mixture = (one.fuel * fuel.air) / max(1e-9, charge) || 1e-9;
     one.stirs = differs.stirs;
     one.plug = differs.mixture;
+    one.lies = differs.stale;
     one.density = one.mass / one.volume;
     one.cold = one.hot = one.heat;
     one.trailing = one.leading = behind(shapeOf(at), shapeOf(at).plug);
@@ -427,7 +433,7 @@ export function createWankelEngine(
       room = one.mass / density / one.volume,
       tail = slice(shape, one.trailing * room),
       head = slice(shape, 1 - (1 - one.leading) * room),
-      slow = laminarSpeed(one.mixture * one.plug, one.cold, one.pressure, one.stale),
+      slow = laminarSpeed(one.mixture * one.plug, one.cold, one.pressure, Math.min(1, one.stale * one.lies)),
       fast = one.stirs * wankelBurn.stirs * wankelBurn.moves * (hands.speed / 60) * (density / one.density) ** (1 / 3), // prettier-ignore
       large = wankelBurn.eddy * (density / one.density) ** (-1 / 3),
       stirred = (fast * large * density) / (3.3e-7 * one.cold ** 0.7),

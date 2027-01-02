@@ -12,6 +12,7 @@ import {
 } from '../model/petrol-playback';
 import type { PetrolCycle, PetrolMoment, PetrolOrder } from '../model/petrol-run';
 import {
+  camshaftOf,
   exhaustOf,
   turboOf,
   hotBulbOn,
@@ -115,6 +116,7 @@ export function createPetrolAdapter(context: WebGpuContext, node: GridFieldObjec
         waves,
         {
           machine: machineOf(current.grid.params),
+          camshaft: camshaftOf(current.grid.params),
           flywheel: current.grid.params.flywheel!,
           exhaustPipes: exhaustOf(current.grid.params),
           turbo: turboOf(current.grid.params),
@@ -169,14 +171,15 @@ export function createPetrolAdapter(context: WebGpuContext, node: GridFieldObjec
     fits: ({ grid }) => grid.solver === 'petrol',
     update(next) {
       alive();
-      const other = (['machine', 'feed', 'boost'] as const).some(
+      const other = (['machine', 'feed', 'boost', 'camshaft', 'springs'] as const).some(
         (key) => next.grid.params[key] !== current.grid.params[key],
       );
       if (next.grid.params.machine !== current.grid.params.machine) {
         pulls = { now: undefined, before: undefined };
       }
       current = next;
-      // The other engine, its other fuel system or boost: a stopped one, and nothing shown of the last.
+      // Another engine, fuel system, boost, camshaft or valve springs: a stopped engine, and nothing shown
+      // of the last.
       if (other) {
         startAnew();
       }
@@ -217,6 +220,7 @@ export function createPetrolAdapter(context: WebGpuContext, node: GridFieldObjec
           settings.direct?.start,
           settings.direct?.pressure,
           settings.compression,
+          settings.unlimited,
           settings.octane,
           settings.hold ? settings.speed : -settings.load,
           settings.flywheel,

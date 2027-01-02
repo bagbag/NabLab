@@ -2053,10 +2053,12 @@ export async function createFieldWebGpuView(
           (petrolArt?.kind !== engine ||
             petrolArt.machine !== bench ||
             petrolArt.boost !== boost ||
+            petrolArt.camshaft !== request.petrol!.camshaft ||
             petrolArt.exhaust !== exhaustSeen(request.petrol!.exhaustPipes, boost) ||
             petrolArt.built !== turboSeen(built))
         ) {
-          const next = await createFieldPetrol(shared, bench!, engine, boost, request.petrol!.exhaustPipes, built); // prettier-ignore
+          const { exhaustPipes, camshaft } = request.petrol!,
+            next = await createFieldPetrol(shared, bench!, engine, boost, exhaustPipes, camshaft, built);
           petrolArt?.dispose();
           petrolArt = next;
           counters.compileCount++;

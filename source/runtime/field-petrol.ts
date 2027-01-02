@@ -24,6 +24,7 @@ import {
   exhaustSeen,
   turboSeen,
   withTurbo,
+  withCamshaft,
   withExhaust,
   type EngineShape,
 } from '../model/petrol-parts';
@@ -93,10 +94,11 @@ export async function createFieldPetrol(
   kind: EngineShape['kind'],
   boost: EngineShape['boost'],
   exhaust: ExhaustShape,
+  camshaft: PetrolShown['camshaft'],
   built: TurboBuilt = turboStart,
 ) {
   const shape: EngineShape = withTurbo(
-      withExhaust({ ...engineShapes[machine][kind], boost }, exhaust),
+      withCamshaft(withExhaust({ ...engineShapes[machine][kind], boost }, exhaust), camshaft),
       built,
     ),
     { half, unit } = shape,
@@ -178,6 +180,7 @@ export async function createFieldPetrol(
     boost,
     /** What one sees of its exhaust: with another it is to be made anew. */
     exhaust: exhaustSeen(exhaust, boost),
+    camshaft,
     built: turboSeen(built),
     prepare(encoder: GPUCommandEncoder, shown: PetrolShown, view: ViewTransform) {
       const { angle, flame: fire } = shown,

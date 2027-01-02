@@ -95,3 +95,18 @@ test('a hand on the lever, on the load or on Stop ends a pull at once, and nothi
   expect(run.moment.pull).toBeUndefined();
   expect(run.moment.state).toBe('off');
 });
+
+test('without the limiter it ends where the engine gets no faster, and where a valve bends', () => {
+  const free = { ...petrolSettings, unlimited: true, weakSprings: true },
+    { curve } = pulls(started(free)).pull!;
+  expect(curve!.rpm.at(-1)).toBeGreaterThan(6550);
+  // Nothing is left there for the brake.
+  expect(curve!.torque.at(-1)).toBeLessThan(0.1 * curve!.most.torque.value);
+  const broken = { ...free, compression: 13, octane: 102, boostLimit: 0.7 },
+    run = started({ ...broken, boost: 'belt' }),
+    { pull } = pulls(run);
+  expect(run.moment.valves!.bent.exhaust).toBeGreaterThan(1e-3);
+  expect(pull!.state).toBe('done');
+  // What the bent one then gives is not in the curve.
+  expect(pull!.curve!.most.power.value).toBeGreaterThan(15);
+});

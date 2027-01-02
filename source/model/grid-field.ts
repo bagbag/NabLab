@@ -2362,6 +2362,26 @@ export const gridSolverRows: Readonly<Record<GridSolver, GridSolverRow>> = {
       { key: 'idle_own', label: 'Idle by hand', min: 0, max: 1, initial: 0, integer: true, step: 1 },
       // Of an injector: what it does on the overrun.
       { key: 'pops', label: 'Pops on letting go', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      { key: 'unlimited', label: 'Rev limiter off', min: 0, max: 1, initial: 0, integer: true, step: 1 },
+      // Of `camshafts` (model/valve-train.ts).
+      {
+        key: 'camshaft',
+        label: 'Camshaft (mild 0, sport 1, race 2)',
+        min: 0,
+        max: 2,
+        initial: 0,
+        integer: true,
+        step: 1,
+      },
+      {
+        key: 'springs',
+        label: 'Valve springs (new 0, weak 1)',
+        min: 0,
+        max: 1,
+        initial: 0,
+        integer: true,
+        step: 1,
+      },
       // The carburettor's own.
       { key: 'choke', label: 'Choke (0 open to 1 shut)', min: 0, max: 1, initial: 0 },
       { key: 'screw', label: 'Idle screw (least throttle)', min: 0.02, max: 0.2, initial: 0.035 },

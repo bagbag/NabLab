@@ -22,6 +22,7 @@ function stretch(from: number, count: number) {
     venting: new Float32Array(count),
     pressure: new Float32Array(count).fill(1e5),
     rings: new Float32Array(count),
+    blows: new Float32Array(count),
   };
 }
 

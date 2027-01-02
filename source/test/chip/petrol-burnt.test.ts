@@ -94,7 +94,7 @@ test('every room of every engine has the burnt share that the run tells, by mass
       there = [0, 0, 0];
     for (let picture = 0; picture < 1.3 * pictures; picture++) {
       playback.advance(1 / hz, run.moment.rpm, slow);
-      const shown = playback.shown(run.moment, { compression: 8 } as never, 'chamber', undefined, { machine: settings.machine, flywheel: settings.flywheel, exhaustPipes: exhaustStart, hold: true, load: 0 }), // prettier-ignore
+      const shown = playback.shown(run.moment, { compression: 8 } as never, 'chamber', undefined, { machine: settings.machine, flywheel: settings.flywheel, camshaft: 'mild', exhaustPipes: exhaustStart, hold: true, load: 0 }), // prettier-ignore
         asks = gas.next(shown, 1 / hz);
       if (!asks) {
         continue;

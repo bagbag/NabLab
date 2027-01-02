@@ -59,7 +59,7 @@ async function start(
       }
     }
     playback.advance(1 / hz, run.moment.rpm, 40);
-    const shown = playback.shown(run.moment, { compression: 8 } as never, 'chamber', undefined, { machine: settings.machine, flywheel: settings.flywheel, exhaustPipes: exhaustStart, hold: false, load: 0 }), // prettier-ignore
+    const shown = playback.shown(run.moment, { compression: 8 } as never, 'chamber', undefined, { machine: settings.machine, flywheel: settings.flywheel, camshaft: 'mild', exhaustPipes: exhaustStart, hold: false, load: 0 }), // prettier-ignore
       // The clock of runtime/field-petrol.ts: since the gas last moved.
       asks = gas.next(shown, Math.min(0.034, (picture - stepped) / hz));
     if (!asks) {

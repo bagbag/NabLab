@@ -116,7 +116,7 @@ const read = (of: Float32Array, at: number) => {
 
 /** What of an engine's size and build one hears. */
 function createBody(name: MachineName, rate: number, bulb = false, rotary = false) {
-  const { intake, exhaust, gear } = machines[name],
+  const { gear } = machines[name],
     { bore, crank } = bulb ? hotBulb : machines[name],
     // The Wankel has the small engine's size to the ear, and pipes and speeds of its own.
     { speeds } = bulb ? hotBulb : rotary ? wankel : machines[name],
@@ -146,8 +146,8 @@ function createBody(name: MachineName, rate: number, bulb = false, rotary = fals
     }),
     /** Teeth that land in a turn: a chain's, or a slow engine's wheels. */
     teeth: bulb || rotary ? 0 : gear === 'pushrods' ? 36 : 21,
-    /** What strikes the block: where on the circle of 4 pi, how hard, and what throws it there: the cams, or the gas that
-     * pushes the piston over to the cylinder's other side. */
+    /** What strikes the block at the same angle each time: where on the circle of 4 pi, how hard, and what throws it there:
+     * the cams, or the gas that pushes the piston over to the cylinder's other side. Valves strike as their run says. */
     // The two-stroke's ports open and shut without a sound of their own. Its piston strikes, its pump as it injects, and its
     // air flaps as they open behind the shut transfer port and shut at the top, when the crankcase has filled.
     // In the Wankel only the gas strikes: at each fire it throws the rotor across the play of its bearing.
@@ -162,14 +162,10 @@ function createBody(name: MachineName, rate: number, bulb = false, rotary = fals
             [0, rough.flaps, 'cam'],
           ]
         : [
-            [intake.shuts, 1, 'cam'],
-            [exhaust.shuts, 0.9, 'cam'],
             [0.12, 1.3, 'gas'],
             [2 * PI + 0.1, 0.5, 'gas'],
             [PI + 0.1, 0.4, 'gas'],
             [3 * PI + 0.1, 0.4, 'gas'],
-            [intake.opens, 0.35, 'cam'],
-            [exhaust.opens, 0.4, 'cam'],
           ]
     ).map(([at, hard, by]) => [(+at! + 2 * cycle) % cycle, +hard!, by] as const),
   };
@@ -196,6 +192,7 @@ export function createPetrolVoice(rate: number) {
     venting = new Float32Array(kept),
     pressure = new Float32Array(kept),
     rings = new Float32Array(kept),
+    blows = new Float32Array(kept),
     angles = new Float32Array(kept),
     shafts = new Float32Array(kept),
     flows = new Float32Array(kept),
@@ -300,6 +297,7 @@ export function createPetrolVoice(rate: number) {
       venting[place] = one.venting[i]!;
       pressure[place] = one.pressure[i]!;
       rings[place] = one.rings[i]!;
+      blows[place] = one.blows[i]!;
       angles[place] = one.angle[i]!;
       // Without boost the last values stay, so that its sound can fade out.
       const last = (place + kept - 1) % kept;
@@ -495,6 +493,10 @@ export function createPetrolVoice(rate: number) {
               const thrown = by === 'cam' ? cams() : of.larger * Math.sqrt(max(0, pressure[one]!) / 30e5);
               struck += rough.clatter * thrown * hard * (0.8 + 0.4 * even());
             }
+          }
+          for (let k = low + 1; k <= at + steps; k++) {
+            const hit = blows[k & (kept - 1)]!;
+            struck += hit && rough.clatter * hit * (0.8 + 0.4 * even());
           }
           at += steps;
         }

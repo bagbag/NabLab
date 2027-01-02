@@ -126,6 +126,7 @@ test('the picture plays a kept cycle slowly, stands with the engine, and shows t
       playback.shown(moment, cycle.hands, 'chamber', waves, {
         machine: 'small',
         flywheel: 0.2,
+        camshaft: 'mild',
         exhaustPipes: exhaustStart,
         hold: false,
         load: 25,
@@ -161,6 +162,7 @@ test('the picture plays a kept cycle slowly, stands with the engine, and shows t
     return fresh.shown(run.moment, cycle.hands, 'chamber', waves, {
       machine: 'small',
       flywheel: 0.2,
+      camshaft: 'mild',
       exhaustPipes: exhaustStart,
       hold: false,
       load: 25,
@@ -180,7 +182,7 @@ test('without a kept cycle crank and gas are the run’s present moment; its pla
     cycle = run.take()!,
     playback = createPetrolPlayback(),
     shown = (moment = run.moment) =>
-      playback.shown(moment, cycle.hands, 'chamber', undefined, { machine: 'small', flywheel: 0.2, exhaustPipes: exhaustStart, hold: false, load: 25 }); // prettier-ignore
+      playback.shown(moment, cycle.hands, 'chamber', undefined, { machine: 'small', flywheel: 0.2, camshaft: 'mild', exhaustPipes: exhaustStart, hold: false, load: 25 }); // prettier-ignore
   playback.advance(0.01, run.moment.rpm, 40);
   const first = shown();
   expect(first.angle).toBe(run.moment.angle);
@@ -221,7 +223,7 @@ test('stopped and started again, every engine’s drawn crank swings to where th
           playback.take(cycle);
         }
         playback.advance(1 / 30, run.moment.rpm, 40);
-        return playback.shown(run.moment, { compression: 8 } as never, 'chamber', undefined, { machine: settings.machine, flywheel: settings.flywheel, exhaustPipes: exhaustStart, hold: false, load: 0 }).angle; // prettier-ignore
+        return playback.shown(run.moment, { compression: 8 } as never, 'chamber', undefined, { machine: settings.machine, flywheel: settings.flywheel, camshaft: 'mild', exhaustPipes: exhaustStart, hold: false, load: 0 }).angle; // prettier-ignore
       };
     if (settings.bulb) {
       on(run, 25);
@@ -273,6 +275,7 @@ test('a shown cycle lights once: its flame grows until it has burnt all, and the
       playback.shown(run.moment, cycle.hands, 'chamber', undefined, {
         machine: 'small',
         flywheel: 0.2,
+        camshaft: 'mild',
         exhaustPipes: exhaustStart,
         hold: false,
         load: 25,
@@ -356,6 +359,7 @@ test('the throttle’s plate follows the hand evenly, also at idle, in the engin
       playback.shown(run.moment, playback.cycle!.hands, 'chamber', undefined, {
         machine: 'small',
         flywheel: 0.2,
+        camshaft: 'mild',
         exhaustPipes: exhaustStart,
         hold: false,
         load: 25,
@@ -385,7 +389,14 @@ test('the bulb flickers with the crank’s speed of the moment, and the switched
   }
   const cycle = run.take()!;
   playback.take(cycle);
-  const bench = { machine: 'big', flywheel: 80, exhaustPipes: exhaustStart, hold: false, load: 70 } as const,
+  const bench = {
+      machine: 'big',
+      flywheel: 80,
+      camshaft: 'mild',
+      exhaustPipes: exhaustStart,
+      hold: false,
+      load: 70,
+    } as const,
     seen: PetrolShown['bank'][] = [];
   for (let k = 0; k < 400; k++) {
     playback.advance(1 / 100, run.moment.rpm, 1);

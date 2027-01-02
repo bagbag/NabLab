@@ -9,7 +9,7 @@ const { PI } = Math,
   rises = (from: number, to: number, angle: number) =>
     angle > from && angle < to ? Math.sin((PI * (angle - from)) / (to - from)) ** 2 : 0;
 
-/** Metres that a valve is open. */
+/** Metres that its cam opens a valve; what it does itself: `model/valve-train.ts`. */
 export function valveLift({ opens, shuts, lift }: Valve, angle: number) {
   return (
     lift *
@@ -20,9 +20,9 @@ export function valveLift({ opens, shuts, lift }: Valve, angle: number) {
     )
   );
 }
-/** m² that a valve lets through: the curtain under its head, no more than the port behind it. */
-export function valveArea(valve: Valve, angle: number) {
-  return Math.min(PI * valve.head * valveLift(valve, angle), 0.2 * PI * valve.head ** 2) * valve.flows;
+/** m² that a valve lets through that is open so many m: the curtain under its head, no more than the port behind it. */
+export function valveArea(valve: Valve, lift: number) {
+  return Math.min(PI * valve.head * lift, 0.2 * PI * valve.head ** 2) * valve.flows;
 }
 /** Mass through a hole a unit of area and time, from gas at rest: an ideal nozzle, choked where the pressure falls enough. */
 export function nozzle(density: number, pressure: number, beyond: number, gamma: number) {

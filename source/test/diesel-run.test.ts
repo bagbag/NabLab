@@ -126,6 +126,7 @@ test('its picture carries the spray of the shown cycle, over stand-ins for the p
     const shown = playback.shown(run.moment, petrolHandsOf(params), 'engine', undefined, {
       machine: 'small',
       flywheel: 0.2,
+      camshaft: 'mild',
       exhaustPipes: exhaustStart,
       hold: false,
       load: 25,
@@ -146,6 +147,7 @@ test('its picture carries the spray of the shown cycle, over stand-ins for the p
       kept.shown(run.moment, petrolHandsOf(params), 'engine', undefined, {
         machine: 'small',
         flywheel: 0.2,
+        camshaft: 'mild',
         exhaustPipes: exhaustStart,
         hold: false,
         load: 25,

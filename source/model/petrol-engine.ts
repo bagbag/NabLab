@@ -1,10 +1,11 @@
 import type { BoostKind } from './engine-boost';
 import { leverOf, pistonAt } from './engine-crank';
-import { valveArea, valveLift, woschni, type Valve } from './engine-gas';
+import { valveArea, woschni } from './engine-gas';
 import { machines, sizesOf, type Machine } from './engine-machine';
 import { exhaustStart } from './exhaust-line';
 import { createGasLine, gasLine, sweeping, type GasRoom } from './gas-line';
 import { directInjection, type DirectInjection } from './injection';
+import { createValveTrain } from './valve-train';
 
 /**
  * A four-stroke petrol engine with one cylinder on a test bench, at the speed it is given (what drives it, generator and
@@ -145,8 +146,9 @@ export type PetrolEngine = ReturnType<typeof createPetrolEngine>;
 export type PetrolMixes = Readonly<{
   /** What it leaves open of the throttle's m²; without it all of it. */
   passes?: (gate: number) => number;
-  /** The mixture: from kg/s that came in, Pa and kg in the pipe, kg/s that went on into the cylinder. */
-  step: (seconds: number, came: number, behind: number, holds: number, gone: number) => number;
+  /** The mixture: from kg/s that came in, Pa and kg in the pipe, kg/s that went on into the cylinder; and the mixture
+   * there, which comes back while that is below 0. */
+  step: (seconds: number, came: number, behind: number, holds: number, gone: number, back?: number) => number;
   /** Share of the petrol that comes into the cylinder liquid and does not burn; without it none. */
   wasted?: () => number;
 }>;
@@ -165,6 +167,7 @@ export function createPetrolEngine(
   const { bore, crank } = machine,
     { area, swept, dome, ball } = sizesOf(machine),
     hands: PetrolHands = { ...petrolStart, ...asked },
+    valves = createValveTrain(machine, () => gapOf(hands.compression, machine), -PI),
     /** In the cylinder: kg in all, share of it that was burnt before this cycle, J of heat. */
     gas = { mass: 0, stale: 0, energy: 0, pressure: 0, volume: 0 },
     line = createGasLine(
@@ -210,8 +213,9 @@ export function createPetrolEngine(
     flows = { intake: 0, exhaust: 0 };
   /** No spark while set: the engine is off, or the rev limiter holds it back. */
   const ignition = { cut: false };
-  /** How this cycle differs from the mean one: its eddies, and the mixture where the flame begins. */
-  const varies = { stirs: 1, mixture: 1 };
+  /** How this cycle differs from the mean one: its eddies, and the mixture and the share of burnt gas that its flame meets:
+   * only where that lies, not how much there is. */
+  const varies = { stirs: 1, mixture: 1, stale: 1 };
   let angle = -PI,
     knock: { angle: number; rest: number; share: number } | undefined,
     top = { pressure: 0, angle: 0 },
@@ -250,7 +254,7 @@ export function createPetrolEngine(
     const { pressure, volume } = gas,
       piston = (4 * crank.radius * hands.speed) / 60,
       motored = start.pressure * (start.volume / volume) ** 1.32,
-      open = valveLift(machine.intake, angle) + valveLift(machine.exhaust, angle) > 0,
+      { open } = valves,
       w =
         (open ? 6.18 : 2.28) * piston +
         (open || !flame.lit
@@ -276,21 +280,48 @@ export function createPetrolEngine(
     return lost > 0 && most > 0 ? most * (1 - Math.exp(-lost / most)) : 0;
   }
 
+  /** The share of all the gas that is burnt, by this cycle's fire too. */
+  const staleNow = () =>
+    flame.lit ? (flame.burnt + (gas.mass - flame.burnt) * gas.stale) / gas.mass : gas.stale;
+  /** Past a valve that does not seal while it burns: out goes some of all there is, with its heat and what pushes it; what
+   * comes in joins the unburnt gas. */
+  function leaks(mass: number, heat: number, stale: number) {
+    if (mass < 0) {
+      const left = Math.max(1e-3, 1 + mass / gas.mass);
+      gas.energy += mass * ((gas.energy + gas.pressure * gas.volume) / gas.mass);
+      flame.taken *= left;
+      flame.burnt *= left;
+    } else {
+      const unburnt = gas.mass - flame.burnt;
+      gas.energy += mass * (cvOf(stale) + gasOf(stale)) * heat;
+      gas.stale = (gas.stale * unburnt + stale * mass) / (unburnt + mass);
+    }
+    gas.mass += mass;
+    settle();
+  }
+
   /** m³ that the piston went in the step under way. */
   let swung = 0;
   const room: GasRoom = {
-    side: (left) =>
-      sweeping(
+    side: (left) => {
+      const stale = staleNow(),
+        own = gasOf(stale);
+      return sweeping(
         {
           pressure: gas.pressure,
-          heat: heatNow(),
-          gas: gasOf(gas.stale),
-          gamma: gammaOf(gas.stale),
-          share: gas.stale,
+          heat: flame.lit ? (gas.pressure * gas.volume) / (gas.mass * own) : heatNow(),
+          gas: own,
+          gamma: gammaOf(stale),
+          share: stale,
         },
         gas.volume / (gas.volume - left * swung),
-      ),
+      );
+    },
     moves(mass, heat, stale, by) {
+      if (flame.lit) {
+        leaks(mass, heat, stale);
+        return;
+      }
       // What comes in by the intake is the pipe's gas.
       const own =
         direct && by === 'intake' && mass > 0
@@ -315,25 +346,40 @@ export function createPetrolEngine(
       settle();
     },
   };
-  /** The gas in the pipes goes on at all times; the cylinder takes part while a valve is open and nothing burns. */
+  /** The gas in the pipes goes on at all times; the cylinder takes part while a valve is open. */
   function breathe(seconds: number) {
     if (ideal.sealed) {
       return;
     }
-    const open = (valve: Valve) => (flame.lit ? 0 : valveArea(valve, angle)),
-      gate = machine.pipes.throttle * throttleShare(hands.throttle),
+    const gate = machine.pipes.throttle * throttleShare(hands.throttle),
       throttle = mixes?.passes?.(gate) ?? gate;
     if (line.boost) {
       line.boost.set.crank = (hands.speed * PI) / 30;
     }
-    line.step(seconds, { throttle, intake: open(machine.intake), exhaust: open(machine.exhaust) }, room);
+    line.step(
+      seconds,
+      {
+        throttle,
+        intake: valveArea(machine.intake, valves.intake.lift),
+        exhaust: valveArea(machine.exhaust, valves.exhaust.lift),
+      },
+      room,
+    );
     flows.intake = line.flows.intake;
     flows.exhaust = line.flows.exhaust;
     if (mixes) {
       const came = Math.max(0, line.flows.throttle),
-        now = mixes.step(seconds, came, line.behind.side(-1).pressure, line.behind.holds(), flows.intake);
-      // What burns is the mean of all that came in.
-      hands.mixture = flows.intake > 0 || !drew.mass ? now : (drew.fuel * fuel.air) / (drew.mass - drew.fuel);
+        // What burns, and what is blown back, is the mean of all that came in.
+        mean = drew.mass ? (drew.fuel * fuel.air) / (drew.mass - drew.fuel) : undefined,
+        now = mixes.step(
+          seconds,
+          came,
+          line.behind.side(-1).pressure,
+          line.behind.holds(),
+          flows.intake,
+          mean,
+        );
+      hands.mixture = flows.intake > 0 ? now : (mean ?? now);
     }
   }
 
@@ -418,7 +464,12 @@ export function createPetrolEngine(
     }
     flame.radius = radius;
     flame.front = flameIn(reach, radius).front;
-    flame.slow = laminarSpeed(hands.mixture * varies.mixture, rest.heat, gas.pressure, gas.stale);
+    flame.slow = laminarSpeed(
+      hands.mixture * varies.mixture,
+      rest.heat,
+      gas.pressure,
+      Math.min(1, gas.stale * varies.stale),
+    );
     // It goes with the piston's mean speed, as measured; the fire squeezes and so quickens it.
     flame.fast =
       varies.stirs *
@@ -572,6 +623,10 @@ export function createPetrolEngine(
     if (direct && was < machine.exhaust.opens && angle >= machine.exhaust.opens) {
       direct.clear();
     }
+    valves.step(angle, by, seconds, {
+      intake: line.behind.side(1).pressure - gas.pressure,
+      exhaust: line.after.side(-1).pressure - gas.pressure,
+    });
     breathe(seconds);
     if (was < machine.intake.opens && angle >= machine.intake.opens) {
       inlet.fuel = 0;
@@ -656,6 +711,8 @@ export function createPetrolEngine(
   return {
     machine,
     hands,
+    valves,
+    staleNow,
     gas,
     line,
     flame,

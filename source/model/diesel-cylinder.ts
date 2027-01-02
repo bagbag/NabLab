@@ -145,6 +145,7 @@ export function createDieselCylinder(bench: Bench, machine: Machine, boost?: Boo
       engine.torque() - dieselFriction(speed, peak, machine) / cycle - (engine.line.boost?.belt.torque ?? 0),
     exhaust: () => engine.flows.exhaust,
     line: engine.line,
+    valves: engine.valves,
     // Nothing of its fuel lights in the pipe.
     unburnt: () => 0,
     heat: () => engine.heat(),
@@ -282,7 +283,7 @@ export function createDieselCylinder(bench: Bench, machine: Machine, boost?: Boo
       fired = false;
       reading = { ...still, exhaustHeat: reading.exhaustHeat };
     },
-    repair() {},
+    repair: () => engine.valves.repair(),
     reading: () => reading,
     moment(turning) {
       const used = turning ? engine.hands : hands();

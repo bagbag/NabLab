@@ -42,7 +42,8 @@ export function createWankelCylinder(bench: Bench, boost: PetrolSettings['boost'
   const { speeds } = wankel,
     engine = createWankelEngine({ throttle: 0 }, {}, undefined, boost === 'none' ? undefined : boost),
     easing = createEasing(),
-    about = createAbout();
+    about = createAbout(),
+    lies = createAbout();
   let reading = still,
     kept = new Float32Array(bench.samples * wankelWide),
     /** Whether most charges of the last cycle burnt. */
@@ -59,6 +60,7 @@ export function createWankelCylinder(bench: Bench, boost: PetrolSettings['boost'
   engine.vary = () => ({
     stirs: about(petrolBench.differs.stirs),
     mixture: about(petrolBench.differs.mixture),
+    stale: lies(petrolBench.differs.stale),
   });
 
   /** The distributor: earlier with the speed, by its weights, and with a thin charge, by the vacuum (set). */

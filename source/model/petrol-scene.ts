@@ -10,6 +10,7 @@ import type { PetrolHands } from './petrol-engine';
 import { petrolSettings, type PetrolSettings } from './petrol-run';
 import { petrolTasks } from './petrol-tasks';
 import { scalarObjectDefaults } from './scalar-document';
+import { camshafts, compressionMost, fitted } from './valve-train';
 
 export const petrolSceneCatalogue = [
   {
@@ -49,7 +50,7 @@ const twoStroke: Machine = {
   dose: hotBulb.dose,
   desk: {
     ...machines.big.desk,
-    gauges: { speed: { petrol: 800, diesel: 800 }, torque: 700, power: 40 },
+    gauges: { ...machines.big.desk.gauges, speed: { petrol: 800, diesel: 800 }, torque: 700, power: 40 },
     flywheel: [15, 120],
     held: { petrol: [300, 630], diesel: [300, 630] },
   },
@@ -138,6 +139,24 @@ export const turboKinds = {
   huge: { turbo_wheels: 1.5, turbo_housing: 1.2 },
 } as const;
 
+/** The camshaft in it: the ported engines have none, and a diesel keeps its own, since its crown comes within 2 mm of its
+ * valves at the top. */
+export const camshaftOf = (params: Readonly<Record<string, number>>) =>
+  hotBulbOn(params) || wankelOn(params) || feedOf(params) === 'diesel'
+    ? 'mild'
+    : camshafts[params.camshaft ?? 0]!;
+/** Weak valve springs: of the small four-strokes alone, the big one never gets near their limit. */
+export const weakSpringsOf = (params: Readonly<Record<string, number>>) =>
+  params.springs === 1 && machineOf(params) === 'small' && !hotBulbOn(params) && !wankelOn(params);
+/** The petrol engine's compression, no higher than lets its valves clear the crown. */
+export const mostCompression = (params: Readonly<Record<string, number>>) =>
+  Math.floor(10 * Math.min(13, compressionMost(fitted(machineOf(params), camshaftOf(params))))) / 10;
+const compressionOf = (params: Readonly<Record<string, number>>) =>
+  Math.min(params.compression!, mostCompression(params));
+/** Whether rev limiter or governor is switched off. The hot bulb's governor is its fuel pump, which stays; no part of the
+ * Wankel that speed would harm is worked out, so it keeps its limiter. */
+export const unlimitedOf = (params: Readonly<Record<string, number>>) =>
+  params.unlimited === 1 && !hotBulbOn(params) && !wankelOn(params);
 export const exhaustOf = (params: Readonly<Record<string, number>>): ExhaustShape => ({
   silencer: silencers[params.silencer!]!,
   size: params.silencer_size!,
@@ -155,6 +174,9 @@ export function petrolSettingsOf(params: Readonly<Record<string, number>>): Petr
   const settings: PetrolSettings = {
     ...petrolSettings,
     machine: machineOf(params),
+    camshaft: camshaftOf(params),
+    weakSprings: weakSpringsOf(params),
+    unlimited: unlimitedOf(params),
     throttle: params.throttle!,
     spark: params.spark!,
     sparkOwn: params.spark_own === 1,
@@ -162,7 +184,7 @@ export function petrolSettingsOf(params: Readonly<Record<string, number>>): Petr
     mixtureOwn: params.mixture_own === 1,
     idleOwn: params.idle_own === 1,
     pops: params.pops === 1,
-    compression: params.compression!,
+    compression: compressionOf(params),
     octane: params.octane!,
     hold: params.brake === 1,
     speed: params.speed!,
@@ -305,7 +327,7 @@ export const petrolHandsOf = (params: Readonly<Record<string, number>>): PetrolH
     : {
         spark: params.spark!,
         throttle: params.throttle!,
-        compression: params.compression!,
+        compression: compressionOf(params),
         octane: params.octane!,
         mixture: params.mixture!,
         speed: params.speed!,

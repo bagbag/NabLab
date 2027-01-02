@@ -37,8 +37,9 @@ export function createPortInjection(machine: Machine, set: () => Metered) {
     state,
     /** Share of what comes into the cylinder that stays liquid. */
     wasted: () => 1 - evaporates(set().warmth),
-    /** On by some s, the pipe holding `holds` kg of gas of which `gone` kg/s go on. Gives the pipe's mixture. */
-    step(seconds: number, holds: number, gone: number) {
+    /** On by some s, the pipe holding `holds` kg of gas of which `gone` kg/s go on. `back`: the mixture of what comes back
+     * instead. Gives the pipe's mixture. */
+    step(seconds: number, holds: number, gone: number, back?: number) {
       const { asked, warmth } = set(),
         goes = gone * seconds,
         fresh = max(0, goes - state.back);
@@ -46,7 +47,17 @@ export function createPortInjection(machine: Machine, set: () => Metered) {
       // Set: the controller gives more to a cold engine, so that what evaporates is what was asked.
       const gives = asked / evaporates(warmth);
       state.flow = (fresh * gives) / (gives + burns) / seconds;
-      wetsWall(state, portInjection, seconds, state.flow, gone, holds, warmth, larger);
+      wetsWall(
+        state,
+        portInjection,
+        seconds,
+        state.flow,
+        gone,
+        holds,
+        warmth,
+        larger,
+        back && back / burns / evaporates(warmth),
+      );
       return (evaporates(warmth) * state.mist * burns) / (holds - state.mist);
     },
   };

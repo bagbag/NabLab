@@ -6,6 +6,7 @@
  * Its pressure waves, if it knocked, show once they are worked out for those settings.
  */
 import { dieselChannels, type DieselChannel, type DieselCycle } from './diesel-cylinder';
+import { valveLift } from './engine-gas';
 import { bulbLags, coilCold, coilCount, coilWarmed, loadOn } from './engine-load';
 import { hotBulb, machines, turboStart, type TurboBuilt } from './engine-machine';
 import { bulbChannels, type BulbChannel } from './hot-bulb-cylinder';
@@ -23,6 +24,7 @@ import {
 } from './petrol-run';
 import type { CarburettorShown, DieselShown, PetrolShown, Spraying } from './petrol-shown';
 import { petrolFieldWords, type PetrolWaves } from './petrol-waves';
+import { fitted } from './valve-train';
 import { wankelChannels, wankelWide } from './wankel-cylinder';
 
 const { PI } = Math,
@@ -36,7 +38,7 @@ const ringing = 6400,
   flickers = 8;
 
 /** What stands on the bench. */
-export type PetrolBench = Pick<PetrolShown, 'machine' | 'flywheel' | 'exhaustPipes'> &
+export type PetrolBench = Pick<PetrolShown, 'machine' | 'camshaft' | 'flywheel' | 'exhaustPipes'> &
   /** The generator: whether it holds the speed, and the N m that it takes at full speed where it does not. */
   Readonly<{ hold: boolean; load: number }> & {
     /** Its turbo, if it is not as the engine comes. */
@@ -47,6 +49,7 @@ export type PetrolBench = Pick<PetrolShown, 'machine' | 'flywheel' | 'exhaustPip
 export const petrolWavesKey = ({ hands, knock }: PetrolCycle) =>
   [
     knock?.from.machine,
+    knock?.from.camshaft,
     Math.round(hands.speed / 200),
     Math.round(50 * hands.throttle),
     Math.round(hands.spark / 1.5),
@@ -367,6 +370,7 @@ export function createPetrolPlayback() {
           },
           intake: at('intake'),
           exhaust: at('exhaust'),
+          lifts: { intake: at('lift in'), exhaust: at('lift out') },
           pipes: {
             mouth: at('mouth'),
             throttle: at('throttle'),
@@ -502,7 +506,10 @@ export function createPetrolPlayback() {
                 ? moment.angle
                 : (start + played) % long
               : (left + swings + long) % long,
-        machine = machines[bench.machine],
+        machine = fitted(bench.machine, bench.camshaft),
+        /** Of a standing engine: each valve rests on its cam, or hangs. */
+        rests = (name: 'intake' | 'exhaust') =>
+          Math.max(moment.valves?.bent[name] ?? 0, valveLift(machine[name], angle)),
         /** Of the crank at this moment of the shown cycle. */
         rpm = from ? petrolSample(from, 'speed', angle) : moment.rpm,
         held = bench.hold && moment.state === 'running',
@@ -544,6 +551,7 @@ export function createPetrolPlayback() {
       };
       const common = {
         machine: bench.machine,
+        camshaft: bench.camshaft,
         flywheel: bench.flywheel,
         exhaustPipes: bench.exhaustPipes,
         stand,
@@ -584,6 +592,7 @@ export function createPetrolPlayback() {
           rings: false,
           intake: 0,
           exhaust: 0,
+          lifts: { intake: rests('intake'), exhaust: rests('exhaust') },
           pipes: {
             mouth: 0,
             throttle: 0,

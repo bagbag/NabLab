@@ -133,7 +133,7 @@ export function createCarburettor(sized: Machine['carburettor'] = machines.small
     passes: (gate: number, choke: number) => 1 / sqrt(1 / gate ** 2 + 1 / way(choke) ** 2 - 1 / bore ** 2),
     /**
      * On by some s. `came`: kg/s of air past the throttle; `behind`: Pa in the pipe; `holds`: kg of gas in it; `gone`: kg/s
-     * out of it into the cylinder. Gives the pipe's mixture: petrol by what its air can burn.
+     * out of it into the cylinder; `back`: the mixture of what comes back instead. Gives the pipe's mixture: petrol by what its air can burn.
      */
     step(
       seconds: number,
@@ -142,6 +142,7 @@ export function createCarburettor(sized: Machine['carburettor'] = machines.small
       holds: number,
       gone: number,
       hands: CarburettorHands,
+      back?: number,
     ) {
       // The air's own weight evens it out over a moment.
       state.air += (came - state.air) * (1 - exp(-seconds / 4e-4));
@@ -174,8 +175,18 @@ export function createCarburettor(sized: Machine['carburettor'] = machines.small
       const gives = state.main + state.idle + state.pumped,
         fills = hands.tap ? bowl.fills * min(1, max(0, (bowl.full - state.level) / bowl.valve)) : 0;
       state.level = max(0, state.level + ((fills - gives) * seconds) / petrol / bowl.area);
-      wetsWall(state, wall, seconds, gives, gone, holds, hands.warmth, more);
       const burning = evaporates(hands.warmth);
+      wetsWall(
+        state,
+        wall,
+        seconds,
+        gives,
+        gone,
+        holds,
+        hands.warmth,
+        more,
+        back && back / air.burns / burning,
+      );
       return (burning * state.mist * air.burns) / (holds - state.mist);
     },
   };

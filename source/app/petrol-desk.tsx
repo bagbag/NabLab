@@ -19,6 +19,7 @@ import {
   boostOf,
   boosts,
   boostsOf,
+  camshaftOf,
   feedOf,
   feeds,
   hotBulbChosen,
@@ -29,10 +30,13 @@ import {
   turboKinds,
   turboOf,
   machineOf,
+  mostCompression,
   petrolChosen,
   petrolTasksOf,
   pullOf,
+  unlimitedOf,
 } from '../model/petrol-scene';
+import { camshafts } from '../model/valve-train';
 import { swept } from '../model/wankel-geometry';
 import type { PetrolBoard, PetrolCurve } from '../runtime/petrol-grid';
 import { Gauge, Lever, number, path, Whose } from './desk-parts';
@@ -108,6 +112,9 @@ function Desk({ controller, grid, board, kept, keep }: Desks & Keeps) {
   );
 }
 
+/** mm that the valve hangs open that the piston has bent most. */
+const bentOf = ({ valves }: PetrolBoard['moment']) =>
+  1e3 * Math.max(valves?.bent.intake ?? 0, valves?.bent.exhaust ?? 0);
 const percent = (value: number) => `${number(100 * value)} %`;
 
 const boostNames = [
@@ -523,7 +530,9 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
     /** The glow plug is on for an engine that no longer needs it: a warm one, or one whose fire has warmed it. */
     glows =
       diesel && !!params.glow && moment.state === 'running' && (!params.cold || since(ran.current) > 12),
+    bent = bentOf(moment),
     says =
+      (bent > 0 && 'The piston hit a valve: bent, it no longer shuts and leaks. Repair it on the right.') ||
       (pulls && 'Dyno pull: full throttle. Touch lever or speed to end it.') ||
       next ||
       wants ||
@@ -537,36 +546,38 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
             : 'It did not catch. Try other settings.'
           : starved
             ? 'No pump: the opened throttle lets in mostly air until the petrol follows.'
-            : moment.limited
-              ? speeds.governs[diesel ? 'diesel' : 'petrol']
-                ? bulbous
-                  ? // It lets go a little under the limit (model/petrol-run.ts).
-                    `Above ${Math.round(0.98 * limit - speeds.governs.petrol!)} rpm the governor takes fuel back, all of it at ${Math.round(0.98 * limit)}.`
-                  : `The governor takes ${diesel ? 'fuel' : 'throttle'} back: no faster than ${limit} rpm.`
-                : `Rev limiter: no ${carb ? 'spark' : 'petrol'} above ${limit} rpm.`
-              : moment.reading.misfires > 0.05
-                ? diesel
-                  ? 'Misfires: cold, the fuel does not light. Glow plug on.'
-                  : mixture > 0.9 && mixture < 1.3
-                    ? 'Misfires: the flame goes out before it is through.'
-                    : `Misfires: too ${mixture < 1 ? 'lean' : 'rich'}, the flame goes out.`
-                : moment.retard >= 1
-                  ? `It knocked: the spark is held back ${number(moment.retard)}°.`
-                  : running && held && moment.evenRpm < 0.93 * params.speed!
-                    ? `Too weak for ${number(params.speed!)} rpm: the generator takes nothing. More ${diesel ? 'fuel' : 'throttle'}.`
-                    : running && (moment.liquid ?? 0) > 0.05
-                      ? 'Cold: some petrol stays liquid.'
-                      : glows
-                        ? 'The fire keeps it warm: the glow plug can go off.'
-                        : idles
-                          ? bulbous && moment.evenRpm < 0.9 * speeds.idle
-                            ? `Below ${speeds.idle} rpm: the bulb is cooling. Put the lamp under it, or load it and give fuel.`
-                            : `The idle control holds about ${speeds.idle} rpm.`
-                          : moment.state === 'cranking'
-                            ? 'The starter turns it.'
-                            : screwless && running
-                              ? `Idle screw: no effect, ${screwless}.`
-                              : '');
+            : moment.valves?.floats
+              ? `The valves float: at ${number(100 * Math.round(moment.evenRpm / 100))} rpm the springs no longer hold them on their cams.`
+              : moment.limited
+                ? speeds.governs[diesel ? 'diesel' : 'petrol']
+                  ? bulbous
+                    ? // It lets go a little under the limit (model/petrol-run.ts).
+                      `Above ${Math.round(0.98 * limit - speeds.governs.petrol!)} rpm the governor takes fuel back, all of it at ${Math.round(0.98 * limit)}.`
+                    : `The governor takes ${diesel ? 'fuel' : 'throttle'} back: no faster than ${limit} rpm.`
+                  : `Rev limiter: no ${carb ? 'spark' : 'petrol'} above ${limit} rpm.`
+                : moment.reading.misfires > 0.05
+                  ? diesel
+                    ? 'Misfires: cold, the fuel does not light. Glow plug on.'
+                    : mixture > 0.9 && mixture < 1.3
+                      ? 'Misfires: the flame goes out before it is through.'
+                      : `Misfires: too ${mixture < 1 ? 'lean' : 'rich'}, the flame goes out.`
+                  : moment.retard >= 1
+                    ? `It knocked: the spark is held back ${number(moment.retard)}°.`
+                    : running && held && moment.evenRpm < 0.93 * params.speed!
+                      ? `Too weak for ${number(params.speed!)} rpm: the generator takes nothing. More ${diesel ? 'fuel' : 'throttle'}.`
+                      : running && (moment.liquid ?? 0) > 0.05
+                        ? 'Cold: some petrol stays liquid.'
+                        : glows
+                          ? 'The fire keeps it warm: the glow plug can go off.'
+                          : idles
+                            ? bulbous && moment.evenRpm < 0.9 * speeds.idle
+                              ? `Below ${speeds.idle} rpm: the bulb is cooling. Put the lamp under it, or load it and give fuel.`
+                              : `The idle control holds about ${speeds.idle} rpm.`
+                            : moment.state === 'cranking'
+                              ? 'The starter turns it.'
+                              : screwless && running
+                                ? `Idle screw: no effect, ${screwless}.`
+                                : '');
   return (
     <section class='petrol-panel petrol-controls' aria-label='Controls'>
       <div class='petrol-start'>
@@ -703,11 +714,51 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
           slider(
             diesel ? 'diesel_compression' : 'compression',
             'Compression',
-            diesel ? desk.diesel_compression : desk.compression,
+            diesel
+              ? desk.diesel_compression
+              : [desk.compression[0], Math.min(desk.compression[1], mostCompression(params))],
             0.1,
             `${number(params[diesel ? 'diesel_compression' : 'compression']!, 1)}:1`,
-            'How far the charge is squeezed: more gets more work out of the fuel, and petrol knocks sooner',
+            `How far the charge is squeezed: more gets more work out of the fuel, and petrol knocks sooner${
+              !diesel && mostCompression(params) < desk.compression[1]
+                ? `. Above ${number(mostCompression(params), 1)}:1 this camshaft’s valves would touch the piston`
+                : ''
+            }`,
           )}
+        {!bulbous && !rotary && (!diesel || engine === 'small') && (
+          <div class='petrol-pair petrol-dense' role='group' aria-label='Camshaft and valves'>
+            <span>{diesel ? 'Valves' : 'Camshaft'}</span>
+            {!diesel && (
+              <div
+                class='petrol-strip'
+                title='How long and how far it opens the valves. Longer pulls better at high speed and worse below, and idles rougher'
+              >
+                {camshafts.map((option, k) => (
+                  <button
+                    key={option}
+                    type='button'
+                    aria-pressed={camshaftOf(params) === option}
+                    onClick={() => {
+                      const clears = mostCompression({ ...params, camshaft: k });
+                      set(
+                        { camshaft: k, ...(params.compression! > clears && { compression: clears }) },
+                        'camshaft',
+                      );
+                    }}
+                  >
+                    {option}
+                  </button>
+                ))}
+              </div>
+            )}
+            {engine === 'small' &&
+              toggle(
+                'springs',
+                'weak springs',
+                'Valve springs with 40 % of their force let go of the cams sooner. Without the rev limiter a valve may then meet the piston',
+              )}
+          </div>
+        )}
         {!bulbous && (
           <div class='petrol-pair' role='group' aria-label='Boost'>
             <span>Boost</span>
@@ -975,21 +1026,30 @@ function Controls({ controller, grid, board: { moment }, set, hold, end }: Desks
             number(params.octane!),
             'How hard the petrol is to light by itself: more knocks later',
           )}
-        {!carb && (
-          <div class='petrol-pair' role='group' aria-label='Automatic'>
-            <span>Automatic</span>
-            {toggle('idle_own', 'idle speed', 'Gives just enough to keep it idling with the lever down', 0)}
-            {!diesel &&
-              !bulbous &&
-              !rotary &&
-              toggle(
-                'pops',
-                'fuel cut',
-                'No petrol while it runs down with the lever shut; without that some burns in the exhaust and pops',
-                0,
-              )}
-          </div>
-        )}
+        <div class='petrol-pair petrol-dense' role='group' aria-label='Automatic'>
+          <span>Automatic</span>
+          {!carb && toggle('idle_own', 'idle', 'Gives just enough to keep it idling with the lever down', 0)}
+          {!diesel &&
+            !carb &&
+            !bulbous &&
+            !rotary &&
+            toggle(
+              'pops',
+              'fuel cut',
+              'No petrol while it runs down with the lever shut; without that some burns in the exhaust and pops',
+              0,
+            )}
+          {!bulbous &&
+            !rotary &&
+            toggle(
+              'unlimited',
+              speeds.governs[diesel ? 'diesel' : 'petrol'] ? 'governor' : 'limiter',
+              engine === 'small'
+                ? `No faster than ${limit} rpm. Without it the engine goes on until its valves no longer follow their cams`
+                : `No faster than ${limit} rpm. Without it only friction and the narrow ports hold the engine back`,
+              0,
+            )}
+        </div>
       </div>
       {tuned && (
         <div class='petrol-group' role='group' aria-label='Turbo'>
@@ -1391,6 +1451,8 @@ function Instruments({ controller, grid, board, kept, keep, set }: Desks & Keeps
     bulbous = hotBulbOn(params),
     rotary = wankelOn(params),
     { speeds, desk } = machine,
+    unlimited = unlimitedOf(params),
+    bent = bentOf(moment),
     smoke = reading.diesel?.soot ?? 0,
     lambda = reading.diesel?.lambda ?? Infinity,
     marked = diesel ? 'Injection' : 'Ignition',
@@ -1576,10 +1638,10 @@ function Instruments({ controller, grid, board, kept, keep, set }: Desks & Keeps
         {gauge(
           'Speed',
           'rpm',
-          desk.gauges.speed[diesel ? 'diesel' : 'petrol'],
+          desk.gauges[unlimited ? 'free' : 'speed'][diesel ? 'diesel' : 'petrol'],
           rpm,
           number(speeds.full > 1000 ? 10 * Math.round(rpm / 10) : rpm),
-          speeds.limit[diesel ? 'diesel' : 'petrol'],
+          unlimited ? undefined : speeds.limit[diesel ? 'diesel' : 'petrol'],
         )}
         {gauge('Torque', 'N m', desk.gauges.torque, reading.torque, number(reading.torque))}
         {gauge('Power', 'kW', desk.gauges.power, reading.power, number(reading.power, 1))}
@@ -1675,17 +1737,18 @@ function Instruments({ controller, grid, board, kept, keep, set }: Desks & Keeps
               reading.knock > 0.5 ? `±${number(reading.knock)} bar` : 'none',
               reading.knock > 0.5,
             )}
-            {!rotary && (
-              <div class='petrol-health'>
-                {bar('Piston', 1 - damage, percent(1 - damage), damage > 0.05)}
-                {damage > 0.005 && (
-                  <button type='button' onClick={() => controller.triggerGrid(grid.id, 'repair')}>
-                    Repair
-                  </button>
-                )}
-              </div>
-            )}
           </>
+        )}
+        {bent > 0 && bar('Valves', 0, `bent, ${number(bent, 1)} mm open`, true)}
+        {!bulbous && !rotary && (!diesel || bent > 0) && (
+          <div class='petrol-health'>
+            {!diesel && bar('Piston', 1 - damage, percent(1 - damage), damage > 0.05)}
+            {(damage > 0.005 || bent > 0) && (
+              <button type='button' onClick={() => controller.triggerGrid(grid.id, 'repair')}>
+                Repair
+              </button>
+            )}
+          </div>
         )}
       </div>
       <div class='petrol-group'>
